@@ -307,8 +307,15 @@ for all five (checked with `diff` after stripping CR).
 
 ## Outstanding
 
+- s3 chain final summaries (pure 20k then mixed 20k) — when
+  `FUZZ_CHAIN_DONE` appears in `/data/home/ae-relay3/fuzz-chain.log`,
+  collect with
+  `ssh instabox-node3 'cat /data/home/ae-relay3/fuzz-chain.log; tail -40 /data/home/ae-relay3/fuzz-pure.log; tail -40 /data/home/ae-relay3/fuzz-mixed.log'`
+  and append seeds / failures / seeds-per-second / fifth-mode
+  compared-skipped here, then push `agent/server-relay`.
 - s2 fuzz chain totals (pure + mixed) and the s2 sanitizer rerun result —
-  amend this file and push again as they land.
+  amend this file and push again as they land (stale binary: no ADR-0242
+  value).
 - Fuzz accumulation toward the ADR-0242 50k-per-mode target: combined
   evidence so far on Linux = s1 pure 4752 + r3 segments + s2 in flight.
   The remaining precondition after suites went green on both hosts.
