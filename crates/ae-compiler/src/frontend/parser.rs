@@ -214,7 +214,11 @@ impl<'a> Parser<'a> {
         receiver?;
         let signature = definition.signature.clone();
         let ret = signature.ret;
+        // A method's return may be any owned value the free-function surface
+        // gives: scalars, strings, enums, owned structs, and the container
+        // families (`words() -> vec[string]`, a map-returning builder).
         let ret_ok = scalar_type(ret) || matches!(ret, Type::String | Type::Enum(..))
+            || matches!(ret, Type::Vector(_) | Type::MapOf(_))
             || owned_plain_struct(ret, self.structs) || owned_field_struct(ret, self.structs);
         // `params[0]` is the receiver; the value parameters follow it. Every
         // borrow spelling a free function accepts belongs here too: a method
