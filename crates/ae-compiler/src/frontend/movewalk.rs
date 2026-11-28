@@ -698,7 +698,7 @@ mod tests {
             (Expr::FnCall(1, vec![Argument::Value(*var(2))], Type::Int(IntTy::I64), 0), vec![1, 2]),
             (Expr::Tokens(1, None, var(2), 0, 0), vec![1, 2]),
             (Expr::SliceView(1, None, var(2), var(3), 0, 0), vec![1, 2, 3]),
-            (Expr::Join(1, var(2), 0, 0), vec![1, 2]),
+            (Expr::Join(1, var(2), false, 0, 0), vec![1, 2]),
             (Expr::RunCommand(var(1), 2, Type::Int(IntTy::I64), 0, 0), vec![1, 2]),
         ];
         for (expr, expected) in expressions { assert_eq!(expr_reads(&expr), expected); }
