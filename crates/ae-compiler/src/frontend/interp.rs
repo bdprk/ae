@@ -186,7 +186,7 @@ fn map_val_ref<'a>(
         MapPlace::Pointer(..) => {
             return Err(Flow::Trap("map calls over a heap slot cannot run in the interpreter; run the compiled program".to_owned()))
         }
-        MapPlace::Field(id, fname, _) => match locals.get_mut(id) {
+        MapPlace::Field(id, fname, _) | MapPlace::FieldPtr(id, fname, _) => match locals.get_mut(id) {
             Some(Val::Struct(_, fields)) => fields.get_mut(fname),
             _ => None,
         },
@@ -271,7 +271,7 @@ fn m_contains_ref(place: &MapPlace, locals: &HashMap<usize, Val>, caller_locals:
         // A heap-slot map cannot construct here (externs trap); the read
         // answer is simply no.
         MapPlace::Pointer(..) => None,
-        MapPlace::Field(id, fname, _) => match locals.get(id) {
+        MapPlace::Field(id, fname, _) | MapPlace::FieldPtr(id, fname, _) => match locals.get(id) {
             Some(Val::Struct(_, fields)) => fields.get(fname),
             _ => None,
         },
@@ -825,14 +825,14 @@ fn eval_stmts(
                         Some(Val::MapF(m)) => { if let Some(x) = float_value { m.insert(key, x); } }
                         _ => return Flow::Trap("internal: map put on non-map".to_owned()),
                     },
-                    MapPlace::Field(id, fname, MapKind::Int) => match locals.get_mut(id) {
+                    MapPlace::Field(id, fname, MapKind::Int) | MapPlace::FieldPtr(id, fname, MapKind::Int) => match locals.get_mut(id) {
                         Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
                             Some(Val::Map(m)) => { if let Some(n) = int_value { m.insert(key, n); } }
                             _ => return Flow::Trap("internal: map put on non-map field".to_owned()),
                         },
                         _ => return Flow::Trap("internal: map put on non-struct".to_owned()),
                     },
-                    MapPlace::Field(id, fname, MapKind::Float) => match locals.get_mut(id) {
+                    MapPlace::Field(id, fname, MapKind::Float) | MapPlace::FieldPtr(id, fname, MapKind::Float) => match locals.get_mut(id) {
                         Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
                             Some(Val::MapF(m)) => { if let Some(x) = float_value { m.insert(key, x); } }
                             _ => return Flow::Trap("internal: map put on non-map field".to_owned()),

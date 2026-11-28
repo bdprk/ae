@@ -1810,7 +1810,7 @@ impl<'a> PureMirBuilder<'a> {
             // An unbound deref chain (ADR-0245 rung 5): lower the deref
             // expression to the operand the map call consumes.
             MapPlace::Pointer(expr, _) => self.lower_operand(expr),
-            MapPlace::Field(id, fname, kind) => {
+            MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => {
                 let ty = map_kind_ty(kind, self.ctx);
                 let (local, base_ty) = self.ensure_var(*id, ty);
                 let mut p = Place::from_local(local);

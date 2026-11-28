@@ -409,7 +409,7 @@ fn field_vector_operand(id: usize, path: &[(String, Type)], base_ty: Type, elem_
 fn map_place_operand(place: &MapPlace, bindings: &mut Vec<MirBinding>, lowering: &mut MirLowering) -> MirOperand {
     match place {
         MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => MirOperand::Place(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))),
-        MapPlace::Field(id, name, kind) => MirOperand::Place(MirPlace::Field(Box::new(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))), name.clone(), map_kind_type(kind, lowering.ctx))),
+        MapPlace::Field(id, name, kind) | MapPlace::FieldPtr(id, name, kind) => MirOperand::Place(MirPlace::Field(Box::new(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))), name.clone(), map_kind_type(kind, lowering.ctx))),
         // An unbound deref chain (ADR-0245 rung 5): the deref expression
         // lowers as the operand (its own intrinsic renders the borrow).
         MapPlace::Pointer(expr, _) => lower_operand(expr, bindings, lowering),

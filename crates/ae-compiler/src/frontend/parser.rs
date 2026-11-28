@@ -216,9 +216,14 @@ impl<'a> Parser<'a> {
         let ret = signature.ret;
         let ret_ok = scalar_type(ret) || matches!(ret, Type::String | Type::Enum(..))
             || owned_plain_struct(ret, self.structs) || owned_field_struct(ret, self.structs);
-        // `params[0]` is the receiver; the value parameters follow it.
+        // `params[0]` is the receiver; the value parameters follow it. Every
+        // borrow spelling a free function accepts belongs here too: a method
+        // may take `&string` (a view), a container borrow, or a slice.
         let params_ok = signature.params.iter().skip(1).copied()
-            .all(|ty| scalar_type(ty) || matches!(ty, Type::Struct(_) | Type::String));
+            .all(|ty| scalar_type(ty) || matches!(ty, Type::Struct(_) | Type::String | Type::StrView
+                | Type::Vector(_) | Type::VectorRef(_) | Type::MapRef(_)
+                | Type::StructRef(_) | Type::StructMut(_)
+                | Type::Slice(_) | Type::SliceMut(_) | Type::ArrayOf(..)));
         if !ret_ok || !params_ok {
             return None;
         }
