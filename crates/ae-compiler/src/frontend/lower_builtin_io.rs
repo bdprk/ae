@@ -227,7 +227,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::TcpSend(Box::new(handle), Box::new(data), line, column), Type::Int(IntTy::I64)))
                 }
-                "tcp_recv" => {
+                "tcp_recv" | "tcp_recv_exact" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Int(IntTy::I64) {
@@ -240,7 +240,35 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("tcp_recv expects an i64 limit"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::TcpRecv(Box::new(handle), Box::new(limit), line, column), Type::String))
+                    let value = if name == "tcp_recv_exact" {
+                        Expr::TcpRecvExact(Box::new(handle), Box::new(limit), line, column)
+                    } else {
+                        Expr::TcpRecv(Box::new(handle), Box::new(limit), line, column)
+                    };
+                    Ok((value, Type::String))
+                }
+                // A receive with a deadline: Ok(data) (empty = EOF) or
+                // Err("timed out"); the timeout applies to this call only.
+                "tcp_recv_timeout" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_recv_timeout expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_recv_timeout expects an i64 limit"));
+                    }
+                    let (wait, wait_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if wait_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("tcp_recv_timeout expects an i64 millisecond deadline"));
+                    }
+                    let ty = self.prelude_type("ReadResult");
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpRecvTimeout(Box::new(handle), Box::new(limit), Box::new(wait), ty, line, column), ty))
                 }
                 "parse_int" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;

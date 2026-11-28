@@ -1,0 +1,35 @@
+// tests/run/tcp_big.ae
+// A frame larger than one socket read: the server asks for exactly 65536
+// bytes with tcp_recv_exact (the runtime loops over partial reads) while the
+// client's tcp_send loops over partial writes. The join reports the length the
+// server reassembled; the echoed "ok" proves the connection is still healthy
+// afterwards.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        let body = tcp_recv_exact(conn, 65536);
+        let total = len(body);
+        let _w = tcp_send(conn, "ok");
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return total;
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    // 1024 pieces of 64 bytes joined without a separator = 65536 bytes.
+    var parts = strvec_new();
+    var step = 0;
+    while step < 1024 {
+        push(parts, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        step += 1;
+    }
+    let block = join(parts, "");
+    let sent = tcp_send(client, block);
+    let reply = tcp_recv(client, 64);
+    let _c = tcp_close(client);
+    let got = wait(server);
+    print(sent);
+    print(got);
+    print(reply);
+}

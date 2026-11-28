@@ -577,6 +577,8 @@ impl<'a> TreePrinter<'a> {
             Expr::TcpConnect(host, port, line, col) => { self.expression(host, out); out.push_str(" "); self.expression(port, out); out.push_str(&format!(" tcp_connect @ {}:{}", line, col)); }
             Expr::TcpSend(handle, data, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(data, out); out.push_str(&format!(" tcp_send @ {}:{}", line, col)); }
             Expr::TcpRecv(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_recv @ {}:{}", line, col)); }
+            Expr::TcpRecvExact(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_recv_exact @ {}:{}", line, col)); }
+            Expr::TcpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" tcp_recv_timeout @ {}:{}", line, col)); }
             Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
             Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {
