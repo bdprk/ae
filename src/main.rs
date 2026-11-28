@@ -5,7 +5,7 @@ mod package;
 mod render;
 mod frontend_cache;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt <source.ae>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -523,9 +523,26 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     if cmd == "cache" { return cache_command(args.get(1), args.get(2)).map_err(Failure::from); }
     if cmd == "fmt" {
-        if args.len() != 2 { return Err(Failure::usage(USAGE)); }
+        let mut check = false;
+        let mut rest: Vec<&OsString> = Vec::new();
+        for arg in args.iter().skip(1) {
+            if arg.to_str() == Some("--check") { check = true; } else { rest.push(arg); }
+        }
+        if rest.len() != 1 { return Err(Failure::usage(USAGE)); }
         let started = Instant::now();
-        let changed = fmt::fmt_path(Path::new(&args[1]))?;
+        let path = Path::new(rest[0]);
+        if check {
+            let would_change = fmt::fmt_check_path(path)?;
+            if timings_enabled() {
+                eprintln!("ae timing: fmt_check_ms={:.3} (would_change={would_change})", started.elapsed().as_secs_f64() * 1000.0);
+            }
+            if would_change {
+                eprintln!("would reformat {}", path.display());
+                return Ok(1);
+            }
+            return Ok(0);
+        }
+        let changed = fmt::fmt_path(path)?;
         if timings_enabled() {
             eprintln!("ae timing: fmt_ms={:.3} (changed={changed})", started.elapsed().as_secs_f64() * 1000.0);
         }

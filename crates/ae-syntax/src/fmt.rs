@@ -358,6 +358,18 @@ pub fn fmt_path(path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Reports whether formatting would change the file, without touching it.
+/// The same read/lex/format path as [`fmt_path`], so `--check` and `--write`
+/// can never disagree about what the formatter wants.
+pub fn fmt_check_path(path: &Path) -> Result<bool, String> {
+    let source = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    crate::lex(&source).map(|_| ())
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let formatted = format_validated(&source)?;
+    Ok(formatted != source)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

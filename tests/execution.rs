@@ -12023,3 +12023,36 @@ fn query_engine_verify_rehearsal_has_no_disagreements() {
         .unwrap();
     assert!(quiet.status.success());
 }
+
+// `ae fmt --check` must answer without touching the file (CI gate), and the
+// write form must produce text the check form then accepts.
+#[test]
+fn fmt_check_reports_without_rewriting() {
+    let dir = std::env::temp_dir().join(format!("ae_fmt_check_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("sample.ae");
+    std::fs::write(&file, "fn main(){print(1+2);}\n").unwrap();
+
+    let check = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fmt", "--check"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1), "{}", String::from_utf8_lossy(&check.stderr));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "fn main(){print(1+2);}\n");
+    assert!(String::from_utf8_lossy(&check.stderr).contains("would reformat"));
+
+    let write = Command::new(env!("CARGO_BIN_EXE_ae")).arg("fmt").arg(&file).output().unwrap();
+    assert!(write.status.success(), "{}", String::from_utf8_lossy(&write.stderr));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "fn main() { print(1 + 2); }\n");
+
+    let clean = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fmt", "--check"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(clean.status.success());
+    assert!(clean.stderr.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
