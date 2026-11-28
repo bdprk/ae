@@ -394,7 +394,7 @@ This is a **reader** rather than a validator: it checks syntax only along the pa
 
 ## Native TCP
 
-Seven builtins open real sockets (blocking IPv4): `tcp_listen(port)` binds loopback (127.0.0.1; `port` 0 asks the OS for an ephemeral port), `tcp_port(handle)` reads the bound port back, `tcp_accept(handle)` waits for one inbound connection, `tcp_connect(host, port)` dials a dotted-quad IPv4 address or `"localhost"`, `tcp_send(handle, text)` writes the whole string, `tcp_recv(handle, limit)` returns an owned string (empty means the peer closed; `limit` is 1..1048576), and `tcp_close(handle)` releases a socket (closing handle `0` is a no-op). Handles are opaque `i64` values; any failure traps at the call site with the platform status, and the interpreter refuses these calls (run the compiled program).
+Twelve builtins open real IPv4 sockets. The blocking core: `tcp_listen(port)` binds loopback (127.0.0.1; `port` 0 asks the OS for an ephemeral port), `tcp_port(handle)` reads the bound port back, `tcp_accept(handle)` waits for one inbound connection, `tcp_connect(host, port)` dials a dotted-quad address or `"localhost"`, `tcp_send(handle, text)` writes the whole string (looping over partial writes), `tcp_recv(handle, limit)` returns an owned string (empty means the peer closed; `limit` is 1..1048576), and `tcp_close(handle)` releases a socket (closing handle `0` is a no-op). `tcp_recv_exact(handle, want)` loops over partial reads until `want` bytes arrive or the peer closes orderly, so one frame survives arbitrary read fragmentation. Deadlines: `tcp_recv_timeout(handle, limit, ms)` returns `ReadResult` — `Ok(text)` when data arrived, `Err("timed out")` when the budget expired — and `tcp_accept_timeout(listener, ms)` returns `IntResult` (`Ok(handle)` or `Err("timed out")`); each deadline applies to that call only and leaves the socket usable. Readiness: `tcp_set_nonblocking(handle, on)`, `tcp_wait_read(handle, ms) -> bool`, and `tcp_try_recv(handle, limit)` whose `ReadResult` is `Ok(text)` (empty at EOF) or `Err("would block")` when nothing is queued (other errors still trap). Handles are opaque `i64` values; any unrecoverable failure traps at the call site with the platform status, and the interpreter refuses network calls (run the compiled program).
 
 ```ae
 fn main() {
@@ -414,7 +414,7 @@ fn main() {
 }
 ```
 
-The calls block until they complete; there is no readiness API, timeout, or non-blocking mode yet, DNS is not resolved (numeric IPv4 or `localhost` only), and listeners bind loopback. `std/net/tcp.ae` wraps the handles in `TcpListener`/`TcpStream` structs whose `Drop` closes the socket exactly once (`tcp_bind`, `tcp_accept_one`, `tcp_dial`, and the `send`/`recv`/`close`/`port` methods).
+The readiness calls are level-triggered (`poll` on POSIX, `select` on Winsock), so an event loop is written as wait → drain until would-block → wait again; a registered epoll/IOCP event loop, UDP, TLS, and DNS resolution (numeric IPv4 or `localhost` only) are not implemented yet, listeners bind loopback, and there is no built-in frame delimiter beyond `tcp_recv_exact`. `std/net/tcp.ae` wraps the handles in `TcpListener`/`TcpStream` structs whose `Drop` closes the socket exactly once — `tcp_bind`, `tcp_accept_one`, `tcp_dial`, `tcp_stream_of`, and the `port`/`send`/`recv`/`recv_timeout`/`try_recv`/`wait_read`/`set_nonblocking`/`accept_timeout`/`close` methods.
 
 ## Hash Maps
 
