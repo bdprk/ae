@@ -1216,7 +1216,11 @@ static ae_gvec ae_gvec_new(int64_t elem_size, void (*drop)(void *), size_t line,
 static void ae_gvec_push(ae_gvec *v, const void *elem, size_t line, size_t column) {
     if (v->len == v->cap) {
         if (v->cap > INT64_MAX / 2) ae_fail("vector too large", line, column);
-        int64_t ncap = v->cap * 2;
+        // A zero-capacity header (seeded by a fresh helper) must start at a
+        // real block: cap*2 would stay 0 and realloc(NULL, 0) hands back a
+        // minimal/1-byte block that the element memcpy overruns (ASan's
+        // heap-buffer-overflow; masked on Windows by allocator slack).
+        int64_t ncap = v->cap == 0 ? 4 : v->cap * 2;
         if ((size_t)ncap > SIZE_MAX / (size_t)v->elem_size) ae_fail("vector too large", line, column);
         void *nd = ae_alloc_resize(v->data, (size_t)ncap * (size_t)v->elem_size, line, column);
         v->data = nd;

@@ -1,8 +1,12 @@
 use "../../std/std/io/file_reader.ae";
 
 fn main() {
-    let _w = try_write_file("work/repro/rt4.txt", "abcdef");
-    var reader = file_reader_new("work/repro/rt4.txt");
+    // Self-contained: a unique name in the working directory, like
+    // reader_exact.ae (the work/ tree is git-ignored, so a fixture must
+    // never depend on it).
+    let here = "ae_reader_cursor_test.bin";
+    let _w = try_write_file(here, "abcdef");
+    var reader = file_reader_new(here);
     let first = file_reader_try_read(&mut reader, 2);
     match first {
         BytesResult::Ok(d) => { print(len(d)); }
@@ -13,6 +17,6 @@ fn main() {
         BytesResult::Ok(d) => { print(len(d)); }
         BytesResult::Err(e) => { print("e2 " + e); }
     }
-    let _m = try_remove_file("work/repro/rt4.txt");
+    let _m = try_remove_file("ae_reader_cursor_test.bin");
     print("done");
 }
