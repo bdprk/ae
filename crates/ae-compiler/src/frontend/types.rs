@@ -997,6 +997,20 @@ impl Parser<'_> {
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                     return Ok(Type::StructMut(sid));
                 }
+                // `&mut map[K, V]` (ADR-0245): the map families carry their
+                // mutability in the header pointer itself (the map calls'
+                // mutating forms cast), so the mut spelling is an alias for
+                // the read borrow — the map surface has no separate
+                // exclusive-borrow model.
+                if borrowed == "map" && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                    self.pos += 1;
+                    self.take(Kind::LBracket)?;
+                    let key = self.named_type()?;
+                    self.take(Kind::Comma)?;
+                    let value = self.named_type()?;
+                    self.take(Kind::RBracket)?;
+                    return Ok(Type::MapRef(self.ctx.intern_map_types(key, value)));
+                }
                 return Err(self.error_at(amp_offset, &format!(
                     "'&mut {borrowed}' borrows a struct mutably, but '{borrowed}' is {}; only user structs can be borrowed mutably",
                     if self.struct_names.contains_key(borrowed.as_str()) || self.generics.struct_names.contains_key(borrowed.as_str()) { "a struct" } else { "not a struct" })));

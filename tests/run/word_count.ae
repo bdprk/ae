@@ -1,0 +1,26 @@
+// A realistic composition: split text, count word frequencies in a map,
+// sort the keys, and report through a &map parameter.
+fn tally(m: &mut map[string, i64], words: &vec[string]) {
+    for w in words {
+        let _n = map_inc(m, w, 1);
+    }
+}
+
+fn report(m: &map[string, i64]) {
+    var names = keys(m);
+    sort(names);
+    for name in names {
+        let c = map_get(m, name);
+        match c {
+            IntResult::Ok(n) => { print(name + " " + to_string(n)); }
+            IntResult::Err(reason) => { print("missing " + reason); }
+        }
+    }
+}
+
+fn main() {
+    var counts = map_new();
+    let words = split("the quick fox jumps over the lazy fox", " ");
+    tally(&mut counts, &words);
+    report(&counts);
+}
