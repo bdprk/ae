@@ -737,8 +737,21 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             let p = emit_expr(path, out, next, false, ctx);
             let c = emit_expr(content, out, next, false, ctx);
             let id = *next; *next += 1;
-            out.push_str(&format!("    int64_t t{id} = ae_write_file({}, AE_VIEW({}), {line}, {col});
-", p.text, c.text));
+            // The C entry point takes the path in the owned-shape
+            // `ae_string`; a view materializes the value form first (one
+            // evaluation — the temporary is bound before use).
+            let path_c = if p.ty == Type::StrView {
+                let pid = *next; *next += 1;
+                out.push_str(&format!(
+                    "    ae_string p{pid} = ((ae_string){{ ({}).ptr, ({}).len }});\n",
+                    p.text, p.text
+                ));
+                format!("p{pid}")
+            } else {
+                p.text.clone()
+            };
+            out.push_str(&format!("    int64_t t{id} = ae_write_file({path_c}, AE_VIEW({}), {line}, {col});
+", c.text));
             // Both operands are read, never consumed by the call.
             if p.owned { drop_owned_temp(out, &p, ctx); }
             if c.owned { drop_owned_temp(out, &c, ctx); }
@@ -828,8 +841,12 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             };
             out.push_str(&format!("    {check}\n"));
             let i = emit_expr(index, out, next, false, ctx);
-            // Elements are borrow-only: the pointer view never owns.
-            Emitted { text: format!("(*{access}, {}, {line}, {col}))", i.text), ty: Type::String, owned: false, moves: i.moves, materialized: true }
+            // Elements are borrow-only: the pointer view never owns. The
+            // bound value types as `StrView` (not `String`): an owned
+            // spelling would copy the header's owned flag and give the
+            // allocation a second releasing owner. The view construction
+            // strips the owned flag in C.
+            Emitted { text: format!("AE_VIEW((*{access}, {}, {line}, {col})))", i.text), ty: Type::StrView, owned: false, moves: i.moves, materialized: true }
         }
         Expr::SliceView(vid, field, start, end, line, col) => {
             // The base is a borrowed string (a variable, or a string field of a
