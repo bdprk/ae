@@ -1,7 +1,8 @@
 // A word-frequency report: read a text file, split it into words, count
-// each through the stdlib Counter, and print the distinct words in sorted
-// order with their counts. The program exercises the container surface end
-// to end: file I/O, vec[string] iteration, the map Counter and sorting.
+// each through the stdlib Counter, print the distinct words in sorted order,
+// then rank the three most frequent ones. The program exercises the container
+// surface end to end: file I/O, vec[string] iteration, the map Counter,
+// sorting and the selection-sort `top` primitive.
 use "../std/alloc/map.ae";
 
 fn main() {
@@ -15,6 +16,11 @@ fn main() {
     }
     let names = c.words();
     for name in names {
+        print(name + " " + to_string(c.count(name)));
+    }
+    // The ranking reorders a copy; equal counts keep the byte order above.
+    let top = c.top(3);
+    for name in top {
         print(name + " " + to_string(c.count(name)));
     }
     let _m = try_remove_file("ae_word_freq_poem.txt");
