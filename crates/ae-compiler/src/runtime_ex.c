@@ -1473,7 +1473,7 @@ static _Noreturn void ae_net_tcp_fail(const char *what, long code, size_t line, 
     if (length < 0) ae_fail(what, line, column);
     ae_fail(message, line, column);
 }
-static void ae_net_tcp_startup(size_t line, size_t column) {
+static void ae_net_tcp_startup(size_t line, size_t column) { /* win32-declared */
     (void)line; (void)column;
 #ifdef _WIN32
     if (ae_net_tcp_started) return;
