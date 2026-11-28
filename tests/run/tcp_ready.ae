@@ -1,0 +1,62 @@
+// tests/run/tcp_ready.ae
+// Nonblocking receive + readiness wait (M4.4.02 application surface).
+//
+// The server sets the accepted socket nonblocking, waits for readability with
+// a budget, drains whatever is queued with tcp_try_recv (would-block is data,
+// not an error), and treats one idle budget as "request finished". The client
+// blocks on a timed reply. The server's join value is the bytes drained.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        var ready = false;
+        var spins = 0;
+        while !ready && spins < 100 {
+            ready = tcp_wait_read(listener, 1000);
+            spins += 1;
+        }
+        let conn = tcp_accept(listener);
+        let _n = tcp_set_nonblocking(conn, true);
+        var total = 0;
+        var idle = 0;
+        while idle < 1 {
+            if tcp_wait_read(conn, 100) {
+                let got = tcp_try_recv(conn, 64);
+                match got {
+                    ReadResult::Ok(text) => { total += len(text); }
+                    ReadResult::Err(reason) => { print("try: " + reason); }
+                }
+            } else {
+                idle += 1;
+            }
+        }
+        let _w = tcp_send(conn, "done");
+        let _a = tcp_close(conn);
+        // Round two: a silent peer. This receive blocks until the client
+        // closes, which is what makes the client's try_recv deterministic.
+        let two = tcp_accept(listener);
+        let _r = tcp_recv(two, 8);
+        let _c = tcp_close(two);
+        let _b = tcp_close(listener);
+        return total;
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    let _w = tcp_send(client, "hello");
+    let reply = tcp_recv_timeout(client, 64, 2000);
+    match reply {
+        ReadResult::Ok(text) => { print("reply " + text); }
+        ReadResult::Err(reason) => { print("slow " + reason); }
+    }
+    let _c = tcp_close(client);
+    // Round two: nothing is queued on a fresh connection, so the nonblocking
+    // receive must report would-block instead of waiting.
+    var silent = tcp_connect("127.0.0.1", port);
+    let _n = tcp_set_nonblocking(silent, true);
+    let none = tcp_try_recv(silent, 8);
+    match none {
+        ReadResult::Ok(text) => { print("empty: got " + text); }
+        ReadResult::Err(reason) => { print("empty: " + reason); }
+    }
+    let _e = tcp_close(silent);
+    print(wait(server));
+}

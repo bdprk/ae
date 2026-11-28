@@ -28,7 +28,7 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "chan_new", "chan_send", "chan_try_send", "chan_recv", "chan_select",
     "exec_new", "exec_run", "scope_new", "pool_new", "pool_join",
     "json_get", "json_int", "json_bool", "json_len", "json_has",
-    "tcp_listen", "tcp_accept", "tcp_connect", "tcp_send", "tcp_recv", "tcp_recv_exact", "tcp_recv_timeout", "tcp_close", "tcp_port",
+    "tcp_listen", "tcp_accept", "tcp_connect", "tcp_send", "tcp_recv", "tcp_recv_exact", "tcp_recv_timeout", "tcp_set_nonblocking", "tcp_wait_read", "tcp_try_recv", "tcp_close", "tcp_port",
     // Effectful value builtins: each reads its arguments and returns a value
     // (plain, or a prelude result enum the caller must handle).
     "read_file", "read_file_bytes", "try_read_file_bytes", "write_file", "now_ms", "now_s", "args", "read_stdin", "cwd", "env",

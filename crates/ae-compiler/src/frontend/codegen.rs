@@ -831,6 +831,32 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
 ", ty.c_temp(ctx), h.text, l.text, w.text));
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
+        // Readiness surface: nonblocking mode, a readability wait, and one
+        // nonblocking receive that reports would-block as data.
+        Expr::TcpSetNonblocking(handle, on, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let o = emit_expr(on, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_set_nonblocking({}, {}, {line}, {col});
+", h.text, o.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpWaitRead(handle, wait, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    bool t{id} = ae_net_tcp_wait_read({}, {}, {line}, {col});
+", h.text, w.text));
+            Emitted { text: format!("t{id}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpTryRecv(handle, limit, ty, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_net_tcp_try_recv({}, {}, {line}, {col});
+", ty.c_temp(ctx), h.text, l.text));
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpClose(handle, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;

@@ -247,6 +247,56 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::String))
                 }
+                // Non-blocking mode and readiness (M4.4.02 application
+                // surface): set the socket nonblocking, wait for readability
+                // with a millisecond budget, and try one nonblocking receive
+                // (Err("would block") when nothing is queued, Ok("") at EOF).
+                "tcp_set_nonblocking" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_set_nonblocking expects an i64 handle"));
+                    }
+                    let (on, on_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if on_ty != Type::Bool {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_set_nonblocking expects a bool"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpSetNonblocking(Box::new(handle), Box::new(on), line, column), Type::Int(IntTy::I64)))
+                }
+                "tcp_wait_read" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_wait_read expects an i64 handle"));
+                    }
+                    let (wait, wait_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if wait_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_wait_read expects an i64 millisecond budget"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpWaitRead(Box::new(handle), Box::new(wait), line, column), Type::Bool))
+                }
+                "tcp_try_recv" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_try_recv expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_try_recv expects an i64 limit"));
+                    }
+                    let ty = self.prelude_type("ReadResult");
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpTryRecv(Box::new(handle), Box::new(limit), ty, line, column), ty))
+                }
                 // A receive with a deadline: Ok(data) (empty = EOF) or
                 // Err("timed out"); the timeout applies to this call only.
                 "tcp_recv_timeout" => {

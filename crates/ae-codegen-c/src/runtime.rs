@@ -1950,6 +1950,8 @@ static int (__stdcall *ae_net_tcp_os_send_fn)(ae_net_tcp_socket, const char *, i
 static int (__stdcall *ae_net_tcp_os_recv_fn)(ae_net_tcp_socket, char *, int, int) = NULL;
 static int (__stdcall *ae_net_tcp_os_close_fn)(ae_net_tcp_socket) = NULL;
 static int (__stdcall *ae_net_tcp_os_name_fn)(ae_net_tcp_socket, void *, int *) = NULL;
+static int (__stdcall *ae_net_tcp_os_ioctl_fn)(ae_net_tcp_socket, long, unsigned long *) = NULL;
+static int (__stdcall *ae_net_tcp_os_select_fn)(int, void *, void *, void *, const void *) = NULL;
 static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #else
 #include <sys/socket.h>
@@ -1957,6 +1959,8 @@ static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
 typedef int ae_net_tcp_socket;
 #define AE_NET_TCP_BAD (-1)
 typedef struct sockaddr_in ae_net_tcp_addr;
@@ -1985,6 +1989,8 @@ static void ae_net_tcp_startup(size_t line, size_t column) {
     AE_NET_RESOLVE(os_recv_fn, "recv");
     AE_NET_RESOLVE(os_close_fn, "closesocket");
     AE_NET_RESOLVE(os_name_fn, "getsockname");
+    AE_NET_RESOLVE(os_ioctl_fn, "ioctlsocket");
+    AE_NET_RESOLVE(os_select_fn, "select");
     AE_NET_RESOLVE(last_error_fn, "WSAGetLastError");
 #undef AE_NET_RESOLVE
     unsigned char wsa_data[512];
@@ -2193,6 +2199,72 @@ static inline bool ae_net_tcp_os_timed_out(long code) {
 #else
     return code == EAGAIN || code == EWOULDBLOCK;
 #endif
+}
+static inline int ae_net_tcp_os_set_nonblocking(ae_net_tcp_socket fd, bool on) {
+#ifdef _WIN32
+    unsigned long mode = on ? 1UL : 0UL;
+    return ae_net_tcp_os_ioctl_fn(fd, 0x8004667eL, &mode);
+#else
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0) return -1;
+    if (on) flags |= O_NONBLOCK; else flags &= ~O_NONBLOCK;
+    return fcntl(fd, F_SETFL, flags);
+#endif
+}
+static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms) {
+#ifdef _WIN32
+    struct { unsigned count; ae_net_tcp_socket fd[1]; } set;
+    set.count = 1;
+    set.fd[0] = fd;
+    struct { long seconds; long micros; } tv;
+    tv.seconds = (long)(ms / 1000);
+    tv.micros = (long)((ms % 1000) * 1000);
+    return ae_net_tcp_os_select_fn(0, &set, NULL, NULL, &tv);
+#else
+    struct pollfd probe;
+    probe.fd = fd;
+    probe.events = POLLIN;
+    probe.revents = 0;
+    return poll(&probe, 1, (int)ms);
+#endif
+}
+static inline int64_t ae_net_tcp_set_nonblocking(int64_t handle, bool on, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_set_nonblocking on a closed handle", line, column);
+    if (ae_net_tcp_os_set_nonblocking((ae_net_tcp_socket)(intptr_t)handle, on) != 0) {
+        ae_net_tcp_fail("tcp_set_nonblocking", ae_net_tcp_last_error(), line, column);
+    }
+    return 0;
+}
+static inline bool ae_net_tcp_wait_read(int64_t handle, int64_t ms, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_wait_read on a closed handle", line, column);
+    if (ms < 0 || ms > 3600000) ae_fail_at("tcp_wait_read expects a budget in 0..3600000 ms", line, column);
+    const int ready = ae_net_tcp_os_wait_read((ae_net_tcp_socket)(intptr_t)handle, ms);
+    if (ready < 0) ae_net_tcp_fail("tcp_wait_read", ae_net_tcp_last_error(), line, column);
+    return ready > 0;
+}
+static inline ae_read_result ae_net_tcp_try_recv(int64_t handle, int64_t limit, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_try_recv on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail_at("tcp_try_recv expects a limit in 1..1048576", line, column);
+    char *buffer = (char *)malloc((size_t)limit + 1);
+    if (!buffer) ae_trap("out of memory");
+    const int64_t got = ae_net_tcp_os_recv((ae_net_tcp_socket)(intptr_t)handle, buffer, limit);
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+    if (got < 0) {
+        const long code = ae_net_tcp_last_error();
+        free(buffer);
+        if (ae_net_tcp_os_timed_out(code)) {
+            out.error = ae_str_from_parts("would block", 11, false);
+            return out;
+        }
+        ae_net_tcp_fail("tcp_try_recv", code, line, column);
+    }
+    buffer[got] = 0;
+    out.status = 0;
+    out.text = ae_str_from_parts(buffer, got, true);
+    return out;
 }
 static inline ae_read_result ae_net_tcp_recv_timeout(int64_t handle, int64_t limit, int64_t ms, size_t line, size_t column) {
     if (handle == 0) ae_fail_at("tcp_recv_timeout on a closed handle", line, column);

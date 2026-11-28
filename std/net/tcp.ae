@@ -15,6 +15,13 @@ impl TcpListener {
     pub fn port(&self) -> i64 {
         return tcp_port(self.handle);
     }
+    // Readiness: true when a connection is waiting in the backlog.
+    pub fn wait_read(&self, ms: i64) -> bool {
+        return tcp_wait_read(self.handle, ms);
+    }
+    pub fn set_nonblocking(&self, on: bool) -> () {
+        let _ = tcp_set_nonblocking(self.handle, on);
+    }
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);
         self.handle = 0;
@@ -44,6 +51,19 @@ impl TcpStream {
     }
     pub fn recv(&self, limit: i64) -> string {
         return tcp_recv(self.handle, limit);
+    }
+    pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
+        return tcp_recv_timeout(self.handle, limit, ms);
+    }
+    // Nonblocking receive: Ok(data) (empty at EOF) or Err("would block").
+    pub fn try_recv(&self, limit: i64) -> ReadResult {
+        return tcp_try_recv(self.handle, limit);
+    }
+    pub fn wait_read(&self, ms: i64) -> bool {
+        return tcp_wait_read(self.handle, ms);
+    }
+    pub fn set_nonblocking(&self, on: bool) -> () {
+        let _ = tcp_set_nonblocking(self.handle, on);
     }
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);

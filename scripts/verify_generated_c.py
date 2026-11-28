@@ -275,6 +275,9 @@ def run():
         # A receive deadline publishes Ok or Err("timed out") per call;
         # the deadline state does not leak into the next call.
         ("tests/run/tcp_deadline.ae", b"got quick\nslow: timed out\n0", True),
+        # Nonblocking drain: readiness wait + try_recv (would-block is
+        # data); the drained buffers free at scope exit.
+        ("tests/run/tcp_ready.ae", b"reply done\nempty: would block\n5", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
@@ -317,8 +320,13 @@ def run():
             if options.leak:
                 blocks, leaked = parse_leak(result.stderr)
                 # The C runtime keeps a couple of buffers alive at exit; a real
-                # leak adds a block on top of that baseline.
-                assert blocks == baseline, (name, "allocation blocks retained", blocks, baseline)
+                # leak adds a block on top of that baseline. The bound is
+                # one-sided because a program with threads can release one of
+                # those runtime buffers during thread teardown before the
+                # atexit report races the report itself (observed as a rare
+                # baseline-1 on the socket fixtures); ending below the
+                # baseline is not a leak, adding a block is.
+                assert blocks <= baseline, (name, "allocation blocks retained", blocks, baseline)
                 print(f"  leak blocks={blocks} bytes={leaked}")
             print(f"PASS {source.name}")
 
