@@ -412,6 +412,8 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
             Statement::VecPopField(id, ..) | Statement::VecSortField(id, ..) => { mutated.insert(*id); }
             Statement::Sort(id, ..) | Statement::Reverse(id, ..) | Statement::StrVecPop(id, ..) | Statement::GVecPop(id, ..) => { mutated.insert(*id); }
             Statement::VecSwap(id, _, first, second, ..) => { mutated.insert(*id); walk_expr(first, used, mutated); walk_expr(second, used, mutated); }
+            Statement::VecInsert(id, index, value, ..) => { mutated.insert(*id); walk_expr(index, used, mutated); walk_expr(value, used, mutated); }
+            Statement::VecRemoveAt(id, index, ..) => { mutated.insert(*id); walk_expr(index, used, mutated); }
             Statement::StrVecStore(id, index, value, _, _, _) | Statement::GVecStore(id, index, value, _, _, _) | Statement::SliceStore(id, index, value, _, _, _) => { mutated.insert(*id); walk_expr(index, used, mutated); walk_expr(value, used, mutated); }
             Statement::FieldStore(id, _, _, value, _) => { mutated.insert(*id); walk_expr(value, used, mutated); }
             Statement::Print(printed) => if let Printed::Expr(expr) = printed { walk_expr(expr, used, mutated); },

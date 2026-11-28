@@ -897,6 +897,23 @@ static void ae_strvec_push(ae_strvec *v, ae_string s, size_t line, size_t column
     v->data[v->len] = s;
     v->len = v->len + 1;
 }
+// `insert(v, i, x)`: open a slot at `i` (0..=len) and move `x` in. Growth
+// mirrors push's floor-at-four rule.
+static void ae_strvec_insert(ae_strvec *v, int64_t index, ae_string s, size_t line, size_t column) {
+    if (index < 0 || index > v->len) ae_fail("vector insert index out of bounds", line, column);
+    if (v->len == v->cap) {
+        if (v->cap > INT64_MAX / 2) ae_fail("vector too large", line, column);
+        const int64_t ncap = v->cap < 4 ? 4 : v->cap * 2;
+        ae_string *nd = ae_alloc_resize(v->data, (size_t)ncap * sizeof(ae_string), line, column);
+        v->data = nd;
+        v->cap = ncap;
+    }
+    if (index < v->len) {
+        memmove(&v->data[index + 1], &v->data[index], (size_t)(v->len - index) * sizeof(ae_string));
+    }
+    v->data[index] = s;
+    v->len = v->len + 1;
+}
 static void ae_strvec_pop(ae_strvec *v, size_t line, size_t column) {
     if (v->len == 0) ae_fail("pop from empty vector", line, column);
     v->len = v->len - 1;
@@ -934,6 +951,22 @@ static void ae_strvec_swap(ae_strvec *v, int64_t first, int64_t second, size_t l
     const ae_string temporary = v->data[first];
     v->data[first] = v->data[second];
     v->data[second] = temporary;
+}
+// `remove_at(v, i)`: release the element at `i` (an arena element frees
+// nothing by design) and close the hole. The removed value is not returned:
+// handing it out would alias storage the vector just released.
+static void ae_strvec_remove_at(ae_strvec *v, int64_t index, size_t line, size_t column) {
+    ae_strvec_index(index, v->len, line, column);
+    if (ae_strvec_borrowed(v, &v->data[index])) {
+        v->data[index].ptr = NULL;
+        v->data[index].len = 0;
+    } else {
+        ae_str_release(&v->data[index]);
+    }
+    if (index + 1 < v->len) {
+        memmove(&v->data[index], &v->data[index + 1], (size_t)(v->len - index - 1) * sizeof(ae_string));
+    }
+    v->len = v->len - 1;
 }
 static void ae_strvec_release(ae_strvec *v) {
     for (int64_t i = 0; i < v->len; i++) {
@@ -1273,6 +1306,42 @@ static void ae_gvec_swap(ae_gvec *v, int64_t first, int64_t second, size_t line,
         a[at] = b[at];
         b[at] = temporary;
     }
+}
+// `insert(v, i, x)` for the generic family: element bytes open a slot at
+// `i` (0..=len) and the new element's bytes move in. Capacity grows by the
+// same floor-at-four rule as push.
+static void ae_gvec_insert(ae_gvec *v, int64_t index, const void *elem, size_t line, size_t column) {
+    if (index < 0 || index > v->len) ae_fail("vector insert index out of bounds", line, column);
+    if (v->len == v->cap) {
+        if (v->cap > INT64_MAX / 2) ae_fail("vector too large", line, column);
+        const int64_t ncap = v->cap == 0 ? 4 : v->cap * 2;
+        if ((size_t)ncap > SIZE_MAX / (size_t)v->elem_size) ae_fail("vector too large", line, column);
+        void *nd = ae_alloc_resize(v->data, (size_t)ncap * (size_t)v->elem_size, line, column);
+        v->data = nd;
+        v->cap = ncap;
+    }
+    char *base = (char *)v->data;
+    if (index < v->len) {
+        memmove(base + (size_t)(index + 1) * (size_t)v->elem_size,
+                base + (size_t)index * (size_t)v->elem_size,
+                (size_t)(v->len - index) * (size_t)v->elem_size);
+    }
+    memcpy(base + (size_t)index * (size_t)v->elem_size, elem, (size_t)v->elem_size);
+    v->len = v->len + 1;
+}
+// `remove_at(v, i)`: release the element's own state once (the drop hook),
+// then shift the tail left. The duplicated tail bytes beyond the new length
+// are never released.
+static void ae_gvec_remove_at(ae_gvec *v, int64_t index, size_t line, size_t column) {
+    ae_vec_index(index, v->len, line, column);
+    char *base = (char *)v->data;
+    if (v->drop) v->drop(base + (size_t)index * (size_t)v->elem_size);
+    if (index + 1 < v->len) {
+        memmove(base + (size_t)index * (size_t)v->elem_size,
+                base + (size_t)(index + 1) * (size_t)v->elem_size,
+                (size_t)(v->len - index - 1) * (size_t)v->elem_size);
+    }
+    v->len = v->len - 1;
 }
 static void ae_gvec_release(ae_gvec *v) {
     if (v->drop) {

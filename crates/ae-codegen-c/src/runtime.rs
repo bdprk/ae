@@ -440,6 +440,33 @@ static inline void ae_vec_swap(ae_vec *v, int64_t first, int64_t second, size_t 
         b[at] = temporary;
     }
 }
+// `insert(v, i, x)`: open a slot at `i` (0..=len) and move the new element's
+// bytes in; growth goes through the same reserve helper as push.
+static inline void ae_vec_insert(ae_vec *v, int64_t index, const void *elem, size_t line, size_t column) {
+    if (index < 0 || index > v->len) ae_fail_at("vector insert index out of bounds", line, column);
+    ae_vec_reserve(v, v->len + 1);
+    char *base = (char *)v->data;
+    if (index < v->len) {
+        memmove(base + (size_t)(index + 1) * (size_t)v->elem_size,
+                base + (size_t)index * (size_t)v->elem_size,
+                (size_t)(v->len - index) * (size_t)v->elem_size);
+    }
+    memcpy(base + (size_t)index * (size_t)v->elem_size, elem, (size_t)v->elem_size);
+    v->len += 1;
+}
+// `remove_at(v, i)`: release the element's own state once, then close the
+// hole; the tail shift copies bytes and the stale tail is beyond the length,
+// so nothing is released twice.
+static inline void ae_vec_remove_at(ae_vec *v, int64_t index, size_t line, size_t column) {
+    void *slot = ae_vec_at(v, index, line, column);
+    if (v->drop) v->drop(slot);
+    if (index + 1 < v->len) {
+        memmove((char *)v->data + (size_t)index * (size_t)v->elem_size,
+                (char *)v->data + (size_t)(index + 1) * (size_t)v->elem_size,
+                (size_t)(v->len - index - 1) * (size_t)v->elem_size);
+    }
+    v->len -= 1;
+}
 // A store's slot is resolved before the value is evaluated: `v[i] = <expr>`
 // must report an out-of-bounds index even when the value itself would trap.
 static inline int64_t ae_vec_check(ae_vec *v, int64_t index, size_t line, size_t column) {

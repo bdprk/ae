@@ -1030,6 +1030,80 @@ fn eval_stmts(
                     _ => return Flow::Trap("internal: swap target".to_owned()),
                 }
             }
+            // `insert(v, i, x)`: the open slot accepts index 0..=len; a
+            // string element copies in, an owned element moves in.
+            Statement::VecInsert(id, index_expr, value_expr, elem_ty, line, col) => {
+                let index = match eval_expr(env, index_expr, locals, caller_locals, false) {
+                    Ok(Val::Int(n)) => n,
+                    Ok(_) => return Flow::Trap("internal: insert index type".to_owned()),
+                    Err(f) => return f,
+                };
+                let string_elem = *elem_ty == Type::String;
+                let moving = !string_elem && is_owned_type(*elem_ty, &env.program.structs, &env.program.enums);
+                let value = match eval_expr(env, value_expr, locals, caller_locals, moving) {
+                    Ok(v) => v,
+                    Err(f) => return f,
+                };
+                let in_bounds = |len: usize| index >= 0 && (index as usize) <= len;
+                match locals.get_mut(id) {
+                    Some(Val::VecI(v)) => match value {
+                        Val::Int(n) => {
+                            if !in_bounds(v.len()) { return trap("vector insert index out of bounds", *line, *col); }
+                            v.insert(index as usize, n);
+                        }
+                        _ => return Flow::Trap("internal: vec insert type".to_owned()),
+                    },
+                    Some(Val::VecS(v)) => match value {
+                        Val::Str(s) => {
+                            if !in_bounds(v.len()) { return trap("vector insert index out of bounds", *line, *col); }
+                            v.insert(index as usize, s);
+                        }
+                        _ => return Flow::Trap("internal: vec insert type".to_owned()),
+                    },
+                    Some(Val::VecF(v)) => match value {
+                        Val::Float(x) => {
+                            if !in_bounds(v.len()) { return trap("vector insert index out of bounds", *line, *col); }
+                            v.insert(index as usize, x);
+                        }
+                        _ => return Flow::Trap("internal: vec insert type".to_owned()),
+                    },
+                    Some(Val::VecG(v)) => {
+                        if !in_bounds(v.len()) { return trap("vector insert index out of bounds", *line, *col); }
+                        v.insert(index as usize, value);
+                    }
+                    Some(Val::Moved) => return trap("use of moved vector", *line, *col),
+                    _ => return Flow::Trap("internal: insert target".to_owned()),
+                }
+            }
+            // `remove_at(v, i)`: drop the element and close the hole.
+            Statement::VecRemoveAt(id, index_expr, _, line, col) => {
+                let index = match eval_expr(env, index_expr, locals, caller_locals, false) {
+                    Ok(Val::Int(n)) => n,
+                    Ok(_) => return Flow::Trap("internal: remove_at index type".to_owned()),
+                    Err(f) => return f,
+                };
+                let in_bounds = |len: usize| index >= 0 && (index as usize) < len;
+                match locals.get_mut(id) {
+                    Some(Val::VecI(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.remove(index as usize);
+                    }
+                    Some(Val::VecS(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.remove(index as usize);
+                    }
+                    Some(Val::VecF(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.remove(index as usize);
+                    }
+                    Some(Val::VecG(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.remove(index as usize);
+                    }
+                    Some(Val::Moved) => return trap("use of moved vector", *line, *col),
+                    _ => return Flow::Trap("internal: remove_at target".to_owned()),
+                }
+            }
             Statement::Print(printed) => {
                 match printed {
                     Printed::Text(t) => {
