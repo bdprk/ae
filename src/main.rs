@@ -5,7 +5,7 @@ mod package;
 mod render;
 mod frontend_cache;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -333,6 +333,28 @@ fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBu
     Ok(exe)
 }
 
+/// Every `.ae` file under `dir`, recursively. Hidden directories, `target`,
+/// `worktrees` and `_cache` are skipped: they are build outputs, not source.
+fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Failure> {
+    let entries = fs::read_dir(dir)
+        .map_err(|e| Failure { code: 1, message: format!("cannot read {}: {e}", dir.display()) })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| Failure { code: 1, message: format!("cannot read {}: {e}", dir.display()) })?;
+        let path = entry.path();
+        let file_type = entry.file_type()
+            .map_err(|e| Failure { code: 1, message: format!("cannot inspect {}: {e}", path.display()) })?;
+        if file_type.is_dir() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || matches!(name.as_ref(), "target" | "worktrees" | "_cache") { continue; }
+            collect_ae_files(&path, out)?;
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "ae") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
 fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Result<u8, String> {
     let entries = cache_root().join("entries");
     let frontend_entries = cache_root().join("frontend");
@@ -530,21 +552,36 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         }
         if rest.len() != 1 { return Err(Failure::usage(USAGE)); }
         let started = Instant::now();
-        let path = Path::new(rest[0]);
+        let target = Path::new(rest[0]);
+        // A directory formats/checks every `.ae` file beneath it (one run for
+        // a package tree); a file keeps the single-file behaviour.
+        let files = if target.is_dir() {
+            let mut files = Vec::new();
+            collect_ae_files(target, &mut files)?;
+            files.sort();
+            files
+        } else {
+            vec![target.to_path_buf()]
+        };
         if check {
-            let would_change = fmt::fmt_check_path(path)?;
+            let mut would_change = 0usize;
+            for path in &files {
+                if fmt::fmt_check_path(path)? {
+                    eprintln!("would reformat {}", path.display());
+                    would_change += 1;
+                }
+            }
             if timings_enabled() {
-                eprintln!("ae timing: fmt_check_ms={:.3} (would_change={would_change})", started.elapsed().as_secs_f64() * 1000.0);
+                eprintln!("ae timing: fmt_check_ms={:.3} (files={}, would_change={would_change})", started.elapsed().as_secs_f64() * 1000.0, files.len());
             }
-            if would_change {
-                eprintln!("would reformat {}", path.display());
-                return Ok(1);
-            }
-            return Ok(0);
+            return Ok(if would_change > 0 { 1 } else { 0 });
         }
-        let changed = fmt::fmt_path(path)?;
+        let mut any_changed = false;
+        for path in &files {
+            any_changed |= fmt::fmt_path(path)?;
+        }
         if timings_enabled() {
-            eprintln!("ae timing: fmt_ms={:.3} (changed={changed})", started.elapsed().as_secs_f64() * 1000.0);
+            eprintln!("ae timing: fmt_ms={:.3} (files={}, changed={any_changed})", started.elapsed().as_secs_f64() * 1000.0, files.len());
         }
         return Ok(0);
     }
