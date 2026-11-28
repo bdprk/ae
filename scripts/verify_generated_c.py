@@ -243,6 +243,8 @@ def run():
         # The for-in field form: the loop reads views; the builder's vec
         # releases once at scope exit.
         ("tests/run/text_builder_forin.ae", b"alpha, beta, gamma", True),
+        # Counter::total reads every count through the view surface.
+        ("tests/run/counter_total.ae", b"3\n2\n1", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
