@@ -10,7 +10,7 @@
 //! sandbox seeded with the same files, so relative paths and directory
 //! listings compare.
 //!
-//! The floor is 51 of 51 examples.
+//! The floor is 52 of 52 examples.
 
 use std::fs;
 use std::io::Write as _;
@@ -26,7 +26,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Examples the gate builds and runs at this slice. Raise with coverage;
 /// never lower without a ledger entry.
-const PASS_FLOOR: usize = 51;
+const PASS_FLOOR: usize = 52;
 
 const INPUT: &str = "alpha 3\nbeta 5\ngamma 8\nalpha line\n";
 
