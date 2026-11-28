@@ -284,6 +284,9 @@ def run():
         # Half-close: the client shuts its write side after the request and
         # still reads the server reply.
         ("tests/run/tcp_half_close.ae", b"done\n5", True),
+        # UDP: two loopback datagrams (one each way); the receive buffers
+        # free at scope exit.
+        ("tests/run/udp_echo.ae", b"ping\nping", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

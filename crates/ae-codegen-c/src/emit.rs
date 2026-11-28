@@ -1071,6 +1071,33 @@ fn emit_intrinsic(
             finish_value(out, body, types, destination, target,
                 &format!("ae_net_tcp_shutdown_write((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        "udp_bind" => {
+            let port = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_udp_bind((int64_t)({port}), (size_t){line}, (size_t){column})"))
+        }
+        "udp_port" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_udp_port((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
+        "udp_send_to" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let host = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let port = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
+            let text = arg_exprs.get(3).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_net_udp_send_to((int64_t)({handle}), {host}, (int64_t)({port}), {text}, (size_t){line}, (size_t){column})");
+            for release in string_temp_releases(body, args) {
+                let _ = writeln!(out, "    {release};");
+            }
+            finish_value(out, body, types, destination, target, &call)
+        }
+        "udp_recv_from" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let limit = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_udp_recv_from((int64_t)({handle}), (int64_t)({limit}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_close" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,

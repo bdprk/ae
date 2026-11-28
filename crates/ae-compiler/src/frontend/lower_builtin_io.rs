@@ -247,6 +247,69 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::String))
                 }
+                // UDP datagrams: bind loopback, send to a host/port, and
+                // receive one datagram (blocking; an empty datagram is legal,
+                // so there is no EOF value).
+                "udp_bind" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (port, port_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if port_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("udp_bind expects an i64 port"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UdpBind(Box::new(port), line, column), Type::Int(IntTy::I64)))
+                }
+                "udp_port" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("udp_port expects an i64 handle"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UdpPort(Box::new(handle), line, column), Type::Int(IntTy::I64)))
+                }
+                "udp_send_to" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 4)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("udp_send_to expects an i64 handle"));
+                    }
+                    let (host, host_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if !matches!(host_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("udp_send_to expects a host string"));
+                    }
+                    let (port, port_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if port_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("udp_send_to expects an i64 port"));
+                    }
+                    let (text, text_ty) = self.lower_scalar_body_expression(&arguments[3], slots)?;
+                    if !matches!(text_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[3].range.end);
+                        return Err(self.fail("udp_send_to expects a string or string view"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UdpSendTo(Box::new(handle), Box::new(host), Box::new(port), Box::new(text), line, column), Type::Int(IntTy::I64)))
+                }
+                "udp_recv_from" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("udp_recv_from expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("udp_recv_from expects an i64 limit"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UdpRecvFrom(Box::new(handle), Box::new(limit), line, column), Type::String))
+                }
                 // Half-close: stop sending while the peer may still reply.
                 "tcp_shutdown_write" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
