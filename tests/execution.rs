@@ -11952,3 +11952,45 @@ fn pure_backend_flag_builds_and_runs_the_same_program() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+// M5.3.02/03 rehearsal: the query engine's first real consumer. `ae cache
+// query` runs the incremental engine's parse/interface/check queries over a
+// file and its direct imports; the output records the dependency edges the
+// engine captured and the public interface fingerprints it computed, without
+// touching what `build` caches.
+#[test]
+fn cache_query_records_import_edges_and_interface_fingerprints() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("counter_std.ae");
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("cache")
+        .arg("query")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    let field = |name: &str| -> String {
+        stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{name}: ")))
+            .unwrap_or_else(|| panic!("missing '{name}' in: {stdout}"))
+            .to_owned()
+    };
+    assert_eq!(field("imports"), "1", "{stdout}");
+    assert_eq!(field("imported interfaces"), "1", "{stdout}");
+    assert!(field("dependencies").parse::<usize>().unwrap() >= 2, "{stdout}");
+    assert_eq!(field("parse executions"), "2", "{stdout}");
+    assert_eq!(field("check executions"), "1", "{stdout}");
+    // The fingerprints render as deterministic hex: the same run twice
+    // produces them byte-identically.
+    let again = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("cache")
+        .arg("query")
+        .arg(&fixture)
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&again.stdout).replace("\r\n", "\n"), stdout);
+}
