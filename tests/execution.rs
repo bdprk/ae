@@ -11994,3 +11994,32 @@ fn cache_query_records_import_edges_and_interface_fingerprints() {
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&again.stdout).replace("\r\n", "\n"), stdout);
 }
+
+// M5.3 rehearsal: with AE_QUERY_VERIFY=1 the check route also runs the
+// incremental query engine over the entry and its direct imports; an engine
+// disagreement is an internal note on stderr. The accepted corpus must
+// produce zero such notes.
+#[test]
+fn query_engine_verify_rehearsal_has_no_disagreements() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("counter_std.ae");
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("check")
+        .arg(&fixture)
+        .env("AE_QUERY_VERIFY", "1")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("internal:"), "query engine disagreement: {stderr}");
+    // Without the variable the hook costs nothing and the check still passes.
+    let quiet = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("check")
+        .arg(&fixture)
+        .env_remove("AE_QUERY_VERIFY")
+        .output()
+        .unwrap();
+    assert!(quiet.status.success());
+}

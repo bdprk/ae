@@ -8,6 +8,7 @@ ae-codegen-c = { path = "../ae-codegen-c" }
 ae-layout = { path = "../ae-layout" }
 ae-mir = { path = "../ae-mir" }
 ae-resolve = { path = "../ae-resolve" }
+ae-query = { path = "../ae-query" }
 ae-syntax = { path = "../ae-syntax" }
 ae-span = { path = "../ae-span" }
 ae-ty = { path = "../ae-ty" }
