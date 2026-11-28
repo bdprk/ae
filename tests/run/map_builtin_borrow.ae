@@ -1,0 +1,10 @@
+fn main() {
+    var counts = map_new();
+    let _i = map_inc(counts, "alpha", 5);
+    print(map_has(&counts, "alpha"));
+    let got = map_get(&counts, "alpha");
+    match got {
+        IntResult::Ok(n) => { print(n); }
+        IntResult::Err(reason) => { print("missing " + reason); }
+    }
+}
