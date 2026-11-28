@@ -251,7 +251,21 @@ impl<'a> Parser<'a> {
                     self.expect_resolved_builtin_arity(expression, arguments, expected)?;
                     // The map argument is a bare map variable, or a map field of
                     // a struct *variable* (the borrow stays statement-scoped).
-                    let (map, map_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    // A `&name` borrow argument (ADR-0245) names the same
+                    // binding; the calls already take it by pointer.
+                    let map_argument = match &arguments[0].kind {
+                        ae_syntax::expression::ExpressionKind::BorrowArgument { name: borrowed, fields, .. } if fields.is_empty() => {
+                            let &(slot, _, ty) = self.names.get(borrowed.as_str()).ok_or_else(|| {
+                                self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
+                            })?;
+                            self.seek_scalar_offset(arguments[0].range.start);
+                            let (line, column) = self.position();
+                            Expr::Variable(slot, ty, line, column)
+                        }
+                        _ => self.lower_scalar_body_expression(&arguments[0], slots)?.0,
+                    };
+                    let map_ty = crate::frontend::mir::expr_type(&map_argument, self.ctx);
+                    let map = map_argument;
                     let kind = map_kind_of(map_ty, self.ctx);
                     let place = match (&map, map_ty) {
                         (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapOf(_)) => MapPlace::Var(*id, kind),
