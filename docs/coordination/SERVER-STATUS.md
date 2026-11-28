@@ -19,6 +19,73 @@
 | s1 | `9907ce26` | 695-class workspace: **693 passed / 2 failed / 3 ignored** across all 49 test binaries (`--no-fail-fast`, log `suite2.log`); gates green incl. corpus gate, diagnostic parity, route coverage |
 | s2 | `9bfc9f86` | **695 passed / 0 failed / 3 ignored**, all 49 binaries ok, exit 0 (log `/data/home/ae-relay2/suite.log`) |
 | s3 | `a35c8de9` | **695 passed / 0 failed / 3 ignored**, all 49 binaries ok, exit 0 (log `/data/home/ae-relay3/suite.log`) |
+| s4 | `d86d8869` | **689 passed / 6 failed / 3 ignored** (`--no-fail-fast`, `/data/home/ae-relay4/suite2.log`) — **regressions landed between a35c8de9 and d86d8869**, four root causes below; needs the main agent |
+
+### s4 findings — four root causes behind the six failures (2026-11-29)
+
+All diagnoses below were reproduced on the relay host with the relay's own
+builds; repro C files are preserved at `/data/home/ae-relay4/repro/`
+(`rc.c` pure, `rc_leg.c` legacy). Relay did not edit any code.
+
+**ROOT A — P0, legacy-runtime heap corruption.** `run_snapshots` fails on
+`tests/run/reader_cursor.ae` (when its file exists) because the LEGACY
+emitted C aborts under glibc (`corrupted size vs. prev_size`, exit
+134/SIGABRT). ASan on the legacy build pinpoints it:
+
+```
+ERROR: AddressSanitizer: heap-buffer-overflow ... WRITE of size 8
+    #1 ae_gvec_push /tmp/rc_leg.c:288
+    #2 ae_read_file_bytes_into /tmp/rc_leg.c:408
+0x502000000031 is located 0 bytes after 1-byte region [0x...030,0x...031)
+allocated by ... realloc ... ae_gvec_push /tmp/rc_leg.c:284
+```
+
+Mechanism: `ae_read_file_bytes_into` (the P4.2 file-bytes helper) seeds
+`ae_gvec out = { NULL, 0, 0, sizeof(int64_t), NULL }` — cap 0 — and
+pushes immediately; in `ae_gvec_push` the degenerate growth computes
+`ncap = v->cap * 2 = 0`, `ae_alloc_resize(data, 0)` is
+`realloc(NULL, 0)` (glibc: a minimal chunk; ASan: a 1-byte region), and
+the `memcpy` then writes 8 bytes into it. Every fixture-pushed vector
+elsewhere pre-reserves capacity, so only the new file-bytes path hits
+it. Suggested one-line fix for the main agent: `ncap = v->cap == 0 ? 4 :
+v->cap * 2` (or `cap * 2 + 1`) in `ae_gvec_push`. Masked on Windows by
+MinGW allocator slack (8 bytes fit the minimum chunk), fatal on glibc.
+The PURE backend is clean at -O0/-O1/ASan on the same fixture.
+
+**ROOT B — fixture not self-contained on a fresh checkout.** The same
+`reader_cursor.ae` writes to relative `work/repro/rt4.txt` and ignores
+the write result; `try_write_file` does not create parent directories.
+`/work/` is gitignored, so the main agent's tree carries it (tests pass
+locally) while any fresh checkout — this relay's, and CI's — gets
+`e1 cannot open file` / `e2 cannot open file`. This alone breaks
+`run_snapshots` and `pure_mir_c11_pipeline_matches_fixture_output`
+(expected `2\n4\ndone`, actual the e1/e2 lines) in a clean tree. Fix:
+have the fixture (or the write helper) create the directories.
+
+**ROOT C — compiler panic (crash, not a diagnostic).**
+`emit_mir_runs_clean_on_the_run_suite` fails:
+
+```
+emit-mir failed on /data/home/ae-relay4/tests/run/map_field_borrow.ae:
+thread '<unnamed>' panicked at crates/ae-ty/src/interner.rs:37:26:
+index out of bounds: the len is 0 but the index is 0
+```
+
+`map_field_borrow.ae` (9908152b) emitted fine at a35c8de9 (s3 suite
+green); one of the P3.4 map-borrow slices
+(`3cefa5ea`/`1e3fc9a2`/`9d68ed16`, a35c8de9..d86d8869) introduced the
+out-of-bounds interner access on the emit-mir route.
+
+**ROOT D — check-layer drift from the method/prelude widenings.**
+`invalid_prelude_usage_is_rejected`: `print(to_string("x"))` is now
+ACCEPTED by check (the test pins rejection; likely the `&string`-argument
+admission from `6dc1212e` reached the prelude spelling).
+`float_rejections_keep_conversions_explicit`: `to_string(true)` is still
+rejected but with wording the test no longer pins (`to_string expects an
+i64, f64, string or string view`). `unrouted_bodies_are_diagnostics`:
+the pinned program now produces `a statement that only calls a function
+must end with '?'` where the test expects ok or a "legacy body parser"
+diagnostic — the bare method-call statement change (`132871d9`).
 
 ### The s1 failures were stale pins, already fixed by slice 101
 
