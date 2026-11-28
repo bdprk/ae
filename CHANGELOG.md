@@ -13,6 +13,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - **An index may follow a call result** (`raw.deref()[0]`, `len(raw.deref())`) — heap views read unbound, byte-identically across the three execution routes.
 - **The interpreter answers frame-slot pointer operations**: scalar `ptr_drop_in_place` (reads nothing, returns 0) and `ptr_write` through `&v as *mut T` slots.
 
+- **`map[string, string]`** — the container ladder's string rung. `strmap_new()` builds the map; `m[key] = value` copies both strings into the table's own storage; `map_get` returns the existing `ReadResult` family whose Ok payload is a fresh owned copy (a read stays valid while the map is later mutated); `map_has`/`map_remove`/`keys`/`map_values`/`len` work unchanged; `map_inc` is rejected with a defined message; `&map[string, string]` parameters read and count through the borrow surface. `map_values(m)` lists the stored values in key byte order (a fresh vector; string values are owned copies), so index `i` pairs with `keys(m)[i]`.
+- **Vector editing primitives** — `swap(v, i, j)` exchanges two elements in place (any element kind; both indices bounds-checked before the exchange), `insert(v, i, x)` opens a slot at 0..=len and moves the value in under push's ownership rules, and `remove_at(v, i)` releases the removed element exactly once and closes the hole (it returns no value, so a caller cannot alias released storage). `Counter::top(n)` in `std/alloc/map.ae` ranks the n most frequent words with a selection sort over these primitives.
+
 ### Added — language
 
 - **`unsafe` blocks and `unsafe fn`** (M2.12, ADR-0207). Dereferencing a raw pointer and calling an `unsafe fn` require an enclosing `unsafe` block; an `unsafe fn` declaration requires a doc comment naming its preconditions. `unsafe fn` bodies do not behave like implicit `unsafe` blocks.
@@ -22,6 +25,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - **`#[repr(C)]` structs** — fixes field order and C padding rules; required for any struct crossing the FFI boundary by value. Rejected on generic structs and structs with owned fields (owned values live in heap slots instead, ADR-0245). Layout is pinned by the compile-time queries `c_size_of[T]()` and `c_offset_of[T]("field")` — scalar, `#[repr(C)]` struct, enum, `string` (24/8), `vec[E]` and `map[K, V]` (40/8) spellings — evaluated to constants.
 - **Channel cancellation** (M4.3.05). `chan_select` ranks a closed arm above an arm that merely holds a value, so closing a dedicated channel cancels a waiting receiver without consuming anything: the pending value stays in the channel for the next receiver, whether it was buffered or parked in a rendezvous send (`spec/concurrency.md` §11).
 - **Thread failure propagation** (M4.1.06, ADR-0217). A failure inside a spawned body stops only that thread and is reported by the `wait` that joins it: same `ae:<line>:<column>: <message>` line and exit status 1 as an immediate abort, after the join completed, so siblings joined first finish their work. A failure no one waits for still ends the process at exit.
+
+### Added — tooling
+
+- **`ae fmt --check <file.ae>`** reports whether formatting would change the file without touching it: exit 0 when the file is already formatted, exit 1 with `would reformat <path>` on stderr when it is not. The check and write forms share the same read/lex/format path, so they cannot disagree.
 
 ### Added — diagnostics
 
