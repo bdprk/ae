@@ -1429,8 +1429,11 @@ static ae_strvec ae_maps_values(const ae_maps *m, size_t line, size_t column) {
 // with the same flags on both platforms. On POSIX the socket calls are libc.
 // unit: ae_net_tcp_socket
 #ifdef _WIN32
-extern void *LoadLibraryW(const uint16_t *name); /* win32-declared */
-extern void *GetProcAddress(void *module, const char *name); /* win32-declared */
+// The loader is imported under private C names with assembler labels: the
+// symbols are the Win32 ones, but the declarations cannot collide with
+// <windows.h> when another kept unit (threads, clocks) forces that header in.
+extern void *ae_net_win_load_library(const uint16_t *name) __asm__("LoadLibraryW"); /* win32-declared */
+extern void *ae_net_win_get_proc(void *module, const char *name) __asm__("GetProcAddress"); /* win32-declared */
 typedef uintptr_t ae_net_tcp_socket;
 #define AE_NET_TCP_BAD ((uintptr_t)~(uintptr_t)0)
 typedef struct { int16_t family; uint16_t port; uint32_t addr; char zero[8]; } ae_net_tcp_addr;
@@ -1473,9 +1476,9 @@ static void ae_net_tcp_startup(size_t line, size_t column) {
     (void)line; (void)column;
 #ifdef _WIN32
     if (ae_net_tcp_started) return;
-    ae_net_tcp_lib = LoadLibraryW((const uint16_t *)L"ws2_32.dll");
+    ae_net_tcp_lib = ae_net_win_load_library(L"ws2_32.dll");
     if (!ae_net_tcp_lib) ae_fail("tcp: ws2_32.dll unavailable", line, column);
-#define AE_NET_RESOLVE(fn, name) do { *(void **)(&ae_net_tcp_##fn) = GetProcAddress(ae_net_tcp_lib, name); if (!ae_net_tcp_##fn) ae_fail("tcp: ws2_32.dll is missing " name, line, column); } while (0)
+#define AE_NET_RESOLVE(fn, name) do { void *resolved = ae_net_win_get_proc(ae_net_tcp_lib, name); if (!resolved) ae_fail("tcp: ws2_32.dll is missing " name, line, column); memcpy(&ae_net_tcp_##fn, &resolved, sizeof resolved); } while (0)
     AE_NET_RESOLVE(wsa_startup, "WSAStartup");
     AE_NET_RESOLVE(os_socket_fn, "socket");
     AE_NET_RESOLVE(os_setsockopt_fn, "setsockopt");
