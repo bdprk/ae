@@ -907,6 +907,15 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
 ", h.text, l.text));
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::UdpRecvTimeout(handle, limit, wait, ty, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_net_udp_recv_timeout({}, {}, {}, {line}, {col});
+", ty.c_temp(ctx), h.text, l.text, w.text));
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpClose(handle, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;

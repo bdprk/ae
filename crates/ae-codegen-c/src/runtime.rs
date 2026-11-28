@@ -2426,6 +2426,34 @@ static inline int64_t ae_net_udp_send_to(int64_t handle, ae_str host, int64_t po
     if (sent < 0) ae_net_tcp_fail("udp_send_to", ae_net_tcp_last_error(), line, column);
     return sent;
 }
+static inline ae_read_result ae_net_udp_recv_timeout(int64_t handle, int64_t limit, int64_t ms, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("udp_recv_timeout on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail_at("udp_recv_timeout expects a limit in 1..1048576", line, column);
+    if (ms < 1 || ms > 3600000) ae_fail_at("udp_recv_timeout expects a deadline in 1..3600000 ms", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    ae_net_tcp_os_timeout(fd, ms);
+    char *buffer = (char *)malloc((size_t)limit + 1);
+    if (!buffer) ae_trap("out of memory");
+    const int64_t got = ae_net_tcp_os_recvfrom(fd, buffer, limit);
+    const long code = got < 0 ? ae_net_tcp_last_error() : 0;
+    ae_net_tcp_os_timeout(fd, 0);
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+    if (got < 0) {
+        free(buffer);
+        if (ae_net_tcp_os_timed_out(code)) {
+            out.error = ae_str_from_parts("timed out", 9, false);
+            return out;
+        }
+        ae_net_tcp_fail("udp_recv_timeout", code, line, column);
+    }
+    buffer[got] = 0;
+    out.status = 0;
+    out.text = ae_str_from_parts(buffer, got, true);
+    return out;
+}
 static inline ae_str ae_net_udp_recv_from(int64_t handle, int64_t limit, size_t line, size_t column) {
     if (handle == 0) ae_fail_at("udp_recv_from on a closed handle", line, column);
     if (limit < 1 || limit > 1048576) ae_fail_at("udp_recv_from expects a limit in 1..1048576", line, column);

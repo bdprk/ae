@@ -1,0 +1,21 @@
+// tests/run/udp_timeout.ae
+// A datagram receive deadline: the first receive has nothing queued and times
+// out; the second finds the datagram the other socket sends.
+use "../../std/net/udp.ae";
+
+fn main() {
+    let server = udp_socket(0);
+    let port = server.port();
+    var client = udp_socket(0);
+    let idle = server.recv_timeout(8, 100);
+    match idle {
+        ReadResult::Ok(text) => { print("unexpected " + text); }
+        ReadResult::Err(reason) => { print("slow: " + reason); }
+    }
+    let _w = client.send_to("127.0.0.1", port, "ping");
+    let got = server.recv_timeout(8, 1000);
+    match got {
+        ReadResult::Ok(text) => { print(text); }
+        ReadResult::Err(reason) => { print("late: " + reason); }
+    }
+}

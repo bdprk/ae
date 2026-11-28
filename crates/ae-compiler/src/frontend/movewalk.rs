@@ -645,6 +645,11 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             if let Some(violation) = walk_expr(c, moved) { return Some(violation); }
             walk_expr(d, moved)
         }
+        Expr::UdpRecvTimeout(a, b, c, ..) => {
+            if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
+            if let Some(violation) = walk_expr(b, moved) { return Some(violation); }
+            walk_expr(c, moved)
+        }
         Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) | Expr::TcpAcceptTimeout(a, b, ..) | Expr::UdpRecvFrom(a, b, ..) => {
             if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
             walk_expr(b, moved)

@@ -548,6 +548,7 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::UdpPort(handle, ..) => ("udp_port", vec![lower_operand(handle, bindings, lowering)]),
         Expr::UdpSendTo(handle, host, port, text, ..) => ("udp_send_to", vec![lower_operand(handle, bindings, lowering), lower_operand(host, bindings, lowering), lower_operand(port, bindings, lowering), lower_operand(text, bindings, lowering)]),
         Expr::UdpRecvFrom(handle, limit, ..) => ("udp_recv_from", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
+        Expr::UdpRecvTimeout(handle, limit, wait, ..) => ("udp_recv_timeout", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering), lower_operand(wait, bindings, lowering)]),
         Expr::TcpWaitRead(handle, wait, ..) => ("tcp_wait_read", vec![lower_operand(handle, bindings, lowering), lower_operand(wait, bindings, lowering)]),
         Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
@@ -762,7 +763,7 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::UdpRecvFrom(..) => Type::String,
-        Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) => *ty,
+        Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,
         Expr::TcpSetNonblocking(..) | Expr::TcpShutdownWrite(..)        | Expr::UdpBind(..) | Expr::UdpPort(..) | Expr::UdpSendTo(..) => Type::Int(IntTy::I64),
         Expr::TcpWaitRead(..) => Type::Bool,
     }
