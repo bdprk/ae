@@ -260,6 +260,9 @@ def run():
         # `insert`/`remove_at`: the owned-struct element moves in and the
         # removed element releases exactly once.
         ("tests/run/vec_edit.ae", b"5\n3\n2\n5\n3\nbeta\nbeta\n2\nb\ndrop a\n2\ndrop b\ndrop c", True),
+        # `values(m)`: the value vector (with its string copies for the
+        # string map) must release once at scope exit.
+        ("tests/run/map_values.ae", b"2\n1.5\n2.25\nfirst\nsecond\n3\n5\nbeta=5", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

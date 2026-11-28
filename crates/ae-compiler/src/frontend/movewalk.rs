@@ -664,7 +664,7 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             violation
         }
         // map_keys borrows its map; run_command borrows its argument vector.
-        Expr::MapKeys(place, ..) => moved.read(place.slot()),
+        Expr::MapKeys(place, ..) | Expr::MapValues(place, ..) => moved.read(place.slot()),
         Expr::RunCommand(program, vid, ..) => {
             let program_result = walk_expr(program, moved);
             let args_result = moved.read(*vid);

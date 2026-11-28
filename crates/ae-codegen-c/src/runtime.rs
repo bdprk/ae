@@ -1885,6 +1885,47 @@ static inline ae_maps ae_maps_take(ae_maps *m) {
     return out;
 }
 
+// ---- Map values as vectors --------------------------------------------------
+// values(m) walks the key set in byte order (matching keys()) and copies each
+// value; a string value is an owned copy. The scalar map stores f64 values as
+// bits, so the f64 accessor converts on the way out.
+static inline ae_vec ae_map_values(const ae_map *m) {
+    ae_vec out = ae_vec_new((int64_t)sizeof(int64_t), NULL);
+    ae_vec keys = ae_map_keys(m);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t value = 0;
+        const ae_str key = *(const ae_str *)ae_vec_at(&keys, i, 0, 0);
+        (void)ae_map_lookup(m, key, &value);
+        ae_vec_push(&out, &value);
+    }
+    ae_vec_release(&keys);
+    return out;
+}
+static inline ae_vec ae_map_values_f64(const ae_map *m) {
+    ae_vec out = ae_vec_new((int64_t)sizeof(double), NULL);
+    ae_vec keys = ae_map_keys(m);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t bits = 0;
+        double value = 0.0;
+        const ae_str key = *(const ae_str *)ae_vec_at(&keys, i, 0, 0);
+        if (ae_map_lookup(m, key, &bits)) memcpy(&value, &bits, sizeof value);
+        ae_vec_push(&out, &value);
+    }
+    ae_vec_release(&keys);
+    return out;
+}
+static inline ae_vec ae_maps_values(const ae_maps *m) {
+    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
+    ae_vec keys = ae_maps_keys(m);
+    for (int64_t i = 0; i < keys.len; i++) {
+        ae_str value = {0};
+        const ae_str key = *(const ae_str *)ae_vec_at(&keys, i, 0, 0);
+        if (ae_maps_get_copy(m, key, &value)) ae_vec_push(&out, &value);
+    }
+    ae_vec_release(&keys);
+    return out;
+}
+
 // Wrapping/saturating/checked integer helpers (the `wrapping_*`,
 // `saturating_*` and `checked_*` methods). GCC and Clang both provide the
 // overflow builtins, so the helper family is one macro set instantiated per

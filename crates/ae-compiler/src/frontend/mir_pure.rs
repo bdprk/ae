@@ -2046,6 +2046,7 @@ impl<'a> PureMirBuilder<'a> {
                 ("map_inc", vec![p_op, k_op, v_op])
             }
             Expr::MapKeys(p, ..) => ("map_keys", vec![self.lower_map_place(p)]),
+            Expr::MapValues(p, ..) => ("map_values", vec![self.lower_map_place(p)]),
             Expr::RunCommand(prog, vid, ..) => {
                 let prog_op = self.lower_operand(prog);
                 let vec_ty = vector_ty(self.ctx, Type::String, false);
