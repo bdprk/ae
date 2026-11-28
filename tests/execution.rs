@@ -12056,3 +12056,40 @@ fn fmt_check_reports_without_rewriting() {
     assert!(clean.stderr.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// `ae fmt` over a directory walks every .ae file beneath it (skipping build
+// output directories), and `--check` reports every file that would change.
+#[test]
+fn fmt_directory_modes_walk_nested_files() {
+    let dir = std::env::temp_dir().join(format!("ae_fmt_dir_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let first = dir.join("a.ae");
+    let second = dir.join("sub").join("b.ae");
+    std::fs::write(&first, "fn main(){print(1+2);}\n").unwrap();
+    std::fs::write(&second, "fn add(a:i64,b:i64)->i64{return a+b;}\n").unwrap();
+
+    let check = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fmt", "--check"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(check.status.code(), Some(1), "{}", String::from_utf8_lossy(&check.stderr));
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(stderr.contains("a.ae") && stderr.contains("b.ae"), "{stderr}");
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "fn main(){print(1+2);}\n");
+
+    let write = Command::new(env!("CARGO_BIN_EXE_ae")).arg("fmt").arg(&dir).output().unwrap();
+    assert!(write.status.success(), "{}", String::from_utf8_lossy(&write.stderr));
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), "fn main() { print(1 + 2); }\n");
+    assert_eq!(std::fs::read_to_string(&second).unwrap(), "fn add(a: i64, b: i64) -> i64 { return a + b; }\n");
+
+    let clean = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fmt", "--check"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(clean.status.success());
+    assert!(clean.stderr.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
