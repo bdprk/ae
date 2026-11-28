@@ -639,6 +639,10 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             if let Some(violation) = walk_expr(b, moved) { return Some(violation); }
             walk_expr(c, moved)
         }
+        Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) => {
+            if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
+            walk_expr(b, moved)
+        }
         Expr::SliceView(id, _, start, end, ..) => {
             let base = moved.read(*id);
             let left = walk_expr(start, moved);

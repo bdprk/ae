@@ -541,6 +541,9 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::TcpRecv(handle, limit, ..) => ("tcp_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpRecvExact(handle, limit, ..) => ("tcp_recv_exact", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpRecvTimeout(handle, limit, wait, ..) => ("tcp_recv_timeout", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering), lower_operand(wait, bindings, lowering)]),
+        Expr::TcpSetNonblocking(handle, on, ..) => ("tcp_set_nonblocking", vec![lower_operand(handle, bindings, lowering), lower_operand(on, bindings, lowering)]),
+        Expr::TcpWaitRead(handle, wait, ..) => ("tcp_wait_read", vec![lower_operand(handle, bindings, lowering), lower_operand(wait, bindings, lowering)]),
+        Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
         Expr::TcpPort(handle, ..) => ("tcp_port", vec![lower_operand(handle, bindings, lowering)]),
         Expr::RunCommand(program, vid, ..) => ("run_command", vec![lower_operand(program, bindings, lowering), MirOperand::Place(MirPlace::Local(*vid, vector_type(lowering.ctx, Type::String, false)))]),
@@ -753,7 +756,9 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) => Type::String,
-        Expr::TcpRecvTimeout(_, _, _, ty, ..) => *ty,
+        Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) => *ty,
+        Expr::TcpSetNonblocking(..) => Type::Int(IntTy::I64),
+        Expr::TcpWaitRead(..) => Type::Bool,
     }
 }
 
