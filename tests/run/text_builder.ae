@@ -1,0 +1,26 @@
+struct TextBuilder {
+    parts: vec[string],
+}
+
+impl TextBuilder {
+    fn new() -> TextBuilder {
+        return TextBuilder { parts: strvec_new() };
+    }
+
+    fn append(&mut self, piece: &string) -> () {
+        push(self.parts, piece + "");
+    }
+
+    fn size(&self) -> i64 {
+        return len(self.parts);
+    }
+}
+
+fn main() {
+    var b = TextBuilder::new();
+    b.append("alpha");
+    b.append("beta");
+    b.append("gamma");
+    print(b.size());
+    print(b.parts[1]);
+}
