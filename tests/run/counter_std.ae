@@ -1,0 +1,16 @@
+use "../../std/alloc/map.ae";
+
+fn main() {
+    var c = Counter::new();
+    let _a = c.bump("the");
+    let _b = c.bump("the");
+    let _d = c.bump("fox");
+    let _e = c.add("fox", 2);
+    print(c.count("the"));
+    print(c.count("fox"));
+    print(c.count("missing"));
+    let words = c.words();
+    for w in words {
+        print(w);
+    }
+}

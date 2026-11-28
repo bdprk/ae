@@ -278,9 +278,10 @@ impl<'a> Parser<'a> {
                         // emitters, which materialize the borrow pointer.
                         (_, t) if matches!(t, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind),
                         (Expr::Field(base, fname, t), _) if matches!(*t, Type::MapOf(_)) => match **base {
-                            // A `&mut self` receiver's C form is the struct
-                            // pointer: its field access goes through `->`.
-                            Expr::Variable(id, Type::StructMut(_), ..) => MapPlace::FieldPtr(id, fname.clone(), kind),
+                            // A `&self`/`&mut self` receiver's C form is
+                            // the struct pointer: its field access goes
+                            // through `->`.
+                            Expr::Variable(id, Type::StructMut(_) | Type::StructRef(_), ..) => MapPlace::FieldPtr(id, fname.clone(), kind),
                             Expr::Variable(id, ..) => MapPlace::Field(id, fname.clone(), kind),
                             _ => {
                                 self.seek_scalar_offset(arguments[0].range.end);
