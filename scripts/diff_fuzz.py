@@ -164,7 +164,7 @@ class Gen:
         """
         if depth >= 3:
             return [f"print({self.int_expr(vars)});"]
-        kind = self.rnd() % 33
+        kind = self.rnd() % 34
         if self.pure_subset:
             # Every kind the generator draws from. The pure subset used to be a
             # narrowed list; the backend now covers the whole surface (owned
@@ -305,6 +305,23 @@ class Gen:
                 f"    print(dropped);",
                 f"    let _f = ae_std_free({raw} as *mut i64);",
                 "}",
+                *self.statement(vars, depth + 1, docs, pointers),
+            ]
+        if kind == 33:
+            # The method/field composition: a struct over a vec[string]
+            # field, a &mut self append through the field push, for-in over
+            # the field joined with a separator, and a &self count. All the
+            # language surface slices 116-122 added, exercised together.
+            name = self.fresh("tb")
+            total = self.fresh("total")
+            return [
+                f"var {name} = fuzz_builder_new();",
+                f"{name}.append(\"a{self.rnd() % 100}\");",
+                f"{name}.append(\"b{self.rnd() % 100}\");",
+                f"print({name}.size());",
+                f"print({name}.joined(\"-\"));",
+                f"let {total} = {name}.size() + {self.int_expr(vars)};",
+                f"print({total});",
                 *self.statement(vars, depth + 1, docs, pointers),
             ]
         if kind == 13:
@@ -744,6 +761,13 @@ class Gen:
                 "fn fuzz_slice_mut_double(m: &mut [i64]) { var i = 0; while i < len(m) { m[i] = m[i] * 2; i += 1; } }",
                 "fn fuzz_slice_mut_fill(m: &mut [i64], v: i64) { m[0] = v; }",
                 "fn eat(t: string) -> i64 { return len(t); }",
+                "struct FuzzBuilder { parts: vec[string] }",
+                "impl FuzzBuilder {",
+                "    fn append(&mut self, piece: &string) -> () { push(self.parts, piece + \"\"); }",
+                "    fn size(&self) -> i64 { return len(self.parts); }",
+                "    fn joined(&self, sep: &string) -> string { var out = \"\"; var first = true; for part in self.parts { if first { let t = out + part; out = t; first = false; } else { let s = out + sep; out = s + part; } } return out; }",
+                "}",
+                "fn fuzz_builder_new() -> FuzzBuilder { return FuzzBuilder { parts: strvec_new() }; }",
                 "fn main() {",
             ]
             vars = ["seed0"]
@@ -792,6 +816,13 @@ class Gen:
             "fn doc_combine(a: i64, b: i64) -> i64 {",
             "    return a + b;",
             "}",
+            "struct FuzzBuilder { parts: vec[string] }",
+            "impl FuzzBuilder {",
+            "    fn append(&mut self, piece: &string) -> () { push(self.parts, piece + \"\"); }",
+            "    fn size(&self) -> i64 { return len(self.parts); }",
+            "    fn joined(&self, sep: &string) -> string { var out = \"\"; var first = true; for part in self.parts { if first { let t = out + part; out = t; first = false; } else { let s = out + sep; out = s + part; } } return out; }",
+            "}",
+            "fn fuzz_builder_new() -> FuzzBuilder { return FuzzBuilder { parts: strvec_new() }; }",
             "fn main() {",
         ]
         vars = ["seed0"]
