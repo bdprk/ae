@@ -333,7 +333,7 @@ fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBu
     Ok(exe)
 }
 
-fn cache_command(subcommand: Option<&OsString>) -> Result<u8, String> {
+fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Result<u8, String> {
     let entries = cache_root().join("entries");
     let frontend_entries = cache_root().join("frontend");
     match subcommand.and_then(|s| s.to_str()) {
@@ -381,7 +381,49 @@ fn cache_command(subcommand: Option<&OsString>) -> Result<u8, String> {
             if !cleared { println!("cache is already empty"); }
             Ok(0)
         }
-        Some(other) => Err(format!("unknown cache subcommand '{other}'; expected dir, clear, or stats\n{USAGE}")),
+        // The query engine's first consumer: run the incremental engine's
+        // parse/interface/check queries over one source file and its direct
+        // imports, then print the deterministic fingerprints and execution
+        // counters (M5.3's dependency-recording and fingerprint rehearsal,
+        // without changing what `build` caches).
+        Some("query") => {
+            let Some(file) = file else {
+                return Err(format!("usage: ae cache query <file.ae>\n{USAGE}"));
+            };
+            let path = Path::new(file);
+            let text = fs::read_to_string(path)
+                .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+            let mut db = ae_query::QueryDb::new();
+            let entry = ae_query::FileId(0);
+            db.set_source(entry, path.display().to_string(), text);
+            let first = db.parse_file(entry).map_err(|error| error.to_string())?;
+            let base = path.parent().unwrap_or_else(|| Path::new("."));
+            for (index, import) in first.imports.iter().enumerate() {
+                let resolved = base.join(import);
+                let Ok(imported_text) = fs::read_to_string(&resolved) else { continue };
+                let imported = ae_query::FileId((index + 1) as u32);
+                db.set_source(imported, resolved.display().to_string(), imported_text);
+                db.register_import(entry, imported);
+            }
+            let parsed = db.parse_file(entry).map_err(|error| error.to_string())?;
+            let checked = db.check_file(entry).map_err(|error| error.to_string())?;
+            let interface = db.public_interface_fingerprint(entry).map_err(|error| error.to_string())?;
+            let stats = db.stats();
+            println!("file: {}", parsed.path);
+            println!("declarations: {}", parsed.declarations.len());
+            println!("imports: {}", parsed.imports.len());
+            println!("parse diagnostics: {}", parsed.diagnostics.len());
+            println!("parse fingerprint: {:016x}", parsed.fingerprint.0);
+            println!("interface fingerprint: {:016x}", interface.0);
+            println!("check fingerprint: {:016x}", checked.fingerprint.0);
+            println!("imported interfaces: {}", checked.imported_interfaces.len());
+            println!("dependencies: {}", db.dependencies_of(entry).len());
+            println!("parse executions: {}", stats.parse_executions);
+            println!("interface executions: {}", stats.interface_executions);
+            println!("check executions: {}", stats.check_executions);
+            Ok(0)
+        }
+        Some(other) => Err(format!("unknown cache subcommand '{other}'; expected dir, clear, stats, or query <file>\n{USAGE}")),
     }
 }
 
@@ -479,7 +521,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         println!("initialized package in {}", directory.display());
         return Ok(0);
     }
-    if cmd == "cache" { return cache_command(args.get(1)).map_err(Failure::from); }
+    if cmd == "cache" { return cache_command(args.get(1), args.get(2)).map_err(Failure::from); }
     if cmd == "fmt" {
         if args.len() != 2 { return Err(Failure::usage(USAGE)); }
         let started = Instant::now();

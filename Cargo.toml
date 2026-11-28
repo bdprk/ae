@@ -8,6 +8,7 @@ ae-compiler = { path = "crates/ae-compiler" }
 ae-syntax = { path = "crates/ae-syntax" }
 ae-resolve = { path = "crates/ae-resolve" }
 ae-hir = { path = "crates/ae-hir" }
+ae-query = { path = "crates/ae-query" }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 
 [workspace]
