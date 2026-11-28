@@ -261,3 +261,25 @@ relay 代理独立树报告 4 根因，全部修复并推 main（全套件本地
 
 **待 relay 复核**：A 的 Linux ASan 复现关闭、B 的干净树 run_snapshots、
 C/D 的服务器复跑。新 relay 代理（fleet 中）执行中。
+
+## 22. 下窗口蓝图：for-in 的字段形态（最后一个容器组合门）
+
+现状：`for x in self.parts`（vec 字段）route 拒。lower_loop.rs:133 的
+desugar 从 `Expr::Variable(id, ...)` 取 slot 生成 ForRange + 每迭代元素
+访问（VecIndex(id)/StrVecIndex）。字段形态需要：
+
+1. **借用登记**：`self.borrows.push((v_id, depth, Container))` 是变量粒度；
+   字段需 place 粒度（L2 已有 Place 概念于 borrowscope）——最小方案：
+   借用登记改用 `(slot, field_path_range)` 或直接登记 slot + 在字段写检查时
+   叠加字段名（照 field_granularity 夹具的 L2 规则）。
+2. **元素访问**：`Expr::VecIndexOf(Box<Expr::Field>, counter)` 已存在
+   （vec 内建字段读的表达式形态）——loop 变量绑定可直接用它。
+3. **长度**：`Len(Field expr)` 已支持任意表达式（heap_vec 的 len(view)）。
+4. **moved 检查**：`self.moved.contains(&v_id)` 对字段形态跳过（字段不可
+   移出，恒安全）。
+5. **route 门**：lower_loop 的 match 加 `(Expr::Field(..), Type::Vector(tid))`
+   分支。
+预计 5 处文件（lower_loop.rs 主改，tree/emit 无需动——语句形态复用
+ForRange + 元素绑定）。工作量约半个切片。
+
+同时 queue 中：ADR-0242 退役（等 s3+relay 总额 → 5 万阈值评估）。
