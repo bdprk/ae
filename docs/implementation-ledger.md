@@ -248,7 +248,7 @@ Integration gate: Disconnect during read and cancel during write release all han
 
 Entry dependency: M2.3.
 
-- [ ] M5.1.01. **Freeze layout API.** Pin size, alignment and field offsets for scalar, struct and enum per target.
+- [x] M5.1.01. **Freeze layout API.** Pin size, alignment and field offsets for scalar, struct and enum per target. **Landed:** `crates/ae-layout` (387 LOC) defines `TargetSpec` (three x86_64/AArch64 targets, `host()` selection) and `layout_of` over the typed kinds plus `struct_layout`/`enum_layout`/`c_like_enum_layout`/`array_layout`/`fat_pointer_layout`. `crates/ae-layout/tests/layout_tests.rs` (6 tests) pins the scalar/pointer tables across all targets, repr(C)/packed/nested struct offsets, enum layouts, the non-panic error surface, and the **native C compiler ABI probe** (`c_abi_probe_matches_host_compiler` compiles a C `sizeof`/`_Alignof` program with the host CC and compares). The Cranelift/LLVM consumers the freeze exists for are M5.1.02+/M5.2.
 - [ ] M5.1.02. **lower scalars.** Compare signed, unsigned and floating boundary operations with the reference path.
 - [ ] M5.1.03. **calls.** Exercise a call with enough arguments to spill beyond register arguments.
 - [ ] M5.1.04. **aggregates.** Pass and return a mixed-layout struct and check every field.
