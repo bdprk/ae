@@ -1453,6 +1453,10 @@ static int (__stdcall *ae_net_tcp_os_name_fn)(ae_net_tcp_socket, void *, int *) 
 static int (__stdcall *ae_net_tcp_os_shutdown_fn)(ae_net_tcp_socket, int) = NULL;
 static int (__stdcall *ae_net_tcp_os_sendto_fn)(ae_net_tcp_socket, const char *, int, int, const void *, int) = NULL;
 static int (__stdcall *ae_net_tcp_os_recvfrom_fn)(ae_net_tcp_socket, char *, int, int, void *, int *) = NULL;
+// Winsock's hostent: same layout on x86-64 as the POSIX one (two pointers,
+// two shorts with padding, one pointer).
+typedef struct { char *h_name; char **h_aliases; int16_t h_addrtype; int16_t h_length; char **h_addr_list; } ae_net_hostent;
+static ae_net_hostent *(__stdcall *ae_net_tcp_os_gethostbyname_fn)(const char *) = NULL;
 static int (__stdcall *ae_net_tcp_os_ioctl_fn)(ae_net_tcp_socket, long, unsigned long *) = NULL;
 static int (__stdcall *ae_net_tcp_os_select_fn)(int, void *, void *, void *, const void *) = NULL;
 static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
@@ -1461,6 +1465,7 @@ static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <sys/time.h>
+#include <netdb.h>
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -1496,6 +1501,7 @@ static void ae_net_tcp_startup(size_t line, size_t column) { /* win32-declared *
     AE_NET_RESOLVE(os_shutdown_fn, "shutdown");
     AE_NET_RESOLVE(os_sendto_fn, "sendto");
     AE_NET_RESOLVE(os_recvfrom_fn, "recvfrom");
+    AE_NET_RESOLVE(os_gethostbyname_fn, "gethostbyname");
     AE_NET_RESOLVE(os_ioctl_fn, "ioctlsocket");
     AE_NET_RESOLVE(os_select_fn, "select");
     AE_NET_RESOLVE(last_error_fn, "WSAGetLastError");
@@ -1613,26 +1619,59 @@ static uint16_t ae_net_tcp_os_port(ae_net_tcp_socket fd) {
     return ntohs(address.sin_port);
 #endif
 }
-// Dotted quad / "localhost" to host-order IPv4. A bad spelling is the
-// program's mistake, reported at the call site.
-static uint32_t ae_net_tcp_parse_host(ae_strview host, size_t line, size_t column) {
+// Host to host-order IPv4: a dotted quad parses directly, "localhost" is
+// mapped, and every other spelling goes through the platform resolver
+// (gethostbyname; IPv4 answers only). Failures are the program's mistake and
+// trap at the call site.
+static uint32_t ae_net_tcp_resolve_host(ae_strview host, size_t line, size_t column) {
     if (host.len == 9 && memcmp(host.ptr, "localhost", 9) == 0) return 0x7f000001u;
-    uint32_t parts[4] = { 0, 0, 0, 0 };
-    int64_t index = 0;
-    for (int64_t at = 0; at < host.len; at++) {
+    bool numeric = host.len > 0;
+    for (int64_t at = 0; at < host.len && numeric; at++) {
         const char character = host.ptr[at];
-        if (character == '.') {
-            index++;
-            if (index > 3) ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
-        } else if (character >= '0' && character <= '9') {
-            parts[index] = parts[index] * 10 + (uint32_t)(character - '0');
-            if (parts[index] > 255) ae_fail("tcp_connect IPv4 octet out of range", line, column);
-        } else {
-            ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
-        }
+        if (!((character >= '0' && character <= '9') || character == '.')) numeric = false;
     }
-    if (index != 3) ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
-    return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3];
+    if (numeric) {
+        uint32_t parts[4] = { 0, 0, 0, 0 };
+        int64_t index = 0;
+        for (int64_t at = 0; at < host.len; at++) {
+            const char character = host.ptr[at];
+            if (character == '.') {
+                index++;
+                if (index > 3) ae_fail("host must be a dotted-quad IPv4 address or a resolvable name", line, column);
+            } else {
+                parts[index] = parts[index] * 10 + (uint32_t)(character - '0');
+                if (parts[index] > 255) ae_fail("IPv4 octet out of range", line, column);
+            }
+        }
+        if (index != 3) ae_fail("host must be a dotted-quad IPv4 address or a resolvable name", line, column);
+        return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3];
+    }
+    char name[256];
+    if (host.len < 0 || host.len >= (int64_t)sizeof name) ae_fail("host name is too long", line, column);
+    memcpy(name, host.ptr, (size_t)host.len);
+    name[host.len] = 0;
+    ae_net_tcp_startup(line, column);
+    const unsigned char *raw = NULL;
+#ifdef _WIN32
+    const ae_net_hostent *entry = ae_net_tcp_os_gethostbyname_fn(name);
+    if (entry && entry->h_length == 4 && entry->h_addr_list && entry->h_addr_list[0]) raw = (const unsigned char *)entry->h_addr_list[0];
+#else
+    struct hostent storage;
+    struct hostent *entry = NULL;
+    char scratch[1024];
+    int herr = 0;
+    if (gethostbyname_r(name, &storage, scratch, sizeof scratch, &entry, &herr) == 0
+        && entry && entry->h_length == 4 && entry->h_addr_list && entry->h_addr_list[0]) {
+        raw = (const unsigned char *)entry->h_addr_list[0];
+    }
+#endif
+    if (!raw) {
+        char message[300];
+        const int length = snprintf(message, sizeof message, "cannot resolve host '%.*s'", (int)(host.len < 200 ? host.len : 200), host.ptr);
+        if (length < 0) ae_fail("cannot resolve host", line, column);
+        ae_fail(message, line, column);
+    }
+    return ((uint32_t)raw[0] << 24) | ((uint32_t)raw[1] << 16) | ((uint32_t)raw[2] << 8) | raw[3];
 }
 static int64_t ae_net_tcp_listen(int64_t port, size_t line, size_t column) {
     if (port < 0 || port > 65535) ae_fail("tcp_listen expects a port in 0..65535", line, column);
@@ -1651,7 +1690,7 @@ static int64_t ae_net_tcp_accept(int64_t handle, size_t line, size_t column) {
 }
 static int64_t ae_net_tcp_connect(ae_strview host, int64_t port, size_t line, size_t column) {
     if (port < 1 || port > 65535) ae_fail("tcp_connect expects a port in 1..65535", line, column);
-    const uint32_t addr = ae_net_tcp_parse_host(host, line, column);
+    const uint32_t addr = ae_net_tcp_resolve_host(host, line, column);
     const ae_net_tcp_socket fd = ae_net_tcp_os_socket(line, column);
     if (fd == AE_NET_TCP_BAD) ae_net_tcp_fail("tcp_connect", ae_net_tcp_last_error(), line, column);
     if (ae_net_tcp_os_connect(fd, addr, (uint16_t)port) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("tcp_connect", ae_net_tcp_last_error(), line, column); }
@@ -1896,7 +1935,7 @@ static int64_t ae_net_udp_send_to(int64_t handle, ae_strview host, int64_t port,
     if (handle == 0) ae_fail("udp_send_to on a closed handle", line, column);
     if (port < 1 || port > 65535) ae_fail("udp_send_to expects a port in 1..65535", line, column);
     if (data.len < 0 || data.len > 65507) ae_fail("udp_send_to payload limit is 65507 bytes", line, column);
-    const uint32_t addr = ae_net_tcp_parse_host(host, line, column);
+    const uint32_t addr = ae_net_tcp_resolve_host(host, line, column);
     const int64_t sent = ae_net_tcp_os_sendto((ae_net_tcp_socket)(intptr_t)handle, addr, (uint16_t)port, data.ptr, data.len);
     if (sent < 0) ae_net_tcp_fail("udp_send_to", ae_net_tcp_last_error(), line, column);
     return sent;

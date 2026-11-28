@@ -287,6 +287,9 @@ def run():
         # UDP: two loopback datagrams (one each way); the receive buffers
         # free at scope exit.
         ("tests/run/udp_echo.ae", b"ping\nping", True),
+        # Hostname resolution through the platform resolver (the upper-case
+        # spelling skips the localhost fast path) plus a TCP echo.
+        ("tests/run/tcp_dns.ae", b"dns\n3", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

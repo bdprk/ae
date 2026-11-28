@@ -9,7 +9,7 @@ fn main() {
     let _w = client.send_to("127.0.0.1", port, "ping");
     let got = server.recv(64);
     print(got);
-    let _r = server.send_to("localhost", client.port(), got);
+    let _r = server.send_to("LOCALHOST", client.port(), got);
     let back = client.recv(64);
     print(back);
 }
