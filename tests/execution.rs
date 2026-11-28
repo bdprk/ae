@@ -2966,7 +2966,9 @@ fn invalid_prelude_usage_is_rejected() {
         "fn main() { let r = try_read_file(1); print(1); }",
         "fn main() { let r = try_write_file(\"a\", 1); print(1); }",
         "fn main() { let r = parse_int(1); print(1); }",
-        "fn main() { print(to_string(\"x\")); }",
+        // `to_string` accepts strings and views (slice 113); a container is
+        // still invalid, and a bool stays rejected.
+        "fn main() { print(to_string(vec[])); }",
         "fn main() { print(to_string(true)); }",
         "fn main() { let r = try_read_file(\"a\", \"b\"); print(1); }",
         "enum ReadResult { A } fn main() { print(1); }",
@@ -5998,7 +6000,7 @@ fn float_rejections_keep_conversions_explicit() {
         ("fn main() { let v = vec[1, 2.0]; }", "does not convert implicitly"),
         ("fn main() { print(to_f64(1.0)); }", "expects an i64"),
         ("fn main() { print(to_i64(1)); }", "expects an f64"),
-        ("fn main() { print(to_string(true)); }", "expects an i64 or f64"),
+        ("fn main() { print(to_string(true)); }", "expects an i64, f64"),
         ("fn main() { let x = vec[1]; print(x[0.5]); }", "index"),
         ("fn main() { let x = 1.0; x = 2; }", "cannot assign"),
     ] {
@@ -9036,8 +9038,9 @@ fn resolver_agrees_with_the_compiler_on_accepted_programs() {
 #[test]
 fn unrouted_bodies_are_diagnostics() {
     let routed = "struct S { a: i64, b: i64 }\nfn make(a: i64, b: i64) -> S { return S { a: a, b: b }; }\nfn main() { let s = make(1, 2); print(s.a + s.b); }\n";
-    // A bare method call statement (`p.m();`) is still off the resolved
-    // route, so it is rejected instead of falling back.
+    // A bare method call statement (`p.m();`) routes now (slice 116): a
+    // value-returning method keeps the language's "must end with '?'" rule,
+    // which is the diagnostic this shape must produce (never a fallback).
     let legacy = "struct P { n: i64 } impl P { fn m(self) -> i64 { return self.n; } } fn main() { let p = P { n: 1 }; p.m(); }\n";
     for (source, expect_ok) in [(routed, true), (legacy, false)] {
         let path = std::env::temp_dir().join(format!(
@@ -9055,7 +9058,7 @@ fn unrouted_bodies_are_diagnostics() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.success(), expect_ok, "{stderr}");
         if !expect_ok {
-            assert!(stderr.contains("the legacy body parser"), "{stderr}");
+            assert!(stderr.contains("must end with '?'"), "{stderr}");
         }
     }
 }
