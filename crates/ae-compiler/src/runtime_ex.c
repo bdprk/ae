@@ -1470,6 +1470,9 @@ static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+// glibc hides the reentrant resolver behind feature macros under -std=c11;
+// the prototype below is the documented one, so the call stays prototyped.
+extern int gethostbyname_r(const char *name, struct hostent *ret, char *buf, size_t buflen, struct hostent **result, int *h_errnop);
 typedef int ae_net_tcp_socket;
 #define AE_NET_TCP_BAD (-1)
 typedef struct sockaddr_in ae_net_tcp_addr;
