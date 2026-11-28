@@ -82,3 +82,22 @@ Staged, each stage behind the existing gates:
   interpreter keeps its named traps for the heap shapes (externs cannot run
   there by design); the compiled backends plus the fuzzer's compiled-only
   seed class carry the differential evidence (kind 31).
+
+## Stage status update (2026-11-29)
+
+- **Stage 4 — landed.** The container families reached the heap slot: `vec[E]`
+  for scalar/string/`#[repr(C)]`-struct elements (layout 40/8, retag, deref as
+  `VectorRef`, bound views indexing and iterating, contiguous slots through
+  `offset`) and the `map[K, V]` slot through the `MapRef` borrow (grammar,
+  classify, reader, mutating-call casts, unbound chains).
+- **Stage 5 — landed.** The borrow surface is compositional: heap views flow
+  into `&map`/`&vec`/`&string` parameters (expression forward), struct map
+  fields borrow into `&map` parameters, `&mut map` aliases the borrow, `join`
+  takes a `&vec[string]` parameter, `for x in self.parts` iterates a vector
+  field, and `to_string` converts a view into an owned copy.
+- **Element-read invariant — enforced everywhere.** An element read borrows
+  the container's storage; three shipped defects violated it (the pure
+  backend's two builtins copied the `owned` flag; the legacy loop binding and
+  the field/slice element forms did the same). All emitted element-read paths
+  now construct views (`ae_str_view` / `AE_VIEW` / `StrView` typing), proven
+  by the corpus gate's legacy-vs-pure leg and the sanitizer sweeps.
