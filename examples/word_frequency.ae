@@ -1,0 +1,21 @@
+// A word-frequency report: read a text file, split it into words, count
+// each through the stdlib Counter, and print the distinct words in sorted
+// order with their counts. The program exercises the container surface end
+// to end: file I/O, vec[string] iteration, the map Counter and sorting.
+use "../std/alloc/map.ae";
+
+fn main() {
+    let path = "ae_word_freq_poem.txt";
+    let _w = try_write_file(path, "the quick fox jumps over the lazy fox");
+    let text = read_file(path);
+    var c = Counter::new();
+    let words = split(text, " ");
+    for w in words {
+        let _n = c.bump(w);
+    }
+    let names = c.words();
+    for name in names {
+        print(name + " " + to_string(c.count(name)));
+    }
+    let _m = try_remove_file("ae_word_freq_poem.txt");
+}
