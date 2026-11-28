@@ -427,6 +427,19 @@ static inline void ae_vec_store(ae_vec *v, int64_t index, const void *elem, size
     if (v->drop) v->drop(slot);
     memcpy(slot, elem, (size_t)v->elem_size);
 }
+// `swap(v, i, j)`: bounds-check both indices, then exchange the element
+// bytes. Valid for every element kind; a string or owned struct travels with
+// its bytes, so both slots remain valid and nothing is released.
+static inline void ae_vec_swap(ae_vec *v, int64_t first, int64_t second, size_t line, size_t column) {
+    char *a = (char *)ae_vec_at(v, first, line, column);
+    char *b = (char *)ae_vec_at(v, second, line, column);
+    if (a == b) return;
+    for (size_t at = 0; at < (size_t)v->elem_size; at++) {
+        const char temporary = a[at];
+        a[at] = b[at];
+        b[at] = temporary;
+    }
+}
 // A store's slot is resolved before the value is evaluated: `v[i] = <expr>`
 // must report an out-of-bounds index even when the value itself would trap.
 static inline int64_t ae_vec_check(ae_vec *v, int64_t index, size_t line, size_t column) {

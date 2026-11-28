@@ -1802,6 +1802,16 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                 let callee = if *strings { "ae_strvec_reverse" } else { "ae_gvec_reverse_i64" };
                 out.push_str(&format!("    {callee}(&v{id});\n"));
             }
+            // `swap(v, i, j)`: exchange two element slots. The string family
+            // swaps headers (each buffer stays with its owner); the generic
+            // family swaps element bytes for any element kind.
+            Statement::VecSwap(id, elem_ty, first, second, line, col) => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let a = emit_expr(first, out, next, false, ctx);
+                let b = emit_expr(second, out, next, false, ctx);
+                let callee = if *elem_ty == Type::String { "ae_strvec_swap" } else { "ae_gvec_swap" };
+                out.push_str(&format!("    {callee}(&v{id}, {}, {}, {line}, {col});\n", a.text, b.text));
+            }
             Statement::GVecPush(id, value, elem_ty, line, col) => {
                 out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
                 // An owned element moves into the vector: the source slot is

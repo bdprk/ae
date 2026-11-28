@@ -290,6 +290,11 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
         }
         Statement::VecPopField(..) | Statement::VecSortField(..) => None,
         Statement::Sort(..) | Statement::Reverse(..) | Statement::StrVecPop(..) | Statement::GVecPop(..) => None,
+        Statement::VecSwap(_, _, first, second, ..) => {
+            // The two indices are i64 reads; no ownership moves.
+            if let Some(violation) = walk_expr(first, moved) { return Some(violation); }
+            walk_expr(second, moved)
+        }
         Statement::StrVecStore(_, index, value, ..) | Statement::GVecStore(_, index, value, ..) | Statement::SliceStore(_, index, value, ..) => {
             if let Some(violation) = walk_expr(index, moved) { return Some(violation); }
             if let Some(violation) = walk_expr(value, moved) { return Some(violation); }

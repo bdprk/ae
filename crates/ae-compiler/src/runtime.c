@@ -924,6 +924,17 @@ static const ae_string *ae_strvec_get_const(const ae_strvec *v, int64_t index, s
     ae_strvec_index(index, v->len, line, column);
     return &v->data[index];
 }
+// `swap(v, i, j)`: exchange two string headers. Each element keeps its own
+// buffer (or its share of the vector's arena), so the swap moves no ownership
+// and releases nothing.
+static void ae_strvec_swap(ae_strvec *v, int64_t first, int64_t second, size_t line, size_t column) {
+    ae_strvec_index(first, v->len, line, column);
+    ae_strvec_index(second, v->len, line, column);
+    if (first == second) return;
+    const ae_string temporary = v->data[first];
+    v->data[first] = v->data[second];
+    v->data[second] = temporary;
+}
 static void ae_strvec_release(ae_strvec *v) {
     for (int64_t i = 0; i < v->len; i++) {
         if (ae_strvec_borrowed(v, &v->data[i])) {
@@ -1247,6 +1258,21 @@ static void ae_gvec_set(ae_gvec *v, int64_t index, const void *elem, size_t line
     void *slot = (char *)v->data + (size_t)index * (size_t)v->elem_size;
     if (v->drop) v->drop(slot);
     memcpy(slot, elem, (size_t)v->elem_size);
+}
+// `swap(v, i, j)` for the generic family: the element bytes trade places, so
+// the operation works for every element kind (a struct's owned fields travel
+// with their element; both slots stay valid, nothing is released).
+static void ae_gvec_swap(ae_gvec *v, int64_t first, int64_t second, size_t line, size_t column) {
+    ae_vec_index(first, v->len, line, column);
+    ae_vec_index(second, v->len, line, column);
+    if (first == second) return;
+    char *a = (char *)v->data + (size_t)first * (size_t)v->elem_size;
+    char *b = (char *)v->data + (size_t)second * (size_t)v->elem_size;
+    for (size_t at = 0; at < (size_t)v->elem_size; at++) {
+        const char temporary = a[at];
+        a[at] = b[at];
+        b[at] = temporary;
+    }
 }
 static void ae_gvec_release(ae_gvec *v) {
     if (v->drop) {

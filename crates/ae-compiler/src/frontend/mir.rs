@@ -322,6 +322,16 @@ fn statement_intrinsic(statement: &Statement, bindings: &mut Vec<MirBinding>, lo
         // bytes), so it names the intrinsic instead of posing as a direction.
         Statement::Sort(id, strings, ..) => (if *strings { "sort_strings" } else { "sort" }, vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, if *strings { Type::String } else { Type::Int(IntTy::I64) }, false)))]),
         Statement::Reverse(id, strings, ..) => (if *strings { "reverse_strings" } else { "reverse" }, vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, if *strings { Type::String } else { Type::Int(IntTy::I64) }, false)))]),
+        // `swap(v, i, j)`: the element kind names the family the legacy
+        // runtime serves it from; the pure runtime has one implementation.
+        Statement::VecSwap(id, elem_ty, first, second, ..) => (
+            if *elem_ty == Type::String { "swap_strings" } else { "swap" },
+            vec![
+                MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false))),
+                lower_operand(first, bindings, lowering),
+                lower_operand(second, bindings, lowering),
+            ],
+        ),
         Statement::MapPut(place, key, value, ..) => ("put", vec![map_place_operand(place, bindings, lowering), lower_operand(key, bindings, lowering), lower_operand(value, bindings, lowering)]),
         Statement::Assert(condition, ..) => ("assert", vec![lower_operand(condition, bindings, lowering)]),
         Statement::Print(Printed::Text(text)) => ("print", vec![MirOperand::Str(Rc::from(text.as_str()), 0, 0)]),

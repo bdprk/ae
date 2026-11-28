@@ -916,6 +916,22 @@ fn emit_intrinsic(
             let _ = writeln!(out, "    {call};");
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
+        // `swap(v, i, j)`: the runtime bounds-checks both indices and
+        // exchanges the element bytes (one function serves every element
+        // kind, strings included).
+        "swap" | "swap_strings" => {
+            if args.len() != 3 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "swap needs a vector and two indices".to_owned(),
+                });
+            }
+            let (ptr, _elem) = vector_operand(body, &args[0], types, def_map)?;
+            let first = emit_operand(body, &args[1], types, def_map)?;
+            let second = emit_operand(body, &args[2], types, def_map)?;
+            let _ = writeln!(out, "    ae_vec_swap({ptr}, {first}, {second}, (size_t){line}, (size_t){column});");
+            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+        }
         "join" => {
             if args.len() != 2 {
                 return Err(CodegenError::UnsupportedFeature {

@@ -1,0 +1,20 @@
+// tests/run/counter_top.ae
+// Counter::top(n): the n most frequent words, highest count first.
+use "../../std/alloc/map.ae";
+
+fn main() {
+    var c = Counter::new();
+    let _a = c.add("fox", 3);
+    let _b = c.add("the", 5);
+    let _c = c.add("a", 1);
+    let _d = c.add("of", 3);
+    // 5 > 3 > 3 > 1; equal counts keep the key set's byte order (fox before
+    // of, both three).
+    let top_two = c.top(2);
+    for word in top_two {
+        print(word);
+    }
+    // A larger n returns every word; a non-positive n returns nothing.
+    print(len(c.top(10)));
+    print(len(c.top(0)));
+}

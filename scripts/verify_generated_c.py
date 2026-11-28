@@ -252,6 +252,11 @@ def run():
             b"true\nfalse\nagain\nkept\ntrue\nmissing: key not found\nalpha\ncopy\n2\n40\n2\n/home/ae\nkept\n2",
             True
         ),
+        # `swap(v, i, j)`: the owned-struct case proves a byte exchange
+        # moves ownership without a double free, and the stdlib top(n)
+        # reads counts through the selection sort.
+        ("tests/run/vec_swap.ae", b"2\n1\n3\n3\nbeta\ngamma\nb\ndrop b\ndrop a", True),
+        ("tests/run/counter_top.ae", b"the\nfox\n4\n0", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

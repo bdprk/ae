@@ -147,6 +147,34 @@ impl<'a> Parser<'a> {
             }
             return Ok(if builtin == "sort" { Statement::Sort(slot, strings, line, column) } else { Statement::Reverse(slot, strings, line, column) });
         }
+        // `swap(v, i, j)`: exchange two elements in place. Any element kind
+        // works — the operation compares nothing and moves no ownership, the
+        // two slots simply exchange their bytes (a string element's buffer
+        // travels with its header).
+        if builtin == "swap" {
+            if !self.names[&target_name].1 {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.immutable_binding_error(
+                    self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
+            }
+            if field_target.is_some() {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.fail("swap needs a bare vector binding, not a field"));
+            }
+            let (first, first_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+            if first_ty != Type::Int(IntTy::I64) {
+                self.seek_scalar_offset(arguments[1].range.end);
+                return Err(self.fail("swap expects an i64 index"));
+            }
+            let (second, second_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+            if second_ty != Type::Int(IntTy::I64) {
+                self.seek_scalar_offset(arguments[2].range.end);
+                return Err(self.fail("swap expects an i64 index"));
+            }
+            self.seek_scalar_offset(call.range.end);
+            self.take(Kind::Semi)?;
+            return Ok(Statement::VecSwap(slot, elem_ty, first, second, line, column));
+        }
         if builtin == "push" {
             // The immutability diagnostic points just past the target name
             // (the `,`), the token the typed parser's cursor ends on.
