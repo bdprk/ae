@@ -733,3 +733,43 @@ fn lsp_completion_latency_on_a_large_project() {
     assert!(!warm_resps.is_empty(), "warm answer arrives");
     assert!(warm.as_millis() < 100, "warm completion under 100 ms: {warm:?}");
 }
+
+#[test]
+fn lsp_formatting_returns_one_whole_document_edit() {
+    let mut server = LspServer::new();
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#;
+    let resps = server.handle_message(init);
+    let val = JsonValue::parse(&resps[0]).unwrap();
+    let caps = val.get("result").and_then(|r| r.get("capabilities")).unwrap();
+    assert_eq!(caps.get("documentFormattingProvider"), Some(&JsonValue::Bool(true)));
+
+    let open = r#"{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///fmt.ae","version":1,"text":"fn main(){print(1+2);}\n"}}}"#;
+    server.handle_message(open);
+    let request = r#"{"jsonrpc":"2.0","id":9,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///fmt.ae"},"options":{"tabSize":4,"insertSpaces":true}}}"#;
+    let resps = server.handle_message(request);
+    assert_eq!(resps.len(), 1);
+    let val = JsonValue::parse(&resps[0]).unwrap();
+    let edits = val.get("result").and_then(|r| r.as_array()).unwrap();
+    assert_eq!(edits.len(), 1);
+    let edit = &edits[0];
+    assert_eq!(
+        edit.get("newText").and_then(|t| t.as_str()),
+        Some("fn main() { print(1 + 2); }\n")
+    );
+    // The whole document is replaced: the range starts at 0:0 and ends after
+    // the last line (the text has one newline, so the end is line 1, char 0).
+    let start = edit.get("range").and_then(|r| r.get("start")).unwrap();
+    assert_eq!(start.get("line").and_then(|l| l.as_i64()), Some(0));
+    assert_eq!(start.get("character").and_then(|c| c.as_i64()), Some(0));
+    let end = edit.get("range").and_then(|r| r.get("end")).unwrap();
+    assert_eq!(end.get("line").and_then(|l| l.as_i64()), Some(1));
+
+    // A formatted document yields no edits.
+    let already = r#"{"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"file:///fmt.ae","version":2},"contentChanges":[{"text":"fn main() { print(1 + 2); }\n"}]}}"#;
+    server.handle_message(already);
+    let request2 = r#"{"jsonrpc":"2.0","id":10,"method":"textDocument/formatting","params":{"textDocument":{"uri":"file:///fmt.ae"}}}"#;
+    let resps = server.handle_message(request2);
+    let val = JsonValue::parse(&resps[0]).unwrap();
+    let edits = val.get("result").and_then(|r| r.as_array()).unwrap();
+    assert!(edits.is_empty());
+}

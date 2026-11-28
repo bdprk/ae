@@ -29,6 +29,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ### Added — tooling
 
 - **`ae fmt --check <file.ae>`** reports whether formatting would change the file without touching it: exit 0 when the file is already formatted, exit 1 with `would reformat <path>` on stderr when it is not. The check and write forms share the same read/lex/format path, so they cannot disagree.
+- **LSP document formatting** (`textDocument/formatting`). The editor action returns one whole-document edit from the same formatter, an empty edit list when the buffer is already formatted, and null when the buffer cannot be lexed.
 
 ### Added — diagnostics
 

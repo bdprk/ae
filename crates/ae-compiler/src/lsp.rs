@@ -613,6 +613,7 @@ impl LspServer {
                 caps.insert("completionProvider".to_owned(), JsonValue::Object(comp));
                 caps.insert("renameProvider".to_owned(), JsonValue::Bool(true));
                 caps.insert("documentSymbolProvider".to_owned(), JsonValue::Bool(true));
+                caps.insert("documentFormattingProvider".to_owned(), JsonValue::Bool(true));
                 caps.insert("signatureHelpProvider".to_owned(), JsonValue::Bool(true));
                 caps.insert("foldingRangeProvider".to_owned(), JsonValue::Bool(true));
                 caps.insert("codeActionProvider".to_owned(), JsonValue::Bool(true));
@@ -673,6 +674,38 @@ impl LspServer {
                     JsonValue::Object(symbol)
                 }).collect();
                 Self::make_response(id, JsonValue::Array(items))
+            }
+            // The formatter is the one `ae fmt` writes: one whole-document
+            // edit when the text would change, an empty list otherwise. A
+            // lexically unformattable document answers null (the client keeps
+            // the text and the diagnostics already explain why).
+            "textDocument/formatting" => {
+                let Some(params) = params else {
+                    return Self::make_response(id, JsonValue::Array(Vec::new()));
+                };
+                let uri = params.get("textDocument").and_then(|t| t.get("uri")).and_then(|u| u.as_str()).unwrap_or("");
+                let Some(doc) = self.documents.get(uri) else {
+                    return Self::make_response(id, JsonValue::Array(Vec::new()));
+                };
+                let Ok(formatted) = crate::fmt::format_source(&doc.text) else {
+                    return Self::make_response(id, JsonValue::Null);
+                };
+                if formatted == doc.text {
+                    return Self::make_response(id, JsonValue::Array(Vec::new()));
+                }
+                // LSP positions are UTF-16 units; the last line's length is
+                // its text measured on that scale.
+                let last_line = doc.text.bytes().filter(|b| *b == b'\n').count() as u32;
+                let last_start = doc.text.rfind('\n').map(|i| i + 1).unwrap_or(0);
+                let last_length: usize = doc.text[last_start..].chars().map(|c| c.len_utf16()).sum();
+                let range = Range {
+                    start: Position { line: 0, character: 0 },
+                    end: Position { line: last_line, character: last_length as u32 },
+                };
+                let mut edit = BTreeMap::new();
+                edit.insert("range".to_owned(), Self::range_to_json(&range));
+                edit.insert("newText".to_owned(), JsonValue::String(formatted));
+                Self::make_response(id, JsonValue::Array(vec![JsonValue::Object(edit)]))
             }
             "textDocument/references" => {
                 let Some(params) = params else {
