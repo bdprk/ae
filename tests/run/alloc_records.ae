@@ -1,0 +1,12 @@
+use "../../std/alloc/vec.ae";
+use "../../std/alloc/string.ae";
+
+fn main() {
+    let v = Vec[i64]::new();
+    print(v.length());
+    print(v.is_empty());
+    print(v.capacity());
+    let s = String::new();
+    print(s.length());
+    print(s.is_empty());
+}
