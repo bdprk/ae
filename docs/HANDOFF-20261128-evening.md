@@ -283,3 +283,24 @@ desugar 从 `Expr::Variable(id, ...)` 取 slot 生成 ForRange + 每迭代元素
 ForRange + 元素绑定）。工作量约半个切片。
 
 同时 queue 中：ADR-0242 退役（等 s3+relay 总额 → 5 万阈值评估）。
+
+## 23. 追加：relay s5 验证闭环 + 下一窗口大项
+
+**已验证闭环（2026-11-29 晚）**：四 P0 因果闭合（负对照复现 heap-buffer-overflow）、
+slices 117/120/121 的三类双主全部在 ASan/LSan/UBSan 下清洁（10 夹具）、
+套件三 tip 695/0、sanitize 51 PASS leak 0、干净树 gates 过。corpus 209/209。
+
+**下一窗口按序**：
+1. **ae-query 接入**（M5.3.02/03）：crate 已有 1131 行骨架
+   （QueryKind/QueryKey/Fingerprint/ParseSummary/CheckSummary/QueryStats），
+   **零消费方**——接入 CLI 的 frontend_cache（whole-graph → per-item query）、
+   实现依赖记录与接口指纹，然后 M5.3 验证（单 body 编辑 <100ms/100k 行）。
+2. **P2.4 容器阶梯续**：map 值类型扩展（当前 i64/f64）、`[T; N]`/`&[T]` 泛型化、
+   删除 legacy 容器变体。
+3. **ADR-0242 退役**：等 s3 pure→mixed 20k 汇总（relay 在跑）叠加历史段
+   （约 11k+ seeds 已累计，目标 50k 双模式）。
+4. M4.4 网络（P5.3）与 M5.1/5.2 原生后端（P6）——均为大工程，新窗口。
+
+**工作纪律备忘**：ae fmt 是就地改写（审计必须复制到临时目录）；
+Git Bash 的 ae run 不可作断言（用 cargo test 或 PowerShell）；
+语义扩展必须 grep 全部旧拒绝钉；夹具禁依赖 gitignore 目录。
