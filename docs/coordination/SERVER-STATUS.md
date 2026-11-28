@@ -39,6 +39,18 @@ Sanitizer leg at `2d956828` (`scripts/verify_generated_c.py --sanitize
 `leak blocks=0`, every case `leak blocks=0 bytes=0`; includes the new
 `text_builder_forin.ae` case from `2d956828`.
 
+### Vec-owned-struct corpus addition (`34a6f7b3`, test-only)
+
+`tests/run/vec_owned_struct.ae` (`vec[Doc]` push + element field reads
+with an owned string field) has no compiler/runtime delta behind it:
+`git diff 2d956828 4df0ca67` shows tests/docs only. On relay8 the
+targeted ASan+LSan+UBSan run is clean (emit/gcc/run exit 0, stdout
+`2\na\nb\n2` matches, no sanitizer output), and the fixture was added as
+a relay-local case in `scripts/verify_generated_c.py`: **52 PASS / 0
+FAIL**, exit 0 (`/data/home/ae-relay8/sanitize8_vec3.log`), all cases
+`leak blocks=0 bytes=0`. `run_snapshots` (35.7s) and the pure gate
+(127.2s, floor 209) pass with the fixture present.
+
 ### A–D closure
 
 - **A closed (heap overflow).** Legacy emitted C carries
@@ -186,7 +198,7 @@ Context: the other session's suite on the stale 04dff421 tree
 |---|---|---|---|---|
 | s1 (`9907ce26` binary) | pure-subset 20k target | **4752** | **0** | stopped early (see note) |
 | s2 (`9bfc9f86` binary) | pure-subset 20k | 2,196 ok | 0 real / 2,474 zero-line (ENOSPC class) | restarted chain hits the same compile-death bursts; stale binary, no ADR-0242 value |
-| s3 (`a35c8de9` binary) | pure-subset 20k → mixed 20k | **6,475 ok** | **0** | still running toward 20k (poll 2026-11-29 ~03:1x +08:00); mixed leg queued |
+| s3 (`a35c8de9` binary) | pure-subset 20k → mixed 20k | **6,898 ok** | **0** | still running toward 20k (03:36 +08:00 poll); mixed leg queued; final summaries (seeds, failures, seeds/s, fifth-mode compared/skipped) to be appended on `FUZZ_CHAIN_DONE` |
 
 ### The s2 ENOSPC incident (why the s2 chain stopped)
 
