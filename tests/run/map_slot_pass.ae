@@ -1,0 +1,29 @@
+use "../../std/alloc/bridge.ae";
+
+fn total(m: &map[string, i64]) -> i64 {
+    var t = 0;
+    let names = keys(m);
+    for name in names {
+        let c = map_get(m, name);
+        match c {
+            IntResult::Ok(n) => { t += n; }
+            IntResult::Err(reason) => { print("missing " + reason); }
+        }
+    }
+    return t;
+}
+
+fn main() {
+    unsafe {
+        let raw = ae_std_alloc(c_size_of[map[string, i64]](), 1, 1) as *mut map[string, i64];
+        var held = map_new();
+        let _i = map_inc(held, "alpha", 7);
+        let _j = map_inc(held, "beta", 4);
+        let _w = ptr_write(raw, held);
+        print(total(raw.deref()));
+        let dropped = ptr_drop_in_place(raw);
+        print(dropped);
+        let _f = ae_std_free(raw as *mut i64);
+    }
+    print("done");
+}
