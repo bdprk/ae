@@ -1,0 +1,25 @@
+struct Ledger {
+    counts: map[string, i64],
+    note: string,
+}
+
+fn total(m: &map[string, i64]) -> i64 {
+    var t = 0;
+    let names = keys(m);
+    for name in names {
+        let c = map_get(m, name);
+        match c {
+            IntResult::Ok(n) => { t += n; }
+            IntResult::Err(reason) => { print("missing " + reason); }
+        }
+    }
+    return t;
+}
+
+fn main() {
+    var book = Ledger { counts: map_new(), note: "ledger" };
+    let _a = map_inc(book.counts, "alpha", 3);
+    let _b = map_inc(book.counts, "beta", 4);
+    print(total(&book.counts));
+    print(book.note);
+}
