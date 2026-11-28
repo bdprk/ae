@@ -865,6 +865,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
 ", ty.c_temp(ctx), h.text, l.text));
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
+        // Half-close: the write direction closes; the read side still reads.
+        Expr::TcpShutdownWrite(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_shutdown_write({}, {line}, {col});
+", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpClose(handle, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;

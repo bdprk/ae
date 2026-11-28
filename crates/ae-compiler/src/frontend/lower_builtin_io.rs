@@ -247,6 +247,17 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::String))
                 }
+                // Half-close: stop sending while the peer may still reply.
+                "tcp_shutdown_write" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_shutdown_write expects an i64 handle"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpShutdownWrite(Box::new(handle), line, column), Type::Int(IntTy::I64)))
+                }
                 // A server-side deadline: IntResult::Ok(handle) when a
                 // connection arrived inside the budget, Err("timed out")
                 // when it did not. Only this call is bounded.

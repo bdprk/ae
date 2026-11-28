@@ -2015,6 +2015,7 @@ impl<'a> PureMirBuilder<'a> {
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => ("tcp_recv_timeout", vec![self.lower_operand(handle), self.lower_operand(limit), self.lower_operand(wait)]),
             Expr::TcpSetNonblocking(handle, on, ..) => ("tcp_set_nonblocking", vec![self.lower_operand(handle), self.lower_operand(on)]),
             Expr::TcpAcceptTimeout(handle, wait, ..) => ("tcp_accept_timeout", vec![self.lower_operand(handle), self.lower_operand(wait)]),
+            Expr::TcpShutdownWrite(handle, ..) => ("tcp_shutdown_write", vec![self.lower_operand(handle)]),
             Expr::TcpWaitRead(handle, wait, ..) => ("tcp_wait_read", vec![self.lower_operand(handle), self.lower_operand(wait)]),
             Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![self.lower_operand(handle), self.lower_operand(limit)]),
             Expr::TcpClose(handle, ..) => ("tcp_close", vec![self.lower_operand(handle)]),

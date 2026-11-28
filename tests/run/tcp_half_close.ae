@@ -1,0 +1,28 @@
+// tests/run/tcp_half_close.ae
+// Half-close: the client sends a request, shuts its write direction, and
+// still reads the reply. The server's receive loop sees the request bytes and
+// then an orderly EOF, which is the protocol's "request complete" signal.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        var request = "";
+        var idle = 0;
+        while idle < 1 {
+            let part = tcp_recv(conn, 64);
+            if len(part) == 0 { idle += 1; } else { request += to_string(part); }
+        }
+        let _w = tcp_send(conn, "done");
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return len(request);
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    let _w = tcp_send(client, "hello");
+    let _s = tcp_shutdown_write(client);
+    let reply = tcp_recv(client, 64);
+    print(reply);
+    print(wait(server));
+    let _c = tcp_close(client);
+}

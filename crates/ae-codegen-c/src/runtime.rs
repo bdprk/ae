@@ -1950,6 +1950,7 @@ static int (__stdcall *ae_net_tcp_os_send_fn)(ae_net_tcp_socket, const char *, i
 static int (__stdcall *ae_net_tcp_os_recv_fn)(ae_net_tcp_socket, char *, int, int) = NULL;
 static int (__stdcall *ae_net_tcp_os_close_fn)(ae_net_tcp_socket) = NULL;
 static int (__stdcall *ae_net_tcp_os_name_fn)(ae_net_tcp_socket, void *, int *) = NULL;
+static int (__stdcall *ae_net_tcp_os_shutdown_fn)(ae_net_tcp_socket, int) = NULL;
 static int (__stdcall *ae_net_tcp_os_ioctl_fn)(ae_net_tcp_socket, long, unsigned long *) = NULL;
 static int (__stdcall *ae_net_tcp_os_select_fn)(int, void *, void *, void *, const void *) = NULL;
 static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
@@ -1990,6 +1991,7 @@ static void ae_net_tcp_startup(size_t line, size_t column) {
     AE_NET_RESOLVE(os_recv_fn, "recv");
     AE_NET_RESOLVE(os_close_fn, "closesocket");
     AE_NET_RESOLVE(os_name_fn, "getsockname");
+    AE_NET_RESOLVE(os_shutdown_fn, "shutdown");
     AE_NET_RESOLVE(os_ioctl_fn, "ioctlsocket");
     AE_NET_RESOLVE(os_select_fn, "select");
     AE_NET_RESOLVE(last_error_fn, "WSAGetLastError");
@@ -2306,6 +2308,20 @@ static inline ae_read_result ae_net_tcp_recv_timeout(int64_t handle, int64_t lim
     out.status = 0;
     out.text = ae_str_from_parts(buffer, got, true);
     return out;
+}
+static inline int ae_net_tcp_os_shutdown_write(ae_net_tcp_socket fd) {
+#ifdef _WIN32
+    return ae_net_tcp_os_shutdown_fn(fd, 1);
+#else
+    return shutdown(fd, SHUT_WR);
+#endif
+}
+static inline int64_t ae_net_tcp_shutdown_write(int64_t handle, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_shutdown_write on a closed handle", line, column);
+    if (ae_net_tcp_os_shutdown_write((ae_net_tcp_socket)(intptr_t)handle) != 0) {
+        ae_net_tcp_fail("tcp_shutdown_write", ae_net_tcp_last_error(), line, column);
+    }
+    return 0;
 }
 static inline int64_t ae_net_tcp_close(int64_t handle, size_t line, size_t column) {
     if (handle == 0) return 0;
