@@ -379,6 +379,13 @@ impl<'a> Parser<'a> {
                 return Err(self.fail(&format!("too many arguments to '{method_name}'")));
             };
             let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
+            // A `&string` parameter reads a view of a string value: a
+            // literal or an owned binding passes without moving (the same
+            // conversion the free-function argument path gives).
+            if expected == Type::StrView && actual == Type::String {
+                args.push(Argument::View(value));
+                continue;
+            }
             self.check_value_argument_type(method_name, index, expected, actual, Some(&argument.range))?;
             if self.is_owned(actual)
                 && let Expr::Variable(source, ..) = &value {

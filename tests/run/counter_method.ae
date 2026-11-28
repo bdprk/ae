@@ -1,0 +1,21 @@
+struct Counter {
+    counts: map[string, i64],
+}
+
+impl Counter {
+    fn bump(&mut self, word: &string) -> i64 {
+        return map_inc(self.counts, word, 1);
+    }
+}
+
+fn main() {
+    var c = Counter { counts: map_new() };
+    let _a = c.bump("the");
+    let _b = c.bump("the");
+    let _d = c.bump("fox");
+    let n = map_get(c.counts, "the");
+    match n {
+        IntResult::Ok(v) => { print(v); }
+        IntResult::Err(reason) => { print("missing " + reason); }
+    }
+}
