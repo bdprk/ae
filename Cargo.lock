@@ -31,6 +31,7 @@ dependencies = [
  "ae-codegen-c",
  "ae-layout",
  "ae-mir",
+ "ae-query",
  "ae-resolve",
  "ae-span",
  "ae-syntax",

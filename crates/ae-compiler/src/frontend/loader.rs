@@ -372,7 +372,42 @@ pub fn check_path(path: &Path) -> Result<(), String> {
 pub fn check_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(), String> {
     load_program_with_imports(path, imports).map(|_| ())?;
     verify_pure_route(path, imports);
+    verify_query_engine(path);
     Ok(())
+}
+
+/// M5.3 rehearsal (AE_QUERY_VERIFY=1): the incremental query engine runs its
+/// parse/interface/check queries over the entry file and its direct imports,
+/// so the engine's dependency recording and fingerprints are exercised on the
+/// same sources the compiler accepts. A failure is reported as an internal
+/// note naming the file, like the pure-route rehearsal; the default route
+/// never pays the cost (an environment variable).
+fn verify_query_engine(path: &Path) {
+    if std::env::var("AE_QUERY_VERIFY").as_deref() != Ok("1") {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let mut db = ae_query::QueryDb::new();
+    let entry = ae_query::FileId(0);
+    db.set_source(entry, path.display().to_string(), text);
+    let Ok(first) = db.parse_file(entry) else {
+        eprintln!("ae: internal: the query engine cannot parse {}", path.display());
+        return;
+    };
+    let base = path.parent().unwrap_or_else(|| Path::new("."));
+    for (index, import) in first.imports.iter().enumerate() {
+        let resolved = base.join(import);
+        let Ok(imported_text) = std::fs::read_to_string(&resolved) else { continue };
+        let imported = ae_query::FileId((index + 1) as u32);
+        db.set_source(imported, resolved.display().to_string(), imported_text);
+        db.register_import(entry, imported);
+    }
+    if let Err(err) = db.check_file(entry) {
+        eprintln!(
+            "ae: internal: the query engine disagrees with the accepted program {}: {err}",
+            path.display()
+        );
+    }
 }
 
 /// ADR-0243 stage 3 rehearsal: with `AE_PURE_VERIFY=1`, every accepted program
