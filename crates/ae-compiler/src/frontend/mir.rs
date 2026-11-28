@@ -532,6 +532,15 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::StrEq(a, b, ..) => ("str_eq", vec![lower_operand(a, bindings, lowering), lower_operand(b, bindings, lowering)]),
         Expr::MapKeys(place, ..) => ("keys", vec![map_place_operand(place, bindings, lowering)]),
         Expr::MapValues(place, ..) => ("values", vec![map_place_operand(place, bindings, lowering)]),
+        // Native TCP (M4.4 first rung): the runtime owns the socket layer;
+        // these intrinsics carry plain operands.
+        Expr::TcpListen(port, ..) => ("tcp_listen", vec![lower_operand(port, bindings, lowering)]),
+        Expr::TcpAccept(handle, ..) => ("tcp_accept", vec![lower_operand(handle, bindings, lowering)]),
+        Expr::TcpConnect(host, port, ..) => ("tcp_connect", vec![lower_operand(host, bindings, lowering), lower_operand(port, bindings, lowering)]),
+        Expr::TcpSend(handle, data, ..) => ("tcp_send", vec![lower_operand(handle, bindings, lowering), lower_operand(data, bindings, lowering)]),
+        Expr::TcpRecv(handle, limit, ..) => ("tcp_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
+        Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
+        Expr::TcpPort(handle, ..) => ("tcp_port", vec![lower_operand(handle, bindings, lowering)]),
         Expr::RunCommand(program, vid, ..) => ("run_command", vec![lower_operand(program, bindings, lowering), MirOperand::Place(MirPlace::Local(*vid, vector_type(lowering.ctx, Type::String, false)))]),
         Expr::ToString(e, ..) => ("to_string", vec![lower_operand(e, bindings, lowering)]),
         Expr::Lines(e, ..) => ("lines", vec![lower_operand(e, bindings, lowering)]),
@@ -737,7 +746,11 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
             }
         }
         Expr::WriteFile(..) | Expr::CountLinesWith(..) | Expr::Utf8Len(..)
-        | Expr::NowMs | Expr::NowS => Type::Int(IntTy::I64),
+        | Expr::NowMs | Expr::NowS
+        | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
+        | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) => Type::Int(IntTy::I64),
+        // The receive side returns an owned byte string.
+        Expr::TcpRecv(..) => Type::String,
     }
 }
 

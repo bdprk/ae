@@ -392,6 +392,30 @@ The three types of failures are distinct: `no member named 'timeout'` (key missi
 
 This is a **reader** rather than a validator: it checks syntax only along the path without verifying the entire document; numeric strictness is guaranteed only at the time of `json_int` conversion; duplicate keys take the first instance; fields whose key names contain `.` or `[` cannot be expressed via paths; there is no writing or serialization. Each call rescans the document. Configuration-level inputs are fast enough, but repeatedly querying the same field should extract and store it in a variable first.
 
+## Native TCP
+
+Seven builtins open real sockets (blocking IPv4): `tcp_listen(port)` binds loopback (127.0.0.1; `port` 0 asks the OS for an ephemeral port), `tcp_port(handle)` reads the bound port back, `tcp_accept(handle)` waits for one inbound connection, `tcp_connect(host, port)` dials a dotted-quad IPv4 address or `"localhost"`, `tcp_send(handle, text)` writes the whole string, `tcp_recv(handle, limit)` returns an owned string (empty means the peer closed; `limit` is 1..1048576), and `tcp_close(handle)` releases a socket (closing handle `0` is a no-op). Handles are opaque `i64` values; any failure traps at the call site with the platform status, and the interpreter refuses these calls (run the compiled program).
+
+```ae
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept(listener);
+        let line = tcp_recv(conn, 64);
+        let _w = tcp_send(conn, line);
+        return len(line);
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    let _w = tcp_send(client, "ping");
+    let reply = tcp_recv(client, 64);
+    print(wait(server));
+    print(reply);
+}
+```
+
+The calls block until they complete; there is no readiness API, timeout, or non-blocking mode yet, DNS is not resolved (numeric IPv4 or `localhost` only), and listeners bind loopback. `std/net/tcp.ae` wraps the handles in `TcpListener`/`TcpStream` structs whose `Drop` closes the socket exactly once (`tcp_bind`, `tcp_accept_one`, `tcp_dial`, and the `send`/`recv`/`close`/`port` methods).
+
 ## Hash Maps
 
 `var counts = map_new();` creates an empty `map[string, i64]`; `f64map_new()` creates an empty `map[string, f64]` (ADR-65). Keys must be `string`s, and the value type is determined by the constructor and specified in the type (e.g., `map[string, i64]` / `map[string, f64]`, which can be used for variable annotations, parameters, return types, and struct fields).

@@ -263,6 +263,12 @@ def run():
         # `values(m)`: the value vector (with its string copies for the
         # string map) must release once at scope exit.
         ("tests/run/map_values.ae", b"2\n1.5\n2.25\nfirst\nsecond\n3\n5\nbeta=5", True),
+        # Native TCP: the echo's receive buffers free at scope exit; the
+        # sockets are OS handles, not tracked blocks.
+        ("tests/run/tcp_echo.ae", b"4\nping", True),
+        # The std/net/tcp.ae surface: Drop-owned handles close once and
+        # the echo buffers free at scope exit.
+        ("tests/run/tcp_std.ae", b"4\nping", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

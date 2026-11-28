@@ -1417,6 +1417,269 @@ static ae_strvec ae_maps_values(const ae_maps *m, size_t line, size_t column) {
     return out;
 }
 
+// ---- Native TCP (M4.4 first rung) -------------------------------------------
+// Blocking IPv4 TCP. Handles are OS socket descriptors widened to intptr_t;
+// a listener binds loopback (127.0.0.1) and port 0 asks the OS for an
+// ephemeral port (`tcp_port` reads it back). Hosts are dotted quads or
+// "localhost"; DNS is a later rung. Every failure traps with the call site,
+// like the file I/O surface.
+//
+// Windows runs without an import library: ws2_32.dll is loaded on first use
+// and its entry points are resolved by name, so the generated program links
+// with the same flags on both platforms. On POSIX the socket calls are libc.
+// unit: ae_net_tcp_socket
+#ifdef _WIN32
+extern void *LoadLibraryW(const uint16_t *name); /* win32-declared */
+extern void *GetProcAddress(void *module, const char *name); /* win32-declared */
+typedef uintptr_t ae_net_tcp_socket;
+#define AE_NET_TCP_BAD ((uintptr_t)~(uintptr_t)0)
+typedef struct { int16_t family; uint16_t port; uint32_t addr; char zero[8]; } ae_net_tcp_addr;
+static void *ae_net_tcp_lib = NULL;
+static int ae_net_tcp_started = 0;
+static int (__stdcall *ae_net_tcp_wsa_startup)(uint16_t, void *) = NULL;
+static ae_net_tcp_socket (__stdcall *ae_net_tcp_os_socket_fn)(int, int, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_setsockopt_fn)(ae_net_tcp_socket, int, int, const void *, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_bind_fn)(ae_net_tcp_socket, const void *, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_listen_fn)(ae_net_tcp_socket, int) = NULL;
+static ae_net_tcp_socket (__stdcall *ae_net_tcp_os_accept_fn)(ae_net_tcp_socket, void *, int *) = NULL;
+static int (__stdcall *ae_net_tcp_os_connect_fn)(ae_net_tcp_socket, const void *, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_send_fn)(ae_net_tcp_socket, const char *, int, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_recv_fn)(ae_net_tcp_socket, char *, int, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_close_fn)(ae_net_tcp_socket) = NULL;
+static int (__stdcall *ae_net_tcp_os_name_fn)(ae_net_tcp_socket, void *, int *) = NULL;
+static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <errno.h>
+typedef int ae_net_tcp_socket;
+#define AE_NET_TCP_BAD (-1)
+typedef struct sockaddr_in ae_net_tcp_addr;
+#endif
+static _Noreturn void ae_net_tcp_fail(const char *what, long code, size_t line, size_t column) {
+    char message[160];
+    const int length = snprintf(message, sizeof message, "%s failed (status %ld)", what, code);
+    if (length < 0) ae_fail(what, line, column);
+    ae_fail(message, line, column);
+}
+static void ae_net_tcp_startup(size_t line, size_t column) {
+    (void)line; (void)column;
+#ifdef _WIN32
+    if (ae_net_tcp_started) return;
+    ae_net_tcp_lib = LoadLibraryW((const uint16_t *)L"ws2_32.dll");
+    if (!ae_net_tcp_lib) ae_fail("tcp: ws2_32.dll unavailable", line, column);
+#define AE_NET_RESOLVE(fn, name) do { *(void **)(&ae_net_tcp_##fn) = GetProcAddress(ae_net_tcp_lib, name); if (!ae_net_tcp_##fn) ae_fail("tcp: ws2_32.dll is missing " name, line, column); } while (0)
+    AE_NET_RESOLVE(wsa_startup, "WSAStartup");
+    AE_NET_RESOLVE(os_socket_fn, "socket");
+    AE_NET_RESOLVE(os_setsockopt_fn, "setsockopt");
+    AE_NET_RESOLVE(os_bind_fn, "bind");
+    AE_NET_RESOLVE(os_listen_fn, "listen");
+    AE_NET_RESOLVE(os_accept_fn, "accept");
+    AE_NET_RESOLVE(os_connect_fn, "connect");
+    AE_NET_RESOLVE(os_send_fn, "send");
+    AE_NET_RESOLVE(os_recv_fn, "recv");
+    AE_NET_RESOLVE(os_close_fn, "closesocket");
+    AE_NET_RESOLVE(os_name_fn, "getsockname");
+    AE_NET_RESOLVE(last_error_fn, "WSAGetLastError");
+#undef AE_NET_RESOLVE
+    unsigned char wsa_data[512];
+    memset(wsa_data, 0, sizeof wsa_data);
+    if (ae_net_tcp_wsa_startup(0x0202, wsa_data) != 0) ae_fail("tcp: WSAStartup failed", line, column);
+    ae_net_tcp_started = 1;
+#endif
+}
+static long ae_net_tcp_last_error(void) {
+#ifdef _WIN32
+    return ae_net_tcp_last_error_fn ? (long)ae_net_tcp_last_error_fn() : 0;
+#else
+    return (long)errno;
+#endif
+}
+static ae_net_tcp_socket ae_net_tcp_os_socket(size_t line, size_t column) {
+    ae_net_tcp_startup(line, column);
+#ifdef _WIN32
+    return ae_net_tcp_os_socket_fn(2 /* AF_INET */, 1 /* SOCK_STREAM */, 0);
+#else
+    return socket(AF_INET, SOCK_STREAM, 0);
+#endif
+}
+static int ae_net_tcp_os_bind(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port, size_t line, size_t column) {
+    ae_net_tcp_addr address;
+    memset(&address, 0, sizeof address);
+#ifdef _WIN32
+    address.family = 2;
+    address.port = (uint16_t)((port >> 8) | (port << 8));
+    address.addr = (uint32_t)(((addr_host_order & 0x000000ffu) << 24) | ((addr_host_order & 0x0000ff00u) << 8) | ((addr_host_order & 0x00ff0000u) >> 8) | ((addr_host_order & 0xff000000u) >> 24));
+    (void)line; (void)column;
+    return ae_net_tcp_os_bind_fn(fd, &address, (int)sizeof address);
+#else
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(addr_host_order);
+    (void)line; (void)column;
+    return bind(fd, (const struct sockaddr *)&address, sizeof address);
+#endif
+}
+static int ae_net_tcp_os_reuse(ae_net_tcp_socket fd) {
+#ifdef _WIN32
+    int one = 1;
+    return ae_net_tcp_os_setsockopt_fn(fd, 0xffff /* SOL_SOCKET */, 0x0004 /* SO_REUSEADDR */, &one, (int)sizeof one);
+#else
+    int one = 1;
+    return setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
+}
+static int ae_net_tcp_os_listen(ae_net_tcp_socket fd) {
+#ifdef _WIN32
+    return ae_net_tcp_os_listen_fn(fd, 16);
+#else
+    return listen(fd, 16);
+#endif
+}
+static ae_net_tcp_socket ae_net_tcp_os_accept(ae_net_tcp_socket fd) {
+#ifdef _WIN32
+    return ae_net_tcp_os_accept_fn(fd, NULL, NULL);
+#else
+    return accept(fd, NULL, NULL);
+#endif
+}
+static int ae_net_tcp_os_connect(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port) {
+    ae_net_tcp_addr address;
+    memset(&address, 0, sizeof address);
+#ifdef _WIN32
+    address.family = 2;
+    address.port = (uint16_t)((port >> 8) | (port << 8));
+    address.addr = (uint32_t)(((addr_host_order & 0x000000ffu) << 24) | ((addr_host_order & 0x0000ff00u) << 8) | ((addr_host_order & 0x00ff0000u) >> 8) | ((addr_host_order & 0xff000000u) >> 24));
+    return ae_net_tcp_os_connect_fn(fd, &address, (int)sizeof address);
+#else
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(addr_host_order);
+    return connect(fd, (const struct sockaddr *)&address, sizeof address);
+#endif
+}
+static int64_t ae_net_tcp_os_send(ae_net_tcp_socket fd, const char *data, int64_t length) {
+#ifdef _WIN32
+    return (int64_t)ae_net_tcp_os_send_fn(fd, data, (int)length, 0);
+#else
+    return (int64_t)send(fd, data, (size_t)length, 0);
+#endif
+}
+static int64_t ae_net_tcp_os_recv(ae_net_tcp_socket fd, char *data, int64_t length) {
+#ifdef _WIN32
+    return (int64_t)ae_net_tcp_os_recv_fn(fd, data, (int)length, 0);
+#else
+    return (int64_t)recv(fd, data, (size_t)length, 0);
+#endif
+}
+static int ae_net_tcp_os_close(ae_net_tcp_socket fd) {
+#ifdef _WIN32
+    return ae_net_tcp_os_close_fn(fd);
+#else
+    return close(fd);
+#endif
+}
+static uint16_t ae_net_tcp_os_port(ae_net_tcp_socket fd) {
+    ae_net_tcp_addr address;
+    memset(&address, 0, sizeof address);
+#ifdef _WIN32
+    int length = (int)sizeof address;
+    if (ae_net_tcp_os_name_fn(fd, &address, &length) != 0) return 0;
+    return (uint16_t)(((address.port & 0x00ffu) << 8) | ((address.port & 0xff00u) >> 8));
+#else
+    socklen_t length = sizeof address;
+    if (getsockname(fd, (struct sockaddr *)&address, &length) != 0) return 0;
+    return ntohs(address.sin_port);
+#endif
+}
+// Dotted quad / "localhost" to host-order IPv4. A bad spelling is the
+// program's mistake, reported at the call site.
+static uint32_t ae_net_tcp_parse_host(ae_strview host, size_t line, size_t column) {
+    if (host.len == 9 && memcmp(host.ptr, "localhost", 9) == 0) return 0x7f000001u;
+    uint32_t parts[4] = { 0, 0, 0, 0 };
+    int64_t index = 0;
+    for (int64_t at = 0; at < host.len; at++) {
+        const char character = host.ptr[at];
+        if (character == '.') {
+            index++;
+            if (index > 3) ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
+        } else if (character >= '0' && character <= '9') {
+            parts[index] = parts[index] * 10 + (uint32_t)(character - '0');
+            if (parts[index] > 255) ae_fail("tcp_connect IPv4 octet out of range", line, column);
+        } else {
+            ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
+        }
+    }
+    if (index != 3) ae_fail("tcp_connect needs a dotted-quad IPv4 address or localhost", line, column);
+    return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3];
+}
+static int64_t ae_net_tcp_listen(int64_t port, size_t line, size_t column) {
+    if (port < 0 || port > 65535) ae_fail("tcp_listen expects a port in 0..65535", line, column);
+    const ae_net_tcp_socket fd = ae_net_tcp_os_socket(line, column);
+    if (fd == AE_NET_TCP_BAD) ae_net_tcp_fail("tcp_listen", ae_net_tcp_last_error(), line, column);
+    if (ae_net_tcp_os_reuse(fd) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("tcp_listen", ae_net_tcp_last_error(), line, column); }
+    if (ae_net_tcp_os_bind(fd, 0x7f000001u, (uint16_t)port, line, column) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("tcp_listen bind", ae_net_tcp_last_error(), line, column); }
+    if (ae_net_tcp_os_listen(fd) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("tcp_listen", ae_net_tcp_last_error(), line, column); }
+    return (int64_t)fd;
+}
+static int64_t ae_net_tcp_accept(int64_t handle, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_accept on a closed handle", line, column);
+    const ae_net_tcp_socket fd = ae_net_tcp_os_accept((ae_net_tcp_socket)(intptr_t)handle);
+    if (fd == AE_NET_TCP_BAD) ae_net_tcp_fail("tcp_accept", ae_net_tcp_last_error(), line, column);
+    return (int64_t)fd;
+}
+static int64_t ae_net_tcp_connect(ae_strview host, int64_t port, size_t line, size_t column) {
+    if (port < 1 || port > 65535) ae_fail("tcp_connect expects a port in 1..65535", line, column);
+    const uint32_t addr = ae_net_tcp_parse_host(host, line, column);
+    const ae_net_tcp_socket fd = ae_net_tcp_os_socket(line, column);
+    if (fd == AE_NET_TCP_BAD) ae_net_tcp_fail("tcp_connect", ae_net_tcp_last_error(), line, column);
+    if (ae_net_tcp_os_connect(fd, addr, (uint16_t)port) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("tcp_connect", ae_net_tcp_last_error(), line, column); }
+    return (int64_t)fd;
+}
+static int64_t ae_net_tcp_send(int64_t handle, ae_strview data, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_send on a closed handle", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    int64_t sent = 0;
+    while (sent < data.len) {
+        int64_t chunk = data.len - sent;
+        if (chunk > 0x7fffffff) chunk = 0x7fffffff;
+        const int64_t written = ae_net_tcp_os_send(fd, data.ptr + sent, chunk);
+        if (written <= 0) ae_net_tcp_fail("tcp_send", ae_net_tcp_last_error(), line, column);
+        sent += written;
+    }
+    return sent;
+}
+static ae_string ae_net_tcp_recv(int64_t handle, int64_t limit, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_recv on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail("tcp_recv expects a limit in 1..1048576", line, column);
+    char *buffer = ae_alloc((size_t)limit + 1, line, column);
+    const int64_t got = ae_net_tcp_os_recv((ae_net_tcp_socket)(intptr_t)handle, buffer, limit);
+    if (got < 0) { ae_free(buffer); ae_net_tcp_fail("tcp_recv", ae_net_tcp_last_error(), line, column); }
+    buffer[got] = 0;
+    ae_string out;
+    out.ptr = buffer;
+    out.len = got;
+    return out;
+}
+static int64_t ae_net_tcp_close(int64_t handle, size_t line, size_t column) {
+    // Closing an already-closed handle is a no-op, so a wrapper's Drop can
+    // close unconditionally after an explicit close has zeroed the handle.
+    if (handle == 0) return 0;
+    if (ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)handle) != 0) {
+        ae_net_tcp_fail("tcp_close", ae_net_tcp_last_error(), line, column);
+    }
+    return 0;
+}
+static int64_t ae_net_tcp_port(int64_t handle, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_port on a closed handle", line, column);
+    const uint16_t port = ae_net_tcp_os_port((ae_net_tcp_socket)(intptr_t)handle);
+    if (port == 0) ae_net_tcp_fail("tcp_port", ae_net_tcp_last_error(), line, column);
+    return (int64_t)port;
+}
+// unit: -
+
 // ---- JSON reader (ADR-26) ---------------------------------------------------
 // A path query, not a document model: one call selects one value and reports it
 // as text, an integer or a boolean. The document is rescanned per call, which is

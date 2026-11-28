@@ -572,6 +572,13 @@ impl<'a> TreePrinter<'a> {
             }
             Expr::MapKeys(place, line, col) => out.push_str(&format!("keys({}) @ {}:{}", self.map_place_text(place), line, col)),
             Expr::MapValues(place, line, col) => out.push_str(&format!("values({}) @ {}:{}", self.map_place_text(place), line, col)),
+            Expr::TcpListen(port, line, col) => { self.expression(port, out); out.push_str(&format!(" tcp_listen @ {}:{}", line, col)); }
+            Expr::TcpAccept(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_accept @ {}:{}", line, col)); }
+            Expr::TcpConnect(host, port, line, col) => { self.expression(host, out); out.push_str(" "); self.expression(port, out); out.push_str(&format!(" tcp_connect @ {}:{}", line, col)); }
+            Expr::TcpSend(handle, data, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(data, out); out.push_str(&format!(" tcp_send @ {}:{}", line, col)); }
+            Expr::TcpRecv(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_recv @ {}:{}", line, col)); }
+            Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
+            Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {
                 let (name, _, _) = MATH_FNS[*index as usize];
                 out.push_str(&format!("{}(", name));

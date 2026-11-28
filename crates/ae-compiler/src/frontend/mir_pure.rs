@@ -2004,6 +2004,15 @@ impl<'a> PureMirBuilder<'a> {
                 ("write_file", vec![p_op, t_op])
             }
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
+            // Native TCP intrinsics: handles and limits are scalars, strings
+            // are read (the runtime copies what it sends / dials).
+            Expr::TcpListen(port, ..) => ("tcp_listen", vec![self.lower_operand(port)]),
+            Expr::TcpAccept(handle, ..) => ("tcp_accept", vec![self.lower_operand(handle)]),
+            Expr::TcpConnect(host, port, ..) => ("tcp_connect", vec![self.lower_operand(host), self.lower_operand(port)]),
+            Expr::TcpSend(handle, data, ..) => ("tcp_send", vec![self.lower_operand(handle), self.lower_operand(data)]),
+            Expr::TcpRecv(handle, limit, ..) => ("tcp_recv", vec![self.lower_operand(handle), self.lower_operand(limit)]),
+            Expr::TcpClose(handle, ..) => ("tcp_close", vec![self.lower_operand(handle)]),
+            Expr::TcpPort(handle, ..) => ("tcp_port", vec![self.lower_operand(handle)]),
             Expr::Contains(h, n, ..) => {
                 let h_op = self.lower_operand(h);
                 let n_op = self.lower_operand(n);

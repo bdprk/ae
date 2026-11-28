@@ -1,0 +1,71 @@
+// std/net/tcp.ae
+// Native blocking TCP (M4.4 first rung).
+//
+// Handles are opaque i64 values from the runtime's socket layer; every call
+// traps on failure with its source position. Hosts are dotted-quad IPv4
+// strings or "localhost" (DNS is a later rung), listeners bind loopback, and
+// port 0 asks the OS for an ephemeral port. A stream's Drop closes the handle
+// once; an explicit close zeroes it first, so the drop's close is a no-op.
+
+pub struct TcpListener {
+    handle: i64,
+}
+
+impl TcpListener {
+    pub fn port(&self) -> i64 {
+        return tcp_port(self.handle);
+    }
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for TcpListener {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+pub fn tcp_bind(port: i64) -> TcpListener {
+    return TcpListener { handle: tcp_listen(port) };
+}
+
+pub struct TcpStream {
+    handle: i64,
+}
+
+impl TcpStream {
+    pub fn send(&self, text: &string) -> i64 {
+        return tcp_send(self.handle, text);
+    }
+    pub fn recv(&self, limit: i64) -> string {
+        return tcp_recv(self.handle, limit);
+    }
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for TcpStream {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+// Wait for one inbound connection on the listening socket.
+pub fn tcp_accept_one(listener: &TcpListener) -> TcpStream {
+    return TcpStream { handle: tcp_accept(listener.handle) };
+}
+
+// Open a connection to a dotted-quad IPv4 host (or "localhost").
+pub fn tcp_dial(host: &string, port: i64) -> TcpStream {
+    return TcpStream { handle: tcp_connect(host, port) };
+}
