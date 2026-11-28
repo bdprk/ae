@@ -249,3 +249,15 @@ lower_scalar_body_expression 直接降级（分类分支构建了
 Argument::Value(BorrowAs(place)) 后，某处对该 expr 再降级）。下窗首事：
 追踪 print 臂/values 集合对 total(&counts) 调用实参的降级路径，让
 BorrowAs(MapOf) 走 BorrowAs 发射臂。零 corpus 影响（门禁全绿已验证）。
+
+## 21. P0 四连闭环（2026-11-29 晚，切片 118-119）
+
+relay 代理独立树报告 4 根因，全部修复并推 main（全套件本地 695/0）：
+- A（堆溢出）`ae_gvec_push` 零容量增长：`ncap = cap==0 ? 4 : cap*2`（runtime.c）。
+  同类清查：legacy 两处 map 增长已有 `cap==0?8` 前置，pure 同——仅 gvec 缺失。
+- B（夹具自包含）reader_cursor.ae 改用 cwd 唯一文件名（reader_exact 模式）。
+- C（编译器 ICE）BorrowAs 的 map pointee 型为 MapRef（切片 118）。
+- D（钉漂移）三处测试钉更新（to_string 扩展、bool 文案、裸方法语句）。
+
+**待 relay 复核**：A 的 Linux ASan 复现关闭、B 的干净树 run_snapshots、
+C/D 的服务器复跑。新 relay 代理（fleet 中）执行中。
