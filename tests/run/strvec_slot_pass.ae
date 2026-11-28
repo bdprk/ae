@@ -1,0 +1,25 @@
+use "../../std/alloc/bridge.ae";
+
+fn show(v: &vec[string]) {
+    for w in v {
+        print(w);
+    }
+}
+
+fn word_count(v: &vec[string]) -> i64 {
+    return len(v);
+}
+
+fn main() {
+    unsafe {
+        let raw = ae_std_alloc(c_size_of[vec[string]](), 1, 1) as *mut vec[string];
+        var held = vec["ab", "cd"];
+        let _w = ptr_write(raw, held);
+        show(raw.deref());
+        print(word_count(raw.deref()));
+        let dropped = ptr_drop_in_place(raw);
+        print(dropped);
+        let _f = ae_std_free(raw as *mut i64);
+    }
+    print("done");
+}
