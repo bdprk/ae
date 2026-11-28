@@ -1,0 +1,20 @@
+// Slice 121: a string element read through a field receiver
+// (`d.words[0]`) is a view into the vector's storage — the vector keeps
+// the release, and the read path prints, measures and concatenates.
+struct Doc {
+    words: vec[string],
+    n: i64,
+}
+
+fn first_word(d: &Doc) {
+    print(d.words[0]);
+    print(len(d.words[1]));
+}
+
+fn main() {
+    let d = Doc { words: vec["alpha", "beta"], n: 2 };
+    print(d.words[0]);
+    print(d.words[1] + "!");
+    first_word(&d);
+    print(d.n);
+}
