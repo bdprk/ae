@@ -164,14 +164,14 @@ class Gen:
         """
         if depth >= 3:
             return [f"print({self.int_expr(vars)});"]
-        kind = self.rnd() % 34
+        kind = self.rnd() % 35
         if self.pure_subset:
             # Every kind the generator draws from. The pure subset used to be a
             # narrowed list; the backend now covers the whole surface (owned
             # containers, slices incl. `&mut`, the Doc borrow face, pointers,
             # spawn, atomic cells), so the fifth mode compares the same shapes
             # the other four do and `unsupported subset` skips are a regression.
-            kind = self.pick(list(range(0, 31)))
+            kind = self.pick(list(range(0, 31)) + [34])
         # With pointers in scope, a third of the draws land on the pointer
         # kinds (19/20): the fresh surface needs the pressure, and the shapes
         # are cheap to generate.
@@ -305,6 +305,25 @@ class Gen:
                 f"    print(dropped);",
                 f"    let _f = ae_std_free({raw} as *mut i64);",
                 "}",
+                *self.statement(vars, depth + 1, docs, pointers),
+            ]
+        if kind == 34:
+            # The exchange primitive: two `swap` statements on a vec[i64]
+            # (including a same-index no-op) and a header swap on a
+            # vec[string], whose buffers must release exactly once. The
+            # four-way differential checks bounds checks, element moves and
+            # string ownership on the new statement.
+            name = self.fresh("vs")
+            words = self.fresh("ws")
+            return [
+                f"var {name} = vec[{self.int_expr(vars)}, {self.int_expr(vars)}, {self.int_expr(vars)}, {self.int_expr(vars)}];",
+                f"swap({name}, 0, 3);",
+                f"swap({name}, 1, 1);",
+                f"print({name}[0]);",
+                f"print(len({name}));",
+                f'var {words} = vec["a{self.rnd() % 10}", "b{self.rnd() % 10}"];',
+                f"swap({words}, 0, 1);",
+                f"print({words}[0]);",
                 *self.statement(vars, depth + 1, docs, pointers),
             ]
         if kind == 33:

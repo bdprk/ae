@@ -31,12 +31,12 @@ fn main() {
     print(target[0]);
     target = [4, 5, 6];
     print(target[2]);
-    // The literal is evaluated completely before the stores: a swap.
-    var swap = [1, 2, 3];
-    swap = [swap[2], swap[0], swap[1]];
-    print(swap[0]);
-    print(swap[1]);
-    print(swap[2]);
+    // The literal is evaluated completely before the stores: a rotation.
+    var rotated = [1, 2, 3];
+    rotated = [rotated[2], rotated[0], rotated[1]];
+    print(rotated[0]);
+    print(rotated[1]);
+    print(rotated[2]);
     // Compound element stores, including an effectful index (evaluated once).
     var counts = [10, 20];
     counts[1] += 5;
