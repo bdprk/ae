@@ -1,0 +1,11 @@
+use "../../std/alloc/map.ae";
+
+fn main() {
+    var c = Counter::new();
+    let _a = c.bump("the");
+    let _b = c.bump("the");
+    let _d = c.bump("fox");
+    print(c.total());
+    print(c.count("the"));
+    print(c.count("fox"));
+}

@@ -36,6 +36,16 @@ impl Counter {
         }
     }
 
+    // The total of every count (the token count behind the map).
+    pub fn total(&self) -> i64 {
+        var sum = 0;
+        let names = self.words();
+        for name in names {
+            sum += self.count(name);
+        }
+        return sum;
+    }
+
     // Sorted distinct words (the report order).
     pub fn words(&self) -> vec[string] {
         var names = keys(self.counts);
