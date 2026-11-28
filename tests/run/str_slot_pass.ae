@@ -1,0 +1,18 @@
+use "../../std/alloc/bridge.ae";
+
+fn shout(text: &string) {
+    print(text + "!");
+}
+
+fn main() {
+    unsafe {
+        let raw = ae_std_alloc(c_size_of[string](), 1, 1) as *mut string;
+        var keep = "hello";
+        let _w = ptr_write(raw, keep);
+        shout(raw.deref());
+        let dropped = ptr_drop_in_place(raw);
+        print(dropped);
+        let _f = ae_std_free(raw as *mut i64);
+    }
+    print("done");
+}
