@@ -715,6 +715,8 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
                 }
                 Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({}, {line}, {col})", t.text),
                 Type::MapOf(id) => format!("{}_len(&{}, {line}, {col})", c_output::map_family(ctx, id), t.text),
+                // A borrow-typed map operand already is the header pointer.
+                Type::MapRef(id) => format!("{}_len({}, {line}, {col})", c_output::map_family(ctx, id), t.text),
                 _ => format!("ae_gvec_len({}, {line}, {col})", t.text),
             };
             out.push_str(&format!("    int64_t t{id} = {call};\n"));
@@ -1172,10 +1174,10 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         }
         Expr::MapNew(line, col, kind) => {
             let id = *next; *next += 1;
-            let (c_ty, new_fn, val_ty) = if *kind == MapKind::Float {
-                ("ae_mapf", "ae_mapf_new", Type::Float(FloatTy::F64))
-            } else {
-                ("ae_map", "ae_map_new", Type::Int(IntTy::I64))
+            let (c_ty, new_fn, val_ty) = match kind {
+                MapKind::Float => ("ae_mapf", "ae_mapf_new", Type::Float(FloatTy::F64)),
+                MapKind::Str => ("ae_maps", "ae_maps_new", Type::String),
+                MapKind::Int => ("ae_map", "ae_map_new", Type::Int(IntTy::I64)),
             };
             let ty = Type::MapOf(ctx.find_map_types(Type::String, val_ty).expect("pre-interned map types"));
             out.push_str(&format!("    {c_ty} t{id} = {new_fn}({line}, {col});\n"));
@@ -1184,7 +1186,13 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         Expr::MapGet(place, key, ty, line, col) => {
             let k = emit_expr(key, out, next, false, ctx);
             let id = *next; *next += 1;
-            let get_fn = if matches!(ty, Type::Enum(name, _) if *name == "FloatResult") { "ae_mapf_get" } else { "ae_map_get" };
+            // The result family and the runtime family are one choice: a
+            // string value reads as ReadResult's Ok(string) copy.
+            let get_fn = match place.kind() {
+                MapKind::Float => "ae_mapf_get",
+                MapKind::Str => "ae_maps_get",
+                MapKind::Int => "ae_map_get",
+            };
             // A borrow-typed place already is the pointer (ADR-0245); a
             // value place takes the address. An unbound deref chain lowers
             // its materialized borrow pointer inline.
@@ -1199,7 +1207,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         Expr::MapHas(place, key, line, col) => {
             let k = emit_expr(key, out, next, false, ctx);
             let id = *next; *next += 1;
-            let has_fn = if place.f64_value() { "ae_mapf_has" } else { "ae_map_has" };
+            let has_fn = format!("{}_has", place.family());
             let recv = match place {
                 MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
                 _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
@@ -1212,6 +1220,8 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             let k = emit_expr(key, out, next, false, ctx);
             let d = emit_expr(delta, out, next, false, ctx);
             let id = *next; *next += 1;
+            // The reader rejects map_inc on a string-valued map, so only the
+            // two additive families reach the emitter.
             let (inc_fn, c_ty, ty) = if place.f64_value() {
                 ("ae_mapf_inc", "double", Type::Float(FloatTy::F64))
             } else {
@@ -1222,16 +1232,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             // the language already gates (the `var` binding check) is
             // restored with an explicit cast.
             let inc_recv = match place {
-                MapPlace::Pointer(expr, f64kind) => {
+                MapPlace::Pointer(expr, _) => {
                     let e = emit_expr(expr, out, next, false, ctx);
-                    if matches!(*f64kind, MapKind::Float) { format!("(ae_mapf *){}", e.text) } else { format!("(ae_map *){}", e.text) }
+                    format!("({} *){}", place.family(), e.text)
                 }
                 _ => if place.by_ref() {
                     format!("&{}", place.text())
-                } else if place.f64_value() {
-                    format!("(ae_mapf *){}", place.text())
                 } else {
-                    format!("(ae_map *){}", place.text())
+                    format!("({} *){}", place.family(), place.text())
                 },
             };
             out.push_str(&format!("    {c_ty} t{id} = {inc_fn}({inc_recv}, AE_VIEW({}), {}, {line}, {col});\n", k.text, d.text));
@@ -1242,18 +1250,16 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         Expr::MapRemove(place, key, line, col) => {
             let k = emit_expr(key, out, next, false, ctx);
             let id = *next; *next += 1;
-            let remove_fn = if place.f64_value() { "ae_mapf_remove" } else { "ae_map_remove" };
+            let remove_fn = format!("{}_remove", place.family());
             let remove_recv = match place {
-                MapPlace::Pointer(expr, f64kind) => {
+                MapPlace::Pointer(expr, _) => {
                     let e = emit_expr(expr, out, next, false, ctx);
-                    if matches!(*f64kind, MapKind::Float) { format!("(ae_mapf *){}", e.text) } else { format!("(ae_map *){}", e.text) }
+                    format!("({} *){}", place.family(), e.text)
                 }
                 _ => if place.by_ref() {
                     format!("&{}", place.text())
-                } else if place.f64_value() {
-                    format!("(ae_mapf *){}", place.text())
                 } else {
-                    format!("(ae_map *){}", place.text())
+                    format!("({} *){}", place.family(), place.text())
                 },
             };
             out.push_str(&format!("    bool t{id} = {remove_fn}({remove_recv}, AE_VIEW({}), {line}, {col});\n", k.text));
@@ -1262,7 +1268,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         }
         Expr::MapKeys(place, line, col) => {
             let id = *next; *next += 1;
-            let keys_fn = if place.f64_value() { "ae_mapf_keys" } else { "ae_map_keys" };
+            let keys_fn = format!("{}_keys", place.family());
             let keys_recv = match place {
                 MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
                 _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
@@ -2011,28 +2017,29 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                 None => out.push_str("    continue;\n"),
             },
             // `m[key] = value;` copies the key into the table, so the key
-            // expression may be a temporary or a view.
+            // expression may be a temporary or a view. A string map copies
+            // its value too: the table owns the copy, the operand stays.
             Statement::MapPut(place, key, value, line, col) => {
                 let k = emit_expr(key, out, next, false, ctx);
                 let v = emit_expr(value, out, next, false, ctx);
-                let put_fn = if place.f64_value() { "ae_mapf_put" } else { "ae_map_put" };
+                let put_fn = format!("{}_put", place.family());
                 let put_recv = match place {
-                    MapPlace::Pointer(expr, f64kind) => {
+                    MapPlace::Pointer(expr, _) => {
                         let e = emit_expr(expr, out, next, false, ctx);
-                        if matches!(*f64kind, MapKind::Float) { format!("(ae_mapf *){}", e.text) } else { format!("(ae_map *){}", e.text) }
+                        format!("({} *){}", place.family(), e.text)
                     }
                     _ => if place.by_ref() {
                         format!("&{}", place.text())
-                    } else if place.f64_value() {
-                        format!("(ae_mapf *){}", place.text())
                     } else {
-                        format!("(ae_map *){}", place.text())
+                        format!("({} *){}", place.family(), place.text())
                     },
                 };
-                out.push_str(&format!("    {put_fn}({put_recv}, AE_VIEW({}), {}, {line}, {col});\n", k.text, v.text));
+                let value_arg = if place.str_value() { format!("AE_VIEW({})", v.text) } else { v.text.clone() };
+                out.push_str(&format!("    {put_fn}({put_recv}, AE_VIEW({}), {value_arg}, {line}, {col});\n", k.text));
                 null_moves(out, &k.moves, ctx);
                 null_moves(out, &v.moves, ctx);
                 if k.owned { drop_owned_temp(out, &k, ctx); }
+                if v.owned { drop_owned_temp(out, &v, ctx); }
             }
             // Propagating a result returns the error value itself after every
             // live owned value is released, so the failure path owns nothing

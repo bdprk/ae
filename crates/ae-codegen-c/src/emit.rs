@@ -57,13 +57,35 @@ fn sanitize_fn_name(name: &str) -> String {
     out
 }
 
-pub(crate) fn emit_fn_decl(out: &mut String, body: &Body, c_name: &str) {
+/// The C family carrying a map with this interned value type: a string value
+/// uses the `ae_maps` family, both scalar widths the shared `ae_map` header
+/// (the pure runtime stores scalar values as 64-bit bits).
+fn map_family(types: &ModuleTypes, id: usize) -> &'static str {
+    match types.map_types(id).map(|(_, value)| value) {
+        Some(TyKind::String) => "ae_maps",
+        _ => "ae_map",
+    }
+}
+
+/// The interned map id behind a map operand (a value place or a borrow-typed
+/// local), for the call sites that only need the family.
+fn map_id_of(body: &Body, types: &ModuleTypes, op: &Operand) -> Result<usize, CodegenError> {
+    match types.infer_operand_ty(body, op) {
+        Some(TyKind::MapOf(id) | TyKind::MapRef(id)) => Ok(id),
+        other => Err(CodegenError::UnsupportedType {
+            body_name: body.name.clone(),
+            detail: format!("expected a map operand, found {other:?}"),
+        }),
+    }
+}
+
+pub(crate) fn emit_fn_decl(out: &mut String, body: &Body, c_name: &str, types: &ModuleTypes) {
     let ret_ty = body
         .locals
         .first()
         .map(|l| l.ty)
         .unwrap_or(TyKind::Unit);
-    let ret_c_ty = c_type_name(ret_ty);
+    let ret_c_ty = types.c_type(ret_ty);
     let _ = write!(out, "{ret_c_ty} {c_name}(");
     if body.arg_count == 0 {
         out.push_str("void");
@@ -78,7 +100,7 @@ pub(crate) fn emit_fn_decl(out: &mut String, body: &Body, c_name: &str) {
                 .get(local_idx)
                 .map(|l| l.ty)
                 .unwrap_or(TyKind::Unit);
-            let _ = write!(out, "{} _{local_idx}", c_type_name(arg_ty));
+            let _ = write!(out, "{} _{local_idx}", types.c_type(arg_ty));
         }
     }
     out.push(')');
@@ -91,7 +113,7 @@ pub(crate) fn emit_fn_body(
     types: &ModuleTypes,
     def_map: &BTreeMap<DefId, String>,
 ) -> Result<(), CodegenError> {
-    emit_fn_decl(out, body, c_name);
+    emit_fn_decl(out, body, c_name, types);
     out.push_str(" {\n");
 
     // Declare return place _0 and non-arg locals (_1..=arg_count are parameters).
@@ -100,7 +122,7 @@ pub(crate) fn emit_fn_body(
             let _ = writeln!(out, "    (void)_{idx};");
             continue;
         }
-        let c_ty = c_type_name(decl.ty);
+        let c_ty = types.c_type(decl.ty);
         let _ = writeln!(out, "    {c_ty} _{idx} = {{0}};");
         let _ = writeln!(out, "    (void)_{idx};");
     }
@@ -592,7 +614,7 @@ fn emit_intrinsic(
                     detail: format!("vector elements of {elem:?} are not supported by the pure C backend yet"),
                 });
             }
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             let drop = types.elem_drop_expr(elem);
             let dest_expr = emit_place(body, destination, types, dest_ty)?;
             let _ = writeln!(out, "    {dest_expr} = ae_vec_new((int64_t)sizeof({c_elem}), {drop});");
@@ -624,7 +646,7 @@ fn emit_intrinsic(
                 });
             }
             let (ptr, elem) = vector_operand(body, &args[0], types, def_map)?;
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             let value = emit_owned_operand(body, &args[1], types, def_map)?;
             let _ = writeln!(
                 out,
@@ -667,7 +689,7 @@ fn emit_intrinsic(
                 });
             }
             let (ptr, elem) = vector_operand(body, &args[0], types, def_map)?;
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let value = emit_owned_operand(body, &args[2], types, def_map)?;
             // The index is resolved (and bounds-checked) through ae_vec_at
@@ -715,7 +737,7 @@ fn emit_intrinsic(
                     if elem == TyKind::String {
                         format!("ae_str_view(*(ae_str *){access})")
                     } else {
-                        format!("(*(({} *){access}))", c_type_name(dest))
+                        format!("(*(({} *){access}))", types.c_type(dest))
                     }
                 }
                 (other, _) => {
@@ -757,7 +779,7 @@ fn emit_intrinsic(
                     if elem == TyKind::String {
                         format!("ae_str_view(*(ae_str *){access})")
                     } else {
-                        format!("(*(({} *){access}))", c_type_name(dest))
+                        format!("(*(({} *){access}))", types.c_type(dest))
                     }
                 }
                 other => {
@@ -809,7 +831,7 @@ fn emit_intrinsic(
                     format!("(*((ae_vec *){access}))")
                 }
                 (Some(dest), _) if dest == elem => {
-                    format!("(*(({} *){access}))", c_type_name(dest))
+                    format!("(*(({} *){access}))", types.c_type(dest))
                 }
                 (other, _) => {
                     return Err(CodegenError::UnsupportedFeature {
@@ -843,7 +865,7 @@ fn emit_intrinsic(
                 });
             }
             let (slice_expr, elem) = slice_operand(body, &args[0], types, def_map)?;
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let value = emit_owned_operand(body, &args[2], types, def_map)?;
             let _ = writeln!(
@@ -2000,8 +2022,12 @@ fn emit_intrinsic(
             }
             Ok(())
         }
-        "map_new" | "f64map_new" => {
-            finish_value(out, body, types, destination, target, "ae_map_new()")
+        "map_new" | "f64map_new" | "strmap_new" => {
+            let family = match types.infer_place_ty(body, destination) {
+                Some(TyKind::MapOf(id)) => map_family(types, id),
+                _ => "ae_map",
+            };
+            finish_value(out, body, types, destination, target, &format!("{family}_new()"))
         }
         "map_put" => {
             if args.len() != 3 {
@@ -2023,12 +2049,20 @@ fn emit_intrinsic(
                         "    {{ double _v = {value}; int64_t _bits; memcpy(&_bits, &_v, sizeof _bits); ae_map_put({map}, {key}, _bits); }}"
                     );
                 }
+                TyKind::String => {
+                    // The table owns fresh copies of both strings; an owned
+                    // operand temporary is released once the copy exists.
+                    let _ = writeln!(out, "    ae_maps_put({map}, {key}, {value});");
+                }
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
                         body_name: body.name.clone(),
                         detail: format!("map values of {other:?} are not supported yet"),
                     });
                 }
+            }
+            for release in string_temp_releases(body, args) {
+                let _ = writeln!(out, "    {release};");
             }
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
@@ -2064,9 +2098,13 @@ fn emit_intrinsic(
                     body_name: body.name.clone(),
                     detail: format!("map_get result enum {eid} has no {value_ty:?} Ok variant"),
                 })?;
+            // The Err payload is also a string, so the lookup must skip the Ok
+            // variant by index (a plain payload-type search would name Ok twice
+            // and tag a miss as a hit).
             let err_variant = layouts
                 .iter()
-                .position(|fields| fields.as_slice() == [TyKind::String])
+                .enumerate()
+                .position(|(index, fields)| index != ok_variant && fields.as_slice() == [TyKind::String])
                 .ok_or_else(|| CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
                     detail: format!("map_get result enum {eid} has no string Err variant"),
@@ -2075,6 +2113,8 @@ fn emit_intrinsic(
             let ok_value = match value_ty {
                 TyKind::Int(_) => "_bits".to_owned(),
                 TyKind::Float(FloatTy::F64) => "_value".to_owned(),
+                // The runtime hands back an owned copy the Ok payload keeps.
+                TyKind::String => "_copy".to_owned(),
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
                         body_name: body.name.clone(),
@@ -2088,14 +2128,22 @@ fn emit_intrinsic(
             let err = format!(
                 "((ae_enum_{eid}){{ .tag = {err_variant}, .u = {{ .v{err_variant} = {{ .f0 = ((ae_str){{ .ptr = \"key not found\", .len = (int64_t)(sizeof(\"key not found\") - 1), .owned = false }}) }} }} }})"
             );
-            let (prefix, prepare) = if matches!(value_ty, TyKind::Float(_)) {
-                ("int64_t _bits = 0; double _value = 0.0;", "memcpy(&_value, &_bits, sizeof _value); ")
-            } else {
-                ("int64_t _bits = 0;", "")
+            let (prefix, prepare, lookup) = match value_ty {
+                TyKind::Float(FloatTy::F64) => (
+                    "int64_t _bits = 0; double _value = 0.0;",
+                    "memcpy(&_value, &_bits, sizeof _value); ",
+                    format!("ae_map_lookup({map}, {key}, &_bits)"),
+                ),
+                TyKind::String => (
+                    "ae_str _copy = {0};",
+                    "",
+                    format!("ae_maps_get_copy({map}, {key}, &_copy)"),
+                ),
+                _ => ("int64_t _bits = 0;", "", format!("ae_map_lookup({map}, {key}, &_bits)")),
             };
             let _ = writeln!(
                 out,
-                "    {{ {prefix} if (ae_map_lookup({map}, {key}, &_bits)) {{ {prepare}{dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
+                "    {{ {prefix} if ({lookup}) {{ {prepare}{dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
             );
             for release in string_temp_releases(body, args) {
                 let _ = writeln!(out, "    {release};");
@@ -2110,12 +2158,14 @@ fn emit_intrinsic(
         "map_has" => {
             let (map, _key_ty, _value_ty) = map_operand(body, &args[0], types, def_map)?;
             let key = emit_operand(body, &args[1], types, def_map)?;
-            finish_value(out, body, types, destination, target, &format!("ae_map_has({map}, {key})"))
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
+            finish_value(out, body, types, destination, target, &format!("{family}_has({map}, {key})"))
         }
         "map_remove" => {
             let (map, _key_ty, _value_ty) = map_operand(body, &args[0], types, def_map)?;
             let key = emit_operand(body, &args[1], types, def_map)?;
-            finish_value(out, body, types, destination, target, &format!("ae_map_remove({map}, {key})"))
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
+            finish_value(out, body, types, destination, target, &format!("{family}_remove({map}, {key})"))
         }
         "map_inc" => {
             if args.len() != 3 {
@@ -2149,7 +2199,8 @@ fn emit_intrinsic(
                     detail: format!("map keys of {key_ty:?} are not supported yet"),
                 });
             }
-            finish_value(out, body, types, destination, target, &format!("ae_map_keys({map})"))
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
+            finish_value(out, body, types, destination, target, &format!("{family}_keys({map})"))
         }
         "shared_new" => {
             let arg = args.first().ok_or_else(|| CodegenError::UnsupportedFeature {
@@ -2162,7 +2213,7 @@ fn emit_intrinsic(
                     body_name: body.name.clone(),
                     detail: "shared_new value has no inferable type".to_owned(),
                 })?;
-            let c_ty = c_type_name(value_ty);
+            let c_ty = types.c_type(value_ty);
             let value = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let dest_ty = types.infer_place_ty(body, destination);
             let dest_expr = emit_place(body, destination, types, dest_ty)?;
@@ -2183,7 +2234,7 @@ fn emit_intrinsic(
         "shared_get" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let dest_ty = types.infer_place_ty(body, destination);
-            let c_ty = c_type_name(dest_ty.unwrap_or(TyKind::Int(IntTy::I64)));
+            let c_ty = types.c_type(dest_ty.unwrap_or(TyKind::Int(IntTy::I64)));
             let dest_expr = emit_place(body, destination, types, dest_ty)?;
             let _ = writeln!(out, "    {dest_expr} = (*(({c_ty} *)(({handle}).box)));");
             for release in string_temp_releases(body, args) {
@@ -2210,7 +2261,7 @@ fn emit_intrinsic(
                     body_name: body.name.clone(),
                     detail: "shared_set value has no inferable type".to_owned(),
                 })?;
-            let c_ty = c_type_name(value_ty);
+            let c_ty = types.c_type(value_ty);
             let value = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let _ = writeln!(
                 out,
@@ -2393,7 +2444,7 @@ fn emit_intrinsic(
             }
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let dest_ty = types.infer_place_ty(body, destination);
-            let ret_c = c_type_name(dest_ty.unwrap_or(TyKind::Unit));
+            let ret_c = types.c_type(dest_ty.unwrap_or(TyKind::Unit));
             let dest_expr = emit_place(body, destination, types, dest_ty)?;
             let _ = writeln!(
                 out,
@@ -2501,7 +2552,7 @@ fn emit_intrinsic(
                     body_name: body.name.clone(),
                     detail: "ptr_offset pointer has no known pointee type".to_owned(),
                 })?;
-                let c_pointee = c_type_name(pointee);
+                let c_pointee = types.c_type(pointee);
                 format!(
                     "((void *)((char *)({base}) + (int64_t)({count}) * (int64_t)sizeof({c_pointee})))"
                 )
@@ -2550,7 +2601,10 @@ fn emit_intrinsic(
             let call = match pointee {
                 Some(TyKind::String) => format!("ae_str_release((ae_str *)({pointer}))"),
                 Some(TyKind::Vector(_)) => format!("ae_vec_release((ae_vec *)({pointer}))"),
-                Some(TyKind::MapOf(_)) => format!("ae_map_release((ae_map *)({pointer}))"),
+                Some(TyKind::MapOf(id)) => {
+                    let family = map_family(types, id);
+                    format!("{family}_release(({family} *)({pointer}))")
+                }
                 Some(TyKind::Struct(id)) if types.structs.contains_key(&id) => {
                     format!("ae_rel_struct_{id}((ae_struct_{id} *)({pointer}))")
                 }
@@ -2629,8 +2683,9 @@ fn emit_drop(
         Some(TyKind::Vector(_)) => {
             let _ = writeln!(out, "    ae_vec_release(&{place_expr});");
         }
-        Some(TyKind::MapOf(_)) => {
-            let _ = writeln!(out, "    ae_map_release(&{place_expr});");
+        Some(TyKind::MapOf(id)) => {
+            let family = map_family(types, id);
+            let _ = writeln!(out, "    {family}_release(&{place_expr});");
         }
         Some(TyKind::Thread(_)) => {
             let _ = writeln!(out, "    ae_thread_release(&{place_expr});");
@@ -2812,7 +2867,7 @@ fn emit_place(
                                     "slice element type for id {elem_id} is not carried on the body"
                                 ),
                             })?;
-                    let c_ty = c_type_name(elem);
+                    let c_ty = types.c_type(elem);
                     expr = format!(
                         "(*(({c_ty} *)ae_slice_at_mut(&{expr}, (int64_t)_{}, (size_t)0, (size_t)0)))",
                         idx_local.0
@@ -2838,8 +2893,9 @@ fn emit_place(
                     cur_ty = expected;
                     continue;
                 }
-                if let Some(TyKind::MapRef(_)) = expected {
-                    expr = format!("((ae_map *)({expr}))");
+                if let Some(TyKind::MapRef(id)) = expected {
+                    let family = map_family(types, id);
+                    expr = format!("(({family} *)({expr}))");
                     cur_ty = expected;
                     continue;
                 }
@@ -2856,7 +2912,7 @@ fn emit_place(
                     body_name: body.name.clone(),
                     detail: "cannot dereference pointer without known pointee type".to_owned(),
                 })?;
-                let c_ty = c_type_name(pointee);
+                let c_ty = types.c_type(pointee);
                 expr = format!("(*(({c_ty} *)({expr})))");
                 cur_ty = Some(pointee);
             }
@@ -2963,7 +3019,7 @@ fn slice_view_of_place(
                 body_name: body.name.clone(),
                 detail: format!("vector element type for id {id} is not carried on the body"),
             })?;
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             let arrow = if matches!(ty, TyKind::VectorRef(_)) { "->" } else { "." };
             (
                 format!(
@@ -2981,7 +3037,7 @@ fn slice_view_of_place(
                     body_name: body.name.clone(),
                     detail: format!("array element type for ({elem_id}, {len}) is not known"),
                 })?;
-            let c_elem = c_type_name(elem);
+            let c_elem = types.c_type(elem);
             (
                 format!("ae_slice_view({expr}.data, (int64_t){len}, (int64_t)sizeof({c_elem}))"),
                 elem,
@@ -3126,7 +3182,10 @@ fn emit_operand(
                     Ok(format!("ae_take_enum_{id}(&{expr})"))
                 }
                 Some(TyKind::Vector(_)) => Ok(format!("ae_vec_take(&{expr})")),
-                Some(TyKind::MapOf(_)) => Ok(format!("ae_map_take(&{expr})")),
+                Some(TyKind::MapOf(id)) => {
+                    let family = map_family(types, id);
+                    Ok(format!("{family}_take(&{expr})"))
+                }
                 Some(TyKind::Thread(_)) => Ok(format!("ae_thread_take(&{expr})")),
                 Some(TyKind::Guard) => Ok(format!("ae_guard_take(&{expr})")),
                 Some(TyKind::TaskScope) => Ok(format!("ae_task_scope_take(&{expr})")),
@@ -3270,7 +3329,7 @@ fn emit_rvalue(
         Rvalue::Cast(kind, operand, target_ty) => {
             let expr = emit_operand(body, operand, types, def_map)?;
             let src_ty = types.infer_operand_ty(body, operand);
-            let target_c_ty = c_type_name(*target_ty);
+            let target_c_ty = types.c_type(*target_ty);
             if matches!(kind, ae_mir::CastKind::Misc) && matches!(src_ty, Some(TyKind::Bool)) {
                 return Ok(format!("(({target_c_ty})(({expr}) ? 1 : 0))"));
             }
@@ -3358,7 +3417,7 @@ fn emit_rvalue(
                             detail: "cannot determine ArrayOf type for AggregateKind::Array"
                                 .to_owned(),
                         })?;
-                    let c_ty = c_type_name(arr_ty);
+                    let c_ty = types.c_type(arr_ty);
                     if op_exprs.is_empty() {
                         Ok(format!("(({c_ty}){{ 0 }})"))
                     } else {
@@ -3390,9 +3449,16 @@ fn emit_rvalue(
                     let place_expr = emit_place(body, place, types, ty)?;
                     Ok(format!("((uintptr_t)ae_vec_len({place_expr}))"))
                 }
-                Some(TyKind::MapOf(_)) => {
+                Some(TyKind::MapOf(id)) => {
                     let place_expr = emit_place(body, place, types, None)?;
-                    Ok(format!("((uintptr_t)ae_map_len(&{place_expr}))"))
+                    let family = map_family(types, id);
+                    Ok(format!("((uintptr_t){family}_len(&{place_expr}))"))
+                }
+                Some(TyKind::MapRef(id)) => {
+                    // A borrowed map operand already is the header pointer.
+                    let place_expr = emit_place(body, place, types, ty)?;
+                    let family = map_family(types, id);
+                    Ok(format!("((uintptr_t){family}_len({place_expr}))"))
                 }
                 Some(TyKind::Slice(_) | TyKind::SliceMut(_)) => {
                     let place_expr = emit_place(body, place, types, None)?;

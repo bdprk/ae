@@ -113,7 +113,7 @@ impl<'a> Parser<'a> {
                                     self.seek_scalar_offset(expression.range.end);
                                     return Ok((Expr::Number(n as i64), Type::Int(IntTy::I64)));
                                 }
-                                if matches!(ty, Type::Vector(_) | Type::VectorRef(_) | Type::MapOf(_) | Type::Slice(_) | Type::SliceMut(_)) {
+                                if matches!(ty, Type::Vector(_) | Type::VectorRef(_) | Type::MapOf(_) | Type::MapRef(_) | Type::Slice(_) | Type::SliceMut(_)) {
                                     // The typed fast path stamps the operand with
                                     // the `len` call's position, not the variable's.
                                     let value = Expr::Variable(slot, ty, line, column);
@@ -128,7 +128,7 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(expression.range.end);
                         return Err(self.fail("a token cursor has no len: counting would consume the stream, so use split(text, sep) when the count is needed"));
                     }
-                    if !matches!(ty, Type::String | Type::StrView | Type::Vector(_) | Type::VectorRef(_) | Type::MapOf(_) | Type::Slice(_) | Type::SliceMut(_)) {
+                    if !matches!(ty, Type::String | Type::StrView | Type::Vector(_) | Type::VectorRef(_) | Type::MapOf(_) | Type::MapRef(_) | Type::Slice(_) | Type::SliceMut(_)) {
                         self.seek_scalar_offset(expression.range.end);
                         return Err(self.fail("len expects a string, vec, map, array, or slice variable"));
                     }
@@ -247,12 +247,12 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::Bool))
                 }
-                "map_new" | "f64map_new" => {
+                "map_new" | "f64map_new" | "strmap_new" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
-                    let (kind, val_ty) = if name == "map_new" {
-                        (MapKind::Int, Type::Int(IntTy::I64))
-                    } else {
-                        (MapKind::Float, Type::Float(FloatTy::F64))
+                    let (kind, val_ty) = match name {
+                        "f64map_new" => (MapKind::Float, Type::Float(FloatTy::F64)),
+                        "strmap_new" => (MapKind::Str, Type::String),
+                        _ => (MapKind::Int, Type::Int(IntTy::I64)),
                     };
                     let ty = Type::MapOf(self.ctx.intern_map_types(Type::String, val_ty));
                     self.seek_scalar_offset(expression.range.end);
@@ -320,6 +320,12 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(&message));
                     }
                     if matches!(name, "map_inc") {
+                        // A string value has no additive notion; the map's
+                        // write form is `m[key] = value`.
+                        if kind == MapKind::Str {
+                            self.seek_scalar_offset(arguments[2].range.end);
+                            return Err(self.fail("map_inc is not supported for map[string, string]; assign through m[key] = value"));
+                        }
                         let (delta, delta_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
                         if delta_ty != map_element_ty(kind) {
                             self.seek_scalar_offset(arguments[2].range.end);
@@ -329,6 +335,10 @@ impl<'a> Parser<'a> {
                         return Ok((Expr::MapInc(place, Box::new(key), Box::new(delta), line, column), map_element_ty(kind)));
                     }
                     let ty = match name {
+                        // A string read's Ok payload is the owned copy the
+                        // runtime makes; ReadResult is the same
+                        // Result[string, string] shape read_file returns.
+                        "map_get" if kind == MapKind::Str => self.prelude_type("ReadResult"),
                         "map_get" => self.prelude_type(if kind == MapKind::Float { "FloatResult" } else { "IntResult" }),
                         _ => Type::Bool,
                     };

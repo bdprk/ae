@@ -1,0 +1,96 @@
+// tests/run/string_map.ae
+// map[string, string]: the container ladder's string rung.
+//
+// A map key and value are both owned copies on write, and a read hands back an
+// owned copy (the ReadResult Ok payload owns it), so a write never aliases the
+// operand and a read stays valid while the map changes afterwards.
+
+struct Registry {
+    entries: map[string, string],
+}
+
+impl Registry {
+    fn new() -> Registry {
+        return Registry { entries: strmap_new() };
+    }
+    fn set(&mut self, key: &string, value: &string) -> () {
+        self.entries[key] = value;
+    }
+    fn lookup(&self, key: &string) -> ReadResult {
+        return map_get(self.entries, key);
+    }
+    fn size(&self) -> i64 {
+        return len(self.entries);
+    }
+}
+
+// A read-only borrow of a string map: the same call surface through the
+// `MapRef` parameter type, and the borrowed spelling of a length read.
+fn phrase(m: &map[string, string], key: &string) -> string {
+    let got = map_get(m, key);
+    match got {
+        ReadResult::Ok(text) => { return to_string(text); }
+        ReadResult::Err(reason) => { return to_string(reason); }
+    }
+}
+
+fn how_many(m: &map[string, string]) -> i64 {
+    return len(m);
+}
+
+fn main() {
+    var m = strmap_new();
+    m["alpha"] = "first";
+    m["beta"] = "second";
+    // An overwrite releases the old value and stores a fresh copy.
+    m["alpha"] = "again";
+    print(map_has(m, "alpha"));
+    print(map_has(m, "missing"));
+
+    // A read is an owned copy: mutating the map afterwards leaves it valid.
+    let read = map_get(m, "alpha");
+    m["alpha"] = "changed";
+    match read {
+        ReadResult::Ok(text) => { print(text); }
+        ReadResult::Err(reason) => { print("missing " + reason); }
+    }
+
+    // A write copies its operand; the source string stays alive.
+    let shared = "kept";
+    m["copy"] = shared;
+    print(shared);
+
+    // Removal releases the stored pair; a later read misses.
+    print(map_remove(m, "beta"));
+    let gone = map_get(m, "beta");
+    match gone {
+        ReadResult::Ok(text) => { print("hit: " + text); }
+        ReadResult::Err(reason) => { print("missing: " + reason); }
+    }
+
+    // The key set is byte-order sorted, like the scalar families.
+    let names = keys(m);
+    for name in names {
+        print(name);
+    }
+    print(len(m));
+    // The header layout is the same 40 bytes as the scalar families: the map
+    // is opaque to a heap slot whichever value it carries.
+    print(c_size_of[map[string, string]]());
+
+    // The same map behind a struct field, written and read through methods.
+    var r = Registry::new();
+    r.set("home", "/home/ae");
+    r.set("tmp", "/tmp");
+    print(r.size());
+    let home = r.lookup("home");
+    match home {
+        ReadResult::Ok(path) => { print(path); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+
+    // The borrow surface reaches the same family: a read and a count through
+    // `&map[string, string]` parameters.
+    print(phrase(&m, "copy"));
+    print(how_many(&m));
+}

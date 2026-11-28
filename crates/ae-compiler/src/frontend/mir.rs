@@ -388,6 +388,7 @@ fn map_kind_type(kind: &MapKind, ctx: &CompileContext) -> Type {
     let value = match kind {
         MapKind::Int => Type::Int(IntTy::I64),
         MapKind::Float => Type::Float(FloatTy::F64),
+        MapKind::Str => Type::String,
     };
     Type::MapOf(ctx.find_map_types(Type::String, value).unwrap_or(0))
 }

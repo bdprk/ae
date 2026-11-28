@@ -1224,6 +1224,155 @@ static ae_strvec ae_mapf_keys(const ae_mapf *m, size_t line, size_t column) {
     return keys;
 }
 
+// ---- Hash map: string keys -> string values (container ladder) --------------
+// Same open-addressing design as the scalar families. Both the key and the
+// value are owned copies: a put copies whatever view it is handed, so the
+// table never aliases program storage, and a get hands back a fresh copy that
+// the ReadResult Ok payload owns (the release routine frees it with the
+// enum). Overwrites and removes release the old value in place.
+typedef struct { ae_string key; ae_string value; } ae_maps_slot;
+typedef struct { ae_maps_slot *slots; unsigned char *states; int64_t cap; int64_t len; int64_t used; } ae_maps;
+
+static ae_maps ae_maps_new(size_t line, size_t column) {
+    (void)line; (void)column;
+    ae_maps m;
+    m.slots = NULL;
+    m.states = NULL;
+    m.cap = 0;
+    m.len = 0;
+    m.used = 0;
+    return m;
+}
+static int64_t ae_maps_find(const ae_maps *m, ae_strview key) {
+    if (m->cap == 0) return -1;
+    int64_t at = ae_map_slot_of(key, m->cap);
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && ae_str_eq(AE_VIEW(m->slots[at].key), key)) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static void ae_maps_grow(ae_maps *m, size_t line, size_t column) {
+    int64_t cap = m->cap == 0 ? 8 : m->cap;
+    while ((m->len + 1) * 2 >= cap) {
+        if (cap > INT64_MAX / 4) ae_fail("map too large", line, column);
+        cap = cap * 2;
+    }
+    if (cap == m->cap && m->used == m->len) return;
+    ae_maps_slot *slots = ae_alloc((size_t)cap * sizeof(ae_maps_slot), line, column);
+    unsigned char *states = ae_alloc((size_t)cap, line, column);
+    memset(states, AE_MAP_EMPTY, (size_t)cap);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t at = ae_map_slot_of(AE_VIEW(m->slots[i].key), cap);
+        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        // The slot moves whole; the old arrays are freed without releasing
+        // the entries they describe (the new table now owns them).
+        slots[at] = m->slots[i];
+        states[at] = AE_MAP_FULL;
+    }
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = slots;
+    m->states = states;
+    m->cap = cap;
+    m->used = m->len;
+}
+// Inserts or overwrites. Both strings are copied; the caller keeps its own.
+static void ae_maps_put(ae_maps *m, ae_strview key, ae_strview value, size_t line, size_t column) {
+    ae_maps_grow(m, line, column);
+    int64_t at = ae_map_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (ae_str_eq(AE_VIEW(m->slots[at].key), key)) {
+            ae_string fresh = ae_str_copy_view(value, line, column);
+            ae_str_release(&m->slots[at].value);
+            m->slots[at].value = fresh;
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse; else m->used = m->used + 1;
+    m->slots[at].key = ae_str_copy_view(key, line, column);
+    m->slots[at].value = ae_str_copy_view(value, line, column);
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+}
+static AE_READ_RESULT ae_maps_get(const ae_maps *m, ae_strview key, size_t line, size_t column) {
+    const int64_t at = ae_maps_find(m, key);
+    if (at < 0) {
+        // A miss allocates nothing; the release routine recognises this
+        // address by identity, the same way the scalar families do.
+        ae_string reason = { (char *)ae_missing_key_text, (int64_t)(sizeof ae_missing_key_text - 1) };
+        AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { reason } } };
+        return out;
+    }
+    AE_READ_RESULT out = { AE_READ_OK, { .v0 = { ae_str_copy_view(AE_VIEW(m->slots[at].value), line, column) } } };
+    return out;
+}
+static bool ae_maps_has(const ae_maps *m, ae_strview key, size_t line, size_t column) {
+    (void)line; (void)column;
+    return ae_maps_find(m, key) >= 0;
+}
+static bool ae_maps_remove(ae_maps *m, ae_strview key, size_t line, size_t column) {
+    (void)line; (void)column;
+    const int64_t at = ae_maps_find(m, key);
+    if (at < 0) return false;
+    ae_str_release(&m->slots[at].key);
+    ae_str_release(&m->slots[at].value);
+    m->states[at] = AE_MAP_DELETED;
+    m->len = m->len - 1;
+    return true;
+}
+static int64_t ae_maps_len(const ae_maps *m, size_t line, size_t column) {
+    (void)line; (void)column;
+    return m->len;
+}
+static void ae_maps_release(ae_maps *m) {
+    if (m->slots) {
+        for (int64_t i = 0; i < m->cap; i++) {
+            if (m->states[i] == AE_MAP_FULL) {
+                ae_str_release(&m->slots[i].key);
+                ae_str_release(&m->slots[i].value);
+            }
+        }
+    }
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static void ae_maps_forfeit(ae_maps *m) {
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static ae_strvec ae_maps_keys(const ae_maps *m, size_t line, size_t column) {
+    ae_strvec keys;
+    keys.len = 0;
+    keys.cap = m->len > 4 ? m->len : 4;
+    keys.data = ae_alloc((size_t)keys.cap * sizeof(ae_string), line, column);
+    keys.arena = NULL;
+    keys.arena_len = 0;
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        keys.data[keys.len++] = ae_str_copy_view(AE_VIEW(m->slots[i].key), line, column);
+    }
+    if (keys.len > 1) qsort(keys.data, (size_t)keys.len, sizeof(ae_string), ae_name_compare);
+    return keys;
+}
+
 // ---- JSON reader (ADR-26) ---------------------------------------------------
 // A path query, not a document model: one call selects one value and reports it
 // as text, an integer or a boolean. The document is rescanned per call, which is

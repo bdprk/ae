@@ -39,10 +39,10 @@ pub(super) fn gvec_drop_thunk(ctx: &CompileContext, elem: usize, structs: &[Stru
 /// ADR-0235 migration: a generic map's key/value pair maps onto the C family
 /// that currently carries it.
 pub(super) fn map_family(ctx: &CompileContext, id: usize) -> &'static str {
-    if ctx.map_types(id).1 == Type::Float(FloatTy::F64) {
-        "ae_mapf"
-    } else {
-        "ae_map"
+    match ctx.map_types(id).1 {
+        Type::Float(FloatTy::F64) => "ae_mapf",
+        Type::String => "ae_maps",
+        _ => "ae_map",
     }
 }
 pub(super) fn c_type_field(ty: Type, ctx: &CompileContext) -> String {

@@ -245,6 +245,13 @@ def run():
         ("tests/run/text_builder_forin.ae", b"alpha, beta, gamma", True),
         # Counter::total reads every count through the view surface.
         ("tests/run/counter_total.ae", b"3\n2\n1", True),
+        # The string-value map family: every key and value copy the table
+        # makes is released on overwrite, removal and scope exit.
+        (
+            "tests/run/string_map.ae",
+            b"true\nfalse\nagain\nkept\ntrue\nmissing: key not found\nalpha\ncopy\n2\n40\n2\n/home/ae\nkept\n2",
+            True
+        ),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
