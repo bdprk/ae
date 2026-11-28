@@ -247,6 +247,25 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::String))
                 }
+                // A server-side deadline: IntResult::Ok(handle) when a
+                // connection arrived inside the budget, Err("timed out")
+                // when it did not. Only this call is bounded.
+                "tcp_accept_timeout" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_accept_timeout expects an i64 handle"));
+                    }
+                    let (wait, wait_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if wait_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_accept_timeout expects an i64 millisecond deadline"));
+                    }
+                    let ty = self.prelude_type("IntResult");
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpAcceptTimeout(Box::new(handle), Box::new(wait), ty, line, column), ty))
+                }
                 // Non-blocking mode and readiness (M4.4.02 application
                 // surface): set the socket nonblocking, wait for readability
                 // with a millisecond budget, and try one nonblocking receive

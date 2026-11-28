@@ -997,6 +997,35 @@ fn emit_intrinsic(
             }
             Ok(())
         }
+        // `tcp_accept_timeout`: Ok(handle) inside the budget, Err("timed out")
+        // when no connection arrived; the runtime waits for readiness first so
+        // the accept itself never blocks.
+        "tcp_accept_timeout" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let wait = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let dest_ty = types.infer_place_ty(body, destination);
+            let eid = match dest_ty {
+                Some(TyKind::Enum(_, id)) => id,
+                other => {
+                    return Err(CodegenError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("tcp_accept_timeout result is {other:?}, not an IntResult enum"),
+                    });
+                }
+            };
+            let dest_expr = emit_place(body, destination, types, dest_ty)?;
+            let _ = writeln!(
+                out,
+                "    {{ int64_t _handle = 0; if (ae_net_tcp_accept_timeout((int64_t)({handle}), (int64_t)({wait}), &_handle, (size_t){line}, (size_t){column})) {{ {dest_expr} = ((ae_enum_{eid}){{ .tag = 0, .u = {{ .v0 = {{ .f0 = _handle }} }} }}); }} else {{ {dest_expr} = ((ae_enum_{eid}){{ .tag = 1, .u = {{ .v1 = {{ .f0 = ((ae_str){{ .ptr = \"timed out\", .len = 9, .owned = false }}) }} }} }}); }} }}"
+            );
+            if let Some(next_bb) = target {
+                let _ = writeln!(out, "    goto bb{};", next_bb.0);
+            } else {
+                out.push_str("    ae_trap(\"diverging call returned\");
+");
+            }
+            Ok(())
+        }
         "tcp_set_nonblocking" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let on = arg_exprs.get(1).map(String::as_str).unwrap_or("false");

@@ -2229,6 +2229,18 @@ static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms) {
     return poll(&probe, 1, (int)ms);
 #endif
 }
+static inline bool ae_net_tcp_accept_timeout(int64_t handle, int64_t ms, int64_t *out, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_accept_timeout on a closed handle", line, column);
+    if (ms < 1 || ms > 3600000) ae_fail_at("tcp_accept_timeout expects a deadline in 1..3600000 ms", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    const int ready = ae_net_tcp_os_wait_read(fd, ms);
+    if (ready < 0) ae_net_tcp_fail("tcp_accept_timeout", ae_net_tcp_last_error(), line, column);
+    if (ready == 0) return false;
+    const ae_net_tcp_socket conn = ae_net_tcp_os_accept(fd);
+    if (conn == AE_NET_TCP_BAD) ae_net_tcp_fail("tcp_accept_timeout", ae_net_tcp_last_error(), line, column);
+    *out = (int64_t)conn;
+    return true;
+}
 static inline int64_t ae_net_tcp_set_nonblocking(int64_t handle, bool on, size_t line, size_t column) {
     if (handle == 0) ae_fail_at("tcp_set_nonblocking on a closed handle", line, column);
     if (ae_net_tcp_os_set_nonblocking((ae_net_tcp_socket)(intptr_t)handle, on) != 0) {

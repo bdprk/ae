@@ -80,6 +80,11 @@ impl Drop for TcpStream {
     }
 }
 
+// Adopt a handle from `tcp_accept`/`tcp_accept_timeout` as a stream value.
+pub fn tcp_stream_of(handle: i64) -> TcpStream {
+    return TcpStream { handle: handle };
+}
+
 // Wait for one inbound connection on the listening socket.
 pub fn tcp_accept_one(listener: &TcpListener) -> TcpStream {
     return TcpStream { handle: tcp_accept(listener.handle) };
