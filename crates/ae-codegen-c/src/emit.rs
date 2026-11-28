@@ -1066,6 +1066,11 @@ fn emit_intrinsic(
             }
             Ok(())
         }
+        "tcp_shutdown_write" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_shutdown_write((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_close" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,

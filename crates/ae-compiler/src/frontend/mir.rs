@@ -543,6 +543,7 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::TcpRecvTimeout(handle, limit, wait, ..) => ("tcp_recv_timeout", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering), lower_operand(wait, bindings, lowering)]),
         Expr::TcpSetNonblocking(handle, on, ..) => ("tcp_set_nonblocking", vec![lower_operand(handle, bindings, lowering), lower_operand(on, bindings, lowering)]),
         Expr::TcpAcceptTimeout(handle, wait, ..) => ("tcp_accept_timeout", vec![lower_operand(handle, bindings, lowering), lower_operand(wait, bindings, lowering)]),
+        Expr::TcpShutdownWrite(handle, ..) => ("tcp_shutdown_write", vec![lower_operand(handle, bindings, lowering)]),
         Expr::TcpWaitRead(handle, wait, ..) => ("tcp_wait_read", vec![lower_operand(handle, bindings, lowering), lower_operand(wait, bindings, lowering)]),
         Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
@@ -758,7 +759,7 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) => Type::String,
         Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) => *ty,
-        Expr::TcpSetNonblocking(..) => Type::Int(IntTy::I64),
+        Expr::TcpSetNonblocking(..) | Expr::TcpShutdownWrite(..) => Type::Int(IntTy::I64),
         Expr::TcpWaitRead(..) => Type::Bool,
     }
 }

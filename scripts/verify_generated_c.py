@@ -281,6 +281,9 @@ def run():
         # A server-side deadline: the idle accept times out, the second
         # one finds the connection the main thread dialed first.
         ("tests/run/tcp_accept_deadline.ae", b"no client: timed out\naccepted hi\nok", True),
+        # Half-close: the client shuts its write side after the request and
+        # still reads the server reply.
+        ("tests/run/tcp_half_close.ae", b"done\n5", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
