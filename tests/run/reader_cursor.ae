@@ -1,0 +1,18 @@
+use "../../std/std/io/file_reader.ae";
+
+fn main() {
+    let _w = try_write_file("work/repro/rt4.txt", "abcdef");
+    var reader = file_reader_new("work/repro/rt4.txt");
+    let first = file_reader_try_read(&mut reader, 2);
+    match first {
+        BytesResult::Ok(d) => { print(len(d)); }
+        BytesResult::Err(e) => { print("e1 " + e); }
+    }
+    let second = file_reader_try_read(&mut reader, 10);
+    match second {
+        BytesResult::Ok(d) => { print(len(d)); }
+        BytesResult::Err(e) => { print("e2 " + e); }
+    }
+    let _m = try_remove_file("work/repro/rt4.txt");
+    print("done");
+}

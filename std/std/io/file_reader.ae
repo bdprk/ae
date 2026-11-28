@@ -20,15 +20,17 @@ pub fn file_reader_read(reader: &mut FileByteReader, max_bytes: i64) -> vec {
 
 // Read and advance the cursor on success, including a short read at EOF.
 // An error leaves the cursor at the previous offset so the call can retry.
+// The match binds a read-only payload view: the result value itself is
+// returned unchanged (a pattern binding cannot rebuild an owned vector
+// payload, spec/patterns.md's rule).
 pub fn file_reader_try_read(reader: &mut FileByteReader, max_bytes: i64) -> BytesResult {
     let chunk = try_read_file_bytes(reader.path, reader.offset, max_bytes);
     match chunk {
         BytesResult::Ok(data) => {
             reader.offset = reader.offset + len(data);
-            return BytesResult::Ok(data);
         }
-        BytesResult::Err(reason) => {
-            return BytesResult::Err(reason);
+        BytesResult::Err(_) => {
         }
     }
+    return chunk;
 }
