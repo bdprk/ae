@@ -290,6 +290,9 @@ def run():
         # Hostname resolution through the platform resolver (the upper-case
         # spelling skips the localhost fast path) plus a TCP echo.
         ("tests/run/tcp_dns.ae", b"dns\n3", True),
+        # A datagram receive deadline: the idle receive times out, then the
+        # sent datagram arrives inside the next budget.
+        ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

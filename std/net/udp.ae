@@ -19,6 +19,10 @@ impl UdpSocket {
     pub fn recv(&self, limit: i64) -> string {
         return udp_recv_from(self.handle, limit);
     }
+    // Ok(datagram) inside the budget, Err("timed out") otherwise.
+    pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
+        return udp_recv_timeout(self.handle, limit, ms);
+    }
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);
         self.handle = 0;

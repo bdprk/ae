@@ -310,6 +310,29 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::UdpRecvFrom(Box::new(handle), Box::new(limit), line, column), Type::String))
                 }
+                // A datagram receive with a deadline: Ok(data) or
+                // Err("timed out"); the timeout applies to this call only.
+                "udp_recv_timeout" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("udp_recv_timeout expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("udp_recv_timeout expects an i64 limit"));
+                    }
+                    let (wait, wait_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if wait_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("udp_recv_timeout expects an i64 millisecond deadline"));
+                    }
+                    let ty = self.prelude_type("ReadResult");
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UdpRecvTimeout(Box::new(handle), Box::new(limit), Box::new(wait), ty, line, column), ty))
+                }
                 // Half-close: stop sending while the peer may still reply.
                 "tcp_shutdown_write" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;

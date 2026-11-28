@@ -588,6 +588,7 @@ impl<'a> TreePrinter<'a> {
             Expr::UdpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" udp_port @ {}:{}", line, col)); }
             Expr::UdpSendTo(handle, host, port, text, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(host, out); out.push_str(" "); self.expression(port, out); out.push_str(" "); self.expression(text, out); out.push_str(&format!(" udp_send_to @ {}:{}", line, col)); }
             Expr::UdpRecvFrom(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" udp_recv_from @ {}:{}", line, col)); }
+            Expr::UdpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" udp_recv_timeout @ {}:{}", line, col)); }
             Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
             Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {

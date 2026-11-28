@@ -2020,6 +2020,7 @@ impl<'a> PureMirBuilder<'a> {
             Expr::UdpPort(handle, ..) => ("udp_port", vec![self.lower_operand(handle)]),
             Expr::UdpSendTo(handle, host, port, text, ..) => ("udp_send_to", vec![self.lower_operand(handle), self.lower_operand(host), self.lower_operand(port), self.lower_operand(text)]),
             Expr::UdpRecvFrom(handle, limit, ..) => ("udp_recv_from", vec![self.lower_operand(handle), self.lower_operand(limit)]),
+            Expr::UdpRecvTimeout(handle, limit, wait, ..) => ("udp_recv_timeout", vec![self.lower_operand(handle), self.lower_operand(limit), self.lower_operand(wait)]),
             Expr::TcpWaitRead(handle, wait, ..) => ("tcp_wait_read", vec![self.lower_operand(handle), self.lower_operand(wait)]),
             Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![self.lower_operand(handle), self.lower_operand(limit)]),
             Expr::TcpClose(handle, ..) => ("tcp_close", vec![self.lower_operand(handle)]),
