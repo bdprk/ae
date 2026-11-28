@@ -1,0 +1,68 @@
+// An HTTP request/response round trip over the native TCP stack.
+//
+// The server thread accepts one connection, drains the request with the
+// readiness loop (wait → try-recv until would-block), and answers a fixed
+// response. The client sends a real HTTP/1.1 request and drains the response
+// the same way, then prints the status line, the body and the request length
+// the server saw.
+use "../std/net/tcp.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        conn.set_nonblocking(true);
+        var request = "";
+        var idle = 0;
+        while idle < 1 {
+            if conn.wait_read(100) {
+                let part = conn.try_recv(1024);
+                match part {
+                    ReadResult::Ok(chunk) => {
+                        if len(chunk) == 0 { idle += 1; } else { request += to_string(chunk); }
+                    }
+                    ReadResult::Err(_) => { idle += 1; }
+                }
+            } else {
+                idle += 1;
+            }
+        }
+        let body = "hello from ae";
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: " + to_string(len(body)) + "\r\n\r\n";
+        let _w = conn.send(head + body);
+        return len(request);
+    });
+    var client = tcp_dial("127.0.0.1", port);
+    let request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    let _w = client.send(request);
+    client.set_nonblocking(true);
+    var response = "";
+    var idle = 0;
+    while idle < 1 {
+        if client.wait_read(1000) {
+            let part = client.try_recv(4096);
+            match part {
+                ReadResult::Ok(chunk) => {
+                    if len(chunk) == 0 { idle += 1; } else { response += to_string(chunk); }
+                }
+                ReadResult::Err(_) => { idle += 1; }
+            }
+        } else {
+            idle += 1;
+        }
+    }
+    let blank_line = find(response, "\r\n\r\n");
+    match blank_line {
+        IntResult::Ok(pos) => {
+            let head_end = find(response, "\r\n");
+            match head_end {
+                IntResult::Ok(line_end) => { print(slice(response, 0, line_end)); }
+                IntResult::Err(reason) => { print("no status line: " + reason); }
+            }
+            print(slice(response, pos + 4, len(response)));
+        }
+        IntResult::Err(reason) => { print("no response split: " + reason); }
+    }
+    print(wait(server));
+}
