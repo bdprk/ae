@@ -237,6 +237,9 @@ def run():
         # ADR-0245 stage 5: a bound map view queries and increments through
         # the borrow pointer; the owned map drops in place exactly once.
         ("tests/run/heap_map.ae", b"true\n10\n0\ndone", True),
+        # The stdlib Counter over the map surface: words is a fresh vector,
+        # the counter's map releases once at scope exit.
+        ("tests/run/counter_std.ae", b"2\n3\n0\nfox\nthe", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
