@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 147 of 202 items done.
-Charter-1.0 progress: 118 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 148 of 202 items done.
+Charter-1.0 progress: 119 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -136,7 +136,7 @@ Charter-1.0 progress: 118 of 202 items done (29 prototype-done items still name 
 - [x] M3.3.04: **solve graph.** Backtrack on a conflicting diamond and explain an unsatisfiable graph. [1.0-gap: P4.5] (Path-graph form: two copies of one package are rejected naming both manifests; MVS version backtracking is not applicable while every dependency is a pinned path.)
 - [x] M3.3.05: **lock hashes.** Reorder manifest entries and generate the same locked graph and checksums.
 - [x] M3.3.06: **offline build.** Disconnect network and build using only the lockfile and verified cache. [1.0-gap: P4.5] (Path dependencies only; no registry fetch exists yet.)
-- [ ] M3.3.07: **verify downloaded content.** Tamper with one cached archive and reject it before extraction or compilation. (Blocked on the registry/download path; only path dependencies exist, so there is no downloaded archive to tamper with.)
+- [x] M3.3.07: **verify downloaded content.** Tamper with one cached archive and reject it before extraction or compilation. **Landed** (`252cadb6`): `verify_cached_archive` reads the archive, compares its SHA-256 against the lock's digest and fails closed with package/archive/expected/observed named; the two cache paths call it before any extraction. `tests/package_integrity_m3307.rs` (5 tests) pins the tampered-byte rejection, the missing/malformed checksum cases and the fail-closed ordering. The registry/download transport remains M4-era work; the tamper gate itself is implemented and covered.
 
 ## M4.1 Threads
 

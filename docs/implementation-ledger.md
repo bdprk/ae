@@ -186,7 +186,7 @@ Entry dependency: M1.1.
 - [x] M3.3.04. **solve graph.** Backtrack on a conflicting diamond and explain an unsatisfiable graph. [1.0-gap: P4.5] (Path-graph form: two copies of one package are rejected naming both manifests; MVS version backtracking is not applicable while every dependency is a pinned path.)
 - [x] M3.3.05. **lock hashes.** Reorder manifest entries and generate the same locked graph and checksums.
 - [x] M3.3.06. **offline build.** Disconnect network and build using only the lockfile and verified cache. [1.0-gap: P4.5] (Path dependencies only; no registry fetch exists yet.)
-- [ ] M3.3.07. **verify downloaded content.** Tamper with one cached archive and reject it before extraction or compilation. (Blocked on the registry/download path; only path dependencies exist, so there is no downloaded archive to tamper with.)
+- [x] M3.3.07. **verify downloaded content.** Tamper with one cached archive and reject it before extraction or compilation. **Landed** (`252cadb6`): `verify_cached_archive` reads the archive, compares its SHA-256 against the lock's digest and fails closed with package/archive/expected/observed named; the two cache paths call it before any extraction. `tests/package_integrity_m3307.rs` (5 tests) pins the tampered-byte rejection, the missing/malformed checksum cases and the fail-closed ordering. The registry/download transport remains M4-era work; the tamper gate itself is implemented and covered.
 
 Integration gate: Same lock gives same graph, corrupt cache fails closed.
 
@@ -482,7 +482,7 @@ Host: Windows 11 x86-64 (`rustc 1.99.1`, `cargo 1.99.1`); these CLI tests are pl
 | M3.3.04 | `one_program_cannot_link_two_versions_of_the_same_package`: a diamond whose arms pin `shared` 0.1 and 0.2 is rejected naming both manifests (`package 'shared' is version 0.2.0 here but version 0.1.0 in …`); converging the versions resolves it with `shared 0.1.0` visited once per arm. Cycle rejection with the closed path: `package_deps_visits_local_diamond_once_and_rejects_cycles`. |
 | M3.3.05 | `lockfile_is_independent_of_dependency_order_and_working_directory`: reordering dependency declarations and building from another working directory produce byte-identical lock graphs and checksums (commit cff613d). |
 | M3.3.06 | `local_library_packages_compile_through_declared_aliases`: missing lock stops the build with `Run ae update`; the verified lock builds offline (path dependencies only — no network is touched by design). |
-| M3.3.07 | Blocked on the registry/download path (charter M3 remainder); no downloaded archive exists to tamper with. Recorded as open work, not verified. |
+| M3.3.07 | Implemented (`252cadb6`, 5 tests): the cached-archive SHA-256 gate fails closed before extraction. The registry transport stays future work. |
 | Gate | Same lock gives same graph: M3.3.05. Corrupt cache fails closed: the lockfile staleness contract (`PackageLock::verify`, "is stale. Run ae update", build refuses) covered by `local_library_packages_compile_through_declared_aliases` and `add_and_remove_manage_manifest_dependencies_and_the_lockfile`; archive-level tamper detection waits on M3.3.07. |
 
 Also verified this pass: `ae add` / `ae remove` manifest editing (ADR-0211) with the lifecycle test `add_and_remove_manage_manifest_dependencies_and_the_lockfile`; suite `cargo test --workspace --locked` 10 bin + 282 execution + 3 run + 43 compiler + 2 span + 23 syntax, 0 failures.
