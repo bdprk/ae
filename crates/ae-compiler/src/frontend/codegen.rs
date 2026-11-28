@@ -772,6 +772,57 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if c.owned { drop_owned_temp(out, &c, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        // Native TCP (M4.4 first rung). Handles are opaque i64s; string
+        // operands are read through AE_VIEW and an owned temporary releases
+        // once the call copied what it needs (send copies into the kernel,
+        // connect reads the host before returning).
+        Expr::TcpListen(port, line, col) => {
+            let p = emit_expr(port, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_listen({}, {line}, {col});\n", p.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpAccept(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_accept({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpConnect(host, port, line, col) => {
+            let h = emit_expr(host, out, next, false, ctx);
+            let p = emit_expr(port, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_connect(AE_VIEW({}), {}, {line}, {col});\n", h.text, p.text));
+            if h.owned { drop_owned_temp(out, &h, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpSend(handle, data, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let d = emit_expr(data, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_send({}, AE_VIEW({}), {line}, {col});\n", h.text, d.text));
+            if d.owned { drop_owned_temp(out, &d, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpRecv(handle, limit, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_net_tcp_recv({}, {}, {line}, {col});\n", h.text, l.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpClose(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_close({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TcpPort(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_tcp_port({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::Bytes(e, line, col) => {
             let t = emit_expr(e, out, next, false, ctx);
             let id = *next; *next += 1;

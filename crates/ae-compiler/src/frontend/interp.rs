@@ -2707,6 +2707,11 @@ fn eval_expr(
             },
             _ => Err(Flow::Trap("internal: deref of a non-pointer".to_owned())),
         },
+        // Native TCP blocks on the OS; the interpreter has no socket layer,
+        // so the compiled routes own this surface.
+        Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
+        | Expr::TcpSend(..) | Expr::TcpRecv(..) | Expr::TcpClose(..) | Expr::TcpPort(..) =>
+            Err(Flow::Trap("network calls cannot run in the interpreter; run the compiled program".to_owned())),
         Expr::Call(fn_id, args, _) => invoke_call(env, *fn_id, args, locals, caller_locals),
         Expr::FnRef(fid, _) => Ok(Val::FnPtr(*fid)),
         Expr::FnCall(var_id, args, ..) => {

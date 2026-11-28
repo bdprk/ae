@@ -924,6 +924,53 @@ fn emit_intrinsic(
                 }),
             }
         }
+        // Native TCP (M4.4 first rung): the pure runtime carries the same
+        // socket layer as the legacy one. String operands are read; an owned
+        // temporary releases after the call copied what it needed.
+        "tcp_listen" => {
+            let port = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_listen((int64_t)({port}), (size_t){line}, (size_t){column})"))
+        }
+        "tcp_accept" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_accept((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
+        "tcp_connect" => {
+            let host = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let port = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_net_tcp_connect({host}, (int64_t)({port}), (size_t){line}, (size_t){column})");
+            for release in string_temp_releases(body, args) {
+                let _ = writeln!(out, "    {release};");
+            }
+            finish_value(out, body, types, destination, target, &call)
+        }
+        "tcp_send" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let data = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_net_tcp_send((int64_t)({handle}), {data}, (size_t){line}, (size_t){column})");
+            for release in string_temp_releases(body, args) {
+                let _ = writeln!(out, "    {release};");
+            }
+            finish_value(out, body, types, destination, target, &call)
+        }
+        "tcp_recv" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let limit = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_recv((int64_t)({handle}), (int64_t)({limit}), (size_t){line}, (size_t){column})"))
+        }
+        "tcp_close" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_close((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
+        "tcp_port" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_port((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "sort" | "reverse" | "sort_field" | "reverse_field" | "sort_strings" | "reverse_strings" => {
             let (ptr, elem) = vector_operand(
                 body,

@@ -1,0 +1,26 @@
+// tests/run/tcp_echo.ae
+// Native TCP first rung (M4.4): a loopback echo over an ephemeral port.
+//
+// The listener binds 127.0.0.1 and port 0 lets the OS pick; tcp_port reads the
+// chosen port back. The server thread echoes one message, the client sends
+// "ping" and reads the echo, and the join's return value (the received
+// length) plus the echoed text are the deterministic output.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        let line = tcp_recv(conn, 64);
+        let _w = tcp_send(conn, line);
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return len(line);
+    });
+    let client = tcp_connect("127.0.0.1", port);
+    let _w = tcp_send(client, "ping");
+    let reply = tcp_recv(client, 64);
+    let _c = tcp_close(client);
+    let got = wait(server);
+    print(got);
+    print(reply);
+}

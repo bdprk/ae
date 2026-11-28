@@ -176,6 +176,72 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ToI64(Box::new(value), ty, line, column), ty))
                 }
+                // Native TCP (M4.4 first rung): opaque i64 socket handles.
+                // The calls block; failure traps with the call's position.
+                // `tcp_send`/`tcp_connect` accept an owned string or a view
+                // (the runtime only reads the bytes), and `tcp_recv` returns
+                // an owned string (empty when the peer closed).
+                "tcp_listen" | "tcp_accept" | "tcp_close" | "tcp_port" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (arg, arg_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if arg_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail(&format!("{name} expects an i64")));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    let value = match name {
+                        "tcp_listen" => Expr::TcpListen(Box::new(arg), line, column),
+                        "tcp_accept" => Expr::TcpAccept(Box::new(arg), line, column),
+                        "tcp_close" => Expr::TcpClose(Box::new(arg), line, column),
+                        _ => Expr::TcpPort(Box::new(arg), line, column),
+                    };
+                    Ok((value, Type::Int(IntTy::I64)))
+                }
+                "tcp_connect" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (host, host_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(host_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_connect expects a host string"));
+                    }
+                    let (port, port_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if port_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_connect expects an i64 port"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpConnect(Box::new(host), Box::new(port), line, column), Type::Int(IntTy::I64)))
+                }
+                "tcp_send" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_send expects an i64 handle"));
+                    }
+                    let (data, data_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if !matches!(data_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_send expects a string or string view"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpSend(Box::new(handle), Box::new(data), line, column), Type::Int(IntTy::I64)))
+                }
+                "tcp_recv" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_recv expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tcp_recv expects an i64 limit"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpRecv(Box::new(handle), Box::new(limit), line, column), Type::String))
+                }
                 "parse_int" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let (value, actual) = self.lower_scalar_body_expression(&arguments[0], slots)?;

@@ -1,0 +1,21 @@
+// tests/run/tcp_std.ae
+// The std/net/tcp.ae surface: structs with Drop-owned handles, a method-based
+// send/recv pair, and a loopback echo across a spawned server thread.
+use "../../std/net/tcp.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let line = conn.recv(64);
+        let _w = conn.send(line);
+        return len(line);
+    });
+    var client = tcp_dial("127.0.0.1", port);
+    let _w = client.send("ping");
+    let reply = client.recv(64);
+    let got = wait(server);
+    print(got);
+    print(reply);
+}
