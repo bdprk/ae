@@ -416,6 +416,10 @@ fn main() {
 
 The readiness calls are level-triggered (`poll` on POSIX, `select` on Winsock), so an event loop is written as wait → drain until would-block → wait again; a registered epoll/IOCP event loop, UDP, TLS, and DNS resolution (numeric IPv4 or `localhost` only) are not implemented yet, listeners bind loopback, and there is no built-in frame delimiter beyond `tcp_recv_exact`. `std/net/tcp.ae` wraps the handles in `TcpListener`/`TcpStream` structs whose `Drop` closes the socket exactly once — `tcp_bind`, `tcp_accept_one`, `tcp_dial`, `tcp_stream_of`, and the `port`/`send`/`recv`/`recv_timeout`/`try_recv`/`wait_read`/`set_nonblocking`/`accept_timeout`/`close` methods.
 
+## Native UDP
+
+Four builtins move datagrams over IPv4: `udp_bind(port)` binds loopback (port 0 = ephemeral), `udp_port(handle)` reads the chosen port, `udp_send_to(handle, host, port, text)` sends one datagram (payload up to 65507 bytes; an empty payload is legal), and `udp_recv_from(handle, limit)` blocks for one datagram and returns its owned bytes. UDP has no EOF, so an empty string from `udp_recv_from` is an empty datagram rather than a close; failures trap at the call site. Handles are the same descriptor type as TCP, so `tcp_close` releases a UDP socket. `std/net/udp.ae` provides the `UdpSocket` wrapper (`udp_socket`, `port`, `send_to`, `recv`, `close`, `Drop`). There are no nonblocking or timeout variants for UDP yet, and hosts are numeric IPv4 or `"localhost"`.
+
 ## Hash Maps
 
 `var counts = map_new();` creates an empty `map[string, i64]`; `f64map_new()` creates an empty `map[string, f64]` (ADR-65). Keys must be `string`s, and the value type is determined by the constructor and specified in the type (e.g., `map[string, i64]` / `map[string, f64]`, which can be used for variable annotations, parameters, return types, and struct fields).
