@@ -1,6 +1,7 @@
 # SERVER-STATUS — server relay (SERVER-COORDINATION)
 
-- Date: 2026-11-28 (+08:00); relay session opened 17:24, still running.
+- Date: 2026-11-28 → 29 (+08:00); relay session opened 17:24, resumed
+  2026-11-29 02:10 with the P0 closure pass (s5).
 - Host: `instabox-node3` (instabox-evaluate-2, 4 cores, shared with other
   sessions' benchmarks and fuzz campaigns — load averaged 8.5-12 through
   this run; at times 5 diff_fuzz workers from other sessions were live).
@@ -12,6 +13,67 @@
 - Fresh binary pinned per segment via
   `AE_FUZZ_BIN=/data/home/<dir>/target/debug/ae`.
 
+## s5 — P0 A–D closures + slice 120–122 element views verified (2026-11-29)
+
+`origin/main` advanced five times during this pass (`b5d17679` →
+`f9364482` → `4d04a586` → `171ae4b7` → `2d956828` → `625e54b5`). Every
+code-bearing coordinate was re-synced as a fresh `git archive` extraction
+with sources force-touched; coordinates whose delta was tests, docs or an
+example only (`171ae4b7`, `625e54b5`) were applied as hash-verified file
+deltas on top of the fresh tree. The relay edited no code.
+
+| Segment | Tree | Result |
+|---|---|---|
+| s5 | `/data/home/ae-relay8` = `2d956828` (final captured tip) | **695 passed / 0 failed / 3 ignored**, 49/49 binaries, exit 0 (`suite.log`, `--no-fail-fast`) |
+| s5a | `/data/home/ae-relay7` = `4d04a586` + test delta `171ae4b7` | 695/0/3, 49/49, exit 0; `171ae4b7` gates green (run_snapshots with `field_str_element.ae`, pure floor 207) |
+| s5b | `/data/home/ae-relay6` = `f9364482` (P0 fix commit `dc60e99b`) | 695/0/3, 49/49, exit 0 |
+
+Post-coordinate tip `625e54b5` adds docs, `examples/word_frequency.ae` and
+the fuzzer kind-33 generator only — `git diff 2d956828 625e54b5` shows
+**no compiler or runtime file**. The new example runs (exit 0) and the
+ignored examples gate (`--ignored`, every example through both backends)
+passes: 1 passed / 0 failed, 70.4s.
+
+Sanitizer leg at `2d956828` (`scripts/verify_generated_c.py --sanitize
+--leak`): **51 PASS / 0 FAIL**, exit 0 (`sanitize8.log`), baseline
+`leak blocks=0`, every case `leak blocks=0 bytes=0`; includes the new
+`text_builder_forin.ae` case from `2d956828`.
+
+### A–D closure
+
+- **A closed (heap overflow).** Legacy emitted C carries
+  `ncap = v->cap == 0 ? 4 : v->cap * 2` (`rc_leg.c:286`). On
+  `reader_cursor.ae` legacy C: ASan+LSan exit 0, stdout `2\n4\ndone`;
+  plain glibc build exit 0 (s4's `corrupted size vs. prev_size` abort is
+  gone); pure C ASan exit 0. Negative control — reverting only that
+  growth line in the emitted C — reproduces the original
+  `heap-buffer-overflow WRITE of size 8` in `ae_gvec_push` →
+  `ae_read_file_bytes_into` (1-byte region), exit 1. Evidence:
+  `/data/home/ae-relay8/repro8/`.
+- **B closed (self-contained fixture).** On the clean tree (no `work/`,
+  no leftover `.bin`): `run_snapshots` passes (25.1s),
+  `pure_mir_c11_pipeline_matches_fixture_output` passes (105.8s, floor
+  208), and a direct `ae run tests/run/reader_cursor.ae` prints
+  `2\n4\ndone`, exit 0, leaves no file.
+- **C closed (emit-mir panic).** `ae emit-mir tests/run/map_field_borrow.ae`
+  exits 0; `emit_mir_runs_clean_on_the_run_suite` green in the suite.
+- **D closed (check drift).** `invalid_prelude_usage_is_rejected`,
+  `float_rejections_keep_conversions_explicit`,
+  `unrouted_bodies_are_diagnostics` all pass (1/1 each).
+
+### Slice 120/121/122 double-owner paths under ASan/LSan/UBSan
+
+Ten fixtures emitted through `ae emit-c` and run with
+`-fsanitize=address,undefined -fno-sanitize-recover=all` and
+`ASAN_OPTIONS=detect_leaks=1`: `counter_merge` (loop over strvec),
+`field_receiver_indexing` (`w.words[0]`), `field_str_element`
+(`d.words[0]`, `171ae4b7`), `text_builder_forin` (for-in over a vector
+field, `0f4e6856`), `vector_element_field_reads`, `strvec_slot_pass`,
+`heap_vec_strings`, `text_builder`, `word_count`, `counter_std`.
+Every one: emit/gcc/run exit 0, stdout matches the committed `.stdout`,
+`asan=0 ubsan=0`, and no LSan summary (the trivial-program baseline is
+also clean) — **no ASan/LSan/UBSan hits to report**.
+
 ## Suite results (Linux, rustc 1.99.0 + gcc 14)
 
 | Segment | Commit | Result |
@@ -19,7 +81,8 @@
 | s1 | `9907ce26` | 695-class workspace: **693 passed / 2 failed / 3 ignored** across all 49 test binaries (`--no-fail-fast`, log `suite2.log`); gates green incl. corpus gate, diagnostic parity, route coverage |
 | s2 | `9bfc9f86` | **695 passed / 0 failed / 3 ignored**, all 49 binaries ok, exit 0 (log `/data/home/ae-relay2/suite.log`) |
 | s3 | `a35c8de9` | **695 passed / 0 failed / 3 ignored**, all 49 binaries ok, exit 0 (log `/data/home/ae-relay3/suite.log`) |
-| s4 | `d86d8869` | **689 passed / 6 failed / 3 ignored** (`--no-fail-fast`, `/data/home/ae-relay4/suite2.log`) — **regressions landed between a35c8de9 and d86d8869**, four root causes below; needs the main agent |
+| s4 | `d86d8869` | **689 passed / 6 failed / 3 ignored** (`--no-fail-fast`, `/data/home/ae-relay4/suite2.log`) — **regressions landed between a35c8de9 and d86d8869**, four root causes below; all four closed in s5 |
+| s5 | `2d956828` | **695 passed / 0 failed / 3 ignored**, 49/49 binaries, exit 0 (log `/data/home/ae-relay8/suite.log`); A–D re-confirmed, sanitizer 51/51 |
 
 ### s4 findings — four root causes behind the six failures (2026-11-29)
 
@@ -122,8 +185,8 @@ Context: the other session's suite on the stale 04dff421 tree
 | Segment | Mode | Seeds so far | Failures | Status |
 |---|---|---|---|---|
 | s1 (`9907ce26` binary) | pure-subset 20k target | **4752** | **0** | stopped early (see note) |
-| s2 (`9bfc9f86` binary) | pure-subset 20k | 2194 ok | 0 real / 1593 environmental-ENOSPC | stopped at ~seed 3787 (incident below) |
-| s3 (`a35c8de9` binary) | pure-subset 20k → mixed 20k | queued | — | campaign restart on newest main for comparable seed numbering |
+| s2 (`9bfc9f86` binary) | pure-subset 20k | 2,196 ok | 0 real / 2,474 zero-line (ENOSPC class) | restarted chain hits the same compile-death bursts; stale binary, no ADR-0242 value |
+| s3 (`a35c8de9` binary) | pure-subset 20k → mixed 20k | **6,475 ok** | **0** | still running toward 20k (poll 2026-11-29 ~03:1x +08:00); mixed leg queued |
 
 ### The s2 ENOSPC incident (why the s2 chain stopped)
 
