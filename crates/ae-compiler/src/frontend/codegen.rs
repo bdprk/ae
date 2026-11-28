@@ -856,11 +856,18 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if sp.owned { drop_owned_temp(out, &sp, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Tokens, owned: false, moves: Vec::new(), materialized: true }
         }
-        Expr::Join(vid, sep, line, col) => {
-            out.push_str(&format!("    if (!v{vid}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+        Expr::Join(vid, sep, by_ref, line, col) => {
+            // An owned vector takes the address; a `&vec[string]` parameter
+            // already is the header pointer.
+            let (guard, recv) = if *by_ref {
+                (format!("v{vid}->"), format!("v{vid}"))
+            } else {
+                (format!("v{vid}."), format!("&v{vid}"))
+            };
+            out.push_str(&format!("    if (!{guard}data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
             let n = emit_expr(sep, out, next, false, ctx);
             let id = *next; *next += 1;
-            out.push_str(&format!("    ae_string t{id} = ae_join(&v{vid}, AE_VIEW({}), {line}, {col});\n", n.text));
+            out.push_str(&format!("    ae_string t{id} = ae_join({recv}, AE_VIEW({}), {line}, {col});\n", n.text));
             if n.owned { drop_owned_temp(out, &n, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }

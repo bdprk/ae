@@ -708,9 +708,15 @@ fn emit_intrinsic(
                 }
                 // A by-value read of an element (a scalar, or a temporary aggregate used
 // for a field chain) is a copy; the frontend rejects binding an owned
-// aggregate element, so this copy never becomes a second owner.
+// aggregate element, so this copy never becomes a second owner. A
+// String element is the exception: its bytes stay the vector's, so the
+// read is a view (an owned copy would double-release on a temp read).
                 (Some(dest), _) if dest == elem => {
-                    format!("(*(({} *){access}))", c_type_name(dest))
+                    if elem == TyKind::String {
+                        format!("ae_str_view(*(ae_str *){access})")
+                    } else {
+                        format!("(*(({} *){access}))", c_type_name(dest))
+                    }
                 }
                 (other, _) => {
                     return Err(CodegenError::UnsupportedFeature {
@@ -746,7 +752,13 @@ fn emit_intrinsic(
                 // read (or field-projected) and never released.
                 Some(TyKind::Vector(_)) => format!("(*((ae_vec *){access}))"),
                 Some(dest) if dest == elem => {
-                    format!("(*(({} *){access}))", c_type_name(dest))
+                    // A String element read is a view into the vector's
+                    // storage: an owned copy would double-release.
+                    if elem == TyKind::String {
+                        format!("ae_str_view(*(ae_str *){access})")
+                    } else {
+                        format!("(*(({} *){access}))", c_type_name(dest))
+                    }
                 }
                 other => {
                     return Err(CodegenError::UnsupportedFeature {

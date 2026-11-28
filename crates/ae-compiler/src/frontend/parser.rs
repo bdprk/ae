@@ -338,7 +338,7 @@ impl<'a> Parser<'a> {
             Expr::Contains(a, b, _, _) | Expr::Split(a, b, _, _) | Expr::StrEq(a, b, _) | Expr::Find(a, b, _, _, _) => { self.record_borrow_bases(a); self.record_borrow_bases(b); }
             Expr::WriteFile(a, b, _, _) | Expr::Slice(_, a, b, _, _) => { self.record_borrow_bases(a); self.record_borrow_bases(b); }
             Expr::MapGet(_, key, _, _, _) | Expr::MapHas(_, key, _, _) | Expr::MapRemove(_, key, _, _) => self.record_borrow_bases(key),
-            Expr::Join(_, sep, _, _) => self.record_borrow_bases(sep),
+            Expr::Join(_, sep, _, _, _) => self.record_borrow_bases(sep),
             Expr::Field(base, _, _) => self.record_borrow_bases(base),
             _ => {}
         }
