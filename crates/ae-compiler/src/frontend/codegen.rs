@@ -811,6 +811,26 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             out.push_str(&format!("    ae_string t{id} = ae_net_tcp_recv({}, {}, {line}, {col});\n", h.text, l.text));
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
+        // `tcp_recv_exact`: loop until `limit` bytes or an orderly close, so a
+        // frame split across reads comes back whole (or short at EOF).
+        Expr::TcpRecvExact(handle, limit, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_net_tcp_recv_exact({}, {}, {line}, {col});\n", h.text, l.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+        // `tcp_recv_timeout`: Ok(data) or Err("timed out"); the deadline
+        // applies to this call only, so the next call blocks normally again.
+        Expr::TcpRecvTimeout(handle, limit, wait, ty, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_net_tcp_recv_timeout({}, {}, {}, {line}, {col});
+", ty.c_temp(ctx), h.text, l.text, w.text));
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpClose(handle, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;

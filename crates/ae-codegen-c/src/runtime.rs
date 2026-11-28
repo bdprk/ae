@@ -2160,6 +2160,68 @@ static inline ae_str ae_net_tcp_recv(int64_t handle, int64_t limit, size_t line,
     buffer[got] = 0;
     return ae_str_from_parts(buffer, got, true);
 }
+static inline ae_str ae_net_tcp_recv_exact(int64_t handle, int64_t want, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_recv_exact on a closed handle", line, column);
+    if (want < 1 || want > 1048576) ae_fail_at("tcp_recv_exact expects a limit in 1..1048576", line, column);
+    char *buffer = (char *)malloc((size_t)want + 1);
+    if (!buffer) ae_trap("out of memory");
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    int64_t got = 0;
+    while (got < want) {
+        const int64_t n = ae_net_tcp_os_recv(fd, buffer + got, want - got);
+        if (n < 0) { free(buffer); ae_net_tcp_fail("tcp_recv_exact", ae_net_tcp_last_error(), line, column); }
+        if (n == 0) break;
+        got += n;
+    }
+    buffer[got] = 0;
+    return ae_str_from_parts(buffer, got, true);
+}
+static inline void ae_net_tcp_os_timeout(ae_net_tcp_socket fd, int64_t ms) {
+#ifdef _WIN32
+    unsigned long timeout_ms = (unsigned long)ms;
+    (void)ae_net_tcp_os_setsockopt_fn(fd, 0xffff, 0x1006, &timeout_ms, (int)sizeof timeout_ms);
+#else
+    struct timeval tv;
+    tv.tv_sec = (time_t)(ms / 1000);
+    tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+#endif
+}
+static inline bool ae_net_tcp_os_timed_out(long code) {
+#ifdef _WIN32
+    return code == 10060 || code == 10035;
+#else
+    return code == EAGAIN || code == EWOULDBLOCK;
+#endif
+}
+static inline ae_read_result ae_net_tcp_recv_timeout(int64_t handle, int64_t limit, int64_t ms, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_recv_timeout on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail_at("tcp_recv_timeout expects a limit in 1..1048576", line, column);
+    if (ms < 1 || ms > 3600000) ae_fail_at("tcp_recv_timeout expects a deadline in 1..3600000 ms", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    ae_net_tcp_os_timeout(fd, ms);
+    char *buffer = (char *)malloc((size_t)limit + 1);
+    if (!buffer) ae_trap("out of memory");
+    const int64_t got = ae_net_tcp_os_recv(fd, buffer, limit);
+    const long code = got < 0 ? ae_net_tcp_last_error() : 0;
+    ae_net_tcp_os_timeout(fd, 0);
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+    if (got < 0) {
+        free(buffer);
+        if (ae_net_tcp_os_timed_out(code)) {
+            out.error = ae_str_from_parts("timed out", 9, false);
+            return out;
+        }
+        ae_net_tcp_fail("tcp_recv_timeout", code, line, column);
+    }
+    buffer[got] = 0;
+    out.status = 0;
+    out.text = ae_str_from_parts(buffer, got, true);
+    return out;
+}
 static inline int64_t ae_net_tcp_close(int64_t handle, size_t line, size_t column) {
     if (handle == 0) return 0;
     if (ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)handle) != 0) {

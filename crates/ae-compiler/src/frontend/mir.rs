@@ -539,6 +539,8 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::TcpConnect(host, port, ..) => ("tcp_connect", vec![lower_operand(host, bindings, lowering), lower_operand(port, bindings, lowering)]),
         Expr::TcpSend(handle, data, ..) => ("tcp_send", vec![lower_operand(handle, bindings, lowering), lower_operand(data, bindings, lowering)]),
         Expr::TcpRecv(handle, limit, ..) => ("tcp_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
+        Expr::TcpRecvExact(handle, limit, ..) => ("tcp_recv_exact", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
+        Expr::TcpRecvTimeout(handle, limit, wait, ..) => ("tcp_recv_timeout", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering), lower_operand(wait, bindings, lowering)]),
         Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
         Expr::TcpPort(handle, ..) => ("tcp_port", vec![lower_operand(handle, bindings, lowering)]),
         Expr::RunCommand(program, vid, ..) => ("run_command", vec![lower_operand(program, bindings, lowering), MirOperand::Place(MirPlace::Local(*vid, vector_type(lowering.ctx, Type::String, false)))]),
@@ -750,7 +752,8 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
-        Expr::TcpRecv(..) => Type::String,
+        Expr::TcpRecv(..) | Expr::TcpRecvExact(..) => Type::String,
+        Expr::TcpRecvTimeout(_, _, _, ty, ..) => *ty,
     }
 }
 

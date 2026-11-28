@@ -1663,6 +1663,71 @@ static ae_string ae_net_tcp_recv(int64_t handle, int64_t limit, size_t line, siz
     out.len = got;
     return out;
 }
+static ae_string ae_net_tcp_recv_exact(int64_t handle, int64_t want, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_recv_exact on a closed handle", line, column);
+    if (want < 1 || want > 1048576) ae_fail("tcp_recv_exact expects a limit in 1..1048576", line, column);
+    char *buffer = ae_alloc((size_t)want + 1, line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    int64_t got = 0;
+    while (got < want) {
+        const int64_t n = ae_net_tcp_os_recv(fd, buffer + got, want - got);
+        if (n < 0) { ae_free(buffer); ae_net_tcp_fail("tcp_recv_exact", ae_net_tcp_last_error(), line, column); }
+        if (n == 0) break; // orderly close: the frame is shorter than asked
+        got += n;
+    }
+    buffer[got] = 0;
+    ae_string out;
+    out.ptr = buffer;
+    out.len = got;
+    return out;
+}
+// A receive deadline: the OS timeout applies to one receive call and is
+// cleared right after, so the next call blocks normally again. A timeout is
+// data (Err("timed out")); every other failure still traps.
+static void ae_net_tcp_os_timeout(ae_net_tcp_socket fd, int64_t ms) {
+#ifdef _WIN32
+    // Winsock's SO_RCVTIMEO optval is a DWORD of milliseconds, not the BSD
+    // struct timeval: passing timeval silently sets a wrong (tiny) deadline.
+    unsigned long timeout_ms = (unsigned long)ms;
+    (void)ae_net_tcp_os_setsockopt_fn(fd, 0xffff /* SOL_SOCKET */, 0x1006 /* SO_RCVTIMEO */, &timeout_ms, (int)sizeof timeout_ms);
+#else
+    struct timeval tv;
+    tv.tv_sec = (time_t)(ms / 1000);
+    tv.tv_usec = (suseconds_t)((ms % 1000) * 1000);
+    (void)setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+#endif
+}
+static bool ae_net_tcp_os_timed_out(long code) {
+#ifdef _WIN32
+    return code == 10060 || code == 10035; // WSAETIMEDOUT / WSAEWOULDBLOCK
+#else
+    return code == EAGAIN || code == EWOULDBLOCK;
+#endif
+}
+static AE_READ_RESULT ae_net_tcp_recv_timeout(int64_t handle, int64_t limit, int64_t ms, size_t line, size_t column) {
+    if (handle == 0) ae_fail("tcp_recv_timeout on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail("tcp_recv_timeout expects a limit in 1..1048576", line, column);
+    if (ms < 1 || ms > 3600000) ae_fail("tcp_recv_timeout expects a deadline in 1..3600000 ms", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+    ae_net_tcp_os_timeout(fd, ms);
+    char *buffer = ae_alloc((size_t)limit + 1, line, column);
+    const int64_t got = ae_net_tcp_os_recv(fd, buffer, limit);
+    // The error code is read before the timeout is cleared: a successful
+    // setsockopt may reset the thread's last error.
+    const long code = got < 0 ? ae_net_tcp_last_error() : 0;
+    ae_net_tcp_os_timeout(fd, 0);
+    if (got < 0) {
+        ae_free(buffer);
+        if (ae_net_tcp_os_timed_out(code)) {
+            AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_str_from("timed out", line, column) } } };
+            return out;
+        }
+        ae_net_tcp_fail("tcp_recv_timeout", code, line, column);
+    }
+    buffer[got] = 0;
+    AE_READ_RESULT out = { AE_READ_OK, { .v0 = { { buffer, got } } } };
+    return out;
+}
 static int64_t ae_net_tcp_close(int64_t handle, size_t line, size_t column) {
     // Closing an already-closed handle is a no-op, so a wrapper's Drop can
     // close unconditionally after an explicit close has zeroed the handle.

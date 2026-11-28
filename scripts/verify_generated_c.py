@@ -269,6 +269,12 @@ def run():
         # The std/net/tcp.ae surface: Drop-owned handles close once and
         # the echo buffers free at scope exit.
         ("tests/run/tcp_std.ae", b"4\nping", True),
+        # A 64 KiB frame through tcp_recv_exact/tcp_send: the partial-read
+        # loop reassembles it and every buffer frees at scope exit.
+        ("tests/run/tcp_big.ae", b"65536\n65536\nok", True),
+        # A receive deadline publishes Ok or Err("timed out") per call;
+        # the deadline state does not leak into the next call.
+        ("tests/run/tcp_deadline.ae", b"got quick\nslow: timed out\n0", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

@@ -1,0 +1,34 @@
+// tests/run/tcp_deadline.ae
+// tcp_recv_timeout races a deadline against completion and publishes exactly
+// one outcome per call: the first connection gets data inside the deadline
+// (Ok), the second stays silent (Err "timed out"). The timeout applies to the
+// call only, so a later blocking receive would wait again.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let one = tcp_accept(listener);
+        let _w = tcp_send(one, "quick");
+        let _a = tcp_close(one);
+        let two = tcp_accept(listener);
+        let _r = tcp_recv(two, 8);
+        let _b = tcp_close(two);
+        let _c = tcp_close(listener);
+        return 0;
+    });
+    var first = tcp_connect("127.0.0.1", port);
+    let early = tcp_recv_timeout(first, 64, 1000);
+    match early {
+        ReadResult::Ok(text) => { print("got " + text); }
+        ReadResult::Err(reason) => { print("early: " + reason); }
+    }
+    let _c = tcp_close(first);
+    var second = tcp_connect("127.0.0.1", port);
+    let slow = tcp_recv_timeout(second, 64, 100);
+    match slow {
+        ReadResult::Ok(text) => { print("got " + text); }
+        ReadResult::Err(reason) => { print("slow: " + reason); }
+    }
+    let _d = tcp_close(second);
+    print(wait(server));
+}
