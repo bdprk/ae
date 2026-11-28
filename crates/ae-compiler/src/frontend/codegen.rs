@@ -1276,6 +1276,23 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             out.push_str(&format!("    ae_strvec t{id} = {keys_fn}({keys_recv}, {line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty: vector_type(ctx, Type::String), owned: true, moves: Vec::new(), materialized: true }
         }
+        // `values(m)`: a fresh vector in key byte order; a string value is
+        // copied out (the element-read rule: the table keeps its storage).
+        Expr::MapValues(place, line, col) => {
+            let id = *next; *next += 1;
+            let values_fn = format!("{}_values", place.family());
+            let recv = match place {
+                MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
+                _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
+            };
+            let (c_ty, elem) = match place.kind() {
+                MapKind::Float => ("ae_gvec", Type::Float(FloatTy::F64)),
+                MapKind::Str => ("ae_strvec", Type::String),
+                MapKind::Int => ("ae_gvec", Type::Int(IntTy::I64)),
+            };
+            out.push_str(&format!("    {c_ty} t{id} = {values_fn}({recv}, {line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: vector_type(ctx, elem), owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TryRemoveDir(path, ty, line, col) => {
             let p = emit_expr(path, out, next, false, ctx);
             let id = *next; *next += 1;

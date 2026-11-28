@@ -2254,6 +2254,23 @@ fn emit_intrinsic(
             let family = map_family(types, map_id_of(body, types, &args[0])?);
             finish_value(out, body, types, destination, target, &format!("{family}_keys({map})"))
         }
+        // `values(m)`: a fresh vector in key byte order; the value kind picks
+        // the accessor (the scalar map stores f64 as bits).
+        "map_values" => {
+            let (map, _key_ty, value_ty) = map_operand(body, &args[0], types, def_map)?;
+            let call = match value_ty {
+                TyKind::Int(_) => format!("ae_map_values({map})"),
+                TyKind::Float(FloatTy::F64) => format!("ae_map_values_f64({map})"),
+                TyKind::String => format!("ae_maps_values({map})"),
+                other => {
+                    return Err(CodegenError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("map values of {other:?} are not supported yet"),
+                    });
+                }
+            };
+            finish_value(out, body, types, destination, target, &call)
+        }
         "shared_new" => {
             let arg = args.first().ok_or_else(|| CodegenError::UnsupportedFeature {
                 body_name: body.name.clone(),

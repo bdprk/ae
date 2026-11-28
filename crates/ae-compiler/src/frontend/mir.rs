@@ -531,6 +531,7 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::FloatToString(e, ..) => ("float_to_string", vec![lower_operand(e, bindings, lowering)]),
         Expr::StrEq(a, b, ..) => ("str_eq", vec![lower_operand(a, bindings, lowering), lower_operand(b, bindings, lowering)]),
         Expr::MapKeys(place, ..) => ("keys", vec![map_place_operand(place, bindings, lowering)]),
+        Expr::MapValues(place, ..) => ("values", vec![map_place_operand(place, bindings, lowering)]),
         Expr::RunCommand(program, vid, ..) => ("run_command", vec![lower_operand(program, bindings, lowering), MirOperand::Place(MirPlace::Local(*vid, vector_type(lowering.ctx, Type::String, false)))]),
         Expr::ToString(e, ..) => ("to_string", vec![lower_operand(e, bindings, lowering)]),
         Expr::Lines(e, ..) => ("lines", vec![lower_operand(e, bindings, lowering)]),
@@ -652,6 +653,8 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         Expr::SliceView(..) => Type::StrView,
         Expr::Tokens(..) => Type::Tokens,
         Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) | Expr::MapKeys(..) => vector_type(ctx, Type::String, false),
+        // values(m) keeps the map's value kind: i64, f64 or string.
+        Expr::MapValues(place, ..) => vector_type(ctx, map_element_ty(place.kind()), false),
         Expr::F64VecNew(..) => vector_type(ctx, Type::Float(FloatTy::F64), false),
         Expr::MapNew(_, _, kind) => map_kind_type(kind, ctx),
         // Math calls return f64 by definition (ADR-60).

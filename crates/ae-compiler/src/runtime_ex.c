@@ -1372,6 +1372,50 @@ static ae_strvec ae_maps_keys(const ae_maps *m, size_t line, size_t column) {
     if (keys.len > 1) qsort(keys.data, (size_t)keys.len, sizeof(ae_string), ae_name_compare);
     return keys;
 }
+// ---- Map values as vectors --------------------------------------------------
+// values(m) walks the key set in its byte order (the same order keys() hands
+// back) and copies each value into a fresh vector. A string value is an owned
+// copy, so the vector never aliases the table's storage.
+static ae_gvec ae_map_values(const ae_map *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(int64_t), NULL, line, column);
+    ae_strvec keys = ae_map_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t value = 0;
+        (void)ae_map_lookup(m, AE_VIEW(keys.data[i]), &value);
+        ae_gvec_push(&out, &value, line, column);
+    }
+    ae_strvec_release(&keys);
+    return out;
+}
+static ae_gvec ae_mapf_values(const ae_mapf *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(double), NULL, line, column);
+    ae_strvec keys = ae_mapf_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        double value = 0.0;
+        const int64_t at = ae_mapf_find(m, AE_VIEW(keys.data[i]));
+        if (at >= 0) value = m->slots[at].value;
+        ae_gvec_push(&out, &value, line, column);
+    }
+    ae_strvec_release(&keys);
+    return out;
+}
+static ae_strvec ae_maps_values(const ae_maps *m, size_t line, size_t column) {
+    ae_strvec out;
+    out.len = 0;
+    out.cap = m->len > 4 ? m->len : 4;
+    out.data = ae_alloc((size_t)out.cap * sizeof(ae_string), line, column);
+    out.arena = NULL;
+    out.arena_len = 0;
+    ae_strvec keys = ae_maps_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        const int64_t at = ae_maps_find(m, AE_VIEW(keys.data[i]));
+        if (at >= 0) {
+            out.data[out.len++] = ae_str_copy_view(AE_VIEW(m->slots[at].value), line, column);
+        }
+    }
+    ae_strvec_release(&keys);
+    return out;
+}
 
 // ---- JSON reader (ADR-26) ---------------------------------------------------
 // A path query, not a document model: one call selects one value and reports it

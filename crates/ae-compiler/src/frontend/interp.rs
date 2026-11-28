@@ -2436,6 +2436,27 @@ fn eval_expr(
                 _ => Err(Flow::Trap("internal: keys on non-map".to_owned())),
             }
         }
+        // `values(m)`: the stored values in key byte order, a fresh vector.
+        Expr::MapValues(place, ..) => {
+            match map_val_ref(place, locals, caller_locals)? {
+                MapVal::MapI(m) => {
+                    let mut keys: Vec<String> = m.keys().cloned().collect();
+                    keys.sort();
+                    Ok(Val::VecI(keys.iter().map(|k| m[k]).collect()))
+                }
+                MapVal::MapF(m) => {
+                    let mut keys: Vec<String> = m.keys().cloned().collect();
+                    keys.sort();
+                    Ok(Val::VecF(keys.iter().map(|k| m[k]).collect()))
+                }
+                MapVal::MapS(m) => {
+                    let mut keys: Vec<String> = m.keys().cloned().collect();
+                    keys.sort();
+                    Ok(Val::VecS(keys.iter().map(|k| m[k].clone()).collect()))
+                }
+                _ => Err(Flow::Trap("internal: values on non-map".to_owned())),
+            }
+        }
         // The math builtins are libm calls in the C; the interp computes
         // the same f64 operations. min/max are the language's documented
         // NaN-aware total order (ae_f64_min/max), not f64::min/max.

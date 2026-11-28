@@ -19,7 +19,7 @@ pub(super) fn string_result_builtin(name: &str) -> bool {
 pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "len", "to_string", "to_f64", "to_i64", "trim", "slice", "slice_view", "split",
     "contains", "starts_with", "ends_with", "join", "parse_int", "find",
-    "map_new", "f64map_new", "strmap_new", "map_get", "map_has", "map_remove", "map_inc", "keys",
+    "map_new", "f64map_new", "strmap_new", "map_get", "map_has", "map_remove", "map_inc", "keys", "map_values",
     "cell_new", "cell_load", "cell_add", "cell_cas",
     // Copy-semantics handle constructors and accessors: each reads or builds a
     // handle value, so the body route owns nothing a release routine walks.

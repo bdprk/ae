@@ -571,6 +571,7 @@ impl<'a> TreePrinter<'a> {
                 out.push_str(&format!(") @ {}:{}", line, col));
             }
             Expr::MapKeys(place, line, col) => out.push_str(&format!("keys({}) @ {}:{}", self.map_place_text(place), line, col)),
+            Expr::MapValues(place, line, col) => out.push_str(&format!("values({}) @ {}:{}", self.map_place_text(place), line, col)),
             Expr::MathCall(index, args, line, col) => {
                 let (name, _, _) = MATH_FNS[*index as usize];
                 out.push_str(&format!("{}(", name));

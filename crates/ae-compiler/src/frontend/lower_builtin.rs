@@ -258,8 +258,8 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::MapNew(line, column, kind), ty))
                 }
-                "map_get" | "map_has" | "map_remove" | "map_inc" | "keys" => {
-                    let expected = if matches!(name, "map_inc") { 3 } else if matches!(name, "keys") { 1 } else { 2 };
+                "map_get" | "map_has" | "map_remove" | "map_inc" | "keys" | "map_values" => {
+                    let expected = if matches!(name, "map_inc") { 3 } else if matches!(name, "keys" | "map_values") { 1 } else { 2 };
                     self.expect_resolved_builtin_arity(expression, arguments, expected)?;
                     // The map argument is a bare map variable, or a map field of
                     // a struct *variable* (the borrow stays statement-scoped).
@@ -312,6 +312,14 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(expression.range.end);
                         let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
                         return Ok((Expr::MapKeys(place, line, column), ty));
+                    }
+                    // `map_values(m)`: a fresh vector of the stored values in key
+                    // byte order (strings are owned copies, matching keys()).
+                    if matches!(name, "map_values") {
+                        self.seek_scalar_offset(expression.range.end);
+                        let elem = map_element_ty(kind);
+                        let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
+                        return Ok((Expr::MapValues(place, line, column), ty));
                     }
                     let (key, key_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     if !matches!(key_ty, Type::String | Type::StrView) {
