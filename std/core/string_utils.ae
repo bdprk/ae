@@ -1,0 +1,71 @@
+// std/core/string_utils.ae
+// Small text helpers over the builtin string surface. Every result is a
+// fresh owned string; inputs are borrowed views and are never consumed.
+
+// Every non-overlapping occurrence of `from`, left to right. An empty needle
+// returns a copy of the text unchanged (there is nothing to replace).
+pub fn replace_all(text: &string, from: &string, to: &string) -> string {
+    if len(from) == 0 { return to_string(text); }
+    let total = len(text);
+    var out = "";
+    var at = 0;
+    var copied = 0;
+    while at + len(from) <= total {
+        let hit = find(slice(text, at, total), from);
+        match hit {
+            IntResult::Ok(pos) => {
+                out += to_string(slice(text, copied, at + pos));
+                out += to_string(to);
+                at = at + pos + len(from);
+                copied = at;
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    out += to_string(slice(text, copied, total));
+    return out;
+}
+
+// `text` repeated `n` times; a non-positive `n` is the empty string.
+pub fn repeat(text: &string, n: i64) -> string {
+    var out = "";
+    var i = 0;
+    while i < n {
+        out += to_string(text);
+        i += 1;
+    }
+    return out;
+}
+
+// Left padding to `width` bytes with `fill` (already wide text is copied).
+pub fn pad_left(text: &string, width: i64, fill: &string) -> string {
+    let need = width - len(text);
+    if need <= 0 { return to_string(text); }
+    return repeat(fill, need) + to_string(text);
+}
+
+// Right padding to `width` bytes with `fill`.
+pub fn pad_right(text: &string, width: i64, fill: &string) -> string {
+    let need = width - len(text);
+    if need <= 0 { return to_string(text); }
+    return to_string(text) + repeat(fill, need);
+}
+
+// Non-overlapping occurrence count.
+pub fn count_occurrences(text: &string, needle: &string) -> i64 {
+    if len(needle) == 0 { return 0; }
+    let total = len(text);
+    var count = 0;
+    var at = 0;
+    while at + len(needle) <= total {
+        let hit = find(slice(text, at, total), needle);
+        match hit {
+            IntResult::Ok(pos) => {
+                count += 1;
+                at = at + pos + len(needle);
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    return count;
+}

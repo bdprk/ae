@@ -293,6 +293,9 @@ def run():
         # A datagram receive deadline: the idle receive times out, then the
         # sent datagram arrives inside the next budget.
         ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
+        # The string helpers build fresh owned results from borrowed views;
+        # every intermediate concatenation frees.
+        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

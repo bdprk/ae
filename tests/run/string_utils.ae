@@ -1,0 +1,13 @@
+// tests/run/string_utils.ae
+// replace_all / repeat / padding / occurrence counting over borrowed views.
+use "../../std/core/string_utils.ae";
+
+fn main() {
+    print(replace_all("a-b-c", "-", "+"));
+    print(replace_all("abc", "", "x"));
+    print(replace_all("aaa", "aa", "b"));
+    print(repeat("ab", 3));
+    print(pad_left("7", 3, "0"));
+    print(pad_right("x", 3, "."));
+    print(count_occurrences("banana", "an"));
+}
