@@ -1951,6 +1951,8 @@ static int (__stdcall *ae_net_tcp_os_recv_fn)(ae_net_tcp_socket, char *, int, in
 static int (__stdcall *ae_net_tcp_os_close_fn)(ae_net_tcp_socket) = NULL;
 static int (__stdcall *ae_net_tcp_os_name_fn)(ae_net_tcp_socket, void *, int *) = NULL;
 static int (__stdcall *ae_net_tcp_os_shutdown_fn)(ae_net_tcp_socket, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_sendto_fn)(ae_net_tcp_socket, const char *, int, int, const void *, int) = NULL;
+static int (__stdcall *ae_net_tcp_os_recvfrom_fn)(ae_net_tcp_socket, char *, int, int, void *, int *) = NULL;
 static int (__stdcall *ae_net_tcp_os_ioctl_fn)(ae_net_tcp_socket, long, unsigned long *) = NULL;
 static int (__stdcall *ae_net_tcp_os_select_fn)(int, void *, void *, void *, const void *) = NULL;
 static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
@@ -1992,6 +1994,8 @@ static void ae_net_tcp_startup(size_t line, size_t column) {
     AE_NET_RESOLVE(os_close_fn, "closesocket");
     AE_NET_RESOLVE(os_name_fn, "getsockname");
     AE_NET_RESOLVE(os_shutdown_fn, "shutdown");
+    AE_NET_RESOLVE(os_sendto_fn, "sendto");
+    AE_NET_RESOLVE(os_recvfrom_fn, "recvfrom");
     AE_NET_RESOLVE(os_ioctl_fn, "ioctlsocket");
     AE_NET_RESOLVE(os_select_fn, "select");
     AE_NET_RESOLVE(last_error_fn, "WSAGetLastError");
@@ -2009,13 +2013,16 @@ static long ae_net_tcp_last_error(void) {
     return (long)errno;
 #endif
 }
-static ae_net_tcp_socket ae_net_tcp_os_socket(size_t line, size_t column) {
+static ae_net_tcp_socket ae_net_tcp_os_socket_kind(int kind, size_t line, size_t column) {
     ae_net_tcp_startup(line, column);
 #ifdef _WIN32
-    return ae_net_tcp_os_socket_fn(2, 1, 0);
+    return ae_net_tcp_os_socket_fn(2, kind, 0);
 #else
-    return socket(AF_INET, SOCK_STREAM, 0);
+    return socket(AF_INET, kind, 0);
 #endif
+}
+static ae_net_tcp_socket ae_net_tcp_os_socket(size_t line, size_t column) {
+    return ae_net_tcp_os_socket_kind(1, line, column);
 }
 static int ae_net_tcp_os_bind(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port) {
     ae_net_tcp_addr address;
@@ -2335,6 +2342,61 @@ static inline int64_t ae_net_tcp_port(int64_t handle, size_t line, size_t column
     const uint16_t port = ae_net_tcp_os_port((ae_net_tcp_socket)(intptr_t)handle);
     if (port == 0) ae_net_tcp_fail("tcp_port", ae_net_tcp_last_error(), line, column);
     return (int64_t)port;
+}
+static inline int ae_net_tcp_os_sendto(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port, const char *data, int64_t len) {
+    ae_net_tcp_addr address;
+    memset(&address, 0, sizeof address);
+#ifdef _WIN32
+    address.family = 2;
+    address.port = (uint16_t)((port >> 8) | (port << 8));
+    address.addr = (uint32_t)(((addr_host_order & 0x000000ffu) << 24) | ((addr_host_order & 0x0000ff00u) << 8) | ((addr_host_order & 0x00ff0000u) >> 8) | ((addr_host_order & 0xff000000u) >> 24));
+    return ae_net_tcp_os_sendto_fn(fd, data, (int)len, 0, &address, (int)sizeof address);
+#else
+    address.sin_family = AF_INET;
+    address.sin_port = htons(port);
+    address.sin_addr.s_addr = htonl(addr_host_order);
+    return (int)sendto(fd, data, (size_t)len, 0, (const struct sockaddr *)&address, sizeof address);
+#endif
+}
+static inline int64_t ae_net_tcp_os_recvfrom(ae_net_tcp_socket fd, char *data, int64_t len) {
+#ifdef _WIN32
+    return (int64_t)ae_net_tcp_os_recvfrom_fn(fd, data, (int)len, 0, NULL, NULL);
+#else
+    return (int64_t)recvfrom(fd, data, (size_t)len, 0, NULL, NULL);
+#endif
+}
+static inline int64_t ae_net_udp_bind(int64_t port, size_t line, size_t column) {
+    if (port < 0 || port > 65535) ae_fail_at("udp_bind expects a port in 0..65535", line, column);
+    const ae_net_tcp_socket fd = ae_net_tcp_os_socket_kind(2, line, column);
+    if (fd == AE_NET_TCP_BAD) ae_net_tcp_fail("udp_bind", ae_net_tcp_last_error(), line, column);
+    if (ae_net_tcp_os_reuse(fd) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("udp_bind", ae_net_tcp_last_error(), line, column); }
+    if (ae_net_tcp_os_bind(fd, 0x7f000001u, (uint16_t)port) != 0) { (void)ae_net_tcp_os_close(fd); ae_net_tcp_fail("udp_bind bind", ae_net_tcp_last_error(), line, column); }
+    return (int64_t)fd;
+}
+static inline int64_t ae_net_udp_port(int64_t handle, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("udp_port on a closed handle", line, column);
+    const uint16_t port = ae_net_tcp_os_port((ae_net_tcp_socket)(intptr_t)handle);
+    if (port == 0) ae_net_tcp_fail("udp_port", ae_net_tcp_last_error(), line, column);
+    return (int64_t)port;
+}
+static inline int64_t ae_net_udp_send_to(int64_t handle, ae_str host, int64_t port, ae_str data, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("udp_send_to on a closed handle", line, column);
+    if (port < 1 || port > 65535) ae_fail_at("udp_send_to expects a port in 1..65535", line, column);
+    if (data.len < 0 || data.len > 65507) ae_fail_at("udp_send_to payload limit is 65507 bytes", line, column);
+    const uint32_t addr = ae_net_tcp_parse_host(host, line, column);
+    const int64_t sent = ae_net_tcp_os_sendto((ae_net_tcp_socket)(intptr_t)handle, addr, (uint16_t)port, data.ptr, data.len);
+    if (sent < 0) ae_net_tcp_fail("udp_send_to", ae_net_tcp_last_error(), line, column);
+    return sent;
+}
+static inline ae_str ae_net_udp_recv_from(int64_t handle, int64_t limit, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("udp_recv_from on a closed handle", line, column);
+    if (limit < 1 || limit > 1048576) ae_fail_at("udp_recv_from expects a limit in 1..1048576", line, column);
+    char *buffer = (char *)malloc((size_t)limit + 1);
+    if (!buffer) ae_trap("out of memory");
+    const int64_t got = ae_net_tcp_os_recvfrom((ae_net_tcp_socket)(intptr_t)handle, buffer, limit);
+    if (got < 0) { free(buffer); ae_net_tcp_fail("udp_recv_from", ae_net_tcp_last_error(), line, column); }
+    buffer[got] = 0;
+    return ae_str_from_parts(buffer, got, true);
 }
 // Wrapping/saturating/checked integer helpers (the `wrapping_*`,
 // `saturating_*` and `checked_*` methods). GCC and Clang both provide the

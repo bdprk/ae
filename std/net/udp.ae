@@ -1,0 +1,39 @@
+// std/net/udp.ae
+// Native blocking UDP over the runtime's socket layer (M4.4).
+//
+// A UDP socket binds loopback (port 0 = ephemeral), sends one datagram to a
+// dotted-quad / "localhost" host and port, and blocks for one datagram on
+// receive (an empty datagram is legal; UDP has no EOF value). The handle is
+// the same descriptor type TCP uses, so `tcp_close` releases it.
+pub struct UdpSocket {
+    handle: i64,
+}
+
+impl UdpSocket {
+    pub fn port(&self) -> i64 {
+        return udp_port(self.handle);
+    }
+    pub fn send_to(&self, host: &string, port: i64, text: &string) -> i64 {
+        return udp_send_to(self.handle, host, port, text);
+    }
+    pub fn recv(&self, limit: i64) -> string {
+        return udp_recv_from(self.handle, limit);
+    }
+    pub fn close(&mut self) -> () {
+        let _ = tcp_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for UdpSocket {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _ = tcp_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
+
+pub fn udp_socket(port: i64) -> UdpSocket {
+    return UdpSocket { handle: udp_bind(port) };
+}

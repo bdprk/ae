@@ -623,7 +623,7 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             let index_result = walk_expr(index, moved);
             base_result.or(index_result)
         }
-        Expr::Len(a, ..) | Expr::Neg(a, ..) | Expr::Not(a) | Expr::TcpListen(a, ..) | Expr::TcpAccept(a, ..) | Expr::TcpShutdownWrite(a, ..) | Expr::TcpClose(a, ..) | Expr::TcpPort(a, ..) | Expr::ReadFile(a, ..) | Expr::Bytes(a, ..) | Expr::ReadFileBytes(a, _, _, ..) | Expr::Trim(a, ..) | Expr::Lines(a, ..) | Expr::Utf8Len(a, ..) | Expr::ToString(a, ..) | Expr::FloatToString(a, ..) | Expr::ToF64(a, ..) | Expr::ParseInt(a, ..) | Expr::TryReadFile(a, ..) | Expr::TryListDir(a, ..) | Expr::PathExists(a, ..) | Expr::PathIsDir(a, ..) | Expr::PathName(a, ..) | Expr::PathParent(a, ..) | Expr::TryFileInfo(a, ..) | Expr::TryRemoveFile(a, ..) | Expr::TryRemoveDir(a, ..) | Expr::TryCreateDir(a, ..) | Expr::SetCwd(a, ..) | Expr::Env(a, ..) | Expr::ToI64(a, ..) => walk_expr(a, moved),
+        Expr::Len(a, ..) | Expr::Neg(a, ..) | Expr::Not(a) | Expr::TcpListen(a, ..) | Expr::TcpAccept(a, ..) | Expr::TcpShutdownWrite(a, ..) | Expr::TcpClose(a, ..) | Expr::TcpPort(a, ..) | Expr::UdpBind(a, ..) | Expr::UdpPort(a, ..) | Expr::ReadFile(a, ..) | Expr::Bytes(a, ..) | Expr::ReadFileBytes(a, _, _, ..) | Expr::Trim(a, ..) | Expr::Lines(a, ..) | Expr::Utf8Len(a, ..) | Expr::ToString(a, ..) | Expr::FloatToString(a, ..) | Expr::ToF64(a, ..) | Expr::ParseInt(a, ..) | Expr::TryReadFile(a, ..) | Expr::TryListDir(a, ..) | Expr::PathExists(a, ..) | Expr::PathIsDir(a, ..) | Expr::PathName(a, ..) | Expr::PathParent(a, ..) | Expr::TryFileInfo(a, ..) | Expr::TryRemoveFile(a, ..) | Expr::TryRemoveDir(a, ..) | Expr::TryCreateDir(a, ..) | Expr::SetCwd(a, ..) | Expr::Env(a, ..) | Expr::ToI64(a, ..) => walk_expr(a, moved),
         Expr::Tokens(id, _, sep, ..) => {
             let base = moved.read(*id);
             let separator = walk_expr(sep, moved);
@@ -639,7 +639,13 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             if let Some(violation) = walk_expr(b, moved) { return Some(violation); }
             walk_expr(c, moved)
         }
-        Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) | Expr::TcpAcceptTimeout(a, b, ..) => {
+        Expr::UdpSendTo(a, b, c, d, ..) => {
+            if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
+            if let Some(violation) = walk_expr(b, moved) { return Some(violation); }
+            if let Some(violation) = walk_expr(c, moved) { return Some(violation); }
+            walk_expr(d, moved)
+        }
+        Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) | Expr::TcpAcceptTimeout(a, b, ..) | Expr::UdpRecvFrom(a, b, ..) => {
             if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
             walk_expr(b, moved)
         }

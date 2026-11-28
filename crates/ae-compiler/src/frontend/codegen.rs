@@ -873,6 +873,40 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
 ", h.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::UdpBind(port, line, col) => {
+            let p = emit_expr(port, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_udp_bind({}, {line}, {col});
+", p.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::UdpPort(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_udp_port({}, {line}, {col});
+", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::UdpSendTo(handle, host, port, text, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let ho = emit_expr(host, out, next, false, ctx);
+            let p = emit_expr(port, out, next, false, ctx);
+            let t = emit_expr(text, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_net_udp_send_to({}, AE_VIEW({}), {}, AE_VIEW({}), {line}, {col});
+", h.text, ho.text, p.text, t.text));
+            if ho.owned { drop_owned_temp(out, &ho, ctx); }
+            if t.owned { drop_owned_temp(out, &t, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::UdpRecvFrom(handle, limit, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_net_udp_recv_from({}, {}, {line}, {col});
+", h.text, l.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpClose(handle, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;

@@ -584,6 +584,10 @@ impl<'a> TreePrinter<'a> {
             Expr::TcpWaitRead(handle, wait, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" tcp_wait_read @ {}:{}", line, col)); }
             Expr::TcpTryRecv(handle, limit, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_try_recv @ {}:{}", line, col)); }
             Expr::TcpShutdownWrite(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_shutdown_write @ {}:{}", line, col)); }
+            Expr::UdpBind(port, line, col) => { self.expression(port, out); out.push_str(&format!(" udp_bind @ {}:{}", line, col)); }
+            Expr::UdpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" udp_port @ {}:{}", line, col)); }
+            Expr::UdpSendTo(handle, host, port, text, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(host, out); out.push_str(" "); self.expression(port, out); out.push_str(" "); self.expression(text, out); out.push_str(&format!(" udp_send_to @ {}:{}", line, col)); }
+            Expr::UdpRecvFrom(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" udp_recv_from @ {}:{}", line, col)); }
             Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
             Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {
