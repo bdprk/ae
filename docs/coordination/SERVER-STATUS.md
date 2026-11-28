@@ -312,7 +312,10 @@ for all five (checked with `diff` after stripping CR).
   collect with
   `ssh instabox-node3 'cat /data/home/ae-relay3/fuzz-chain.log; tail -40 /data/home/ae-relay3/fuzz-pure.log; tail -40 /data/home/ae-relay3/fuzz-mixed.log'`
   and append seeds / failures / seeds-per-second / fifth-mode
-  compared-skipped here, then push `agent/server-relay`.
+  compared-skipped here, then push `agent/server-relay`. A server-side
+  watcher also writes the chain + both log tails to
+  `/data/home/ae-relay3/final-summary.txt` when the chain finishes, so
+  the evidence survives a relay session ending first.
 - s2 fuzz chain totals (pure + mixed) and the s2 sanitizer rerun result —
   amend this file and push again as they land (stale binary: no ADR-0242
   value).
