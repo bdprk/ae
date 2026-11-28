@@ -135,16 +135,28 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::Len(Box::new(value), line, column), Type::Int(IntTy::I64)))
                 }
-                "to_string" => {
+"to_string" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let argument = &arguments[0];
                     let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
                     let value = match actual {
                         Type::Int(_) | Type::Char => Expr::ToString(Box::new(value), line, column),
                         Type::Float(_) => Expr::FloatToString(Box::new(value), line, column),
+                        // A string or its view copies into a fresh owned
+                        // string: the view-to-owned conversion the borrow
+                        // surface otherwise spells as concatenation with an
+                        // empty literal.
+                        Type::String | Type::StrView => Expr::Binary(
+                            Box::new(value),
+                            Kind::Plus,
+                            Box::new(Expr::StrLit(String::new(), line, column)),
+                            line,
+                            column,
+                            Type::String,
+                        ),
                         _ => {
                             self.seek_scalar_offset(argument.range.end);
-                            return Err(self.fail("to_string expects an i64 or f64"));
+                            return Err(self.fail("to_string expects an i64, f64, string or string view"));
                         }
                     };
                     self.seek_scalar_offset(expression.range.end);
