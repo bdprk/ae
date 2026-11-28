@@ -1501,11 +1501,17 @@ fn eval_expr(
         // the interpreter's strings are heap-backed Rust strings, so the
         // overflow case cannot arise here (the fuzzer's seeds never
         // approach it) and the join is exact.
-        Expr::Join(id, sep_expr, line, col) => {
+        Expr::Join(id, sep_expr, by_ref, line, col) => {
             let sep = match eval_expr(env, sep_expr, locals, caller_locals, false)? {
                 Val::Str(s) => s,
                 _ => return Err(Flow::Trap("internal: join separator".to_owned())),
             };
+            // A `&vec[string]` parameter joins through the cross-frame
+            // pointer model the interpreter does not carry; the compiled
+            // backends run it (the same named-trap convention as externs).
+            if *by_ref {
+                return Err(Flow::Trap("join over a &vec[string] parameter cannot run in the interpreter; run the compiled program".to_owned()));
+            }
             match read_var(locals, caller_locals, *id, *line, *col)? {
                 Val::VecS(v) => Ok(Val::Str(v.join(&sep))),
                 _ => Err(Flow::Trap("internal: join on non-strvec".to_owned())),

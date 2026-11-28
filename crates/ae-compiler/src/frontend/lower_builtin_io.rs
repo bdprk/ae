@@ -100,14 +100,17 @@ impl<'a> Parser<'a> {
                 }
                 "join" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
-                    // join borrows a bare string-vector variable.
+                    // join borrows a bare string-vector variable — owned, or
+                    // a `&vec[string]` parameter forwarding its pointer.
                     let (parts, parts_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
-                    let vid = match (&parts, parts_ty) {
+                    let (vid, by_ref) = match (&parts, parts_ty) {
                         (Expr::Variable(id, Type::Vector(vid), ..), Type::Vector(tid))
-                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => *id,
+                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => (*id, false),
+                        (Expr::Variable(id, Type::VectorRef(vid), ..), Type::VectorRef(tid))
+                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => (*id, true),
                         _ => {
                             self.seek_scalar_offset(arguments[0].range.end);
-                            return Err(self.fail("join expects a bare vec[string] variable"));
+                            return Err(self.fail("join expects a bare vec[string] variable or a &vec[string] parameter"));
                         }
                     };
                     if self.moved.contains(&vid) {
@@ -119,7 +122,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("join expects a string or string view separator"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::Join(vid, Box::new(sep), line, column), Type::String))
+                    Ok((Expr::Join(vid, Box::new(sep), by_ref, line, column), Type::String))
                 }
                 "slice_view" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
