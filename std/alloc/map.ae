@@ -46,6 +46,39 @@ impl Counter {
         return sum;
     }
 
+    // The `n` most frequent words, highest count first. A selection sort
+    // over the key set compares counts (a strict `>` keeps equal counts in
+    // the key set's byte order), then the first `n` entries copy into a
+    // fresh vector. A non-positive `n` returns an empty vector.
+    pub fn top(&self, n: i64) -> vec[string] {
+        var names = self.words();
+        let total = len(names);
+        var at = 0;
+        while at < total {
+            var best = at;
+            var scan = at + 1;
+            while scan < total {
+                if self.count(names[scan]) > self.count(names[best]) {
+                    best = scan;
+                }
+                scan += 1;
+            }
+            swap(names, at, best);
+            at += 1;
+        }
+        var out = strvec_new();
+        var take = n;
+        if take > total {
+            take = total;
+        }
+        var index = 0;
+        while index < take {
+            push(out, names[index]);
+            index += 1;
+        }
+        return out;
+    }
+
     // Sorted distinct words (the report order).
     pub fn words(&self) -> vec[string] {
         var names = keys(self.counts);

@@ -1,0 +1,37 @@
+// tests/run/vec_swap.ae
+// `swap(v, i, j)`: exchange two elements in place across element kinds.
+//
+// The operation moves no ownership: a string header travels with its buffer,
+// and an owned struct's fields travel with its bytes, so both slots stay
+// valid and every element releases exactly once at scope exit.
+
+struct Tag {
+    name: string,
+}
+
+impl Drop for Tag {
+    fn drop(&mut self) {
+        print("drop " + self.name);
+    }
+}
+
+fn main() {
+    var numbers = vec[3, 1, 2];
+    swap(numbers, 0, 2);
+    print(numbers[0]);
+    print(numbers[1]);
+    print(numbers[2]);
+    // A same-index swap changes nothing; a second swap restores the order.
+    swap(numbers, 1, 1);
+    swap(numbers, 0, 2);
+    print(numbers[0]);
+
+    var words = vec["alpha", "beta", "gamma"];
+    swap(words, 0, 1);
+    print(words[0]);
+    print(words[2]);
+
+    var tags = vec[Tag { name: "a" }, Tag { name: "b" }];
+    swap(tags, 0, 1);
+    print(tags[0].name);
+}

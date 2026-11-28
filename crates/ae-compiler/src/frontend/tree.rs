@@ -206,6 +206,11 @@ impl<'a> TreePrinter<'a> {
             Statement::Reverse(id, flag, line, col) => {
                 self.line(&format!("reverse v{} (flag {}) @ {}:{}", id, flag, line, col));
             }
+            Statement::VecSwap(id, elem_ty, first, second, line, col) => {
+                let a = self.expression_text(first);
+                let b = self.expression_text(second);
+                self.line(&format!("swap v{} {} {} ({}) @ {}:{}", id, elem_ty.name(self.ctx), a, b, line, col));
+            }
             Statement::Print(printed) => {
                 let text = match printed {
                     Printed::Expr(e) => self.expression_text(e),

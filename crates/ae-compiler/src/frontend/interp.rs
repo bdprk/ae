@@ -995,6 +995,41 @@ fn eval_stmts(
                     _ => return Flow::Trap("internal: reverse target".to_owned()),
                 }
             }
+            // `swap(v, i, j)`: both indices are bounds-checked before either
+            // slot changes, so a failed call leaves the vector untouched.
+            Statement::VecSwap(id, _, first, second, line, col) => {
+                let first = match eval_expr(env, first, locals, caller_locals, false) {
+                    Ok(Val::Int(n)) => n,
+                    Ok(_) => return Flow::Trap("internal: swap index type".to_owned()),
+                    Err(f) => return f,
+                };
+                let second = match eval_expr(env, second, locals, caller_locals, false) {
+                    Ok(Val::Int(n)) => n,
+                    Ok(_) => return Flow::Trap("internal: swap index type".to_owned()),
+                    Err(f) => return f,
+                };
+                let in_bounds = |len: usize| first >= 0 && second >= 0 && (first as usize) < len && (second as usize) < len;
+                match locals.get_mut(id) {
+                    Some(Val::VecI(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.swap(first as usize, second as usize);
+                    }
+                    Some(Val::VecS(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.swap(first as usize, second as usize);
+                    }
+                    Some(Val::VecF(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.swap(first as usize, second as usize);
+                    }
+                    Some(Val::VecG(v)) => {
+                        if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
+                        v.swap(first as usize, second as usize);
+                    }
+                    Some(Val::Moved) => return trap("use of moved vector", *line, *col),
+                    _ => return Flow::Trap("internal: swap target".to_owned()),
+                }
+            }
             Statement::Print(printed) => {
                 match printed {
                     Printed::Text(t) => {

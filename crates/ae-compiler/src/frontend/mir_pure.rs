@@ -815,6 +815,19 @@ impl<'a> PureMirBuilder<'a> {
                     TyKind::Unit,
                 );
             }
+            // `swap(v, i, j)`: two element indices; the runtime bounds-checks
+            // both and exchanges the element bytes in place.
+            Statement::VecSwap(id, elem_ty, first, second, ..) => {
+                let vec_ty = vector_ty(self.ctx, *elem_ty, false);
+                let (local, _) = self.ensure_var(*id, vec_ty);
+                let first_op = self.lower_operand(first);
+                let second_op = self.lower_operand(second);
+                self.emit_intrinsic_call(
+                    if *elem_ty == Type::String { "swap_strings" } else { "swap" },
+                    vec![Operand::Copy(Place::from_local(local)), first_op, second_op],
+                    TyKind::Unit,
+                );
+            }
             Statement::VecPushField(id, path, base_ty, value, elem_ty, ..) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 let val_op = self.lower_operand_moving(value);
