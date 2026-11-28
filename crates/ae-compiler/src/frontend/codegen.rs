@@ -611,7 +611,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
                 let c_elem = c_output::c_type_field(*elem_ty, ctx);
                 format!("(*((const {c_elem} *)ae_gvec_at({ptr}, {}, {line}, {col})))", i.text)
             };
-            Emitted { text: get, ty: *elem_ty, owned: false, moves: i.moves, materialized: true }
+            // A String element borrows the vector's bytes: the bound value
+            // is a view (an owned-shape copy would double-release).
+            let (text, ty) = if *elem_ty == Type::String {
+                (format!("AE_VIEW({get})"), Type::StrView)
+            } else {
+                (get, *elem_ty)
+            };
+            Emitted { text, ty, owned: false, moves: i.moves, materialized: true }
         }
         Expr::SliceOf(slot, source, elem, line, col) => {
             // ADR-0236: the fat pointer is built at the call site. A vector
@@ -639,7 +646,13 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             let i = emit_expr(index, out, next, false, ctx);
             let c_elem = c_output::c_type_field(*elem, ctx);
             let get = format!("(*((const {c_elem} *)ae_slice_at(v{slot}, {}, {line}, {col})))", i.text);
-            Emitted { text: get, ty: *elem, owned: false, moves: i.moves, materialized: true }
+            // A String element is a view into the slice's storage.
+            let (text, ty) = if *elem == Type::String {
+                (format!("AE_VIEW({get})"), Type::StrView)
+            } else {
+                (get, *elem)
+            };
+            Emitted { text, ty, owned: false, moves: i.moves, materialized: true }
         }
         Expr::SliceRange(slot, source, elem, start, end, line, col) => {
             // ADR-0236 rung 3: the bounds evaluate first, then the whole
