@@ -2537,6 +2537,7 @@ fn map_kind_ty(kind: &MapKind, ctx: &CompileContext) -> TyKind {
     let value = match kind {
         MapKind::Int => Type::Int(IntTy::I64),
         MapKind::Float => Type::Float(FloatTy::F64),
+        MapKind::Str => Type::String,
     };
     TyKind::MapOf(ctx.find_map_types(Type::String, value).unwrap_or(0))
 }

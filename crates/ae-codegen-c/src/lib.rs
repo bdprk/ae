@@ -118,7 +118,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     types.emit_typedefs(&mut out, &def_map)?;
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
-        emit_fn_decl(&mut out, body, c_name);
+        emit_fn_decl(&mut out, body, c_name, &types);
         out.push_str(";\n");
     }
     if !bodies.is_empty() {

@@ -404,7 +404,7 @@ const MAX_STRUCT_TYPES: usize = 256;
 
 // Built-in names are reserved so their semantics stay unambiguous.
 // `pub` is reserved too: it is only meaningful before a top-level item.
-const RESERVED: &[&str] = &["len", "push", "pop", "vec", "read_file", "read_file_bytes", "try_read_file_bytes", "write_file", "bytes", "contains", "slice", "split", "args", "join", "slice_view", "lines", "count_lines_with", "try_read_file", "try_write_file", "parse_int", "to_string", "try_list_dir", "path_exists", "path_is_dir", "path_join", "path_name", "path_parent", "try_file_info", "try_copy_file", "try_rename_path", "try_remove_file", "try_create_dir", "try_remove_dir", "map_new", "f64map_new", "map_put", "map_get", "map_has", "map_remove", "map_inc", "keys", "utf8_len", "utf8_prefix", "pub", "trim", "starts_with", "ends_with", "find", "sort", "reverse", "now_ms", "now_s", "env", "try_append_file", "exit", "read_stdin", "cwd", "json_get", "json_int", "json_bool", "json_len", "json_has", "strvec_new", "f64vec_new", "run_command", "set_cwd", "to_f64", "to_i64", "c_size_of", "c_align_of", "c_offset_of", "tokenize", "sqrt", "abs", "floor", "ceil", "round", "exp", "log", "sin", "cos", "pow", "atan2", "min", "max", "spawn", "wait", "cell_new", "cell_load", "cell_store", "cell_add", "cell_cas", "shared_new", "shared_get", "shared_set", "mutex_new", "mutex_lock", "chan_new", "chan_send", "chan_try_send", "chan_recv", "chan_select", "chan_close", "exec_new", "task_spawn", "task_yield", "exec_run", "scope_new", "scope_spawn", "pool_new", "pool_spawn", "pool_join"];
+const RESERVED: &[&str] = &["len", "push", "pop", "vec", "read_file", "read_file_bytes", "try_read_file_bytes", "write_file", "bytes", "contains", "slice", "split", "args", "join", "slice_view", "lines", "count_lines_with", "try_read_file", "try_write_file", "parse_int", "to_string", "try_list_dir", "path_exists", "path_is_dir", "path_join", "path_name", "path_parent", "try_file_info", "try_copy_file", "try_rename_path", "try_remove_file", "try_create_dir", "try_remove_dir", "map_new", "f64map_new", "strmap_new", "map_put", "map_get", "map_has", "map_remove", "map_inc", "keys", "utf8_len", "utf8_prefix", "pub", "trim", "starts_with", "ends_with", "find", "sort", "reverse", "now_ms", "now_s", "env", "try_append_file", "exit", "read_stdin", "cwd", "json_get", "json_int", "json_bool", "json_len", "json_has", "strvec_new", "f64vec_new", "run_command", "set_cwd", "to_f64", "to_i64", "c_size_of", "c_align_of", "c_offset_of", "tokenize", "sqrt", "abs", "floor", "ceil", "round", "exp", "log", "sin", "cos", "pow", "atan2", "min", "max", "spawn", "wait", "cell_new", "cell_load", "cell_store", "cell_add", "cell_cas", "shared_new", "shared_get", "shared_set", "mutex_new", "mutex_lock", "chan_new", "chan_send", "chan_try_send", "chan_recv", "chan_select", "chan_close", "exec_new", "task_spawn", "task_yield", "exec_run", "scope_new", "scope_spawn", "pool_new", "pool_spawn", "pool_join"];
 // The math builtins (ADR-60): ae name, C symbol, arity. Every argument and
 // the result is f64, and each call maps 1:1 onto C libm, so domain errors are
 // IEEE NaN/-inf instead of language-level failures — unlike the checked `/`
@@ -669,8 +669,21 @@ impl IntMethodKind {
     }
 }
 // Which value type a map holds: the builtins dispatch on it (ADR-65).
+// `Str` values are owned strings: the runtime copies a value on write and
+// copies it out on read (the result enum owns that copy), so no map-held
+// string is ever aliased into program storage.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum MapKind { Int, Float }
+enum MapKind { Int, Float, Str }
+impl MapKind {
+    /// The AE spelling the dumps print (`v1[i64]`, `v1[string]`, ...).
+    fn label(self) -> &'static str {
+        match self {
+            MapKind::Int => "i64",
+            MapKind::Float => "f64",
+            MapKind::Str => "string",
+        }
+    }
+}
 // A map reachable without a move: a variable slot, a field of one, or a
 // borrow-typed local (ADR-0245: `let view = raw.deref();` on a heap slot —
 // the local's C form is the `const ae_map *` pointer, so the map calls take
@@ -704,15 +717,45 @@ impl MapPlace {
     fn f64_value(&self) -> bool {
         matches!(self, MapPlace::Var(_, MapKind::Float) | MapPlace::Field(_, _, MapKind::Float) | MapPlace::FieldPtr(_, _, MapKind::Float) | MapPlace::VarBorrow(_, MapKind::Float) | MapPlace::Pointer(_, MapKind::Float))
     }
+    /// The stored value kind; the C call sites select their family from it.
+    fn kind(&self) -> MapKind {
+        match self {
+            MapPlace::Var(_, kind) | MapPlace::Field(_, _, kind) | MapPlace::FieldPtr(_, _, kind) | MapPlace::VarBorrow(_, kind) | MapPlace::Pointer(_, kind) => *kind,
+        }
+    }
+    /// Whether the map holds string values (the `ae_maps` family).
+    fn str_value(&self) -> bool { self.kind() == MapKind::Str }
+    /// The C family that carries this map kind: `ae_map` (i64),
+    /// `ae_mapf` (f64) or `ae_maps` (string).
+    fn family(&self) -> &'static str { map_family_name(self.kind()) }
 }
 fn map_kind_of(ty: Type, ctx: &CompileContext) -> MapKind {
-    if let Type::MapOf(id) = ty && ctx.map_types(id).1 == Type::Float(FloatTy::F64) {
-        return MapKind::Float;
+    // A borrowed map (MapRef) names the same interned pair as its owner.
+    if let Type::MapOf(id) | Type::MapRef(id) = ty {
+        return map_kind_from_type(ctx.map_types(id).1);
     }
     MapKind::Int
 }
+fn map_kind_from_type(value: Type) -> MapKind {
+    match value {
+        Type::Float(FloatTy::F64) => MapKind::Float,
+        Type::String => MapKind::Str,
+        _ => MapKind::Int,
+    }
+}
 fn map_element_ty(kind: MapKind) -> Type {
-    if kind == MapKind::Float { Type::Float(FloatTy::F64) } else { Type::Int(IntTy::I64) }
+    match kind {
+        MapKind::Int => Type::Int(IntTy::I64),
+        MapKind::Float => Type::Float(FloatTy::F64),
+        MapKind::Str => Type::String,
+    }
+}
+fn map_family_name(kind: MapKind) -> &'static str {
+    match kind {
+        MapKind::Int => "ae_map",
+        MapKind::Float => "ae_mapf",
+        MapKind::Str => "ae_maps",
+    }
 }
 #[derive(Debug, Clone)]
 enum Argument { Value(Expr), Borrow(usize, bool), View(Expr), FnPtr(usize, usize) } // Borrow bool: pass &slot vs array (decays); View: read-only string borrow; FnPtr: internal function ID + its signature ID (ADR-0189)

@@ -114,8 +114,8 @@ impl Parser<'_> {
                 Ok(Type::Vector(self.ctx.intern_vector_elem(elem_ty)))
             }
             "map" => {
-                // Two shapes exist (ADR-65); the shape is spelled out so the
-                // code says what it means instead of guessing from context.
+                // The key is always a string; the value is a scalar or, since
+                // the container ladder's string rung, an owned string.
                 self.take(Kind::LBracket)?;
                 if self.identifier()? != "string" { return Err(self.fail("map keys must be string")); }
                 self.take(Kind::Comma)?;
@@ -124,7 +124,8 @@ impl Parser<'_> {
                 let val_ty = match value.as_str() {
                     "i64" => Type::Int(IntTy::I64),
                     "f64" => Type::Float(FloatTy::F64),
-                    _ => return Err(self.fail("map values must be i64 or f64")),
+                    "string" => Type::String,
+                    _ => return Err(self.fail("map values must be i64, f64 or string")),
                 };
                 Ok(Type::MapOf(self.ctx.intern_map_types(Type::String, val_ty)))
             }

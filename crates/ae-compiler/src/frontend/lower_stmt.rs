@@ -358,7 +358,14 @@ impl<'a> Parser<'a> {
                             return Err(self.fail("map keys must be strings"));
                         }
                         let (stored, value_ty) = self.lower_scalar_body_expression(value, slots)?;
-                        if value_ty != map_element_ty(kind) {
+                        // A view is an acceptable string value: the runtime
+                        // copies it into the map's own storage.
+                        let accepted = if kind == MapKind::Str {
+                            matches!(value_ty, Type::String | Type::StrView)
+                        } else {
+                            value_ty == map_element_ty(kind)
+                        };
+                        if !accepted {
                             self.seek_scalar_offset(value.range.end);
                             return Err(self.fail(&format!("map values must be {}", map_element_ty(kind).name(self.ctx))));
                         }
@@ -366,7 +373,12 @@ impl<'a> Parser<'a> {
                         self.take(Kind::Semi)?;
                         let place = match field_place {
                             // The map place carries one field name; a deeper
-                            // chain has no lowering yet.
+                            // chain has no lowering yet. A `&self`/`&mut
+                            // self` receiver's C form is the struct pointer,
+                            // so its field goes through `->`.
+                            Some(field) if field.len() == 1
+                                && matches!(field_base_ty, Some(Type::StructMut(_) | Type::StructRef(_))) =>
+                                MapPlace::FieldPtr(slot, field[0].0.clone(), kind),
                             Some(field) if field.len() == 1 => MapPlace::Field(slot, field[0].0.clone(), kind),
                             Some(_) => return Err(self.error_at(base.range.start, "a nested map field store is not supported yet")),
                             None => MapPlace::Var(slot, kind),

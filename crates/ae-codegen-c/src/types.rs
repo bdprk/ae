@@ -27,7 +27,9 @@ pub(crate) fn int_c_bounds(ity: IntTy) -> (&'static str, &'static str) {
     }
 }
 
-/// Maps a [`TyKind`] to its C11 type name.
+/// Maps a [`TyKind`] to its C11 type name. Scalar and container shapes whose
+/// C name is fixed; the map families depend on the interned value type and go
+/// through [`c_type_name_in`].
 pub(crate) fn c_type_name(ty: TyKind) -> String {
     match ty {
         TyKind::Int(w) => w.c_name().to_owned(),
@@ -58,10 +60,7 @@ pub(crate) fn c_type_name(ty: TyKind) -> String {
         TyKind::Slice(_) | TyKind::SliceMut(_) => "ae_slice".to_owned(),
         TyKind::Tokens => "ae_tokens".to_owned(),
         TyKind::Atomic => "ae_atomic".to_owned(),
-        TyKind::MapOf(_) => "ae_map".to_owned(),
-        // A borrowed map is a pointer to the owner's header (ADR-0245): the
-        // map calls consume it directly.
-        TyKind::MapRef(_) => "ae_map *".to_owned(),
+        TyKind::MapOf(_) | TyKind::MapRef(_) => "ae_map".to_owned(),
         TyKind::Exec => "ae_exec".to_owned(),
         TyKind::Thread(_) => "ae_thread_slot *".to_owned(),
         TyKind::Shared(_) => "ae_shared".to_owned(),
@@ -74,6 +73,26 @@ pub(crate) fn c_type_name(ty: TyKind) -> String {
         | TyKind::StructMut(_)
         | TyKind::Ptr(_)
         | TyKind::PtrMut(_) => "void *".to_owned(),
+    }
+}
+
+/// The C name of a type whose map families depend on the interned value type:
+/// a string-valued map is the `ae_maps` family, the scalar maps the
+/// `ae_map`/`ae_mapf` header (the pure runtime serves both scalar widths from
+/// one header). `map_types` is the body's (or module's) map interner table.
+pub(crate) fn c_type_name_in(map_types: &BTreeMap<usize, (TyKind, TyKind)>, ty: TyKind) -> String {
+    match ty {
+        TyKind::MapOf(id) => match map_types.get(&id).map(|(_, value)| *value) {
+            Some(TyKind::String) => "ae_maps".to_owned(),
+            _ => "ae_map".to_owned(),
+        },
+        // A borrowed map is a pointer to the owner's header (ADR-0245): the
+        // map calls consume it directly.
+        TyKind::MapRef(id) => match map_types.get(&id).map(|(_, value)| *value) {
+            Some(TyKind::String) => "ae_maps *".to_owned(),
+            _ => "ae_map *".to_owned(),
+        },
+        other => c_type_name(other),
     }
 }
 
@@ -443,6 +462,12 @@ impl ModuleTypes {
         self.map_types.get(&id).copied()
     }
 
+    /// The C name of `ty`, resolving the map families through this module's
+    /// interner table (a string-valued map spells `ae_maps`).
+    pub fn c_type(&self, ty: TyKind) -> String {
+        c_type_name_in(&self.map_types, ty)
+    }
+
     /// The C expression naming a per-element drop thunk (`NULL` for a Copy
     /// element kind). The thunks release the value in place so the vector can
     /// drop every element it owns.
@@ -627,7 +652,7 @@ impl ModuleTypes {
             } else {
                 let _ = writeln!(out, "typedef struct {{");
                 for (i, ty) in slots.iter().enumerate() {
-                    let _ = writeln!(out, "    {} f{i};", c_type_name(*ty));
+                    let _ = writeln!(out, "    {} f{i};", self.c_type(*ty));
                 }
                 let _ = writeln!(out, "}} {ctx};");
             }
@@ -651,11 +676,11 @@ impl ModuleTypes {
                 def_id: *closure_id,
             })?;
             let ctx = format!("ae_thread_ctx_{id}");
-            let ret_c = c_type_name(*ret);
+            let ret_c = self.c_type(*ret);
             let _ = writeln!(out, "typedef struct {{");
             let _ = writeln!(out, "    {ret_c} ret;");
             for (i, ty) in slots.iter().enumerate() {
-                let _ = writeln!(out, "    {} f{i};", c_type_name(*ty));
+                let _ = writeln!(out, "    {} f{i};", self.c_type(*ty));
             }
             let _ = writeln!(out, "}} {ctx};");
             let args = (0..slots.len())
@@ -675,7 +700,7 @@ impl ModuleTypes {
         // callable takes no parameters, so the call passes none.
         for &sig in &self.thread_fn_spawns {
             let Some((_, ret)) = self.fn_sigs.get(&sig) else { continue };
-            let ret_c = c_type_name(*ret);
+            let ret_c = self.c_type(*ret);
             let _ = writeln!(out, "typedef struct {{");
             let _ = writeln!(out, "    {ret_c} ret;");
             let _ = writeln!(out, "    ae_fn_t{sig} fn;");
@@ -786,7 +811,7 @@ impl ModuleTypes {
                 let _ = writeln!(
                     out,
                     "    extern {} {drop_name}(void *);",
-                    c_type_name(*drop_ret)
+                    self.c_type(*drop_ret)
                 );
                 let _ = writeln!(out, "    {drop_name}((void *)v);");
             }
@@ -844,8 +869,12 @@ impl ModuleTypes {
             TyKind::Vector(_) => {
                 let _ = writeln!(out, "    ae_vec_release(&{accessor});");
             }
-            TyKind::MapOf(_) => {
-                let _ = writeln!(out, "    ae_map_release(&{accessor});");
+            TyKind::MapOf(id) => {
+                let family = match self.map_types.get(&id).map(|(_, value)| *value) {
+                    Some(TyKind::String) => "ae_maps",
+                    _ => "ae_map",
+                };
+                let _ = writeln!(out, "    {family}_release(&{accessor});");
             }
             _ => {}
         }
@@ -910,11 +939,11 @@ impl ModuleTypes {
             TypeDefKey::Struct(id) => {
                 let fields = self.structs.get(&id).map(Vec::as_slice).unwrap_or(&[]);
                 let live = self.drop_fns.get(&id).map(|(_, _, live)| live.as_str());
-                emit_struct_typedef(out, &format!("ae_struct_{id}"), fields, live);
+                emit_struct_typedef(out, &format!("ae_struct_{id}"), fields, live, &self.map_types);
             }
             TypeDefKey::Closure(id) => {
                 let fields = self.closures.get(&id).map(Vec::as_slice).unwrap_or(&[]);
-                emit_struct_typedef(out, &format!("ae_closure_{id}"), fields, None);
+                emit_struct_typedef(out, &format!("ae_closure_{id}"), fields, None, &self.map_types);
             }
             TypeDefKey::Enum(id) => {
                 let variants = self.enums.get(&id);
@@ -928,7 +957,7 @@ impl ModuleTypes {
                             has_fields = true;
                             let _ = writeln!(out, "        struct {{");
                             for (f_idx, f_ty) in fields.iter().enumerate() {
-                                let c_ty = c_type_name(f_ty.unwrap_or(TyKind::Int(IntTy::I64)));
+                                let c_ty = c_type_name_in(&self.map_types, f_ty.unwrap_or(TyKind::Int(IntTy::I64)));
                                 let _ = writeln!(out, "            {c_ty} f{f_idx};");
                             }
                             let _ = writeln!(out, "        }} v{v_idx};");
@@ -947,7 +976,7 @@ impl ModuleTypes {
                     .get(&(elem_id, len))
                     .and_then(|t| *t)
                     .unwrap_or(TyKind::Int(IntTy::I64));
-                let c_ty = c_type_name(elem_ty);
+                let c_ty = self.c_type(elem_ty);
                 if len == 0 {
                     let _ = writeln!(
                         out,
@@ -971,11 +1000,11 @@ impl ModuleTypes {
                 } else {
                     params
                         .iter()
-                        .map(|ty| c_type_name(*ty))
+                        .map(|ty| self.c_type(*ty))
                         .collect::<Vec<_>>()
                         .join(", ")
                 };
-                let _ = writeln!(out, "typedef {} (*ae_fn_t{sig})({params});", c_type_name(ret));
+                let _ = writeln!(out, "typedef {} (*ae_fn_t{sig})({params});", self.c_type(ret));
             }
         }
     }
@@ -986,6 +1015,7 @@ fn emit_struct_typedef(
     name: &str,
     fields: &[Option<TyKind>],
     live: Option<&str>,
+    map_types: &BTreeMap<usize, (TyKind, TyKind)>,
 ) {
     if fields.is_empty() && live.is_none() {
         let _ = writeln!(out, "typedef struct {{ uint8_t _empty; }} {name};");
@@ -993,7 +1023,7 @@ fn emit_struct_typedef(
     }
     let _ = writeln!(out, "typedef struct {{");
     for (idx, f_ty) in fields.iter().enumerate() {
-        let c_ty = c_type_name(f_ty.unwrap_or(TyKind::Int(IntTy::I64)));
+        let c_ty = c_type_name_in(map_types, f_ty.unwrap_or(TyKind::Int(IntTy::I64)));
         let _ = writeln!(out, "    {c_ty} f{idx};");
     }
     if let Some(live) = live {

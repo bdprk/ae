@@ -1709,6 +1709,142 @@ static inline ae_map ae_map_take(ae_map *m) {
     return out;
 }
 
+// ---- String-valued hash maps -------------------------------------------------
+// The same open-addressing table as the scalar map, with an owned ae_str in
+// the value slot. A put copies both strings (the table owns fresh storage, so
+// it never aliases program values); a get copies the value out for the
+// ReadResult Ok payload; overwrites and removals release the old pair.
+typedef struct { ae_str key; ae_str value; } ae_maps_slot;
+typedef struct {
+    ae_maps_slot *slots;
+    unsigned char *states;
+    int64_t cap;
+    int64_t len;
+    int64_t used;
+} ae_maps;
+static inline ae_maps ae_maps_new(void) {
+    ae_maps m;
+    m.slots = NULL;
+    m.states = NULL;
+    m.cap = 0;
+    m.len = 0;
+    m.used = 0;
+    return m;
+}
+static inline int64_t ae_maps_find(const ae_maps *m, ae_str key) {
+    if (m->cap == 0) return -1;
+    int64_t at = ae_map_slot_of(key, m->cap);
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && ae_str_eq(m->slots[at].key, key)) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static inline void ae_maps_grow(ae_maps *m) {
+    int64_t cap = m->cap == 0 ? 8 : m->cap;
+    while ((m->len + 1) * 2 >= cap) {
+        if (cap > INT64_MAX / 4) ae_trap("map too large");
+        cap = cap * 2;
+    }
+    if (cap == m->cap && m->used == m->len) return;
+    ae_maps_slot *slots = (ae_maps_slot *)malloc((size_t)cap * sizeof(ae_maps_slot));
+    unsigned char *states = (unsigned char *)malloc((size_t)cap);
+    if (!slots || !states) ae_trap("out of memory");
+    memset(states, AE_MAP_EMPTY, (size_t)cap);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t at = ae_map_slot_of(m->slots[i].key, cap);
+        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        slots[at] = m->slots[i];
+        states[at] = AE_MAP_FULL;
+    }
+    free(m->slots);
+    free(m->states);
+    m->slots = slots;
+    m->states = states;
+    m->cap = cap;
+    m->used = m->len;
+}
+static inline void ae_maps_put(ae_maps *m, ae_str key, ae_str value) {
+    ae_maps_grow(m);
+    int64_t at = ae_map_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (ae_str_eq(m->slots[at].key, key)) {
+            ae_str fresh = ae_str_alloc_copy(value.ptr, value.len);
+            ae_str_release(&m->slots[at].value);
+            m->slots[at].value = fresh;
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used += 1;
+    m->slots[at].key = ae_str_alloc_copy(key.ptr, key.len);
+    m->slots[at].value = ae_str_alloc_copy(value.ptr, value.len);
+    m->states[at] = AE_MAP_FULL;
+    m->len += 1;
+}
+static inline bool ae_maps_get_copy(const ae_maps *m, ae_str key, ae_str *out) {
+    const int64_t at = ae_maps_find(m, key);
+    if (at < 0) return false;
+    *out = ae_str_alloc_copy(m->slots[at].value.ptr, m->slots[at].value.len);
+    return true;
+}
+static inline bool ae_maps_has(const ae_maps *m, ae_str key) {
+    return ae_maps_find(m, key) >= 0;
+}
+static inline bool ae_maps_remove(ae_maps *m, ae_str key) {
+    const int64_t at = ae_maps_find(m, key);
+    if (at < 0) return false;
+    ae_str_release(&m->slots[at].key);
+    ae_str_release(&m->slots[at].value);
+    m->states[at] = AE_MAP_DELETED;
+    m->len -= 1;
+    return true;
+}
+static inline int64_t ae_maps_len(const ae_maps *m) { return m->len; }
+static inline ae_vec ae_maps_keys(const ae_maps *m) {
+    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        ae_str key = ae_str_alloc_copy(m->slots[i].key.ptr, m->slots[i].key.len);
+        ae_vec_push(&out, &key);
+    }
+    if (out.len > 1) qsort(out.data, (size_t)out.len, sizeof(ae_str), ae_map_cmp_key);
+    return out;
+}
+static inline void ae_maps_release(ae_maps *m) {
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] == AE_MAP_FULL) {
+            ae_str_release(&m->slots[i].key);
+            ae_str_release(&m->slots[i].value);
+        }
+    }
+    free(m->slots);
+    free(m->states);
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static inline ae_maps ae_maps_take(ae_maps *m) {
+    ae_maps out = *m;
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+    return out;
+}
+
 // Wrapping/saturating/checked integer helpers (the `wrapping_*`,
 // `saturating_*` and `checked_*` methods). GCC and Clang both provide the
 // overflow builtins, so the helper family is one macro set instantiated per

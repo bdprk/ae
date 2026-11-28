@@ -336,8 +336,8 @@ impl<'a> TreePrinter<'a> {
 
     fn map_place_text(&self, place: &MapPlace) -> String {
         match place {
-            MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => format!("v{}[{}]", id, if *kind == MapKind::Float { "f64" } else { "i64" }),
-            MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => format!("v{}.{}[{}]", id, fname, if *kind == MapKind::Float { "f64" } else { "i64" }),
+            MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => format!("v{}[{}]", id, kind.label()),
+            MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => format!("v{}.{}[{}]", id, fname, kind.label()),
             MapPlace::Pointer(..) => "*map".to_owned(),
         }
     }
@@ -536,7 +536,7 @@ impl<'a> TreePrinter<'a> {
                 self.expression(sep, out);
                 out.push_str(&format!(") @ {}:{}", line, col));
             }
-            Expr::MapNew(line, col, kind) => out.push_str(&format!("map_new({}) @ {}:{}", if *kind == MapKind::Float { "f64" } else { "i64" }, line, col)),
+            Expr::MapNew(line, col, kind) => out.push_str(&format!("map_new({}) @ {}:{}", kind.label(), line, col)),
             Expr::MapGet(place, key, ret, line, col) => {
                 out.push_str(&format!("map_get({}, ", self.map_place_text(place)));
                 self.expression(key, out);
