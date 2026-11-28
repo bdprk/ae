@@ -1,0 +1,13 @@
+struct Doc {
+    name: string,
+    n: i64,
+}
+
+fn main() {
+    var v = vec[Doc { name: "a", n: 1 }];
+    push(v, Doc { name: "b", n: 2 });
+    print(len(v));
+    print(v[0].name);
+    print(v[1].name);
+    print(v[1].n);
+}
