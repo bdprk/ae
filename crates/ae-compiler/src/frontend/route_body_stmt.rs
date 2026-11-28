@@ -39,8 +39,11 @@ pub(super) fn bare_call_statement(statement: &ae_syntax::statement::Statement) -
     // then rejected with the typed route's "must end with '?'" rule.
     match &callee.kind {
         ExpressionKind::Atom(Kind::Ident(name)) => (!statement_builtin_name(name)).then_some(value),
-        ExpressionKind::Field { .. }
-        | ExpressionKind::Qualified { .. }
+        // A bare method call statement (`b.append("x");`): the lowering
+        // resolves the method and applies the "must end with '?'" rule for a
+        // value-returning one; a unit-returning method is a plain statement.
+        ExpressionKind::Field { .. } => Some(value),
+        ExpressionKind::Qualified { .. }
         | ExpressionKind::BracketedCallTarget { .. } => None,
         _ => Some(value),
     }
