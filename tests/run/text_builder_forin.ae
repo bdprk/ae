@@ -1,0 +1,37 @@
+struct TextBuilder {
+    parts: vec[string],
+}
+
+impl TextBuilder {
+    fn new() -> TextBuilder {
+        return TextBuilder { parts: strvec_new() };
+    }
+
+    fn append(&mut self, piece: &string) -> () {
+        push(self.parts, piece + "");
+    }
+
+    fn joined(&self, sep: &string) -> string {
+        var out = "";
+        var first = true;
+        for part in self.parts {
+            if first {
+                let t = out + part;
+                out = t;
+                first = false;
+            } else {
+                let s = out + sep;
+                out = s + part;
+            }
+        }
+        return out;
+    }
+}
+
+fn main() {
+    var b = TextBuilder::new();
+    b.append("alpha");
+    b.append("beta");
+    b.append("gamma");
+    print(b.joined(", "));
+}
