@@ -240,6 +240,9 @@ def run():
         # The stdlib Counter over the map surface: words is a fresh vector,
         # the counter's map releases once at scope exit.
         ("tests/run/counter_std.ae", b"2\n3\n0\nfox\nthe", True),
+        # The for-in field form: the loop reads views; the builder's vec
+        # releases once at scope exit.
+        ("tests/run/text_builder_forin.ae", b"alpha, beta, gamma", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
