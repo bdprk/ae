@@ -833,6 +833,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         }
         // Readiness surface: nonblocking mode, a readability wait, and one
         // nonblocking receive that reports would-block as data.
+        Expr::TcpAcceptTimeout(handle, wait, ty, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_net_tcp_accept_timeout({}, {}, {line}, {col});
+", ty.c_temp(ctx), h.text, w.text));
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpSetNonblocking(handle, on, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let o = emit_expr(on, out, next, false, ctx);

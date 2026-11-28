@@ -639,7 +639,7 @@ pub(super) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -> Option<usiz
             if let Some(violation) = walk_expr(b, moved) { return Some(violation); }
             walk_expr(c, moved)
         }
-        Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) => {
+        Expr::TcpSetNonblocking(a, b, ..) | Expr::TcpWaitRead(a, b, ..) | Expr::TcpTryRecv(a, b, ..) | Expr::TcpAcceptTimeout(a, b, ..) => {
             if let Some(violation) = walk_expr(a, moved) { return Some(violation); }
             walk_expr(b, moved)
         }

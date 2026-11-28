@@ -278,6 +278,9 @@ def run():
         # Nonblocking drain: readiness wait + try_recv (would-block is
         # data); the drained buffers free at scope exit.
         ("tests/run/tcp_ready.ae", b"reply done\nempty: would block\n5", True),
+        # A server-side deadline: the idle accept times out, the second
+        # one finds the connection the main thread dialed first.
+        ("tests/run/tcp_accept_deadline.ae", b"no client: timed out\naccepted hi\nok", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

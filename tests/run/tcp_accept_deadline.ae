@@ -1,0 +1,31 @@
+// tests/run/tcp_accept_deadline.ae
+// A server-side deadline: tcp_accept_timeout publishes Ok(handle) when a
+// connection arrived inside the budget and Err("timed out") when none did.
+// The first accept has no client, so it times out; the second finds the
+// connection the main thread dialed first.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let idle = tcp_accept_timeout(listener, 100);
+    match idle {
+        IntResult::Ok(handle) => { print("unexpected " + to_string(handle)); }
+        IntResult::Err(reason) => { print("no client: " + reason); }
+    }
+    var client = tcp_connect("127.0.0.1", port);
+    let waiting = tcp_accept_timeout(listener, 1000);
+    match waiting {
+        IntResult::Ok(handle) => {
+            let conn = handle;
+            let _w = tcp_send(client, "hi");
+            let got = tcp_recv_exact(conn, 2);
+            print("accepted " + got);
+            let _r = tcp_send(conn, "ok");
+            let back = tcp_recv_exact(client, 2);
+            print(back);
+            let _a = tcp_close(conn);
+        }
+        IntResult::Err(reason) => { print("missed: " + reason); }
+    }
+    let _c = tcp_close(client);
+    let _l = tcp_close(listener);
+}

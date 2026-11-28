@@ -579,6 +579,7 @@ impl<'a> TreePrinter<'a> {
             Expr::TcpRecv(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_recv @ {}:{}", line, col)); }
             Expr::TcpRecvExact(handle, limit, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_recv_exact @ {}:{}", line, col)); }
             Expr::TcpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" tcp_recv_timeout @ {}:{}", line, col)); }
+            Expr::TcpAcceptTimeout(handle, wait, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" tcp_accept_timeout @ {}:{}", line, col)); }
             Expr::TcpSetNonblocking(handle, on, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(on, out); out.push_str(&format!(" tcp_set_nonblocking @ {}:{}", line, col)); }
             Expr::TcpWaitRead(handle, wait, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(wait, out); out.push_str(&format!(" tcp_wait_read @ {}:{}", line, col)); }
             Expr::TcpTryRecv(handle, limit, _, line, col) => { self.expression(handle, out); out.push_str(" "); self.expression(limit, out); out.push_str(&format!(" tcp_try_recv @ {}:{}", line, col)); }
