@@ -1,0 +1,43 @@
+// tests/run/pool_blocking_io.ae
+// M4.4.06: a saturated pool of blocking receives does not stall an
+// independent timer. Two pool workers block in native receives; a spawned
+// timer thread spins on now_ms until its 150 ms deadline, then closes the
+// client sockets, which releases both workers with EOF.
+fn main() {
+    let l1 = tcp_listen(0);
+    let p1 = tcp_port(l1);
+    let l2 = tcp_listen(0);
+    let p2 = tcp_port(l2);
+    let c1 = tcp_connect("127.0.0.1", p1);
+    let c2 = tcp_connect("127.0.0.1", p2);
+    let a1 = tcp_accept(l1);
+    let a2 = tcp_accept(l2);
+    let pool = pool_new(2);
+    pool_spawn(pool, || -> i64 {
+        let _r = tcp_recv(a1, 8);
+        let _c = tcp_close(a1);
+        return 1;
+    });
+    pool_spawn(pool, || -> i64 {
+        let _r = tcp_recv(a2, 8);
+        let _c = tcp_close(a2);
+        return 2;
+    });
+    let timer = spawn(|| -> i64 {
+        let deadline = now_ms() + 150;
+        var ticks = 0;
+        while now_ms() < deadline {
+            ticks += 1;
+        }
+        let _a = tcp_close(c1);
+        let _b = tcp_close(c2);
+        return ticks;
+    });
+    let ticks = wait(timer);
+    let joined = pool_join(pool);
+    print(ticks > 0);
+    // pool_join reports the completed task count.
+    print(joined);
+    let _l1 = tcp_close(l1);
+    let _l2 = tcp_close(l2);
+}

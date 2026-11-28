@@ -1916,10 +1916,10 @@ static int ae_thread_hook_installed = 0;
 // The tag completes when the argument-conversion part pulls <windows.h>; the
 // forward declaration keeps the standalone spelling warning-free.
 struct _SECURITY_ATTRIBUTES;
-extern void *CreateThread(struct _SECURITY_ATTRIBUTES *attributes, size_t stack, unsigned long (*start)(void *), void *parameter, unsigned long flags, unsigned long *id); /* win32-declared */
-extern unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds); /* win32-declared */
-extern int CloseHandle(void *handle); /* win32-declared */
-extern void ExitThread(unsigned long exit_code); /* win32-declared */
+extern __declspec(dllimport) void *CreateThread(struct _SECURITY_ATTRIBUTES *attributes, size_t stack, unsigned long (*start)(void *), void *parameter, unsigned long flags, unsigned long *id); /* win32-declared */
+extern __declspec(dllimport) unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds); /* win32-declared */
+extern __declspec(dllimport) int CloseHandle(void *handle); /* win32-declared */
+extern __declspec(dllimport) void ExitThread(unsigned long exit_code); /* win32-declared */
 typedef struct { void *native; ae_thread_failure failure; } ae_thread_handle;
 static unsigned long ae_thread_body(void *raw) {
     ae_thread_job *job = raw;
@@ -2071,7 +2071,7 @@ static ae_shared ae_shared_alloc(size_t size) {
 #ifdef _WIN32
 struct _SECURITY_ATTRIBUTES;
 extern void *CreateMutexA(struct _SECURITY_ATTRIBUTES *attributes, int initial_owner, const char *name); /* win32-declared */
-extern unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds); /* win32-declared */
+extern __declspec(dllimport) unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds); /* win32-declared */
 extern int ReleaseMutex(void *handle); /* win32-declared */
 typedef struct { void *lock; } ae_mutex;
 typedef struct { void *lock; } ae_guard;
