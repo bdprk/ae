@@ -1,0 +1,22 @@
+// tests/run/tcp_dns.ae
+// Hostname resolution: "LOCALHOST" is not the fast-path spelling, so connect
+// goes through the platform resolver (hosts file answers 127.0.0.1). The echo
+// proves the resolved address works end to end.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        let line = tcp_recv(conn, 8);
+        let _w = tcp_send(conn, line);
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return len(line);
+    });
+    var client = tcp_connect("LOCALHOST", port);
+    let _w = tcp_send(client, "dns");
+    let reply = tcp_recv(client, 8);
+    let _c = tcp_close(client);
+    print(reply);
+    print(wait(server));
+}
