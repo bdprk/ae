@@ -1622,6 +1622,21 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 let ExpressionKind::BorrowArgument { name: borrowed, mutable: argument_mutability, name_range, fields, index: element_index } = &argument.kind else {
+                    // An arbitrary expression already of the borrow type
+                    // (a heap-slot deref view, ADR-0245): forward the
+                    // pointer value directly — the callee's map calls
+                    // consume the same shape a `&name` argument gives.
+                    if !matches!(argument.kind, ExpressionKind::Index { .. } | ExpressionKind::Field { .. }) {
+                        self.seek_scalar_offset(argument.range.start);
+                        let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
+                        if actual == expected {
+                            self.seek_scalar_offset(argument.range.end);
+                            args.push(Argument::Value(value));
+                            continue;
+                        }
+                        self.seek_scalar_offset(argument.range.end);
+                        return Err(self.fail(&format!("argument must be {}, found {}", expected.name(self.ctx), actual.name(self.ctx))));
+                    }
                     self.seek_scalar_offset(argument.range.end);
                     // A borrow argument names a binding or a place inside one
                     // (`&name`, `&name[index]`, `&name.field`); a bare element
