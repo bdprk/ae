@@ -55,7 +55,7 @@ pub(super) fn bare_call_statement(statement: &ae_syntax::statement::Statement) -
 /// "must end with '?'" shape.
 pub(super) fn statement_builtin_name(name: &str) -> bool {
     matches!(name,
-        "exit" | "push" | "pop" | "sort" | "reverse" | "swap"
+        "exit" | "push" | "pop" | "sort" | "reverse" | "swap" | "insert" | "remove_at"
         | "shared_set" | "chan_close" | "cell_store"
         | "task_spawn" | "scope_spawn" | "pool_spawn" | "task_yield")
 }
@@ -399,7 +399,7 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
             || is_task_yield(statement)
             || handle_statement_builtin(statement).is_some()
             || vector_statement_builtin(statement, resolved)
-                .is_some_and(|(builtin, value)| matches!(builtin, "pop" | "sort" | "reverse" | "swap")
+                .is_some_and(|(builtin, value)| matches!(builtin, "pop" | "sort" | "reverse" | "swap" | "remove_at")
                     || scalar_body_expression(value, resolved, supports_call, supports_field)
                     || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Text(_)))
                     || resolved.struct_field_views.contains(&value.range.start)
@@ -426,6 +426,7 @@ pub(super) fn vector_statement_builtin<'a>(statement: &'a ae_syntax::statement::
     let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else { return None };
     let builtin = match name.as_str() {
         "push" => "push", "pop" => "pop", "sort" => "sort", "reverse" => "reverse", "swap" => "swap",
+        "insert" => "insert", "remove_at" => "remove_at",
         _ => return None,
     };
     // A struct field receiver (`push(r.cells, x)`): the lowering resolves the
@@ -451,6 +452,8 @@ pub(super) fn vector_statement_builtin<'a>(statement: &'a ae_syntax::statement::
         ("push", 2) => Some((builtin, &arguments[1])),
         ("pop" | "sort" | "reverse", 1) => Some((builtin, &arguments[0])),
         ("swap", 3) => Some((builtin, &arguments[0])),
+        ("insert", 3) => Some((builtin, &arguments[2])),
+        ("remove_at", 2) => Some((builtin, &arguments[0])),
         _ => None,
     }
 }

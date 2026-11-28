@@ -667,6 +667,42 @@ fn emit_intrinsic(
             let _ = writeln!(out, "    ae_vec_pop({ptr}, (size_t){line}, (size_t){column});");
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
+        // `insert(v, i, x)`: the value moves into the opened slot (a string
+        // view is cloned first, so the table owns its bytes).
+        "vec_insert" => {
+            if args.len() != 3 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "vec_insert needs a vector, an index and a value".to_owned(),
+                });
+            }
+            let (ptr, elem) = vector_operand(body, &args[0], types, def_map)?;
+            let c_elem = types.c_type(elem);
+            let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let value = emit_owned_operand(body, &args[2], types, def_map)?;
+            let _ = writeln!(
+                out,
+                "    {{ {c_elem} _tmp = {value}; ae_vec_insert({ptr}, (int64_t)({index}), &_tmp, (size_t){line}, (size_t){column}); }}"
+            );
+            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+        }
+        // `remove_at(v, i)`: the element's release runs once and the tail
+        // shifts; the value is not returned.
+        "vec_remove_at" => {
+            if args.len() != 2 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "vec_remove_at needs a vector and an index".to_owned(),
+                });
+            }
+            let (ptr, _elem) = vector_operand(body, &args[0], types, def_map)?;
+            let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let _ = writeln!(
+                out,
+                "    ae_vec_remove_at({ptr}, (int64_t)({index}), (size_t){line}, (size_t){column});"
+            );
+            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+        }
         "vec_check" => {
             if args.len() != 2 {
                 return Err(CodegenError::UnsupportedFeature {

@@ -1812,6 +1812,35 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                 let callee = if *elem_ty == Type::String { "ae_strvec_swap" } else { "ae_gvec_swap" };
                 out.push_str(&format!("    {callee}(&v{id}, {}, {}, {line}, {col});\n", a.text, b.text));
             }
+            // `insert(v, i, x)`: the value moves in at the open slot (index
+            // 0..=len); a string view is copied like push's.
+            Statement::VecInsert(id, index, value, elem_ty, line, col) => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let i = emit_expr(index, out, next, false, ctx);
+                if *elem_ty == Type::String {
+                    let borrowed = string_expr_is_view(value);
+                    let value = emit_expr(value, out, next, !borrowed, ctx);
+                    let text = if borrowed { format!("ae_str_copy_view(AE_VIEW({}), {line}, {col})", value.text) } else { value.text.clone() };
+                    out.push_str(&format!("    ae_strvec_insert(&v{id}, {}, {text}, {line}, {col});\n", i.text));
+                    null_moves(out, &value.moves, ctx);
+                } else {
+                    let moving = is_owned_type(*elem_ty, ctx.structs, ctx.enums);
+                    let value = emit_expr(value, out, next, moving, ctx);
+                    let tmp = *next; *next += 1;
+                    let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                    out.push_str(&format!("    {c_elem} t{tmp} = {};\n", value.text));
+                    out.push_str(&format!("    ae_gvec_insert(&v{id}, {}, &t{tmp}, {line}, {col});\n", i.text));
+                    null_moves(out, &value.moves, ctx);
+                }
+            }
+            // `remove_at(v, i)`: the element's release runs once, then the
+            // tail shifts down. The removed value is not handed out.
+            Statement::VecRemoveAt(id, index, elem_ty, line, col) => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let i = emit_expr(index, out, next, false, ctx);
+                let callee = if *elem_ty == Type::String { "ae_strvec_remove_at" } else { "ae_gvec_remove_at" };
+                out.push_str(&format!("    {callee}(&v{id}, {}, {line}, {col});\n", i.text));
+            }
             Statement::GVecPush(id, value, elem_ty, line, col) => {
                 out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
                 // An owned element moves into the vector: the source slot is

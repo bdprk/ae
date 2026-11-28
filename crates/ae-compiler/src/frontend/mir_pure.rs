@@ -828,6 +828,29 @@ impl<'a> PureMirBuilder<'a> {
                     TyKind::Unit,
                 );
             }
+            // `insert(v, i, x)` / `remove_at(v, i)`: the pure runtime serves
+            // every element kind from one implementation per operation.
+            Statement::VecInsert(id, index, value, elem_ty, ..) => {
+                let vec_ty = vector_ty(self.ctx, *elem_ty, false);
+                let (local, _) = self.ensure_var(*id, vec_ty);
+                let idx_op = self.lower_operand(index);
+                let val_op = self.lower_operand_moving(value);
+                self.emit_intrinsic_call(
+                    "vec_insert",
+                    vec![Operand::Copy(Place::from_local(local)), idx_op, val_op],
+                    TyKind::Unit,
+                );
+            }
+            Statement::VecRemoveAt(id, index, elem_ty, ..) => {
+                let vec_ty = vector_ty(self.ctx, *elem_ty, false);
+                let (local, _) = self.ensure_var(*id, vec_ty);
+                let idx_op = self.lower_operand(index);
+                self.emit_intrinsic_call(
+                    "vec_remove_at",
+                    vec![Operand::Copy(Place::from_local(local)), idx_op],
+                    TyKind::Unit,
+                );
+            }
             Statement::VecPushField(id, path, base_ty, value, elem_ty, ..) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 let val_op = self.lower_operand_moving(value);

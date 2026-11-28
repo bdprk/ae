@@ -257,6 +257,9 @@ def run():
         # reads counts through the selection sort.
         ("tests/run/vec_swap.ae", b"2\n1\n3\n3\nbeta\ngamma\nb\ndrop b\ndrop a", True),
         ("tests/run/counter_top.ae", b"the\nfox\n4\n0", True),
+        # `insert`/`remove_at`: the owned-struct element moves in and the
+        # removed element releases exactly once.
+        ("tests/run/vec_edit.ae", b"5\n3\n2\n5\n3\nbeta\nbeta\n2\nb\ndrop a\n2\ndrop b\ndrop c", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)

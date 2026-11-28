@@ -211,6 +211,15 @@ impl<'a> TreePrinter<'a> {
                 let b = self.expression_text(second);
                 self.line(&format!("swap v{} {} {} ({}) @ {}:{}", id, elem_ty.name(self.ctx), a, b, line, col));
             }
+            Statement::VecInsert(id, index, value, elem_ty, line, col) => {
+                let at = self.expression_text(index);
+                let placed = self.expression_text(value);
+                self.line(&format!("insert v{} {} {} ({}) @ {}:{}", id, at, placed, elem_ty.name(self.ctx), line, col));
+            }
+            Statement::VecRemoveAt(id, index, elem_ty, line, col) => {
+                let at = self.expression_text(index);
+                self.line(&format!("remove_at v{} {} ({}) @ {}:{}", id, at, elem_ty.name(self.ctx), line, col));
+            }
             Statement::Print(printed) => {
                 let text = match printed {
                     Printed::Expr(e) => self.expression_text(e),

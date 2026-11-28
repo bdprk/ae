@@ -332,6 +332,24 @@ fn statement_intrinsic(statement: &Statement, bindings: &mut Vec<MirBinding>, lo
                 lower_operand(second, bindings, lowering),
             ],
         ),
+        // `insert(v, i, x)` / `remove_at(v, i)`: the element kind picks the
+        // family's runtime function on the legacy path; the pure runtime has
+        // one implementation per operation.
+        Statement::VecInsert(id, index, value, elem_ty, ..) => (
+            if *elem_ty == Type::String { "insert_strings" } else { "insert" },
+            vec![
+                MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false))),
+                lower_operand(index, bindings, lowering),
+                lower_operand(value, bindings, lowering),
+            ],
+        ),
+        Statement::VecRemoveAt(id, index, elem_ty, ..) => (
+            if *elem_ty == Type::String { "remove_at_strings" } else { "remove_at" },
+            vec![
+                MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false))),
+                lower_operand(index, bindings, lowering),
+            ],
+        ),
         Statement::MapPut(place, key, value, ..) => ("put", vec![map_place_operand(place, bindings, lowering), lower_operand(key, bindings, lowering), lower_operand(value, bindings, lowering)]),
         Statement::Assert(condition, ..) => ("assert", vec![lower_operand(condition, bindings, lowering)]),
         Statement::Print(Printed::Text(text)) => ("print", vec![MirOperand::Str(Rc::from(text.as_str()), 0, 0)]),

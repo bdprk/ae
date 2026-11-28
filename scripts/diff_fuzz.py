@@ -308,22 +308,27 @@ class Gen:
                 *self.statement(vars, depth + 1, docs, pointers),
             ]
         if kind == 34:
-            # The exchange primitive: two `swap` statements on a vec[i64]
-            # (including a same-index no-op) and a header swap on a
-            # vec[string], whose buffers must release exactly once. The
-            # four-way differential checks bounds checks, element moves and
-            # string ownership on the new statement.
+            # The in-place editing primitives: swaps on a vec[i64] (one a
+            # same-index no-op), an insert in the middle, a removal from the
+            # front, and the same pair on a vec[string] whose buffers must
+            # release exactly once. The four-way differential checks bounds,
+            # element moves and string ownership.
             name = self.fresh("vs")
             words = self.fresh("ws")
             return [
                 f"var {name} = vec[{self.int_expr(vars)}, {self.int_expr(vars)}, {self.int_expr(vars)}, {self.int_expr(vars)}];",
                 f"swap({name}, 0, 3);",
                 f"swap({name}, 1, 1);",
-                f"print({name}[0]);",
+                f"insert({name}, 2, {self.int_expr(vars)});",
+                f"remove_at({name}, 0);",
+                f"print({name}[1]);",
                 f"print(len({name}));",
                 f'var {words} = vec["a{self.rnd() % 10}", "b{self.rnd() % 10}"];',
                 f"swap({words}, 0, 1);",
+                f'insert({words}, 1, "c{self.rnd() % 10}");',
+                f"remove_at({words}, 0);",
                 f"print({words}[0]);",
+                f"print(len({words}));",
                 *self.statement(vars, depth + 1, docs, pointers),
             ]
         if kind == 33:

@@ -283,6 +283,11 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
             None
         }
         Statement::StrVecPush(_, value, ..) | Statement::GVecPush(_, value, ..) => walk_expr(value, moved),
+        Statement::VecInsert(_, index, value, ..) => {
+            if let Some(violation) = walk_expr(index, moved) { return Some(violation); }
+            walk_expr(value, moved)
+        }
+        Statement::VecRemoveAt(_, index, ..) => walk_expr(index, moved),
         Statement::VecPushField(_, _, _, value, ..) => walk_expr(value, moved),
         Statement::VecStoreField(_, _, _, index, value, ..) => {
             if let Some(violation) = walk_expr(index, moved) { return Some(violation); }

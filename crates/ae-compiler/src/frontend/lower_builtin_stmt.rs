@@ -175,6 +175,75 @@ impl<'a> Parser<'a> {
             self.take(Kind::Semi)?;
             return Ok(Statement::VecSwap(slot, elem_ty, first, second, line, column));
         }
+        // `insert(v, i, value)`: a new element at index `i` (the open slot
+        // after the last element is a valid index, like push).
+        if builtin == "insert" {
+            if !self.names[&target_name].1 {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.immutable_binding_error(
+                    self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
+            }
+            if field_target.is_some() {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.fail("insert needs a bare vector binding, not a field"));
+            }
+            let (index, index_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+            if index_ty != Type::Int(IntTy::I64) {
+                self.seek_scalar_offset(arguments[1].range.end);
+                return Err(self.fail("insert expects an i64 index"));
+            }
+            let (lowered, value_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+            let ok = if elem_ty == Type::String {
+                matches!(value_ty, Type::String | Type::StrView)
+            } else {
+                value_ty == elem_ty
+            };
+            if !ok {
+                self.seek_scalar_offset(arguments[2].range.end);
+                return Err(self.fail(&format!("vector elements must be {}", elem_ty.name(self.ctx))));
+            }
+            // The same ownership rules as push: an owned element moves into
+            // the vector; a field cannot be moved out of its struct, and a
+            // vector cannot be inserted into itself.
+            if self.is_owned(elem_ty) && elem_ty != Type::String {
+                if matches!(&arguments[2].kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
+                    self.seek_scalar_offset(arguments[2].range.end);
+                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                }
+                if let Expr::Variable(source, ..) = &lowered {
+                    if *source == slot {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("cannot insert a vector into itself"));
+                    }
+                    self.moved.insert(*source);
+                }
+            }
+            self.seek_scalar_offset(call.range.end);
+            self.take(Kind::Semi)?;
+            return Ok(Statement::VecInsert(slot, index, lowered, elem_ty, line, column));
+        }
+        // `remove_at(v, i)`: drop the element at `i` (its release runs) and
+        // close the hole. A bare statement: the removed value is not handed
+        // out, so a caller cannot alias storage the vector just released.
+        if builtin == "remove_at" {
+            if !self.names[&target_name].1 {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.immutable_binding_error(
+                    self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
+            }
+            if field_target.is_some() {
+                self.seek_scalar_offset(arguments[0].range.end);
+                return Err(self.fail("remove_at needs a bare vector binding, not a field"));
+            }
+            let (index, index_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+            if index_ty != Type::Int(IntTy::I64) {
+                self.seek_scalar_offset(arguments[1].range.end);
+                return Err(self.fail("remove_at expects an i64 index"));
+            }
+            self.seek_scalar_offset(call.range.end);
+            self.take(Kind::Semi)?;
+            return Ok(Statement::VecRemoveAt(slot, index, elem_ty, line, column));
+        }
         if builtin == "push" {
             // The immutability diagnostic points just past the target name
             // (the `,`), the token the typed parser's cursor ends on.
