@@ -1,0 +1,22 @@
+use "../../std/alloc/bridge.ae";
+
+fn total(v: &vec) -> i64 {
+    var t = 0;
+    for x in v {
+        t += x;
+    }
+    return t;
+}
+
+fn main() {
+    unsafe {
+        let raw = ae_std_alloc(c_size_of[vec[i64]](), 1, 1) as *mut vec[i64];
+        var held = vec[5, 6, 7];
+        let _w = ptr_write(raw, held);
+        print(total(raw.deref()));
+        let dropped = ptr_drop_in_place(raw);
+        print(dropped);
+        let _f = ae_std_free(raw as *mut i64);
+    }
+    print("done");
+}
