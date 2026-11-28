@@ -634,6 +634,11 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         // not raw pointers (ADR-0235 slice 4 binds a `for` variable this way).
         Expr::BorrowAs(e, mutable, ..) => match expr_type(e, ctx) {
             Type::Vector(id) => Type::VectorRef(id),
+            // A borrow of a map shares the view form (ADR-0245): the map
+            // calls consume the pointer, and the view type never strands a
+            // placeholder pointer id (the Ptr(0) fallback used to panic the
+            // dump when the pointee was never interned).
+            Type::MapOf(id) => Type::MapRef(id),
             Type::Struct(sid) => {
                 if *mutable { Type::StructMut(sid) } else { Type::StructRef(sid) }
             }
