@@ -1909,7 +1909,26 @@ impl<'a> PureMirBuilder<'a> {
     }
 
     fn lower_expr_intrinsic_args(&mut self, expr: &Expr) -> (&'static str, Vec<Operand>) {
-        match expr {
+        // The network intrinsics trap at their call site; the span is applied
+        // after the arms build the operands, because materializing an
+        // argument temporary would otherwise consume it.
+        let net_span = match expr {
+            Expr::TcpListen(_, line, column) | Expr::TcpAccept(_, line, column)
+            | Expr::TcpShutdownWrite(_, line, column) | Expr::TcpClose(_, line, column)
+            | Expr::TcpPort(_, line, column) | Expr::UdpBind(_, line, column)
+            | Expr::UdpPort(_, line, column) => Some((*line, *column)),
+            Expr::TcpConnect(_, _, line, column) | Expr::TcpSend(_, _, line, column)
+            | Expr::TcpRecv(_, _, line, column) | Expr::TcpRecvExact(_, _, line, column)
+            | Expr::TcpSetNonblocking(_, _, line, column) | Expr::TcpWaitRead(_, _, line, column)
+            | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
+            Expr::TcpRecvTimeout(_, _, _, _, line, column)
+            | Expr::UdpRecvTimeout(_, _, _, _, line, column)
+            | Expr::UdpSendTo(_, _, _, _, line, column) => Some((*line, *column)),
+            Expr::TcpTryRecv(_, _, _, line, column) | Expr::TcpAcceptTimeout(_, _, _, line, column) =>
+                Some((*line, *column)),
+            _ => None,
+        };
+        let result = match expr {
             Expr::VecLit(values, elem_ty, ..) => {
                 let _ = elem_ty;
                 let ops = values
@@ -2251,7 +2270,11 @@ impl<'a> PureMirBuilder<'a> {
             }
             // All other expressions are handled directly in `lower_expr`.
             _ => ("unknown_expr", Vec::new()),
+        };
+        if let Some((line, column)) = net_span {
+            self.pending_span = Some(self.span_at(line, column));
         }
+        result
     }
 
     fn string_base_operand(&mut self, id: usize, field: &Option<String>) -> Operand {

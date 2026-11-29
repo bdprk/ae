@@ -1,0 +1,9 @@
+// tests/run/net_bad_payload.ae
+// A datagram payload above the 65507-byte limit is rejected at the call.
+use "../../std/core/string_utils.ae";
+
+fn main() {
+    let sock = udp_bind(0);
+    let big = repeat("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 1024);
+    let _ = udp_send_to(sock, "127.0.0.1", 9, big + "0123456789012345678901234567890123456789");
+}

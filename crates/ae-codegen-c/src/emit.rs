@@ -941,19 +941,15 @@ fn emit_intrinsic(
             let host = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let port = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let call = format!("ae_net_tcp_connect({host}, (int64_t)({port}), (size_t){line}, (size_t){column})");
-            for release in string_temp_releases(body, args) {
-                let _ = writeln!(out, "    {release};");
-            }
-            finish_value(out, body, types, destination, target, &call)
+            // The call copies/parses the host before the temporary is freed:
+            // releases run after the assignment, never before the call.
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
         }
         "tcp_send" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let data = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let call = format!("ae_net_tcp_send((int64_t)({handle}), {data}, (size_t){line}, (size_t){column})");
-            for release in string_temp_releases(body, args) {
-                let _ = writeln!(out, "    {release};");
-            }
-            finish_value(out, body, types, destination, target, &call)
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
         }
         "tcp_recv" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
@@ -1087,10 +1083,7 @@ fn emit_intrinsic(
             let port = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
             let text = arg_exprs.get(3).map(String::as_str).unwrap_or("0");
             let call = format!("ae_net_udp_send_to((int64_t)({handle}), {host}, (int64_t)({port}), {text}, (size_t){line}, (size_t){column})");
-            for release in string_temp_releases(body, args) {
-                let _ = writeln!(out, "    {release};");
-            }
-            finish_value(out, body, types, destination, target, &call)
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
         }
         "udp_recv_from" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");

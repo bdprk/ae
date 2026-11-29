@@ -1,0 +1,6 @@
+// tests/run/net_bad_host.ae
+// A malformed numeric host is rejected at the connect call.
+fn main() {
+    let handle = tcp_connect("300.1.1.1", 80);
+    print(handle);
+}
