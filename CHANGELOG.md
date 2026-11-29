@@ -65,6 +65,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- **`c_size_of[vec[…]]()` follows the runtime layout.** Adding the ADR-49
+  `arena` field made `ae_vec` 48 bytes, but the layout query still answered 40,
+  so heap-slot fixtures (`heap_vec_offset.ae` and friends) wrote past the
+  allocation on Linux (`free(): invalid size`). The query now returns 48/8,
+  matching `sizeof(ae_vec)` — the stride `ptr.offset` uses — while `string`
+  stays 24/8 and `map` stays 40/8. Verified on Windows and WSL Ubuntu.
 - **Drive-letter parents are the same on every host.** `path_parent("C:/a")` answered `C:/` on Windows but `C:` on Linux (the legacy runtime kept the rule under `#ifdef _WIN32`) while the pure runtime and the interpreter had no platform branch. All now return `C:/`, so path text stays byte-identical across platforms and backends. This was the last blocker for the GitHub Test workflow's Linux leg.
 - **The interpreter answers what the compiled program answers.** `map_inc` wrote its sum to a scratch copy (every map it built read back 0); a `&mut` map or vector parameter's mutation died with the callee; `remove_at` skipped the removed element's `Drop`; float text used Rust's spelling (`1e308`, `1.23e-4`) instead of the canonical `1e+308` / `0.000123`; file errors carried a prefix and the host's localized text, so `io_error_kind_of` called a missing file Other; `min`/`max` disagreed on the `-0.0`/`0.0` tie; `path_name`/`path_parent` answered `""` for a trailing separator (`a/`) and a bare root. `scripts/interp_parity.py` walks `tests/run` and `examples` (296 programs) and reports no remaining divergence among the programs the interpreter can run.
 - **`ae fmt` lexes the full language surface**: attributes (`#[repr(C)]`), pointer types (`*mut T` — no longer split to `* mut`), `extern`/`unsafe`/`as`, and the compound assignments (`+=` — no longer split to `+ =`, which formatted sources into programs that did not compile). Formatting is byte-idempotent on the whole fixture corpus.

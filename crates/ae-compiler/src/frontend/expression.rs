@@ -61,18 +61,21 @@ impl Parser<'_> {
         // `string` has a promised layout too (ADR-0245): the pure runtime's
         // `ae_str {ptr, len, owned}` — 24 bytes at pointer alignment. The
         // legacy backend stores 16 and over-allocates in the slot until its
-        // retirement; the constant is one number for both. The container
-        // layouts are the same deal: the pure runtime's `ae_vec` (five
-        // pointer-or-int fields, 40 bytes) and the legacy `ae_strvec` agree
-        // on the size, so a heap slot is opaque 40 bytes to the author.
+        // retirement; the constant is one number for both. Containers are
+        // sized from the pure runtime's `ae_vec`: six pointer-or-int fields
+        // (data, len, cap, elem_size, drop, arena) = 48 bytes. The legacy
+        // `ae_strvec` is 40 bytes, so a 48-byte slot is simply larger than it
+        // needs — harmless, and `sizeof(ae_vec)` is the stride `ptr.offset`
+        // uses. Keep this constant in sync with that struct: adding the
+        // ADR-49 arena field changed it from 40 to 48.
         let owned_layout = match self.subst.get(&type_name) {
             Some(Type::String) | Some(Type::StrView) => Some((24, 8)),
-            Some(Type::Vector(_)) | Some(Type::VectorRef(_)) => Some((40, 8)),
+            Some(Type::Vector(_)) | Some(Type::VectorRef(_)) => Some((48, 8)),
             Some(Type::MapOf(_)) => Some((40, 8)),
             Some(_) => None,
             None => match type_name.as_str() {
                 "string" => Some((24, 8)),
-                s if s.starts_with("vec[") => Some((40, 8)),
+                s if s.starts_with("vec[") => Some((48, 8)),
                 s if s.starts_with("map[") => Some((40, 8)),
                 _ => None,
             },

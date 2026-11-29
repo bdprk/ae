@@ -1452,3 +1452,19 @@ accepted corpus had already grown to 245). Gate 245/245, clippy and the
 ledger-generated checklist all remain green. The untracked `bench/fib.ae` in
 the primary checkout (an old copy of the fixture) was backed up to /tmp before
 the fast-forward; the merged file is the argv-depth version from the branch.
+Slice 179 (**vec layout constant follows the arena field**, a Linux-CI regression from slice 177).
+Raising `PASS_FLOOR` to 245 made the Linux leg of the GitHub Test workflow fail for the first
+time: `pure_mir_c11_pipeline_matches_fixture_output` reported `244 of 245 accepted fixtures
+passed`, with `tests/run/heap_vec_offset.ae` trapping as `free(): invalid size`. Root cause:
+slice 177 added the `arena` field to the pure runtime's `ae_vec`, changing `sizeof(ae_vec)`
+from 40 to 48 bytes, but `c_size_of[vec[i64]]()` in `crates/ae-compiler/src/frontend/expression.rs`
+still answered 40. The fixture allocates `c_size_of[vec[i64]]() * 2` bytes (80) while
+`ptr.offset(1)` strides by `sizeof(ae_vec)` (48) and `ptr_write` stores a full 48-byte struct —
+a 16-byte heap overrun that Windows' allocator tolerated but glibc detected at free.
+The layout query now returns 48/8 for `vec[...]` (two spellings), matching the struct that
+`ptr.offset` and the heap-slot fixtures actually use; `string` stays 24/8 and `map` stays 40/8.
+The comment now states the invariant explicitly, ADR-0245's stage-4 note records the 40→48
+change, and the CHANGELOG lists the fix. Verified: all seven heap-slot fixtures pass under the
+pure backend on Windows and WSL Ubuntu, and the 245-floor corpus gate is green on both hosts —
+so the post-merge ratchet from slice 178 is valid on Linux too. Windows gates (execution,
+leak, clippy, interpreter parity, ledger-generated checklist) remain green.
