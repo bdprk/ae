@@ -270,6 +270,42 @@ fn emit_terminator(
         }
         TerminatorKind::SwitchInt { discr, targets } => {
             let discr_expr = emit_operand(body, discr, types, def_map)?;
+            // A two-way switch on a bool is a branch, not a table lookup: gcc
+            // turns `switch (x) { case 0: ...; default: ...; }` into an
+            // indirect jump, which cost the recursion benchmark 18% (fib(40):
+            // 0.265 s as a switch, 0.218 s as an `if`). Only a bool
+            // discriminant with the 0/1 cases is rewritten; every other
+            // switch keeps the table.
+            let bool_discr = match discr {
+                Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => {
+                    matches!(body.locals.get(place.local.0 as usize).map(|local| local.ty), Some(TyKind::Bool))
+                }
+                _ => false,
+            };
+            if bool_discr && targets.cases.len() <= 2 {
+                let zero = targets.cases.iter().find(|(value, _)| *value == 0).map(|(_, target)| *target);
+                let one = targets.cases.iter().find(|(value, _)| *value == 1).map(|(_, target)| *target);
+                match (zero, one) {
+                    (Some(zero), Some(one)) => {
+                        let _ = writeln!(out, "    if ({discr_expr}) goto bb{}; else goto bb{};", one.0, zero.0);
+                    }
+                    (Some(zero), None) => {
+                        let _ = writeln!(out, "    if (!({discr_expr})) goto bb{}; else goto bb{};", zero.0, targets.otherwise.0);
+                    }
+                    (None, Some(one)) => {
+                        let _ = writeln!(out, "    if ({discr_expr}) goto bb{}; else goto bb{};", one.0, targets.otherwise.0);
+                    }
+                    (None, None) => {
+                        let _ = writeln!(out, "    switch ((uint64_t)({discr_expr})) {{");
+                        for (val, target) in &targets.cases {
+                            let _ = writeln!(out, "        case UINT64_C({val}): goto bb{};", target.0);
+                        }
+                        let _ = writeln!(out, "        default: goto bb{};", targets.otherwise.0);
+                        out.push_str("    }\n");
+                    }
+                }
+                return Ok(());
+            }
             let _ = writeln!(out, "    switch ((uint64_t)({discr_expr})) {{");
             for (val, target) in &targets.cases {
                 let val_u64 = u64::try_from(*val).map_err(|_| CodegenError::UnsupportedFeature {
