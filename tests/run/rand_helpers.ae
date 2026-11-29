@@ -1,0 +1,51 @@
+// std/core/rand.ae: deterministic, reproducible PRNG with no global state.
+use "../../std/core/rand.ae";
+
+fn show(state: i64, n: i64) {
+    print(rng_value(state));
+    let bounded = rng_bounded(state, n);
+    match bounded {
+        IntResult::Ok(v) => { print(v); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+}
+
+fn main() {
+    var s = rng_new(1);
+    show(s, 10);
+    s = rng_next(s);
+    show(s, 10);
+    s = rng_next(s);
+    show(s, 10);
+    s = rng_next(s);
+    show(s, 10);
+    s = rng_next(s);
+    show(s, 10);
+
+    // Same seed, same sequence: two independent generators agree.
+    var a = rng_new(7);
+    var b = rng_new(7);
+    var i = 0;
+    while i < 32 {
+        a = rng_next(a);
+        b = rng_next(b);
+        print(rng_value(a) == rng_value(b));
+        i = i + 1;
+    }
+
+    // Skipping is identical to stepping.
+    let skipped = rng_skip(rng_new(99), 12);
+    var walked = rng_new(99);
+    var j = 0;
+    while j < 12 {
+        walked = rng_next(walked);
+        j = j + 1;
+    }
+    print(rng_value(skipped) == rng_value(walked));
+
+    let bad = rng_bounded(s, 0);
+    match bad {
+        IntResult::Ok(v) => { print("unexpected"); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+}
