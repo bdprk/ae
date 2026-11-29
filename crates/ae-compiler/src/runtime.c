@@ -194,19 +194,46 @@ static void ae_free(void *block) { if (block) ae_allocator_impl.release(block); 
 static void ae_set_allocator(ae_allocator impl) { ae_allocator_impl = impl; }
 
 
+// `i64` is the default integer, so these three carry most of the checked
+// arithmetic in a program. The builtin lowers to the hardware overflow flag
+// (`add`/`sub`/`imul` plus `jo` on x86-64); the portable pre-check costs
+// several compares. The fallback keeps the same condition for compilers
+// without the builtin.
+#if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
+#define AE_HAS_OVERFLOW_BUILTIN 1
+#endif
+
 static int64_t ae_add(int64_t a, int64_t b, size_t line, size_t column) {
+#ifdef AE_HAS_OVERFLOW_BUILTIN
+    int64_t r;
+    if (__builtin_add_overflow(a, b, &r)) ae_fail("integer overflow", line, column);
+    return r;
+#else
     if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) ae_fail("integer overflow", line, column);
     return a + b;
+#endif
 }
 static int64_t ae_sub(int64_t a, int64_t b, size_t line, size_t column) {
+#ifdef AE_HAS_OVERFLOW_BUILTIN
+    int64_t r;
+    if (__builtin_sub_overflow(a, b, &r)) ae_fail("integer overflow", line, column);
+    return r;
+#else
     if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) ae_fail("integer overflow", line, column);
     return a - b;
+#endif
 }
 static int64_t ae_mul(int64_t a, int64_t b, size_t line, size_t column) {
+#ifdef AE_HAS_OVERFLOW_BUILTIN
+    int64_t r;
+    if (__builtin_mul_overflow(a, b, &r)) ae_fail("integer overflow", line, column);
+    return r;
+#else
     if (a > 0 ? (b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a)
               : (a < 0 ? (b > 0 ? a < INT64_MIN / b : b < 0 && a < INT64_MAX / b) : 0))
         ae_fail("integer overflow", line, column);
     return a * b;
+#endif
 }
 static int64_t ae_div(int64_t a, int64_t b, size_t line, size_t column) {
     if (b == 0) ae_fail("division by zero", line, column);
