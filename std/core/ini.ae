@@ -1,0 +1,93 @@
+// std/core/ini.ae
+// Sectioned key=value configuration files (INI), the format most CLI tools
+// and small services still use.
+//
+// Rules: a line whose first non-space character is '#' or ';' is a comment; a
+// [section] line switches the current section; every other line is
+// "key = value", with both sides trimmed. Keys are stored as
+// "section.key" (a key outside any section keeps its bare name), so one flat
+// map holds the whole file. A duplicate key keeps the last value. Inline
+// comments are not stripped — a '#' inside a value belongs to the value.
+
+// Parse a document into a flat map. Keys are "section.key" or "key".
+pub fn parse(text: &string) -> map[string, string] {
+    let rows = lines(text);
+    var out = strmap_new();
+    var section = "";
+    var i = 0;
+    while i < len(rows) {
+        let line = trim(rows[i]);
+        if len(line) == 0 {
+            i += 1;
+            continue;
+        }
+        let first = slice(line, 0, 1);
+        if first == "#" || first == ";" {
+            i += 1;
+            continue;
+        }
+        if first == "[" && ends_with(line, "]") {
+            section = trim(slice(line, 1, len(line) - 1));
+            i += 1;
+            continue;
+        }
+        let eq = find(line, "=");
+        match eq {
+            IntResult::Ok(at) => {
+                let key = trim(slice(line, 0, at));
+                let value = trim(slice(line, at + 1, len(line)));
+                var full = slice(key, 0, len(key));
+                if len(section) > 0 { full = slice(section, 0, len(section)) + "." + key; }
+                out[full] = value;
+            }
+            IntResult::Err(_) => {}
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// Look a value up; the section may be empty for a top-level key.
+pub fn lookup(config: &map[string, string], section: &string, key: &string) -> ReadResult {
+    var full = slice(key, 0, len(key));
+    if len(section) > 0 { full = section + "." + key; }
+    return map_get(config, full);
+}
+
+// The value as an integer, or `fallback` when it is absent or not a number.
+pub fn int_or(config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64 {
+    let got = lookup(config, section, key);
+    match got {
+        ReadResult::Ok(text) => {
+            let parsed = parse_int(text);
+            match parsed {
+                IntResult::Ok(number) => { return number; }
+                IntResult::Err(_) => { return fallback; }
+            }
+        }
+        ReadResult::Err(_) => { return fallback; }
+    }
+}
+
+// The value as a boolean ("true"/"false", "yes"/"no", "1"/"0"), or the
+// fallback when it is absent or unrecognized.
+pub fn bool_or(config: &map[string, string], section: &string, key: &string, fallback: bool) -> bool {
+    let got = lookup(config, section, key);
+    match got {
+        ReadResult::Ok(text) => {
+            if text == "true" || text == "yes" || text == "1" { return true; }
+            if text == "false" || text == "no" || text == "0" { return false; }
+            return fallback;
+        }
+        ReadResult::Err(_) => { return fallback; }
+    }
+}
+
+// The value as text, or `fallback` when the key is absent.
+pub fn text_or(config: &map[string, string], section: &string, key: &string, fallback: &string) -> string {
+    let got = lookup(config, section, key);
+    match got {
+        ReadResult::Ok(text) => { return to_string(text); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}

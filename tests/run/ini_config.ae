@@ -1,0 +1,31 @@
+// tests/run/ini_config.ae
+// Sectioned key=value parsing, lookups and typed accessors with fallbacks.
+use "../../std/core/ini.ae";
+
+fn show(config: &map[string, string], section: &string, key: &string) {
+    let got = lookup(config, section, key);
+    match got {
+        ReadResult::Ok(text) => { print(section + "[" + key + "]=" + text); }
+        ReadResult::Err(_) => { print("missing " + section + "." + key); }
+    }
+}
+
+fn main() {
+    let document = "# demo config\nname = demo\n\n[server]\nhost = 127.0.0.1\nport = 8080\ndebug = yes\n\n[paths]\nroot = /srv/www\nempty =\n";
+    let config = parse(document);
+    print(len(config));
+    show(&config, "", "name");
+    show(&config, "server", "host");
+    show(&config, "server", "port");
+    show(&config, "server", "debug");
+    show(&config, "paths", "root");
+    show(&config, "paths", "empty");
+    show(&config, "server", "nope");
+    print(int_or(&config, "server", "port", 1));
+    print(int_or(&config, "server", "nope", 7));
+    print(int_or(&config, "server", "host", 9));
+    print(bool_or(&config, "server", "debug", false));
+    print(bool_or(&config, "server", "nope", true));
+    print(text_or(&config, "paths", "root", "fallback"));
+    print(text_or(&config, "paths", "nope", "fallback"));
+}

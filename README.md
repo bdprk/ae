@@ -41,7 +41,8 @@ memory-safe language (no formal safety proof). Exact rules and limits live in
 - **Text helpers**: `std/core/parse.ae` (`parse_float`/`parse_float_or`) and
   `std/core/fmt.ae` (alignment, zero padding, radix, fixed decimals, thousands
   separators, percentages) cover the formatting the language has no format
-  string for.
+  string for; `std/core/ini.ae` parses sectioned `key=value` configuration
+  with typed accessors and fallbacks.
 - **Network application layer**: `std/net/http.ae` speaks HTTP/1.1 over the
   native TCP stack — request/response parsing with a lower-cased header map,
   Content-Length, chunked and connection-close framing, plus `get`/`post`/`request`
