@@ -108,6 +108,9 @@ struct Env<'a> {
     program: &'a Program,
     fns: HashMap<usize, &'a Function>,
     out: String,
+    // The program's own command line (`args()`), the way the compiled binary
+    // receives it: index 0 names the program, the rest are its arguments.
+    args: Vec<String>,
     steps: usize,
     // Spawned results, indexed by handle (ADR-0214). `None` marks a handle
     // whose value wait already took.
@@ -132,7 +135,14 @@ pub fn interpret_path(path: &Path) -> Result<(String, u8), (String, String)> {
     interpret_path_with_imports(path, &PackageImports::new())
 }
 
+/// Interpret `path` with the program command line `args` (index 0 names the
+/// program). Without one, `args()` reports just the path, the way a compiled
+/// binary reports its own executable and nothing else.
 pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, u8), (String, String)> {
+    interpret_path_with_args(path, imports, &[path.display().to_string()])
+}
+
+pub fn interpret_path_with_args(path: &Path, imports: &PackageImports, args: &[String]) -> Result<(String, u8), (String, String)> {
     let program = loader::load_program_with_imports(path, imports).map_err(|e| (String::new(), e))?;
     let mut fns = HashMap::new();
     let mut main_fn = None;
@@ -145,7 +155,7 @@ pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Res
         }
     }
     let main_fn = main_fn.ok_or_else(|| (String::new(), "program must define a main function".to_owned()))?;
-    let mut env = Env { program: &program, fns, out: String::new(), steps: 0, threads: Vec::new(), atomics: Vec::new(), shared: Vec::new(), chans: Vec::new(), execs: Vec::new() };
+    let mut env = Env { program: &program, fns, out: String::new(), args: args.to_vec(), steps: 0, threads: Vec::new(), atomics: Vec::new(), shared: Vec::new(), chans: Vec::new(), execs: Vec::new() };
     let mut locals: HashMap<usize, Val> = HashMap::new();
     match eval_stmts(&mut env, &main_fn.body, &mut locals, &mut None) {
         Flow::Next | Flow::Return(_) => Ok((env.out, 0)),
@@ -2094,7 +2104,7 @@ fn eval_expr(
         }
         Expr::PathName(path, ..) => Ok(Val::Str(path_name(&path_operand(eval_expr(env, path, locals, caller_locals, false))?))),
         Expr::PathParent(path, ..) => Ok(Val::Str(path_parent(&path_operand(eval_expr(env, path, locals, caller_locals, false))?))),
-        Expr::Args(..) => Ok(Val::VecS(std::env::args().collect())),
+        Expr::Args(..) => Ok(Val::VecS(env.args.clone())),
         // now_s is now_ms in whole seconds.
         Expr::NowS => {
             let millis = std::time::SystemTime::now()
@@ -2515,12 +2525,19 @@ fn eval_expr(
                 "cos" => x.cos(),
                 "pow" => x.powf(y),
                 "atan2" => x.atan2(y),
+                // NaN-aware: the non-NaN side wins, both NaN -> NaN. The
+                // remaining tie is the signed zero: the runtime answers
+                // max(0.0, -0.0) = 0.0 and min(0.0, -0.0) = -0.0, so the
+                // comparison alone is not enough.
                 "min" => {
-                    // NaN-aware: the non-NaN side wins; both NaN -> NaN.
-                    if x.is_nan() { y } else if y.is_nan() || x < y { x } else { y }
+                    if x.is_nan() { y } else if y.is_nan() { x }
+                    else if x == 0.0 && y == 0.0 { if x.is_sign_negative() && !y.is_sign_negative() { x } else { y } }
+                    else if x < y { x } else { y }
                 }
                 "max" => {
-                    if x.is_nan() { y } else if y.is_nan() || x > y { x } else { y }
+                    if x.is_nan() { y } else if y.is_nan() { x }
+                    else if x == 0.0 && y == 0.0 { if x.is_sign_negative() && !y.is_sign_negative() { y } else { x } }
+                    else if x > y { x } else { y }
                 }
                 _ => return Err(Flow::Trap("internal: math function".to_owned())),
             };

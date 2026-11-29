@@ -3178,6 +3178,32 @@ fn main() {
     );
 }
 #[test]
+fn interpreter_receives_the_program_command_line() {
+    // `args()` answers the program's own argv in both modes. The program name
+    // differs (a temporary executable versus the source path), so the test
+    // compares the count and the arguments after it.
+    let source = "fn main() {\n    let a = args();\n    print(len(a));\n    var i = 1;\n    while i < len(a) {\n        print(a[i]);\n        i = i + 1;\n    }\n}";
+    let path = std::env::temp_dir().join(format!("ae-argv-{}-{}.ae", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&path, source).unwrap();
+    let run = |interp: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+        command.arg("run").arg(&path);
+        if interp { command.arg("--interp"); }
+        command.args(["--", "alpha", "beta"]).output().unwrap()
+    };
+    let compiled = run(false);
+    let interpreted = run(true);
+    fs::remove_file(path).unwrap();
+    for (label, output) in [("compiled", &compiled), ("interp", &interpreted)] {
+        assert!(output.status.success(), "{label}: {}", String::from_utf8_lossy(&output.stderr));
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+            "3\nalpha\nbeta\n",
+            "{label} argv"
+        );
+    }
+}
+#[test]
 fn file_metadata_reports_size_and_missing_paths() {
     let dir = std::env::temp_dir().join(format!("ae-meta-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).unwrap();

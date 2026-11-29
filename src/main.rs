@@ -810,7 +810,12 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if interp_run {
         let package::PackageEntry { path: input, imports, .. } = package::entry_path(Path::new(&args[1]))?;
         let input = input.as_path();
-        match frontend::interpret_path_with_imports(input, &imports) {
+        // The program's own command line: the source path stands in for the
+        // executable name, so `args()` answers what the compiled program
+        // answers instead of the compiler's own argument vector.
+        let mut program_argv: Vec<String> = vec![args[1].to_string_lossy().into_owned()];
+        program_argv.extend(program_args.iter().map(|a| a.to_string_lossy().into_owned()));
+        match frontend::interpret_path_with_args(input, &imports, &program_argv) {
             Ok((out, code)) => {
                 print!("{out}");
                 return Ok(code);

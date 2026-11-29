@@ -1479,6 +1479,12 @@ pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Res
     interp::interpret_path_with_imports(path, imports)
 }
 
+/// `interpret_path_with_imports` with the program's own command line, so
+/// `args()` answers what the compiled program answers.
+pub fn interpret_path_with_args(path: &Path, imports: &PackageImports, args: &[String]) -> Result<(String, u8), (String, String)> {
+    interp::interpret_path_with_args(path, imports, args)
+}
+
 /// Compile a file and report what the output depends on, in one pass. This is
 /// the only entry point that exposes the unit list; the plain `compile_path`
 /// forms stay the authority for what a program means.

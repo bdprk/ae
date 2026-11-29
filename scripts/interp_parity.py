@@ -28,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "run"
+EXAMPLES = ROOT / "examples"
 
 
 def find_executable() -> Path:
@@ -66,7 +67,12 @@ def main() -> int:
     exe = find_executable()
     agreed = uncovered = 0
     diverged = []
-    for path in sorted(FIXTURES.glob("*.ae")):
+    # The fixtures carry recorded stdout; the examples do not, so for them the
+    # compiled run is the reference. Both directions are the same check:
+    # whatever a program the interpreter can run prints, it must print the
+    # same thing.
+    sources = sorted(FIXTURES.glob("*.ae")) + sorted(EXAMPLES.glob("*.ae"))
+    for path in sources:
         if subprocess.run([str(exe), "check", str(path)], capture_output=True).returncode != 0:
             continue
         compiled = run(exe, path, False, options.timeout)
