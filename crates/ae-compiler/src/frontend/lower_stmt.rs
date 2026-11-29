@@ -812,25 +812,7 @@ impl<'a> Parser<'a> {
             StatementKind::Match { subject, arms } => {
                 let (value, ty) = self.lower_scalar_body_expression(subject, slots)?;
                 self.seek_scalar_offset(subject.range.end);
-                self.lower_match(value, ty, |parser, index, names| {
-                    let definitions = names.iter().map(|(_, offset)| {
-                        parser.resolved_expressions().scalar_definitions.get(offset).copied()
-                    }).collect::<Option<Vec<_>>>();
-                    let (Some(arm), Some(definitions)) = (arms.get(index), definitions) else {
-                        // The arm's payload bindings have no resolved identity:
-                        // a permissive match subject that the subject check
-                        // will reject; report the shape instead of parsing the
-                        // body with the removed typed parser.
-                        return Err(parser.fail("this match arm's payload bindings are not on the resolved route"));
-                    };
-                    for ((name, _), &def) in names.iter().zip(&definitions) {
-                        let (slot, _, ty) = parser.names[name];
-                        slots.insert(def, (slot, ty));
-                    }
-                    let body = parser.lower_scalar_statements(&arm.body, slots);
-                    for def in definitions { slots.remove(&def); }
-                    body
-                })?
+                self.lower_match_arms(value, ty, arms, slots)?
             }
             StatementKind::Break | StatementKind::Continue => {
                 let is_break = matches!(statement.kind, StatementKind::Break);
@@ -849,6 +831,73 @@ impl<'a> Parser<'a> {
         };
         self.seek_scalar_offset(statement.range.end);
         Ok(lowered)
+    }
+
+    /// The arm-body closure shared by both match entry points: a bare
+    /// variable subject and a materialized value subject lower their arms the
+    /// same way (a payload binding joins the arm's slot table for the body).
+    pub(super) fn lower_match_arms(
+        &mut self,
+        subject: Expr,
+        subject_ty: Type,
+        arms: &[ae_syntax::statement::MatchArm],
+        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Statement, ae_span::Diagnostic> {
+        self.lower_match(subject, subject_ty, |parser, index, names| {
+            let definitions = names.iter().map(|(_, offset)| {
+                parser.resolved_expressions().scalar_definitions.get(offset).copied()
+            }).collect::<Option<Vec<_>>>();
+            let (Some(arm), Some(definitions)) = (arms.get(index), definitions) else {
+                // The arm's payload bindings have no resolved identity:
+                // a permissive match subject that the subject check
+                // will reject; report the shape instead of parsing the
+                // body with the removed typed parser.
+                return Err(parser.fail("this match arm's payload bindings are not on the resolved route"));
+            };
+            for ((name, _), &def) in names.iter().zip(&definitions) {
+                let (slot, _, ty) = parser.names[name];
+                slots.insert(def, (slot, ty));
+            }
+            let body = parser.lower_scalar_statements(&arm.body, slots);
+            for def in definitions { slots.remove(&def); }
+            body
+        })
+    }
+
+    /// `match <value> { … }` where the subject is not a bare variable: the
+    /// match reads a slot, so the value is materialized into a hidden local
+    /// (`let __m = f(); match __m { … }`). The local joins the enclosing block
+    /// scope, so a `return` in an arm releases it through `live_owned` and the
+    /// block's exit `Frees` releases it on the fall-through path — the same
+    /// ownership shape a user-written `let` binding has.
+    pub(super) fn lower_match_temporary(
+        &mut self,
+        statement: &ae_syntax::statement::Statement,
+        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Option<Vec<Statement>>, ae_span::Diagnostic> {
+        use ae_syntax::statement::StatementKind;
+        let StatementKind::Match { subject, arms } = &statement.kind else { return Ok(None) };
+        // A bare variable already names a slot; the ordinary statement arm
+        // lowers it and keeps its "bare enum variable" diagnostic for a
+        // non-enum subject.
+        if matches!(subject.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))) {
+            return Ok(None);
+        }
+        let (value, ty) = self.lower_scalar_body_expression(subject, slots)?;
+        if !matches!(ty, Type::Enum(..)) {
+            return Err(self.error_at(
+                subject.range.start,
+                &format!("match needs an enum value as its subject, found {}", ty.name(self.ctx)),
+            ));
+        }
+        self.seek_scalar_offset(subject.range.start);
+        let (line, column) = self.position();
+        let slot = self.next_var;
+        self.next_var += 1;
+        self.scopes.last_mut().expect("a body has a block scope").push((slot, ty));
+        self.seek_scalar_offset(subject.range.end);
+        let matched = self.lower_match_arms(Expr::Variable(slot, ty, line, column), ty, arms, slots)?;
+        Ok(Some(vec![Statement::Declare(slot, value), matched]))
     }
 
     /// A fixed array is a Copy value: `a = b;` and `a = [..];` copy it

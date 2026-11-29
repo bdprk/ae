@@ -1202,3 +1202,17 @@ wins, inline comments deliberately kept in the value); `lookup` returns a `ReadR
 sections, an empty value, a missing key, the three accessors and their fallbacks — byte-identical on
 legacy and pure.
 
+
+Slice 156 (**match value subject**, expand track) — a match subject that is not a bare variable.
+`match parse_int(text) { ... }` failed with "this function's body is not on the resolved route yet": the scan
+admitted only a bare ident, and `lower_match` reads a slot. A non-variable subject now lowers to
+`Declare(slot, value)` plus `Match(slot, …)`: the hidden local joins the enclosing block scope, so the block's
+exit `Frees` releases the enum on the fall-through path and a `return` inside an arm releases it through
+`live_owned` (the shape a user-written `let` has). A non-enum subject now reports
+"match needs an enum value as its subject, found i64" instead of the route denial, and the previous
+"bare enum variable" diagnostic is kept for a bare ident of non-enum type. Fixture
+`tests/run/match_value_subject.ae` matches a builtin call (`parse_int`) and a user call returning
+`Option[i64]` directly, with early returns from inside arms and both an Ok/Some and an Err/None path;
+byte-identical on legacy, `--release`, `--pure` and `--interp`, and the leak wrapper reports the trivial
+baseline (blocks 2 / bytes 73, no growth). Pure gate: 243/243 accepted fixtures (floor stays 229 until the
+next merge raises it).

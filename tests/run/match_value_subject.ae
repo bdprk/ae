@@ -1,0 +1,30 @@
+// The match subject may be any value expression, not just a bare variable:
+// the compiler materializes it into a hidden local (a slot), matches over the
+// slot, and releases the value with the enclosing block — so a call result can
+// be matched directly and a return inside an arm still releases it.
+fn parse_or_none(text: string) -> Option[i64] {
+    match parse_int(text) {
+        IntResult::Ok(value) => { return Option[i64]::Some(value); }
+        IntResult::Err(reason) => { return Option[i64]::None; }
+    }
+}
+
+fn describe(text: string) -> string {
+    match parse_int(text) {
+        IntResult::Ok(value) => { return "ok " + to_string(value); }
+        IntResult::Err(reason) => { return "bad"; }
+    }
+}
+
+fn main() {
+    print(describe("41"));
+    print(describe("4x"));
+    match parse_or_none("7") {
+        Option::Some(value) => { print("some " + to_string(value)); }
+        Option::None => { print("none"); }
+    }
+    match parse_or_none("x") {
+        Option::Some(value) => { print("some " + to_string(value)); }
+        Option::None => { print("none"); }
+    }
+}

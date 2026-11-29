@@ -148,7 +148,7 @@ its `pub` items join the shared function/type tables
 | 4.24 | `for x in vec_var { }` — bare variables of vec (i64 by value), vec[f64], vec[string] (views), and borrowed forms `&vec`/`&vec[string]`/`&vec[f64]` params; container borrowed for the loop | `parser.rs:814-865` | `exec#for_in_iterates_vector_elements_by_value`; `exec#borrowed_string_vectors_can_be_iterated_and_read` |
 | 4.25 | `for t in cursor { }` — token cursor (`tokens(text, sep)`), bare cursor variable only; per-iteration view binding | `parser.rs:783-813` | `examples/tokens.ae:15`; `exec#token_cursor_nested_under_a_range_restarts_on_each_iteration` |
 | 4.26 | `break;` / `continue;` — loop depth ≥ 1, semicolon required | `parser.rs:897-904` | `exec#break_and_continue_control_loop_flow`; `examples/loops.ae` |
-| 4.27 | `match var { Enum::Variant(binds) => { } ... }` — subject must be a bare enum variable (**[probe]** `match get()` → "match needs a bare enum variable"); exhaustive, each variant once; instantiated enums matched by declaration name | `parser.rs: match_statement` 995 | `examples/enums.ae`; `exec#enums_match_payloads_execute` |
+| 4.27 | `match expr { Enum::Variant(binds) => { } ... }` — the subject is an enum-typed value expression: a bare variable or a call result (materialized into a hidden local and released with the enclosing block); **[probe]** `match 1 {…}` → "match needs an enum value as its subject"; exhaustive, each variant once; instantiated enums matched by declaration name | `lower_match.rs: lower_match` | `examples/enums.ae`; `tests/run/match_value_subject.ae`; `exec#enums_match_payloads_execute` |
 | 4.28 | `unsafe { }` block statement — depth-gated ops inside; W0702 warning when body has no unchecked op | `parser.rs:735-753` | `tests/run/unsafe_block.ae`; `exec#unnecessary_unsafe_block_warns_without_failing_the_compile` |
 | — | **GAP**: no free-standing block `{ }` as a statement (**[probe]** → "expected declaration, assignment, print, or '}'"); no `match` as expression (**[probe]** "expected expression"); no `unsafe` as expression (**[probe]**); no labeled loops/`break label`; no `while let`; no `do`/`loop` | — | — |
 
@@ -306,7 +306,7 @@ shape, and none can be shadowed or redefined:
 | `E::A(1,)` | `variant 'E::A' takes 1 payload value(s)` | no payload trailing comma |
 | `fn main() -> i64` | `expected LBrace, found Arrow` | main has no return annotation |
 | `let x = print(1);` | `expected expression` | print is statement-only |
-| `match get() {…}` | `match needs a bare enum variable as its subject` | subject is a slot, not a value |
+| `match 1 {…}` | `match needs an enum value as its subject, found i64` | the subject routes as a value, but it must be an enum |
 | `else print(2);` | `expected LBrace, found Print` | else requires a block |
 | `{ let x = 2; }` free block | `expected declaration, assignment, print, or '}'` | no block statements |
 | `if true { let x = 2; }` under outer `x` | `duplicate variable 'x'` | no nested shadowing |

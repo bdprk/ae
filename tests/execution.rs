@@ -2864,6 +2864,7 @@ fn invalid_enum_programs_are_rejected() {
         ("enum E { A, A } fn main() { print(1); }", "duplicate variant"),
         ("enum E { A } fn main() { let E = 1; print(E); }", "names an enum"),
         ("enum E { A } fn main() { let x = 1; match x { E::A => { print(1); } } }", "bare enum variable"),
+        ("fn main() { match 1 { IntResult::Ok(v) => { print(v); } IntResult::Err(e) => { print(0); } } }", "match needs an enum value"),
         ("enum E { A } fn main() { let x = E::A; let y = x; match x { E::A => { print(1); } } }", "moved"),
         ("enum E { A(string) } fn take(s: string) -> i64 { return len(s); } fn main() { let x = E::A(\"s\"); match x { E::A(t) => { print(take(t)); } } }", "must be string"),
     ];
