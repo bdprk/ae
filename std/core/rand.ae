@@ -1,0 +1,50 @@
+// std/core/rand.ae
+// A deterministic 31-bit linear congruential generator (Numerical Recipes
+// constants). No OS entropy, no allocation and no global state: the caller
+// owns the i64 state, so a run is reproducible from its seed. This is a
+// utility PRNG for simulations, fixtures and games, NOT a cryptographic
+// generator. The multiplier keeps every intermediate below i64::MAX, so the
+// language's checked arithmetic never traps on a normal step.
+//
+// The state is a plain i64 rather than a struct: the body route collects
+// scalar state updates without move/rebind pitfalls, and a seed is all a
+// caller needs to carry. `rng_value` is the state itself; it exists so callers
+// spell intent rather than reusing the raw number.
+
+pub fn rng_new(seed: i64) -> i64 {
+    var s = seed % 2147483648;
+    if s < 0 {
+        s = s + 2147483648;
+    }
+    return s;
+}
+
+// Advance the generator by one step and return the new state.
+pub fn rng_next(state: i64) -> i64 {
+    return (state * 1103515245 + 12345) % 2147483648;
+}
+
+// The current value in [0, 2^31).
+pub fn rng_value(state: i64) -> i64 {
+    return state;
+}
+
+// A value in [0, limit). `limit <= 0` is an error value, not a trap.
+pub fn rng_bounded(state: i64, limit: i64) -> IntResult {
+    if limit <= 0 {
+        return IntResult::Err("limit must be positive");
+    }
+    return IntResult::Ok(state % limit);
+}
+
+// Advance `steps` times (useful to skip a warm-up prefix reproducibly).
+pub fn rng_skip(state: i64, steps: i64) -> i64 {
+    var cur = state;
+    var i = 0;
+    while i < steps {
+        let next = rng_next(cur);
+        cur = next;
+        i = i + 1;
+    }
+    return cur;
+}

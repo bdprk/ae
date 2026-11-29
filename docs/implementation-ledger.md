@@ -1483,3 +1483,17 @@ expression, so the quantifier offset is a `var` plus a statement. Fixture
 byte-identical on legacy, `--release`, `--pure` and `--interp`; `ae fmt --check` and
 `scripts/std_layering.py` are clean. Gates: pure corpus 246/246 (new fixture), execution 381/381,
 interpreter parity, leak, clippy.
+Slice 181 (**deterministic PRNG in std/core**, the std-layer `rand` module named in §3.2).
+`std/core/rand.ae` adds `rng_new(seed)`, `rng_next(state)`, `rng_value(state)`, `rng_bounded(state,
+limit) -> IntResult` and `rng_skip(state, steps)`. It is a 31-bit LCG (Numerical Recipes constants)
+whose state is a caller-owned i64: no OS entropy, no allocation, no global state, reproducible from
+the seed and explicitly not cryptographic. The multiplier keeps every intermediate below i64::MAX,
+so checked arithmetic never traps on a normal step. A first draft exposed a body-route constraint:
+a function that reassigns a moved struct value (`cur = rng_next(cur)`) is not collected, so the
+state is a plain scalar and `rng_skip` walks that i64 — the same move/rebind rule the std-writing
+notes record. `rng_bounded` returns an error value (not a trap) for a non-positive limit.
+Fixture `tests/run/rand_helpers.ae` pins the exact five-step sequence, seed reproducibility over
+32 steps, skip-vs-step agreement and the invalid-limit message, byte-identical on legacy,
+`--release`, `--pure` and `--interp`; `ae fmt --check` and `std_layering.py` clean. Gates: pure
+corpus 247/247, execution 381/381, clippy, interpreter parity, leak, route/deny ratchets,
+verification scripts and checklist regeneration.
