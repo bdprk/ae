@@ -1425,3 +1425,22 @@ verification scripts (fixed in 173); 46239482266/46239645240 failed only at Linu
 Slice 176 (**regression test for the benchmark runner pure flag**). `bench/run.py --pure` (slice 172) had no unit
 test, while CI runs `python -m unittest discover -s scripts`; `scripts/test_bench_runner.py` now pins that the flag
 appends `--pure` to the ae build command and leaves the plain command unchanged. Verification scripts: 24/24.
+Slice 177 (**arena-backed split/lines in the pure C backend**, from the parallel performance investigation).
+A four-agent investigation (runtime source diff, generated-C loop disassembly, staged wall-clock measurement,
+emitter feasibility) plus a synthesis agent localised ~97% of the pure backend's 41% `text` regression
+(65 ms vs legacy 46 ms) to `split()` ownership: `ae_vec_split` called `ae_str_alloc_copy` once per token
+(~400k mallocs, ~1.6M atomic budget operations, ~400k memcpy's) and `ae_vec_release` freed each token through
+a non-inlinable drop function pointer. Legacy `ae_split` (ADR-49) is two-pass with exactly two allocations and
+borrowed arena views. The per-token summation loop measured <1 ms in both backends, so `emit.rs` was left
+untouched — the investigation explicitly refuted the per-iteration `ae_str_view`/`ae_vec_at` conversions as a
+cause (gcc -O2 erases them).
+`crates/ae-codegen-c/src/runtime.rs` is the only runtime change: `ae_vec` gains an `arena` field (NULL for
+ordinary vectors) released with `data` and transferred by `ae_vec_take`; `ae_vec_split` and `ae_vec_lines`
+now count tokens/bytes first, allocate one exact-size element array plus one byte arena, store borrowed
+`ae_str` elements (`owned=false`), and set a NULL drop. The arena is separate from `data`, so a later
+push/realloc cannot invalidate the views. Every other owned string vector keeps its drop thunk.
+`emit_pure_c_owns_and_releases_vectors` pins the emitted `ae_vec` layout, so its expected text gained the
+field. Results: `text` legacy 49.8 ms / pure 48.9 ms (was 65), `textlazy` tied at 40.6/40.5; a direct-binary
+timing gives ratio 1.08. Evidence: `bench/reports/2026-11-29-windows-pure-split-arena.md`. Gates: pure corpus
+245/245, execution 381/381, leak gate at baseline, interpreter parity 243/54/0, plus clippy, workspace tests,
+300 differential fuzz seeds and the WSL Linux AddressSanitizer run.
