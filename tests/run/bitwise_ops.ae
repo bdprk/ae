@@ -1,0 +1,32 @@
+// std/core/bitwise.ae: the i64 traits call the real operators, and the
+// operators lower identically on every backend. Trait methods resolve inside
+// a generic body (the `bitwise_traits.ae` calling convention), so each is
+// exercised through one generic function.
+
+use "../../std/core/bitwise.ae";
+
+fn and_of[T: BitAnd](a: T, b: T) -> T {
+    return bit_and(a, b);
+}
+
+fn or_of[T: BitOr](a: T, b: T) -> T {
+    return bit_or(a, b);
+}
+
+fn xor_of[T: BitXor](a: T, b: T) -> T {
+    return bit_xor(a, b);
+}
+
+fn main() {
+    print(and_of[i64](6, 3));
+    print(or_of[i64](6, 3));
+    print(xor_of[i64](6, 3));
+    print(and_of[i64](12, 10));
+    print(xor_of[i64](12, 10));
+    print(6 &3);
+    print(6 | 3);
+    print(6 ^ 3);
+    print(1 << 4);
+    print(256 >> 3);
+    print(or_of[bool](false, true));
+}

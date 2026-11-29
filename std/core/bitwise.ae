@@ -1,5 +1,10 @@
 // std/core/bitwise.ae
-// Core Bitwise Operator Traits (M1.4 / M1.7)
+// Core Bitwise Operator Traits (M1.4 / M1.7).
+//
+// The language operators `&`, `|`, `^`, `<<` and `>>` are lowered by the
+// compiler; these traits exist so generic code can require and call them by
+// name. The i64 implementations are the real operators, not arithmetic
+// stand-ins.
 
 pub trait BitAnd {
     fn bit_and(a: T, b: T) -> T;
@@ -9,10 +14,25 @@ pub trait BitOr {
     fn bit_or(a: T, b: T) -> T;
 }
 
+pub trait BitXor {
+    fn bit_xor(a: T, b: T) -> T;
+}
+
 impl BitAnd for i64 {
     fn bit_and(a: i64, b: i64) -> i64 {
-        // Safe arithmetic representation of bit-masking primitives
-        return a * b; // Placeholder abstraction until bitwise lowering
+        return a &b;
+    }
+}
+
+impl BitOr for i64 {
+    fn bit_or(a: i64, b: i64) -> i64 {
+        return a | b;
+    }
+}
+
+impl BitXor for i64 {
+    fn bit_xor(a: i64, b: i64) -> i64 {
+        return a ^ b;
     }
 }
 

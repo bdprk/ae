@@ -67,6 +67,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- **`std/core/bitwise.ae` no longer ships a placeholder.** `BitAnd for i64` used `a * b` as a stand-in "until bitwise lowering", even though the language operators `&`, `|`, `^`, `<<`, `>>` are lowered by both C backends. The i64 impls now call the real operators, and a `BitXor` trait joins `BitAnd`/`BitOr`. `tests/run/bitwise_ops.ae` pins the trait calls, the operators and shifts on all four execution routes; the existing `bitwise_traits.ae` generic-dispatch fixture still passes.
 - **`c_size_of[vec[…]]()` follows the runtime layout.** Adding the ADR-49
   `arena` field made `ae_vec` 48 bytes, but the layout query still answered 40,
   so heap-slot fixtures (`heap_vec_offset.ae` and friends) wrote past the
