@@ -1497,3 +1497,15 @@ Fixture `tests/run/rand_helpers.ae` pins the exact five-step sequence, seed repr
 `--release`, `--pure` and `--interp`; `ae fmt --check` and `std_layering.py` clean. Gates: pure
 corpus 247/247, execution 381/381, clippy, interpreter parity, leak, route/deny ratchets,
 verification scripts and checklist regeneration.
+Slice 182 (**replace the bitwise placeholder with the real operators**).
+`std/core/bitwise.ae` had `impl BitAnd for i64 { fn bit_and(a,b) { return a * b; } }` with the
+comment "Placeholder abstraction until bitwise lowering" — but the language operators `&`, `|`,
+`^`, `<<`, `>>` are already lowered by the legacy backend (`codegen.rs:1737-1750`), the MIR
+constant folder (`mir.rs:1140-1143`) and the interpreter (`interp.rs:3530-3532`). The i64 impls
+now call those operators directly, and a `BitXor` trait joins `BitAnd`/`BitOr`; `BitOr for bool`
+is unchanged. `tests/run/bitwise_ops.ae` pins `bit_and(6,3)=2`, `bit_or=7`, `bit_xor=5`, generic
+instantiations, the operators themselves and shifts, byte-identical on legacy, `--release`,
+`--pure` and `--interp`; `tests/run/bitwise_traits.ae` (generic dispatch) still passes. Both
+sources are `ae fmt`-clean and `std_layering.py` holds. Gates: pure corpus 248/248, execution
+381/381, clippy, interpreter parity, leak, route/deny ratchets, verification scripts and
+checklist regeneration.
