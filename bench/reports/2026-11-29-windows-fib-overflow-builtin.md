@@ -37,6 +37,18 @@ go build -o fib_go fib_go.go
 Each binary was warmed once, then four interleaved rounds; every timed run's stdout was
 validated against `102334155`. Times are wall clock of the whole process.
 
+The same workload is now wired into the shared runner, which is the reproducible form of
+this table (`bench/fib.ae|.go|.rs`, expected output checked on every timed run):
+
+```sh
+python bench/run.py --release --workload fib
+```
+
+Raw runner output: [2026-11-29-windows-fib-runner.json](2026-11-29-windows-fib-runner.json).
+That run overlapped other builds on the same machine, so its absolute medians are higher
+than the isolated table below (ae 366 ms, Rust 310 ms, Go 510 ms); the ordering and the
+ae-vs-Go and ae-vs-Rust ratios are the same.
+
 ## Results (seconds, n=4)
 
 | Implementation | min | median | samples |
