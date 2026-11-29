@@ -2452,6 +2452,79 @@ impl<'a> Parser<'a> {
         Ok(Some((Expr::Call(inst_id, final_args, inst_ret), inst_ret)))
     }
 
+    /// A local annotation names the type parameter of a bare generic call
+    /// whose arguments cannot determine it: `let x: i64 = make();` becomes
+    /// `make[i64]()`. Only a single-parameter generic whose declared return
+    /// type is exactly that parameter is eligible, and only when no argument
+    /// position would have inferred it anyway (those calls take the normal
+    /// inference path). Any other shape returns `None` and leaves the call to
+    /// the ordinary "write its type arguments" diagnostic.
+    pub(super) fn lower_annotation_generic_call(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        annotation: Type,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Call { callee, arguments, .. } = &expression.kind else { return Ok(None) };
+        let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else { return Ok(None) };
+        if self.functions.get(name.as_str()).is_some() { return Ok(None) }
+        let Some(&gid) = self.generics.fn_names.get(name.as_str()) else { return Ok(None) };
+        let def = self.generics.fn_defs[gid].clone();
+        let Some(bindings) = def.bindings.as_ref() else { return Ok(None) };
+        if def.params.len() != 1 { return Ok(None) }
+        let Some(returns) = def.returns.clone() else { return Ok(None) };
+        let Some(type_arg) = self.annotation_type_arg(&def.source[returns], &def.params[0], annotation) else {
+            return Ok(None);
+        };
+        let patterns: Vec<ParamPattern> = bindings.iter()
+            .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.generics.struct_names, &self.generics.names))
+            .collect();
+        if patterns.iter().any(|pattern| pattern.covers(0)) { return Ok(None) }
+        self.seek_scalar_offset(expression.range.start);
+        let Ok((inst_id, inst_params, inst_ret)) = self.instantiate_fn(gid, vec![type_arg], expression.range.start) else {
+            return Ok(None);
+        };
+        if inst_ret != annotation { return Ok(None) }
+        let args = self.lower_value_arguments_with(name, arguments, &inst_params, slots, vec![None; arguments.len()])?;
+        Ok(Some((Expr::Call(inst_id, args, inst_ret), inst_ret)))
+    }
+
+    /// Recover the single type argument from a local annotation. `T` maps to
+    /// the annotation itself; `vec[T]` / `Option[T]` / `Name[T]` map to the
+    /// element, the Ok/Some payload, or the instantiation origin of that
+    /// annotation. Anything else (two parameter lists, a fixed return type)
+    /// leaves the call on the explicit-type-argument path.
+    fn annotation_type_arg(&self, spelling: &str, param: &str, annotation: Type) -> Option<Type> {
+        let spelling = spelling.trim();
+        if spelling == param { return Some(annotation) }
+        if !spelling.ends_with(']') { return None }
+        let open = spelling.find('[')?;
+        if spelling[open + 1..spelling.len() - 1].trim() != param { return None }
+        let name = spelling[..open].trim().trim_start_matches('&');
+        match name {
+            "vec" => match annotation {
+                Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
+                _ => None,
+            },
+            "Option" => match annotation {
+                Type::Enum(_, eid) => self.enums.get(eid)?.variants.first()?.1.first().copied(),
+                _ => None,
+            },
+            _ => match annotation {
+                Type::Enum(_, eid) => {
+                    let (_, args) = self.generics.enum_origin.get(&eid)?;
+                    (args.len() == 1).then_some(args[0])
+                }
+                Type::Struct(sid) => {
+                    let (_, args) = self.generics.struct_origin.get(&sid)?;
+                    (args.len() == 1).then_some(args[0])
+                }
+                _ => None,
+            },
+        }
+    }
+
     /// The type argument that produced a composite argument's concrete
     /// layout: `Box[Point]` unifies `T` through the origin tables recorded
     /// at `instantiate_struct`/`instantiate_enum` (ADR-0187's method

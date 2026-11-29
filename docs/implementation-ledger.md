@@ -1395,3 +1395,17 @@ regenerated checklist reports Prototype 154/202 and Charter-1.0 125/202 (the old
 infer `T`, `&T`, `&mut T`, `&[T]`, `&mut [T]`, `vec[T]`, `&vec[T]`, `&map[K, V]` and single-parameter composites.
 Gates: clippy green, `gen_checklist.py --check` green, workspace tests, execution, pure corpus and interpreter
 parity green.
+Slice 174 (**return-only generic inference from a local annotation**, P2.5.2's last open rung).
+`fn none_of[T]() -> Option[T]` cannot be called bare: no argument position names `T`, so the call kept the
+"write its type arguments" remedy. A typed binding now supplies it: `let x: Option[i64] = none_of();`
+lowers to `none_of[i64]()`, and `let v: vec[i64] = empty_vec();` to `empty_vec[i64]()`. `lower_stmt.rs`
+tries `lower_annotation_generic_call` before the ordinary binding path and restores the cursor when the shape
+does not qualify; `lower_expr.rs` admits only a single-parameter generic whose declared return type is the
+parameter itself, `vec[T]`, `Option[T]` or a generic `Name[T]`, recovers the type argument from the annotation
+(element type, Ok/Some payload, or instantiation origin), and requires that no argument position already
+infers `T` (those calls keep the normal inference path). A mismatched annotation, two type parameters or no
+annotation falls back to the original diagnostic. Fixture `tests/run/generic_return_annotation.ae` covers
+two `Option[T]` instances and a `vec[T]` instance, byte-identical on legacy, release, pure and interp; the
+p25 rejection set gains the three fallback cases. The language reference, grammar-inventory 5.24, the
+CHANGELOG and the master checklist's P2.5 note now describe the covered shape; only full bidirectional/HM
+inference (expected types through nested expressions) stays open.

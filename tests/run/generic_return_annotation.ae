@@ -1,0 +1,33 @@
+// P2.5.2: a local type annotation supplies the type argument of a bare
+// generic call whose arguments cannot determine it (return-only T).
+
+fn none_of[T]() -> Option[T] {
+    return Option[T]::None;
+}
+
+fn empty_vec[T]() -> vec[T] {
+    return vec[];
+}
+
+fn main() {
+    let numbers: Option[i64] = none_of();
+    match numbers {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("numbers none");
+        }
+    }
+    let words: Option[string] = none_of();
+    match words {
+        Option::Some(v) => {
+            print(v);
+        }
+        Option::None => {
+            print("words none");
+        }
+    }
+    let ints: vec[i64] = empty_vec();
+    print(len(ints));
+}
