@@ -1779,14 +1779,14 @@ static int ae_net_tcp_os_set_nonblocking(ae_net_tcp_socket fd, bool on) {
 }
 #ifndef _WIN32
 // M4.4.02: the Linux readiness path is a real epoll event loop, not a
-// one-shot poll. A single lazily-created epoll descriptor is shared by the
-// process; interest is re-armed on every wait (EPOLL_CTL_ADD, tolerant of
-// EEXIST), and epoll_wait drains the level-triggered readiness set. A
-// drain loop (wait -> try_recv until "would block" -> wait again) therefore
-// keeps receiving: interest survives the would-block round and the next
+// one-shot poll. Each thread lazily creates its own epoll descriptor;
+// interest is re-armed on every wait (EPOLL_CTL_ADD, tolerant of EEXIST),
+// and epoll_wait drains the level-triggered readiness set. A drain loop
+// (wait -> try_recv until "would block" -> wait again) therefore keeps
+// receiving: interest survives the would-block round and the next
 // epoll_wait reports data that arrived meanwhile. Closed descriptors are
 // removed from the set by the kernel, so no bookkeeping is needed on close.
-static int ae_net_epoll_fd = -1;
+static __thread int ae_net_epoll_fd = -1;
 static int ae_net_epoll_ensure(size_t line, size_t column) {
     if (ae_net_epoll_fd >= 0) return ae_net_epoll_fd;
     const int fd = epoll_create1(0);
@@ -1814,18 +1814,31 @@ static int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size_t line
     if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event) != 0 && errno != EEXIST) {
         ae_net_tcp_fail("tcp_wait_read", errno, line, column);
     }
-    struct epoll_event ready[8];
-    const int n = epoll_wait(epfd, ready, 8, (int)ms);
-    if (n < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
-    // Only this fd's readiness counts: other sockets in the shared set
-    // (a listener on another thread, say) may be ready at the same time, and
-    // reporting their readiness as this socket's would let a drain loop
-    // read would-block and spin. Level-triggered semantics still hold for
-    // the target fd: it stays armed while data remains queued.
-    for (int at = 0; at < n; at++) {
-        if (ready[at].data.fd == fd) return 1;
+    // Only this fd's readiness counts: other sockets in the set (a listener
+    // on another thread, say) may be ready at the same time, and reporting
+    // their readiness as this socket's would let a drain loop read
+    // would-block and spin. Keep waiting until this fd is ready or the
+    // budget expires; foreign ready events stay queued for their owners.
+    struct timespec start;
+    timespec_get(&start, TIME_UTC);
+    for (;;) {
+        struct timespec now;
+        timespec_get(&now, TIME_UTC);
+        int64_t elapsed = (int64_t)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+        int64_t remaining = ms - elapsed;
+        if (remaining < 0) remaining = 0;
+        struct epoll_event ready[8];
+        const int n = epoll_wait(epfd, ready, 8, (int)remaining);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+        }
+        if (n == 0) return 0;
+        for (int at = 0; at < n; at++) {
+            if (ready[at].data.fd == fd) return 1;
+        }
+        if (remaining == 0) return 0;
     }
-    return 0;
 #endif
 }
 static AE_INT_RESULT ae_net_tcp_accept_timeout(int64_t handle, int64_t ms, size_t line, size_t column) {
