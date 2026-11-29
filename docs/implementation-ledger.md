@@ -1178,3 +1178,16 @@ is the kernel socket buffer and stays an open sub-item (no `SO_SNDBUF`/send-queu
 byte-identical on legacy and pure. `docs/checklist.md` and the master checklist flip M4.4.05 and M4.4.06 to done
 and record M4.4.07 as partial.
 
+
+
+Slice 154 (**M4.4.01**, expand track) — a deterministic completion adapter with late completion.
+`std/core/io_adapter.ae` models the contract a reactor has to keep before epoll/IOCP can be wired in:
+`submit(payload)` copies the write bytes into a retained buffer, `complete(id, written)` moves a pending
+operation to completed, `cancel(id)` moves it to cancelled, and a completion that arrives for a cancelled
+operation is counted as late — it releases the retained buffer and publishes **no** second outcome.
+`release` is release-once, and `retained_bytes` is the retention oracle. Fixture `tests/run/io_adapter.ae`:
+three submissions (pending 3, retained 22), completion of the second out of order, cancellation of the first,
+a late completion of the first (result 0, late count 1, retained 17), a refused second cancel, an idempotent
+second complete, release once (`true` then `false`), and retained 0 at the end; byte-identical on legacy and
+pure. `docs/checklist.md` and the master checklist flip M4.4.01 to done.
+

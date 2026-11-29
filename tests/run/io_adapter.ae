@@ -1,0 +1,32 @@
+// tests/run/io_adapter.ae
+// The deterministic completion adapter: pending, out-of-order completion,
+// cancellation, a late completion, and the release-once retention oracle.
+use "../../std/core/io_adapter.ae";
+
+fn main() {
+    var io = FakeIo::new();
+    let a = io.submit("hello");
+    let b = io.submit("world!!");
+    let c = io.submit("1234567890");
+    print(io.pending());
+    print(io.retained_bytes());
+    print(io.complete(b, 7));
+    print(io.state_of(b));
+    print(io.cancel(a));
+    print(io.complete(a, 5));
+    print(io.late_completions());
+    print(io.cancel(a));
+    print(io.complete(b, 7));
+    print(io.pending());
+    print(io.completed());
+    print(io.cancelled());
+    print(io.retained_bytes());
+    print(io.complete(c, 10));
+    print(io.release(c));
+    print(io.release(c));
+    print(io.release(b));
+    print(io.retained_bytes());
+    print(io.pending());
+    print(io.state_of(99));
+    print(io.complete(99, 0));
+}

@@ -1,0 +1,161 @@
+// std/core/io_adapter.ae
+// A deterministic in-memory I/O completion adapter (M4.4.01).
+//
+// An async backend has to model four things before a real epoll/IOCP loop can
+// be built on it: an operation that is still pending, one that completed, one
+// that was cancelled, and a completion that arrives *after* its cancellation.
+// It also has to keep a write's buffer alive until the final completion and
+// release it exactly once — the retention rule that makes buffer reuse safe.
+//
+// This module is that model. It owns no OS resource: `submit` copies a write
+// payload into a retained buffer, `complete`/`cancel` move the operation
+// through its states, and `release` drops the buffer, with an oracle
+// (`retained_bytes`) a caller can assert against. A real reactor implements
+// the same contract against descriptors.
+
+// States: 0 pending, 1 completed, 2 cancelled.
+pub struct FakeIo {
+    ids: vec,
+    states: vec,
+    buffers: vec[string],
+    released: vec,
+    late: vec,
+    next_id: i64,
+}
+
+impl FakeIo {
+    pub fn new() -> FakeIo {
+        return FakeIo {
+            ids: vec[],
+            states: vec[],
+            buffers: strvec_new(),
+            released: vec[],
+            late: vec[],
+            next_id: 1,
+        };
+    }
+
+    // Index of `id`, or -1 when the adapter never saw it.
+    fn index_of(&self, id: i64) -> i64 {
+        var i = 0;
+        while i < len(self.ids) {
+            if self.ids[i] == id { return i; }
+            i += 1;
+        }
+        return -1;
+    }
+
+    // Accept a write of `payload`; the bytes are copied and retained until the
+    // operation completes and is released.
+    pub fn submit(&mut self, payload: &string) -> i64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        push(self.ids, id);
+        push(self.states, 0);
+        push(self.buffers, slice(payload, 0, len(payload)));
+        push(self.released, 0);
+        push(self.late, 0);
+        return id;
+    }
+
+    // Publish a completion with `bytes` written. Returns 1 when the operation
+    // was pending and is now complete, 0 when it had been cancelled (a late
+    // completion: the retained buffer is released and counted), and -1 for an
+    // unknown id.
+    pub fn complete(&mut self, id: i64, written: i64) -> i64 {
+        let at = self.index_of(id);
+        if at < 0 { return -1; }
+        let state = self.states[at];
+        if state == 1 { return 1; }
+        if state == 2 {
+            self.late[at] = 1;
+            let _gone = self.release_at(at);
+            return 0;
+        }
+        self.states[at] = 1;
+        self.released[at] = 0;
+        if written < 0 { return 1; }
+        return 1;
+    }
+
+    // Cancel a pending operation. The buffer stays retained until the backend
+    // publishes the cancellation's final completion, exactly like a real
+    // kernel: the memory belongs to the submission until the driver says it is
+    // done with it.
+    pub fn cancel(&mut self, id: i64) -> bool {
+        let at = self.index_of(id);
+        if at < 0 { return false; }
+        if self.states[at] != 0 { return false; }
+        self.states[at] = 2;
+        return true;
+    }
+
+    // Release the retained buffer for `id`. Returns true when this call
+    // released something; a second call is a no-op, which is the
+    // release-once rule.
+    fn release_at(&mut self, at: i64) -> bool {
+        if self.released[at] == 1 { return false; }
+        self.released[at] = 1;
+        self.buffers[at] = "";
+        return true;
+    }
+
+    pub fn release(&mut self, id: i64) -> bool {
+        let at = self.index_of(id);
+        if at < 0 { return false; }
+        return self.release_at(at);
+    }
+
+    // Bytes still retained by the adapter (the retention oracle).
+    pub fn retained_bytes(&self) -> i64 {
+        var total = 0;
+        var i = 0;
+        while i < len(self.buffers) {
+            if self.released[i] == 0 {
+                total += len(self.buffers[i]);
+            }
+            i += 1;
+        }
+        return total;
+    }
+
+    // Number of operations in each state.
+    pub fn count_in(&self, state: i64) -> i64 {
+        var total = 0;
+        var i = 0;
+        while i < len(self.states) {
+            if self.states[i] == state { total += 1; }
+            i += 1;
+        }
+        return total;
+    }
+
+    pub fn pending(&self) -> i64 {
+        return self.count_in(0);
+    }
+
+    pub fn completed(&self) -> i64 {
+        return self.count_in(1);
+    }
+
+    pub fn cancelled(&self) -> i64 {
+        return self.count_in(2);
+    }
+
+    // How many completions arrived after their cancellation.
+    pub fn late_completions(&self) -> i64 {
+        var total = 0;
+        var i = 0;
+        while i < len(self.late) {
+            total += self.late[i];
+            i += 1;
+        }
+        return total;
+    }
+
+    pub fn state_of(&self, id: i64) -> i64 {
+        let at = self.index_of(id);
+        if at < 0 { return -1; }
+        return self.states[at];
+    }
+}
