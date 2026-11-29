@@ -288,7 +288,7 @@ impl<'a> Parser<'a> {
                         // An unbound deref chain (`map_get(raw.deref(), k)`,
                         // ADR-0245 rung 5): the expression travels to the
                         // emitters, which materialize the borrow pointer.
-                        (_, t) if matches!(t, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind),
+                        (_, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind),
                         (Expr::Field(base, fname, t), _) if matches!(*t, Type::MapOf(_)) => match **base {
                             // A `&self`/`&mut self` receiver's C form is
                             // the struct pointer: its field access goes
