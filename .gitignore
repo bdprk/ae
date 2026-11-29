@@ -26,3 +26,7 @@ bench/results/*/summary.json
 
 # local scratch space for repros and commit messages
 /work/
+
+# `examples/word_frequency.ae` writes this next to the working directory and
+# removes it on a successful run; a refused or interrupted run leaves it.
+/ae_word_freq_poem.txt
