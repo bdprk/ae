@@ -5,11 +5,11 @@
 // The server sets the accepted socket nonblocking and runs an explicit readiness
 // loop: wait for readability (an epoll-backed wait), drain everything queued
 // with tcp_try_recv until "would block", then wait again. Two rounds prove the
-// interest survives the would-block round: round one gets "hello", round two
-// gets "world" even though the first round ended in would-block. The client
-// sends the first message, waits for the echo, sends the second, and waits for
-// the second echo. The join value is the total bytes drained across both
-// rounds.
+// interest survives the would-block round: round one drains "hello", the
+// would-block ends it, and round two still reports "world" once the client
+// sends it. The client sends the first message, waits for the echo, sends the
+// second, and waits for the second echo. The join value is the total bytes
+// drained across both rounds.
 fn main() {
     let listener = tcp_listen(0);
     let port = tcp_port(listener);
@@ -23,9 +23,9 @@ fn main() {
         let conn = tcp_accept(listener);
         let _n = tcp_set_nonblocking(conn, true);
         var total = 0;
-        // Round one: wait, drain until would-block, then wait again for round
-        // two. The would-block that ends round one must not consume the
-        // interest, so the second wait still reports the second message.
+        // Round one: wait, drain until would-block. The would-block that ends
+        // the round must not consume the interest, so the second wait still
+        // reports the second message once it arrives.
         var round1 = false;
         var idle = 0;
         while !round1 && idle < 1 {
@@ -43,9 +43,12 @@ fn main() {
                 idle += 1;
             }
         }
+        let _w = tcp_send(conn, "hello");
+        // Round two: wait again for the next message. This is the rearm proof:
+        // the wait must fire even though round one ended in would-block.
         var idle2 = 0;
         while idle2 < 1 {
-            if tcp_wait_read(conn, 100) {
+            if tcp_wait_read(conn, 1000) {
                 var drained = true;
                 while drained {
                     let got = tcp_try_recv(conn, 64);
@@ -57,26 +60,6 @@ fn main() {
                 idle2 = 1;
             } else {
                 idle2 += 1;
-            }
-        }
-        // Echo round one as soon as it is drained, so the client can send
-        // round two; the second drain then proves the interest survived the
-        // would-block that ended round one.
-        let _w = tcp_send(conn, "hello");
-        var idle3 = 0;
-        while idle3 < 1 {
-            if tcp_wait_read(conn, 100) {
-                var drained = true;
-                while drained {
-                    let got = tcp_try_recv(conn, 64);
-                    match got {
-                        ReadResult::Ok(text) => { total += len(text); }
-                        ReadResult::Err(reason) => { drained = false; }
-                    }
-                }
-                idle3 = 1;
-            } else {
-                idle3 += 1;
             }
         }
         let _x = tcp_send(conn, "world");
