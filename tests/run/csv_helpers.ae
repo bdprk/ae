@@ -1,0 +1,37 @@
+// tests/run/csv_helpers.ae
+// RFC 4180 splitting, quoting and record splitting.
+use "../../std/core/csv.ae";
+
+fn show(line: &string) {
+    let fields = split_line(line);
+    var out = "";
+    for f in fields {
+        if len(out) > 0 { out += "|"; }
+        out += "[" + f + "]";
+    }
+    print(out);
+}
+
+fn main() {
+    show("a,b,c");
+    show(",,");
+    show("\"x,y\",z");
+    show("\"he said \"\"hi\"\"\",2");
+    show("");
+    show("a,");
+    show(" b , c ");
+    var row = strvec_new();
+    push(row, "plain");
+    push(row, "with,comma");
+    push(row, "with \"quote\"");
+    push(row, "");
+    let record = join_line(&row);
+    print(record);
+    show(record);
+    let doc = "id,name\n1,ada\n2,grace\n";
+    let rows = split_records(doc);
+    print(len(rows));
+    for r in rows {
+        print(len(r));
+    }
+}

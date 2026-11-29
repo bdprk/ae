@@ -1,0 +1,78 @@
+// std/core/timefmt.ae
+// UTC calendar formatting from Unix seconds.
+//
+// The clock builtins return whole seconds since the epoch; this module turns
+// one into the forms a log line or a filename actually uses. The civil-date
+// conversion is Howard Hinnant's days-from-civil inverse, valid for the whole
+// i64 range the arithmetic can reach.
+
+use "fmt.ae";
+
+fn floor_div(a: i64, b: i64) -> i64 {
+    if a >= 0 { return a / b; }
+    return -((-a + b - 1) / b);
+}
+
+fn floor_mod(a: i64, b: i64) -> i64 {
+    return a - floor_div(a, b) * b;
+}
+
+// "YYYY-MM-DD" for the UTC day containing `seconds`.
+pub fn format_date(seconds: i64) -> string {
+    let days = floor_div(seconds, 86400);
+    var z = days + 719468;
+    var era = floor_div(z, 146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    var year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    var month = mp + 3;
+    if mp >= 10 { month = mp - 9; }
+    if month <= 2 { year += 1; }
+    return to_string(year) + "-" + two_digits(month) + "-" + two_digits(day);
+}
+
+// "HH:MM:SS" in UTC.
+pub fn format_clock(seconds: i64) -> string {
+    let of_day = floor_mod(seconds, 86400);
+    return two_digits(of_day / 3600) + ":" + two_digits((of_day % 3600) / 60) + ":" + two_digits(of_day % 60);
+}
+
+// "YYYY-MM-DD HH:MM:SS" in UTC.
+pub fn format_datetime(seconds: i64) -> string {
+    return format_date(seconds) + " " + format_clock(seconds);
+}
+
+// "YYYY-MM-DDTHH:MM:SSZ", the ISO 8601 instant.
+pub fn format_iso(seconds: i64) -> string {
+    return format_date(seconds) + "T" + format_clock(seconds) + "Z";
+}
+
+// A compact duration: "0s", "42s", "3m05s", "2h03m05s", "4d02h03m05s".
+// Negative inputs render a leading '-'.
+pub fn format_duration(milliseconds: i64) -> string {
+    var sign = "";
+    var ms = milliseconds;
+    if ms < 0 {
+        sign = "-";
+        ms = -ms;
+    }
+    let total = ms / 1000;
+    let seconds = total % 60;
+    let minutes = (total / 60) % 60;
+    let hours = (total / 3600) % 24;
+    let days = total / 86400;
+    var body = to_string(seconds) + "s";
+    if minutes > 0 {
+        body = to_string(minutes) + "m" + two_digits(seconds) + "s";
+    }
+    if hours > 0 {
+        body = to_string(hours) + "h" + two_digits(minutes) + "m" + two_digits(seconds) + "s";
+    }
+    if days > 0 {
+        body = to_string(days) + "d" + two_digits(hours) + "h" + two_digits(minutes) + "m" + two_digits(seconds) + "s";
+    }
+    return sign + body;
+}

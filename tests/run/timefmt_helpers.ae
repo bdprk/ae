@@ -1,0 +1,18 @@
+// tests/run/timefmt_helpers.ae
+// UTC calendar and duration formatting from epoch seconds.
+use "../../std/core/timefmt.ae";
+
+fn main() {
+    print(format_date(0));
+    print(format_datetime(0));
+    print(format_iso(1700000000));
+    print(format_date(951782400));
+    print(format_datetime(-1));
+    print(format_datetime(1764547200));
+    print(format_duration(0));
+    print(format_duration(42000));
+    print(format_duration(185000));
+    print(format_duration(7385000));
+    print(format_duration(367385000));
+    print(format_duration(-42000));
+}

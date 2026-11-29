@@ -1,0 +1,42 @@
+// tests/run/json_helpers.ae
+// JSON validation, escaping and composition over the path-query builtins.
+use "../../std/core/json.ae";
+
+fn show(text: &string) {
+    let verdict = validate(text);
+    match verdict {
+        IntResult::Ok(end) => { print("ok " + to_string(end)); }
+        IntResult::Err(reason) => { print("err " + reason); }
+    }
+}
+
+fn main() {
+    show("{}");
+    show("[]");
+    show(" {\"a\": [1, 2.5, true, null], \"b\": {\"c\": \"d\"}} ");
+    show("[1,]");
+    show("{\"a\" 1}");
+    show("nul");
+    show("{}x");
+    show("\"unterminated");
+    show("[1e5, -0.5, 0, 10]");
+    show("[01]");
+    print(escape("plain"));
+    print(escape("a\"b\\c"));
+    print(escape("line\nbreak"));
+    print(quote("hi"));
+    print(field("k", quote("v")));
+    print(number(6.5));
+    print(number(sqrt(-1.0)));
+    print(number(1e308 * 10.0));
+    var tags = strvec_new();
+    push(tags, quote("x"));
+    push(tags, quote("y"));
+    var members = strvec_new();
+    push(members, field("name", quote("ada")));
+    push(members, field("age", "36"));
+    push(members, field("tags", array(&tags)));
+    let doc = object(&members);
+    print(doc);
+    show(doc);
+}
