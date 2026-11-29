@@ -1,0 +1,57 @@
+// tests/run/tcp_independent.ae
+// A deadline raced against an independent completion source (another thread),
+// with exactly one published outcome per call and the socket still usable
+// afterwards.
+//
+// Connection one: the peer answers after ~50 ms, well inside a 2 s budget, so
+// the receive publishes Ok and the elapsed time shows it waited.
+// Connection two: the peer stays silent past a 30 ms budget (Err "timed out"),
+// then sends ~50 ms later and the next receive on the same socket gets it.
+fn spin(ms: i64) {
+    let until = now_ms() + ms;
+    while now_ms() < until {}
+}
+
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let first = tcp_accept(listener);
+        let _a = tcp_recv(first, 1);
+        spin(50);
+        let _b = tcp_send(first, "late");
+        let _c = tcp_close(first);
+        let second = tcp_accept(listener);
+        let _d = tcp_recv(second, 1);
+        spin(80);
+        let _e = tcp_send(second, "later");
+        let _f = tcp_close(second);
+        let _g = tcp_close(listener);
+        return 2;
+    });
+    var a = tcp_connect("127.0.0.1", port);
+    let _go = tcp_send(a, "x");
+    let started = now_ms();
+    let first = tcp_recv_timeout(a, 64, 2000);
+    let elapsed = now_ms() - started;
+    match first {
+        ReadResult::Ok(text) => { print("first " + text); }
+        ReadResult::Err(reason) => { print("first error " + reason); }
+    }
+    print(elapsed >= 40);
+    let _close_a = tcp_close(a);
+    var b = tcp_connect("127.0.0.1", port);
+    let _go2 = tcp_send(b, "x");
+    let early = tcp_recv_timeout(b, 64, 30);
+    match early {
+        ReadResult::Ok(text) => { print("early " + text); }
+        ReadResult::Err(reason) => { print("early error " + reason); }
+    }
+    let again = tcp_recv_timeout(b, 64, 2000);
+    match again {
+        ReadResult::Ok(text) => { print("again " + text); }
+        ReadResult::Err(reason) => { print("again error " + reason); }
+    }
+    let _close_b = tcp_close(b);
+    print(wait(server));
+}

@@ -1165,3 +1165,16 @@ Corpus gate after these slices: **237/237** accepted fixtures byte-identical
 between legacy and pure (floor raised implicitly by the new fixtures; the
 constant stays 229 until the next merge raises it).
 
+
+
+Slice 153 (**M4.4.05 / M4.4.07, expand track**) — an independent completion source and a slow peer.
+`tests/run/tcp_independent.ae`: the peer thread answers ~50 ms after the request inside a 2 s budget, so the
+blocking receive publishes `Ok("late")` and the elapsed time proves it waited; a second connection's peer stays
+silent past a 30 ms budget (`Err("timed out")`), then sends ~50 ms later and the next receive on the same socket
+returns `later` — one outcome per call, deadline state does not leak, and the socket survives the expired call.
+`tests/run/tcp_backpressure.ae`: a reader draining 4 KiB per 5 ms against a single 256 KiB `tcp_send`; all bytes
+arrive, head/tail are correct and both sides report 262144, so recovery is pinned; the queued-byte bound itself
+is the kernel socket buffer and stays an open sub-item (no `SO_SNDBUF`/send-queue surface yet). Both fixtures are
+byte-identical on legacy and pure. `docs/checklist.md` and the master checklist flip M4.4.05 and M4.4.06 to done
+and record M4.4.07 as partial.
+

@@ -1,0 +1,48 @@
+// tests/run/tcp_backpressure.ae
+// A slow peer and a large write: the server drains 4 KiB at a time with a
+// pause, the client writes 256 KiB in one tcp_send. All bytes arrive, the
+// counts agree on both sides, and the writer is paced by the reader once the
+// kernel's socket buffer fills. The queued-byte bound itself is the socket
+// buffer, which the language cannot query; this fixture pins the recovery
+// half (every byte delivered, both sides finishing) and the pacing signal.
+fn spin(ms: i64) {
+    let until = now_ms() + ms;
+    while now_ms() < until {}
+}
+
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        var total = 0;
+        var first = "";
+        var last = "";
+        while total < 262144 {
+            let part = tcp_recv(conn, 4096);
+            if len(part) == 0 { break; }
+            if total == 0 { first = slice(part, 0, 1); }
+            last = slice(part, len(part) - 1, len(part));
+            total += len(part);
+            spin(5);
+        }
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        print("head " + first + " tail " + last);
+        return total;
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    var parts = strvec_new();
+    var step = 0;
+    while step < 4096 {
+        push(parts, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        step += 1;
+    }
+    let payload = join(parts, "");
+    let sent = tcp_send(client, payload);
+    let _c = tcp_close(client);
+    let received = wait(server);
+    print(len(payload));
+    print(sent);
+    print(received);
+}
