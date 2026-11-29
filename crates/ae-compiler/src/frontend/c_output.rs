@@ -869,7 +869,7 @@ pub(super) fn emit_program(program: &mut Program) -> Result<GeneratedC, String> 
         let non_unit_params: Vec<_> = function.params.iter().copied().filter(|&(_, ty)| ty != Type::Unit).collect();
         let params = if non_unit_params.is_empty() { "void".to_owned() } else { non_unit_params.iter().map(|&(id, ty)| c_type(ty, id, false, &program.ctx)).collect::<Vec<_>>().join(", ") };
         let ret = c_return(function.returns, &program.ctx);
-        out.push_str(&format!("\nstatic {ret} ae_fn_{}({params});\n", function.id));
+        out.push_str(&format!("\nAE_USED static {ret} ae_fn_{}({params});\n", function.id));
     }
     // Thread support (ADR-0214): the context layouts and trampolines the
     // program's spawn sites reference, then the one slot type. They sit after
@@ -938,7 +938,7 @@ typedef struct {{
             // A `#[no_mangle]` exposure keeps its own name with external
             // linkage (M2.12 U7); the rest stay internal to the unit.
             Some(name) => format!("{ret} {name}({params})"),
-            None => format!("static {ret} ae_fn_{}({params})", function.id),
+            None => format!("AE_USED static {ret} ae_fn_{}({params})", function.id),
         };
         bodies.push_str(&format!("\n{signature} {{\n"));
         emit_body(function, &mut bodies, &program.ctx, structs, enums)?;

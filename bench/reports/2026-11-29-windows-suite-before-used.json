@@ -1,0 +1,896 @@
+{
+  "note": "Exploratory same-host measurements with external toolchain caches uncontrolled. ae uses GCC -O2 and Rust opt-level=2 in release, otherwise both use no optimization; Go uses its default; Python is not compiled and its run time includes interpreter start-up. Flags do not imply equivalent optimization. Runtime includes process start-up; repetitions are interleaved across languages per round, not randomized; temperature and frequency not recorded. Peak memory is the OS high-water mark of the direct child, sampled every millisecond while it runs, so a child that exits between samples reports nothing and a build that spawns grandchildren (gcc, rustc codegen) reports only the driver's peak. ae builds reuse its content-addressed cache unless --cold gives every build a fresh empty cache dir. Every timed run's output is checked against the workload expectation or its round's ae output. Build peak memory uses a separate output path and, for cold ae builds, a separate empty cache.",
+  "cpu_method": null,
+  "peak_method": "Windows GetProcessMemoryInfo PeakWorkingSetSize sampled in a separate run from the timed one",
+  "mode": "release",
+  "platform": "Windows-10-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "versions": {
+    "go": "go version go1.26.0 windows/amd64",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cc": "gcc (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+    "python": "3.10.11"
+  },
+  "repetitions": 5,
+  "results": {
+    "sum": {
+      "ae": {
+        "build_ms": [
+          8764.2655,
+          40.5366,
+          40.2374,
+          41.7872,
+          42.7419
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          5.9765625,
+          5.984375,
+          5.98828125,
+          5.98828125,
+          6.01953125
+        ],
+        "build_median_ms": 41.7872,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.98828125,
+        "run_ms": [
+          51.193,
+          28.2639,
+          27.9267,
+          26.2786,
+          27.2363
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.46875,
+          2.62109375,
+          3.44140625,
+          4.3046875,
+          3.48046875
+        ],
+        "run_median_ms": 27.9267,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 3.44140625,
+        "shipped_bytes": 64222,
+        "output": "499999500000"
+      },
+      "go": {
+        "build_ms": [
+          540.5556,
+          500.765,
+          517.0513,
+          509.5777,
+          488.4294
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          22.75,
+          22.78125,
+          22.1484375,
+          22.38671875,
+          22.46484375
+        ],
+        "build_median_ms": 509.5777,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.46484375,
+        "run_ms": [
+          130.1832,
+          92.662,
+          90.9432,
+          111.2256,
+          113.0927
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.44921875,
+          2.45703125,
+          4.74609375,
+          2.45703125,
+          2.43359375
+        ],
+        "run_median_ms": 111.2256,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.45703125,
+        "shipped_bytes": 2460160,
+        "output": "499999500000"
+      },
+      "rust": {
+        "build_ms": [
+          174.4817,
+          159.5192,
+          183.2698,
+          157.4205,
+          155.5707
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          11.09375,
+          11.87890625,
+          11.02734375,
+          11.03515625,
+          11.09375
+        ],
+        "build_median_ms": 159.5192,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.09375,
+        "run_ms": [
+          63.5106,
+          37.1133,
+          39.0841,
+          45.8523,
+          40.5274
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.453125,
+          2.4609375,
+          2.453125,
+          2.453125,
+          4.4453125
+        ],
+        "run_median_ms": 40.5274,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.453125,
+        "shipped_bytes": 131584,
+        "output": "499999500000"
+      }
+    },
+    "fib": {
+      "ae": {
+        "build_ms": [
+          53.6591,
+          44.1231,
+          62.6445,
+          42.0874,
+          44.0118
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          5.98046875,
+          5.9921875,
+          5.99609375,
+          6.0078125,
+          6.0
+        ],
+        "build_median_ms": 44.1231,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.99609375,
+        "run_ms": [
+          384.6717,
+          363.0046,
+          369.4772,
+          478.2,
+          365.9334
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          6.078125,
+          6.07421875,
+          6.07421875,
+          6.0703125,
+          6.07421875
+        ],
+        "run_median_ms": 369.4772,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 6.07421875,
+        "shipped_bytes": 72987,
+        "output": "102334155"
+      },
+      "go": {
+        "build_ms": [
+          524.8062,
+          490.7813,
+          544.0175,
+          500.7702,
+          479.9441
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          22.296875,
+          22.64453125,
+          22.6328125,
+          22.5859375,
+          23.16015625
+        ],
+        "build_median_ms": 500.7702,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.6328125,
+        "run_ms": [
+          548.0226,
+          532.3867,
+          503.9454,
+          531.4405,
+          547.68
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          6.07421875,
+          6.23046875,
+          6.1796875,
+          6.078125,
+          6.078125
+        ],
+        "run_median_ms": 532.3867,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 6.078125,
+        "shipped_bytes": 2468864,
+        "output": "102334155"
+      },
+      "rust": {
+        "build_ms": [
+          216.5147,
+          199.0412,
+          195.4364,
+          208.4212,
+          197.5235
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          10.96484375,
+          11.99609375,
+          11.10546875,
+          11.94140625,
+          11.0234375
+        ],
+        "build_median_ms": 199.0412,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.10546875,
+        "run_ms": [
+          325.0994,
+          358.5224,
+          309.1858,
+          305.8252,
+          307.796
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          4.24609375,
+          4.24609375,
+          4.234375,
+          4.25,
+          4.23046875
+        ],
+        "run_median_ms": 309.1858,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 4.24609375,
+        "shipped_bytes": 138240,
+        "output": "102334155"
+      }
+    },
+    "text": {
+      "ae": {
+        "build_ms": [
+          9432.514,
+          62.655,
+          44.1578,
+          41.4695,
+          42.5384
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          5.9921875,
+          5.9921875,
+          5.98828125,
+          6.03515625,
+          6.01171875
+        ],
+        "build_median_ms": 44.1578,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.9921875,
+        "run_ms": [
+          68.3749,
+          40.116,
+          37.5343,
+          39.3066,
+          39.3213
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          9.2421875,
+          8.59765625,
+          10.4296875,
+          8.59765625,
+          8.6015625
+        ],
+        "run_median_ms": 39.3213,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 8.6015625,
+        "shipped_bytes": 76564,
+        "output": "2588890\n400001\n2188890"
+      },
+      "go": {
+        "build_ms": [
+          727.4218,
+          513.0216,
+          499.3078,
+          509.1518,
+          500.7597
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          22.234375,
+          23.7109375,
+          23.29296875,
+          22.546875,
+          22.44921875
+        ],
+        "build_median_ms": 509.1518,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.546875,
+        "run_ms": [
+          140.1117,
+          106.0844,
+          103.9896,
+          99.8924,
+          99.3857
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.44140625,
+          2.453125,
+          5.140625,
+          18.6640625,
+          18.64453125
+        ],
+        "run_median_ms": 103.9896,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 5.140625,
+        "shipped_bytes": 2639872,
+        "output": "2588890\n400001\n2188890"
+      },
+      "rust": {
+        "build_ms": [
+          210.8085,
+          212.2272,
+          226.9887,
+          209.1174,
+          205.9967
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          11.01171875,
+          11.07421875,
+          11.0390625,
+          11.078125,
+          11.171875
+        ],
+        "build_median_ms": 210.8085,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.07421875,
+        "run_ms": [
+          71.5006,
+          44.2635,
+          38.5874,
+          37.1445,
+          37.7429
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          6.76171875,
+          2.6171875,
+          6.76953125,
+          2.44921875,
+          2.45703125
+        ],
+        "run_median_ms": 38.5874,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.6171875,
+        "shipped_bytes": 151552,
+        "output": "2588890\n400001\n2188890"
+      },
+      "python": {
+        "build_ms": null,
+        "build_cpu_ms": null,
+        "build_peak_mb": null,
+        "build_median_ms": null,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": null,
+        "run_ms": [
+          65.822,
+          62.2338,
+          67.0063,
+          66.6354,
+          62.4686
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          45.3046875,
+          45.80078125,
+          45.78125,
+          45.80859375,
+          44.17578125
+        ],
+        "run_median_ms": 65.822,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 45.78125,
+        "shipped_bytes": 629,
+        "output": "2588890\n400001\n2188890"
+      }
+    },
+    "textlazy": {
+      "ae": {
+        "build_ms": [
+          9146.1938,
+          79.7772,
+          45.7848,
+          43.0699,
+          42.1828
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          5.984375,
+          5.984375,
+          5.984375,
+          6.00390625,
+          5.97265625
+        ],
+        "build_median_ms": 45.7848,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.984375,
+        "run_ms": [
+          78.2196,
+          33.9872,
+          33.2393,
+          35.5009,
+          38.0193
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.4296875,
+          2.4296875,
+          2.46875,
+          2.46875,
+          8.6015625
+        ],
+        "run_median_ms": 35.5009,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.46875,
+        "shipped_bytes": 76691,
+        "output": "2588890\n400001\n2188890"
+      },
+      "go": {
+        "build_ms": [
+          555.9794,
+          500.0478,
+          503.9624,
+          503.3699,
+          529.9705
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          22.515625,
+          22.64453125,
+          22.73828125,
+          22.1484375,
+          22.42578125
+        ],
+        "build_median_ms": 503.9624,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.515625,
+        "run_ms": [
+          171.5601,
+          95.6824,
+          97.8945,
+          99.2683,
+          93.2695
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.453125,
+          2.453125,
+          2.4453125,
+          2.4453125,
+          2.44921875
+        ],
+        "run_median_ms": 97.8945,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.44921875,
+        "shipped_bytes": 2624512,
+        "output": "2588890\n400001\n2188890"
+      },
+      "rust": {
+        "build_ms": [
+          231.7773,
+          208.0887,
+          206.9853,
+          210.6006,
+          211.9812
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          10.98046875,
+          11.0,
+          11.0703125,
+          11.08984375,
+          11.03515625
+        ],
+        "build_median_ms": 210.6006,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.03515625,
+        "run_ms": [
+          79.6901,
+          43.991,
+          36.6104,
+          34.7527,
+          36.3611
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          2.44140625,
+          2.921875,
+          2.45703125,
+          2.4296875,
+          2.453125
+        ],
+        "run_median_ms": 36.6104,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 2.453125,
+        "shipped_bytes": 151552,
+        "output": "2588890\n400001\n2188890"
+      }
+    },
+    "map": {
+      "ae": {
+        "build_ms": [
+          8784.733,
+          40.958,
+          43.5045,
+          41.313,
+          44.8975
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          6.0,
+          5.9921875,
+          6.0,
+          5.9921875,
+          5.9921875
+        ],
+        "build_median_ms": 43.5045,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.9921875,
+        "run_ms": [
+          192.5,
+          154.6058,
+          145.8936,
+          143.6435,
+          149.9358
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          5.5546875,
+          5.546875,
+          5.5546875,
+          5.5546875,
+          5.5546875
+        ],
+        "run_median_ms": 149.9358,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 5.5546875,
+        "shipped_bytes": 73391,
+        "output": "draws=1000000\nkeys=10000\ndistinct=10000\ntotal=1000000\nchecksum=5001661237"
+      },
+      "go": {
+        "build_ms": [
+          526.2469,
+          509.011,
+          507.6871,
+          529.9058,
+          488.336
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          22.62109375,
+          22.4140625,
+          23.1328125,
+          22.40625,
+          22.32421875
+        ],
+        "build_median_ms": 509.011,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.4140625,
+        "run_ms": [
+          199.6389,
+          166.9474,
+          165.3468,
+          167.6266,
+          165.1378
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          11.8828125,
+          11.84375,
+          12.0,
+          11.5703125,
+          12.359375
+        ],
+        "run_median_ms": 166.9474,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 11.8828125,
+        "shipped_bytes": 2463232,
+        "output": "draws=1000000\nkeys=10000\ndistinct=10000\ntotal=1000000\nchecksum=5001661237"
+      },
+      "rust": {
+        "build_ms": [
+          322.0582,
+          321.5397,
+          338.6806,
+          324.085,
+          317.0628
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          11.04296875,
+          11.046875,
+          12.08203125,
+          11.046875,
+          11.01953125
+        ],
+        "build_median_ms": 322.0582,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.046875,
+        "run_ms": [
+          181.4545,
+          162.6877,
+          180.8355,
+          163.1158,
+          162.4634
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          5.49609375,
+          5.3984375,
+          5.38671875,
+          5.390625,
+          5.5078125
+        ],
+        "run_median_ms": 163.1158,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 5.3984375,
+        "shipped_bytes": 136704,
+        "output": "draws=1000000\nkeys=10000\ndistinct=10000\ntotal=1000000\nchecksum=5001661237"
+      },
+      "python": {
+        "build_ms": null,
+        "build_cpu_ms": null,
+        "build_peak_mb": null,
+        "build_median_ms": null,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": null,
+        "run_ms": [
+          429.8821,
+          434.9058,
+          435.2219,
+          447.4894,
+          439.7942
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          11.42578125,
+          11.48046875,
+          11.17578125,
+          11.140625,
+          11.1875
+        ],
+        "run_median_ms": 435.2219,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 11.1875,
+        "shipped_bytes": 705,
+        "output": "draws=1000000\nkeys=10000\ndistinct=10000\ntotal=1000000\nchecksum=5001661237"
+      }
+    }
+  },
+  "inputs": {
+    "text_input_bytes": 2588890,
+    "text_input_lines": 50000,
+    "sha256": {
+      "sum.ae": "543f7673223ac0b29a18388d1bb52a62eddcc742bf22f634ecd8bde2c68aaa3d",
+      "sum.go": "05d8bc536027d3cdb9a9d9b178bc5deff35f691f6aad369c574a6cb17d32e6b4",
+      "sum.rs": "f6f737d3cc9e3be9f8ae5b84fb787be2dd2b6e1348d6b664860c9bd6e573539c",
+      "fib.ae": "dd9112bc90b1109ae17318570f1773d35f8a1efa573a496be507ffd139a93695",
+      "fib.go": "42c898f0427b291e8a52fcda75202a8da782e93248e8b0ec23803e0f64f6f824",
+      "fib.rs": "8d6d7bc283a2d92b6ca3a8282176f9a02e73d983f0152e33bd6768817b58cb18",
+      "text.ae": "7b4a342c988dbe7e317a0edcf95eb76df4846aa5f1f1e6f02209dd9447817027",
+      "text.go": "e8bde6d55fba3f5e369b3eac6e284663d903418f2734e1a367197157758eef60",
+      "text.py": "8d4e781c54500ea83960314be7cd32522552cfef1675c188c69004694aea3a33",
+      "text.rs": "fa48744ba7f0123dc5ebd7e057412cd6fe1b01393e2a0bd0ef997671cf957e5e",
+      "map.ae": "ed3e16d95e64ef6a524a2bc73ee70feb9bf4380c4c129e2ee6204aa2f6ce5967",
+      "map.go": "230280662a07819c10c663b1d41bcae2ef157905b22dce7ee0f977fd82cc34d2",
+      "map.py": "53cd39bb64df2944f288adde42048faba48e3a86a963742c123edf15ba0ec0e9",
+      "map.rs": "0692651c593f45fe1484b9986ebe1dafdc1b759d6066bbc246e61fa4ad7294c5"
+    }
+  }
+}
