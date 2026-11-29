@@ -1814,10 +1814,18 @@ static int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size_t line
     if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event) != 0 && errno != EEXIST) {
         ae_net_tcp_fail("tcp_wait_read", errno, line, column);
     }
-    struct epoll_event ready[1];
-    const int n = epoll_wait(epfd, ready, 1, (int)ms);
+    struct epoll_event ready[8];
+    const int n = epoll_wait(epfd, ready, 8, (int)ms);
     if (n < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
-    return n;
+    // Only this fd's readiness counts: other sockets in the shared set
+    // (a listener on another thread, say) may be ready at the same time, and
+    // reporting their readiness as this socket's would let a drain loop
+    // read would-block and spin. Level-triggered semantics still hold for
+    // the target fd: it stays armed while data remains queued.
+    for (int at = 0; at < n; at++) {
+        if (ready[at].data.fd == fd) return 1;
+    }
+    return 0;
 #endif
 }
 static AE_INT_RESULT ae_net_tcp_accept_timeout(int64_t handle, int64_t ms, size_t line, size_t column) {
