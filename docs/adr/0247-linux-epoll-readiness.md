@@ -24,16 +24,17 @@ shapes by design, and the Windows side cannot use epoll at all.
 
 ## Decision
 
-1. **Linux readiness is a real epoll event loop, one instance per
-   thread.** `ae_net_epoll_fd` is thread-local: each thread that waits
-   lazily creates its own descriptor (`epoll_create1`) and keeps it for
-   the process lifetime (like the atomic cells; a thread's readiness
-   sockets are its own, and a process-wide instance mixed every
-   thread's sockets into every other thread's wait — observed as a
-   client wait returning on a server thread's listener event). Every
-   `tcp_wait_read` call re-arms interest with `EPOLL_CTL_ADD` under the
-   `EPOLLIN` flag, tolerating `EEXIST` (the interest is idempotent;
-   re-arming is what keeps a drain loop alive).
+1. **Linux readiness is a real epoll event loop.** Each `tcp_wait_read`
+   creates its own epoll instance (`epoll_create1`), arms interest with
+   `EPOLL_CTL_ADD` under the `EPOLLIN` flag, waits with `epoll_wait`,
+   and closes the instance on every return path. A process-wide or
+   thread-lifetime instance was tried first and rejected: a shared
+   instance mixed every thread's sockets into every other thread's wait
+   (a client wait returned on a server thread's listener event), and a
+   thread-lifetime instance leaks one descriptor per thread that ever
+   waits, with no place to hook thread exit. Per-wait instances hold no
+   descriptor between waits and keep the drain-loop semantics the
+   adapter models.
 2. **Level-triggered semantics are preserved, and only the target fd's
    readiness counts.** `EPOLLIN` stays armed while data remains queued,
    so a would-block that ends a drain round does not consume the
@@ -71,8 +72,10 @@ shapes by design, and the Windows side cannot use epoll at all.
   the interpreter can run it) `--interp`.
 - Windows binaries are unaffected (the epoll code sits behind
   `#ifndef _WIN32`); CI's Windows leg verifies that.
-- Each thread that uses readiness holds one process-lifetime epoll
-  descriptor; the timeout budget is measured with C11 `timespec_get`
-  (wall clock, so a system clock jump can extend or shorten a wait —
-  the same exposure as the other deadline surfaces, which use the OS
-  wall clock).
+- No descriptor outlives a wait: the epoll instance is created and
+  closed per `tcp_wait_read`. The cost is two extra syscalls per wait,
+  which is negligible next to the wait itself and the socket I/O it
+  gates. The timeout budget is measured with C11 `timespec_get` (wall
+  clock, so a system clock jump can extend or shorten a wait — the
+  same exposure as the other deadline surfaces, which use the OS wall
+  clock).
