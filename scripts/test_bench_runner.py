@@ -26,6 +26,22 @@ class BenchmarkRunnerTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "timed output disagreed"):
                 bench.run_workload("sum", Path(tmp), Path("compiler"), object())
 
+    def test_pure_flag_selects_the_pure_backend(self):
+        class Options:
+            release = False
+            pure = True
+
+        class Plain:
+            release = False
+            pure = False
+
+        compiler = Path("compiler")
+        pure_cmd = bench.build_commands("sum", "ae", Path("exe"), compiler, Options())
+        self.assertIn("--pure", pure_cmd)
+        self.assertNotIn("--release", pure_cmd)
+        plain_cmd = bench.build_commands("sum", "ae", Path("exe"), compiler, Plain())
+        self.assertNotIn("--pure", plain_cmd)
+
     def test_peak_pass_uses_separate_output_and_propagates_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             first, second = Path(tmp) / "first", Path(tmp) / "second"

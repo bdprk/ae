@@ -1422,3 +1422,6 @@ is identical across platforms and byte-identical across backends. Verified with
 `cargo test --test execution path_algebra_joins_names_and_parents` on Windows and on WSL Ubuntu, plus a full
 Windows gate run. CI evidence: runs 46236133349/46236931590/46237355043/46237097320 failed only at
 verification scripts (fixed in 173); 46239482266/46239645240 failed only at Linux `Test` (fixed here).
+Slice 176 (**regression test for the benchmark runner pure flag**). `bench/run.py --pure` (slice 172) had no unit
+test, while CI runs `python -m unittest discover -s scripts`; `scripts/test_bench_runner.py` now pins that the flag
+appends `--pure` to the ae build command and leaves the plain command unchanged. Verification scripts: 24/24.
