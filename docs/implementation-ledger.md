@@ -1238,3 +1238,16 @@ excluded: fib(40) would take minutes). Raw runner output for the 2026-11-29 slic
 `bench/reports/2026-11-29-windows-fib-runner.json` (ae 366 ms / Rust 310 ms / Go 510 ms median of five, measured
 while other builds shared the machine; ordering matches the isolated table in the overflow-builtin report).
 `scripts/test_bench_runner.py` stays green (3 tests).
+Slice 159 (**generated functions are `used`**, expand track) — recursion codegen.
+Program functions keep internal linkage (`static`) so two compiled programs never collide, but `static` alone
+let gcc 16.2 inline the only call site of a recursive function and keep a body that spills across every
+recursive call. The emitter now writes `AE_USED static <ret> ae_fn_N(...)` (`__attribute__((used))` under
+GCC/Clang, empty elsewhere): the definition and its symbol survive, gcc applies its partial-inlining split, and
+the recursive body gets callee-saved registers. fib(40) 0.340 → 0.199 s (-41%) on identical generated C;
+`-fno-partial-inlining` reproduces the old number and dropping `static` reproduces the new one, so the effect is
+the inliner's decision. The other four workloads are flat within noise (map -1.9%, text +0.6%, textlazy -4.1%,
+sum +5.8% of 5 ms). Evidence: `bench/reports/2026-11-29-windows-used-recursion.md` plus the before/after
+full-suite JSONs; the shared runner's ae column moves 369 → 221 ms on fib. Cost: functions gcc would delete as
+unused are now emitted (two unused one-line functions add 72 bytes). Gates: pure corpus 243/243,
+`tests/execution` 379/379, `compile_isolation` (internal linkage still asserted),
+`scripts/verify_generated_c.py --leak`.
