@@ -1470,6 +1470,7 @@ static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/epoll.h>
 // glibc hides the reentrant resolver behind feature macros under -std=c11;
 // the prototype below is the documented one, so the call stays prototyped.
 extern int gethostbyname_r(const char *name, struct hostent *ret, char *buf, size_t buflen, struct hostent **result, int *h_errnop);
@@ -1776,7 +1777,25 @@ static int ae_net_tcp_os_set_nonblocking(ae_net_tcp_socket fd, bool on) {
     return fcntl(fd, F_SETFL, flags);
 #endif
 }
-static int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms) {
+#ifndef _WIN32
+// M4.4.02: the Linux readiness path is a real epoll event loop, not a
+// one-shot poll. A single lazily-created epoll descriptor is shared by the
+// process; interest is re-armed on every wait (EPOLL_CTL_ADD, tolerant of
+// EEXIST), and epoll_wait drains the level-triggered readiness set. A
+// drain loop (wait -> try_recv until "would block" -> wait again) therefore
+// keeps receiving: interest survives the would-block round and the next
+// epoll_wait reports data that arrived meanwhile. Closed descriptors are
+// removed from the set by the kernel, so no bookkeeping is needed on close.
+static int ae_net_epoll_fd = -1;
+static int ae_net_epoll_ensure(size_t line, size_t column) {
+    if (ae_net_epoll_fd >= 0) return ae_net_epoll_fd;
+    const int fd = epoll_create1(0);
+    if (fd < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+    ae_net_epoll_fd = fd;
+    return fd;
+}
+#endif
+static int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size_t line, size_t column) {
 #ifdef _WIN32
     struct { unsigned count; ae_net_tcp_socket fd[1]; } set;
     set.count = 1;
@@ -1784,20 +1803,28 @@ static int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms) {
     struct { long seconds; long micros; } tv;
     tv.seconds = (long)(ms / 1000);
     tv.micros = (long)((ms % 1000) * 1000);
+    (void)line; (void)column;
     return ae_net_tcp_os_select_fn(0, &set, NULL, NULL, &tv);
 #else
-    struct pollfd probe;
-    probe.fd = fd;
-    probe.events = POLLIN;
-    probe.revents = 0;
-    return poll(&probe, 1, (int)ms);
+    const int epfd = ae_net_epoll_ensure(line, column);
+    struct epoll_event event;
+    memset(&event, 0, sizeof event);
+    event.events = EPOLLIN; /* level-triggered: readable while data remains */
+    event.data.fd = fd;
+    if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event) != 0 && errno != EEXIST) {
+        ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+    }
+    struct epoll_event ready[1];
+    const int n = epoll_wait(epfd, ready, 1, (int)ms);
+    if (n < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+    return n;
 #endif
 }
 static AE_INT_RESULT ae_net_tcp_accept_timeout(int64_t handle, int64_t ms, size_t line, size_t column) {
     if (handle == 0) ae_fail("tcp_accept_timeout on a closed handle", line, column);
     if (ms < 1 || ms > 3600000) ae_fail("tcp_accept_timeout expects a deadline in 1..3600000 ms", line, column);
     const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
-    const int ready = ae_net_tcp_os_wait_read(fd, ms);
+    const int ready = ae_net_tcp_os_wait_read(fd, ms, line, column);
     if (ready < 0) ae_net_tcp_fail("tcp_accept_timeout", ae_net_tcp_last_error(), line, column);
     if (ready == 0) {
         // The readiness budget expired: report the deadline outcome, and
@@ -1820,7 +1847,7 @@ static int64_t ae_net_tcp_set_nonblocking(int64_t handle, bool on, size_t line, 
 static bool ae_net_tcp_wait_read(int64_t handle, int64_t ms, size_t line, size_t column) {
     if (handle == 0) ae_fail("tcp_wait_read on a closed handle", line, column);
     if (ms < 0 || ms > 3600000) ae_fail("tcp_wait_read expects a budget in 0..3600000 ms", line, column);
-    const int ready = ae_net_tcp_os_wait_read((ae_net_tcp_socket)(intptr_t)handle, ms);
+    const int ready = ae_net_tcp_os_wait_read((ae_net_tcp_socket)(intptr_t)handle, ms, line, column);
     if (ready < 0) ae_net_tcp_fail("tcp_wait_read", ae_net_tcp_last_error(), line, column);
     return ready > 0;
 }

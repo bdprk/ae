@@ -1,0 +1,66 @@
+# ADR-0247: Linux epoll readiness loop for M4.4.02
+
+- Status: Accepted
+- Date: 2026-11-29
+- Associated Milestone: M4.4.02 (Linux epoll)
+
+## Context
+
+Slice 139 gave the language the AE-visible half of the readiness rung:
+`tcp_set_nonblocking`, `tcp_wait_read` (a one-shot `poll` on POSIX,
+`select` on Winsock) and `tcp_try_recv` (Ok data / Err "would block").
+That is enough surface for a drain loop (wait -> try_recv until
+"would block" -> wait again), but M4.4.02 asks for the **kernel event
+implementation**: interest arming and `epoll_wait` draining, not a
+per-call `poll`. The ledger audit (slice 183) kept M4.4.02 open for
+exactly this reason: "has the would-block drain but no
+epoll_ctl/epoll_wait".
+
+The runtime keeps one readiness contract behind two spellings: a
+blocking one-shot wait that returns a bool, and a nonblocking receive
+that returns data or "would block". Both backends (legacy MIR C and
+pure-MIR C) must answer identically, the interpreter refuses network
+shapes by design, and the Windows side cannot use epoll at all.
+
+## Decision
+
+1. **Linux readiness is a real epoll event loop.** `ae_net_epoll_fd` is
+   a process-lifetime lazily-created descriptor (`epoll_create1`,
+   created on first use, never closed — a single-owner-by-design
+   process-lifetime object like the atomic cells, exempt from the leak
+   check). Every `tcp_wait_read` call re-arms interest with
+   `EPOLL_CTL_ADD` under the `EPOLLIN` flag, tolerating `EEXIST`
+   (the interest is idempotent; re-arming is what keeps a drain loop
+   alive), then drains one ready event with `epoll_wait`.
+2. **Level-triggered semantics are preserved.** `EPOLLIN` stays armed
+   while data remains queued, so a would-block that ends a drain round
+   does not consume the interest: the next `epoll_wait` still reports
+   data that arrived meanwhile. This is exactly the semantics the
+   adapter models (M4.4.01) and what a drain loop needs.
+3. **Closed descriptors need no bookkeeping.** The kernel removes a
+   closed fd from every epoll set it belongs to, so `tcp_close` does
+   not have to deregister; the lazily-created epoll fd is never closed
+   because it is process-lifetime by design.
+4. **The observable surface is unchanged.** `tcp_wait_read` still
+   returns a bool within a 0..3600000 ms budget, `tcp_try_recv` still
+   returns Ok/Err("would block"), and `tcp_accept_timeout` still
+   returns Ok(handle) or Err("timed out"). Both backends answer
+   byte-identically; the interpreter keeps refusing network shapes.
+5. **Windows keeps `select` behind the same contract.** IOCP
+   submission/completion/buffer retirement is M4.4.03's rung; this ADR
+   only changes the Linux path. The `#ifdef _WIN32` branch is untouched.
+
+## Consequences
+
+- M4.4.02's kernel-event half is now implemented where the platform
+  offers it: interest arming (`EPOLL_CTL_ADD`, EEXIST-tolerant) and
+  `epoll_wait` draining, level-triggered so rearm survives a
+  would-block round.
+- `sys/epoll.h` joins the POSIX include set of both runtime spellings;
+  `poll.h` stays because other kept units may still use `poll`.
+- The drain-loop fixture (`tests/run/tcp_epoll_drain.ae`) proves the
+  interest survives a would-block round: two messages, two drain
+  rounds, byte-identical on legacy, `--release`, `--pure` and (where
+  the interpreter can run it) `--interp`.
+- Windows binaries are unaffected (the epoll code sits behind
+  `#ifndef _WIN32`); CI's Windows leg verifies that.
