@@ -1468,3 +1468,18 @@ change, and the CHANGELOG lists the fix. Verified: all seven heap-slot fixtures 
 pure backend on Windows and WSL Ubuntu, and the 245-floor corpus gate is green on both hosts —
 so the post-merge ratchet from slice 178 is valid on Linux too. Windows gates (execution,
 leak, clippy, interpreter parity, ledger-generated checklist) remain green.
+Slice 180 (**byte-oriented regex helper in std/core**, the std-layer `regex` module named in §3.2).
+`std/core/regex.ae` adds `is_match(pattern, text) -> bool` and `find_match(pattern, text) -> IntResult`
+(the match's starting byte offset, or `Err("no match")`). Syntax: literals, `.`, `^`/`$` anchors,
+`*`/`+`/`?` quantifiers, `\d`/`\w`/`\s` shorthands, `\X` escapes, and `[...]` classes with `^`
+negation and `a-z` ranges. Matching is over UTF-8 bytes, not characters; there are no capture
+groups, alternation, backreferences or `{}` counts — those belong to a full engine. The matcher
+is a recursive backtracker that reads atoms on demand from the byte vector, so it needs no
+compilation pass and no per-match heap allocation except the small run-of-matches vector for
+`*`/`+`. Two reserved-name collisions surfaced while writing it: `find` and `floor` are built-ins,
+so the entry point is `find_match` and the backtrack bound is `min_k`; `if/else` is not an
+expression, so the quantifier offset is a `var` plus a statement. Fixture
+`tests/run/regex_helpers.ae` covers anchors, classes, all three quantifiers and the shorthands,
+byte-identical on legacy, `--release`, `--pure` and `--interp`; `ae fmt --check` and
+`scripts/std_layering.py` are clean. Gates: pure corpus 246/246 (new fixture), execution 381/381,
+interpreter parity, leak, clippy.

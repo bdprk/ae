@@ -1,0 +1,179 @@
+// std/core/regex.ae
+// A small byte-oriented regular-expression matcher for the std layer.
+//
+// Supported syntax: literals, `.` (any byte), `^`/`$` anchors, `*`, `+`, `?`,
+// `\d` / `\w` / `\s` shorthands, `\X` escapes, and `[...]` classes with
+// `^` negation and `a-z` ranges. Matching is over UTF-8 bytes, not characters:
+// a `.` consumes one byte, so multi-byte characters need explicit classes or
+// literals. There is no capture group, alternation or backreference; those
+// belong to a full engine, not this zero-dependency helper.
+//
+// The matcher is a recursive backtracker over a parsed-on-demand atom stream.
+// Patterns are read straight from the byte vector, so nothing is compiled or
+// allocated per match except the small run-of-matches vector for `*`/`+`.
+
+fn is_digit_byte(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_word_byte(b: i64) -> bool {
+    if b >= 48 && b <= 57 { return true; }
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_space_byte(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13;
+}
+
+// Bytes the atom starting at `at` occupies in the pattern, or -1 if the
+// pattern is malformed (a dangling escape or an unterminated class).
+fn atom_len(pat: &vec[i64], at: i64) -> i64 {
+    let size = len(pat);
+    if at >= size { return -1; }
+    let first = pat[at];
+    if first == 92 { // backslash
+        if at + 1 >= size { return -1; }
+        return 2;
+    }
+    if first == 91 { // '['
+        var i = at + 1;
+        if i < size && pat[i] == 94 { i = i + 1; } // '^'
+        if i < size && pat[i] == 93 { i = i + 1; } // ']' as first member
+        while i < size {
+            if pat[i] == 93 { return i - at + 1; }
+            if pat[i] == 92 && i + 1 < size { i = i + 1; }
+            i = i + 1;
+        }
+        return -1;
+    }
+    return 1;
+}
+
+fn class_contains(pat: &vec[i64], at: i64, alen: i64, c: i64) -> bool {
+    var i = at + 1;
+    var negated = false;
+    if pat[i] == 94 {
+        negated = true;
+        i = i + 1;
+    }
+    var found = false;
+    // `alen` includes the closing ']'.
+    let stop = at + alen - 1;
+    while i < stop {
+        var lo = pat[i];
+        if lo == 92 && i + 1 < stop {
+            i = i + 1;
+            lo = pat[i];
+        }
+        if i + 2 < stop && pat[i + 1] == 45 && pat[i + 2] != 93 {
+            let hi = pat[i + 2];
+            if c >= lo && c <= hi { found = true; }
+            i = i + 3;
+        } else {
+            if c == lo { found = true; }
+            i = i + 1;
+        }
+    }
+    if negated { return !found; }
+    return found;
+}
+
+fn atom_matches(pat: &vec[i64], at: i64, alen: i64, c: i64) -> bool {
+    let first = pat[at];
+    if first == 46 { return true; } // '.'
+    if first == 92 { // escape
+        let kind = pat[at + 1];
+        if kind == 100 { return is_digit_byte(c); } // d
+        if kind == 119 { return is_word_byte(c); } // w
+        if kind == 115 { return is_space_byte(c); } // s
+        return c == kind;
+    }
+    if first == 91 { return class_contains(pat, at, alen, c); }
+    return c == first;
+}
+
+// Match the pattern from `pi` against the text from `ti`. Returns the text
+// offset where the match ends, or -1 when this branch cannot match.
+fn match_here(pat: &vec[i64], pi: i64, txt: &vec[i64], ti: i64) -> i64 {
+    let plen = len(pat);
+    if pi >= plen { return ti; }
+    if pat[pi] == 36 && pi + 1 == plen { // '$'
+        if ti == len(txt) { return ti; }
+        return -1;
+    }
+    let alen = atom_len(pat, pi);
+    if alen < 0 { return -1; }
+    let q = pi + alen;
+    var quant = 0; // 0 none, 1 '?', 2 '*', 3 '+'
+    if q < plen {
+        if pat[q] == 63 { quant = 1; }
+        if pat[q] == 42 { quant = 2; }
+        if pat[q] == 43 { quant = 3; }
+    }
+    var next = q;
+    if quant > 0 { next = q + 1; }
+
+    if quant == 2 || quant == 3 {
+        // Collect every reachable end offset, then backtrack greedily.
+        var ends = vec[];
+        push(ends, ti);
+        var cur = ti;
+        while cur < len(txt) && atom_matches(pat, pi, alen, txt[cur]) {
+            cur = cur + 1;
+            push(ends, cur);
+        }
+        var min_k = 0;
+        if quant == 3 { min_k = 1; }
+        if len(ends) - 1 < min_k { return -1; }
+        var k = len(ends) - 1;
+        while k >= min_k {
+            let r = match_here(pat, next, txt, ends[k]);
+            if r >= 0 { return r; }
+            k = k - 1;
+        }
+        return -1;
+    }
+    if quant == 1 {
+        if ti < len(txt) && atom_matches(pat, pi, alen, txt[ti]) {
+            let r = match_here(pat, next, txt, ti + 1);
+            if r >= 0 { return r; }
+        }
+        return match_here(pat, next, txt, ti);
+    }
+    if ti >= len(txt) { return -1; }
+    if !atom_matches(pat, pi, alen, txt[ti]) { return -1; }
+    return match_here(pat, next, txt, ti + 1);
+}
+
+// True when `pattern` matches anywhere in `text`.
+pub fn is_match(pattern: &string, text: &string) -> bool {
+    let found = find_match(pattern, text);
+    match found {
+        IntResult::Ok(at) => { return true; }
+        IntResult::Err(reason) => { return false; }
+    }
+}
+
+// Byte offset of the first match, or Err("no match").
+pub fn find_match(pattern: &string, text: &string) -> IntResult {
+    let pat = bytes(pattern);
+    let txt = bytes(text);
+    var anchored = false;
+    var start_pi = 0;
+    if len(pat) > 0 && pat[0] == 94 { // '^'
+        anchored = true;
+        start_pi = 1;
+    }
+    var start = 0;
+    while start <= len(txt) {
+        if anchored && start > 0 { break; }
+        let r = match_here(&pat, start_pi, &txt, start);
+        if r >= 0 {
+            return IntResult::Ok(start);
+        }
+        start = start + 1;
+    }
+    return IntResult::Err("no match");
+}

@@ -1,0 +1,19 @@
+true
+false
+true
+false
+true
+false
+false
+false
+true
+true
+false
+true
+true
+false
+true
+false
+\d+ -> 2
+\w+ -> 2
+\d\d -> 1
