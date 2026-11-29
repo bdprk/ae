@@ -52,7 +52,9 @@ commits attributed to the wrong account.
   another agent's files.
 - Run the narrowest test that covers the change, then
   `cargo test --workspace --locked` for cross-cutting work, then
-  `python scripts/verify_generated_c.py` for codegen/runtime changes.
+  `python scripts/verify_generated_c.py` for codegen/runtime changes, and
+  `python scripts/interp_parity.py --max 0` for anything that touches the
+  interpreter, a builtin, a runtime message or the path/container helpers.
 - Wait for the `Test` workflow to go green before merging to `main`.
 - Uncommitted work is snapshotted every 10 minutes into local
   `refs/wip/<timestamp>`; `git wip` forces a snapshot, `git wip-list`

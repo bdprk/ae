@@ -1363,3 +1363,12 @@ total and the interpreter's argv/join coverage under Changed — toolchain; and 
 filesystem/argv/zero-sign corrections under Fixed. `python scripts/diff_fuzz.py --seeds 400 --start 5000` ran
 400 random well-typed programs through the four legacy modes and the pure-MIR C backend: 400 compared, 0 skipped,
 0 failures (235.7 s, 4 jobs), so the codegen changes are exercised outside the chosen corpus as well.
+Slice 171 (**interpreter agreement becomes a merge gate, and the branch is verified on Linux**).
+`.github/workflows/test.yml` gains an "Interpreter agreement" step (`python scripts/interp_parity.py --max 0`)
+after the route-coverage ratchets: a change that makes the interpreter answer differently from the compiled
+backend now fails CI instead of relying on a survey someone remembers to run. Before adding the step the survey
+was run on Linux too, through WSL's Ubuntu with `CARGO_TARGET_DIR=/root/.cache/ae-target`: `agreed=242
+uncovered=54 diverged=0`, the same numbers Windows reports, so the gate is green on both matrix legs.
+`scripts/wsl-linux-gate.sh` (build + `verify_generated_c.py --sanitize`) also passed on this branch, covering
+the codegen changes under AddressSanitizer. `AGENTS.md`'s per-commit verification list now names the parity
+survey for changes that touch the interpreter, a builtin, a runtime message or the path/container helpers.
