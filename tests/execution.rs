@@ -3125,6 +3125,59 @@ fn path_algebra_joins_names_and_parents() {
     );
 }
 #[test]
+fn interpreter_matches_compiled_container_and_float_semantics() {
+    // Four interpreter fixes that all showed up as silent output differences:
+    // `map_inc` wrote its sum to a scratch copy, a `&mut map` parameter's
+    // mutation died with the callee, `remove_at` skipped the removed element's
+    // `Drop`, and f64 text took Rust's spelling (`1e308`) instead of the
+    // runtime's canonical one (`1e+308`).
+    let source = r#"struct Mark {
+    name: string,
+}
+
+impl Drop for Mark {
+    fn drop(&mut self) {
+        print("drop " + self.name);
+    }
+}
+
+fn fill(m: &mut map[string, i64]) {
+    let _ = map_inc(m, "a", 5);
+}
+
+fn main() {
+    var counts = map_new();
+    let _ = map_inc(counts, "k", 2);
+    let g = map_get(counts, "k");
+    match g {
+        IntResult::Ok(n) => { print(n); }
+        IntResult::Err(r) => { print("missing"); }
+    }
+    fill(&mut counts);
+    print(len(counts));
+    print(1e308);
+    print(0.000123);
+    var marks = vec[Mark { name: "a" }, Mark { name: "b" }];
+    remove_at(marks, 0);
+    print(len(marks));
+}
+"#;
+    let output = execute(source);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let compiled = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+    assert_eq!(compiled, "2\n2\n1e+308\n0.000123\ndrop a\n1\ndrop b\n");
+    let path = std::env::temp_dir().join(format!("ae-interp-parity-{}-{}.ae", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&path, source).unwrap();
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&path).arg("--interp").output().unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(interpreted.status.success(), "{}", String::from_utf8_lossy(&interpreted.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).replace("\r\n", "\n"),
+        compiled,
+        "interpreter and compiled output differ"
+    );
+}
+#[test]
 fn file_metadata_reports_size_and_missing_paths() {
     let dir = std::env::temp_dir().join(format!("ae-meta-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).unwrap();
