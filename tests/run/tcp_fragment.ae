@@ -1,0 +1,44 @@
+// tests/run/tcp_fragment.ae
+// A deterministically fragmenting peer: the server writes one byte at a time
+// with a pause between bytes, and again in 64-byte pieces for a 4 KiB frame.
+// tcp_recv_exact must reassemble both, and the elapsed time proves the client
+// really did wait through several rounds instead of reading one buffer.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        let word = "0123456789abcdef";
+        var i = 0;
+        while i < len(word) {
+            let _n = tcp_send(conn, slice(word, i, i + 1));
+            let until = now_ms() + 4;
+            while now_ms() < until {}
+            i += 1;
+        }
+        var sent = 0;
+        var step = 0;
+        while step < 64 {
+            let piece = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+            let _w = tcp_send(conn, piece);
+            sent += len(piece);
+            let until = now_ms() + 1;
+            while now_ms() < until {}
+            step += 1;
+        }
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return sent;
+    });
+    var client = tcp_connect("127.0.0.1", port);
+    let started = now_ms();
+    let frame = tcp_recv_exact(client, 16);
+    let elapsed = now_ms() - started;
+    print(frame);
+    print(len(frame));
+    print(elapsed >= 16);
+    let block = tcp_recv_exact(client, 4096);
+    print(len(block));
+    let _c = tcp_close(client);
+    print(wait(server));
+}
