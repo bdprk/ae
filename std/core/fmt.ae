@@ -1,0 +1,153 @@
+// std/core/fmt.ae
+// Text formatting helpers built on `to_string`, `slice` and rounding.
+//
+// These exist because the language has no format string: a program composes
+// output with `+`, and the pieces it needs most are number alignment,
+// fixed decimals, thousands separators and radix conversion.
+
+fn abs_i64(n: i64) -> i64 {
+    if n < 0 { return -n; }
+    return n;
+}
+
+// Decimal `n`, right-aligned in `width` columns (space fill). A value that
+// already fills the width is returned unchanged.
+pub fn align_right(n: i64, width: i64) -> string {
+    let text = to_string(n);
+    var need = width - len(text);
+    var pad = "";
+    while need > 0 {
+        pad += " ";
+        need -= 1;
+    }
+    return pad + text;
+}
+
+// Decimal `n`, left-aligned in `width` columns (space fill).
+pub fn align_left(n: i64, width: i64) -> string {
+    let text = to_string(n);
+    var need = width - len(text);
+    var pad = "";
+    while need > 0 {
+        pad += " ";
+        need -= 1;
+    }
+    return text + pad;
+}
+
+// `n` zero-padded on the left to at least `width` digits (sign first).
+pub fn zero_pad(n: i64, width: i64) -> string {
+    let text = to_string(abs_i64(n));
+    let need = width - len(text);
+    var out = "";
+    var i = 0;
+    while i < need {
+        out += "0";
+        i += 1;
+    }
+    out += text;
+    var sign = "";
+    if n < 0 { sign = "-"; }
+    return sign + out;
+}
+
+// Two-digit zero padded, for clock and date output.
+pub fn two_digits(n: i64) -> string {
+    return zero_pad(n, 2);
+}
+
+// Unsigned base-2/8/16 rendering of `n` (negative values render the sign
+// followed by the magnitude, not a two's-complement pattern).
+pub fn format_radix(n: i64, radix: i64) -> string {
+    if radix < 2 || radix > 16 { return to_string(n); }
+    if n == 0 { return "0"; }
+    var value = abs_i64(n);
+    var out = "";
+    while value > 0 {
+        let digit = value % radix;
+        out = slice("0123456789abcdef", digit, digit + 1) + to_string(out);
+        value = value / radix;
+    }
+    var sign = "";
+    if n < 0 { sign = "-"; }
+    return sign + out;
+}
+
+pub fn format_hex(n: i64) -> string {
+    return format_radix(n, 16);
+}
+
+pub fn format_octal(n: i64) -> string {
+    return format_radix(n, 8);
+}
+
+pub fn format_binary(n: i64) -> string {
+    return format_radix(n, 2);
+}
+
+// Decimal with a fixed number of fraction digits, rounded half away from zero
+// (the language's `round`). `places` is clamped to 0..=9; non-finite input
+// returns its canonical spelling ("nan", "inf", "-inf").
+pub fn format_fixed(value: f64, places: i64) -> string {
+    if value != value { return "nan"; }
+    let text = to_string(value);
+    if text == "inf" || text == "-inf" { return text; }
+    var digits = places;
+    if digits < 0 { digits = 0; }
+    if digits > 9 { digits = 9; }
+    var scale = 1.0;
+    var i = 0;
+    while i < digits {
+        scale = scale * 10.0;
+        i += 1;
+    }
+    let divisor_result = to_i64(scale);
+    match divisor_result {
+        IntResult::Ok(divisor) => {
+            let converted = to_i64(round(value * scale));
+            match converted {
+                IntResult::Ok(units) => {
+                    var sign = "";
+                    if units < 0 { sign = "-"; }
+                    let magnitude = abs_i64(units);
+                    let integer_part = magnitude / divisor;
+                    let fraction = magnitude % divisor;
+                    var out = to_string(integer_part);
+                    if digits > 0 {
+                        out += ".";
+                        out += zero_pad(fraction, digits);
+                    }
+                    return sign + out;
+                }
+                IntResult::Err(_) => { return to_string(value); }
+            }
+        }
+        IntResult::Err(_) => { return to_string(value); }
+    }
+}
+
+// Integers with `,` between every three digits: 1234567 -> "1,234,567".
+pub fn format_thousands(n: i64) -> string {
+    let text = to_string(abs_i64(n));
+    let total = len(text);
+    var out = "";
+    var i = 0;
+    while i < total {
+        if i > 0 && (total - i) % 3 == 0 {
+            out += ",";
+        }
+        out += slice(text, i, i + 1);
+        i += 1;
+    }
+    var sign = "";
+    if n < 0 { sign = "-"; }
+    return sign + out;
+}
+
+// `part / total` as a percentage with `places` fraction digits. A zero total
+// renders "0" at the requested precision instead of dividing by zero.
+pub fn format_percent(part: i64, total: i64, places: i64) -> string {
+    if total == 0 { return format_fixed(0.0, places); }
+    let ratio = to_f64(part) / to_f64(total) * 100.0;
+    return format_fixed(ratio, places);
+}

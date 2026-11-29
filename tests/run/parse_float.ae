@@ -1,0 +1,36 @@
+// tests/run/parse_float.ae
+// parse_float over the forms the lexer accepts, plus the rejections.
+use "../../std/core/parse.ae";
+
+fn show(text: &string) {
+    let parsed = parse_float(text);
+    match parsed {
+        FloatResult::Ok(value) => { print(text + " -> " + to_string(value)); }
+        FloatResult::Err(reason) => { print(text + " -> error: " + reason); }
+    }
+}
+
+fn main() {
+    show("0");
+    show("42");
+    show("-7");
+    show("+3");
+    show("3.5");
+    show(".5");
+    show("1.");
+    show("1e3");
+    show("2.5E-2");
+    show("-0.25");
+    show("0.1");
+    show("1e308");
+    show("");
+    show("-");
+    show("abc");
+    show("1x");
+    show("1.2.3");
+    show("1e");
+    show(" 1");
+    show("1e400");
+    print(parse_float_or("2.5", 0.0));
+    print(parse_float_or("oops", 9.5));
+}

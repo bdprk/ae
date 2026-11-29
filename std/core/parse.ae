@@ -1,0 +1,94 @@
+// std/core/parse.ae
+// Text -> number conversion beyond the builtin `parse_int`.
+//
+// `parse_float` accepts the decimal forms the lexer accepts for an f64
+// literal (digits, an optional fraction, an optional exponent) plus a leading
+// sign. The whole string must be consumed; anything else reports why. The
+// result is the nearest f64 the accumulation produced, which is exact for
+// every literal up to 15 significant digits.
+
+// ASCII byte helpers kept local so this module has no imports.
+fn is_digit_byte(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_space_byte(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 10 || b == 13;
+}
+
+// Parse a decimal f64 from `text`.
+//
+// Accepted: "0", "42", "-7", "+3", "3.5", ".5", "1.", "1e3", "2.5E-2".
+// Rejected (with a reason): empty input, a sign with no digits, any other
+// character, trailing text, and a magnitude that overflows f64.
+pub fn parse_float(text: &string) -> FloatResult {
+    let n = len(text);
+    if n == 0 { return FloatResult::Err("empty input"); }
+    let raw = bytes(text);
+    var i = 0;
+    var negative = false;
+    let first = raw[0];
+    if first == 45 {
+        negative = true;
+        i = 1;
+    } else if first == 43 {
+        i = 1;
+    }
+    var value = 0.0;
+    var digits = 0;
+    while i < n && is_digit_byte(raw[i]) {
+        value = value * 10.0 + to_f64(raw[i] - 48);
+        digits += 1;
+        i += 1;
+    }
+    if i < n && raw[i] == 46 {
+        i += 1;
+        var scale = 0.1;
+        while i < n && is_digit_byte(raw[i]) {
+            value = value + to_f64(raw[i] - 48) * scale;
+            scale = scale * 0.1;
+            digits += 1;
+            i += 1;
+        }
+    }
+    if digits == 0 { return FloatResult::Err("no digits"); }
+    if i < n && (raw[i] == 101 || raw[i] == 69) {
+        i += 1;
+        var exponent_negative = false;
+        if i < n && (raw[i] == 43 || raw[i] == 45) {
+            exponent_negative = raw[i] == 45;
+            i += 1;
+        }
+        var exponent = 0;
+        var exponent_digits = 0;
+        while i < n && is_digit_byte(raw[i]) {
+            if exponent < 100000 {
+                exponent = exponent * 10 + (raw[i] - 48);
+            }
+            exponent_digits += 1;
+            i += 1;
+        }
+        if exponent_digits == 0 { return FloatResult::Err("no exponent digits"); }
+        if exponent_negative {
+            value = value * pow(10.0, to_f64(-exponent));
+        } else {
+            value = value * pow(10.0, to_f64(exponent));
+        }
+    }
+    if i != n { return FloatResult::Err("trailing characters"); }
+    if negative { value = -value; }
+    if value != value { return FloatResult::Err("not a number"); }
+    if value > 1.7976931348623157e308 || value < -1.7976931348623157e308 {
+        return FloatResult::Err("out of f64 range");
+    }
+    return FloatResult::Ok(value);
+}
+
+// `parse_float` with a caller-supplied fallback instead of an error.
+pub fn parse_float_or(text: &string, fallback: f64) -> f64 {
+    let parsed = parse_float(text);
+    match parsed {
+        FloatResult::Ok(value) => { return value; }
+        FloatResult::Err(_) => { return fallback; }
+    }
+}

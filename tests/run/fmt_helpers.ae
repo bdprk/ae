@@ -1,0 +1,33 @@
+// tests/run/fmt_helpers.ae
+// Number formatting: alignment, zero padding, radix, fixed decimals,
+// thousands separators and percentages.
+use "../../std/core/fmt.ae";
+
+fn main() {
+    print("[" + align_right(42, 5) + "]");
+    print("[" + align_left(42, 5) + "]");
+    print("[" + align_right(-7, 3) + "]");
+    print(zero_pad(42, 5));
+    print(zero_pad(-42, 5));
+    print(two_digits(7));
+    print(two_digits(12));
+    print(format_hex(255));
+    print(format_hex(-255));
+    print(format_octal(8));
+    print(format_binary(10));
+    print(format_radix(0, 16));
+    print(format_fixed(3.14159, 2));
+    print(format_fixed(-3.14159, 2));
+    print(format_fixed(2.5, 0));
+    print(format_fixed(-2.5, 0));
+    print(format_fixed(0.0, 3));
+    print(format_fixed(1234.5678, 3));
+    print(format_fixed(1.0, 0));
+    print(format_fixed(0.0005, 3));
+    print(format_thousands(1234567));
+    print(format_thousands(-1000));
+    print(format_thousands(999));
+    print(format_percent(1, 4, 0));
+    print(format_percent(2, 3, 2));
+    print(format_percent(1, 0, 1));
+}
