@@ -1372,3 +1372,12 @@ uncovered=54 diverged=0`, the same numbers Windows reports, so the gate is green
 `scripts/wsl-linux-gate.sh` (build + `verify_generated_c.py --sanitize`) also passed on this branch, covering
 the codegen changes under AddressSanitizer. `AGENTS.md`'s per-commit verification list now names the parity
 survey for changes that touch the interpreter, a builtin, a runtime message or the path/container helpers.
+Slice 172 (**`--pure` in the benchmark runner, and a legacy-vs-pure re-measurement**). `bench/run.py` gained a
+`--pure` flag that builds the ae column with `ae build --pure`, so the pure-MIR C backend can be measured on the
+same five workloads with the same validation; the README names it. Running both columns on this branch
+(`reports/2026-11-29-windows-legacy-vs-pure.md`, raw JSONs linked): legacy is faster on every workload — sum 31 vs
+35 ms, fib 228 vs 251, text 46 vs 65, textlazy 41 vs 42, map 151 vs 174. The `used` attribute closed the legacy
+backend's recursion gap (fib 369 → 228 ms over the day) while the pure backend never had that problem and stayed
+near 250 ms, so the pure backend is now the slower one. The 41% `text` gap is token materialisation (the
+`textlazy` variant, which never materialises, ties within 2%), which makes string emission the first place to
+profile before the pure backend could become the default.
