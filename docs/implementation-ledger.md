@@ -1409,3 +1409,16 @@ two `Option[T]` instances and a `vec[T]` instance, byte-identical on legacy, rel
 p25 rejection set gains the three fallback cases. The language reference, grammar-inventory 5.24, the
 CHANGELOG and the master checklist's P2.5 note now describe the covered shape; only full bidirectional/HM
 inference (expected types through nested expressions) stays open.
+Slice 175 (**make the GitHub Test workflow green: cross-platform path parent, and the CI failure audit**).
+`gh run list --branch agent/expand` showed every recent push red in two waves. The first wave failed on both
+legs at "Test verification scripts": `docs/checklist.md` had been hand-edited away from the ledger (slice 173
+restored the ledger as the single source of truth and regenerated it). With that gate passing, the second wave
+failed on Linux at the `Test` step: `path_algebra_joins_names_and_parents` expected `C:/` for
+`path_parent("C:/a")`, but `crates/ae-compiler/src/runtime_ex.c` kept the drive-prefix rule under
+`#ifdef _WIN32`, so glibc answered `C:`. The pure runtime (`crates/ae-codegen-c/src/runtime.rs`) and the
+interpreter have no platform branch there, so the legacy backend was also disagreeing with them on Linux.
+The `#ifdef` is gone: drive parents now spell `C:/` on both hosts, matching the project's rule that path text
+is identical across platforms and byte-identical across backends. Verified with
+`cargo test --test execution path_algebra_joins_names_and_parents` on Windows and on WSL Ubuntu, plus a full
+Windows gate run. CI evidence: runs 46236133349/46236931590/46237355043/46237097320 failed only at
+verification scripts (fixed in 173); 46239482266/46239645240 failed only at Linux `Test` (fixed here).
