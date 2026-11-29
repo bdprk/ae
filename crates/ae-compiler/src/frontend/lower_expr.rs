@@ -2294,7 +2294,7 @@ impl<'a> Parser<'a> {
             .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.generics.struct_names, &self.generics.names))
             .collect();
         let every_param_covered = (0..def.params.len()).all(|tp| {
-            patterns.iter().any(|p| p.type_param() == Some(tp))
+            patterns.iter().any(|p| p.covers(tp))
         });
         if !callable_inference && !every_param_covered {
             return Ok(None);
@@ -2319,6 +2319,17 @@ impl<'a> Parser<'a> {
                 let Some(&(_, _, base_ty)) = self.names.get(arg_name) else {
                     continue;
                 };
+                // A borrowed map names two type parameters at once.
+                if let ParamPattern::MapRef { key, value } = pattern
+                    && fields.is_empty()
+                {
+                    if let Type::MapOf(id) | Type::MapRef(id) = base_ty {
+                        let (key_ty, value_ty) = self.ctx.map_types(id);
+                        if inferred[key].is_none() { inferred[key] = Some(key_ty); }
+                        if inferred[value].is_none() { inferred[value] = Some(value_ty); }
+                    }
+                    continue;
+                }
                 let candidate = match pattern {
                     ParamPattern::Slice(tp) | ParamPattern::SliceMut(tp) if fields.is_empty() => {
                         let elem = match base_ty {
@@ -2427,7 +2438,7 @@ impl<'a> Parser<'a> {
                         inferred[tp] = Some(inner);
                     }
                 }
-                ParamPattern::SliceMut(_) | ParamPattern::VecRef(_) | ParamPattern::Fixed => {}
+                ParamPattern::SliceMut(_) | ParamPattern::VecRef(_) | ParamPattern::MapRef { .. } | ParamPattern::Fixed => {}
             }
             prelowered[index] = Some((expr, ty));
         }
@@ -2477,6 +2488,8 @@ enum ParamPattern {
     Vec(usize),
     /// `&vec[T]` / `&mut vec[T]`: `T` is the borrowed vector's element.
     VecRef(usize),
+    /// `&map[K, V]`: the borrowed map carries both type parameters.
+    MapRef { key: usize, value: usize },
     /// `Name[T]` / `&Name[T]` with `Name` a generic declaration: `T` is
     /// inferred through the instantiation origin of the argument's concrete
     /// type (`box_get(&b)` sees `Box[Point]` and unifies `T = Point`).
@@ -2485,17 +2498,20 @@ enum ParamPattern {
 }
 
 impl ParamPattern {
-    fn type_param(self) -> Option<usize> {
+    /// Whether this parameter position names type parameter `tp`. A borrowed
+    /// map names two.
+    fn covers(self, tp: usize) -> bool {
         match self {
-            Self::Value(tp)
-            | Self::Borrow(tp)
-            | Self::BorrowMut(tp)
-            | Self::Slice(tp)
-            | Self::SliceMut(tp)
-            | Self::Vec(tp)
-            | Self::VecRef(tp)
-            | Self::Composite { tp, .. } => Some(tp),
-            Self::Fixed => None,
+            Self::Value(p)
+            | Self::Borrow(p)
+            | Self::BorrowMut(p)
+            | Self::Slice(p)
+            | Self::SliceMut(p)
+            | Self::Vec(p)
+            | Self::VecRef(p)
+            | Self::Composite { tp: p, .. } => p == tp,
+            Self::MapRef { key, value } => key == tp || value == tp,
+            Self::Fixed => false,
         }
     }
 }
@@ -2539,6 +2555,13 @@ fn classify_generic_param_pattern(
             && let Some(tp) = params.iter().position(|p| p == elem)
         {
             return ParamPattern::VecRef(tp);
+        }
+        // `&map[K, V]`: both halves must name the function's own parameters.
+        if let Some(pair) = inner.strip_prefix("map[").and_then(|s| s.strip_suffix(']'))
+            && let Some((key_name, value_name)) = pair.split_once(',')
+            && let (Some(key), Some(value)) = (params.iter().position(|p| p == key_name.trim()), params.iter().position(|p| p == value_name.trim()))
+        {
+            return ParamPattern::MapRef { key, value };
         }
         if let Some(pattern) = composite_param_pattern(inner, params, struct_names, enum_names) {
             return pattern;

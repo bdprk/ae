@@ -1,4 +1,4 @@
-// P2.5.2: bare generic call-site type inference for &T, &mut T, &[T], &mut [T], vec[T] and &vec[T].
+// P2.5.2: bare generic call-site type inference for &T, &mut T, &[T], &mut [T], vec[T], &vec[T] and &map[K, V].
 
 struct Point {
     x: i64,
@@ -58,6 +58,22 @@ fn vec_ref_first[T](v: &vec[T]) -> T {
     return v[0];
 }
 
+fn map_len[K, V](m: &map[K, V]) -> i64 {
+    return len(m);
+}
+
+fn map_first[K, V](m: &map[K, V], fallback: V) -> V {
+    let names = keys(m);
+    if len(names) == 0 {
+        return fallback;
+    }
+    let got = map_get(m, names[0]);
+    match got {
+        IntResult::Ok(n) => { return n; }
+        IntResult::Err(reason) => { return fallback; }
+    }
+}
+
 fn pair_len[T, U](s: &[T], v: vec[U]) -> i64 {
     return len(s) + len(v);
 }
@@ -113,6 +129,13 @@ fn main() {
     print(vec_ref_len(&vi));
     print(vec_ref_len(&vs));
     print(vec_ref_first(&vi));
+
+    // &map[K, V]: both type parameters come from the borrowed map
+    var counts = map_new();
+    let _c1 = map_inc(counts, "a", 3);
+    let _c2 = map_inc(counts, "b", 4);
+    print(map_len(&counts));
+    print(map_first(&counts, 0));
 
     // Multiple type parameters and fixed parameter alongside inferred
     print(pair_len(&vi, vec["x", "y"]));

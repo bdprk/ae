@@ -74,6 +74,11 @@ fn generic_borrow_slice_and_vec_inference_rejects_invalid_calls() {
             "fn rlen[T](v: &vec[T]) -> i64 { return len(v); } fn main() { let s = \"text\"; print(rlen(&s)); }",
             "argument",
         ),
+        // &map[K, V] still needs a map behind the borrow
+        (
+            "fn mlen2[K, V](m: &map[K, V]) -> i64 { return len(m); } fn main() { let v = vec[1]; print(mlen2(&v)); }",
+            "argument",
+        ),
         // Fixed parameter still checked after inferring &[T]
         (
             "fn slice_plus[T](s: &[T], extra: i64) -> i64 { return len(s) + extra; } fn main() { let vi = vec[1, 2]; print(slice_plus(&vi, \"bad\")); }",
