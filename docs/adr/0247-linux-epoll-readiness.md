@@ -24,19 +24,26 @@ shapes by design, and the Windows side cannot use epoll at all.
 
 ## Decision
 
-1. **Linux readiness is a real epoll event loop.** `ae_net_epoll_fd` is
-   a process-lifetime lazily-created descriptor (`epoll_create1`,
-   created on first use, never closed — a single-owner-by-design
-   process-lifetime object like the atomic cells, exempt from the leak
-   check). Every `tcp_wait_read` call re-arms interest with
-   `EPOLL_CTL_ADD` under the `EPOLLIN` flag, tolerating `EEXIST`
-   (the interest is idempotent; re-arming is what keeps a drain loop
-   alive), then drains one ready event with `epoll_wait`.
-2. **Level-triggered semantics are preserved.** `EPOLLIN` stays armed
-   while data remains queued, so a would-block that ends a drain round
-   does not consume the interest: the next `epoll_wait` still reports
-   data that arrived meanwhile. This is exactly the semantics the
-   adapter models (M4.4.01) and what a drain loop needs.
+1. **Linux readiness is a real epoll event loop, one instance per
+   thread.** `ae_net_epoll_fd` is thread-local: each thread that waits
+   lazily creates its own descriptor (`epoll_create1`) and keeps it for
+   the process lifetime (like the atomic cells; a thread's readiness
+   sockets are its own, and a process-wide instance mixed every
+   thread's sockets into every other thread's wait — observed as a
+   client wait returning on a server thread's listener event). Every
+   `tcp_wait_read` call re-arms interest with `EPOLL_CTL_ADD` under the
+   `EPOLLIN` flag, tolerating `EEXIST` (the interest is idempotent;
+   re-arming is what keeps a drain loop alive).
+2. **Level-triggered semantics are preserved, and only the target fd's
+   readiness counts.** `EPOLLIN` stays armed while data remains queued,
+   so a would-block that ends a drain round does not consume the
+   interest: the next `epoll_wait` still reports data that arrived
+   meanwhile. `epoll_wait` may also report other sockets of the same
+   thread that are ready at the same time; the wait filters the result
+   to the requested fd and retries under the caller's remaining budget
+   instead of treating a foreign event as this socket's timeout or
+   readiness. This is exactly the semantics the adapter models
+   (M4.4.01) and what a drain loop needs.
 3. **Closed descriptors need no bookkeeping.** The kernel removes a
    closed fd from every epoll set it belongs to, so `tcp_close` does
    not have to deregister; the lazily-created epoll fd is never closed
@@ -64,3 +71,8 @@ shapes by design, and the Windows side cannot use epoll at all.
   the interpreter can run it) `--interp`.
 - Windows binaries are unaffected (the epoll code sits behind
   `#ifndef _WIN32`); CI's Windows leg verifies that.
+- Each thread that uses readiness holds one process-lifetime epoll
+  descriptor; the timeout budget is measured with C11 `timespec_get`
+  (wall clock, so a system clock jump can extend or shorten a wait —
+  the same exposure as the other deadline surfaces, which use the OS
+  wall clock).
