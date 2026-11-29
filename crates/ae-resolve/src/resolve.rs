@@ -879,10 +879,10 @@ impl Walker<'_> {
         // `p.deref()` is spelled as a field on a pointer (the resolved
         // route's form of the method call); it yields the pointee's shape,
         // so a following field read chains through it (`p.deref().val`).
-        if let TypeSpelling::Pointer { pointee, .. } = base_shape {
-            if name == "deref" {
-                return Some((**pointee).clone());
-            }
+        if let TypeSpelling::Pointer { pointee, .. } = base_shape
+            && name == "deref"
+        {
+            return Some((**pointee).clone());
         }
         let def = match base_shape {
             TypeSpelling::Named { def } => Some(*def),

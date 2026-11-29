@@ -228,7 +228,7 @@ fn emit_statement(
             if matches!(lhs_ty, Some(TyKind::VectorRef(_)))
                 && matches!(pointee_ty, Some(TyKind::Vector(_)))
             {
-                pointee_ty = lhs_ty.clone();
+                pointee_ty = lhs_ty;
             }
             let place_expr = emit_place(body, place, types, pointee_ty)?;
             let rhs_expr = emit_rvalue(body, rvalue, lhs_ty, types, def_map, stmt.span.clone())?;

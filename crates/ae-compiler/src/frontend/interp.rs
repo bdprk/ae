@@ -2736,10 +2736,10 @@ fn eval_expr(
                 _ => return Err(Flow::Trap("internal: ptr_write through a non-pointer".to_owned())),
             };
             let written = eval_expr(env, value, locals, caller_locals, true)?;
-            if pointee.owned() {
-                if let Expr::Variable(source, ..) = &**value {
-                    locals.insert(*source, Val::Moved);
-                }
+            if pointee.owned()
+                && let Expr::Variable(source, ..) = &**value
+            {
+                locals.insert(*source, Val::Moved);
             }
             locals.insert(target, written);
             Ok(Val::Int(0))
