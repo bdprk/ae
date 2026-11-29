@@ -163,7 +163,21 @@ impl<'a> Parser<'a> {
                     let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
                     (Statement::Declare(slot, Expr::VecLit(values, ty, line, column)), ty)
                 } else {
-                    let (value, ty) = if let ae_syntax::expression::ExpressionKind::Closure { .. } = &initializer.kind {
+                    // `let x: i64 = make();` — the annotation supplies the
+                    // type parameter of a return-only generic call. Keep the
+                    // cursor for the ordinary path when the shape does not
+                    // qualify: instantiating a generic parses its body and
+                    // moves `pos` to the declaration site.
+                    let saved_pos = self.pos;
+                    let annotated = match annotation {
+                        Some(ann) => self.lower_annotation_generic_call(initializer, ann, slots)?,
+                        None => None,
+                    };
+                    if annotated.is_none() { self.pos = saved_pos; }
+                    let (value, ty) = if let Some(pair) = annotated {
+                        self.seek_scalar_offset(initializer.range.end);
+                        pair
+                    } else if let ae_syntax::expression::ExpressionKind::Closure { .. } = &initializer.kind {
                         // A closure literal: the typed closure machinery owns
                         // capture inference, the generated function, and the
                         // body route (it lowers the body through this same

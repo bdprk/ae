@@ -79,6 +79,21 @@ fn generic_borrow_slice_and_vec_inference_rejects_invalid_calls() {
             "fn mlen2[K, V](m: &map[K, V]) -> i64 { return len(m); } fn main() { let v = vec[1]; print(mlen2(&v)); }",
             "argument",
         ),
+        // A return-only generic call without an annotation stays explicit
+        (
+            "fn none_of[T]() -> Option[T] { return Option[T]::None; } fn main() { let x = none_of(); print(0); }",
+            "write its type arguments",
+        ),
+        // The annotation must name the same container as the return type
+        (
+            "fn none_of[T]() -> Option[T] { return Option[T]::None; } fn main() { let x: i64 = none_of(); print(x); }",
+            "write its type arguments",
+        ),
+        // One annotation cannot supply two type parameters
+        (
+            "fn pair[T, U]() -> Option[T] { return Option[T]::None; } fn main() { let x: Option[i64] = pair(); print(0); }",
+            "write its type arguments",
+        ),
         // Fixed parameter still checked after inferring &[T]
         (
             "fn slice_plus[T](s: &[T], extra: i64) -> i64 { return len(s) + extra; } fn main() { let vi = vec[1, 2]; print(slice_plus(&vi, \"bad\")); }",
