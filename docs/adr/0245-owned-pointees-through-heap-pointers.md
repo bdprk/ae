@@ -86,7 +86,9 @@ Staged, each stage behind the existing gates:
 ## Stage status update (2026-11-29)
 
 - **Stage 4 — landed.** The container families reached the heap slot: `vec[E]`
-  for scalar/string/`#[repr(C)]`-struct elements (layout 40/8, retag, deref as
+  for scalar/string/`#[repr(C)]`-struct elements (layout 48/8 since the
+  ADR-49 arena field was added to `ae_vec`; it was 40/8 before, and the
+  legacy `ae_strvec` still needs only 40), retag, deref as
   `VectorRef`, bound views indexing and iterating, contiguous slots through
   `offset`) and the `map[K, V]` slot through the `MapRef` borrow (grammar,
   classify, reader, mutating-call casts, unbound chains).
