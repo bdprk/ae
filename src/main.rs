@@ -87,14 +87,14 @@ fn cache_manifest_matches(entry: &Path, exe: &Path) -> bool {
 /// Publishes an entry with the executable renamed into place before its
 /// manifest: a crash between the two leaves a manifest that does not match,
 /// which the next build reads as a miss rather than as a usable entry.
-fn publish_cache(entry: &Path, exe: &Path) {
-    let Ok(bytes) = fs::read(exe) else { return };
-    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
-    if fs::create_dir_all(entry).is_err() { return; }
+fn publish_cache(entry: &Path, exe: &Path) -> bool {
+    let Ok(bytes) = fs::read(exe) else { return false };
+    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else { return false };
+    if fs::create_dir_all(entry).is_err() { return false; }
     let staging = entry.join(format!("{name}.{}.tmp", std::process::id()));
     if fs::write(&staging, &bytes).is_err() {
         let _ = fs::remove_file(&staging);
-        return;
+        return false;
     }
     // The entry is an executable: `fs::write` creates it 0644, and a cache
     // hit copies those permissions verbatim, so the bit is set before the
@@ -107,14 +107,15 @@ fn publish_cache(entry: &Path, exe: &Path) {
     let manifest = entry.join(format!("manifest.{}.tmp", std::process::id()));
     if fs::write(&manifest, format!("{} {}", bytes.len(), sha256::hex(&bytes))).is_err() {
         let _ = fs::remove_file(&staging);
-        return;
+        return false;
     }
     if fs::rename(&staging, entry.join(&name)).is_err() {
         let _ = fs::remove_file(&staging);
         let _ = fs::remove_file(&manifest);
-        return;
+        return false;
     }
     let _ = fs::rename(&manifest, entry.join("manifest"));
+    true
 }
 
 /// Cache size cap from AE_CACHE_LIMIT, in bytes. Zero or an unparseable
@@ -157,6 +158,25 @@ fn dir_used(dir: &Path) -> std::time::SystemTime {
 /// publishing; a delete that fails is not a build failure — the entry simply
 /// survives to the next prune.
 fn prune_cache(limit: u64) {
+    let (mut found, mut total) = cache_entries();
+    if total <= limit {
+        write_cache_total(total);
+        return;
+    }
+    found.sort_by_key(|(_, _, used)| *used);
+    for (path, size, _) in found {
+        if total <= limit { break; }
+        if fs::remove_dir_all(&path).is_ok() { total = total.saturating_sub(size); }
+    }
+    write_cache_total(total);
+}
+
+/// Every entry directory of both trees with its size and last use, and the
+/// bytes they hold together. Walking this is the expensive part of pruning
+/// (two stats per entry, seconds on a cache with tens of thousands of
+/// entries), so callers reach it only when the running total says the limit
+/// may have been passed.
+fn cache_entries() -> (Vec<(PathBuf, u64, std::time::SystemTime)>, u64) {
     let root = cache_root();
     let mut found: Vec<(PathBuf, u64, std::time::SystemTime)> = Vec::new();
     for sub in ["entries", "frontend"] {
@@ -168,13 +188,21 @@ fn prune_cache(limit: u64) {
             found.push((path, bytes, used));
         }
     }
-    let mut total: u64 = found.iter().map(|(_, size, _)| size).sum();
-    if total <= limit { return; }
-    found.sort_by_key(|(_, _, used)| *used);
-    for (path, size, _) in found {
-        if total <= limit { break; }
-        if fs::remove_dir_all(&path).is_ok() { total = total.saturating_sub(size); }
-    }
+    let total: u64 = found.iter().map(|(_, size, _)| size).sum();
+    (found, total)
+}
+
+/// Running total of the two cache trees, kept beside them. It is advisory: a
+/// stale or lost file costs one walk to rebuild and never changes what is
+/// served, only when the next prune runs.
+fn cache_total_path() -> PathBuf { cache_root().join("total") }
+
+fn read_cache_total() -> Option<u64> {
+    fs::read_to_string(cache_total_path()).ok()?.trim().parse::<u64>().ok()
+}
+
+fn write_cache_total(total: u64) {
+    let _ = fs::write(cache_total_path(), total.to_string());
 }
 
 fn timings_enabled() -> bool { env::var_os("AE_TIMINGS").as_deref() == Some(std::ffi::OsStr::new("1")) }
@@ -326,9 +354,26 @@ fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBu
 
     // Publishing is best effort: nothing here may turn a successful compile
     // into a failure, and a half-written entry must read as a miss.
-    if let Some(entry) = cache_entry {
-        publish_cache(&entry, &exe);
-        if let Some(limit) = cache_limit() { prune_cache(limit); }
+    if let Some(entry) = cache_entry
+        && publish_cache(&entry, &exe)
+        && let Some(limit) = cache_limit()
+    {
+        // Deciding whether to prune must not cost a walk of both trees: the
+        // running total answers it in one read, and only an over-limit total
+        // (or a lost file) pays for the scan.
+        let total = match read_cache_total() {
+            Some(total) => {
+                let total = total.saturating_add(dir_bytes(&entry));
+                write_cache_total(total);
+                total
+            }
+            None => {
+                let (_, total) = cache_entries();
+                write_cache_total(total);
+                total
+            }
+        };
+        if total > limit { prune_cache(limit); }
     }
     Ok(exe)
 }
@@ -400,6 +445,10 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
                     Err(e) => return Err(format!("clearing {}: {e}", dir.display())),
                 }
             }
+            // The running total describes the trees that just went away; a
+            // fresh one restarts at zero instead of forcing an immediate
+            // prune of the new cache.
+            write_cache_total(0);
             if !cleared { println!("cache is already empty"); }
             Ok(0)
         }

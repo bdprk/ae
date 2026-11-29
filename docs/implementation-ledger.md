@@ -1251,3 +1251,12 @@ full-suite JSONs; the shared runner's ae column moves 369 → 221 ms on fib. Cos
 unused are now emitted (two unused one-line functions add 72 bytes). Gates: pure corpus 243/243,
 `tests/execution` 379/379, `compile_isolation` (internal linkage still asserted),
 `scripts/verify_generated_c.py --leak`.
+Slice 160 (**cache size is a running total**, expand track) — a cold build no longer walks the cache.
+With `AE_CACHE_LIMIT` set, every publish called `prune_cache`, which stats every entry in both trees to learn
+their size: 18k executable entries + 82k frontend entries made a cold build wait 9 s (measured: entries=2k 0.65 s,
+18k 3.98 s, 40k 7.56 s — linear in the entry count). The driver now keeps `<cache>/total`, a running byte total
+updated on publish and rewritten by `prune_cache` (which still recounts everything, so a stale or lost file only
+changes when the next prune runs). Pruning happens only when that total exceeds the limit; `ae cache clear`
+resets it to zero. Measured on the 100k-entry cache: first build 10.6 s (one bootstrap walk), then 0.30 s per
+cold build (was 9.0 s). The seven cache tests stay green, including both prune tests (limit=1 still prunes on the
+first publish, because the total crosses it immediately).
