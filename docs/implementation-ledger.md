@@ -1191,3 +1191,14 @@ a late completion of the first (result 0, late count 1, retained 17), a refused 
 second complete, release once (`true` then `false`), and retained 0 at the end; byte-identical on legacy and
 pure. `docs/checklist.md` and the master checklist flip M4.4.01 to done.
 
+
+
+Slice 155 (**configuration**, expand track) — `std/core/ini.ae`.
+`parse(text) -> map[string, string]` reads a sectioned INI document into one flat map with
+"section.key" keys ("#" / ";" comments, [section] switches, both sides of "=" trimmed, last duplicate
+wins, inline comments deliberately kept in the value); `lookup` returns a `ReadResult`, and
+`int_or`/`bool_or`/`text_or` fall back to a caller value for an absent or unparsable key
+(`true/yes/1`, `false/no/0`). Fixture `tests/run/ini_config.ae` covers a top-level key, three
+sections, an empty value, a missing key, the three accessors and their fallbacks — byte-identical on
+legacy and pure.
+

@@ -1,0 +1,15 @@
+6
+[name]=demo
+server[host]=127.0.0.1
+server[port]=8080
+server[debug]=yes
+paths[root]=/srv/www
+paths[empty]=
+missing server.nope
+8080
+7
+9
+true
+true
+/srv/www
+fallback
