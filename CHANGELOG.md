@@ -67,6 +67,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- **Checklist honesty: M5.3.03 is open again.** A four-agent adversarial audit of the open M-items found no item that can be flipped to done, and two independent skeptics refuted M5.3.03's `[x]`: the flip (slice 134) was documentation-only, and the cited `ae-query` test is an early-cutoff test whose field assertion compares against an already-mutated baseline — it never shows the original interface fingerprint changing after a public-field edit. The `ae-query` fingerprint mechanism is real but is a sidecar that does not drive the production incremental cache. Per Hard Rule 10 (ADR-0224), the `[x]` is reverted to `[ ]`; the generated checklist now reports Prototype 153/202 and Charter-1.0 124/202.
 - **`std/core/bitwise.ae` no longer ships a placeholder.** `BitAnd for i64` used `a * b` as a stand-in "until bitwise lowering", even though the language operators `&`, `|`, `^`, `<<`, `>>` are lowered by both C backends. The i64 impls now call the real operators, and a `BitXor` trait joins `BitAnd`/`BitOr`. `tests/run/bitwise_ops.ae` pins the trait calls, the operators and shifts on all four execution routes; the existing `bitwise_traits.ae` generic-dispatch fixture still passes.
 - **`c_size_of[vec[…]]()` follows the runtime layout.** Adding the ADR-49
   `arena` field made `ae_vec` 48 bytes, but the layout query still answered 40,

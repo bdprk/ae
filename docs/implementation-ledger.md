@@ -278,7 +278,7 @@ Entry dependency: M1.1.
 
 - [x] M5.3.01. **Stable query keys.** Keep query identity stable across unrelated edits and distinct across targets. (frontend_cache unit tests: `key_ignores_unit_order` for stability, `different_compiler_identity_invalidates` and `entry_for_another_root_is_not_served` for distinctness; the key is the source-unit digest list plus the tool identity)
 - [ ] M5.3.02. **dependency recording.** Capture direct dependencies for a function referring to an imported type. (Half landed: `QueryDb::check_file` records the imported files' `PublicInterfaceFingerprint` queries as its dependencies, so an edit that changes an imported interface invalidates exactly the dependent checks and nothing else — proven by `m5_3_02_dependency_recording_captures_cross_file_edges` in crates/ae-query/tests and consumed by `ae cache query` (slice 127). The engine's queries are per file, not per function: it does not model a single function's type references, so the letter of this item (per-function edges) stays open until a finer-grained query lands.)
-- [x] M5.3.03. **fingerprints.** Change a public field and show that its interface fingerprint changes. (`public_interface_fingerprint` is deterministic over the public surface and stable across private-body/comment/whitespace edits; `m5_3_03_early_cutoff_on_private_body_and_whitespace_edits` changes `Point`'s field set (`x,y` -> `x,z`), asserts the fingerprint differs from the signature-changed one, and asserts the dependent file's `check_file` recomputes exactly then — three edits, three recompute counts. Consumed by `ae cache query` (slice 127) and `AE_QUERY_VERIFY` (slice 128).)
+- [ ] M5.3.03. **fingerprints.** Change a public field and show that its interface fingerprint changes. (Slice 183 reverted the [x] from slice 134 after an adversarial audit: that flip was documentation-only — commit `6b9a50c8` touched three markdown files and zero `.rs` — and `m5_3_03_early_cutoff_on_private_body_and_whitespace_edits` is an early-cutoff test whose decisive assertions are recompute counts 1→2→3. Its only field assertion compares `struct_changed_iface_a` against `sig_changed_iface_a`, a baseline already mutated by an unrelated public-signature edit; there is no `assert_ne!(initial_iface_a, struct_changed_iface_a)`, and `a != b && b != c` does not imply `a != c`. `public_interface_fingerprint` is real, but it hashes all struct fields regardless of visibility, lives only in the `ae-query` sidecar, and does not drive the production frontend reuse cache (ADR-0177 keys on whole source-unit digests + tool identity). The letter of the item — a dedicated test that changes a public field from the original and shows the fingerprint changing — is not met, and Hard Rule 10 / ADR-0224:12 forbids the status inflation. A focused acceptance test is the next rung.)
 - [x] M5.3.04. **invalidation.** Change a private body and compare recomputed queries with a clean build. [1.0-gap: P6.4] (`changed_unit_invalidates` and `missing_unit_invalidates` in frontend_cache; end to end, `build_cache_serves_identical_executables_and_rebuilds_on_corruption` proves a cached build produces the same executable as a clean one)
 - [x] M5.3.05. **atomic cache writes.** Interrupt a cache write and run two writers against one key. (`store` stages both files under a per-process name and renames C before the entry, so a crash between the renames leaves a pair the digest check rejects; `concurrent_cache_writers_leave_one_usable_entry` runs two builds against one cache directory and then a third that reuses the survivor)
 - [x] M5.3.06. **corruption recovery.** Truncate an entry and rebuild only affected work with clean-build-equivalent output. (`damaged_c_invalidates` truncates the C and the next lookup misses; `build_cache_serves_identical_executables_and_rebuilds_on_corruption` compares the rebuilt executable with the clean one)
@@ -1509,3 +1509,26 @@ instantiations, the operators themselves and shifts, byte-identical on legacy, `
 sources are `ae fmt`-clean and `std_layering.py` holds. Gates: pure corpus 248/248, execution
 381/381, clippy, interpreter parity, leak, route/deny ratchets, verification scripts and
 checklist regeneration.
+Slice 183 (**ledger honesty: revert M5.3.03, from the parallel open-item audit**).
+A four-agent adversarial audit (one reader each for the M4.4 / M5.1 / M5.2 / M5.3 groups,
+two independent skeptics per "done" claim, and a synthesis agent) reached a strict verdict:
+**zero defensible flips to [x]**. Most open items are partial with an explicitly missing half
+(M4.4.02 has the would-block drain but no epoll_ctl/epoll_wait; M4.4.03 has only the in-memory
+fake; M4.4.07 has slow-peer recovery but no queued-byte query; M5.1.02-05 have generated-C
+tests but no native backend; M5.1.06/08, M5.2.01/02/03 have no implementation). M5.3.02 is
+partial because the query engine records per-FILE edges, not the per-function type references
+the item asks for.
+The one item the audit initially graded "done" — M5.3.03 — was refuted by BOTH skeptics with
+line-level evidence: slice 134's flip was commit `6b9a50c8`, three markdown files and zero
+`.rs` changes; `m5_3_03_early_cutoff_on_private_body_and_whitespace_edits` is an early-cutoff
+test whose decisive assertions are recompute counts 1→2→3, and its only field assertion
+(`assert_ne!(sig_changed_iface_a, struct_changed_iface_a)`) compares against a baseline already
+mutated by an unrelated `add` signature edit — there is no `assert_ne!(initial_iface_a,
+struct_changed_iface_a)`. `public_interface_fingerprint` hashes all struct fields regardless of
+visibility, lives only in the `ae-query` sidecar, and does not drive the production frontend
+reuse cache (ADR-0177 keys on whole source-unit digests). Hard Rule 10 / ADR-0224:12 forbids
+this kind of status inflation, so the ledger row is back to `[ ]` with the audit evidence and a
+focused acceptance test named as the next rung. `docs/checklist.md` regenerates to Prototype
+153/202 and Charter-1.0 124/202 (was 154/202 and 125/202); the master checklist already kept
+M5.3.03 open, so the two documents agree again. Gates: `gen_checklist.py --check`, its unit
+tests, clippy, workspace tests, checklist regeneration.
