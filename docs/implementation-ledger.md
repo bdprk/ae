@@ -1355,3 +1355,11 @@ read that serves a plain vector already resolves through the caller frame, so th
 `tests/run/text_builder_join.ae` (a `TextBuilder` whose method joins `&self.parts` through a helper) runs under
 `--interp` with the compiled output. Interpreter parity: agreed 241 → 242, uncovered 55 → 54, diverged 0; the
 remaining uncovered programs are extern calls (26) and network calls (20), which an interpreter cannot model.
+Slice 170 (**CHANGELOG catch-up and a differential-fuzz sweep**) — the user-facing record, and evidence that the
+codegen changes hold beyond the fixtures. `CHANGELOG.md` gains entries for slices 156-169 under the existing
+`[Unreleased]` sections: the `match` value subject and the path `normalize`/`stem` helpers and the new inference
+shapes under Added; the overflow builtin, the `used` attribute (ADR-0246), the bool branch, the cache running
+total and the interpreter's argv/join coverage under Changed — toolchain; and the interpreter's container/float/
+filesystem/argv/zero-sign corrections under Fixed. `python scripts/diff_fuzz.py --seeds 400 --start 5000` ran
+400 random well-typed programs through the four legacy modes and the pure-MIR C backend: 400 compared, 0 skipped,
+0 failures (235.7 s, 4 jobs), so the codegen changes are exercised outside the chosen corpus as well.
