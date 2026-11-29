@@ -1,0 +1,37 @@
+// std/core/regex.ae: byte-oriented matching over literals, classes,
+// quantifiers and anchors.
+use "../../std/core/regex.ae";
+
+fn show(pattern: &string, text: &string) {
+    let found = find_match(pattern, text);
+    match found {
+        IntResult::Ok(at) => {
+            print(pattern + " -> " + to_string(at));
+        }
+        IntResult::Err(reason) => {
+            print(pattern + " -> none");
+        }
+    }
+}
+
+fn main() {
+    print(is_match("abc", "xxabcyy"));
+    print(is_match("abc", "xxabyy"));
+    print(is_match("^abc", "abcde"));
+    print(is_match("^abc", "xabcde"));
+    print(is_match("de$", "abcde"));
+    print(is_match("de$", "abcdef"));
+    print(is_match("a.c", "abbc"));
+    print(is_match("a.c", "ac"));
+    print(is_match("ab*c", "ac"));
+    print(is_match("ab*c", "abbbc"));
+    print(is_match("ab+c", "ac"));
+    print(is_match("ab+c", "abbc"));
+    print(is_match("ab?c", "ac"));
+    print(is_match("ab?c", "abbc"));
+    print(is_match("[a-c]+", "zzabcayy"));
+    print(is_match("[^a-c]+", "abc"));
+    show("\\d+", "ab123cd");
+    show("\\w+", "  hello!");
+    show("\\d\\d", "a12b");
+}
