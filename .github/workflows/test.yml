@@ -56,6 +56,12 @@ jobs:
         # manifest in scripts/deny_route.py lists the files the resolved
         # route already covers completely; it grows one file at a time.
         run: python scripts/deny_route.py
+      - name: Interpreter agreement
+        # Every accepted fixture and example the interpreter can run must
+        # print what the compiled backend prints; the programs it refuses
+        # (extern and network shapes) are counted, not compared. Windows and
+        # Linux both report 242 agreed / 54 uncovered / 0 diverged.
+        run: python scripts/interp_parity.py --max 0
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.
