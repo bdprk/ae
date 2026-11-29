@@ -1669,12 +1669,10 @@ fn eval_expr(
                 Val::Str(s) => s,
                 _ => return Err(Flow::Trap("internal: join separator".to_owned())),
             };
-            // A `&vec[string]` parameter joins through the cross-frame
-            // pointer model the interpreter does not carry; the compiled
-            // backends run it (the same named-trap convention as externs).
-            if *by_ref {
-                return Err(Flow::Trap("join over a &vec[string] parameter cannot run in the interpreter; run the compiled program".to_owned()));
-            }
+            // A `&vec[string]` parameter is bound as a copy of the caller's
+            // vector (the borrow argument resolves through the caller frame),
+            // so the same read answers it.
+            let _ = by_ref;
             match read_var(locals, caller_locals, *id, *line, *col)? {
                 Val::VecS(v) => Ok(Val::Str(v.join(&sep))),
                 _ => Err(Flow::Trap("internal: join on non-strvec".to_owned())),
