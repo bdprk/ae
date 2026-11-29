@@ -1316,3 +1316,15 @@ default and interp modes); the rejection set gains a repeated-parameter conflict
 non-vector argument. Gates: pure corpus 244/244, execution 380/380, interpreter parity 0 diverged, p25 2/2.
 The master checklist's P2.5 progress note now lists what infers (value, `&T`, `&mut T`, `&[T]`, `&mut [T]`,
 `vec[T]`, `&vec[T]`, `Name[T]`) and what stays open (return-only, `&map[K, V]`, local annotations).
+Slice 166 (**inference through `&map[K, V]`**, P2.5.2) — the two-parameter borrow shape.
+`fn mlen[K, V](m: &map[K, V])` had to be written with explicit type arguments: the classifier's `Name[T]` rule
+needs exactly one parameter inside the brackets, and `ParamPattern` could name only one type parameter per
+position. `ParamPattern::MapRef { key, value }` now names both: classification reads `map[K, V]` only when both
+halves are the function's own parameters, and a borrow argument infers both from the borrowed map's interned
+`(key, value)` pair (`Type::MapOf`/`MapRef`). `every_param_covered` moved from `type_param() == Some(tp)` to a
+`covers(tp)` predicate so one position can satisfy two parameters. Fixture `generic_inference_p25.ae` gains
+`map_len[K, V](&map[K, V])` and `map_first[K, V](&map[K, V], V)` (the fallback argument fixes `V` when the map is
+empty), identical in mir, tree, default and interp modes; the rejection set gains a `&map[K, V]` call with a
+vector argument. Gates: pure corpus 244/244, execution 380/380, interpreter parity 0 diverged, p25 2/2. The
+master checklist's P2.5 note lists `&map[K, V]` among the covered shapes; return-only and local-annotation
+inference stay open.
