@@ -1260,3 +1260,14 @@ changes when the next prune runs). Pruning happens only when that total exceeds 
 resets it to zero. Measured on the 100k-entry cache: first build 10.6 s (one bootstrap walk), then 0.30 s per
 cold build (was 9.0 s). The seven cache tests stay green, including both prune tests (limit=1 still prunes on the
 first publish, because the total crosses it immediately).
+Slice 161 (**path normalize/stem and interpreter path parity**, expand track).
+`std/std/path.ae` gains `stem` (the last component without its extension, leading dots kept) and
+`normalize` (collapse "." / ".." / repeated separators, "/" output on every platform, a drive prefix treated as a
+root, ".." never escaping it; the body joins its segments with the vector `join` because `body += stack[i]` is not a
+shape the body route collects). Fixture `tests/run/path_normalize.ae` prints 16 cases (empty, ".", repeated
+separators, "..", root, drive) and is byte-identical on legacy, `--release`, `--pure` and `--interp`.
+Writing it exposed a real interpreter divergence: `path_name`/`path_parent` in the interpreter used
+`rfind(separator)` and answered `""` for a trailing separator ("a/") and for a bare root instead of the C
+runtime's "a" / "/". The interpreter now walks bytes exactly like `ae_path_name_value` /
+`ae_path_parent_value`, and `path_algebra_joins_names_and_parents` runs the same source through `--interp`
+and compares byte-for-byte, with the trailing-separator, root and `C:/a` cases added. Pure gate: 244/244.
