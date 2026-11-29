@@ -1,0 +1,15 @@
+// fib.ae — the recursion/call-throughput benchmark (Shootout shape).
+//
+// fib(40) is 331160281 calls, each a two-branch recursion returning an i64.
+// Nothing else happens inside the call, so the wall clock is the cost of a
+// call: argument passing, frame setup, the two recursive calls and the add.
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn main() {
+    print(fib(40));
+}
