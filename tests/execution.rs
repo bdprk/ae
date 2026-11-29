@@ -11860,7 +11860,7 @@ fn emit_pure_c_owns_and_releases_vectors() {
         .unwrap();
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let text = String::from_utf8_lossy(&emitted.stdout);
-    assert!(text.contains("typedef struct {\n    void *data;\n    int64_t len;\n    int64_t cap;\n    int64_t elem_size;\n    void (*drop)(void *);\n} ae_vec;"), "{text}");
+    assert!(text.contains("typedef struct {\n    void *data;\n    int64_t len;\n    int64_t cap;\n    int64_t elem_size;\n    void (*drop)(void *);\n    void *arena;\n} ae_vec;"), "{text}");
     assert!(text.contains("ae_vec_push("), "{text}");
     assert!(text.contains("ae_vec_at("), "{text}");
     assert!(text.contains("ae_vec_release(&"), "{text}");

@@ -38,12 +38,13 @@ Twenty slices, each with fixtures/docs and a green verification run:
 
 ## What is half-done
 
-- **Pure backend performance.** `--pure` is slower than legacy on every
-  workload: sum 35 vs 31 ms, fib 251 vs 228, text 65 vs 46 (+41%), textlazy
-  42 vs 41, map 174 vs 151. The `text` gap is token materialisation (the lazy
-  variant ties), so the first profile target is `ae_vec_split` /
-  `ae_vec_at` + `ae_str_view` per iteration versus the legacy `ae_strvec`
-  family. Report: `bench/reports/2026-11-29-windows-legacy-vs-pure.md`.
+- **Pure backend performance.** The 41% `text` gap was traced (parallel
+  investigation: runtime diff, disassembly, staged timing) to `ae_vec_split`
+  malloc'ing and freeing each of ~400k tokens; slice 177 replaced it with the
+  legacy two-pass arena, so `text` is now 48.9 ms pure vs 49.8 ms legacy
+  (report: `bench/reports/2026-11-29-windows-pure-split-arena.md`). `--pure`
+  still trails legacy on the other workloads: sum 35 vs 31 ms, fib 251 vs 228,
+  map 174 vs 151, with textlazy tied. Those gaps are unprofiled.
 - **Open checklist items.** M4.4.02 (Linux `epoll`), M4.4.03 (Windows IOCP),
   M4.4.07 (a language-level query for bounded queued bytes), the M5.1/M5.2
   native-backend ABI steps, M7 interop/self-hosting and M8 release engineering.

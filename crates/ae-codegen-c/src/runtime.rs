@@ -392,8 +392,13 @@ typedef struct {
     int64_t cap;
     int64_t elem_size;
     void (*drop)(void *);
+    void *arena;
 } ae_vec;
-
+// Arena-backed vectors (split/lines, ADR-49): borrowed string elements point
+// into `arena`, released together with `data`. N tokens then cost two
+// allocations instead of N, with no per-element drop. NULL for every other
+// vector. The arena is separate from `data`, so a later push/realloc of the
+// element array never invalidates the borrowed token views.
 static inline ae_vec ae_vec_new(int64_t elem_size, void (*drop)(void *)) {
     ae_vec value;
     value.data = NULL;
@@ -401,6 +406,7 @@ static inline ae_vec ae_vec_new(int64_t elem_size, void (*drop)(void *)) {
     value.cap = 0;
     value.elem_size = elem_size > 0 ? elem_size : 1;
     value.drop = drop;
+    value.arena = NULL;
     return value;
 }
 static inline void ae_vec_reserve(ae_vec *v, int64_t want) {
@@ -495,13 +501,16 @@ static inline void ae_vec_release(ae_vec *v) {
         }
     }
     free(v->data);
+    free(v->arena);
     v->data = NULL;
+    v->arena = NULL;
     v->len = 0;
     v->cap = 0;
 }
 static inline ae_vec ae_vec_take(ae_vec *v) {
     ae_vec value = *v;
     v->data = NULL;
+    v->arena = NULL;
     v->len = 0;
     v->cap = 0;
     v->drop = NULL;
@@ -753,29 +762,79 @@ static inline int64_t ae_find_sep(const char *base, int64_t from, int64_t len, a
 }
 static inline ae_vec ae_vec_split(ae_str s, ae_str sep, size_t line, size_t column) {
     if (sep.len == 0) ae_fail_at("empty separator", line, column);
-    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
+    // Two passes (ADR-49): count tokens and the bytes they carry, then
+    // allocate the element array and ONE shared byte arena at exact size.
+    // Every token is a borrowed view into the arena, so N tokens cost two
+    // allocations and no per-token malloc/free (the legacy ae_split shape).
+    int64_t count = 1;
+    for (int64_t at = ae_find_sep(s.ptr, 0, s.len, sep); at >= 0;
+         at = ae_find_sep(s.ptr, at + sep.len, s.len, sep)) {
+        count += 1;
+    }
+    if (count > INT64_MAX / (int64_t)sizeof(ae_str)) ae_fail_at("vector too large", line, column);
+    int64_t bytes = (s.len - (count - 1) * sep.len) + count;
+    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), NULL);
+    out.data = ae_alloc_try((size_t)count * sizeof(ae_str));
+    if (!out.data) ae_trap("out of memory");
+    out.arena = ae_alloc_try((size_t)bytes);
+    if (!out.arena) ae_trap("out of memory");
+    out.len = count;
+    out.cap = count;
+    char *cursor = (char *)out.arena;
+    ae_str *slots = (ae_str *)out.data;
     int64_t start = 0;
-    for (;;) {
-        const int64_t at = ae_find_sep(s.ptr, start, s.len, sep);
-        if (at < 0) {
-            ae_str token = ae_str_alloc_copy(s.ptr + start, s.len - start);
-            ae_vec_push(&out, &token);
-            break;
-        }
-        ae_str token = ae_str_alloc_copy(s.ptr + start, at - start);
-        ae_vec_push(&out, &token);
+    int64_t index = 0;
+    for (int64_t at = ae_find_sep(s.ptr, 0, s.len, sep); at >= 0;
+         at = ae_find_sep(s.ptr, at + sep.len, s.len, sep)) {
+        int64_t n = at - start;
+        if (n > 0) memcpy(cursor, s.ptr + start, (size_t)n);
+        cursor[n] = 0;
+        slots[index] = ae_str_from_parts(cursor, n, false);
+        index += 1;
+        cursor += n + 1;
         start = at + sep.len;
     }
+    int64_t n = s.len - start;
+    if (n > 0) memcpy(cursor, s.ptr + start, (size_t)n);
+    cursor[n] = 0;
+    slots[index] = ae_str_from_parts(cursor, n, false);
     return out;
 }
 static inline ae_vec ae_vec_lines(ae_str s) {
-    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
+    // Same two-pass arena as ae_vec_split: one element array plus one byte
+    // arena, with borrowed views for every line.
+    int64_t count = 0;
+    int64_t bytes = 0;
     int64_t start = 0;
     while (start < s.len) {
         const char *nl = (const char *)memchr(s.ptr + start, '\n', (size_t)(s.len - start));
         const int64_t end = nl ? (int64_t)(nl - s.ptr) : s.len;
-        ae_str token = ae_str_alloc_copy(s.ptr + start, end - start);
-        ae_vec_push(&out, &token);
+        count += 1;
+        bytes += (end - start) + 1;
+        if (!nl) break;
+        start = end + 1;
+    }
+    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), NULL);
+    if (count == 0) return out;
+    out.data = ae_alloc_try((size_t)count * sizeof(ae_str));
+    if (!out.data) ae_trap("out of memory");
+    out.arena = ae_alloc_try((size_t)bytes);
+    if (!out.arena) ae_trap("out of memory");
+    out.len = count;
+    out.cap = count;
+    char *cursor = (char *)out.arena;
+    ae_str *slots = (ae_str *)out.data;
+    start = 0;
+    int64_t index = 0;
+    while (start < s.len) {
+        const char *nl = (const char *)memchr(s.ptr + start, '\n', (size_t)(s.len - start));
+        const int64_t end = nl ? (int64_t)(nl - s.ptr) : s.len;
+        int64_t n = end - start;
+        if (n > 0) memcpy(cursor, s.ptr + start, (size_t)n);
+        cursor[n] = 0;
+        slots[index] = ae_str_from_parts(cursor, n, false);
+        index += 1;
+        cursor += n + 1;
         if (!nl) break;
         start = end + 1;
     }
