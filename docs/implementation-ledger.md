@@ -1328,3 +1328,9 @@ empty), identical in mir, tree, default and interp modes; the rejection set gain
 vector argument. Gates: pure corpus 244/244, execution 380/380, interpreter parity 0 diverged, p25 2/2. The
 master checklist's P2.5 note lists `&map[K, V]` among the covered shapes; return-only and local-annotation
 inference stay open.
+Docs correction pass (**three statements the code no longer matches**): `docs/current-language.md` said `match`
+"does not accept expression subjects" (slice 156 made an enum-typed call a valid subject, materialized into a
+hidden local), that the path builtins "do not perform normalization" without mentioning the module helper
+(`std/std/path.ae` now provides `normalize` and `stem`), and listed the inferable generic parameter shapes
+without `&vec[T]`, `&map[K, V]` or single-parameter composites (slices 165/166). Each sentence now says what
+the compiler does, with the `Name[T]` composite spelled as the example rather than a std type name.
