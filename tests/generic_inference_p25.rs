@@ -64,6 +64,16 @@ fn generic_borrow_slice_and_vec_inference_rejects_invalid_calls() {
             "struct A { x: i64 } struct B { x: i64 } fn same_b[T](a: &T, b: &T) -> i64 { return 0; } fn main() { let a = A { x: 1 }; let b = B { x: 2 }; print(same_b(&a, &b)); }",
             "argument must be &struct",
         ),
+        // Repeated type parameter conflict through &vec[T]
+        (
+            "fn same_r[T](a: &vec[T], b: &vec[T]) -> i64 { return len(a) + len(b); } fn main() { let vi = vec[1]; let vs = vec[\"a\"]; print(same_r(&vi, &vs)); }",
+            "must be vec[i64]",
+        ),
+        // &vec[T] still needs a vector behind the borrow
+        (
+            "fn rlen[T](v: &vec[T]) -> i64 { return len(v); } fn main() { let s = \"text\"; print(rlen(&s)); }",
+            "argument",
+        ),
         // Fixed parameter still checked after inferring &[T]
         (
             "fn slice_plus[T](s: &[T], extra: i64) -> i64 { return len(s) + extra; } fn main() { let vi = vec[1, 2]; print(slice_plus(&vi, \"bad\")); }",

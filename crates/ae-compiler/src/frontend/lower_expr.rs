@@ -2329,6 +2329,15 @@ impl<'a> Parser<'a> {
                         };
                         elem.map(|ty| (tp, ty))
                     }
+                    ParamPattern::VecRef(tp) if fields.is_empty() => {
+                        let elem = match base_ty {
+                            Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
+                            Type::ArrayOf(id, _) => Some(self.ctx.array_elem(id)),
+                            Type::Slice(id) | Type::SliceMut(id) => Some(self.ctx.slice_elem(id)),
+                            _ => None,
+                        };
+                        elem.map(|ty| (tp, ty))
+                    }
                     ParamPattern::Borrow(tp) | ParamPattern::BorrowMut(tp) => {
                         self.resolve_borrow_place_type(base_ty, fields, elem_index.is_some()).map(|place_ty| {
                             let target = match place_ty {
@@ -2418,7 +2427,7 @@ impl<'a> Parser<'a> {
                         inferred[tp] = Some(inner);
                     }
                 }
-                ParamPattern::SliceMut(_) | ParamPattern::Fixed => {}
+                ParamPattern::SliceMut(_) | ParamPattern::VecRef(_) | ParamPattern::Fixed => {}
             }
             prelowered[index] = Some((expr, ty));
         }
@@ -2466,6 +2475,8 @@ enum ParamPattern {
     Slice(usize),
     SliceMut(usize),
     Vec(usize),
+    /// `&vec[T]` / `&mut vec[T]`: `T` is the borrowed vector's element.
+    VecRef(usize),
     /// `Name[T]` / `&Name[T]` with `Name` a generic declaration: `T` is
     /// inferred through the instantiation origin of the argument's concrete
     /// type (`box_get(&b)` sees `Box[Point]` and unifies `T = Point`).
@@ -2482,6 +2493,7 @@ impl ParamPattern {
             | Self::Slice(tp)
             | Self::SliceMut(tp)
             | Self::Vec(tp)
+            | Self::VecRef(tp)
             | Self::Composite { tp, .. } => Some(tp),
             Self::Fixed => None,
         }
@@ -2522,6 +2534,11 @@ fn classify_generic_param_pattern(
         }
         if let Some(tp) = params.iter().position(|p| p == inner) {
             return ParamPattern::Borrow(tp);
+        }
+        if let Some(elem) = inner.strip_prefix("vec[").and_then(|s| s.strip_suffix(']')).map(str::trim)
+            && let Some(tp) = params.iter().position(|p| p == elem)
+        {
+            return ParamPattern::VecRef(tp);
         }
         if let Some(pattern) = composite_param_pattern(inner, params, struct_names, enum_names) {
             return pattern;
