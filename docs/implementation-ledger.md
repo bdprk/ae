@@ -1444,3 +1444,11 @@ field. Results: `text` legacy 49.8 ms / pure 48.9 ms (was 65), `textlazy` tied a
 timing gives ratio 1.08. Evidence: `bench/reports/2026-11-29-windows-pure-split-arena.md`. Gates: pure corpus
 245/245, execution 381/381, leak gate at baseline, interpreter parity 243/54/0, plus clippy, workspace tests,
 300 differential fuzz seeds and the WSL Linux AddressSanitizer run.
+Slice 178 (**post-merge gate ratchet**). `agent/expand` was fast-forward merged into `main` at `e00cb3f8`
+(33 commits ahead of the old `716b1c51`), with the GitHub Test workflow green on both Ubuntu and Windows
+legs. The R5.1/route-ratchet convention raises the floor at the merge, so
+`tests/pure_e2e_corpus_gate.rs` now has `PASS_FLOOR = 245` (was 229, while the
+accepted corpus had already grown to 245). Gate 245/245, clippy and the
+ledger-generated checklist all remain green. The untracked `bench/fib.ae` in
+the primary checkout (an old copy of the fixture) was backed up to /tmp before
+the fast-forward; the merged file is the argv-depth version from the branch.
