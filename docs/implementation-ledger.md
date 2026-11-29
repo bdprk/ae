@@ -1216,3 +1216,16 @@ exit `Frees` releases the enum on the fall-through path and a `return` inside an
 byte-identical on legacy, `--release`, `--pure` and `--interp`, and the leak wrapper reports the trivial
 baseline (blocks 2 / bytes 73, no growth). Pure gate: 243/243 accepted fixtures (floor stays 229 until the
 next merge raises it).
+Slice 157 (**checked arithmetic through the overflow builtin**, expand track) — the `i64` hot path.
+The legacy runtime spelled `ae_add`/`ae_sub`/`ae_mul` as portable pre-checks (up to six compares per
+operation); the pure preamble did the same for every width. Both now emit `__builtin_add_overflow` /
+`__builtin_sub_overflow` / `__builtin_mul_overflow` behind a `__GNUC__ || __clang__` guard, which gcc lowers to
+`add` + `jo` (the carry flag the portable form cannot see); the pre-check stays as the fallback so other C
+compilers keep working. Semantics are unchanged: the diagnostic, its line/column and the exit status are the
+same on the same inputs. `bench/fib.ae` now reads its depth from argv (a literal 40 lets gcc constant-fold the
+whole program away), and `bench/reports/2026-11-29-windows-fib-overflow-builtin.md` (+ raw JSON) records the
+measurement: fib(40) legacy 0.444 → 0.344 s (-22%), pure 0.267 s, Rust `-C overflow-checks=on` 0.341 s,
+Rust `-O` 0.210 s, gcc -O2 unchecked 0.144 s, Go 0.432 s — i.e. ae's checked arithmetic now runs at the price
+Rust pays for the same checks, and both ae backends beat Go's default build. Gate: pure corpus 243/243,
+`tests/execution` 379/379, `scripts/verify_generated_c.py --leak` clean (bounds trap still exits with the
+positioned message).

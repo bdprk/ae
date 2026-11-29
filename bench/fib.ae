@@ -1,8 +1,10 @@
 // fib.ae — the recursion/call-throughput benchmark (Shootout shape).
 //
-// fib(40) is 331160281 calls, each a two-branch recursion returning an i64.
+// fib(40) is ~331M calls, each a two-branch recursion returning an i64.
 // Nothing else happens inside the call, so the wall clock is the cost of a
 // call: argument passing, frame setup, the two recursive calls and the add.
+// The depth is read from argv so the C backend's optimizer cannot constant-fold
+// the whole computation away (gcc -O2 does exactly that with a literal 40).
 fn fib(n: i64) -> i64 {
     if n < 2 {
         return n;
@@ -11,5 +13,13 @@ fn fib(n: i64) -> i64 {
 }
 
 fn main() {
-    print(fib(40));
+    let argv = args();
+    var depth = 40;
+    if len(argv) > 1 {
+        match parse_int(argv[1]) {
+            IntResult::Ok(value) => { depth = value; }
+            IntResult::Err(reason) => { depth = 40; }
+        }
+    }
+    print(fib(depth));
 }

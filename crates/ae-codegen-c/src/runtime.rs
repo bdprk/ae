@@ -50,6 +50,16 @@ pub(crate) fn emit_preamble(out: &mut String) {
          }\n\n",
     );
 
+    // GCC and Clang lower `__builtin_*_overflow` to the hardware overflow
+    // flag (a `jo` right after the operation on x86-64). The checked
+    // arithmetic helpers below use it when it exists; the portable
+    // pre-check stays as the fallback for every other C compiler.
+    out.push_str(
+        "#if defined(__GNUC__) || defined(__clang__)\n\
+         #define AE_BUILTIN_OVERFLOW 1\n\
+         #endif\n\n",
+    );
+
     // Printers and process exit. The formats mirror the legacy runtime: one
     // canonical spelling per value, so fixture stdout compares byte-for-byte
     // with the main backend.
@@ -4227,6 +4237,28 @@ fn emit_int_method_helpers(out: &mut String, ity: IntTy) {
     }
 }
 
+/// One checked `+`, `-` or `*` helper. GCC and Clang lower
+/// `__builtin_*_overflow` to the hardware overflow flag (a `jo` after the
+/// operation on x86-64); the portable pre-check needs several compares and a
+/// branch. Both forms raise the same diagnostic under exactly the same
+/// condition, so which one a build uses is invisible to a program.
+fn emit_checked_binop(out: &mut String, c_ty: &str, helper: &str, builtin: &str, portable: &str) {
+    let _ = writeln!(
+        out,
+        "static inline {c_ty} ae_{helper}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
+         #ifdef AE_BUILTIN_OVERFLOW\n\
+             {c_ty} result;\n\
+             if ({builtin}(a, b, &result)) {{\n\
+                 ae_fail_at(\"integer overflow\", line, column);\n\
+             }}\n\
+             return result;\n\
+         #else\n\
+             {portable}\n\
+         #endif\n\
+         }}"
+    );
+}
+
 fn emit_int_helpers(out: &mut String, ity: IntTy) {
     let name = ity.name();
     let c_ty = ity.c_name();
@@ -4240,36 +4272,45 @@ fn emit_int_helpers(out: &mut String, ity: IntTy) {
     };
 
     if ity.signed() {
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_add_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if ((b > 0 && a > {max_expr} - b) || (b < 0 && a < {min_expr} - b)) {{\n\
-                     ae_fail_at(\"integer overflow\", line, column);\n\
+            c_ty,
+            &format!("add_{name}"),
+            "__builtin_add_overflow",
+            &format!(
+                "if ((b > 0 && a > {max_expr} - b) || (b < 0 && a < {min_expr} - b)) {{\n\
+                 ae_fail_at(\"integer overflow\", line, column);\n\
                  }}\n\
-                 return ({c_ty})((uint64_t)a + (uint64_t)b);\n\
-             }}"
+                 return ({c_ty})((uint64_t)a + (uint64_t)b);"
+            ),
         );
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_sub_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if ((b < 0 && a > {max_expr} + b) || (b > 0 && a < {min_expr} + b)) {{\n\
-                     ae_fail_at(\"integer overflow\", line, column);\n\
+            c_ty,
+            &format!("sub_{name}"),
+            "__builtin_sub_overflow",
+            &format!(
+                "if ((b < 0 && a > {max_expr} + b) || (b > 0 && a < {min_expr} + b)) {{\n\
+                 ae_fail_at(\"integer overflow\", line, column);\n\
                  }}\n\
-                 return ({c_ty})((uint64_t)a - (uint64_t)b);\n\
-             }}"
+                 return ({c_ty})((uint64_t)a - (uint64_t)b);"
+            ),
         );
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_mul_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if (a > 0) {{\n\
-                     if (b > 0 && a > {max_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
-                     if (b < 0 && b < {min_expr} / a) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+            c_ty,
+            &format!("mul_{name}"),
+            "__builtin_mul_overflow",
+            &format!(
+                "if (a > 0) {{\n\
+                 if (b > 0 && a > {max_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 if (b < 0 && b < {min_expr} / a) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
                  }} else if (a < 0) {{\n\
-                     if (b > 0 && a < {min_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
-                     if (b < 0 && b < {max_expr} / a) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 if (b > 0 && a < {min_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 if (b < 0 && b < {max_expr} / a) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
                  }}\n\
-                 return ({c_ty})((int64_t)a * (int64_t)b);\n\
-             }}"
+                 return ({c_ty})((int64_t)a * (int64_t)b);"
+            ),
         );
         let _ = writeln!(
             out,
@@ -4319,26 +4360,29 @@ fn emit_int_helpers(out: &mut String, ity: IntTy) {
              }}\n"
         );
     } else {
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_add_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if (a > {max_expr} - b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
-                 return ({c_ty})(a + b);\n\
-             }}"
+            c_ty,
+            &format!("add_{name}"),
+            "__builtin_add_overflow",
+            &format!("if (a > {max_expr} - b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 return ({c_ty})(a + b);"),
         );
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_sub_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if (a < b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
-                 return ({c_ty})(a - b);\n\
-             }}"
+            c_ty,
+            &format!("sub_{name}"),
+            "__builtin_sub_overflow",
+            &format!("if (a < b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 return ({c_ty})(a - b);"),
         );
-        let _ = writeln!(
+        emit_checked_binop(
             out,
-            "static inline {c_ty} ae_mul_{name}({c_ty} a, {c_ty} b, size_t line, size_t column) {{\n\
-                 if (b != 0 && a > {max_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
-                 return ({c_ty})(a * b);\n\
-             }}"
+            c_ty,
+            &format!("mul_{name}"),
+            "__builtin_mul_overflow",
+            &format!("if (b != 0 && a > {max_expr} / b) {{ ae_fail_at(\"integer overflow\", line, column); }}\n\
+                 return ({c_ty})(a * b);"),
         );
         let _ = writeln!(
             out,
