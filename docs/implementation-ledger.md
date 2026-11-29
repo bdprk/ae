@@ -1348,3 +1348,10 @@ arguments after index 0. (2) `min`/`max` compared with `<`/`>`, which returns th
 uncovered=55 (the interpreter refuses heap/extern/network shapes with "cannot run in the interpreter"),
 diverged=0. `tests/execution.rs` pins the argv shape in
 `interpreter_receives_the_program_command_line`. Gates: execution 381/381, pure corpus 244/244.
+Slice 169 (**`join` over a borrowed string vector in the interpreter**). `join(parts, sep)` where `parts` is a
+`&vec[string]` parameter trapped with "join over a &vec[string] parameter cannot run in the interpreter", a gate
+left over from before borrow arguments were bound as a copy of the caller's value (slice 168's copy-back). The
+read that serves a plain vector already resolves through the caller frame, so the gate is gone and
+`tests/run/text_builder_join.ae` (a `TextBuilder` whose method joins `&self.parts` through a helper) runs under
+`--interp` with the compiled output. Interpreter parity: agreed 241 → 242, uncovered 55 → 54, diverged 0; the
+remaining uncovered programs are extern calls (26) and network calls (20), which an interpreter cannot model.
