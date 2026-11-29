@@ -2365,11 +2365,11 @@ static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size
     // Keep waiting until this fd is ready or the budget expires; foreign
     // ready events stay queued for their owners.
     int outcome = 0;
-    struct timespec start;
-    timespec_get(&start, TIME_UTC);
+    struct timespec start = { 0, 0 };
+    (void)timespec_get(&start, TIME_UTC);
     for (;;) {
-        struct timespec now;
-        timespec_get(&now, TIME_UTC);
+        struct timespec now = start;
+        (void)timespec_get(&now, TIME_UTC);
         int64_t elapsed = (int64_t)(now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
         int64_t remaining = ms - elapsed;
         if (remaining < 0) remaining = 0;
