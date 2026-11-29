@@ -1,0 +1,13 @@
+[a]|[b]|[c]
+[]|[]|[]
+[x,y]|[z]
+[he said "hi"]|[2]
+[]
+[a]|[]
+[ b ]|[ c ]
+plain,"with,comma","with ""quote""",
+[plain]|[with,comma]|[with "quote"]|[]
+3
+2
+2
+2

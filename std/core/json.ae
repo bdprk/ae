@@ -1,0 +1,245 @@
+// std/core/json.ae
+// JSON on top of the `json_get`/`json_int`/`json_bool` path-query builtins.
+//
+// The language has no recursive type yet, so this module does not build a
+// document tree. It covers the other two thirds of real JSON work: validating
+// a document (a recursive-descent scanner over bytes) and writing one
+// (escaping plus a small array/object composer). Reading stays with the
+// path-query builtins; an existing document is never copied.
+
+// Scanner state: where the scan stopped, whether it succeeded, and why not.
+struct Scan {
+    at: i64,
+    ok: bool,
+    error: string,
+}
+
+fn scan_of(at: i64, error: &string) -> Scan {
+    return Scan { at: at, ok: false, error: to_string(error) };
+}
+
+fn ok_scan(at: i64) -> Scan {
+    return Scan { at: at, ok: true, error: "" };
+}
+
+fn skip_ws(raw: &vec, at: i64) -> i64 {
+    var i = at;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            i += 1;
+        } else {
+            return i;
+        }
+    }
+    return i;
+}
+
+fn hex_digit_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    if b >= 65 && b <= 70 { return b - 55; }
+    return -1;
+}
+
+fn scan_string(raw: &vec, at: i64) -> Scan {
+    if at >= len(raw) { return scan_of(at, "unterminated string"); }
+    if raw[at] != 34 { return scan_of(at, "expected string"); }
+    var i = at + 1;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { return ok_scan(i + 1); }
+        if b < 32 { return scan_of(i, "control character in string"); }
+        if b == 92 {
+            i += 1;
+            if i >= len(raw) { return scan_of(i, "unterminated escape"); }
+            let e = raw[i];
+            if e == 34 || e == 92 || e == 47 || e == 98 || e == 102 || e == 110 || e == 114 || e == 116 {
+                i += 1;
+            } else if e == 117 {
+                if i + 4 >= len(raw) { return scan_of(i, "short \\u escape"); }
+                var k = 1;
+                while k <= 4 {
+                    if hex_digit_value(raw[i + k]) < 0 { return scan_of(i + k, "bad \\u digit"); }
+                    k += 1;
+                }
+                i += 5;
+            } else {
+                return scan_of(i, "bad escape");
+            }
+        } else {
+            i += 1;
+        }
+    }
+    return scan_of(i, "unterminated string");
+}
+
+fn scan_number(raw: &vec, at: i64) -> Scan {
+    var i = at;
+    if i < len(raw) && raw[i] == 45 { i += 1; }
+    if i >= len(raw) { return scan_of(i, "short number"); }
+    if raw[i] == 48 {
+        i += 1;
+    } else if raw[i] >= 49 && raw[i] <= 57 {
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    } else {
+        return scan_of(i, "expected digit");
+    }
+    if i < len(raw) && raw[i] == 46 {
+        i += 1;
+        if i >= len(raw) || raw[i] < 48 || raw[i] > 57 { return scan_of(i, "expected fraction digit"); }
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    }
+    if i < len(raw) && (raw[i] == 101 || raw[i] == 69) {
+        i += 1;
+        if i < len(raw) && (raw[i] == 43 || raw[i] == 45) { i += 1; }
+        if i >= len(raw) || raw[i] < 48 || raw[i] > 57 { return scan_of(i, "expected exponent digit"); }
+        while i < len(raw) && raw[i] >= 48 && raw[i] <= 57 { i += 1; }
+    }
+    return ok_scan(i);
+}
+
+fn literal_at(raw: &vec, at: i64, word: &string) -> bool {
+    let want = bytes(word);
+    if at + len(want) > len(raw) { return false; }
+    var i = 0;
+    while i < len(want) {
+        if raw[at + i] != want[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+fn scan_value(raw: &vec, at: i64, depth: i64) -> Scan {
+    if depth > 128 { return scan_of(at, "nesting too deep"); }
+    let i = skip_ws(raw, at);
+    if i >= len(raw) { return scan_of(i, "unexpected end"); }
+    let b = raw[i];
+    if b == 123 {
+        var j = skip_ws(raw, i + 1);
+        if j < len(raw) && raw[j] == 125 { return ok_scan(j + 1); }
+        while true {
+            let key = scan_string(raw, skip_ws(raw, j));
+            let key_at = key.at;
+            let key_ok = key.ok;
+            if !key_ok { return key; }
+            j = skip_ws(raw, key_at);
+            if j >= len(raw) || raw[j] != 58 { return scan_of(j, "expected ':'"); }
+            j = skip_ws(raw, j + 1);
+            let value = scan_value(raw, j, depth + 1);
+            let value_at = value.at;
+            let value_ok = value.ok;
+            if !value_ok { return value; }
+            j = skip_ws(raw, value_at);
+            if j < len(raw) && raw[j] == 44 { j = skip_ws(raw, j + 1); continue; }
+            if j < len(raw) && raw[j] == 125 { return ok_scan(j + 1); }
+            return scan_of(j, "expected ',' or '}'");
+        }
+    }
+    if b == 91 {
+        var j = skip_ws(raw, i + 1);
+        if j < len(raw) && raw[j] == 93 { return ok_scan(j + 1); }
+        while true {
+            let value = scan_value(raw, j, depth + 1);
+            let value_at = value.at;
+            let value_ok = value.ok;
+            if !value_ok { return value; }
+            j = skip_ws(raw, value_at);
+            if j < len(raw) && raw[j] == 44 { j = skip_ws(raw, j + 1); continue; }
+            if j < len(raw) && raw[j] == 93 { return ok_scan(j + 1); }
+            return scan_of(j, "expected ',' or ']'");
+        }
+    }
+    if b == 34 { return scan_string(raw, i); }
+    if b == 116 {
+        if literal_at(raw, i, "true") { return ok_scan(i + 4); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 102 {
+        if literal_at(raw, i, "false") { return ok_scan(i + 5); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 110 {
+        if literal_at(raw, i, "null") { return ok_scan(i + 4); }
+        return scan_of(i, "bad literal");
+    }
+    if b == 45 || (b >= 48 && b <= 57) { return scan_number(raw, i); }
+    return scan_of(i, "unexpected character");
+}
+
+// Validate a document. Ok(end) reports the byte offset just past it.
+pub fn validate(text: &string) -> IntResult {
+    let raw = bytes(text);
+    let head = scan_value(&raw, 0, 0);
+    if !head.ok { return IntResult::Err(slice(head.error, 0, len(head.error))); }
+    let end = skip_ws(&raw, head.at);
+    if end != len(raw) { return IntResult::Err("trailing characters"); }
+    return IntResult::Ok(end);
+}
+
+// Escape a string for a JSON document (without the surrounding quotes).
+pub fn escape(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { out += "\\\""; }
+        else if b == 92 { out += "\\\\"; }
+        else if b == 10 { out += "\\n"; }
+        else if b == 13 { out += "\\r"; }
+        else if b == 9 { out += "\\t"; }
+        else if b < 32 {
+            out += "\\u00";
+            out += slice("0123456789abcdef", b / 16, b / 16 + 1);
+            out += slice("0123456789abcdef", b % 16, b % 16 + 1);
+        }
+        else { out += slice(text, i, i + 1); }
+        i += 1;
+    }
+    return out;
+}
+
+// A complete JSON string literal, quotes included.
+pub fn quote(text: &string) -> string {
+    return "\"" + escape(text) + "\"";
+}
+
+// "name":value where value is already JSON text.
+pub fn field(name: &string, value: &string) -> string {
+    return quote(name) + ":" + to_string(value);
+}
+
+// Compose an object from pre-rendered members, in the order given.
+pub fn object(members: &vec[string]) -> string {
+    var out = "{";
+    var i = 0;
+    while i < len(members) {
+        if i > 0 { out += ","; }
+        out += slice(members[i], 0, len(members[i]));
+        i += 1;
+    }
+    out += "}";
+    return out;
+}
+
+pub fn array(items: &vec[string]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(items) {
+        if i > 0 { out += ","; }
+        out += slice(items[i], 0, len(items[i]));
+        i += 1;
+    }
+    out += "]";
+    return out;
+}
+
+// A finite f64 as JSON text; NaN and infinities render as null, the spelling
+// JSON has for "no number".
+pub fn number(value: f64) -> string {
+    if value != value { return "null"; }
+    let text = to_string(value);
+    if text == "inf" || text == "-inf" { return "null"; }
+    return text;
+}

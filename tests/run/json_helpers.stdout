@@ -1,0 +1,20 @@
+ok 2
+ok 2
+ok 46
+err unexpected character
+err expected ':'
+err bad literal
+err trailing characters
+err unterminated string
+ok 18
+err expected ',' or ']'
+plain
+a\"b\\c
+line\nbreak
+"hi"
+"k":"v"
+6.5
+null
+null
+{"name":"ada","age":36,"tags":["x","y"]}
+ok 40

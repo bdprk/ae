@@ -65,7 +65,7 @@ pub fn format_radix(n: i64, radix: i64) -> string {
     var out = "";
     while value > 0 {
         let digit = value % radix;
-        out = slice("0123456789abcdef", digit, digit + 1) + to_string(out);
+        out = slice("0123456789abcdef", digit, digit + 1) + slice(out, 0, len(out));
         value = value / radix;
     }
     var sign = "";
