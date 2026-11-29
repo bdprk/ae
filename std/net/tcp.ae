@@ -55,6 +55,11 @@ impl TcpStream {
     pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
         return tcp_recv_timeout(self.handle, limit, ms);
     }
+    // Read exactly `want` bytes, looping over partial reads; an orderly close
+    // before that many bytes arrive returns what arrived.
+    pub fn recv_exact(&self, want: i64) -> string {
+        return tcp_recv_exact(self.handle, want);
+    }
     // Nonblocking receive: Ok(data) (empty at EOF) or Err("would block").
     pub fn try_recv(&self, limit: i64) -> ReadResult {
         return tcp_try_recv(self.handle, limit);

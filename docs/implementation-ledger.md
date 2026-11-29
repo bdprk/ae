@@ -1103,3 +1103,65 @@ Slice 146 (M4.4 UDP deadlines) — **`udp_recv_timeout`.** The datagram surface 
 Slice 147 (stdlib breadth) — **`std/core/string_utils.ae`.** Five text helpers written over the builtin string surface, every result a fresh owned string and every input a borrowed view: `replace_all(text, from, to)` replaces non-overlapping occurrences left to right (an empty needle returns a copy), `repeat(text, n)` concatenates n copies (n ≤ 0 is empty), `pad_left`/`pad_right(text, width, fill)` pad to a byte width, and `count_occurrences(text, needle)` counts non-overlapping matches (an empty needle counts 0). The implementation uses `find` over `slice(...)` views and `to_string` to materialize each piece, so it exercises view→owned conversions and repeated concatenation without any new builtins. Fixture `tests/run/string_utils.ae`: `a+b+c`, `abc` (empty needle), `ba` (non-overlapping `aa`→`b` in `aaa`), `ababab`, `007`, `x..`, and `2` (banana/an), byte-identical on legacy, `--release` and pure; pure corpus gate **227/227** (floor 226 → 227); the leak gate's case ends at the trivial baseline (every intermediate concatenation frees).
 
 Slice 148 (network error paths) — **trap fixtures for malformed network inputs, and two pure-backend fixes they exposed.** `tests/run/net_bad_host.ae` connects to `300.1.1.1` and must trap `IPv4 octet out of range` at the connect call; `tests/run/net_bad_payload.ae` builds a 65576-byte datagram and must trap `udp_send_to payload limit is 65507 bytes`. Writing them exposed two real pure-backend defects. (1) The pure emitter released owned string temporaries **before** the intrinsic call in `tcp_connect`, `tcp_send` and `udp_send_to` (the release loop ran before `finish_value` wrote the call), so a temporary argument reached the runtime as an empty string: the oversized datagram was silently sent as zero bytes, and a temporary host would resolve as the empty name. The three arms now use `finish_value_releasing` (call/assignment first, releases after). (2) The pure network intrinsics carried no source span, so their traps reported `0:0`; the span is now applied after the arms lower their operands (applying it before would let a materialized argument temporary consume the pending span). Both fixtures trap with the legacy position and text on the pure route now (`4:18` and `8:13`), byte-identical to legacy; corpus gate floor 227 → **229/229**; the fixtures also flow through `run_snapshots` (legacy and release) and the pure corpus gate's trap comparison.
+
+
+## Expand track — stdlib and network breadth (2026-11-29, branch `agent/expand`)
+
+These slices extend the usable surface; they do not change the language's
+checking rules. Every new module is pure AE over existing builtins, so no
+compiler intrinsic or runtime unit was added.
+
+Slice 149 (**text conversion**) — `std/core/parse.ae` and `std/core/fmt.ae`.
+`parse_float(text) -> FloatResult` accepts the decimal forms the lexer accepts
+for an f64 literal (sign, digits, fraction, exponent), requires the whole
+string, and reports why it rejected the input ("empty input", "no digits",
+"trailing characters", "no exponent digits", "out of f64 range");
+`parse_float_or(text, fallback)` is the infallible form. `fmt.ae` covers the
+formatting the language has no format string for: `align_left`/`align_right`,
+`zero_pad`, `two_digits`, `format_radix`/`format_hex`/`format_octal`/
+`format_binary`, `format_fixed(value, places)` (round half away from zero,
+0..=9 places, non-finite input keeps its canonical spelling),
+`format_thousands` and `format_percent`. Fixtures `parse_float.ae` and
+`fmt_helpers.ae`, byte-identical on legacy and pure.
+
+Slice 150 (**HTTP/1.1**) — `std/net/http.ae` over the native TCP layer.
+`get`/`post`/`request` open one connection and read the response;
+`read_response` parses the status line and headers into a lower-cased
+`map[string, string]` and frames the body by Content-Length, chunked transfer
+(`decode_chunked`) or connection close, reporting malformed input in the
+`error` field instead of trapping. The server side mirrors it: `read_request`
+parses a request including a Content-Length body, `respond` writes status,
+reason, content type and body, and `accept_request` adopts one connection.
+`header`/`request_header` look a name up case-insensitively. Fixtures
+`http_client.ae` (200 with Content-Length, chunked, and close-framed 404) and
+`http_server.ae` (POST with body, echoed back as 201), byte-identical on
+legacy and pure over loopback. Scope: no TLS, no keep-alive pool, no chunked
+request bodies, listeners remain loopback-only.
+
+Slice 151 (**data helpers**) — `std/core/json.ae`, `std/core/csv.ae`,
+`std/core/timefmt.ae`. JSON adds the two thirds the path-query builtins do not
+cover: `validate` is a recursive-descent scanner over the raw bytes (strings
+with escapes and \u digits, numbers, literals, nesting limit 128) returning
+`IntResult` with the end offset or the first refusal; `escape`/`quote`/
+`field`/`object`/`array`/`number` compose a document (NaN and infinities
+render as `null`). CSV implements RFC 4180 splitting and quoting
+(`split_line`, `format_field`, `join_line`, `split_records`). Timefmt turns
+epoch seconds into `YYYY-MM-DD`, `HH:MM:SS`, `YYYY-MM-DD HH:MM:SS` and the
+ISO instant (Hinnant's civil-from-days, negatives floored), plus
+`format_duration` for `d/h/m/s` spans. Fixtures `json_helpers.ae`,
+`csv_helpers.ae` and `timefmt_helpers.ae`, byte-identical on legacy and pure;
+the date cases include the epoch, a leap day (2000-02-29) and -1 s.
+
+Slice 152 (**M4.4.04 forced fragmentation**) — `tests/run/tcp_fragment.ae`.
+The server writes a 16-byte word one byte at a time with a 4 ms pause, then a
+4 KiB frame in 64-byte pieces with a 1 ms pause; the client reassembles both
+with `tcp_recv_exact`, and the measured elapsed time proves the receive
+spanned several rounds rather than one buffered read. Outputs
+`0123456789abcdef`, `16`, `true`, `4096`, `4096` on legacy and pure;
+`std/net/tcp.ae` gained `TcpStream::recv_exact`. M4.4.06 is marked done in
+`docs/checklist.md` with the slice-141 pool evidence.
+
+Corpus gate after these slices: **237/237** accepted fixtures byte-identical
+between legacy and pure (floor raised implicitly by the new fixtures; the
+constant stays 229 until the next merge raises it).
+
