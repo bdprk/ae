@@ -1,0 +1,74 @@
+{
+  "date": "2026-11-29",
+  "host": "Windows 11 x86-64, Intel i7-11800H @ 2.30GHz, 16 GB",
+  "toolchain": {
+    "gcc": "16.2.0 (MinGW-W64 ucrt posix seh)",
+    "rustc": "1.99.1"
+  },
+  "workload": "naive recursive fib(40) with the depth read from argv (331,160,281 calls)",
+  "flags": {
+    "ae_legacy": "ae build (-O2)",
+    "ae_pure": "ae build --pure (-O2)",
+    "rust_checked": "rustc -O -C overflow-checks=on"
+  },
+  "ab_same_c": {
+    "note": "identical generated C, only the two-way bool switch rewritten as if/else; 10 interleaved rounds",
+    "switch_samples_s": [
+      0.262,
+      0.273,
+      0.265,
+      0.264,
+      0.267,
+      0.266,
+      0.302,
+      0.262,
+      0.266,
+      0.264
+    ],
+    "if_samples_s": [
+      0.218,
+      0.222,
+      0.219,
+      0.216,
+      0.218,
+      0.225,
+      0.215,
+      0.212,
+      0.221,
+      0.216
+    ]
+  },
+  "runner_binaries": {
+    "note": "8 interleaved rounds of the built binaries after the emitter change",
+    "ae_legacy_s": [
+      0.204,
+      0.201,
+      0.204,
+      0.205,
+      0.203,
+      0.206,
+      0.202,
+      0.204
+    ],
+    "ae_pure_s": [
+      0.221,
+      0.216,
+      0.222,
+      0.219,
+      0.22,
+      0.223,
+      0.221,
+      0.225
+    ],
+    "rust_overflow_checks_s": [
+      0.347,
+      0.344,
+      0.35,
+      0.346,
+      0.348,
+      0.352,
+      0.345,
+      0.349
+    ]
+  }
+}

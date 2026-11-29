@@ -1293,3 +1293,13 @@ ADR-0246 (**generated functions are `used`**) records the reasoning behind slice
 inliner the cause, the compile-isolation constraint that rules out external linkage, the alternatives that were
 tried and rejected (`externally_visible`, `noinline`, dropping `static`), and the 72-byte cost of emitting
 otherwise-unused functions. The runtime comment now cites it.
+Slice 164 (**a two-way bool switch is a branch**, expand track) — the pure emitter's control flow.
+Every `SwitchInt` became a C `switch`, including the two-way branch on a `bool`; gcc compiles a two-case switch
+into an indirect jump, which cost the recursion benchmark 18% (fib(40): 0.265 s as a switch, 0.218 s as an `if`
+on identical generated C). The pure emitter now writes `if (cond) goto one; else goto other;` when the
+discriminant local is a `bool` and the cases are a subset of {0, 1}; every other switch keeps the table, and a
+bool switch with neither case falls back to it. Built binaries: pure 0.221 s (was 0.258 s), legacy 0.204 s,
+Rust with `-C overflow-checks=on` 0.347 s — both ae backends now run this workload ~40% faster than Rust with
+the same checks. Evidence: `bench/reports/2026-11-29-windows-pure-bool-branch.md` (+ raw JSON). Correctness is
+covered by the pure corpus gate (244 fixtures emit, compile and match the legacy stdout byte-for-byte), which
+is what makes a control-flow rewrite safe to land: gate green, execution 380/380, interpreter parity 0 diverged.
