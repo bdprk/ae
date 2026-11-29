@@ -113,3 +113,81 @@ pub fn components(path: &string) -> vec[string] {
     }
     return parts;
 }
+// The final component without its extension ("a/b.txt" -> "b"); a name with no
+// dot is its own stem, and a leading dot (".gitignore") is part of the name.
+pub fn stem(path: &string) -> string {
+    // The dot is found on the whole path (a dot in a parent directory does not
+    // count, because `extension_offset` stops at a separator), then the name
+    // starts after the last separator before it.
+    let dot = extension_offset(path);
+    if dot < 0 {
+        return path_name(path);
+    }
+    let raw = bytes(path);
+    var start = dot;
+    while start > 0 && !path_byte_is_separator(raw[start - 1]) {
+        start = start - 1;
+    }
+    return slice(path, start, dot);
+}
+
+// Collapse "." and ".." segments and repeated separators. The result uses "/"
+// on every platform (Windows accepts it), keeps a leading separator or drive
+// prefix, and never resolves ".." past a root: a drive letter counts as one.
+pub fn normalize(path: &string) -> string {
+    if len(path) == 0 {
+        return "";
+    }
+    let parts = components(path);
+    var absolute = false;
+    var index = 0;
+    if len(parts) > 0 && parts[0] == "/" {
+        absolute = true;
+        index = 1;
+    }
+    var drive = "";
+    if index < len(parts) && len(parts[index]) == 2 && slice(parts[index], 1, 2) == ":" {
+        drive = slice(parts[index], 0, 2);
+        index = index + 1;
+        absolute = true;
+    }
+    var stack = strvec_new();
+    var at = index;
+    while at < len(parts) {
+        let part = parts[at];
+        if part == "." {
+            // A current-directory segment contributes nothing.
+        } else if part == ".." {
+            // The parent of a ".." is another ".."; the parent of anything else
+            // is a pop unless the stack is at a root.
+            var parent_is_dotdot = false;
+            if len(stack) > 0 {
+                let last = stack[len(stack) - 1];
+                parent_is_dotdot = last == "..";
+            }
+            if len(stack) > 0 && !parent_is_dotdot {
+                pop(stack);
+            } else if !absolute {
+                push(stack, "..");
+            }
+        } else {
+            push(stack, slice(part, 0, len(part)));
+        }
+        at = at + 1;
+    }
+    // The vector join builds the body without a string append per segment:
+    // `body += stack[i]` is a shape the body route does not take.
+    let body = join(stack, "/");
+    // Rebuild the root: a drive prefix carries its own separator, an absolute
+    // path keeps the leading "/", a relative one has no prefix.
+    var prefix = "";
+    if len(drive) > 0 {
+        prefix = drive + "/";
+    } else if absolute {
+        prefix = "/";
+    }
+    if len(prefix) == 0 && len(body) == 0 {
+        return ".";
+    }
+    return prefix + body;
+}

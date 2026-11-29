@@ -1,0 +1,30 @@
+// std/std/path.ae: normalize collapses "." / ".." / repeated separators and
+// stem drops the final extension from the file name.
+use "../../std/std/path.ae";
+
+fn check_normalize() {
+    print(normalize(""));
+    print(normalize("."));
+    print(normalize("a/./b"));
+    print(normalize("a//b/"));
+    print(normalize("a/b/../c"));
+    print(normalize("../a"));
+    print(normalize("a/../../b"));
+    print(normalize("/a/../.."));
+    print(normalize("///"));
+    print(normalize("C:/a/../b"));
+    print(normalize("C:"));
+}
+
+fn check_stem() {
+    print(stem("a/b.txt"));
+    print(stem("a/b"));
+    print(stem(".gitignore"));
+    print(stem("dir/"));
+    print(stem("a.b.c"));
+}
+
+fn main() {
+    check_normalize();
+    check_stem();
+}

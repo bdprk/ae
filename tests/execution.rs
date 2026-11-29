@@ -3101,12 +3101,27 @@ fn path_algebra_joins_names_and_parents() {
     print("[" + path_parent("a/b") + "]");
     print("[" + path_parent("plain") + "]");
     print("[" + path_parent("/a") + "]");
+    print("[" + path_name("/") + "]");
+    print("[" + path_parent("C:/a") + "]");
 }"#;
     let output = execute(source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
-        "dir/name.txt\ndir/name.txt\n/abs.txt\nname.txt\ndir\n[c.txt]\n[b]\n[plain]\n[a/b]\n[a]\n[]\n[/]\n"
+        "dir/name.txt\ndir/name.txt\n/abs.txt\nname.txt\ndir\n[c.txt]\n[b]\n[plain]\n[a/b]\n[a]\n[]\n[/]\n[/]\n[C:/]\n"
+    );
+    // The interpreter answers the same bytes. A trailing separator, a bare
+    // root and a drive prefix are the shapes it used to get wrong, so this
+    // comparison is the regression pin for that divergence.
+    let path = std::env::temp_dir().join(format!("ae-path-algebra-{}-{}.ae", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::write(&path, source).unwrap();
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&path).arg("--interp").output().unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(interpreted.status.success(), "{}", String::from_utf8_lossy(&interpreted.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&interpreted.stdout).replace("\r\n", "\n"),
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "interpreter and compiled output differ"
     );
 }
 #[test]
