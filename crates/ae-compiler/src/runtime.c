@@ -11,9 +11,9 @@
 // collide when their C is combined), but `static` alone lets gcc inline the
 // only call site and keep a worse recursive body: a recursive function that
 // is inlined into its caller loses the callee-saved-register allocation the
-// standalone copy gets (fib(40): 0.340 s -> 0.205 s with `used`, measured
-// 2026-11-29). `used` keeps the definition and its symbol without changing
-// linkage.
+// standalone copy gets (fib(40): 0.340 s -> 0.199 s with `used`). `used`
+// keeps the definition and its symbol without changing linkage. See
+// ADR-0246 (docs/adr/0246-generated-functions-are-used.md).
 #if defined(__GNUC__) || defined(__clang__)
 #define AE_USED __attribute__((used))
 #else

@@ -1289,3 +1289,7 @@ programs using shapes the interpreter does not model — heap slots, extern call
 "cannot run in the interpreter"). `tests/execution.rs` pins the container/float half in
 `interpreter_matches_compiled_container_and_float_semantics`, which runs both backends and compares bytes.
 Gates: execution 380/380, pure corpus 244/244, parity ceiling 0.
+ADR-0246 (**generated functions are `used`**) records the reasoning behind slice 159: the measurement that made gcc's
+inliner the cause, the compile-isolation constraint that rules out external linkage, the alternatives that were
+tried and rejected (`externally_visible`, `noinline`, dropping `static`), and the 72-byte cost of emitting
+otherwise-unused functions. The runtime comment now cites it.
