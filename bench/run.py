@@ -175,7 +175,9 @@ def write_text_input(path):
 def build_commands(workload, lang, exe, compiler, options):
     source = BENCH / f"{workload}.{EXTENSION[lang]}"
     if lang == "ae":
-        return [compiler, "build", source, "-o", exe] + (["--release"] if options.release else [])
+        # `--pure` measures the pure-MIR C backend instead of the legacy one:
+        # same source, same flags, a different emitter.
+        return [compiler, "build", source, "-o", exe] + (["--release"] if options.release else []) + (["--pure"] if getattr(options, "pure", False) else [])
     if lang == "go":
         return ["go", "build", "-o", exe, source]
     if lang == "rust":
@@ -187,6 +189,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--release", action="store_true", help="use ae -O2 and Rust opt-level=2")
     parser.add_argument("--cold", action="store_true", help="give every build a fresh empty ae cache (measures real compiles)")
+    parser.add_argument("--pure", action="store_true", help="build the ae column with the pure-MIR C backend (ae build --pure)")
     parser.add_argument("--workload", choices=("sum", "fib", "text", "textlazy", "map", "all"), default="all")
     options = parser.parse_args()
     call(["cargo", "build", "--release", "--locked"], cwd=ROOT)
