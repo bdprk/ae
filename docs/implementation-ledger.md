@@ -1229,3 +1229,12 @@ Rust `-O` 0.210 s, gcc -O2 unchecked 0.144 s, Go 0.432 s — i.e. ae's checked a
 Rust pays for the same checks, and both ae backends beat Go's default build. Gate: pure corpus 243/243,
 `tests/execution` 379/379, `scripts/verify_generated_c.py --leak` clean (bounds trap still exits with the
 positioned message).
+Slice 158 (**fib workload in the shared runner**, expand track) — the call-throughput benchmark is reproducible.
+`bench/fib.ae` gained its Go and Rust twins (`fib.go`, `fib.rs`, depth from argv in all three) and
+`bench/run.py --workload fib` now builds, runs and validates them through the same path as sum/text/map: the
+expected output `102334155` is checked on every timed run and again in the final pass, the sources join the input
+hash list, and `all` runs five workloads. The README and the run.py docstring describe the new entry (Python is
+excluded: fib(40) would take minutes). Raw runner output for the 2026-11-29 slice lands in
+`bench/reports/2026-11-29-windows-fib-runner.json` (ae 366 ms / Rust 310 ms / Go 510 ms median of five, measured
+while other builds shared the machine; ordering matches the isolated table in the overflow-builtin report).
+`scripts/test_bench_runner.py` stays green (3 tests).

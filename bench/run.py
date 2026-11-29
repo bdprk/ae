@@ -15,6 +15,11 @@ directory; the external toolchains' own caches are uncontrolled.
 Four workloads are available:
 
 * `sum` — a million checked additions; the languages are ae, Go and Rust.
+* `fib` — naive recursive `fib(40)` (331M calls) with the depth read from argv;
+  the languages are ae, Go and Rust. Nothing but the call itself happens inside
+  the recursion, so the run time is the cost of a call plus one checked add, and
+  a literal depth is avoided because gcc -O2 folds it away. Python is excluded:
+  it would need minutes, not seconds.
 * `text` — read a generated 3 MiB text file, split it on spaces, and report the
   byte count, token count and summed token length. Python is included here
   because text processing is the case the design plan compares against Python,
@@ -55,6 +60,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
 REPEATS = 5
 SUM_EXPECTED = b"499999500000"
+FIB_EXPECTED = b"102334155"
 TEXT_LINES = 50000
 EXTENSION = {"ae": "ae", "go": "go", "rust": "rs", "python": "py"}
 
@@ -181,14 +187,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--release", action="store_true", help="use ae -O2 and Rust opt-level=2")
     parser.add_argument("--cold", action="store_true", help="give every build a fresh empty ae cache (measures real compiles)")
-    parser.add_argument("--workload", choices=("sum", "text", "textlazy", "map", "all"), default="all")
+    parser.add_argument("--workload", choices=("sum", "fib", "text", "textlazy", "map", "all"), default="all")
     options = parser.parse_args()
     call(["cargo", "build", "--release", "--locked"], cwd=ROOT)
     suffix = ".exe" if os.name == "nt" else ""
     compiler = ROOT / "target" / "release" / ("ae" + suffix)
     cc = os.environ.get("AE_CC", "gcc")
     cpu_method = None if _resource is None else "resource.getrusage(RUSAGE_CHILDREN) deltas between calls, direct children only"
-    workloads = ("sum", "text", "textlazy", "map") if options.workload == "all" else (options.workload,)
+    workloads = ("sum", "fib", "text", "textlazy", "map") if options.workload == "all" else (options.workload,)
     report = {
         "note": ("Exploratory same-host measurements with external toolchain caches uncontrolled. ae uses GCC -O2 "
                  "and Rust opt-level=2 in release, otherwise both use no optimization; Go uses its default; Python is "
@@ -215,16 +221,16 @@ def main():
         write_text_input(text_input)
         report["inputs"] = {"text_input_bytes": text_input.stat().st_size, "text_input_lines": TEXT_LINES,
                             "sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                                       for p in sorted(BENCH.glob("sum.*")) + sorted(BENCH.glob("text.*"))
-                                       + sorted(BENCH.glob("map.*"))}}
+                                       for p in sorted(BENCH.glob("sum.*")) + sorted(BENCH.glob("fib.*"))
+                                       + sorted(BENCH.glob("text.*")) + sorted(BENCH.glob("map.*"))}}
         for workload in workloads:
             report["results"][workload] = run_workload(workload, tmp, compiler, options)
     print(json.dumps(report, indent=2))
 
 
 def run_workload(workload, tmp, compiler, options):
-    langs = ("ae", "go", "rust") if workload in ("sum", "textlazy") else ("ae", "go", "rust", "python")
-    expected = SUM_EXPECTED if workload == "sum" else None
+    langs = ("ae", "go", "rust") if workload in ("sum", "fib", "textlazy") else ("ae", "go", "rust", "python")
+    expected = SUM_EXPECTED if workload == "sum" else FIB_EXPECTED if workload == "fib" else None
     suffix = ".exe" if os.name == "nt" else ""
     exe = {lang: tmp / (workload + "-" + lang + suffix) for lang in langs}
     build_args = {lang: build_commands(workload, lang, exe[lang], compiler, options) for lang in langs}

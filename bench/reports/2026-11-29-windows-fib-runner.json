@@ -1,0 +1,196 @@
+{
+  "note": "Exploratory same-host measurements with external toolchain caches uncontrolled. ae uses GCC -O2 and Rust opt-level=2 in release, otherwise both use no optimization; Go uses its default; Python is not compiled and its run time includes interpreter start-up. Flags do not imply equivalent optimization. Runtime includes process start-up; repetitions are interleaved across languages per round, not randomized; temperature and frequency not recorded. Peak memory is the OS high-water mark of the direct child, sampled every millisecond while it runs, so a child that exits between samples reports nothing and a build that spawns grandchildren (gcc, rustc codegen) reports only the driver's peak. ae builds reuse its content-addressed cache unless --cold gives every build a fresh empty cache dir. Every timed run's output is checked against the workload expectation or its round's ae output. Build peak memory uses a separate output path and, for cold ae builds, a separate empty cache.",
+  "cpu_method": null,
+  "peak_method": "Windows GetProcessMemoryInfo PeakWorkingSetSize sampled in a separate run from the timed one",
+  "mode": "release",
+  "platform": "Windows-10-10.0.26100-SP0",
+  "machine": "AMD64",
+  "processor": "Intel64 Family 6 Model 141 Stepping 1, GenuineIntel",
+  "versions": {
+    "go": "go version go1.26.0 windows/amd64",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+    "cc": "gcc (MinGW-W64 x86_64-ucrt-posix-seh, built by Brecht Sanders, r3) 16.2.0",
+    "python": "3.10.11"
+  },
+  "repetitions": 5,
+  "results": {
+    "fib": {
+      "ae": {
+        "build_ms": [
+          226.5035,
+          42.6003,
+          44.4954,
+          44.2122,
+          43.0545
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          5.98828125,
+          5.984375,
+          5.98828125,
+          5.9921875,
+          5.98828125
+        ],
+        "build_median_ms": 44.2122,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 5.98828125,
+        "run_ms": [
+          388.5439,
+          366.3842,
+          365.9706,
+          359.2463,
+          359.6281
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          6.07421875,
+          6.07421875,
+          6.07421875,
+          6.0703125,
+          6.07421875
+        ],
+        "run_median_ms": 365.9706,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 6.07421875,
+        "shipped_bytes": 72987,
+        "output": "102334155"
+      },
+      "go": {
+        "build_ms": [
+          523.7512,
+          546.3456,
+          502.5116,
+          499.8489,
+          550.2731
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          23.2734375,
+          22.81640625,
+          22.42578125,
+          23.32421875,
+          22.62890625
+        ],
+        "build_median_ms": 523.7512,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 22.81640625,
+        "run_ms": [
+          547.1355,
+          504.5485,
+          506.5073,
+          509.6398,
+          511.5367
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          6.140625,
+          6.125,
+          6.1640625,
+          6.140625,
+          6.14453125
+        ],
+        "run_median_ms": 509.6398,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 6.140625,
+        "shipped_bytes": 2468864,
+        "output": "102334155"
+      },
+      "rust": {
+        "build_ms": [
+          200.4802,
+          200.6967,
+          197.2632,
+          208.815,
+          192.7749
+        ],
+        "build_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "build_peak_mb": [
+          11.0078125,
+          11.9765625,
+          10.96484375,
+          10.984375,
+          11.94921875
+        ],
+        "build_median_ms": 200.4802,
+        "build_cpu_median_ms": null,
+        "build_peak_median_mb": 11.0078125,
+        "run_ms": [
+          340.5884,
+          309.535,
+          304.8616,
+          321.2155,
+          308.0485
+        ],
+        "run_cpu_ms": [
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "run_peak_mb": [
+          4.2421875,
+          4.24609375,
+          4.23046875,
+          4.24609375,
+          4.24609375
+        ],
+        "run_median_ms": 309.535,
+        "run_cpu_median_ms": null,
+        "run_peak_median_mb": 4.24609375,
+        "shipped_bytes": 138240,
+        "output": "102334155"
+      }
+    }
+  },
+  "inputs": {
+    "text_input_bytes": 2588890,
+    "text_input_lines": 50000,
+    "sha256": {
+      "sum.ae": "543f7673223ac0b29a18388d1bb52a62eddcc742bf22f634ecd8bde2c68aaa3d",
+      "sum.go": "05d8bc536027d3cdb9a9d9b178bc5deff35f691f6aad369c574a6cb17d32e6b4",
+      "sum.rs": "f6f737d3cc9e3be9f8ae5b84fb787be2dd2b6e1348d6b664860c9bd6e573539c",
+      "fib.ae": "dd9112bc90b1109ae17318570f1773d35f8a1efa573a496be507ffd139a93695",
+      "fib.go": "42c898f0427b291e8a52fcda75202a8da782e93248e8b0ec23803e0f64f6f824",
+      "fib.rs": "8d6d7bc283a2d92b6ca3a8282176f9a02e73d983f0152e33bd6768817b58cb18",
+      "text.ae": "7b4a342c988dbe7e317a0edcf95eb76df4846aa5f1f1e6f02209dd9447817027",
+      "text.go": "e8bde6d55fba3f5e369b3eac6e284663d903418f2734e1a367197157758eef60",
+      "text.py": "8d4e781c54500ea83960314be7cd32522552cfef1675c188c69004694aea3a33",
+      "text.rs": "fa48744ba7f0123dc5ebd7e057412cd6fe1b01393e2a0bd0ef997671cf957e5e",
+      "map.ae": "ed3e16d95e64ef6a524a2bc73ee70feb9bf4380c4c129e2ee6204aa2f6ce5967",
+      "map.go": "230280662a07819c10c663b1d41bcae2ef157905b22dce7ee0f977fd82cc34d2",
+      "map.py": "53cd39bb64df2944f288adde42048faba48e3a86a963742c123edf15ba0ec0e9",
+      "map.rs": "0692651c593f45fe1484b9986ebe1dafdc1b759d6066bbc246e61fa4ad7294c5"
+    }
+  }
+}
