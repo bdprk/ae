@@ -835,10 +835,10 @@ static ae_string ae_path_parent(ae_strview path, size_t line, size_t column) {
     if (at == 0) return ae_str_from_len("", 0, line, column);
     int64_t stop = at;
     while (stop > 1 && ae_is_separator(path.ptr[stop - 1])) stop--;
-#ifdef _WIN32
     // Keep the separator after a drive prefix: "C:/dir" has parent "C:/".
+    // Both hosts must spell it the same way (the pure runtime has no platform
+    // branch here), so path text stays comparable across platforms.
     if (stop == 2 && path.ptr[1] == ':' && at > stop) stop = at;
-#endif
     if (stop == 1 && ae_is_separator(path.ptr[0])) stop = 1;
     return ae_str_from_len(path.ptr, stop, line, column);
 }
