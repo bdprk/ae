@@ -269,3 +269,53 @@ fn unknown_file_returns_structured_error_and_noop_set_source_keeps_revision() {
     db.set_source(f, "m.ae", "pub fn x() -> i64 { return 0; }");
     assert_eq!(db.revision(), rev1);
 }
+
+// M5.3.03 acceptance test: change a public struct field from the ORIGINAL
+// module and show the interface fingerprint changes, with the function
+// signature and all other public declarations held constant. This is the
+// dedicated proof the early-cutoff test above cannot give: it never compares
+// the field-edited fingerprint back to the unmodified baseline, and no
+// unrelated signature edit muddies the comparison here.
+#[test]
+fn m5_3_03_public_field_change_alters_interface_fingerprint() {
+    let mut db = QueryDb::new();
+    let file_a = FileId(1);
+
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Point {\n    x: i64,\n    y: i64,\n}\n\npub fn add(a: i64, b: i64) -> i64 {\n    return a + b;\n}\n",
+    );
+    let before = db
+        .public_interface_fingerprint(file_a)
+        .expect("fingerprint of the original public surface");
+
+    // Only the public struct field changes: y -> z. The public function
+    // signature is byte-identical.
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Point {\n    x: i64,\n    z: i64,\n}\n\npub fn add(a: i64, b: i64) -> i64 {\n    return a + b;\n}\n",
+    );
+    let after = db
+        .public_interface_fingerprint(file_a)
+        .expect("fingerprint after the public field change");
+    assert_ne!(
+        before, after,
+        "changing a public struct field must change the interface fingerprint"
+    );
+
+    // A private-body edit in the same module must NOT change it.
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Point {\n    x: i64,\n    z: i64,\n}\n\npub fn add(a: i64, b: i64) -> i64 {\n    let total = a + b;\n    return total + 0;\n}\n",
+    );
+    let private_edit = db
+        .public_interface_fingerprint(file_a)
+        .expect("fingerprint after a private-body edit");
+    assert_eq!(
+        after, private_edit,
+        "private-body edits must leave the interface fingerprint unchanged"
+    );
+}
