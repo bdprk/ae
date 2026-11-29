@@ -1,0 +1,26 @@
+// tests/run/http_server.ae
+// HTTP/1.1 server side: accept, parse a request with a body, answer, close.
+use "../../std/net/tcp.ae";
+use "../../std/net/http.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let request = read_request(&conn);
+        let method = slice(request.method, 0, len(request.method));
+        let target = slice(request.target, 0, len(request.target));
+        let body = slice(request.body, 0, len(request.body));
+        let kind = request_header(&request, "Content-Type");
+        let echo = method + " " + target + " | " + body + " | " + kind;
+        let _n = respond(&conn, 201, "Created", "text/plain", echo);
+        conn.close();
+        return 1;
+    });
+    let response = post("127.0.0.1", port, "/submit", "text/plain", "hello=1");
+    print(response.status);
+    print(response.reason);
+    print(response.body);
+    print(wait(server));
+}

@@ -1,0 +1,45 @@
+// tests/run/http_client.ae
+// HTTP/1.1 client: Content-Length, chunked and connection-close framing, and
+// the header lookup. The server is a thread on an ephemeral loopback port.
+use "../../std/net/tcp.ae";
+use "../../std/net/http.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var served = 0;
+        while served < 3 {
+            var conn = tcp_accept_one(&listener);
+            let request = read_request(&conn);
+            if served == 0 {
+                let _n = respond(&conn, 200, "OK", "text/plain", "hello");
+            } else if served == 1 {
+                let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+                let chunks = "5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+                let _n = conn.send(head + chunks);
+            } else {
+                let head = "HTTP/1.1 404 Not Found\r\n\r\n";
+                let _n = conn.send(head + "gone");
+            }
+            conn.close();
+            served += 1;
+        }
+        return served;
+    });
+    let first = get("127.0.0.1", port, "/one");
+    print(first.status);
+    print(first.reason);
+    print(first.body);
+    print(header(&first, "Content-Type"));
+    print(header(&first, "content-length"));
+    print(header(&first, "missing"));
+    let second = get("127.0.0.1", port, "/two");
+    print(second.status);
+    print(second.body);
+    let third = get("127.0.0.1", port, "/three");
+    print(third.status);
+    print(third.reason);
+    print(third.body);
+    print(wait(server));
+}

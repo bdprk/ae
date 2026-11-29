@@ -1,0 +1,404 @@
+// std/net/http.ae
+// A minimal HTTP/1.1 client and server over the native TCP layer.
+//
+// Scope: request/response messages with a header map, Content-Length bodies,
+// chunked responses, and connection-close framing. There is no TLS and no
+// keep-alive pool yet: every call opens one connection and closes it, which is
+// the shape a CLI tool or an internal service actually needs first.
+//
+// Malformed input is reported in the message value, never by trapping:
+// a response with status 0 and a non-empty `error` is the failure case.
+
+use "tcp.ae";
+
+// A parsed HTTP response. `status` is 0 when `error` explains why parsing
+// stopped; `headers` keys are lower-cased.
+pub struct HttpResponse {
+    status: i64,
+    reason: string,
+    headers: map[string, string],
+    body: string,
+    error: string,
+}
+
+// A parsed HTTP request on the server side.
+pub struct HttpRequest {
+    method: string,
+    target: string,
+    version: string,
+    headers: map[string, string],
+    body: string,
+    error: string,
+}
+
+fn lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += slice("abcdefghijklmnopqrstuvwxyz", b - 65, b - 64);
+        } else {
+            out += slice(text, i, i + 1);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn is_hex_digit(b: i64) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70);
+}
+
+fn hex_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    return b - 55;
+}
+
+// Split "name: value" and store the lower-cased name on a response. Lines
+// without a colon are ignored, which is what a tolerant client should do.
+fn add_response_header(response: &mut HttpResponse, line: &string) -> () {
+    let colon = find(line, ":");
+    match colon {
+        IntResult::Ok(at) => {
+            let name = lower_ascii(trim(slice(line, 0, at)));
+            let value = trim(slice(line, at + 1, len(line)));
+            response.headers[name] = value;
+        }
+        IntResult::Err(_) => {}
+    }
+}
+
+fn add_request_header(request: &mut HttpRequest, line: &string) -> () {
+    let colon = find(line, ":");
+    match colon {
+        IntResult::Ok(at) => {
+            let name = lower_ascii(trim(slice(line, 0, at)));
+            let value = trim(slice(line, at + 1, len(line)));
+            request.headers[name] = value;
+        }
+        IntResult::Err(_) => {}
+    }
+}
+
+// Copy the header value for `name` (case-insensitive), or "" when absent.
+pub fn header(response: &HttpResponse, name: &string) -> string {
+    let key = lower_ascii(name);
+    let got = map_get(response.headers, key);
+    match got {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return ""; }
+    }
+}
+
+pub fn request_header(request: &HttpRequest, name: &string) -> string {
+    let key = lower_ascii(name);
+    let got = map_get(request.headers, key);
+    match got {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return ""; }
+    }
+}
+
+fn empty_response(error: &string) -> HttpResponse {
+    return HttpResponse {
+        status: 0,
+        reason: "",
+        headers: strmap_new(),
+        body: "",
+        error: to_string(error),
+    };
+}
+
+// Fill a response from a complete head (status line + headers). Returns the
+// index just past the blank line, or -1 when the head is malformed.
+fn parse_response_head(raw: &string, response: &mut HttpResponse, end: i64) -> i64 {
+    let head = slice(raw, 0, end);
+    let lines_found = lines(head);
+    if len(lines_found) == 0 { return -1; }
+    let status_line = split(lines_found[0], " ");
+    if len(status_line) < 2 { return -1; }
+    let version_text = status_line[0];
+    if !starts_with(version_text, "HTTP/") { return -1; }
+    let parsed = parse_int(status_line[1]);
+    match parsed {
+        IntResult::Ok(code) => { response.status = code; }
+        IntResult::Err(_) => { return -1; }
+    }
+    var reason_text = "";
+    var piece = 2;
+    while piece < len(status_line) {
+        if piece > 2 { reason_text += " "; }
+        reason_text += to_string(status_line[piece]);
+        piece += 1;
+    }
+    response.reason = trim(reason_text);
+    var i = 1;
+    while i < len(lines_found) {
+        add_response_header(&mut response, lines_found[i]);
+        i += 1;
+    }
+    return end + 4;
+}
+
+// Read one HTTP response from `stream` and parse it.
+//
+// Framing: Content-Length when present, chunked transfer when the header says
+// so, otherwise everything until the peer closes. The stream is expected to be
+// non-blocking or freshly connected; the reader switches it to non-blocking for
+// the duration of the call.
+pub fn read_response(stream: &TcpStream) -> HttpResponse {
+    var response = empty_response("");
+    stream.set_nonblocking(true);
+    var raw = "";
+    var head_end = -1;
+    var idle = 0;
+    while head_end < 0 && idle < 20 {
+        if stream.wait_read(2000) {
+            let part = stream.try_recv(65536);
+            match part {
+                ReadResult::Ok(chunk) => {
+                    if len(chunk) == 0 { idle += 1; } else { raw += to_string(chunk); }
+                }
+                ReadResult::Err(_) => { idle += 1; }
+            }
+        } else {
+            idle += 1;
+        }
+        let hit = find(raw, "\r\n\r\n");
+        match hit {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+    }
+    if head_end < 0 {
+        return empty_response("no response head");
+    }
+    let body_start = parse_response_head(raw, &mut response, head_end);
+    if body_start < 0 {
+        return empty_response("malformed status line");
+    }
+    let declared = header(&response, "content-length");
+    let chunked = header(&response, "transfer-encoding");
+    var body = slice(raw, body_start, len(raw));
+    if len(declared) > 0 {
+        let want = parse_int(declared);
+        match want {
+            IntResult::Ok(size) => {
+                var idle_rounds = 0;
+                while len(body) < size && idle_rounds < 50 {
+                    if stream.wait_read(2000) {
+                        let part = stream.try_recv(65536);
+                        match part {
+                            ReadResult::Ok(chunk) => {
+                                if len(chunk) == 0 { idle_rounds += 1; } else { body += to_string(chunk); }
+                            }
+                            ReadResult::Err(_) => { idle_rounds += 1; }
+                        }
+                    } else {
+                        idle_rounds += 1;
+                    }
+                }
+                if len(body) > size { body = slice(body, 0, size); }
+            }
+            IntResult::Err(_) => { response.error = "bad content-length"; }
+        }
+    } else if chunked == "chunked" {
+        let decoded = decode_chunked(body);
+        match decoded {
+            ReadResult::Ok(text) => { body = to_string(text); }
+            ReadResult::Err(reason) => { response.error = to_string(reason); }
+        }
+    } else {
+        var idle_rounds = 0;
+        while idle_rounds < 20 {
+            if stream.wait_read(2000) {
+                let part = stream.try_recv(65536);
+                match part {
+                    ReadResult::Ok(chunk) => {
+                        if len(chunk) == 0 { idle_rounds = 20; } else { body += to_string(chunk); }
+                    }
+                    ReadResult::Err(_) => { idle_rounds += 1; }
+                }
+            } else {
+                idle_rounds += 1;
+            }
+        }
+    }
+    response.body = body;
+    return response;
+}
+
+// Decode a chunked body. `raw` starts at the first size line.
+pub fn decode_chunked(raw: &string) -> ReadResult {
+    var out = "";
+    var at = 0;
+    let total = len(raw);
+    while at < total {
+        let line_end = find(slice(raw, at, total), "\r\n");
+        match line_end {
+            IntResult::Ok(offset) => {
+                let size_text = trim(slice(raw, at, at + offset));
+                let semicolon = find(size_text, ";");
+                var digits = slice(size_text, 0, len(size_text));
+                match semicolon {
+                    IntResult::Ok(cut) => { digits = trim(slice(size_text, 0, cut)); }
+                    IntResult::Err(_) => {}
+                }
+                var size = 0;
+                var i = 0;
+                if len(digits) == 0 { return ReadResult::Err("empty chunk size"); }
+                while i < len(digits) {
+                    let b = bytes(digits)[i];
+                    if !is_hex_digit(b) { return ReadResult::Err("bad chunk size"); }
+                    size = size * 16 + hex_value(b);
+                    i += 1;
+                }
+                at = at + offset + 2;
+                if size == 0 { break; }
+                if at + size > total { return ReadResult::Err("short chunk"); }
+                out += slice(raw, at, at + size);
+                at = at + size;
+                if at + 2 <= total { at += 2; } else { at = total; }
+            }
+            IntResult::Err(_) => { return ReadResult::Err("short chunk header"); }
+        }
+    }
+    return ReadResult::Ok(out);
+}
+
+// Send a request and read its response. `extra_headers` is a raw block such as
+// "Accept: text/plain\r\n" (may be empty).
+pub fn request(method: &string, host: &string, port: i64,
+target: &string, extra_headers: &string, body: &string) -> HttpResponse {
+    var stream = tcp_dial(host, port);
+    var head = to_string(method) + " " + to_string(target) + " HTTP/1.1\r\n";
+    head += "Host: " + to_string(host) + ":" + to_string(port) + "\r\n";
+    head += "Connection: close\r\n";
+    head += to_string(extra_headers);
+    if len(body) > 0 {
+        head += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    head += "\r\n";
+    let _sent = stream.send(head + to_string(body));
+    let response = read_response(&stream);
+    stream.close();
+    return response;
+}
+
+pub fn get(host: &string, port: i64, target: &string) -> HttpResponse {
+    return request("GET", host, port, target, "", "");
+}
+
+pub fn post(host: &string, port: i64, target: &string, content_type: &string, body: &string) -> HttpResponse {
+    let headers = "Content-Type: " + to_string(content_type) + "\r\n";
+    return request("POST", host, port, target, headers, body);
+}
+
+// --- server side ---------------------------------------------------------
+
+fn empty_request(error: &string) -> HttpRequest {
+    return HttpRequest {
+        method: "",
+        target: "",
+        version: "",
+        headers: strmap_new(),
+        body: "",
+        error: to_string(error),
+    };
+}
+
+// Read and parse one request from an accepted connection.
+pub fn read_request(stream: &TcpStream) -> HttpRequest {
+    var request = empty_request("");
+    stream.set_nonblocking(true);
+    var raw = "";
+    var head_end = -1;
+    var idle = 0;
+    while head_end < 0 && idle < 20 {
+        if stream.wait_read(2000) {
+            let part = stream.try_recv(65536);
+            match part {
+                ReadResult::Ok(chunk) => {
+                    if len(chunk) == 0 { idle += 1; } else { raw += to_string(chunk); }
+                }
+                ReadResult::Err(_) => { idle += 1; }
+            }
+        } else {
+            idle += 1;
+        }
+        let hit = find(raw, "\r\n\r\n");
+        match hit {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+    }
+    if head_end < 0 {
+        return empty_request("no request head");
+    }
+    let head = slice(raw, 0, head_end);
+    let lines_found = lines(head);
+    if len(lines_found) == 0 {
+        return empty_request("empty request");
+    }
+    let first = split(lines_found[0], " ");
+    if len(first) < 3 {
+        return empty_request("malformed request line");
+    }
+    request.method = trim(first[0]);
+    request.target = trim(first[1]);
+    request.version = trim(first[2]);
+    var i = 1;
+    while i < len(lines_found) {
+        add_request_header(&mut request, lines_found[i]);
+        i += 1;
+    }
+    var body = slice(raw, head_end + 4, len(raw));
+    let declared = request_header(&request, "content-length");
+    if len(declared) > 0 {
+        let want = parse_int(declared);
+        match want {
+            IntResult::Ok(size) => {
+                var idle_rounds = 0;
+                while len(body) < size && idle_rounds < 50 {
+                    if stream.wait_read(2000) {
+                        let part = stream.try_recv(65536);
+                        match part {
+                            ReadResult::Ok(chunk) => {
+                                if len(chunk) == 0 { idle_rounds += 1; } else { body += to_string(chunk); }
+                            }
+                            ReadResult::Err(_) => { idle_rounds += 1; }
+                        }
+                    } else {
+                        idle_rounds += 1;
+                    }
+                }
+                if len(body) > size { body = slice(body, 0, size); }
+            }
+            IntResult::Err(_) => { request.error = "bad content-length"; }
+        }
+    }
+    request.body = body;
+    return request;
+}
+
+// Write a complete response and close the connection.
+pub fn respond(stream: &TcpStream, status: i64, reason: &string,
+content_type: &string, body: &string) -> i64 {
+    var head = "HTTP/1.1 " + to_string(status) + " " + to_string(reason) + "\r\n";
+    head += "Content-Type: " + to_string(content_type) + "\r\n";
+    head += "Content-Length: " + to_string(len(body)) + "\r\n";
+    head += "Connection: close\r\n\r\n";
+    return stream.send(head + to_string(body));
+}
+
+// Accept one connection, read one request and hand back both halves so the
+// caller can answer and close.
+pub fn accept_request(listener: &TcpListener) -> HttpRequest {
+    var stream = tcp_accept_one(listener);
+    let request = read_request(&stream);
+    stream.close();
+    return request;
+}
