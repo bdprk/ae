@@ -2329,24 +2329,6 @@ static inline int ae_net_tcp_os_set_nonblocking(ae_net_tcp_socket fd, bool on) {
     return fcntl(fd, F_SETFL, flags);
 #endif
 }
-#ifndef _WIN32
-// M4.4.02: the Linux readiness path is a real epoll event loop, not a
-// one-shot poll. Each thread lazily creates its own epoll descriptor;
-// interest is re-armed on every wait (EPOLL_CTL_ADD, tolerant of EEXIST),
-// and epoll_wait drains the level-triggered readiness set. A drain loop
-// (wait -> try_recv until "would block" -> wait again) therefore keeps
-// receiving: interest survives the would-block round and the next
-// epoll_wait reports data that arrived meanwhile. Closed descriptors are
-// removed from the set by the kernel, so no bookkeeping is needed on close.
-static __thread int ae_net_epoll_fd = -1;
-static int ae_net_epoll_ensure(size_t line, size_t column) {
-    if (ae_net_epoll_fd >= 0) return ae_net_epoll_fd;
-    const int fd = epoll_create1(0);
-    if (fd < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
-    ae_net_epoll_fd = fd;
-    return fd;
-}
-#endif
 static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size_t line, size_t column) {
 #ifdef _WIN32
     struct { unsigned count; ae_net_tcp_socket fd[1]; } set;
@@ -2358,19 +2340,31 @@ static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size
     (void)line; (void)column;
     return ae_net_tcp_os_select_fn(0, &set, NULL, NULL, &tv);
 #else
+    // M4.4.02: the Linux readiness path is a real epoll event loop, not a
+    // one-shot poll. Each wait creates its own epoll instance, arms interest
+    // with EPOLL_CTL_ADD under the level-triggered EPOLLIN flag, and waits
+    // with epoll_wait; the instance is closed on every return path, so a
+    // thread that waits holds no process-lifetime descriptor. A drain loop
+    // (wait -> try_recv until "would block" -> wait again) keeps receiving:
+    // the next wait arms fresh interest, and a would-block round does not
+    // consume the next socket's readiness.
+    const int epfd = epoll_create1(0);
+    if (epfd < 0) ae_net_tcp_fail("tcp_wait_read", errno, line, column);
     struct epoll_event event;
     memset(&event, 0, sizeof event);
     event.events = EPOLLIN; /* level-triggered: readable while data remains */
     event.data.fd = fd;
-    const int epfd = ae_net_epoll_ensure(line, column);
-    if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event) != 0 && errno != EEXIST) {
-        ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+    if (epoll_ctl(epfd, EPOLL_CTL_ADD, fd, &event) != 0) {
+        const int code = errno;
+        (void)close(epfd);
+        ae_net_tcp_fail("tcp_wait_read", code, line, column);
     }
-    // Only this fd's readiness counts: other sockets in the set (a listener
-    // on another thread, say) may be ready at the same time, and reporting
-    // their readiness as this socket's would let a drain loop read
-    // would-block and spin. Keep waiting until this fd is ready or the
-    // budget expires; foreign ready events stay queued for their owners.
+    // Only this fd's readiness counts: other sockets registered by the same
+    // thread may be ready at the same time, and reporting their readiness
+    // as this socket's would let a drain loop read would-block and spin.
+    // Keep waiting until this fd is ready or the budget expires; foreign
+    // ready events stay queued for their owners.
+    int outcome = 0;
     struct timespec start;
     timespec_get(&start, TIME_UTC);
     for (;;) {
@@ -2383,14 +2377,20 @@ static inline int ae_net_tcp_os_wait_read(ae_net_tcp_socket fd, int64_t ms, size
         const int n = epoll_wait(epfd, ready, 8, (int)remaining);
         if (n < 0) {
             if (errno == EINTR) continue;
-            ae_net_tcp_fail("tcp_wait_read", errno, line, column);
+            const int code = errno;
+            (void)close(epfd);
+            ae_net_tcp_fail("tcp_wait_read", code, line, column);
         }
-        if (n == 0) return 0;
+        if (n == 0) break;
+        int matched = 0;
         for (int at = 0; at < n; at++) {
-            if (ready[at].data.fd == fd) return 1;
+            if (ready[at].data.fd == fd) { matched = 1; break; }
         }
-        if (remaining == 0) return 0;
+        if (matched) { outcome = 1; break; }
+        if (remaining == 0) break;
     }
+    (void)close(epfd);
+    return outcome;
 #endif
 }
 static inline bool ae_net_tcp_accept_timeout(int64_t handle, int64_t ms, int64_t *out, size_t line, size_t column) {
