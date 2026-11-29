@@ -1,4 +1,4 @@
-// P2.5.2: bare generic call-site type inference for &T, &mut T, &[T], &mut [T], and vec[T].
+// P2.5.2: bare generic call-site type inference for &T, &mut T, &[T], &mut [T], vec[T] and &vec[T].
 
 struct Point {
     x: i64,
@@ -48,6 +48,14 @@ fn vec_len[T](v: vec[T]) -> i64 {
 
 fn roundtrip_vec[T](v: vec[T]) -> vec[T] {
     return v;
+}
+
+fn vec_ref_len[T](v: &vec[T]) -> i64 {
+    return len(v);
+}
+
+fn vec_ref_first[T](v: &vec[T]) -> T {
+    return v[0];
 }
 
 fn pair_len[T, U](s: &[T], v: vec[U]) -> i64 {
@@ -100,6 +108,11 @@ fn main() {
     print(vec_len(vec["a", "b", "c"]));
     let v2 = roundtrip_vec(vec[4, 5, 6]);
     print(len(v2));
+
+    // &vec[T]: the element type comes from the borrowed vector
+    print(vec_ref_len(&vi));
+    print(vec_ref_len(&vs));
+    print(vec_ref_first(&vi));
 
     // Multiple type parameters and fixed parameter alongside inferred
     print(pair_len(&vi, vec["x", "y"]));

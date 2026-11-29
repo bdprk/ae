@@ -1303,3 +1303,16 @@ Rust with `-C overflow-checks=on` 0.347 s — both ae backends now run this work
 the same checks. Evidence: `bench/reports/2026-11-29-windows-pure-bool-branch.md` (+ raw JSON). Correctness is
 covered by the pure corpus gate (244 fixtures emit, compile and match the legacy stdout byte-for-byte), which
 is what makes a control-flow rewrite safe to land: gate green, execution 380/380, interpreter parity 0 diverged.
+Slice 165 (**inference through `&vec[T]`**, P2.5.2) — the borrow-of-vector parameter shape.
+`fn head[T](items: &vec[T])` could not be called bare: the parameter classifier recognized `T`, `&T`, `&mut T`,
+`&[T]`, `&mut [T]` and `vec[T]`, but `&vec[T]` fell to `Fixed`, so no parameter position named `T` and the
+call kept the "write its type arguments" remedy. `ParamPattern::VecRef` now names it: classification strips the
+`&` and reads the `vec[T]` spelling, and a borrow argument infers the element type from the borrowed vector
+(`Type::Vector`/`VectorRef`, and an array or slice argument through the same element lookup). The rest of the
+call path is unchanged — the instantiated signature is re-checked by `lower_value_arguments_with`, so mutability,
+move and borrow-conflict checks still run once. `tests/run/generic_inference_p25.ae` gains
+`vec_ref_len[T](&vec[T])`/`vec_ref_first[T](&vec[T])` over `vec[i64]` and `vec[string]` (identical in mir, tree,
+default and interp modes); the rejection set gains a repeated-parameter conflict through `&vec[T]` and a
+non-vector argument. Gates: pure corpus 244/244, execution 380/380, interpreter parity 0 diverged, p25 2/2.
+The master checklist's P2.5 progress note now lists what infers (value, `&T`, `&mut T`, `&[T]`, `&mut [T]`,
+`vec[T]`, `&vec[T]`, `Name[T]`) and what stays open (return-only, `&map[K, V]`, local annotations).
