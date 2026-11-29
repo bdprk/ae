@@ -38,6 +38,14 @@ memory-safe language (no formal safety proof). Exact rules and limits live in
 - **Standard library**: `std/core`, `std/alloc`, `std/compiler` and hosted
   `std/std` modules, including the `fs`/`path`/`time`/`process`/`io` surfaces and
   a UTF-8 validator (`is_utf8`, `utf8_error_offset`).
+- **Text helpers**: `std/core/parse.ae` (`parse_float`/`parse_float_or`) and
+  `std/core/fmt.ae` (alignment, zero padding, radix, fixed decimals, thousands
+  separators, percentages) cover the formatting the language has no format
+  string for.
+- **Network application layer**: `std/net/http.ae` speaks HTTP/1.1 over the
+  native TCP stack — request/response parsing with a lower-cased header map,
+  Content-Length, chunked and connection-close framing, plus `get`/`post`/`request`
+  and a server-side `read_request`/`respond` pair.
 - **Other**: JSON path queries, math built-ins (`sqrt`, `abs`, `floor`, `ceil`,
   `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`).
 
