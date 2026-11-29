@@ -1271,3 +1271,21 @@ Writing it exposed a real interpreter divergence: `path_name`/`path_parent` in t
 runtime's "a" / "/". The interpreter now walks bytes exactly like `ae_path_name_value` /
 `ae_path_parent_value`, and `path_algebra_joins_names_and_parents` runs the same source through `--interp`
 and compares byte-for-byte, with the trailing-separator, root and `C:/a` cases added. Pure gate: 244/244.
+Slice 162 (**interpreter agreement**, expand track) — every accepted fixture the interpreter can run now answers the same thing.
+`scripts/interp_parity.py` walks the 244 accepted `tests/run` fixtures, runs each through the compiled backend and
+`--interp`, and compares stdout, exit status and (for a trap) the positioned stderr line. The first run found 9
+silent divergences; each was a real interpreter bug, fixed here:
+(1) `map_inc` computed the sum on a `&mut` slot and dropped it instead of writing it back (every map built by
+`map_inc` read back 0); (2) a `&mut` map or vector parameter was copied into the callee's frame with no
+copy-back, so a callee's mutations died with it; (3) `remove_at` skipped the removed element's `Drop`; (4) f64
+text took Rust's spelling and thresholds (`1e308`, `1.23e-4`) instead of the runtime's canonical form
+(`1e+308`, `0.000123` — the choice is made on printf lengths, where the exponent always has two digits);
+(5) file-operation errors carried a `cannot read file: ` prefix and the host's localized text, so
+`io_error_kind_of` classified a missing file as Other; they now report the POSIX spelling the C runtime's
+`strerror` produces; (6) a failed `run_command` said "cannot run program" instead of the runtime's
+"cannot start the program (status N)"; (7) the trap text for a vector index said "vector index out of bounds"
+where the runtime says "array index out of bounds". Result: `agreed=193 uncovered=51 diverged=0` (the 51 are
+programs using shapes the interpreter does not model — heap slots, extern calls, network — and refuse with
+"cannot run in the interpreter"). `tests/execution.rs` pins the container/float half in
+`interpreter_matches_compiled_container_and_float_semantics`, which runs both backends and compares bytes.
+Gates: execution 380/380, pure corpus 244/244, parity ceiling 0.

@@ -4,7 +4,7 @@
 //! Executes the lowered program directly in the compiler process without
 //! invoking a C compiler or linker. Enforces the same runtime invariants as
 //! the generated C runtime (`integer overflow`, `division by zero`,
-//! `assertion failed`, `array index out of bounds`, `vector index out of bounds`,
+//! `assertion failed`, `array index out of bounds`, `array index out of bounds`,
 //! `use of moved ...`), reporting failures in the exact `ae:line:col: msg`
 //! diagnostic format.
 use std::collections::HashMap;
@@ -736,7 +736,7 @@ fn eval_stmts(
                     Val::Moved => return trap("use of moved vector", *line, *col),
                     _ => return Flow::Trap("internal: store on non-vec".to_owned()),
                 };
-                if index < 0 || (index as usize) >= len { return trap("vector index out of bounds", *line, *col); }
+                if index < 0 || (index as usize) >= len { return trap("array index out of bounds", *line, *col); }
                 let moving = is_owned_type(*elem_ty, &env.program.structs, &env.program.enums);
                 let value = match eval_expr(env, value_expr, locals, caller_locals, moving) {
                     Ok(value) => value,
@@ -744,28 +744,28 @@ fn eval_stmts(
                 };
                 let replaced = match &mut container {
                     Val::VecI(v) => {
-                        if index < 0 || (index as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if index < 0 || (index as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match value {
                             Val::Int(n) => Val::Int(std::mem::replace(&mut v[index as usize], n)),
                             _ => return Flow::Trap("internal: vec store type".to_owned()),
                         }
                     }
                     Val::VecF(v) => {
-                        if index < 0 || (index as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if index < 0 || (index as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match value {
                             Val::Float(x) => Val::Float(std::mem::replace(&mut v[index as usize], x)),
                             _ => return Flow::Trap("internal: f64vec store type".to_owned()),
                         }
                     }
                     Val::VecS(v) => {
-                        if index < 0 || (index as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if index < 0 || (index as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match value {
                             Val::Str(s) => Val::Str(std::mem::replace(&mut v[index as usize], s)),
                             _ => return Flow::Trap("internal: strvec store type".to_owned()),
                         }
                     }
                     Val::VecG(v) => {
-                        if index < 0 || (index as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if index < 0 || (index as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         std::mem::replace(&mut v[index as usize], value)
                     }
                     Val::Moved => return trap("use of moved vector", *line, *col),
@@ -892,7 +892,7 @@ fn eval_stmts(
                 };
                 match locals.get_mut(id) {
                     Some(Val::VecS(v)) => {
-                        if idx < 0 || (idx as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if idx < 0 || (idx as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         v[idx as usize] = val;
                     }
                     Some(Val::Moved) => return trap("use of moved vector", *line, *col),
@@ -912,7 +912,7 @@ fn eval_stmts(
                     Ok(_) => return Flow::Trap("internal: slice store on a read-only slice".to_owned()),
                     Err(f) => return f,
                 };
-                if idx < 0 || idx >= len { return trap("vector index out of bounds", *line, *col); }
+                if idx < 0 || idx >= len { return trap("array index out of bounds", *line, *col); }
                 let abs = (start + idx) as usize;
                 let val = match eval_expr(env, val_expr, locals, caller_locals, false) {
                     Ok(v) => v,
@@ -952,7 +952,7 @@ fn eval_stmts(
                     Some(Val::Moved) => return trap("use of moved vector", *line, *col),
                     _ => return Flow::Trap("internal: store on non-vec".to_owned()),
                 };
-                if idx < 0 || (idx as usize) >= len { return trap("vector index out of bounds", *line, *col); }
+                if idx < 0 || (idx as usize) >= len { return trap("array index out of bounds", *line, *col); }
                 let moving = is_owned_type(*elem_ty, &env.program.structs, &env.program.enums);
                 let val = match eval_expr(env, val_expr, locals, caller_locals, moving) {
                     Ok(v) => v,
@@ -960,28 +960,28 @@ fn eval_stmts(
                 };
                 let replaced = match locals.get_mut(id) {
                     Some(Val::VecI(v)) => {
-                        if idx < 0 || (idx as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if idx < 0 || (idx as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match val {
                             Val::Int(n) => Some(Val::Int(std::mem::replace(&mut v[idx as usize], n))),
                             _ => return Flow::Trap("internal: vec store type".to_owned()),
                         }
                     }
                     Some(Val::VecF(v)) => {
-                        if idx < 0 || (idx as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if idx < 0 || (idx as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match val {
                             Val::Float(x) => Some(Val::Float(std::mem::replace(&mut v[idx as usize], x))),
                             _ => return Flow::Trap("internal: f64vec store type".to_owned()),
                         }
                     }
                     Some(Val::VecS(v)) => {
-                        if idx < 0 || (idx as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if idx < 0 || (idx as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         match val {
                             Val::Str(s) => Some(Val::Str(std::mem::replace(&mut v[idx as usize], s))),
                             _ => return Flow::Trap("internal: strvec store type".to_owned()),
                         }
                     }
                     Some(Val::VecG(v)) => {
-                        if idx < 0 || (idx as usize) >= v.len() { return trap("vector index out of bounds", *line, *col); }
+                        if idx < 0 || (idx as usize) >= v.len() { return trap("array index out of bounds", *line, *col); }
                         let old = std::mem::replace(&mut v[idx as usize], val);
                         Some(old)
                     }
@@ -1093,7 +1093,7 @@ fn eval_stmts(
                 }
             }
             // `remove_at(v, i)`: drop the element and close the hole.
-            Statement::VecRemoveAt(id, index_expr, _, line, col) => {
+            Statement::VecRemoveAt(id, index_expr, elem_ty, line, col) => {
                 let index = match eval_expr(env, index_expr, locals, caller_locals, false) {
                     Ok(Val::Int(n)) => n,
                     Ok(_) => return Flow::Trap("internal: remove_at index type".to_owned()),
@@ -1115,7 +1115,13 @@ fn eval_stmts(
                     }
                     Some(Val::VecG(v)) => {
                         if !in_bounds(v.len()) { return trap("array index out of bounds", *line, *col); }
-                        v.remove(index as usize);
+                        let removed = v.remove(index as usize);
+                        // The removed element releases exactly once, like the
+                        // runtime's `ae_gvec_remove_at` drop hook: a user
+                        // `Drop` runs before the hole closes.
+                        if let Err(flow) = release_val(env, removed, *elem_ty) {
+                            return flow;
+                        }
                     }
                     Some(Val::Moved) => return trap("use of moved vector", *line, *col),
                     _ => return Flow::Trap("internal: remove_at target".to_owned()),
@@ -1515,15 +1521,15 @@ fn eval_expr(
             };
             match read_var(locals, caller_locals, *id, *line, *col)? {
                 Val::VecI(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Int(v[idx as usize]))
                 }
                 Val::VecF(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Float(v[idx as usize]))
                 }
                 Val::VecG(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(v[idx as usize].clone())
                 }
                 _ => Err(Flow::Trap("internal: vec index on non-vec".to_owned())),
@@ -1536,19 +1542,19 @@ fn eval_expr(
             };
             match eval_expr(env, base, locals, caller_locals, false)? {
                 Val::VecI(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Int(v[idx as usize]))
                 }
                 Val::VecF(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Float(v[idx as usize]))
                 }
                 Val::VecS(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Str(v[idx as usize].clone()))
                 }
                 Val::VecG(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(v[idx as usize].clone())
                 }
                 _ => Err(Flow::Trap("internal: vec index on non-vec".to_owned())),
@@ -1577,7 +1583,7 @@ fn eval_expr(
             match read_var(locals, caller_locals, *slot, *line, *col)? {
                 Val::Slice(values) => {
                     if idx < 0 || (idx as usize) >= values.len() {
-                        return Err(trap("vector index out of bounds", *line, *col));
+                        return Err(trap("array index out of bounds", *line, *col));
                     }
                     Ok(values[idx as usize].clone())
                 }
@@ -1585,7 +1591,7 @@ fn eval_expr(
                 // calling frame (ADR-0236 rung 4).
                 Val::SliceMutRef { owner, start, len } => {
                     if idx < 0 || idx >= len {
-                        return Err(trap("vector index out of bounds", *line, *col));
+                        return Err(trap("array index out of bounds", *line, *col));
                     }
                     let abs = (start + idx) as usize;
                     let Some(caller) = caller_locals.as_ref() else {
@@ -1600,7 +1606,7 @@ fn eval_expr(
                         Some(Val::Moved) => return Err(trap("use of moved value", *line, *col)),
                         _ => None,
                     };
-                    value.ok_or_else(|| trap("vector index out of bounds", *line, *col))
+                    value.ok_or_else(|| trap("array index out of bounds", *line, *col))
                 }
                 _ => Err(Flow::Trap("internal: slice index on non-slice".to_owned())),
             }
@@ -1638,7 +1644,7 @@ fn eval_expr(
             };
             match read_var(locals, caller_locals, *id, *line, *col)? {
                 Val::VecS(v) => {
-                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("vector index out of bounds", *line, *col)); }
+                    if idx < 0 || (idx as usize) >= v.len() { return Err(trap("array index out of bounds", *line, *col)); }
                     Ok(Val::Str(v[idx as usize].clone()))
                 }
                 _ => Err(Flow::Trap("internal: strvec index on non-vec".to_owned())),
@@ -1912,7 +1918,7 @@ fn eval_expr(
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             match std::fs::read_to_string(&p) {
                 Ok(text) => result_value(env, ty, true, vec![Val::Str(text)]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot read file: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::ReadFileBytes(path, offset, limit, ty, ..) => {
@@ -1971,7 +1977,7 @@ fn eval_expr(
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             let t = path_operand(eval_expr(env, text, locals, caller_locals, false))?;
             match std::fs::write(&p, &t) {
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot write file: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
                 Ok(()) => result_value(env, ty, true, vec![Val::Int(t.len() as i64)]),
             }
         }
@@ -1982,9 +1988,9 @@ fn eval_expr(
             match std::fs::OpenOptions::new().create(true).append(true).open(&p) {
                 Ok(mut file) => match file.write_all(t.as_bytes()) {
                     Ok(()) => result_value(env, ty, true, vec![Val::Int(t.len() as i64)]),
-                    Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot append file: {error}"))]),
+                    Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
                 },
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot append file: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryListDir(path, ty, ..) => {
@@ -1996,7 +2002,7 @@ fn eval_expr(
                     names.sort();
                     result_value(env, ty, true, vec![Val::VecS(names)])
                 }
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot list directory: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::PathExists(path, ..) => {
@@ -2025,7 +2031,7 @@ fn eval_expr(
                     ]));
                     result_value(env, ty, true, vec![info])
                 }
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot read file metadata: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryCopyFile(from, to, ty, ..) => {
@@ -2033,7 +2039,7 @@ fn eval_expr(
             let to = path_operand(eval_expr(env, to, locals, caller_locals, false))?;
             match std::fs::copy(&from, &to) {
                 Ok(_) => result_value(env, ty, true, vec![]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot copy file: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryRenamePath(from, to, ty, ..) => {
@@ -2041,21 +2047,21 @@ fn eval_expr(
             let to = path_operand(eval_expr(env, to, locals, caller_locals, false))?;
             match std::fs::rename(&from, &to) {
                 Ok(()) => result_value(env, ty, true, vec![]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot rename path: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryRemoveFile(path, ty, ..) => {
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             match std::fs::remove_file(&p) {
                 Ok(()) => result_value(env, ty, true, vec![]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot remove file: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryRemoveDir(path, ty, ..) => {
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             match std::fs::remove_dir(&p) {
                 Ok(()) => result_value(env, ty, true, vec![]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot remove directory: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::TryCreateDir(path, ty, ..) => {
@@ -2063,7 +2069,7 @@ fn eval_expr(
             // The runtime creates every missing level of the path.
             match std::fs::create_dir_all(&p) {
                 Ok(()) => result_value(env, ty, true, vec![]),
-                Err(error) => result_value(env, ty, false, vec![Val::Str(format!("cannot create directory: {error}"))]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
         Expr::SetCwd(path, ty, ..) => {
@@ -2131,7 +2137,12 @@ fn eval_expr(
                         Ok(Val::Enum(eid, err, vec![Val::Str(String::from_utf8_lossy(&out.stdout).to_string())]))
                     }
                 }
-                Err(error) => Ok(Val::Enum(eid, err, vec![Val::Str(format!("cannot run program: {error}"))])),
+                Err(error) => {
+                    // Same shape as `ae_status_message`: the language's own
+                    // phrase plus the platform status code.
+                    let status = error.raw_os_error().unwrap_or(0);
+                    Ok(Val::Enum(eid, err, vec![Val::Str(format!("cannot start the program (status {status})"))]))
+                }
             }
         }
         Expr::Env(variable, ty, ..) => {
@@ -2421,8 +2432,12 @@ fn eval_expr(
             match map_val_ref(place, locals, caller_locals)? {
                 MapVal::MapI(m) => {
                     let Some(n) = int_delta else { return Err(Flow::Trap("internal: map inc type".to_owned())) };
-                    let next = m.entry(key).or_insert(0).checked_add(n).ok_or_else(|| trap("integer overflow", 0, 0))?;
-                    Ok(Val::Int(next))
+                    // `checked_add` on the `&mut` slot would compute the sum
+                    // and drop it: the entry has to be written back for the
+                    // next `map_get` to see it.
+                    let slot = m.entry(key).or_insert(0);
+                    *slot = slot.checked_add(n).ok_or_else(|| trap("integer overflow", 0, 0))?;
+                    Ok(Val::Int(*slot))
                 }
                 MapVal::MapF(m) => {
                     let Some(x) = float_delta else { return Err(Flow::Trap("internal: map inc type".to_owned())) };
@@ -2996,6 +3011,10 @@ fn invoke_call(
     // The direct case keeps the live reference, whose one-level target the
     // callee's caller frame reaches.
     let mut copy_backs: Vec<(usize, usize)> = Vec::new();
+    // Borrowed maps and vectors are copied into the callee's frame (the struct
+    // case resolves places through the caller instead), so their mutations have
+    // to travel back to the slot that handed them in.
+    let mut slot_copy_backs: Vec<(usize, usize)> = Vec::new();
     for ((param_id, param_ty), arg) in callee.params.iter().zip(args.iter()) {
         let val = match arg {
             // A `&mut [T]` parameter receives the owner's slot plus the
@@ -3057,6 +3076,9 @@ fn invoke_call(
                         Val::Ref(*slot)
                     }
                 } else {
+                    if matches!(param_ty, Type::MapRef(_) | Type::VectorRef(_)) {
+                        slot_copy_backs.push((*param_id, *slot));
+                    }
                     read_var(locals, caller_locals, *slot, 0, 0)?
                 }
             }
@@ -3072,6 +3094,11 @@ fn invoke_call(
             && let Some(caller) = caller_locals.as_mut() {
                 caller.insert(*target, value.clone());
             }
+    }
+    for (param_id, slot) in &slot_copy_backs {
+        if let Some(value) = callee_locals.get(param_id) {
+            locals.insert(*slot, value.clone());
+        }
     }
     match outcome {
         Flow::Return(v) => Ok(v),
@@ -3102,12 +3129,80 @@ fn unescape_str(raw: &str) -> String {
     out
 }
 
+// The runtime's canonical spelling (ADR-37), reproduced so `--interp` prints
+// what the compiled program prints: specials are spelled here, a finite value
+// takes the shortest precision that round-trips, the shorter of fixed and
+// scientific notation wins (ties go to fixed), the exponent marker is
+// lowercase with an explicit sign, and a plain integer form gains ".0".
 fn format_float(x: f64) -> String {
     if x.is_nan() { return "nan".to_owned(); }
     if x.is_infinite() { return if x < 0.0 { "-inf".to_owned() } else { "inf".to_owned() }; }
-    if x == 0.0 && x.is_sign_negative() { return "-0.0".to_owned(); }
-    let s = format!("{x:?}");
-    if s.contains(['.', 'e', 'E']) { s } else { format!("{s}.0") }
+    let fixed = if x > -1e17 && x < 1e17 { fixed_float_text(x) } else { None };
+    let scientific = scientific_float_text(x);
+    let chosen = match (fixed, scientific) {
+        // The length comparison is made on the printf spelling, whose
+        // exponent always carries at least two digits ("1.23e-04"): a value
+        // like 0.000123 ties with the fixed form and stays fixed.
+        (Some(fixed), Some((scientific, scientific_len))) => {
+            if scientific_len < fixed.len() { scientific } else { fixed }
+        }
+        (Some(fixed), None) => fixed,
+        (None, Some((scientific, _))) => scientific,
+        (None, None) => return "nan".to_owned(),
+    };
+    if !chosen.contains('.') && !chosen.contains('e') {
+        return format!("{chosen}.0");
+    }
+    chosen
+}
+
+fn fixed_float_text(x: f64) -> Option<String> {
+    for decimals in 0..=17 {
+        let mut text = format!("{x:.decimals$}");
+        if text.parse::<f64>().ok() != Some(x) { continue; }
+        if let Some(dot) = text.find('.') {
+            // Keep one fractional digit: "1.0" reads as a float, "1." does not.
+            while text.len() > dot + 2 && text.ends_with('0') { text.pop(); }
+        }
+        return Some(text);
+    }
+    None
+}
+
+/// The printf spelling of the shortest round-tripping scientific form, plus
+/// the length it would have as a C `%e` conversion, which is the yardstick the
+/// runtime uses when it compares the two forms.
+fn scientific_float_text(x: f64) -> Option<(String, usize)> {
+    for digits in 1..=17 {
+        let raw = format!("{x:.*e}", digits - 1);
+        if raw.parse::<f64>().ok() == Some(x) {
+            // Rust writes "1.5e-5" / "1e308"; the language always spells the
+            // sign and never keeps a leading zero in the exponent.
+            let (mantissa, exponent) = raw.split_once('e')?;
+            let (sign, digits_text) = match exponent.strip_prefix('-') {
+                Some(rest) => ('-', rest),
+                None => ('+', exponent.strip_prefix('+').unwrap_or(exponent)),
+            };
+            let text = format!("{mantissa}e{sign}{digits_text}");
+            // "e", the sign, and at least two exponent digits.
+            let printf_len = mantissa.len() + 2 + digits_text.len().max(2);
+            return Some((text, printf_len));
+        }
+    }
+    None
+}
+
+/// The platform message a hosted call reports. The C runtime hands back
+/// `strerror` text, which is the POSIX spelling and never localized; Rust's
+/// `io::Error` text follows the host locale, so the kinds the language
+/// classifies are spelled here and the rest keep the host text.
+fn os_error_text(error: &std::io::Error) -> String {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => "No such file or directory".to_owned(),
+        std::io::ErrorKind::PermissionDenied => "Permission denied".to_owned(),
+        std::io::ErrorKind::AlreadyExists => "File exists".to_owned(),
+        _ => error.to_string(),
+    }
 }
 
 fn format_val(val: &Val) -> String {
