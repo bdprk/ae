@@ -385,7 +385,11 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
             // `lower_match` reports the typed route's "match needs a bare enum
             // variable as its subject" for a non-enum and reads the enum's own
             // layout for a genuine one (`match self` included).
-            matches!(subject.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)))
+            (matches!(subject.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)))
+                // A value subject (a call such as parse_int(s)) is admitted
+                // when the expression routes: the lowering materializes it
+                // into a hidden local and reports the enum-shape error itself.
+                || scalar_body_expression(subject, resolved, supports_call, supports_field))
                 && arms.iter().all(|arm| arm.body.iter().all(|statement| {
                     scalar_body_statement(statement, resolved, supports_call, supports_field)
                 }))
