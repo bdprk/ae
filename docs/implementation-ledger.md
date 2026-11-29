@@ -1334,3 +1334,17 @@ hidden local), that the path builtins "do not perform normalization" without men
 (`std/std/path.ae` now provides `normalize` and `stem`), and listed the inferable generic parameter shapes
 without `&vec[T]`, `&map[K, V]` or single-parameter composites (slices 165/166). Each sentence now says what
 the compiler does, with the `Name[T]` composite spelled as the example rather than a std type name.
+Slice 168 (**the interpreter sees the program's command line, and `min`/`max` agree on signed zero**).
+Two divergences the examples survey found, both interpreter-side:
+(1) `args()` returned the *compiler's* argument vector (`ae run file.ae --interp`), so a program reading its
+arguments branched differently under `--interp` — `examples/find_files.ae`, `sum_numbers.ae`,
+`text_preview.ae` and `word_count.ae` all took the wrong path. `Env` now carries the program's own command line:
+the CLI passes `[source path] + args after --` (`interpret_path_with_args`), and the plain
+`interpret_path_with_imports` entry reports just the path, so both modes answer the same count and the same
+arguments after index 0. (2) `min`/`max` compared with `<`/`>`, which returns the *second* operand for a
+`-0.0`/`0.0` tie where the runtime's `ae_f64_min_max` spells the signed-zero rule: `max(0.0, -0.0)` is `0.0` and
+`min(0.0, -0.0)` is `-0.0` (`examples/math_basics.ae` printed `-0.0` for the max).
+`scripts/interp_parity.py` now walks `examples/` as well as `tests/run/` (296 programs): agreed=241,
+uncovered=55 (the interpreter refuses heap/extern/network shapes with "cannot run in the interpreter"),
+diverged=0. `tests/execution.rs` pins the argv shape in
+`interpreter_receives_the_program_command_line`. Gates: execution 381/381, pure corpus 244/244.
