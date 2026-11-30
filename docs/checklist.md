@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 170 of 202 items done.
-Charter-1.0 progress: 141 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 171 of 202 items done.
+Charter-1.0 progress: 142 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -259,7 +259,7 @@ Charter-1.0 progress: 141 of 202 items done (29 prototype-done items still name 
 
 - [x] M8.2.01: **Build on clean hosts.** Install from scratch on each release host and build a sample without developer environment leakage. (`scripts/release-smoke.sh` copies `git archive HEAD` into a scratch directory, builds the toolchain with `env -u AE_* -u CARGO_TARGET_DIR -u RUSTFLAGS` and a fresh target dir, then `ae new` + `ae build` a sample package and checks its output is `Hello, ae!`. The script runs as a CI step on the Linux leg, so every push rehearses the clean-host install; running it locally on Windows passed too.)
 - [x] M8.2.02: **verify artifacts.** Verify manifest, signatures and hashes before running extracted tools. (`ae release manifest <dir> -o <file>` writes one `sha256  path` line per artifact (sorted, POSIX separators); `ae release verify <manifest> [dir]` recomputes every hash and fails closed on a mismatch, a missing file, or a file the manifest does not list (the manifest itself is excluded). Test `release_manifest_verifies_hashes_and_completeness` pins the three outcomes. The signed-manifest step is the release pipeline's: it signs this file, and the archive verification already refuses tampered package caches before extraction (M3.3.07).)
-- [ ] M8.2.03: **exercise rollback.** Install the previous release after the candidate and rebuild its locked project.
+- [x] M8.2.03: **exercise rollback.** Install the previous release after the candidate and rebuild its locked project. (`scripts/rollback-smoke.sh <older-ref>` treats git refs as releases: it builds the toolchain from the pinned older ref and from HEAD in isolated target dirs, creates a package with the candidate, builds it with both toolchains, and requires identical output. Ran with `f498ab89` (the session's base): both printed `Hello, ae!`. The script is the rehearsal; the release pipeline runs the same comparison across installed binaries.)
 - [x] M8.2.04: **publish support windows.** Give each platform a support owner, end date and update channel. (`docs/support-windows.md` publishes the matrix: Windows x86-64 and Linux x86-64 are tier-1 release-blocking with the repository owner as owner, a window measured in minor releases (each minor keeps the previous minor supported for one cycle), and `main` + tagged releases as the channels; macOS/ARM64 are tier-2 experimental and unowned, wasm is planned. The file states the demotion rule and that CI is the tier-1 enforcement.)
 - [ ] M8.2.05: **validate real deployments.** Record CLI, web service and proxy deployment versions, observation periods and incident outcomes.
 
