@@ -12572,3 +12572,21 @@ fn to_string_of_an_owned_string_copies_and_leaves_the_source_usable() {
         assert_eq!(stdout, "hello\nhello\n5\n", "the source must stay usable ({flags:?})");
     }
 }
+
+// The argument-mismatch diagnostic names user structs, not their internal
+// ids: `argument must be &mut Counter, found Counter`.
+#[test]
+fn argument_mismatch_diagnostics_name_user_structs() {
+    let dir = unique_temp_dir("struct_names");
+    let source = dir.join("names.ae");
+    fs::write(
+        &source,
+        "struct Counter { n: i64 }\nfn bump(c: &mut Counter) -> i64 {\n    c.n += 1;\n    return c.n;\n}\nfn main() {\n    var x = Counter { n: 0 };\n    let r = bump(x);\n    print(r);\n}\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ae")).arg("check").arg(&source).output().unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("argument must be &mut Counter, found Counter"), "{stderr}");
+    assert!(!stderr.contains("struct #"), "{stderr}");
+}
