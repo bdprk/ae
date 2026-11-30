@@ -7,10 +7,12 @@ commits attributed to the wrong account.
 ## Before you touch anything
 
 1. `git status -sb`, `git rev-parse --short HEAD`, `git worktree list`.
-2. Read `AGENT_PROGRESS.md`, then the newest entries of
-   `docs/implementation-ledger.md`, then `docs/checklist.md`.
-3. Read the highest-numbered ADRs in `docs/adr/`.
-4. Check `docs/coordination/HANDOVER.md` for the state the last agent left.
+2. Read `docs/documentation-policy.md` and `docs/process-records.md`.
+3. Read the newest entries of `docs/implementation-ledger.md`, then
+   `docs/checklist.md`.
+4. Read the highest-numbered ADRs in `docs/adr/`.
+5. If a handover is needed, read the external handover archive; archived material
+   is not current specification.
 
 ## Isolation (mandatory)
 
@@ -62,9 +64,9 @@ commits attributed to the wrong account.
 
 ## Handover
 
-- Copy `docs/coordination/handover-template.md` to
-  `docs/coordination/HANDOVER-<agent>.md`, fill it in, commit it with your
-  branch, and push the branch.
+- Write handover notes to the external handover archive.
+  Do not add new handover files to `docs/` or commit them to the repository
+  unless the user explicitly asks.
 - Your final message must state: branch, worktree path, commits, what
   works, what is half-done, the next command to run, and blockers.
 - Never leave `main` dirty. If you must stop mid-change, snapshot it

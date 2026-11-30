@@ -108,6 +108,7 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - [Current Language Semantics](docs/current-language.md) · [Resource Model](docs/resource-model.md)
 - [Design Roadmap](docs/design.md) · [Decision Records](docs/decisions.md)
 - [Platform Support Matrix](docs/platform-matrix.md) · [Benchmark Notes](bench/README.md)
+- [Documentation Policy](docs/documentation-policy.md) · [Process Records](docs/process-records.md)
 
 ## License
 
