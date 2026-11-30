@@ -6,6 +6,7 @@ pub use frontend::mir_pure::{compile_path_pure_mir_bodies, compile_path_pure_mir
 pub use frontend::{format_pure_mir_path, lower_path_to_pure_mir, RUNTIME_OBJECT_INTRINSICS, RuntimeIntrinsic};
 pub use ae_syntax::fmt;
 pub use ae_syntax::token_dump;
+pub use ae_syntax::ast_dump::{ast_dump, expression_dump};
 pub mod harness;
 pub mod lsp;
 pub mod robustness;

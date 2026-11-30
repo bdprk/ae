@@ -1,5 +1,6 @@
 //! Lexer: source text to tokens, plus location helpers.
 #![allow(clippy::result_large_err)]
+pub mod ast_dump;
 pub mod declaration;
 pub mod expression;
 pub mod fmt;
@@ -27,19 +28,10 @@ pub fn token_dump(source: &str) -> Result<String, String> {
     let tokens = lex(source)?;
     let mut out = String::new();
     for token in tokens {
-        let value = match &token.kind {
-            Kind::Ident(name) => format!(" {name:?}"),
-            Kind::Number(number) => format!(" {number}"),
-            Kind::Float(number) => format!(" {number:?}"),
-            Kind::Text(text) => format!(" {text:?}"),
-            Kind::Char(character) => format!(" {character:?}"),
-            _ => String::new(),
-        };
         out.push_str(&format!(
-            "{}{} @ {}:{} {}..{}
+            "{} @ {}:{} {}..{}
 ",
-            kind_name(&token.kind),
-            value,
+            token_text(&token.kind),
             token.line,
             token.column,
             token.offset,
@@ -49,13 +41,28 @@ pub fn token_dump(source: &str) -> Result<String, String> {
     Ok(out)
 }
 
+/// One token's spelling without its location: the kind name plus the value in
+/// Rust's debug form. The tree dump reuses it for atoms, so a literal reads the
+/// same in both references.
+pub fn token_text(kind: &Kind) -> String {
+    let value = match kind {
+        Kind::Ident(name) => format!(" {name:?}"),
+        Kind::Number(number) => format!(" {number}"),
+        Kind::Float(number) => format!(" {number:?}"),
+        Kind::Text(text) => format!(" {text:?}"),
+        Kind::Char(character) => format!(" {character:?}"),
+        _ => String::new(),
+    };
+    format!("{}{value}", kind_name(kind))
+}
+
 // Test-only view for the formatter's lexer-drift defense: the same token
 // boundaries, as comparable names. Values are dropped on purpose.
 pub fn lex_kind_names(source: &str) -> Result<Vec<&'static str>, String> {
     lex(source).map(|tokens| tokens.iter().map(|t| kind_name(&t.kind)).collect())
 }
 
-fn kind_name(kind: &Kind) -> &'static str {
+pub(crate) fn kind_name(kind: &Kind) -> &'static str {
     match kind {
         Kind::Ident(_) => "Ident", Kind::Number(_) => "Number", Kind::Float(_) => "Float", Kind::Text(_) => "Text", Kind::Char(_) => "Char",
         Kind::Fn => "Fn", Kind::Let => "Let", Kind::Var => "Var", Kind::Mut => "Mut", Kind::Print => "Print",
