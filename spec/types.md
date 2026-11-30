@@ -29,7 +29,7 @@ ae's type system provides zero-cost abstractions, static memory safety, and expl
 - `+`, `-`, `*`, unary `-`, `/`, `%` and shifts trap on overflow, division by
   zero, `MIN / -1`, and a shift count at or past the bit width. Traps behave
   identically in debug and release builds (Hard Rule 7) and name the
-  operation's source location.
+  operation's source location. [R:types.trapping-arithmetic]
 - `as` between integer widths truncates (two's complement); a constant operand
   outside the destination range is a compile-time diagnostic. `as` between
   integers and floats rounds toward the nearest representable value for

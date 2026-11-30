@@ -1,3 +1,4 @@
+// covers: R:patterns.no-arm-after-wildcard
 enum Flag { On, Off }
 fn main() {
     let f = Flag::On;

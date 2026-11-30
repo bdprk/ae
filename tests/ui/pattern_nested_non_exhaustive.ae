@@ -1,3 +1,4 @@
+// covers: R:patterns.exhaustive
 enum Inner { A(i64), B }
 enum Outer { Wrap(Inner), None }
 fn main() {

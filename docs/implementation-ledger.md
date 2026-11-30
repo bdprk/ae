@@ -1835,3 +1835,16 @@ CI gained the step `Spec rules are paired with cases (S2)` (`python scripts/spec
 next to the layering gate.
 Gates: `python scripts/spec_coverage.py` reports 5 rules, 5 cases, 0/0 unpaired; `--check` green;
 `cargo test --test snapshots` (6) green.
+
+Slice 201 (**pattern and arithmetic rules join the spec/case pairing**). Four more rules got an id and a
+case: `R:patterns.exhaustive` (nested combinations must be covered),
+`R:patterns.no-arm-after-wildcard`, `R:patterns.no-redundant-wildcard` and
+`R:types.trapping-arithmetic`. The three pattern ids point at `tests/ui/pattern_nested_non_exhaustive`,
+`pattern_after_wildcard` and `pattern_wildcard_redundant`; those fixtures gained the `covers:` header,
+so their pinned line numbers were shifted by one in the `.stderr` expectations. The arithmetic rule
+points at `tests/run/int_checked_wrapping_saturating.ae`, whose header also carries the tag (a comment
+above a run fixture does not change its output).
+`scripts/spec_coverage.py` now reports 9 rules and 9 cases with both directions empty, and CI's S2 step
+enforces it.
+Gates: `python scripts/spec_coverage.py --check` green; `cargo test --test snapshots` and
+`cargo test --test execution` green.
