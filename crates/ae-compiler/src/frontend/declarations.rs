@@ -938,10 +938,10 @@ impl Parser<'_> {
             let where_must = type_file.unwrap_or_else(|| format!("the file declaring the trait ({trait_file})"));
             return Err(self.fail(&format!(
                 "impl of '{trait_name}' for '{}' must be in the file that declares the trait ({trait_file}) or the type ({}); this file may not add it",
-                ty.name(self.ctx), where_must)));
+                self.type_spelling(ty), where_must)));
         }
         if !self.generics.impls.insert((tid, ty.name(self.ctx))) {
-            return Err(self.fail(&format!("duplicate impl of '{trait_name}' for '{}'", ty.name(self.ctx))));
+            return Err(self.fail(&format!("duplicate impl of '{trait_name}' for '{}'", self.type_spelling(ty))));
         }
         if self.generics.impls.len() > 256 { return Err(self.fail("impl limit exceeded (256 per program)")); }
         self.take(Kind::LBrace)?;
@@ -1112,7 +1112,7 @@ impl Parser<'_> {
             .ok_or_else(|| self.error_at(offset, &format!("'{method}' dispatches on '{param}', which has no type argument here")))?;
         let key = format!("{}#{}#{}", self.generics.traits[tid].name, self.generics.traits[tid].methods[mid].name, ty.name(self.ctx));
         self.functions.get(&key).cloned().ok_or_else(|| {
-            self.error_at(offset, &format!("no impl of trait '{}' for '{}'", self.generics.traits[tid].name, ty.name(self.ctx)))
+            self.error_at(offset, &format!("no impl of trait '{}' for '{}'", self.generics.traits[tid].name, self.type_spelling(ty)))
         })
     }
 

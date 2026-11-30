@@ -16,12 +16,29 @@ use super::route_marks::*;
 
 impl<'a> Parser<'a> {
     /// A user-facing spelling for a type: struct ids resolve to their
-    /// declared names instead of the internal `struct #N` rendering.
+    /// declared names instead of the internal `struct #N` rendering, at any
+    /// nesting depth (`vec[Point]`, `&mut Pair[i64, f64]`).
     pub(super) fn type_spelling(&self, ty: Type) -> String {
+        let structure = |id: usize| self.structs.get(id).map(|def| def.name.clone()).unwrap_or_else(|| format!("struct #{id}"));
         match ty {
-            Type::Struct(id) => self.structs[id].name.to_owned(),
-            Type::StructRef(id) => format!("&{}", self.structs[id].name),
-            Type::StructMut(id) => format!("&mut {}", self.structs[id].name),
+            Type::Struct(id) => structure(id),
+            Type::StructRef(id) => format!("&{}", structure(id)),
+            Type::StructMut(id) => format!("&mut {}", structure(id)),
+            Type::Vector(id) => format!("vec[{}]", self.type_spelling(self.ctx.vector_elem(id))),
+            Type::VectorRef(id) => format!("&vec[{}]", self.type_spelling(self.ctx.vector_elem(id))),
+            Type::Slice(id) => format!("&[{}]", self.type_spelling(self.ctx.slice_elem(id))),
+            Type::SliceMut(id) => format!("&mut [{}]", self.type_spelling(self.ctx.slice_elem(id))),
+            Type::ArrayOf(elem, n) => format!("[{}; {n}]", self.type_spelling(self.ctx.array_elem(elem))),
+            Type::MapOf(id) => {
+                let (key, value) = self.ctx.map_types(id);
+                format!("map[{}, {}]", self.type_spelling(key), self.type_spelling(value))
+            }
+            Type::MapRef(id) => {
+                let (key, value) = self.ctx.map_types(id);
+                format!("&map[{}, {}]", self.type_spelling(key), self.type_spelling(value))
+            }
+            Type::Ptr(id) => format!("*const {}", self.type_spelling(self.ctx.ptr_pointee(id))),
+            Type::PtrMut(id) => format!("*mut {}", self.type_spelling(self.ctx.ptr_pointee(id))),
             other => other.name(self.ctx),
         }
     }

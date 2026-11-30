@@ -76,7 +76,7 @@ Integration gate: Type dumps stable across repeated builds.
 
 Entry dependency: M1.2.
 
-- [x] M1.3.01. **Bind parameters.** Keep a nested type parameter distinct from an outer one with the same spelling. (re-probed this pass: `Box[i64] { inner: Inner[string] { .. } }` → `field 'inner' must be struct #0`, so the two `T`s stay distinct)
+- [x] M1.3.01. **Bind parameters.** Keep a nested type parameter distinct from an outer one with the same spelling. (re-probed this pass: `Box[i64] { inner: Inner[string] { .. } }` → `field 'inner' must be Wrap[i64]`, so the two `T`s stay distinct)
 - [x] M1.3.02. **collect obligations.** List the required operations of a bounded generic call. (table row M1.3.02: `add[bool](true, false)` → `type argument 'bool' for 'add' does not satisfy 'Add'; that constraint allows i64, string, f64`; missing impl → `no impl of trait 'Area' for 'string'`)
 - [x] M1.3.03. **check generic body.** Reject an unused generic function that invokes an operation absent from its bounds. (both built-in constraint bounds per ADR-40 and declaration-site trait method checking per P2.5.4 (`generic_trait_check.rs`, `tests/generic_trait_check_p25.rs`) are verified: unused generic bodies are rejected for unbounded `T`, missing methods on `T`/`&T`/`&mut T`/locals, arity mismatches, and ambiguity across bounds)
 - [x] M1.3.04. **test overlap.** Reject two applicable implementations and identify both declarations. (overlap in the blanket sense is impossible (impl Area for T rejected by design); the achievable overlap, an exact duplicate (trait, type) pair, is diagnosed naming both declarations)
@@ -418,7 +418,7 @@ Method: an evidence sweep over the 284 execution tests plus new CLI fixtures (te
 | M1.2.04 | `struct P[T] { next: P[T] }` → `unknown type 'P'`; instantiation cycle → `'again' is already being instantiated with these type arguments; the expansion would never finish`; budget → `generic instantiation budget exceeded (256 struct types) at 'B'`. |
 | M1.2.05 | Branch pinpointing: `fn pick(flag: bool) -> i64 { if flag { return 1; } else { return "x"; } }` → `return type must be i64` at the else branch. |
 | M1.2.06 | `let a = [];` rejected (`array must contain at least one element`); `let a = Option::None;` → `'' is not an enum or a type with an impl block...`. |
-| M1.3.01 | Decisive probe m13/n2: `Box[i64] { inner: Wrap[i64] {...} }` where the field is `Wrap[string]` → `field 'inner' must be struct #0` — same-spelling parameters stay distinct. |
+| M1.3.01 | Decisive probe m13/n2: `Box[i64] { inner: Wrap[i64] {...} }` where the field is `Wrap[string]` → `field 'inner' must be Wrap[i64]` — same-spelling parameters stay distinct. |
 | M1.3.02 | `add[bool](true, false)` → `type argument 'bool' for 'add' does not satisfy 'Add'; that constraint allows i64, string, f64`; trait: `no impl of trait 'Area' for 'string'; required by 'report'`. |
 | M1.3.05 | `emit-c` of three `identity[i64]` call sites + one `identity[string]` emits exactly one function per argument list (fixture m13/ci.ae). |
 | M1.3.06 | CLI regression tests cover a repeated generic call, a 257-layout chain with the full trace, an enum budget diagnostic, and a valid function-to-struct instantiation with matching internal IDs. |
@@ -1591,3 +1591,30 @@ stays clean on the generated C. Fixture `tests/run/compound_call_string.ae` prin
 `hellohello!` / `24` on legacy, `--pure` and under sanitizers; test
 `compound_append_of_a_call_borrowing_the_target` pins it. Gates: execution 393/393, pure
 corpus 247/247, route ratchet 0/0.
+
+Slice 190 (**by-value self-reference and user-facing type names; the audit worktree's surviving half**).
+Resumed the uncommitted slice in `worktrees/audit` (branch `agent/audit`, 78 commits behind `main`).
+Three of its findings had already landed independently and were not re-applied: the `--interp` argv shape
+(main's `interpret_path_with_args`, which `ae run --interp` uses), the `match <call>` subject
+(materialised by `lower_match_temporary`), and the recursion-splitting performance fix (`AE_USED static`,
+commit `7f7decd9`, which fixed the same 431→221 ms `fib(40)` regression from the other direction).
+What remained:
+1. `struct Node { next: Node }` passed `ae check` and then failed inside the C compiler with an `int *`-shaped
+   error from the self-containing typedef. The declaration now walks the concrete field types with
+   `reaches_by_value` (structs and enum payloads, visited set for termination) and reports
+   `struct 'Node' contains itself by value through field 'next'; store it behind a pointer ('*mut Node') so the
+   layout has a size`. The pointer form still compiles (`tests/run/recursive_struct.ae`);
+   UI snapshot `tests/ui/struct_recursive_by_value.ae`.
+2. `type_spelling` resolves struct ids at every nesting depth (`vec[Point]`, `&mut Pair[i64, f64]`,
+   `map[string, Point]`, `*mut Node`), and the remaining `struct #N` leaks are gone: `print(p)` said
+   `cannot print a value of type struct #2` (now `… type P`), `sort` said
+   `sort is not supported for vec[struct #2]` (now `sort needs an order on its elements and Point has none; use
+   an index loop over the vector`), Copy derive said `type struct #2` (now `type Owned`), and the
+   compound-assignment, argument, field, assignment and impl-of-trait messages use the same helper. The M1.3.01
+   evidence quote above was re-probed under the new spelling (`field 'inner' must be Wrap[i64]`). Snapshots:
+   `sort_struct_vector`, `print_struct_value`; `copy_derive_non_copy_field.stderr` is blessed.
+3. The pure backend's `ae_std_alloc` allocates `size + 1` bytes for a byte count the bridge documents as exact
+   (`std/alloc/bridge.ae`), unlike the legacy bridge (exact) and `ae_str_alloc` (which asks for the terminator
+   explicitly). The audit measured ~20% on the allocation-heavy benchmark. Not carried in this slice: proving
+   that no caller writes the slack byte needs the leak gate plus an ASan run, which is its own slice.
+Gates: workspace tests green, snapshots 6/6, pure diagnostic parity 1/1, `gen_checklist.py --check` green.

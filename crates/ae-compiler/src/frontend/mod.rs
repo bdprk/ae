@@ -942,6 +942,36 @@ pub(super) fn is_owned_type(ty: Type, structs: &[StructDef], enums: &[EnumDef]) 
     ty.owned() && !is_copy_type(ty, structs, enums)
 }
 
+/// Does `ty` hold `target` by value, directly or through another struct's
+/// fields? A struct that reaches itself this way has no finite C layout: the
+/// typedef would contain itself and every release helper would recurse
+/// forever. Enum payloads count as inline storage for the same reason; a
+/// struct still being declared has no fields yet, so the walk terminates.
+pub(super) fn reaches_by_value(
+    ty: Type,
+    target: usize,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    seen: &mut Vec<usize>,
+) -> bool {
+    match ty {
+        Type::Struct(sid) => {
+            if sid == target { return true; }
+            if seen.contains(&sid) { return false; }
+            seen.push(sid);
+            structs.get(sid).is_some_and(|defn| {
+                defn.fields.iter().any(|(_, field)| reaches_by_value(*field, target, structs, enums, seen))
+            })
+        }
+        Type::Enum(_, eid) => enums.get(eid).is_some_and(|defn| {
+            defn.variants.iter().any(|(_, payloads)| {
+                payloads.iter().any(|payload| reaches_by_value(*payload, target, structs, enums, seen))
+            })
+        }),
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallableKind { Fn, FnMut, FnOnce }
 impl CallableKind {

@@ -6549,7 +6549,7 @@ fn trait_impl_lives_with_its_trait_or_type_and_third_files_are_refused() {
         "use \"third.ae\";\nfn main() {\n    print(1);\n}\n").unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(modules.join("main_bad.ae")).output().unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("impl of 'Area' for 'struct"), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("impl of 'Area' for 'Rect'"), "{}", String::from_utf8_lossy(&output.stderr));
     let _ = fs::remove_dir_all(&dir);
 }
 

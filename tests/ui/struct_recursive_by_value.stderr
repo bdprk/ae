@@ -1,0 +1,1 @@
+ae: $DIR/struct_recursive_by_value.ae:5:8: struct 'Node' contains itself by value through field 'next'; store it behind a pointer ('*mut Node') so the layout has a size
