@@ -164,6 +164,10 @@ different workload. None of them changes an accepted program, a signature or a f
 
 ## 3. `FREEZE` entries
 
+Each rule below is written out in `spec/stability.md`, which is the citable form of
+the promise; this section records why the rule, rather than the wider plan, is what
+1.0 freezes.
+
 ### 3.1 M1.4.04 — closures do not escape their frame
 
 Closures capture by value into a zero-storage environment; a closure returned from the
