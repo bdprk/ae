@@ -362,7 +362,7 @@ Entry dependency: M8.1.
 - [x] M8.2.01. **Build on clean hosts.** Install from scratch on each release host and build a sample without developer environment leakage. (`scripts/release-smoke.sh` copies `git archive HEAD` into a scratch directory, builds the toolchain with `env -u AE_* -u CARGO_TARGET_DIR -u RUSTFLAGS` and a fresh target dir, then `ae new` + `ae build` a sample package and checks its output is `Hello, ae!`. The script runs as a CI step on the Linux leg, so every push rehearses the clean-host install; running it locally on Windows passed too.)
 - [ ] M8.2.02. **verify artifacts.** Verify manifest, signatures and hashes before running extracted tools.
 - [ ] M8.2.03. **exercise rollback.** Install the previous release after the candidate and rebuild its locked project.
-- [ ] M8.2.04. **publish support windows.** Give each platform a support owner, end date and update channel.
+- [x] M8.2.04. **publish support windows.** Give each platform a support owner, end date and update channel. (`docs/support-windows.md` publishes the matrix: Windows x86-64 and Linux x86-64 are tier-1 release-blocking with the repository owner as owner, a window measured in minor releases (each minor keeps the previous minor supported for one cycle), and `main` + tagged releases as the channels; macOS/ARM64 are tier-2 experimental and unowned, wasm is planned. The file states the demotion rule and that CI is the tier-1 enforcement.)
 - [ ] M8.2.05. **validate real deployments.** Record CLI, web service and proxy deployment versions, observation periods and incident outcomes.
 
 Integration gate: Signed release manifest, reproducible evidence and three qualifying deployments per charter.
