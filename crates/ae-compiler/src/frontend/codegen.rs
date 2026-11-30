@@ -1514,6 +1514,13 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if t.owned { drop_owned_temp(out, &t, ctx); }
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::ParseF64(text, line, col) => {
+            let t = emit_expr(text, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    double t{id} = ae_parse_f64(AE_VIEW({}), {line}, {col});\n", t.text));
+            if t.owned { drop_owned_temp(out, &t, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Float(FloatTy::F64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::ToString(value, line, col) => {
             let t = emit_expr(value, out, next, false, ctx);
             let id = *next; *next += 1;

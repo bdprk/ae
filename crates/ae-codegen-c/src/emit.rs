@@ -1373,6 +1373,12 @@ fn emit_intrinsic(
             }
             Ok(())
         }
+        "parse_f64" => {
+            let expr = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let call = format!("ae_parse_f64({expr}, (size_t){line}, (size_t){column})");
+            let releases = string_temp_releases(body, args);
+            finish_value_releasing(out, body, types, destination, target, &call, &releases)
+        }
         "parse_int" => {
             let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let dest_ty = types.infer_place_ty(body, destination);

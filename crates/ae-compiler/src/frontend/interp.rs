@@ -2420,6 +2420,19 @@ fn eval_expr(
             };
             Ok(Val::Enum(eid, ok, vec![Val::Int(value)]))
         }
+        Expr::ParseF64(inner, line, col) => {
+            // Correctly-rounded decimal parse, the f64 companion to parse_int.
+            // Rust's `str::parse::<f64>` and the runtime's `strtod` agree on
+            // every decimal literal; a malformed whole string is a trap.
+            let text = match eval_expr(env, inner, locals, caller_locals, false)? {
+                Val::Str(s) => s,
+                _ => return Err(Flow::Trap("internal: parse_f64 operand".to_owned())),
+            };
+            match text.parse::<f64>() {
+                Ok(value) => Ok(Val::Float(value)),
+                Err(_) => Err(trap("invalid float literal", *line, *col)),
+            }
+        }
         Expr::MapInc(place, key, delta, ..) => {
             // Both operands evaluate before the map resolves: the map borrow
             // lasts to the end of the arm, and the operand evaluation needs

@@ -1916,7 +1916,7 @@ impl<'a> PureMirBuilder<'a> {
             Expr::TcpListen(_, line, column) | Expr::TcpAccept(_, line, column)
             | Expr::TcpShutdownWrite(_, line, column) | Expr::TcpClose(_, line, column)
             | Expr::TcpPort(_, line, column) | Expr::UdpBind(_, line, column)
-            | Expr::UdpPort(_, line, column) => Some((*line, *column)),
+            | Expr::UdpPort(_, line, column) | Expr::ParseF64(_, line, column) => Some((*line, *column)),
             Expr::TcpConnect(_, _, line, column) | Expr::TcpSend(_, _, line, column)
             | Expr::TcpRecv(_, _, line, column) | Expr::TcpRecvExact(_, _, line, column)
             | Expr::TcpSetNonblocking(_, _, line, column) | Expr::TcpWaitRead(_, _, line, column)
@@ -2104,6 +2104,7 @@ impl<'a> PureMirBuilder<'a> {
             Expr::PathExists(p, ..) => ("path_exists", vec![self.lower_operand(p)]),
             Expr::PathIsDir(p, ..) => ("path_is_dir", vec![self.lower_operand(p)]),
             Expr::ParseInt(t, ..) => ("parse_int", vec![self.lower_operand(t)]),
+            Expr::ParseF64(t, ..) => ("parse_f64", vec![self.lower_operand(t)]),
             Expr::PathJoin(a, b, ..) => {
                 let a_op = self.lower_operand(a);
                 let b_op = self.lower_operand(b);

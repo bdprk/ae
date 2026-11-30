@@ -1,0 +1,459 @@
+// selfhost/lexer.ae
+// The AE lexer (M7.2.01): a token scanner written in AE itself, producing the
+// same deterministic dump as the Rust reference (`ae emit-tokens`). One line
+// per token — `kind value @ line:column offset..end` — ending with `Eof`.
+// Values are quoted with Rust's debug escapes; floats use Rust's `{:?}` form.
+//
+// It is a byte scanner over `bytes(source)`, mirroring crates/ae-syntax's
+// lex_inner: ASCII identifiers/numbers, UTF-8-aware whitespace and columns,
+// `//` line comments, string/char literals with the same escape set, and the
+// two-character operators. Float literals are parsed with the correctly
+// rounded `parse_f64` builtin and re-spelled in Rust's debug form.
+
+fn is_digit_byte(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_hex_byte(b: i64) -> bool {
+    if b >= 48 && b <= 57 { return true; }
+    if b >= 97 && b <= 102 { return true; }
+    if b >= 65 && b <= 70 { return true; }
+    return false;
+}
+
+fn hex_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 97 + 10; }
+    return b - 65 + 10;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit_byte(b);
+}
+
+// UTF-8 sequence width from a lead byte.
+fn seq_width(lead: i64) -> i64 {
+    if lead >= 192 && lead <= 223 { return 2; }
+    if lead >= 224 && lead <= 239 { return 3; }
+    if lead >= 240 && lead <= 247 { return 4; }
+    return 1;
+}
+
+// The Unicode scalar at byte `at` (source is valid UTF-8).
+fn codepoint_at(raw: &vec[i64], at: i64) -> i64 {
+    let lead = raw[at];
+    let w = seq_width(lead);
+    if w == 1 { return lead; }
+    if w == 2 { return (lead - 192) * 64 + (raw[at + 1] - 128); }
+    if w == 3 { return (lead - 224) * 4096 + (raw[at + 1] - 128) * 64 + (raw[at + 2] - 128); }
+    return (lead - 240) * 262144 + (raw[at + 1] - 128) * 4096 + (raw[at + 2] - 128) * 64 + (raw[at + 3] - 128);
+}
+
+// Unicode White_Space property (the set Rust's char::is_whitespace accepts).
+fn is_whitespace_cp(cp: i64) -> bool {
+    if cp >= 9 && cp <= 13 { return true; }
+    if cp == 32 { return true; }
+    if cp == 133 { return true; }
+    if cp == 160 { return true; }
+    if cp == 5760 { return true; }
+    if cp >= 8192 && cp <= 8202 { return true; }
+    if cp == 8232 { return true; }
+    if cp == 8233 { return true; }
+    if cp == 8239 { return true; }
+    if cp == 8287 { return true; }
+    if cp == 12288 { return true; }
+    return false;
+}
+
+fn keyword_kind(name: &string) -> string {
+    if name == "fn" { return "Fn"; }
+    if name == "let" { return "Let"; }
+    if name == "var" { return "Var"; }
+    if name == "mut" { return "Mut"; }
+    if name == "print" { return "Print"; }
+    if name == "if" { return "If"; }
+    if name == "else" { return "Else"; }
+    if name == "while" { return "While"; }
+    if name == "return" { return "Return"; }
+    if name == "for" { return "For"; }
+    if name == "in" { return "In"; }
+    if name == "break" { return "Break"; }
+    if name == "continue" { return "Continue"; }
+    if name == "assert" { return "Assert"; }
+    if name == "true" { return "True"; }
+    if name == "false" { return "False"; }
+    if name == "use" { return "Use"; }
+    if name == "struct" { return "Struct"; }
+    if name == "enum" { return "Enum"; }
+    if name == "match" { return "Match"; }
+    if name == "trait" { return "Trait"; }
+    if name == "impl" { return "Impl"; }
+    if name == "unsafe" { return "Unsafe"; }
+    if name == "const" { return "Const"; }
+    if name == "as" { return "As"; }
+    if name == "extern" { return "Extern"; }
+    return "Ident";
+}
+
+fn format_hex(n: i64) -> string {
+    if n == 0 { return "0"; }
+    var value = n;
+    var out = "";
+    while value > 0 {
+        let digit = value % 16;
+        out = slice("0123456789abcdef", digit, digit + 1) + slice(out, 0, len(out));
+        value = value / 16;
+    }
+    return out;
+}
+
+// Rust str debug escape of a whole string (no surrounding quotes). Printable
+// characters are copied verbatim from the source; the baseline corpus carries
+// only printable non-ASCII in literals.
+fn escape_text(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var out = "";
+    var i = 0;
+    while i < n {
+        let cp = codepoint_at(&raw, i);
+        let w = seq_width(raw[i]);
+        if cp == 34 { out += "\\\""; }
+        else if cp == 92 { out += "\\\\"; }
+        else if cp == 10 { out += "\\n"; }
+        else if cp == 13 { out += "\\r"; }
+        else if cp == 9 { out += "\\t"; }
+        else if cp == 0 { out += "\\0"; }
+        else if cp < 32 || cp == 127 { out += "\\u{" + format_hex(cp) + "}"; }
+        else { out += slice(s, i, i + w); }
+        i = i + w;
+    }
+    return out;
+}
+
+// Rust char debug escape of one scalar (single quote escaped, double quote
+// left alone). Printable scalars re-encode through the u32 -> char cast.
+fn escape_char_cp(cp: i64) -> string {
+    if cp == 39 { return "\\'"; }
+    if cp == 92 { return "\\\\"; }
+    if cp == 10 { return "\\n"; }
+    if cp == 13 { return "\\r"; }
+    if cp == 9 { return "\\t"; }
+    if cp == 0 { return "\\0"; }
+    if cp < 32 || cp == 127 { return "\\u{" + format_hex(cp) + "}"; }
+    return to_string(cp as u32 as char);
+}
+
+// Strip leading and trailing zeros from a digit string, keeping one digit.
+fn normalize_digits(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var start = 0;
+    while start < n - 1 && raw[start] == 48 { start = start + 1; }
+    var end = n;
+    while end > start + 1 && raw[end - 1] == 48 { end = end - 1; }
+    return slice(s, start, end);
+}
+
+// Rust's `{:?}` for f64: shortest round-trip digits (taken from the canonical
+// `to_string`), fixed notation for decimal dexponent -4..=15, scientific else.
+fn rust_debug_float(x: f64) -> string {
+    if x != x { return "NaN"; }
+    let canon = to_string(x);
+    if canon == "inf" { return "inf"; }
+    if canon == "-inf" { return "-inf"; }
+    let raw = bytes(canon);
+    let n = len(raw);
+    var at = 0;
+    var negative = false;
+    if n > 0 && raw[0] == 45 { negative = true; at = 1; }
+    var epos = -1;
+    var k = at;
+    while k < n {
+        if raw[k] == 101 { epos = k; }
+        k = k + 1;
+    }
+    var digits = "";
+    var dexp = 0;
+    if epos >= 0 {
+        var m = at;
+        while m < epos {
+            if raw[m] != 46 { digits += to_string(raw[m] - 48); }
+            m = m + 1;
+        }
+        var esign = 1;
+        var e_at = epos + 1;
+        if e_at < n && raw[e_at] == 45 { esign = -1; e_at = e_at + 1; }
+        else if e_at < n && raw[e_at] == 43 { e_at = e_at + 1; }
+        var eval = 0;
+        while e_at < n { eval = eval * 10 + (raw[e_at] - 48); e_at = e_at + 1; }
+        dexp = esign * eval;
+    } else {
+        var dot = -1;
+        var j = at;
+        while j < n {
+            if raw[j] == 46 { dot = j; }
+            j = j + 1;
+        }
+        var p = at;
+        while p < n {
+            if raw[p] != 46 { digits += to_string(raw[p] - 48); }
+            p = p + 1;
+        }
+        let intlen = dot - at;
+        if intlen > 0 && !(intlen == 1 && raw[at] == 48) {
+            dexp = intlen - 1;
+        } else {
+            var fz = dot + 1;
+            while fz < n && raw[fz] == 48 { fz = fz + 1; }
+            if fz >= n { digits = "0"; dexp = 0; }
+            else { dexp = -(fz - dot); }
+        }
+    }
+    let norm = normalize_digits(digits);
+    return format_rust_float(negative, norm, dexp);
+}
+
+fn format_rust_float(negative: bool, digits: &string, dexp: i64) -> string {
+    var sign = "";
+    if negative { sign = "-"; }
+    var out = "";
+    if digits == "0" { out = "0.0"; }
+    else {
+    let nd = len(digits);
+    if dexp >= -4 && dexp <= 15 {
+        if dexp >= 0 {
+            let intlen = dexp + 1;
+            if nd >= intlen {
+                out = slice(digits, 0, intlen);
+                let frac = slice(digits, intlen, nd);
+                if len(frac) > 0 { out += "."; out += frac; }
+                else { out += ".0"; }
+            } else {
+                out = slice(digits, 0, nd);
+                var z = nd;
+                while z < intlen { out += "0"; z = z + 1; }
+                out += ".0";
+            }
+        } else {
+            out = "0.";
+            var z = 0;
+            let zeros = -dexp - 1;
+            while z < zeros { out += "0"; z = z + 1; }
+            out += slice(digits, 0, nd);
+        }
+    } else {
+        out = slice(digits, 0, 1);
+        if nd > 1 { out += "."; out += slice(digits, 1, nd); }
+        out += "e";
+        if dexp < 0 { out += "-" + to_string(-dexp); }
+        else { out += to_string(dexp); }
+    }
+    }
+    return sign + out;
+}
+
+fn emit_token(kind: &string, value: &string, line: i64, col: i64, start: i64, end: i64) -> () {
+    print(kind + value + " @ " + to_string(line) + ":" + to_string(col) + " " + to_string(start) + ".." + to_string(end));
+}
+
+fn two_char_op(a: i64, b: i64) -> string {
+    if a == 61 && b == 61 { return "EqEq"; }
+    if a == 33 && b == 61 { return "NotEq"; }
+    if a == 60 && b == 61 { return "LessEq"; }
+    if a == 62 && b == 61 { return "GreaterEq"; }
+    if a == 45 && b == 62 { return "Arrow"; }
+    if a == 38 && b == 38 { return "And"; }
+    if a == 124 && b == 124 { return "Or"; }
+    if a == 46 && b == 46 { return "DotDot"; }
+    if a == 61 && b == 62 { return "FatArrow"; }
+    if a == 58 && b == 58 { return "ColonColon"; }
+    return "";
+}
+
+fn compound_kind(c: i64) -> string {
+    if c == 43 { return "PlusEqual"; }
+    if c == 45 { return "MinusEqual"; }
+    if c == 42 { return "StarEqual"; }
+    if c == 47 { return "SlashEqual"; }
+    return "PercentEqual";
+}
+
+fn single_char_kind(c: i64) -> string {
+    if c == 40 { return "LParen"; }
+    if c == 41 { return "RParen"; }
+    if c == 123 { return "LBrace"; }
+    if c == 125 { return "RBrace"; }
+    if c == 91 { return "LBracket"; }
+    if c == 93 { return "RBracket"; }
+    if c == 44 { return "Comma"; }
+    if c == 58 { return "Colon"; }
+    if c == 38 { return "Amp"; }
+    if c == 59 { return "Semi"; }
+    if c == 61 { return "Equal"; }
+    if c == 43 { return "Plus"; }
+    if c == 45 { return "Minus"; }
+    if c == 42 { return "Star"; }
+    if c == 47 { return "Slash"; }
+    if c == 37 { return "Percent"; }
+    if c == 60 { return "Less"; }
+    if c == 62 { return "Greater"; }
+    if c == 94 { return "Caret"; }
+    if c == 33 { return "Bang"; }
+    if c == 46 { return "Dot"; }
+    if c == 63 { return "Question"; }
+    if c == 35 { return "Hash"; }
+    if c == 124 { return "Pipe"; }
+    return "Unknown";
+}
+
+fn lex_source(text: &string) -> () {
+    let raw = bytes(text);
+    let size = len(raw);
+    var i = 0;
+    var loc_offset = 0;
+    var line = 1;
+    var col = 1;
+    while i < size {
+        let start = i;
+        let c = codepoint_at(&raw, i);
+        let w = seq_width(raw[i]);
+        if is_whitespace_cp(c) {
+            i = i + w;
+        } else if c == 47 && i + 1 < size && raw[i + 1] == 47 {
+            i = i + 2;
+            while i < size && raw[i] != 10 { i = i + 1; }
+        } else {
+            var kind = "";
+            var value = "";
+            if c == 34 {
+                i = i + 1;
+                var closed = false;
+                while i < size && !closed {
+                    let b = raw[i];
+                    if b == 34 { closed = true; }
+                    else if b == 92 { i = i + 2; }
+                    else { i = i + 1; }
+                }
+                i = i + 1;
+                kind = "Text";
+                let body = slice(text, start + 1, i - 1);
+                value = " \"" + escape_text(body) + "\"";
+            } else if c == 39 {
+                i = i + 1;
+                var cp = 0;
+                let b = raw[i];
+                if b == 92 {
+                    i = i + 1;
+                    let e = raw[i];
+                    if e == 110 { cp = 10; i = i + 1; }
+                    else if e == 114 { cp = 13; i = i + 1; }
+                    else if e == 116 { cp = 9; i = i + 1; }
+                    else if e == 92 { cp = 92; i = i + 1; }
+                    else if e == 39 { cp = 39; i = i + 1; }
+                    else if e == 34 { cp = 34; i = i + 1; }
+                    else if e == 48 { cp = 0; i = i + 1; }
+                    else if e == 117 {
+                        i = i + 2;
+                        var hv = 0;
+                        while i < size && is_hex_byte(raw[i]) { hv = hv * 16 + hex_value(raw[i]); i = i + 1; }
+                        cp = hv;
+                        i = i + 1;
+                    }
+                } else {
+                    cp = codepoint_at(&raw, i);
+                    i = i + seq_width(raw[i]);
+                }
+                i = i + 1;
+                kind = "Char";
+                value = " '" + escape_char_cp(cp) + "'";
+            } else if is_ident_start(c) {
+                i = i + 1;
+                while i < size && is_ident_cont(raw[i]) { i = i + 1; }
+                let name = slice(text, start, i);
+                kind = keyword_kind(name);
+                if kind == "Ident" { value = " \"" + name + "\""; }
+            } else if is_digit_byte(c) {
+                i = i + 1;
+                while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                var floating = false;
+                if i + 1 < size && raw[i] == 46 && is_digit_byte(raw[i + 1]) {
+                    floating = true;
+                    i = i + 1;
+                    while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                }
+                if i < size && (raw[i] == 101 || raw[i] == 69) {
+                    var dexp_at = i + 1;
+                    if dexp_at < size && (raw[dexp_at] == 43 || raw[dexp_at] == 45) { dexp_at = dexp_at + 1; }
+                    if dexp_at < size && is_digit_byte(raw[dexp_at]) {
+                        floating = true;
+                        i = dexp_at;
+                        while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                    }
+                }
+                let numtext = slice(text, start, i);
+                if floating {
+                    kind = "Float";
+                    value = " " + rust_debug_float(parse_f64(numtext));
+                } else {
+                    kind = "Number";
+                    let iv = parse_int(numtext);
+                    match iv {
+                        IntResult::Ok(nv) => { value = " " + to_string(nv); }
+                        IntResult::Err(_) => { value = " ?"; }
+                    }
+                }
+            } else if i + 1 < size && two_char_op(raw[i], raw[i + 1]) != "" {
+                kind = two_char_op(raw[i], raw[i + 1]);
+                i = i + 2;
+            } else {
+                kind = single_char_kind(c);
+                i = i + w;
+                if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 {
+                    if i < size && raw[i] == 61 { kind = compound_kind(c); i = i + 1; }
+                } else if c == 60 {
+                    if i < size && raw[i] == 60 { kind = "Shl"; i = i + 1; }
+                } else if c == 62 {
+                    if i < size && raw[i] == 62 { kind = "Shr"; i = i + 1; }
+                }
+            }
+            var k2 = loc_offset;
+            while k2 < start {
+                let b = raw[k2];
+                if b == 10 { line = line + 1; col = 1; }
+                else if b < 128 || b >= 192 { col = col + 1; }
+                k2 = k2 + 1;
+            }
+            loc_offset = start;
+            emit_token(kind, value, line, col, start, i);
+        }
+    }
+    var k3 = loc_offset;
+    while k3 < size {
+        let b = raw[k3];
+        if b == 10 { line = line + 1; col = 1; }
+        else if b < 128 || b >= 192 { col = col + 1; }
+        k3 = k3 + 1;
+    }
+    emit_token("Eof", "", line, col, size, size);
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        print("usage: lexer <file>");
+    } else {
+        let opened = try_read_file(parts[1]);
+        match opened {
+            ReadResult::Ok(text) => { lex_source(text); }
+            ReadResult::Err(reason) => { print("cannot read: " + slice(reason, 0, len(reason))); }
+        }
+    }
+}
