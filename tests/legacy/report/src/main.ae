@@ -1,0 +1,7 @@
+use "@calc";
+
+fn main() {
+    print(add(20, 22));
+    print(scale(6, 7));
+    print(add(scale(1, 40), 2));
+}

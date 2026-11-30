@@ -12413,3 +12413,28 @@ fn old_edition_packages_are_consumed_by_new_edition_packages() {
     assert!(stderr.contains("package.edition"), "{stderr}");
     assert!(stderr.contains("0.1, 0.2"), "{stderr}");
 }
+
+// M8.1.05: the old-package corpus. Two pinned downstream packages (edition
+// 0.1) are rebuilt and their stdout compared with the checked-in baseline;
+// a language change that alters the observable output of a frozen package
+// fails here instead of shipping silently.
+#[test]
+fn pinned_old_packages_rebuild_to_their_saved_baseline() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("legacy");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let report = root.join("report");
+    let expected = fs::read_to_string(report.join("expected.txt"))
+        .unwrap()
+        .replace("\r\n", "\n");
+    for flags in [&[][..], &["--pure"][..]] {
+        let output = Command::new(cli)
+            .current_dir(&report)
+            .arg("run")
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, expected, "pinned package output drifted ({flags:?})");
+    }
+}

@@ -1,0 +1,7 @@
+# A pinned downstream package (M8.1.05): its manifest and sources are frozen;
+# the conformance run rebuilds it and compares stdout with expected.txt.
+[package]
+name = "calc"
+version = "0.1.0"
+edition = "0.1"
+ae = "0.1"
