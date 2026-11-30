@@ -541,6 +541,88 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
     }
 }
 
+/// M8.2.02: the release manifest. One `sha256  path` line per file, sorted
+/// by path, relative to the directory. The release pipeline signs this file;
+/// verification recomputes every hash before a tool is trusted.
+fn release_manifest(dir: &Path) -> Result<String, String> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_release_files(dir, dir, &mut files)?;
+    files.sort();
+    let mut out = String::new();
+    for relative in &files {
+        let bytes = fs::read(dir.join(relative))
+            .map_err(|e| format!("cannot read {}: {e}", relative.display()))?;
+        let hash = ae_compiler::sha256::hex(&bytes);
+        let display = relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
+        out.push_str(&format!("{hash}  {display}
+"));
+    }
+    Ok(out)
+}
+
+fn collect_release_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(dir)
+        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        let path = entry.path();
+        let file_type = entry.file_type()
+            .map_err(|e| format!("cannot inspect {}: {e}", path.display()))?;
+        if file_type.is_dir() {
+            collect_release_files(root, &path, out)?;
+        } else if file_type.is_file() {
+            let relative = path.strip_prefix(root)
+                .map_err(|e| format!("{}: {e}", path.display()))?;
+            out.push(relative.to_path_buf());
+        }
+    }
+    Ok(())
+}
+
+/// Recompute every hash in `manifest` under `root`; a mismatch, a missing
+/// file or a file the manifest does not list fails closed.
+fn release_verify(manifest: &str, root: &Path, manifest_path: &Path) -> Result<(), String> {
+    let mut listed: Vec<PathBuf> = Vec::new();
+    for (index, line) in manifest.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() { continue; }
+        let mut parts = line.split_whitespace();
+        let (Some(expected), Some(relative)) = (parts.next(), parts.next()) else {
+            return Err(format!("manifest line {} is malformed: '{line}'", index + 1));
+        };
+        let path = root.join(relative);
+        let bytes = fs::read(&path)
+            .map_err(|e| format!("manifest lists {relative}, which cannot be read: {e}"))?;
+        let actual = ae_compiler::sha256::hex(&bytes);
+        if actual != expected {
+            return Err(format!(
+                "hash mismatch for {relative}: expected {expected}, observed {actual}"
+            ));
+        }
+        listed.push(PathBuf::from(relative));
+    }
+    let mut on_disk: Vec<PathBuf> = Vec::new();
+    collect_release_files(root, root, &mut on_disk)?;
+    // The manifest itself may sit inside the release directory; it is not an
+    // artifact and never lists itself.
+    let manifest_relative = manifest_path
+        .strip_prefix(root)
+        .ok()
+        .map(Path::to_path_buf);
+    for relative in &on_disk {
+        if Some(relative) == manifest_relative.as_ref() {
+            continue;
+        }
+        if !listed.contains(relative) {
+            return Err(format!(
+                "{} is not listed in the manifest; a release directory must match its manifest exactly",
+                relative.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// M8.1.04: insert the `use` header for every moved builtin the source calls
 /// (M8.1.03's table). Returns the migrated source and whether anything
 /// changed; a second run sees the header present and reports no change.
@@ -659,10 +741,10 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 27] = [
+    const COMMANDS: [&str; 28] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "run", "build", "test",
         "fmt", "cache", "new", "init", "update", "deps", "version", "doc", "explain",
-        "add", "remove", "lsp", "fix", "bindgen",
+        "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
         return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
@@ -926,6 +1008,65 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     // POSIX and --export-all-symbols on MinGW), and a `.dll`/`.so` output.
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
     args.retain(|a| a.to_str() != Some("--shared"));
+    // `ae release manifest <dir> -o <file>` / `ae release verify <manifest>
+    // [dir]` (M8.2.02): the release manifest lists every artifact with its
+    // SHA-256, and verification recomputes the hashes before a tool is
+    // trusted. Signatures are the release pipeline's job: it signs this
+    // manifest, whose own digest covers every listed hash.
+    if cmd == "release" {
+        let sub = args.get(1).and_then(|a| a.to_str()).unwrap_or("");
+        let mut target: Option<PathBuf> = None;
+        let mut directory: Option<PathBuf> = None;
+        let mut output: Option<PathBuf> = None;
+        let mut at = 2;
+        while at < args.len() {
+            let arg = args[at].to_str().unwrap_or("");
+            if arg == "-o" {
+                let Some(path) = args.get(at + 1) else {
+                    return Err(Failure::usage("release: -o needs a path"));
+                };
+                output = Some(PathBuf::from(path));
+                at += 2;
+            } else if target.is_none() {
+                target = Some(PathBuf::from(&args[at]));
+                at += 1;
+            } else {
+                directory = Some(PathBuf::from(&args[at]));
+                at += 1;
+            }
+        }
+        match sub {
+            "manifest" => {
+                let Some(dir) = target else {
+                    return Err(Failure::usage("usage: ae release manifest <dir> -o <manifest>"));
+                };
+                let Some(output) = output else {
+                    return Err(Failure::usage("usage: ae release manifest <dir> -o <manifest>"));
+                };
+                let manifest = release_manifest(&dir)?;
+                fs::write(&output, manifest)
+                    .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
+                println!("manifest written to {}", output.display());
+                return Ok(0);
+            }
+            "verify" => {
+                let Some(manifest_path) = target else {
+                    return Err(Failure::usage("usage: ae release verify <manifest> [dir]"));
+                };
+                let manifest = fs::read_to_string(&manifest_path)
+                    .map_err(|e| format!("cannot read {}: {e}", manifest_path.display()))?;
+                let root = directory
+                    .or_else(|| manifest_path.parent().map(Path::to_path_buf))
+                    .unwrap_or_else(|| PathBuf::from("."));
+                release_verify(&manifest, &root, &manifest_path)?;
+                println!("manifest verified: {}", manifest_path.display());
+                return Ok(0);
+            }
+            other => return Err(Failure::usage(format!(
+                "unknown release subcommand '{other}'; expected manifest or verify"
+            ))),
+        }
+    }
     // `ae fix --migrate <file.ae>` (M8.1.04): insert the `use` header for a
     // moved builtin (M8.1.03's table), idempotently. Running it twice leaves
     // the file byte-identical.

@@ -12490,3 +12490,36 @@ fn python_ctypes_shares_a_strided_buffer_with_an_exported_function() {
     let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     assert_eq!(stdout, "100\n1090\n7\n", "strided reads, owner mutation and release must all work");
 }
+
+// M8.2.02: the release manifest lists every artifact with its SHA-256, and
+// verification fails closed on a tampered file, a missing file, or an extra
+// file the manifest does not list. The release pipeline signs this manifest;
+// the in-tree surface verifies hashes and completeness before a tool is run.
+#[test]
+fn release_manifest_verifies_hashes_and_completeness() {
+    let dir = unique_temp_dir("release_manifest");
+    fs::create_dir(dir.join("sub")).unwrap();
+    fs::write(dir.join("a.txt"), "alpha\n").unwrap();
+    fs::write(dir.join("sub/b.txt"), "beta\n").unwrap();
+    let manifest = dir.join("release.manifest");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let made = Command::new(cli).arg("release").arg("manifest").arg(&dir).arg("-o").arg(&manifest).output().unwrap();
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let text = fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains("  a.txt\n"), "{text}");
+    assert!(text.contains("  sub/b.txt\n"), "{text}");
+
+    let ok = Command::new(cli).arg("release").arg("verify").arg(&manifest).arg(&dir).output().unwrap();
+    assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+
+    fs::write(dir.join("a.txt"), "tampered\n").unwrap();
+    let bad = Command::new(cli).arg("release").arg("verify").arg(&manifest).arg(&dir).output().unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("hash mismatch for a.txt"));
+
+    fs::write(dir.join("a.txt"), "alpha\n").unwrap();
+    fs::write(dir.join("extra.txt"), "unlisted\n").unwrap();
+    let extra = Command::new(cli).arg("release").arg("verify").arg(&manifest).arg(&dir).output().unwrap();
+    assert!(!extra.status.success());
+    assert!(String::from_utf8_lossy(&extra.stderr).contains("not listed in the manifest"));
+}
