@@ -1,0 +1,12 @@
+struct Holder {
+    error: string,
+}
+
+fn main() {
+    let h = Holder { error: "boom" };
+    let r = IntResult::Err(h.error);
+    match r {
+        IntResult::Ok(v) => { print(v); }
+        IntResult::Err(text) => { print(text); }
+    }
+}

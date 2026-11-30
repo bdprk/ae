@@ -2143,6 +2143,15 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(argument.range.end);
                 return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.ctx))));
             }
+            // An owned field cannot be moved out of its struct into a
+            // payload: the struct owns its fields as a whole, and the payload
+            // and the field would both release the same buffer (a double
+            // free). The binding path enforces the same rule.
+            if self.is_owned(actual)
+                && matches!(&argument.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+            }
             // An owned payload value moves into the variant, exactly like an
             // owned struct field: the source slot's Frees is trimmed.
             if self.is_owned(actual)

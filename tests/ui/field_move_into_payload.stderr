@@ -1,0 +1,1 @@
+ae: $DIR/field_move_into_payload.ae:7:35: cannot move a field out of a struct; use it where a borrow works
