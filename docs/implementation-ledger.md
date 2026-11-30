@@ -331,7 +331,7 @@ Integration gate: C and Python call and release the same library under leak chec
 
 Entry dependency: M6.1.
 
-- [ ] M7.2.01. **Port lexer.** Compare token streams from Rust and ae lexers on the baseline corpus.
+- [ ] M7.2.01. **Port lexer.** Compare token streams from Rust and ae lexers on the baseline corpus. (The Rust reference half landed: `ae emit-tokens <file>` prints one line per token — kind, value with debug escapes, line:column and byte span, ending with `Eof` — deterministically; `ae_syntax::token_dump` is the shared renderer and test `emit_tokens_dumps_a_deterministic_token_stream` pins the format. The AE-side lexer and the corpus differential are the next rung.)
 - [ ] M7.2.02. **parser.** Compare normalized parse trees and error recovery spans.
 - [ ] M7.2.03. **resolver.** Compare binding graphs on imports and nested scopes.
 - [ ] M7.2.04. **checker.** Compare accepted and rejected programs including diagnostic locations.
