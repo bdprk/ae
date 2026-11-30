@@ -1,3 +1,4 @@
+// covers: R:closures.no-mutating-captures
 fn main() {
     var items = vec[1, 2, 3];
     let total = || -> i64 { push(items, 4); return len(items); };

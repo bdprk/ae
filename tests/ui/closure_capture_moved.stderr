@@ -1,1 +1,1 @@
-ae: $DIR/closure_capture_moved.ae:4:16: cannot capture 'note' because it was moved
+ae: $DIR/closure_capture_moved.ae:5:16: cannot capture 'note' because it was moved
