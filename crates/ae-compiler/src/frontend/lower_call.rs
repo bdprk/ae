@@ -378,37 +378,80 @@ impl<'a> Parser<'a> {
             let Some(expected) = signature.params.get(index + 1).copied() else {
                 return Err(self.fail(&format!("too many arguments to '{method_name}'")));
             };
-            // A method that takes a borrowed struct argument (`a.same(&b)`)
-            // is handed the caller's binding, not a copy: the argument is a
-            // place borrow with the same bookkeeping the free-function path
-            // keeps, so the borrow graph sees the read (or the mutation) and
-            // nothing moves.
-            if matches!(expected, Type::StructRef(_) | Type::StructMut(_))
+            // A binding already spelled as a borrow forwards its pointer
+            // unchanged: inside `fn record(&mut self, values: &vec[i64])`,
+            // `self.sum(values)` hands the pointer to `sum`, it does not
+            // dereference and copy the vector. The free-function path keeps
+            // the same rule.
+            if matches!(
+                expected,
+                Type::VectorRef(_) | Type::MapRef(_) | Type::StructRef(_) | Type::StructMut(_) | Type::ArrayOf(..)
+            )
+                && let ae_syntax::expression::ExpressionKind::Atom(ae_syntax::Kind::Ident(borrowed)) = &argument.kind
+                && let Some(&(slot, _, actual)) = self.names.get(borrowed)
+                && matches!(
+                    super::declarations::CallBorrow::classify(expected, actual),
+                    Some(super::declarations::CallBorrow::Forward)
+                )
+            {
+                if self.moved.contains(&slot) {
+                    return Err(moved_value_hint(self.binding_label(
+                        self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
+                }
+                args.push(Argument::Borrow(slot, false));
+                continue;
+            }
+            // A method that takes a borrowed argument (`a.same(&b)`,
+            // `m.sum(&v)`) is handed the caller's binding, not a copy: the
+            // argument is a place borrow with the same bookkeeping the
+            // free-function path keeps, so the borrow graph sees the read (or
+            // the mutation) and nothing moves. A struct borrow may be `&` or
+            // `&mut`; a vector or map borrow has only the read-only spelling
+            // in this version, because `&mut vec` has no type.
+            if matches!(
+                expected,
+                Type::StructRef(_) | Type::StructMut(_) | Type::VectorRef(_) | Type::MapRef(_)
+            )
                 && let ae_syntax::expression::ExpressionKind::BorrowArgument { name, name_range, mutable, index: place, fields } = &argument.kind
                 && fields.is_empty()
                 && place.is_none()
                 && let Some((Expr::Variable(source, ..), actual)) = self.lower_resolved_local(name, name_range.start)
                 && let Some(borrow) = super::declarations::CallBorrow::classify(expected, actual)
-                && matches!(borrow, super::declarations::CallBorrow::Struct { .. })
             {
-                let declared_mutable = self.names.get(name).map(|&(_, mutable, _)| mutable).unwrap_or(false);
-                if *mutable != matches!(expected, Type::StructMut(_)) {
-                    return Err(self.fail(&format!(
-                        "argument {} to '{method_name}' takes {}, so the borrow must be spelled '{}'",
-                        index + 1,
-                        expected.name(self.ctx),
-                        if matches!(expected, Type::StructMut(_)) { "&mut " } else { "&" }
-                    )));
-                }
-                if *mutable {
-                    if !declared_mutable {
-                        return Err(self.fail(&format!("cannot borrow '{name}' mutably; the variable was declared without 'var'")));
+                if matches!(borrow, super::declarations::CallBorrow::Struct { .. }) {
+                    let declared_mutable = self.names.get(name).map(|&(_, mutable, _)| mutable).unwrap_or(false);
+                    if *mutable != matches!(expected, Type::StructMut(_)) {
+                        return Err(self.fail(&format!(
+                            "argument {} to '{method_name}' takes {}, so the borrow must be spelled '{}'",
+                            index + 1,
+                            expected.name(self.ctx),
+                            if matches!(expected, Type::StructMut(_)) { "&mut " } else { "&" }
+                        )));
                     }
-                    if self.is_borrowed(source) && !self.all_borrows_are_views(source) {
-                        return Err(self.fail(&format!("cannot borrow '{name}' mutably while it is borrowed in this statement")));
+                    if *mutable {
+                        if !declared_mutable {
+                            return Err(self.fail(&format!("cannot borrow '{name}' mutably; the variable was declared without 'var'")));
+                        }
+                        if self.is_borrowed(source) && !self.all_borrows_are_views(source) {
+                            return Err(self.fail(&format!("cannot borrow '{name}' mutably while it is borrowed in this statement")));
+                        }
+                        self.mut_borrows.push((source, self.scopes.len()));
+                    } else {
+                        if self.mut_borrows.iter().any(|&(borrowed, _)| borrowed == source) {
+                            return Err(self.fail(&format!("cannot borrow '{name}' as immutable while it is mutably borrowed in this statement")));
+                        }
+                        if !self.is_borrowed(source) {
+                            self.call_borrows.push((source, self.scopes.len()));
+                        }
                     }
-                    self.mut_borrows.push((source, self.scopes.len()));
                 } else {
+                    if *mutable {
+                        return Err(self.fail(&format!(
+                            "argument {} to '{method_name}' takes {}, and a container borrow cannot be mutable",
+                            index + 1,
+                            expected.name(self.ctx)
+                        )));
+                    }
                     if self.mut_borrows.iter().any(|&(borrowed, _)| borrowed == source) {
                         return Err(self.fail(&format!("cannot borrow '{name}' as immutable while it is mutably borrowed in this statement")));
                     }
