@@ -1904,14 +1904,17 @@ static void ae_map_release(ae_map *m) {
     ae_free(m->states);
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    // A dead map carries cap == -1. An empty, live map keeps cap == 0 and
+    // slots == NULL (the table is allocated lazily), so the two states stay
+    // distinguishable: the moved-map guard tests cap, not slots.
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }
 static void ae_map_forfeit(ae_map *m) {
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }
