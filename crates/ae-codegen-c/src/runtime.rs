@@ -209,6 +209,32 @@ static inline uint32_t ae_u32_to_char(uint32_t value, size_t line, size_t column
 // a symbol outside this set still fails closed, so an unsupported extern is
 // a compile-time diagnostic rather than a link error.
 static inline int64_t ae_extern_probe(int64_t v) { return v * 2 + 1; }
+// M7.1.04: the callback probe. The host passes a function pointer and a
+// value; the callee invokes the callback once. Only non-capturing closures
+// convert to `fn(..)`, so there is no environment to outlive the call.
+static inline int64_t ae_callback_probe(int64_t (*callback)(int64_t), int64_t value) {
+    return callback(value);
+}
+// M7.1.04: the callback registry. Register stores a non-capturing closure's
+// function pointer, invoke calls it, unregister clears it. Only `fn(..)`
+// values reach these functions, and only non-capturing closures convert to
+// `fn(..)`, so the callee can never hold an environment past the call.
+static int64_t (*ae_callback_slot)(int64_t) = NULL;
+static inline int64_t ae_callback_register(int64_t (*callback)(int64_t)) {
+    ae_callback_slot = callback;
+    return 0;
+}
+static inline int64_t ae_callback_invoke(int64_t value) {
+    if (!ae_callback_slot) ae_fail_at("ae_callback_invoke called with no registered callback", 0, 0);
+    return ae_callback_slot(value);
+}
+static inline int64_t ae_callback_unregister(void) {
+    ae_callback_slot = NULL;
+    return 0;
+}
+static inline int64_t ae_callback_registered(void) {
+    return ae_callback_slot != NULL;
+}
 // M7.1.03: the ownership-annotation probes. `ae_borrowed_probe` only reads
 // the host's buffer (the caller keeps ownership and releases it);
 // `ae_owned_probe` takes ownership of an `ae_std_alloc` buffer and releases

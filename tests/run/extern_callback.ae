@@ -1,0 +1,20 @@
+// tests/run/extern_callback.ae
+// M7.1.04: a non-capturing closure registers as a C callback, the C side
+// invokes it, and unregistering clears the slot. Only non-capturing closures
+// convert to `fn(..)`, so there is no environment to outlive the call.
+extern "C" fn ae_callback_register(callback: fn(i64) -> i64) -> i64;
+extern "C" fn ae_callback_invoke(value: i64) -> i64;
+extern "C" fn ae_callback_unregister() -> i64;
+extern "C" fn ae_callback_registered() -> i64;
+
+fn main() {
+    let double = |x: i64| -> i64 { return x * 2; };
+    unsafe {
+        print(ae_callback_registered());
+        let _r = ae_callback_register(double);
+        print(ae_callback_registered());
+        print(ae_callback_invoke(21));
+        let _u = ae_callback_unregister();
+        print(ae_callback_registered());
+    }
+}
