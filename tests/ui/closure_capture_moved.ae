@@ -1,3 +1,4 @@
+// covers: R:closures.no-capture-after-move
 fn main() {
     let note = "memo";
     let taken = note;

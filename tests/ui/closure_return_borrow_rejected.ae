@@ -1,3 +1,4 @@
+// covers: R:closures.no-escaping-frame-borrows
 fn make_borrow() -> impl Fn(i64) -> i64 {
     let local = "temp";
     return |x: i64| -> i64 { return len(local) + x; };

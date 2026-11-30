@@ -1816,3 +1816,22 @@ borrowed parameter, and a lowercase local) and joins `capability_fixtures_match_
 it is byte-identical on mir/tree/default/release/interp.
 Gates: `cargo test --test execution` (396) and `cargo test --test snapshots` green;
 `python scripts/gen_checklist.py --check` green.
+
+Slice 200 (**spec rules and conformance cases are paired by machine**). Roadmap S2 asks for a
+`scripts/spec_coverage.py` that reports rules with no case and cases with no rule, with CI requiring
+both lists empty. The script now defines the convention instead of guessing one: a rule is a normative
+line in `spec/*.md` ending in `[R:<chapter>.<slug>]` (ids unique across the directory), and a case is a
+fixture under `tests/{run,ui,types,resolve,hir}` whose *leading* `//` comment block carries
+`// covers: R:<chapter>.<slug>`. Untagged prose and fixtures are ignored on purpose -- the corpus
+predates the convention, so `--check` fails only on annotated-but-unpaired entries, which keeps the
+gate honest instead of permanently red. Output is a two-section report; `--json` gives counts and both
+id lists.
+`spec/README.md` documents the convention, the commands and the backfill plan per chapter.
+`spec/closures.md` is the first annotated chapter: five rules (no escaping frame borrows, value
+captures move per call, no mutating captures, no capture after a move, `Fn` bound shape) each point at
+one `tests/ui` fixture, and those five fixtures carry the `covers:` header. Because the header adds a
+line, each `.stderr` expectation was shifted by one, so the pinned diagnostics still match.
+CI gained the step `Spec rules are paired with cases (S2)` (`python scripts/spec_coverage.py --check`)
+next to the layering gate.
+Gates: `python scripts/spec_coverage.py` reports 5 rules, 5 cases, 0/0 unpaired; `--check` green;
+`cargo test --test snapshots` (6) green.

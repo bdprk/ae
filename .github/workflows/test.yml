@@ -30,6 +30,8 @@ jobs:
           git diff --exit-code docs/checklist.md
       - name: Standard library layering (R4.1)
         run: python scripts/std_layering.py
+      - name: Spec rules are paired with cases (S2)
+        run: python scripts/spec_coverage.py --check
       - name: Commit titles record their ledger work (R5.1)
         if: github.event_name == 'pull_request'
         run: python scripts/check_commit_ids.py --base "${{ github.event.pull_request.base.sha }}"
