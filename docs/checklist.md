@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 158 of 202 items done.
-Charter-1.0 progress: 129 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 160 of 202 items done.
+Charter-1.0 progress: 131 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -228,8 +228,8 @@ Charter-1.0 progress: 129 of 202 items done (29 prototype-done items still name 
 
 ## M7.1 Interop
 
-- [ ] M7.1.01: **Header subset.** Accept a supported C declaration and report unsupported bitfields precisely.
-- [ ] M7.1.02: **bindings.** Compare generated binding size and offsets against a compiled C probe.
+- [x] M7.1.01: **Header subset.** Accept a supported C declaration and report unsupported bitfields precisely. (`ae bindgen <header.h> [-o out.ae]` parses `struct` bodies (scalar and pointer fields), scalar `typedef`s and function prototypes; bitfields fail with the field name and width (`unsupported bitfield 'a' in struct 'Bits' (width 3)`), arrays/function-pointer fields name the field, unions/enums name the declaration, and platform-dependent types (`long`, `size_t`) ask for a fixed-width spelling. Unit tests in `src/bindgen.rs` pin the subset and each rejection; `bindgen_bindings_match_a_compiled_c_probe` runs the whole path.)
+- [x] M7.1.02: **bindings.** Compare generated binding size and offsets against a compiled C probe. (`ae bindgen` emits `#[repr(C)]` structs plus `Name_size()` / `Name_offset_field()` helpers over `c_size_of`/`c_offset_of`; test `bindgen_bindings_match_a_compiled_c_probe` compiles a C probe printing `sizeof`/`offsetof` for the same struct, runs the AE side, and requires byte-identical output (Windows and Linux). Writing the test exposed a real gap: struct layout queries only accepted `i64`/`f64`/`bool` fields, so a mixed-width C struct (`i32` code) failed with `internal: a repr(C) struct without a layout`; the layout now covers every machine scalar by width.)
 - [ ] M7.1.03: **ownership annotations.** Round-trip owned and borrowed buffers and check release responsibility.
 - [ ] M7.1.04: **callbacks.** Register a callback, invoke it, unregister it and verify its environment lifetime.
 - [x] M7.1.05: **shared library export.** Call an exported function from a separately compiled C host on both platforms. (`ae build --shared <file.ae> -o <lib.dll|lib.so>` compiles the generated C with `-shared` (plus `-fPIC` on POSIX and `--export-all-symbols` on MinGW) and names the artifact after the output file, because a Windows DLL records its own name in the import descriptor. Test `shared_library_export_is_callable_from_a_separately_compiled_c_host` builds a library from `#[no_mangle] extern "C" fn test_add`, compiles a standalone C host against the artifact, and the host prints 42 on Windows and Linux (WSL Ubuntu). The `--shared` build is cached under the artifact kind, so it never collides with an executable built from the same source.)
