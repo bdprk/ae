@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 157 of 202 items done.
-Charter-1.0 progress: 128 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 158 of 202 items done.
+Charter-1.0 progress: 129 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -232,7 +232,7 @@ Charter-1.0 progress: 128 of 202 items done (29 prototype-done items still name 
 - [ ] M7.1.02: **bindings.** Compare generated binding size and offsets against a compiled C probe.
 - [ ] M7.1.03: **ownership annotations.** Round-trip owned and borrowed buffers and check release responsibility.
 - [ ] M7.1.04: **callbacks.** Register a callback, invoke it, unregister it and verify its environment lifetime.
-- [ ] M7.1.05: **shared library export.** Call an exported function from a separately compiled C host on both platforms.
+- [x] M7.1.05: **shared library export.** Call an exported function from a separately compiled C host on both platforms. (`ae build --shared <file.ae> -o <lib.dll|lib.so>` compiles the generated C with `-shared` (plus `-fPIC` on POSIX and `--export-all-symbols` on MinGW) and names the artifact after the output file, because a Windows DLL records its own name in the import descriptor. Test `shared_library_export_is_callable_from_a_separately_compiled_c_host` builds a library from `#[no_mangle] extern "C" fn test_add`, compiles a standalone C host against the artifact, and the host prints 42 on Windows and Linux (WSL Ubuntu). The `--shared` build is cached under the artifact kind, so it never collides with an executable built from the same source.)
 - [ ] M7.1.06: **Python buffer bridge.** Share a strided buffer with Python, pin its owner and verify release after last view.
 
 ## M7.2 Bootstrap
