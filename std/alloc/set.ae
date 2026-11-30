@@ -1,0 +1,85 @@
+// std/alloc/set.ae
+// A string-keyed set over the language's map surface.
+//
+// `map[string, i64]` is the storage the toolchain ships (the keyed families
+// are still keyed by string), so a set is that map with a presence marker:
+// `add` bumps the key's count to 1, `has` asks `map_has`, and `delete`
+// removes the entry. Membership is the only question a set answers, so the
+// stored count is never read back.
+//
+// The method names avoid the compiler's reserved built-ins (`insert`,
+// `contains` and `remove` are builtin names and cannot be methods), so the
+// set spells them `add`/`has`/`delete`.
+//
+// Set algebra that returns a *new* set (`union`) does not route: returning an
+// owned map-field struct from a method that takes a borrowed set falls back
+// (`this expression is not supported by the resolved route yet`). The two
+// `retain_*` listings answer the common questions without allocating a set;
+// a real `Set[T]` with algebra waits for the aggregate ownership work (P2.4).
+
+pub struct StrSet {
+    marks: map[string, i64],
+}
+
+impl StrSet {
+    pub fn new() -> StrSet {
+        return StrSet { marks: map_new() };
+    }
+
+    // Add `key`; `true` when it was absent (a repeat is a no-op).
+    pub fn add(&mut self, key: &string) -> bool {
+        if map_has(self.marks, key) {
+            return false;
+        }
+        let _count = map_inc(self.marks, key, 1);
+        return true;
+    }
+
+    pub fn has(&self, key: &string) -> bool {
+        return map_has(self.marks, key);
+    }
+
+    // Remove `key`; `true` when it was present.
+    pub fn delete(&mut self, key: &string) -> bool {
+        return map_remove(self.marks, key);
+    }
+
+    pub fn length(&self) -> i64 {
+        return len(self.marks);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        return len(self.marks) == 0;
+    }
+
+    // Every member, sorted by byte order.
+    pub fn to_vec(&self) -> vec[string] {
+        var names = keys(self.marks);
+        sort(names);
+        return names;
+    }
+
+    // The members of this set that `other` also holds, sorted.
+    pub fn retain_shared(&self, other: &StrSet) -> vec[string] {
+        var out = strvec_new();
+        let mine = self.to_vec();
+        for name in mine {
+            if other.has(name) {
+                push(out, name);
+            }
+        }
+        return out;
+    }
+
+    // The members of this set that `other` does not hold, sorted.
+    pub fn retain_absent(&self, other: &StrSet) -> vec[string] {
+        var out = strvec_new();
+        let mine = self.to_vec();
+        for name in mine {
+            if !other.has(name) {
+                push(out, name);
+            }
+        }
+        return out;
+    }
+}

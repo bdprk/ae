@@ -1,0 +1,62 @@
+// tests/run/borrow_args.ae
+// Struct parameters taken by borrow (`&Point`, `&mut Point`) on methods.
+// The callee reads (or writes) the caller's binding; nothing is copied and
+// nothing moves, so both sides stay usable after the call.
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl Point {
+    pub fn same(&self, other: &Point) -> bool {
+        return self.x == other.x && self.y == other.y;
+    }
+
+    pub fn plus(&self, other: &Point) -> Point {
+        return Point { x: self.x + other.x, y: self.y + other.y };
+    }
+
+    pub fn add_in_place(&mut self, by: &Point) -> i64 {
+        self.x = self.x + by.x;
+        self.y = self.y + by.y;
+        return self.x + self.y;
+    }
+
+    pub fn drain(&mut self, source: &mut Point) -> i64 {
+        self.x = self.x + source.x;
+        source.x = 0;
+        return self.x;
+    }
+
+    pub fn mixed(self, first: &Point, second: &Point) -> i64 {
+        return self.x + first.x * 10 + second.y;
+    }
+}
+
+fn main() {
+    let a = Point { x: 1, y: 2 };
+    let b = Point { x: 1, y: 2 };
+    print(a.same(&b));
+    let c = Point { x: 3, y: 4 };
+    print(a.same(&c));
+
+    let sum = a.plus(&c);
+    print(sum.x);
+    print(sum.y);
+
+    var moved = Point { x: 10, y: 20 };
+    print(moved.add_in_place(&c));
+    print(moved.x);
+    print(moved.y);
+
+    var drainable = Point { x: 5, y: 6 };
+    print(moved.drain(&mut drainable));
+    print(drainable.x);
+    print(moved.x);
+
+    let holder = Point { x: 2, y: 0 };
+    print(holder.mixed(&a, &c));
+    print(a.same(&a));
+    print(a.x);
+}

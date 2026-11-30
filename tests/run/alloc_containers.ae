@@ -1,0 +1,58 @@
+// tests/run/alloc_containers.ae
+// std/alloc/set.ae (string set over `map[string, i64]`). The set spells its
+// members with method names the compiler does not reserve (`add`/`has`/
+// `delete`/`length`), and the two `retain_*` listings take a borrowed set
+// (`&StrSet`), so the caller keeps ownership of both sides.
+
+use "../../std/alloc/set.ae";
+
+fn main() {
+    var letters = StrSet::new();
+    print(letters.is_empty());
+    print(letters.add("a"));
+    print(letters.add("a"));
+    print(letters.add("b"));
+    print(letters.has("b"));
+    print(letters.has("c"));
+    print(letters.length());
+    print(letters.delete("b"));
+    print(letters.delete("b"));
+    print(letters.length());
+    print(letters.add("c"));
+    let members = letters.to_vec();
+    print(len(members));
+    print(members[0]);
+    print(members[1]);
+
+    var other = StrSet::new();
+    print(other.add("a"));
+    print(other.add("d"));
+
+    let shared = letters.retain_shared(&other);
+    print(len(shared));
+    print(shared[0]);
+    let absent = letters.retain_absent(&other);
+    print(len(absent));
+    print(absent[0]);
+
+    // Insertion order does not decide the listing: `to_vec` sorts.
+    var words = StrSet::new();
+    print(words.add("pear"));
+    print(words.add("apple"));
+    print(words.add("fig"));
+    let sorted = words.to_vec();
+    print(len(sorted));
+    print(sorted[0]);
+    print(sorted[1]);
+    print(sorted[2]);
+
+    // An empty set keeps an empty listing, and an empty borrow answer.
+    var none = StrSet::new();
+    print(none.length());
+    let nothing = none.to_vec();
+    print(len(nothing));
+    let both = none.retain_shared(&words);
+    print(len(both));
+    let all = none.retain_absent(&words);
+    print(len(all));
+}

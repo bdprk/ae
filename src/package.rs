@@ -224,6 +224,10 @@ struct Manifest {
     edition: String,
     dependencies: toml::Table,
     digest: String,
+    // Keys the parser accepted but does not use (S3.1): a manifest written for
+    // a newer toolchain must still load, but a typo must not be silent. The
+    // parser records them; `read_manifest` prints each one once.
+    warnings: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -280,7 +284,25 @@ impl std::fmt::Display for Requirement {
 fn read_manifest(manifest: &Path) -> Result<Manifest, String> {
     let source = fs::read_to_string(manifest)
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
-    parse_manifest_str(manifest, &source)
+    let parsed = parse_manifest_str(manifest, &source)?;
+    for warning in &parsed.warnings {
+        warn_manifest_once(manifest, warning);
+    }
+    Ok(parsed)
+}
+
+/// One warning per manifest+message per process: a build reads the root
+/// manifest more than once (entry discovery, lock verification), and a
+/// repeated warning trains the reader to ignore it.
+fn warn_manifest_once(manifest: &Path, warning: &str) {
+    use std::sync::{Mutex, OnceLock};
+    static WARNED: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let key = format!("{}\u{0}{warning}", manifest.display());
+    let seen = WARNED.get_or_init(|| Mutex::new(std::collections::HashSet::new()));
+    let mut seen = seen.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if seen.insert(key) {
+        eprintln!("ae: {}: warning: {warning}", manifest.display());
+    }
 }
 
 fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String> {
@@ -320,6 +342,13 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
     }
 
     let name = name.to_owned();
+    // S3.1: `[package]` may carry metadata this toolchain does not consume
+    // (`authors`, `license`, `description`); anything else is a warning, not an
+    // error, so a manifest written for a newer toolchain still loads here.
+    let mut warnings: Vec<String> = package.keys()
+        .filter(|key| !matches!(key.as_str(), "name" | "version" | "edition" | "ae" | "authors" | "license" | "description"))
+        .map(|key| format!("unknown [package] key '{key}' is ignored"))
+        .collect();
     let mut dependencies = match document.remove("dependencies") {
         None => toml::Table::new(),
         Some(toml::Value::Table(table)) => table,
@@ -347,7 +376,19 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
             }
         }
     }
-    Ok(Manifest { name, version, edition, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
+    // Whatever is left at the top level is a table this toolchain does not
+    // read. The v1 shape names several of them (`[dev-dependencies]`,
+    // `[features]`, `[profile.*]`, `[lib]`, `[[bin]]`, `[workspace]`), so the
+    // warning says they are future work rather than misspellings.
+    for key in document.keys().filter(|key| key.as_str() != "package") {
+        let hint = if matches!(key.as_str(), "dev-dependencies" | "features" | "profile" | "lib" | "bin" | "workspace") {
+            " (not supported by this toolchain yet)"
+        } else {
+            ""
+        };
+        warnings.push(format!("unknown manifest table [{key}] is ignored{hint}"));
+    }
+    Ok(Manifest { name, version, edition, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()), warnings })
 }
 
 fn platform_matches(platform: &str) -> Option<bool> {
