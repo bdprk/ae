@@ -115,6 +115,7 @@ pub fn parse_binding_header<'a>(
 ) -> Result<(BindingHeader<'a>, usize), Diagnostic> {
     let token = &tokens[start + 1];
     let name = crate::parse_identifier(file, source, token)?;
+    crate::reject_reserved(file, source, name, token.offset..token.end)?;
     let mut pos = start + 2;
     let mut ty = None;
     if tokens.get(pos).is_some_and(|token| token.kind == Kind::Colon) {

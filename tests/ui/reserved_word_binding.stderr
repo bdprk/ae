@@ -1,0 +1,1 @@
+ae: $DIR/reserved_word_binding.ae:5:9: 'type' is reserved for a future AE feature and cannot be an identifier
