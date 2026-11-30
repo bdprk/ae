@@ -596,13 +596,17 @@ impl<'a> Parser<'a> {
                     // A borrow argument the shared rules cannot classify keeps
                     // the typed postfix layer's diagnostics; delegate the whole
                     // call, bounded by the following operator. A plain `&local`
-                    // or `&mut local` naming a struct is a place borrow the
-                    // method path builds itself, so it falls through.
+                    // (or `&mut local`) naming a struct, a vector or a map is a
+                    // place borrow the method path builds itself, so it falls
+                    // through.
                     let unclassified_borrow = arguments.iter().any(|argument| match &argument.kind {
                         ExpressionKind::BorrowArgument { name, fields, index, .. } => {
                             !fields.is_empty()
                                 || index.is_some()
-                                || !matches!(self.names.get(name).map(|&(_, _, ty)| ty), Some(Type::Struct(_) | Type::StructMut(_)))
+                                || !matches!(
+                                    self.names.get(name).map(|&(_, _, ty)| ty),
+                                    Some(Type::Struct(_) | Type::StructMut(_) | Type::Vector(_) | Type::MapOf(_))
+                                )
                         }
                         _ => false,
                     });

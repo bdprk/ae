@@ -1753,3 +1753,24 @@ selectors, and the warning-only forward-compatibility list (`dev-dependencies`, 
 Each of the 29 gap notes in the ledger now ends its marker with `1.0 decision: LAND|FREEZE|DEFER
 (docs/stabilization/breaking-changes.md).`, so the generated checklist carries the disposition.
 Gates: `python scripts/gen_checklist.py --check` green.
+
+Slice 197 (**methods take container borrows; a forwarded borrow parameter keeps its pointer**).
+`&vec[T]` and `&map[K, V]` method parameters were reachable in a declaration but not at the call
+site: `s.sum(&v)` reported `this expression is not supported by the resolved route yet` because the
+method-call gate still delegated every `BorrowArgument` whose binding was not a struct. The gate in
+`lower_expr.rs` now lets a plain `&local` of `Vector`, `MapOf`, `Struct` or `StructMut` type through,
+and `lower_method_call`'s borrow branch covers `VectorRef`/`MapRef` as well as `StructRef`/`StructMut`
+(`CallBorrow::classify` already answered `Address` for them, so the argument becomes
+`Argument::Borrow(source, true)` and the callee reads the caller's storage). A container borrow has
+only the read-only spelling: `&mut` on a vector or map reports that the parameter is a container
+borrow, because `&mut vec` has no type.
+The first fixture run then found the forwarding hole: inside
+`fn record(&mut self, values: &vec[i64])`, `self.sum(values)` emitted `ae_fn_0(v0, (*v1))` -- it
+dereferenced the borrow variable and passed the vector by value where `const ae_gvec *` was expected,
+so the C compiler rejected the program. `lower_method_call` now forwards a binding that is already
+spelled as a borrow (`CallBorrow::Forward`, address flag false) exactly like the free-function path.
+Fixture `tests/run/borrow_container_args.ae` covers `&vec[i64]` on `&self` and `&mut self` methods,
+a `&map[string, i64]` parameter, the forwarded parameter, and the caller keeping ownership
+(`len(v)`/`len(counts)` after the calls); it joins `capability_fixtures_match_across_backends` and is
+byte-identical on legacy, release, pure and interp.
+Gates: `cargo test --test execution` (395 tests) green.

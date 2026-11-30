@@ -1,0 +1,50 @@
+// tests/run/borrow_container_args.ae
+// A method takes a container by borrow: a `&vec[i64]` or `&map[string, i64]`
+// argument is a place borrow of the caller's binding, so the callee reads the
+// same storage, nothing moves, and the caller can keep using the container
+// afterwards. Only the read-only spelling exists for containers (`&mut vec`
+// has no type in this version).
+
+struct Stats {
+    total: i64,
+    seen: i64,
+}
+
+impl Stats {
+    fn sum(&self, values: &vec[i64]) -> i64 {
+        var total = 0;
+        for v in values {
+            total = total + v;
+        }
+        return total;
+    }
+
+    fn record(&mut self, values: &vec[i64]) -> i64 {
+        let total = self.sum(values);
+        self.total = total;
+        self.seen = len(values);
+        return total;
+    }
+
+    fn count_map(&self, m: &map[string, i64]) -> i64 {
+        let ks = keys(m);
+        return len(ks);
+    }
+}
+
+fn main() {
+    var s = Stats { total: 0, seen: 0 };
+    let v = vec[1, 2, 3, 4];
+    print(s.sum(&v));
+    print(s.record(&v));
+    print(s.total);
+    print(s.seen);
+    print(len(v));
+
+    var counts = map_new();
+    counts["a"] = 10;
+    counts["b"] = 20;
+    counts["c"] = 30;
+    print(s.count_map(&counts));
+    print(len(counts));
+}
