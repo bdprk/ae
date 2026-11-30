@@ -12523,3 +12523,25 @@ fn release_manifest_verifies_hashes_and_completeness() {
     assert!(!extra.status.success());
     assert!(String::from_utf8_lossy(&extra.stderr).contains("not listed in the manifest"));
 }
+
+// M7.2.01 prerequisite: `ae emit-tokens` dumps the Rust lexer's token stream
+// deterministically (kind, value, position, span). This is the reference the
+// AE lexer port is compared against; the dump is stable across runs.
+#[test]
+fn emit_tokens_dumps_a_deterministic_token_stream() {
+    let dir = unique_temp_dir("emit_tokens");
+    let path = dir.join("tokens.ae");
+    fs::write(&path, "fn main() { let x = 1 + 2; print(\"hi\"); }\n").unwrap();
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let first = Command::new(cli).arg("emit-tokens").arg(&path).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let text = String::from_utf8_lossy(&first.stdout).replace("\r\n", "\n");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "Fn @ 1:1 0..2", "{text}");
+    assert_eq!(lines[1], "Ident \"main\" @ 1:4 3..7", "{text}");
+    assert!(text.contains("Number 1 @ 1:21 20..21"), "{text}");
+    assert!(text.contains("Text \"hi\" @ 1:34 33..37"), "{text}");
+    assert_eq!(lines.last().copied(), Some("Eof @ 2:1 42..42"), "{text}");
+    let second = Command::new(cli).arg("emit-tokens").arg(&path).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&second.stdout).replace("\r\n", "\n"), text);
+}

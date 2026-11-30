@@ -19,6 +19,36 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 pub struct Token { pub kind: Kind, pub offset: usize, pub end: usize, pub line: usize, pub column: usize }
 
+/// A deterministic token dump for the self-hosting lexer differential
+/// (M7.2.01): one line per token, `kind value @ line:column offset..end`.
+/// Values are quoted with Rust's debug escapes so the text is unambiguous;
+/// the stream ends with the `Eof` token.
+pub fn token_dump(source: &str) -> Result<String, String> {
+    let tokens = lex(source)?;
+    let mut out = String::new();
+    for token in tokens {
+        let value = match &token.kind {
+            Kind::Ident(name) => format!(" {name:?}"),
+            Kind::Number(number) => format!(" {number}"),
+            Kind::Float(number) => format!(" {number:?}"),
+            Kind::Text(text) => format!(" {text:?}"),
+            Kind::Char(character) => format!(" {character:?}"),
+            _ => String::new(),
+        };
+        out.push_str(&format!(
+            "{}{} @ {}:{} {}..{}
+",
+            kind_name(&token.kind),
+            value,
+            token.line,
+            token.column,
+            token.offset,
+            token.end
+        ));
+    }
+    Ok(out)
+}
+
 // Test-only view for the formatter's lexer-drift defense: the same token
 // boundaries, as comparable names. Values are dropped on purpose.
 pub fn lex_kind_names(source: &str) -> Result<Vec<&'static str>, String> {
