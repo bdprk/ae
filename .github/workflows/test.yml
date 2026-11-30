@@ -70,6 +70,16 @@ jobs:
         run: |
           python scripts/lexer_parity.py legacy
           python scripts/lexer_parity.py pure
+      - name: Self-hosted parser agreement (M7.2.02)
+        # The AE parser (selfhost/parser.ae) must dump the same normalized
+        # syntax tree as the Rust reference (ae emit-ast) over the whole
+        # baseline corpus (tests/run + examples + std = 590 files), including
+        # the error line for the sources the reference rejects (4 of them).
+        # Windows reports 590 agreed / 0 diverged / 4 rejected on all three
+        # backends; CI runs the two compiled ones.
+        run: |
+          python scripts/parser_parity.py legacy
+          python scripts/parser_parity.py pure
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.

@@ -1,0 +1,2325 @@
+// selfhost/parser.ae — the AE parser (M7.2.02).
+//
+// Two stages, both written in AE:
+//   1. a tokenizer over `bytes(source)` — the same scan `selfhost/lexer.ae`
+//      performs, but collecting (kind, start, end) into three i64 vectors
+//      instead of printing;
+//   2. a recursive-descent parser that renders the same normalized tree the
+//      Rust reference `ae emit-ast` prints (crates/ae-syntax/src/ast_dump.rs):
+//      one line per node, two spaces per level, byte offsets as spans, and a
+//      single `error @ start..end: message` line for a rejected source.
+//
+// Design notes that keep the port small:
+//   * Token kinds are integers (see kind_name); nothing copies a string out of
+//     a vector element.
+//   * Every parse function takes the source text and the three token vectors as
+//     borrows and threads its cursor through the returned node, so no parser
+//     state lives in a struct.
+//   * Sub-trees are text: children come back already rendered and a parent
+//     indents them by two. An empty child list renders no extra line.
+
+// ---------------------------------------------------------------- tokens
+
+fn k_unknown() -> i64 { return 0; }
+fn k_eof() -> i64 { return 1; }
+fn k_ident() -> i64 { return 2; }
+fn k_number() -> i64 { return 3; }
+fn k_float() -> i64 { return 4; }
+fn k_text() -> i64 { return 5; }
+fn k_char() -> i64 { return 6; }
+fn k_fn() -> i64 { return 7; }
+fn k_let() -> i64 { return 8; }
+fn k_var() -> i64 { return 9; }
+fn k_mut() -> i64 { return 10; }
+fn k_print() -> i64 { return 11; }
+fn k_if() -> i64 { return 12; }
+fn k_else() -> i64 { return 13; }
+fn k_while() -> i64 { return 14; }
+fn k_for() -> i64 { return 15; }
+fn k_in() -> i64 { return 16; }
+fn k_return() -> i64 { return 17; }
+fn k_break() -> i64 { return 18; }
+fn k_continue() -> i64 { return 19; }
+fn k_assert() -> i64 { return 20; }
+fn k_true() -> i64 { return 21; }
+fn k_false() -> i64 { return 22; }
+fn k_use() -> i64 { return 23; }
+fn k_struct() -> i64 { return 24; }
+fn k_enum() -> i64 { return 25; }
+fn k_match() -> i64 { return 26; }
+fn k_trait() -> i64 { return 27; }
+fn k_impl() -> i64 { return 28; }
+fn k_unsafe() -> i64 { return 29; }
+fn k_const() -> i64 { return 30; }
+fn k_as() -> i64 { return 31; }
+fn k_extern() -> i64 { return 32; }
+fn k_eqeq() -> i64 { return 33; }
+fn k_noteq() -> i64 { return 34; }
+fn k_less() -> i64 { return 35; }
+fn k_lesseq() -> i64 { return 36; }
+fn k_greater() -> i64 { return 37; }
+fn k_greatereq() -> i64 { return 38; }
+fn k_and() -> i64 { return 39; }
+fn k_or() -> i64 { return 40; }
+fn k_bang() -> i64 { return 41; }
+fn k_pipe() -> i64 { return 42; }
+fn k_lparen() -> i64 { return 43; }
+fn k_rparen() -> i64 { return 44; }
+fn k_lbrace() -> i64 { return 45; }
+fn k_rbrace() -> i64 { return 46; }
+fn k_lbracket() -> i64 { return 47; }
+fn k_rbracket() -> i64 { return 48; }
+fn k_comma() -> i64 { return 49; }
+fn k_colon() -> i64 { return 50; }
+fn k_arrow() -> i64 { return 51; }
+fn k_amp() -> i64 { return 52; }
+fn k_semi() -> i64 { return 53; }
+fn k_equal() -> i64 { return 54; }
+fn k_plus() -> i64 { return 55; }
+fn k_minus() -> i64 { return 56; }
+fn k_star() -> i64 { return 57; }
+fn k_slash() -> i64 { return 58; }
+fn k_percent() -> i64 { return 59; }
+fn k_caret() -> i64 { return 60; }
+fn k_shl() -> i64 { return 61; }
+fn k_shr() -> i64 { return 62; }
+fn k_plusequal() -> i64 { return 63; }
+fn k_minusequal() -> i64 { return 64; }
+fn k_starequal() -> i64 { return 65; }
+fn k_slashequal() -> i64 { return 66; }
+fn k_percentequal() -> i64 { return 67; }
+fn k_dot() -> i64 { return 68; }
+fn k_dotdot() -> i64 { return 69; }
+fn k_coloncolon() -> i64 { return 70; }
+fn k_fatarrow() -> i64 { return 71; }
+fn k_question() -> i64 { return 72; }
+fn k_hash() -> i64 { return 73; }
+
+// The `Kind` spelling the reference prints: kind names for errors and value
+// kinds for the atom text.
+fn kind_name(k: i64) -> string {
+    if k == k_eof() { return "Eof"; }
+    if k == k_ident() { return "Ident"; }
+    if k == k_number() { return "Number"; }
+    if k == k_float() { return "Float"; }
+    if k == k_text() { return "Text"; }
+    if k == k_char() { return "Char"; }
+    if k == k_fn() { return "Fn"; }
+    if k == k_let() { return "Let"; }
+    if k == k_var() { return "Var"; }
+    if k == k_mut() { return "Mut"; }
+    if k == k_print() { return "Print"; }
+    if k == k_if() { return "If"; }
+    if k == k_else() { return "Else"; }
+    if k == k_while() { return "While"; }
+    if k == k_for() { return "For"; }
+    if k == k_in() { return "In"; }
+    if k == k_return() { return "Return"; }
+    if k == k_break() { return "Break"; }
+    if k == k_continue() { return "Continue"; }
+    if k == k_assert() { return "Assert"; }
+    if k == k_true() { return "True"; }
+    if k == k_false() { return "False"; }
+    if k == k_use() { return "Use"; }
+    if k == k_struct() { return "Struct"; }
+    if k == k_enum() { return "Enum"; }
+    if k == k_match() { return "Match"; }
+    if k == k_trait() { return "Trait"; }
+    if k == k_impl() { return "Impl"; }
+    if k == k_unsafe() { return "Unsafe"; }
+    if k == k_const() { return "Const"; }
+    if k == k_as() { return "As"; }
+    if k == k_extern() { return "Extern"; }
+    if k == k_eqeq() { return "EqEq"; }
+    if k == k_noteq() { return "NotEq"; }
+    if k == k_less() { return "Less"; }
+    if k == k_lesseq() { return "LessEq"; }
+    if k == k_greater() { return "Greater"; }
+    if k == k_greatereq() { return "GreaterEq"; }
+    if k == k_and() { return "And"; }
+    if k == k_or() { return "Or"; }
+    if k == k_bang() { return "Bang"; }
+    if k == k_pipe() { return "Pipe"; }
+    if k == k_lparen() { return "LParen"; }
+    if k == k_rparen() { return "RParen"; }
+    if k == k_lbrace() { return "LBrace"; }
+    if k == k_rbrace() { return "RBrace"; }
+    if k == k_lbracket() { return "LBracket"; }
+    if k == k_rbracket() { return "RBracket"; }
+    if k == k_comma() { return "Comma"; }
+    if k == k_colon() { return "Colon"; }
+    if k == k_arrow() { return "Arrow"; }
+    if k == k_amp() { return "Amp"; }
+    if k == k_semi() { return "Semi"; }
+    if k == k_equal() { return "Equal"; }
+    if k == k_plus() { return "Plus"; }
+    if k == k_minus() { return "Minus"; }
+    if k == k_star() { return "Star"; }
+    if k == k_slash() { return "Slash"; }
+    if k == k_percent() { return "Percent"; }
+    if k == k_caret() { return "Caret"; }
+    if k == k_shl() { return "Shl"; }
+    if k == k_shr() { return "Shr"; }
+    if k == k_plusequal() { return "PlusEqual"; }
+    if k == k_minusequal() { return "MinusEqual"; }
+    if k == k_starequal() { return "StarEqual"; }
+    if k == k_slashequal() { return "SlashEqual"; }
+    if k == k_percentequal() { return "PercentEqual"; }
+    if k == k_dot() { return "Dot"; }
+    if k == k_dotdot() { return "DotDot"; }
+    if k == k_coloncolon() { return "ColonColon"; }
+    if k == k_fatarrow() { return "FatArrow"; }
+    if k == k_question() { return "Question"; }
+    if k == k_hash() { return "Hash"; }
+    return "Unknown";
+}
+
+// ---------------------------------------------------------------- scanning
+
+fn is_digit_byte(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_hex_byte(b: i64) -> bool {
+    if b >= 48 && b <= 57 { return true; }
+    if b >= 97 && b <= 102 { return true; }
+    return b >= 65 && b <= 70;
+}
+
+fn hex_value(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 97 + 10; }
+    return b - 65 + 10;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit_byte(b);
+}
+
+fn seq_width(lead: i64) -> i64 {
+    if lead >= 192 && lead <= 223 { return 2; }
+    if lead >= 224 && lead <= 239 { return 3; }
+    if lead >= 240 && lead <= 247 { return 4; }
+    return 1;
+}
+
+fn codepoint_at(raw: &vec, at: i64) -> i64 {
+    let lead = raw[at];
+    let w = seq_width(lead);
+    if w == 1 { return lead; }
+    if w == 2 { return (lead - 192) * 64 + (raw[at + 1] - 128); }
+    if w == 3 { return (lead - 224) * 4096 + (raw[at + 1] - 128) * 64 + (raw[at + 2] - 128); }
+    return (lead - 240) * 262144 + (raw[at + 1] - 128) * 4096 + (raw[at + 2] - 128) * 64 + (raw[at + 3] - 128);
+}
+
+fn is_whitespace_cp(cp: i64) -> bool {
+    if cp >= 9 && cp <= 13 { return true; }
+    if cp == 32 { return true; }
+    if cp == 133 { return true; }
+    if cp == 160 { return true; }
+    if cp == 5760 { return true; }
+    if cp >= 8192 && cp <= 8202 { return true; }
+    if cp == 8232 { return true; }
+    if cp == 8233 { return true; }
+    if cp == 8239 { return true; }
+    if cp == 8287 { return true; }
+    return cp == 12288;
+}
+
+fn keyword_kind(name: &string) -> i64 {
+    if name == "fn" { return k_fn(); }
+    if name == "let" { return k_let(); }
+    if name == "var" { return k_var(); }
+    if name == "mut" { return k_mut(); }
+    if name == "print" { return k_print(); }
+    if name == "if" { return k_if(); }
+    if name == "else" { return k_else(); }
+    if name == "while" { return k_while(); }
+    if name == "for" { return k_for(); }
+    if name == "in" { return k_in(); }
+    if name == "return" { return k_return(); }
+    if name == "break" { return k_break(); }
+    if name == "continue" { return k_continue(); }
+    if name == "assert" { return k_assert(); }
+    if name == "true" { return k_true(); }
+    if name == "false" { return k_false(); }
+    if name == "use" { return k_use(); }
+    if name == "struct" { return k_struct(); }
+    if name == "enum" { return k_enum(); }
+    if name == "match" { return k_match(); }
+    if name == "trait" { return k_trait(); }
+    if name == "impl" { return k_impl(); }
+    if name == "unsafe" { return k_unsafe(); }
+    if name == "const" { return k_const(); }
+    if name == "as" { return k_as(); }
+    if name == "extern" { return k_extern(); }
+    return k_ident();
+}
+
+fn two_char_kind(a: i64, b: i64) -> i64 {
+    if a == 61 && b == 61 { return k_eqeq(); }
+    if a == 33 && b == 61 { return k_noteq(); }
+    if a == 60 && b == 61 { return k_lesseq(); }
+    if a == 62 && b == 61 { return k_greatereq(); }
+    if a == 45 && b == 62 { return k_arrow(); }
+    if a == 38 && b == 38 { return k_and(); }
+    if a == 124 && b == 124 { return k_or(); }
+    if a == 46 && b == 46 { return k_dotdot(); }
+    if a == 61 && b == 62 { return k_fatarrow(); }
+    if a == 58 && b == 58 { return k_coloncolon(); }
+    return k_unknown();
+}
+
+fn compound_kind(c: i64) -> i64 {
+    if c == 43 { return k_plusequal(); }
+    if c == 45 { return k_minusequal(); }
+    if c == 42 { return k_starequal(); }
+    if c == 47 { return k_slashequal(); }
+    return k_percentequal();
+}
+
+fn single_char_kind(c: i64) -> i64 {
+    if c == 40 { return k_lparen(); }
+    if c == 41 { return k_rparen(); }
+    if c == 123 { return k_lbrace(); }
+    if c == 125 { return k_rbrace(); }
+    if c == 91 { return k_lbracket(); }
+    if c == 93 { return k_rbracket(); }
+    if c == 44 { return k_comma(); }
+    if c == 58 { return k_colon(); }
+    if c == 38 { return k_amp(); }
+    if c == 59 { return k_semi(); }
+    if c == 61 { return k_equal(); }
+    if c == 43 { return k_plus(); }
+    if c == 45 { return k_minus(); }
+    if c == 42 { return k_star(); }
+    if c == 47 { return k_slash(); }
+    if c == 37 { return k_percent(); }
+    if c == 60 { return k_less(); }
+    if c == 62 { return k_greater(); }
+    if c == 94 { return k_caret(); }
+    if c == 33 { return k_bang(); }
+    if c == 46 { return k_dot(); }
+    if c == 63 { return k_question(); }
+    if c == 35 { return k_hash(); }
+    if c == 124 { return k_pipe(); }
+    return k_unknown();
+}
+
+// ---------------------------------------------------------------- scan
+
+// The token stream as one flat vector: three i64 per token (kind, start, end).
+// A single returned vector keeps the cursor a plain index and lets every parse
+// function take one borrow. Returns an empty vector after printing the
+// reference's single lexical-error line.
+fn scan_tokens(text: &string) -> vec {
+    var out: vec = vec[];
+    let raw = bytes(text);
+    let size = len(raw);
+    var i = 0;
+    while i < size {
+        let start = i;
+        let c = codepoint_at(&raw, i);
+        let w = seq_width(raw[i]);
+        if is_whitespace_cp(c) {
+            i = i + w;
+        } else if c == 47 && i + 1 < size && raw[i + 1] == 47 {
+            i = i + 2;
+            while i < size && raw[i] != 10 { i = i + 1; }
+        } else {
+            var kind = k_unknown();
+            if c == 34 {
+                i = i + 1;
+                var closed = false;
+                while i < size && !closed {
+                    let b = raw[i];
+                    if b == 34 { closed = true; }
+                    else if b == 10 || b == 0 {
+                        print(lex_error("string literals must not contain raw newlines or NUL; use escapes", i));
+                        return vec[];
+                    } else if b == 92 {
+                        // The reference allows exactly five escapes in a string;
+                        // a backslash at end of file is unsupported, not
+                        // unterminated.
+                        var e = -1;
+                        if i + 1 < size { e = raw[i + 1]; }
+                        if e != 110 && e != 116 && e != 114 && e != 92 && e != 34 {
+                            print(lex_error("unsupported string escape; allowed: \\n \\t \\r \\\\ \\\"", i));
+                            return vec[];
+                        }
+                        i = i + 2;
+                    } else { i = i + 1; }
+                }
+                if !closed {
+                    print(lex_error("unterminated string literal", start));
+                    return vec[];
+                }
+                i = i + 1;
+                kind = k_text();
+            } else if c == 39 {
+                i = i + 1;
+                if i >= size {
+                    print(lex_error("unterminated character literal", start));
+                    return vec[];
+                }
+                if raw[i] == 39 {
+                    print(lex_error("empty character literal", start));
+                    return vec[];
+                }
+                if raw[i] == 10 || raw[i] == 0 {
+                    print(lex_error("character literals must not contain raw newlines or NUL; use escapes", i));
+                    return vec[];
+                }
+                if raw[i] == 92 {
+                    i = i + 1;
+                    var e = -1;
+                    if i < size { e = raw[i]; }
+                    if e == 110 || e == 114 || e == 116 || e == 92 || e == 39 || e == 34 || e == 48 {
+                        i = i + 1;
+                    } else if e == 117 {
+                        // \u{1-6 hex digits}, and the scalar must be valid.
+                        i = i + 1;
+                        if i >= size || raw[i] != 123 {
+                            print(lex_error("invalid unicode escape in character literal; expected \\u{HEX}", start));
+                            return vec[];
+                        }
+                        i = i + 1;
+                        let hex_start = i;
+                        while i < size && is_hex_byte(raw[i]) { i = i + 1; }
+                        let hex_len = i - hex_start;
+                        if hex_len == 0 || hex_len > 6 || i >= size || raw[i] != 125 {
+                            print(lex_error("invalid unicode escape in character literal; expected 1-6 hex digits in \\u{...}", start));
+                            return vec[];
+                        }
+                        i = i + 1;
+                        var hv = 0;
+                        var h = hex_start;
+                        while h < hex_start + hex_len { hv = hv * 16 + hex_value(raw[h]); h = h + 1; }
+                        if hv > 1114111 || (hv >= 55296 && hv <= 57343) {
+                            print(lex_error("invalid Unicode scalar value in character literal", start));
+                            return vec[];
+                        }
+                    } else {
+                        print(lex_error("unsupported escape in character literal", start));
+                        return vec[];
+                    }
+                } else {
+                    i = i + seq_width(raw[i]);
+                }
+                if i >= size {
+                    print(lex_error("unterminated character literal", start));
+                    return vec[];
+                }
+                if raw[i] != 39 {
+                    print(lex_error("character literal may only contain a single character", start));
+                    return vec[];
+                }
+                i = i + 1;
+                kind = k_char();
+            } else if is_ident_start(c) {
+                i = i + 1;
+                while i < size && is_ident_cont(raw[i]) { i = i + 1; }
+                kind = keyword_kind(slice(text, start, i));
+            } else if is_digit_byte(c) {
+                i = i + 1;
+                while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                var floating = false;
+                if i + 1 < size && raw[i] == 46 && is_digit_byte(raw[i + 1]) {
+                    floating = true;
+                    i = i + 1;
+                    while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                }
+                if i < size && (raw[i] == 101 || raw[i] == 69) {
+                    var dexp_at = i + 1;
+                    if dexp_at < size && (raw[dexp_at] == 43 || raw[dexp_at] == 45) { dexp_at = dexp_at + 1; }
+                    if dexp_at < size && is_digit_byte(raw[dexp_at]) {
+                        floating = true;
+                        i = dexp_at;
+                        while i < size && is_digit_byte(raw[i]) { i = i + 1; }
+                    }
+                }
+                if floating { kind = k_float(); } else { kind = k_number(); }
+            } else if i + 1 < size && two_char_kind(raw[i], raw[i + 1]) != k_unknown() {
+                kind = two_char_kind(raw[i], raw[i + 1]);
+                i = i + 2;
+            } else {
+                kind = single_char_kind(c);
+                i = i + w;
+                if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 {
+                    if i < size && raw[i] == 61 { kind = compound_kind(c); i = i + 1; }
+                } else if c == 60 {
+                    if i < size && raw[i] == 60 { kind = k_shl(); i = i + 1; }
+                } else if c == 62 {
+                    if i < size && raw[i] == 62 { kind = k_shr(); i = i + 1; }
+                }
+            }
+            push(out, kind);
+            push(out, start);
+            push(out, i);
+        }
+    }
+    push(out, k_eof());
+    push(out, size);
+    push(out, size);
+    return out;
+}
+
+// The reference's lexical-error line: the span is the offending character.
+fn lex_error(message: &string, at: i64) -> string {
+    return "error @ " + to_string(at) + ".." + to_string(at + 1) + ": " + message;
+}
+
+// ---------------------------------------------------------------- access
+
+fn tk_count(tk: &vec) -> i64 {
+    return len(tk) / 3;
+}
+
+fn tk_kind(tk: &vec, i: i64) -> i64 {
+    return tk[i * 3];
+}
+
+fn tk_start(tk: &vec, i: i64) -> i64 {
+    return tk[i * 3 + 1];
+}
+
+fn tk_end(tk: &vec, i: i64) -> i64 {
+    return tk[i * 3 + 2];
+}
+// ---------------------------------------------------------------- nodes
+
+// A rendered subtree plus the cursor it leaves behind. `tag` classifies the
+// node for the postfix/atom decisions, `name`/`aux`/`aux2` carry the small
+// payloads a caller needs (a binding name, a mutability flag, a second range).
+struct N {
+    text: string,
+    err: string,
+    name: string,
+    span2: string,
+    start: i64,
+    end: i64,
+    next: i64,
+    tag: i64,
+    aux: i64,
+    aux2: i64,
+}
+
+fn tg_ident() -> i64 { return 1; }
+fn tg_atom() -> i64 { return 2; }
+fn tg_field() -> i64 { return 3; }
+fn tg_qualified() -> i64 { return 4; }
+fn tg_call() -> i64 { return 5; }
+fn tg_spec() -> i64 { return 6; }
+fn tg_prop() -> i64 { return 7; }
+
+fn ok(text: &string, start: i64, end: i64, next: i64, tag: i64) -> N {
+    return N {
+        text: slice(text, 0, len(text)),
+        err: "",
+        name: "",
+        span2: "",
+        start: start,
+        end: end,
+        next: next,
+        tag: tag,
+        aux: 0,
+        aux2: 0,
+    };
+}
+
+fn fail(a: i64, b: i64, msg: &string) -> N {
+    return N {
+        text: "",
+        err: "error @ " + to_string(a) + ".." + to_string(b) + ": " + msg,
+        name: "",
+        span2: "",
+        start: a,
+        end: b,
+        next: 0,
+        tag: 0,
+        aux: 0,
+        aux2: 0,
+    };
+}
+
+// Re-raise an error without moving the failed node, so a caller can still read
+// the fields it parsed before the failure.
+fn raise(n: &N) -> N {
+    return N {
+        text: "",
+        err: sn(n.err),
+        name: "",
+        span2: "",
+        start: n.start,
+        end: n.end,
+        next: n.next,
+        tag: 0,
+        aux: 0,
+        aux2: 0,
+    };
+}
+
+fn sn(s: &string) -> string {
+    return slice(s, 0, len(s));
+}
+
+// An error whose text is already the "error @ a..b: message" line.
+fn fail_text(text: &string) -> N {
+    return N {
+        text: "",
+        err: sn(text),
+        name: "",
+        span2: "",
+        start: 0,
+        end: 0,
+        next: 0,
+        tag: 0,
+        aux: 0,
+        aux2: 0,
+    };
+}
+
+fn sp(a: i64, b: i64) -> string {
+    return "@ " + to_string(a) + ".." + to_string(b);
+}
+
+fn add_line(body: &string, line: &string) -> string {
+    if len(line) == 0 { return slice(body, 0, len(body)); }
+    if len(body) == 0 { return slice(line, 0, len(line)); }
+    return body + "\n" + line;
+}
+
+fn indent2(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "  ";
+    var from = 0;
+    var j = 0;
+    while j < len(raw) {
+        if raw[j] == 10 {
+            out += slice(s, from, j + 1);
+            out += "  ";
+            from = j + 1;
+        }
+        j = j + 1;
+    }
+    out += slice(s, from, len(raw));
+    return out;
+}
+
+// `head` followed by its children one level deeper; an empty child list renders
+// the head alone (an empty block has no lines of its own).
+fn nest(head: &string, kids: &string) -> string {
+    if len(kids) == 0 { return slice(head, 0, len(head)); }
+    return head + "\n" + indent2(kids);
+}
+
+fn label(name: &string, kids: &string) -> string {
+    if len(kids) == 0 { return slice(name, 0, len(name)); }
+    return name + "\n" + indent2(kids);
+}
+
+// ---------------------------------------------------------------- values
+
+fn ident_at(txt: &string, tk: &vec, i: i64) -> string {
+    return slice(txt, tk_start(tk, i), tk_end(tk, i));
+}
+
+fn format_hex(n: i64) -> string {
+    if n == 0 { return "0"; }
+    var value = n;
+    var out = "";
+    while value > 0 {
+        let digit = value % 16;
+        out = slice("0123456789abcdef", digit, digit + 1) + slice(out, 0, len(out));
+        value = value / 16;
+    }
+    return out;
+}
+
+fn escape_text(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var out = "";
+    var i = 0;
+    while i < n {
+        let cp = codepoint_at(&raw, i);
+        let w = seq_width(raw[i]);
+        if cp == 34 { out += "\\\""; }
+        else if cp == 92 { out += "\\\\"; }
+        else if cp == 10 { out += "\\n"; }
+        else if cp == 13 { out += "\\r"; }
+        else if cp == 9 { out += "\\t"; }
+        else if cp == 0 { out += "\\0"; }
+        else if cp < 32 || cp == 127 { out += "\\u{" + format_hex(cp) + "}"; }
+        else { out += slice(s, i, i + w); }
+        i = i + w;
+    }
+    return out;
+}
+
+fn escape_char_cp(cp: i64) -> string {
+    if cp == 39 { return "\\'"; }
+    if cp == 92 { return "\\\\"; }
+    if cp == 10 { return "\\n"; }
+    if cp == 13 { return "\\r"; }
+    if cp == 9 { return "\\t"; }
+    if cp == 0 { return "\\0"; }
+    if cp < 32 || cp == 127 { return "\\u{" + format_hex(cp) + "}"; }
+    return to_string(cp as u32 as char);
+}
+
+fn normalize_digits(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var start = 0;
+    while start < n - 1 && raw[start] == 48 { start = start + 1; }
+    var end = n;
+    while end > start + 1 && raw[end - 1] == 48 { end = end - 1; }
+    return slice(s, start, end);
+}
+
+fn format_rust_float(negative: bool, digits: &string, dexp: i64) -> string {
+    var sign = "";
+    if negative { sign = "-"; }
+    var out = "";
+    if digits == "0" {
+        out = "0.0";
+    } else {
+        let nd = len(digits);
+        if dexp >= -4 && dexp <= 15 {
+            if dexp >= 0 {
+                let intlen = dexp + 1;
+                if nd >= intlen {
+                    out = slice(digits, 0, intlen);
+                    let frac = slice(digits, intlen, nd);
+                    if len(frac) > 0 { out += "."; out += frac; }
+                    else { out += ".0"; }
+                } else {
+                    out = slice(digits, 0, nd);
+                    var z = nd;
+                    while z < intlen { out += "0"; z = z + 1; }
+                    out += ".0";
+                }
+            } else {
+                out = "0.";
+                let zeros = -dexp - 1;
+                var z = 0;
+                while z < zeros { out += "0"; z = z + 1; }
+                out += slice(digits, 0, nd);
+            }
+        } else {
+            out = slice(digits, 0, 1);
+            if nd > 1 { out += "."; out += slice(digits, 1, nd); }
+            out += "e";
+            if dexp < 0 { out += "-" + to_string(-dexp); }
+            else { out += to_string(dexp); }
+        }
+    }
+    return sign + out;
+}
+
+fn rust_debug_float(x: f64) -> string {
+    if x != x { return "NaN"; }
+    let canon = to_string(x);
+    if canon == "inf" { return "inf"; }
+    if canon == "-inf" { return "-inf"; }
+    let raw = bytes(canon);
+    let n = len(raw);
+    var at = 0;
+    var negative = false;
+    if n > 0 && raw[0] == 45 { negative = true; at = 1; }
+    var epos = -1;
+    var k = at;
+    while k < n {
+        if raw[k] == 101 { epos = k; }
+        k = k + 1;
+    }
+    var digits = "";
+    var dexp = 0;
+    if epos >= 0 {
+        var m = at;
+        while m < epos {
+            if raw[m] != 46 { digits += to_string(raw[m] - 48); }
+            m = m + 1;
+        }
+        var esign = 1;
+        var e_at = epos + 1;
+        if e_at < n && raw[e_at] == 45 { esign = -1; e_at = e_at + 1; }
+        else if e_at < n && raw[e_at] == 43 { e_at = e_at + 1; }
+        var eval = 0;
+        while e_at < n { eval = eval * 10 + (raw[e_at] - 48); e_at = e_at + 1; }
+        dexp = esign * eval;
+    } else {
+        var dot = -1;
+        var j = at;
+        while j < n {
+            if raw[j] == 46 { dot = j; }
+            j = j + 1;
+        }
+        var p = at;
+        while p < n {
+            if raw[p] != 46 { digits += to_string(raw[p] - 48); }
+            p = p + 1;
+        }
+        let intlen = dot - at;
+        if intlen > 0 && !(intlen == 1 && raw[at] == 48) {
+            dexp = intlen - 1;
+        } else {
+            var fz = dot + 1;
+            while fz < n && raw[fz] == 48 { fz = fz + 1; }
+            if fz >= n { digits = "0"; dexp = 0; }
+            else { dexp = -(fz - dot); }
+        }
+    }
+    let norm = normalize_digits(digits);
+    return format_rust_float(negative, norm, dexp);
+}
+
+fn char_value(txt: &string, a: i64, b: i64) -> i64 {
+    let raw = bytes(txt);
+    var p = a + 1;
+    let first = raw[p];
+    if first == 92 {
+        p = p + 1;
+        let e = raw[p];
+        if e == 110 { return 10; }
+        if e == 114 { return 13; }
+        if e == 116 { return 9; }
+        if e == 92 { return 92; }
+        if e == 39 { return 39; }
+        if e == 34 { return 34; }
+        if e == 48 { return 0; }
+        if e == 117 {
+            p = p + 2;
+            var hv = 0;
+            while p < b && is_hex_byte(raw[p]) { hv = hv * 16 + hex_value(raw[p]); p = p + 1; }
+            return hv;
+        }
+        return e;
+    }
+    return codepoint_at(&raw, p);
+}
+
+// The atom's text: `kind value`, the same spelling `token_dump` gives a leaf.
+fn atom_text(txt: &string, tk: &vec, i: i64) -> string {
+    let k = tk_kind(tk, i);
+    let a = tk_start(tk, i);
+    let b = tk_end(tk, i);
+    if k == k_ident() { return "Ident \"" + slice(txt, a, b) + "\""; }
+    if k == k_number() {
+        let parsed = parse_int(slice(txt, a, b));
+        match parsed {
+            IntResult::Ok(n) => { return "Number " + to_string(n); }
+            IntResult::Err(_) => { return "Number 0"; }
+        }
+    }
+    if k == k_float() { return "Float " + rust_debug_float(parse_f64(slice(txt, a, b))); }
+    if k == k_text() { return "Text \"" + escape_text(slice(txt, a + 1, b - 1)) + "\""; }
+    if k == k_char() { return "Char '" + escape_char_cp(char_value(txt, a, b)) + "'"; }
+    return kind_name(k);
+}
+
+// The `Kind` Debug spelling an error message quotes for a value token.
+fn tok_debug(txt: &string, tk: &vec, i: i64) -> string {
+    let k = tk_kind(tk, i);
+    if k == k_ident() { return "Ident(\"" + ident_at(txt, tk, i) + "\")"; }
+    if k == k_number() {
+        let parsed = parse_int(slice(txt, tk_start(tk, i), tk_end(tk, i)));
+        match parsed {
+            IntResult::Ok(n) => { return "Number(" + to_string(n) + ")"; }
+            IntResult::Err(_) => { return "Number(0)"; }
+        }
+    }
+    if k == k_float() { return "Float(" + rust_debug_float(parse_f64(slice(txt, tk_start(tk, i), tk_end(tk, i)))) + ")"; }
+    if k == k_text() { return "Text(\"" + escape_text(slice(txt, tk_start(tk, i) + 1, tk_end(tk, i) - 1)) + "\")"; }
+    if k == k_char() { return "Char('" + escape_char_cp(char_value(txt, tk_start(tk, i), tk_end(tk, i))) + "')"; }
+    return kind_name(k);
+}
+
+fn expect(txt: &string, tk: &vec, i: i64, want: i64) -> N {
+    if tk_kind(tk, i) == want { return ok("", 0, 0, i + 1, 0); }
+    return fail(tk_start(tk, i), tk_end(tk, i), "expected " + kind_name(want) + ", found " + tok_debug(txt, tk, i));
+}
+
+fn at_field_name(tk: &vec, i: i64) -> bool {
+    if tk_kind(tk, i) != k_ident() { return false; }
+    return tk_kind(tk, i + 1) == k_colon();
+}
+// ---------------------------------------------------------------- types
+
+fn skip_type_params(tk: &vec, start: i64) -> i64 {
+    if tk_kind(tk, start) != k_lbracket() { return start; }
+    var depth = 0;
+    var p = start;
+    while p < tk_count(tk) {
+        let k = tk_kind(tk, p);
+        if k == k_lbracket() { depth += 1; }
+        else if k == k_rbracket() {
+            depth -= 1;
+            if depth == 0 { return p + 1; }
+        }
+        p = p + 1;
+    }
+    return start;
+}
+
+// A comma separated `<type>` list starting at `[`, rendered as `type_arg` lines.
+fn p_type_arg_list(txt: &string, tk: &vec, i: i64) -> N {
+    let open = i;
+    var p = i + 1;
+    var kids = "";
+    if tk_kind(tk, p) != k_rbracket() {
+        var go = true;
+        while go {
+            let t = p_ty(txt, tk, p, k_comma(), k_rbracket(), -1, false);
+            if sn(t.err) != "" { return raise(&t); }
+            kids = add_line(kids, "type_arg " + sp(t.start, t.end));
+            p = t.next;
+            if tk_kind(tk, p) != k_comma() { go = false; }
+            else { p = p + 1; }
+        }
+    }
+    let close = expect(txt, tk, p, k_rbracket());
+    if sn(close.err) != "" {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected ']' after type arguments");
+    }
+    return ok(kids, tk_start(tk, open), tk_end(tk, p), p + 1, 0);
+}
+
+// The type spelling between a separator and whatever the caller stops at.
+fn p_ty(txt: &string, tk: &vec, i: i64, s1: i64, s2: i64, s3: i64, fields: bool) -> N {
+    let start = i;
+    var depth = 0;
+    var p = i;
+    var go = true;
+    while go {
+        let k = tk_kind(tk, p);
+        if depth == 0 && (k == s1 || k == s2 || k == s3) { go = false; }
+        else if fields && p > start && at_field_name(tk, p) { go = false; }
+        else if k == k_lparen() || k == k_lbracket() { depth = depth + 1; p = p + 1; }
+        else if k == k_rparen() || k == k_rbracket() {
+            if depth > 0 { depth = depth - 1; }
+            p = p + 1;
+        } else if k == k_fn() && tk_kind(tk, p + 1) == k_lparen() { p = p + 1; }
+        else if k == k_impl() && p == start { p = p + 1; }
+        else if k == k_semi() && depth > 0 { p = p + 1; }
+        else if k == k_star() {
+            p = p + 1;
+            let m = tk_kind(tk, p);
+            if m != k_mut() && m != k_const() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected 'const' or 'mut' after '*' in a pointer type");
+            }
+        } else if k == k_ident() || k == k_number() || k == k_amp() || k == k_const()
+            || k == k_mut() || k == k_arrow() || k == k_comma() {
+            p = p + 1;
+        } else {
+            return fail(tk_start(tk, p), tk_end(tk, p), "unexpected token in type spelling");
+        }
+    }
+    if p == start {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected a type");
+    }
+    return ok("", tk_start(tk, start), tk_end(tk, p - 1), p, 0);
+}
+
+// `*mut T` / `*const T` after the `as`.
+fn p_pointer_target(txt: &string, tk: &vec, i: i64) -> N {
+    if tk_kind(tk, i) != k_star() {
+        return fail(tk_start(tk, i), tk_end(tk, i), "expected '*' after 'as'");
+    }
+    let m = i + 1;
+    let mk = tk_kind(tk, m);
+    if mk != k_mut() && mk != k_const() {
+        return fail(tk_start(tk, m), tk_end(tk, m), "expected 'const' or 'mut' after '*' in a pointer type");
+    }
+    var mutable = 0;
+    if mk == k_mut() { mutable = 1; }
+    let t = m + 1;
+    if tk_kind(tk, t) != k_ident() {
+        return fail(tk_start(tk, t), tk_end(tk, t), "expected a pointee type");
+    }
+    var end = t + 1;
+    if tk_kind(tk, end) == k_lbracket() { end = skip_type_params(tk, end); }
+    var n = ok("", tk_start(tk, t), tk_end(tk, end - 1), end, 0);
+    n.aux = mutable;
+    n.span2 = sp(tk_start(tk, t), tk_end(tk, end - 1));
+    return n;
+}
+
+// `&name`, `&mut name`, `&name.field`, `&name[index]`. `required` is the
+// mutability a parameter demands (-1 when the call site does not know).
+fn p_borrow(txt: &string, tk: &vec, i: i64, required: i64) -> N {
+    if tk_kind(tk, i) != k_amp() {
+        return fail(tk_start(tk, i), tk_end(tk, i), "expected Amp, found " + tok_debug(txt, tk, i));
+    }
+    var mutable = 0;
+    var index = i + 1;
+    if tk_kind(tk, index) == k_mut() {
+        mutable = 1;
+        index = index + 1;
+    }
+    if required == 1 && mutable == 0 {
+        return fail(tk_start(tk, index), tk_start(tk, index), "expected 'mut' in this borrow argument");
+    }
+    if tk_kind(tk, index) != k_ident() {
+        return fail(tk_start(tk, index), tk_end(tk, index), "expected identifier");
+    }
+    let name = ident_at(txt, tk, index);
+    var p = index + 1;
+    var kids = "";
+    var extra = 0;
+    while tk_kind(tk, p) == k_dot() {
+        let dot = p;
+        p = p + 1;
+        if tk_kind(tk, p) != k_ident() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected a field name after '.'");
+        }
+        kids = add_line(kids, "field " + ident_at(txt, tk, p) + " " + sp(tk_start(tk, p), tk_end(tk, p)));
+        extra = 1;
+        p = p + 1;
+        if p == dot + 1 { return fail(tk_start(tk, dot), tk_end(tk, dot), "expected a field name after '.'"); }
+    }
+    if tk_kind(tk, p) == k_lbracket() {
+        let open = p;
+        var depth = 0;
+        var close = -1;
+        var q = open;
+        while q < tk_count(tk) {
+            let k = tk_kind(tk, q);
+            if k == k_lbracket() { depth = depth + 1; }
+            else if k == k_rbracket() {
+                depth = depth - 1;
+                if depth == 0 { close = q; }
+            }
+            if close >= 0 { q = tk_count(tk); } else { q = q + 1; }
+        }
+        if close < 0 {
+            return fail(tk_start(tk, open), tk_end(tk, open), "unterminated index in a borrow argument");
+        }
+        if close == open + 1 {
+            return fail(tk_start(tk, open), tk_end(tk, open), "expected an index expression");
+        }
+        kids = add_line(kids, "index " + sp(tk_start(tk, open + 1), tk_end(tk, close - 1)));
+        extra = 1;
+        p = close + 1;
+    }
+    var n = ok(kids, tk_start(tk, i), tk_end(tk, p - 1), p, extra);
+    n.name = name;
+    n.aux = mutable;
+    return n;
+}
+
+// ---------------------------------------------------------------- expressions
+
+fn infix_left(k: i64) -> i64 {
+    if k == k_or() { return 1; }
+    if k == k_and() { return 2; }
+    if k == k_pipe() { return 3; }
+    if k == k_caret() { return 4; }
+    if k == k_amp() { return 5; }
+    if k == k_eqeq() || k == k_noteq() || k == k_less() || k == k_lesseq()
+        || k == k_greater() || k == k_greatereq() { return 6; }
+    if k == k_shl() || k == k_shr() { return 7; }
+    if k == k_plus() || k == k_minus() { return 8; }
+    if k == k_star() || k == k_slash() || k == k_percent() { return 9; }
+    return 0;
+}
+
+// A call argument: a borrow argument when it looks like one, otherwise an
+// ordinary expression that may itself be an address cast.
+fn p_argument(txt: &string, tk: &vec, i: i64) -> N {
+    if tk_kind(tk, i) != k_amp() { return p_expr(txt, tk, i, 0, true); }
+    let after = i + 1;
+    var name_at = after;
+    if tk_kind(tk, after) == k_mut() { name_at = after + 1; }
+    if tk_kind(tk, name_at + 1) == k_as() { return p_expr(txt, tk, i, 0, true); }
+    let b = p_borrow(txt, tk, i, -1);
+    if sn(b.err) != "" { return raise(&b); }
+    var mut_text = "0";
+    if b.aux == 1 { mut_text = "1"; }
+    let head = "BorrowArgument name=" + sn(b.name) + " mutable=" + mut_text + " " + sp(b.start, b.end);
+    return ok(nest(head, sn(b.text)), b.start, b.end, b.next, 0);
+}
+
+fn brace_body_end(tk: &vec, start: i64) -> i64 {
+    var depth = 1;
+    var p = start;
+    while p < tk_count(tk) {
+        let k = tk_kind(tk, p);
+        if k == k_lbrace() { depth = depth + 1; }
+        else if k == k_rbrace() {
+            depth = depth - 1;
+            if depth == 0 { return p + 1; }
+        } else if k == k_eof() { return -1; }
+        p = p + 1;
+    }
+    return -1;
+}
+
+// `|a: i64, b| { ... }` and the `||` shorthand. The body is kept as a byte
+// range: the closure grammar does not parse its statements.
+fn p_closure(txt: &string, tk: &vec, i: i64, empty_params: bool, start: i64) -> N {
+    var p = i + 1;
+    var kids = "";
+    if !empty_params {
+        var go = true;
+        while go {
+            if tk_kind(tk, p) != k_ident() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+            }
+            let pname = ident_at(txt, tk, p);
+            let a = expect(txt, tk, p + 1, k_colon());
+            if sn(a.err) != "" { return raise(&a); }
+            let t = p_ty(txt, tk, p + 2, k_comma(), k_pipe(), -1, false);
+            if sn(t.err) != "" { return raise(&t); }
+            kids = add_line(kids, "param " + pname + " " + sp(t.start, t.end));
+            p = t.next;
+            if tk_kind(tk, p) != k_comma() { go = false; }
+            else { p = p + 1; }
+        }
+        let close = expect(txt, tk, p, k_pipe());
+        if sn(close.err) != "" { return raise(&close); }
+        p = p + 1;
+    }
+    let arrow = expect(txt, tk, p, k_arrow());
+    if sn(arrow.err) != "" { return raise(&arrow); }
+    let ret = p_ty(txt, tk, p + 1, k_lbrace(), -1, -1, false);
+    if sn(ret.err) != "" { return raise(&ret); }
+    let lbrace = ret.next;
+    if tk_kind(tk, lbrace) != k_lbrace() {
+        let e = expect(txt, tk, lbrace, k_lbrace());
+        return raise(&e);
+    }
+    let after = brace_body_end(tk, lbrace + 1);
+    if after < 0 {
+        return fail(tk_start(tk, lbrace), tk_end(tk, lbrace), "expected '}' to close the closure body");
+    }
+    let body_end = tk_end(tk, after - 1);
+    let head = "Closure returns=" + sp(ret.start, ret.end) + " body=" + sp(tk_start(tk, lbrace), body_end) + " " + sp(start, body_end);
+    return ok(nest(head, kids), start, body_end, after, 0);
+}
+
+// `[a, b]` / `vec[a, b]`; `i` is the `[` index so the caller adds the head.
+fn p_collection(txt: &string, tk: &vec, i: i64, allow_empty: bool) -> N {
+    let open = i;
+    var p = i + 1;
+    var kids = "";
+    if tk_kind(tk, p) == k_rbracket() {
+        if !allow_empty {
+            return fail(tk_start(tk, p), tk_end(tk, p), "array must contain at least one element");
+        }
+    } else {
+        var go = true;
+        while go {
+            let e = p_expr(txt, tk, p, 0, true);
+            if sn(e.err) != "" { return raise(&e); }
+            kids = add_line(kids, sn(e.text));
+            p = e.next;
+            if tk_kind(tk, p) != k_comma() { go = false; }
+            else { p = p + 1; }
+        }
+    }
+    let close = expect(txt, tk, p, k_rbracket());
+    if sn(close.err) != "" { return raise(&close); }
+    return ok(kids, tk_start(tk, open), tk_end(tk, p), p + 1, 0);
+}
+
+// `Name { field: value, ... }`, starting at the `{`.
+fn p_struct_literal(txt: &string, tk: &vec, i: i64) -> N {
+    let open = i;
+    var p = i + 1;
+    var kids = "";
+    while tk_kind(tk, p) != k_rbrace() {
+        if tk_kind(tk, p) != k_ident() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+        }
+        let fname = ident_at(txt, tk, p);
+        let name_span = sp(tk_start(tk, p), tk_end(tk, p));
+        p = p + 1;
+        if tk_kind(tk, p) != k_colon() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected ':' after struct field name");
+        }
+        p = p + 1;
+        let v = p_expr(txt, tk, p, 0, true);
+        if sn(v.err) != "" { return raise(&v); }
+        kids = add_line(kids, nest("field " + fname + " " + name_span, sn(v.text)));
+        p = v.next;
+        if tk_kind(tk, p) == k_comma() { p = p + 1; }
+    }
+    return ok(kids, tk_start(tk, open), tk_end(tk, p), p + 1, 0);
+}
+
+// The Pratt loop: a prefix atom, its postfix chain, then left-associative
+// binary operators by power. `allow_struct` is the inverse of the reference's
+// positional `no_struct` flag (conditions and iterables carry it).
+fn p_expr(txt: &string, tk: &vec, i: i64, level: i64, allow_struct: bool) -> N {
+    let start = tk_start(tk, i);
+    let k = tk_kind(tk, i);
+    var base = ok("", start, tk_end(tk, i), i, tg_atom());
+    if k == k_minus() || k == k_bang() {
+        let operand = p_expr(txt, tk, i + 1, 10, allow_struct);
+        if sn(operand.err) != "" { return raise(&operand); }
+        base = ok(nest("Prefix op=" + kind_name(k) + " " + sp(start, operand.end), sn(operand.text)), start, operand.end, operand.next, tg_atom());
+    } else if k == k_amp() {
+        let b = p_borrow(txt, tk, i, -1);
+        if sn(b.err) != "" { return raise(&b); }
+        if b.tag == 1 {
+            return fail(tk_start(tk, b.next), tk_end(tk, b.next), "an address cast must borrow a whole binding; '&name.field'/'&name[index]' are call arguments only");
+        }
+        if tk_kind(tk, b.next) != k_as() {
+            return fail(tk_start(tk, b.next), tk_end(tk, b.next), "a borrow expression must be cast to a pointer");
+        }
+        let cast = p_pointer_target(txt, tk, b.next + 1);
+        if sn(cast.err) != "" { return raise(&cast); }
+        if b.aux != cast.aux {
+            return fail(tk_start(tk, b.next + 2), tk_end(tk, b.next + 2), "pointer qualifier must match the address borrow");
+        }
+        var mut_text = "0";
+        if cast.aux == 1 { mut_text = "1"; }
+        let head = "AddressCast binding=" + sn(b.name) + " mutable=" + mut_text + " pointee=" + sn(cast.span2) + " " + sp(start, cast.end);
+        base = ok(head, start, cast.end, cast.next, tg_atom());
+    } else if k == k_lparen() {
+        if tk_kind(tk, i + 1) == k_rparen() {
+            base = ok("Unit " + sp(start, tk_end(tk, i + 1)), start, tk_end(tk, i + 1), i + 2, tg_atom());
+        } else {
+            let inner = p_expr(txt, tk, i + 1, 0, true);
+            if sn(inner.err) != "" { return raise(&inner); }
+            let close = expect(txt, tk, inner.next, k_rparen());
+            if sn(close.err) != "" { return raise(&close); }
+            base = ok(nest("Group " + sp(start, tk_end(tk, inner.next)), sn(inner.text)), start, tk_end(tk, inner.next), inner.next + 1, tg_atom());
+        }
+    } else if k == k_lbracket() {
+        let coll = p_collection(txt, tk, i, false);
+        if sn(coll.err) != "" { return raise(&coll); }
+        base = ok(nest("Array " + sp(start, coll.end), sn(coll.text)), start, coll.end, coll.next, tg_atom());
+    } else if k == k_ident() && ident_at(txt, tk, i) == "vec" && tk_kind(tk, i + 1) == k_lbracket() {
+        let coll = p_collection(txt, tk, i + 1, true);
+        if sn(coll.err) != "" { return raise(&coll); }
+        base = ok(nest("Vector " + sp(start, coll.end), sn(coll.text)), start, coll.end, coll.next, tg_atom());
+    } else if k == k_pipe() {
+        base = p_closure(txt, tk, i, false, start);
+        if sn(base.err) != "" { return raise(&base); }
+    } else if k == k_or() && tk_kind(tk, i + 1) == k_arrow() {
+        base = p_closure(txt, tk, i, true, start);
+        if sn(base.err) != "" { return raise(&base); }
+    } else if k == k_ident() || k == k_number() || k == k_float() || k == k_text()
+        || k == k_char() || k == k_true() || k == k_false() {
+        base = ok("Atom " + atom_text(txt, tk, i) + " " + sp(start, tk_end(tk, i)), start, tk_end(tk, i), i + 1, tg_atom());
+        if k == k_ident() { base.tag = tg_ident(); }
+    } else {
+        return fail(start, tk_end(tk, i), "expected expression");
+    }
+
+    var p = base.next;
+    while true {
+        let pk = tk_kind(tk, p);
+        var continues = true;
+        if pk == k_lparen() || pk == k_dot() || pk == k_coloncolon() || pk == k_as() {
+            continues = true;
+        } else if pk == k_lbracket() {
+            continues = base.tag == tg_ident() || base.tag == tg_field() || base.tag == tg_qualified() || base.tag == tg_call();
+        } else if pk == k_lbrace() && allow_struct {
+            continues = base.tag == tg_ident() || base.tag == tg_spec();
+        } else {
+            continues = false;
+        }
+        if !continues { break; }
+        if pk == k_lparen() {
+            var arg_lines = "";
+            var q = p + 1;
+            if tk_kind(tk, q) != k_rparen() {
+                var more = true;
+                while more {
+                    let a = p_argument(txt, tk, q);
+                    if sn(a.err) != "" { return raise(&a); }
+                    arg_lines = add_line(arg_lines, nest("arg", sn(a.text)));
+                    q = a.next;
+                    if tk_kind(tk, q) != k_comma() { more = false; }
+                    else { q = q + 1; }
+                }
+            }
+            let close = expect(txt, tk, q, k_rparen());
+            if sn(close.err) != "" { return raise(&close); }
+            let kids = add_line(nest("callee", sn(base.text)), arg_lines);
+            base = ok(nest("Call " + sp(base.start, tk_end(tk, q)), kids), base.start, tk_end(tk, q), q + 1, tg_call());
+            p = q + 1;
+        } else if pk == k_dot() {
+            let name_at = p + 1;
+            if tk_kind(tk, name_at) != k_ident() {
+                return fail(tk_start(tk, name_at), tk_end(tk, name_at), "expected identifier");
+            }
+            let head = "Field name=" + ident_at(txt, tk, name_at) + " " + sp(base.start, tk_end(tk, name_at));
+            base = ok(nest(head, sn(base.text)), base.start, tk_end(tk, name_at), name_at + 1, tg_field());
+            p = name_at + 1;
+        } else if pk == k_coloncolon() {
+            let name_at = p + 1;
+            if tk_kind(tk, name_at) != k_ident() {
+                return fail(tk_start(tk, name_at), tk_end(tk, name_at), "expected identifier");
+            }
+            let head = "Qualified name=" + ident_at(txt, tk, name_at) + " " + sp(base.start, tk_end(tk, name_at));
+            base = ok(nest(head, sn(base.text)), base.start, tk_end(tk, name_at), name_at + 1, tg_qualified());
+            p = name_at + 1;
+        } else if pk == k_as() {
+            let t = p + 1;
+            if tk_kind(tk, t) == k_ident() {
+                let head = "ScalarCast target=" + sp(tk_start(tk, t), tk_end(tk, t)) + " " + sp(base.start, tk_end(tk, t));
+                base = ok(nest(head, sn(base.text)), base.start, tk_end(tk, t), t + 1, tg_atom());
+                p = t + 1;
+            } else {
+                let target = p_pointer_target(txt, tk, t);
+                if sn(target.err) != "" { return raise(&target); }
+                var mut_text = "0";
+                if target.aux == 1 { mut_text = "1"; }
+                let head = "PointerCast mutable=" + mut_text + " pointee=" + sn(target.span2) + " " + sp(base.start, target.end);
+                base = ok(nest(head, sn(base.text)), base.start, target.end, target.next, tg_atom());
+                p = target.next;
+            }
+        } else if pk == k_lbracket() {
+            let open = p;
+            let after = skip_type_params(tk, open);
+            var resolved = 0;
+            let nk = tk_kind(tk, after);
+            let generic_base = base.tag == tg_ident() || base.tag == tg_qualified();
+            if generic_base && (nk == k_coloncolon() || nk == k_lbrace()) {
+                let type_args = p_type_arg_list(txt, tk, open);
+                if sn(type_args.err) == "" {
+                    let head = "Specialization " + sp(base.start, type_args.end);
+                    base = ok(nest(head, add_line(sn(base.text), sn(type_args.text))), base.start, type_args.end, type_args.next, tg_spec());
+                    p = type_args.next;
+                    resolved = 1;
+                }
+            } else if generic_base && nk == k_lparen() && tk_kind(tk, open + 1) == k_ident() {
+                let type_args = p_type_arg_list(txt, tk, open);
+                if sn(type_args.err) == "" {
+                    let head = "BracketedCallTarget " + sp(base.start, type_args.end);
+                    base = ok(nest(head, add_line(sn(base.text), sn(type_args.text))), base.start, type_args.end, type_args.next, tg_call());
+                    p = type_args.next;
+                    resolved = 1;
+                }
+            }
+            if resolved == 0 {
+                let inner = p_expr(txt, tk, open + 1, 0, true);
+                if sn(inner.err) != "" { return raise(&inner); }
+                let close = expect(txt, tk, inner.next, k_rbracket());
+                if sn(close.err) != "" { return raise(&close); }
+                var kids = nest("base", sn(base.text));
+                kids = add_line(kids, nest("index", sn(inner.text)));
+                let head = "Index " + sp(base.start, tk_end(tk, inner.next));
+                base = ok(nest(head, kids), base.start, tk_end(tk, inner.next), inner.next + 1, tg_atom());
+                p = inner.next + 1;
+            }
+        } else {
+            let fields = p_struct_literal(txt, tk, p);
+            if sn(fields.err) != "" { return raise(&fields); }
+            var kids = nest("target", sn(base.text));
+            kids = add_line(kids, sn(fields.text));
+            let head = "Struct " + sp(base.start, fields.end);
+            base = ok(nest(head, kids), base.start, fields.end, fields.next, tg_atom());
+            p = fields.next;
+        }
+    }
+
+    while true {
+        let left = infix_left(tk_kind(tk, p));
+        if left <= 0 || left < level { break; }
+        let op_name = kind_name(tk_kind(tk, p));
+        let right = p_expr(txt, tk, p + 1, left + 1, allow_struct);
+        if sn(right.err) != "" { return raise(&right); }
+        var kids = add_line("", sn(base.text));
+        kids = add_line(kids, sn(right.text));
+        let head = "Binary op=" + op_name + " " + sp(base.start, right.end);
+        base = ok(nest(head, kids), base.start, right.end, right.next, tg_atom());
+        p = right.next;
+    }
+    return base;
+}
+
+// The statement-level entry: `?` propagation chains only here.
+fn p_expr_full(txt: &string, tk: &vec, i: i64, allow_prop: bool, allow_struct: bool) -> N {
+    let inner = p_expr(txt, tk, i, 0, allow_struct);
+    if sn(inner.err) != "" { return raise(&inner); }
+    var n = inner;
+    let start = n.start;
+    var go = allow_prop && tk_kind(tk, n.next) == k_question();
+    while go {
+        let end = tk_end(tk, n.next);
+        n = ok(nest("Propagate " + sp(start, end), sn(n.text)), start, end, n.next + 1, tg_prop());
+        go = tk_kind(tk, n.next) == k_question();
+    }
+    return n;
+}
+// ---------------------------------------------------------------- patterns
+
+fn p_pattern(txt: &string, tk: &vec, i: i64, qualified: bool) -> N {
+    if tk_kind(tk, i) != k_ident() {
+        return fail(tk_start(tk, i), tk_end(tk, i), "expected identifier");
+    }
+    let start = tk_start(tk, i);
+    let name = ident_at(txt, tk, i);
+    var p = i + 1;
+    if name == "_" && tk_kind(tk, p) != k_coloncolon() {
+        return ok("wildcard " + sp(start, tk_end(tk, i)), start, tk_end(tk, i), p, 0);
+    }
+    if qualified || tk_kind(tk, p) == k_coloncolon() {
+        if tk_kind(tk, p) != k_coloncolon() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected ColonColon, found " + tok_debug(txt, tk, p));
+        }
+        let vat = p + 1;
+        if tk_kind(tk, vat) != k_ident() {
+            return fail(tk_start(tk, vat), tk_end(tk, vat), "expected identifier");
+        }
+        let vname = ident_at(txt, tk, vat);
+        p = vat + 1;
+        var kids = "";
+        if tk_kind(tk, p) == k_lparen() {
+            p = p + 1;
+            var items = "";
+            if tk_kind(tk, p) == k_rparen() {
+                p = p + 1;
+            } else {
+                var go = true;
+                while go {
+                    let item = p_pattern(txt, tk, p, false);
+                    if sn(item.err) != "" { return raise(&item); }
+                    items = add_line(items, sn(item.text));
+                    p = item.next;
+                    if tk_kind(tk, p) != k_comma() { go = false; }
+                    else { p = p + 1; }
+                }
+                if tk_kind(tk, p) != k_rparen() {
+                    return fail(tk_start(tk, p), tk_end(tk, p), "expected ',' or ')' after payload pattern");
+                }
+                p = p + 1;
+            }
+            kids = nest("payload", items);
+        }
+
+        let head = "variant enum=" + sn(name) + " variant=" + vname + " " + sp(start, tk_end(tk, p - 1));
+        return ok(nest(head, kids), start, tk_end(tk, p - 1), p, 0);
+    }
+    return ok("binding name=" + sn(name) + " " + sp(start, tk_end(tk, i)), start, tk_end(tk, i), p, 0);
+}
+
+// ---------------------------------------------------------------- statements
+
+fn p_block(txt: &string, tk: &vec, i: i64) -> N {
+    if tk_kind(tk, i) != k_lbrace() {
+        return fail(tk_start(tk, i), tk_end(tk, i), "expected LBrace, found " + tok_debug(txt, tk, i));
+    }
+    let lbrace = i;
+    var p = i + 1;
+    var body = "";
+    while tk_kind(tk, p) != k_rbrace() && tk_kind(tk, p) != k_eof() {
+        let s = p_stmt(txt, tk, p);
+        if sn(s.err) != "" { return raise(&s); }
+        body = add_line(body, sn(s.text));
+        p = s.next;
+    }
+    if tk_kind(tk, p) != k_rbrace() {
+        // The reference parses a declaration body as an opaque byte range and
+        // only then re-parses it, so an unterminated block is reported by the
+        // declaration scanner before any statement inside it is diagnosed.
+        if tk_kind(tk, p) == k_eof() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected '}' before end of file");
+        }
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected '}' to close the block");
+    }
+    return ok(body, tk_start(tk, lbrace), tk_end(tk, p), p + 1, 0);
+}
+
+fn semi_after(txt: &string, tk: &vec, i: i64) -> N {
+    if tk_kind(tk, i) != k_semi() {
+        return fail(tk_start(tk, i), tk_end(tk, i), "expected Semi, found " + tok_debug(txt, tk, i));
+    }
+    return ok("", 0, tk_end(tk, i), i + 1, 0);
+}
+
+fn p_stmt(txt: &string, tk: &vec, i: i64) -> N {
+    let start = tk_start(tk, i);
+    let k = tk_kind(tk, i);
+    if k == k_if() {
+        let cond = p_expr_full(txt, tk, i + 1, false, false);
+        if sn(cond.err) != "" { return raise(&cond); }
+        let then_block = p_block(txt, tk, cond.next);
+        if sn(then_block.err) != "" { return raise(&then_block); }
+        var p = then_block.next;
+        var kids = nest("cond", sn(cond.text));
+        kids = add_line(kids, nest("then", sn(then_block.text)));
+        if tk_kind(tk, p) == k_else() {
+            p = p + 1;
+            if tk_kind(tk, p) == k_if() {
+                let inner = p_stmt(txt, tk, p);
+                if sn(inner.err) != "" { return raise(&inner); }
+                kids = add_line(kids, nest("else", sn(inner.text)));
+                p = inner.next;
+            } else {
+                let other = p_block(txt, tk, p);
+                if sn(other.err) != "" { return raise(&other); }
+                kids = add_line(kids, nest("else", sn(other.text)));
+                p = other.next;
+            }
+        }
+        return ok(nest("if " + sp(start, tk_end(tk, p - 1)), kids), start, tk_end(tk, p - 1), p, 0);
+    }
+    if k == k_while() {
+        let cond = p_expr_full(txt, tk, i + 1, false, false);
+        if sn(cond.err) != "" { return raise(&cond); }
+        let body = p_block(txt, tk, cond.next);
+        if sn(body.err) != "" { return raise(&body); }
+        var kids = nest("cond", sn(cond.text));
+        kids = add_line(kids, nest("body", sn(body.text)));
+        return ok(nest("while " + sp(start, tk_end(tk, body.next - 1)), kids), start, tk_end(tk, body.next - 1), body.next, 0);
+    }
+    if k == k_for() {
+        if tk_kind(tk, i + 1) != k_ident() {
+            return fail(tk_start(tk, i + 1), tk_end(tk, i + 1), "expected identifier");
+        }
+        let bname = ident_at(txt, tk, i + 1);
+        var p = i + 2;
+        if tk_kind(tk, p) != k_in() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected In, found " + tok_debug(txt, tk, p));
+        }
+        let first = p_expr_full(txt, tk, p + 1, false, false);
+        if sn(first.err) != "" { return raise(&first); }
+        p = first.next;
+        if tk_kind(tk, p) == k_dotdot() {
+            let last = p_expr_full(txt, tk, p + 1, false, false);
+            if sn(last.err) != "" { return raise(&last); }
+            let body = p_block(txt, tk, last.next);
+            if sn(body.err) != "" { return raise(&body); }
+            var kids = nest("start", sn(first.text));
+            kids = add_line(kids, nest("end", sn(last.text)));
+            kids = add_line(kids, nest("body", sn(body.text)));
+            let head = "for_range name=" + sn(bname) + " " + sp(start, tk_end(tk, body.next - 1));
+            return ok(nest(head, kids), start, tk_end(tk, body.next - 1), body.next, 0);
+        }
+        let body = p_block(txt, tk, p);
+        if sn(body.err) != "" { return raise(&body); }
+        var kids = nest("iterable", sn(first.text));
+        kids = add_line(kids, nest("body", sn(body.text)));
+        let head = "for_in name=" + sn(bname) + " " + sp(start, tk_end(tk, body.next - 1));
+        return ok(nest(head, kids), start, tk_end(tk, body.next - 1), body.next, 0);
+    }
+    if k == k_match() {
+        let subject = p_expr_full(txt, tk, i + 1, false, false);
+        if sn(subject.err) != "" { return raise(&subject); }
+        var p = subject.next;
+        if tk_kind(tk, p) != k_lbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        var arms = "";
+        while tk_kind(tk, p) != k_rbrace() {
+            let astart = tk_start(tk, p);
+            let pattern = p_pattern(txt, tk, p, true);
+            if sn(pattern.err) != "" { return raise(&pattern); }
+            p = pattern.next;
+            if tk_kind(tk, p) != k_fatarrow() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected FatArrow, found " + tok_debug(txt, tk, p));
+            }
+            p = p + 1;
+            let body = p_block(txt, tk, p);
+            if sn(body.err) != "" { return raise(&body); }
+            p = body.next;
+            var akids = sn(pattern.text);
+            akids = add_line(akids, nest("body", sn(body.text)));
+            arms = add_line(arms, nest("arm " + sp(astart, tk_end(tk, p - 1)), akids));
+        }
+        p = p + 1;
+        var kids = nest("subject", sn(subject.text));
+        kids = add_line(kids, arms);
+        return ok(nest("match " + sp(start, tk_end(tk, p - 1)), kids), start, tk_end(tk, p - 1), p, 0);
+    }
+    if k == k_unsafe() {
+        let body = p_block(txt, tk, i + 1);
+        if sn(body.err) != "" { return raise(&body); }
+        let head = "unsafe " + sp(start, tk_end(tk, body.next - 1));
+        return ok(nest(head, sn(body.text)), start, tk_end(tk, body.next - 1), body.next, 0);
+    }
+    if k == k_break() || k == k_continue() {
+        var word = "break";
+        if k == k_continue() { word = "continue"; }
+        let semi = semi_after(txt, tk, i + 1);
+        if sn(semi.err) != "" { return raise(&semi); }
+        return ok(word + " " + sp(start, semi.end), start, semi.end, semi.next, 0);
+    }
+    if k == k_let() || k == k_var() {
+        if tk_kind(tk, i + 1) != k_ident() {
+            return fail(tk_start(tk, i + 1), tk_end(tk, i + 1), "expected identifier");
+        }
+        let bname = ident_at(txt, tk, i + 1);
+        var mutable = 0;
+        if k == k_var() { mutable = 1; }
+        var p = i + 2;
+        var ty_text = "-";
+        if tk_kind(tk, p) == k_colon() {
+            let colon = p;
+            p = p + 1;
+            let begin = p;
+            var depth = 0;
+            var go = true;
+            while go {
+                let kk = tk_kind(tk, p);
+                if kk == k_lbracket() { depth = depth + 1; p = p + 1; }
+                else if kk == k_rbracket() {
+                    if depth == 0 { go = false; }
+                    else { depth = depth - 1; p = p + 1; }
+                } else if kk == k_equal() || kk == k_semi() || kk == k_eof() { go = false; }
+                else { p = p + 1; }
+            }
+            if p == begin {
+                return fail(tk_start(tk, colon), tk_end(tk, colon), "expected a type after ':'");
+            }
+            ty_text = sp(tk_start(tk, begin), tk_end(tk, p - 1));
+        }
+        if tk_kind(tk, p) != k_equal() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected Equal, found " + tok_debug(txt, tk, p));
+        }
+        let init = p_expr_full(txt, tk, p + 1, true, true);
+        if sn(init.err) != "" { return raise(&init); }
+        let semi = semi_after(txt, tk, init.next);
+        if sn(semi.err) != "" { return raise(&semi); }
+        var mut_text = "0";
+        if mutable == 1 { mut_text = "1"; }
+        let head = "binding mutable=" + mut_text + " name=" + sn(bname) + " ty=" + ty_text + " " + sp(start, semi.end);
+        return ok(nest(head, sn(init.text)), start, semi.end, semi.next, 0);
+    }
+    if k == k_print() || k == k_assert() {
+        var word = "print";
+        if k == k_assert() { word = "assert"; }
+        var p = i + 1;
+        if tk_kind(tk, p) != k_lparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
+        }
+        let value = p_expr_full(txt, tk, p + 1, false, true);
+        if sn(value.err) != "" { return raise(&value); }
+        p = value.next;
+        if tk_kind(tk, p) != k_rparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected RParen, found " + tok_debug(txt, tk, p));
+        }
+        let semi = semi_after(txt, tk, p + 1);
+        if sn(semi.err) != "" { return raise(&semi); }
+        return ok(nest(word + " " + sp(start, semi.end), sn(value.text)), start, semi.end, semi.next, 0);
+    }
+    if k == k_return() {
+        var value = ok("", 0, 0, i + 1, 0);
+        if tk_kind(tk, i + 1) == k_semi() {
+            value = ok("Unit " + sp(start, tk_start(tk, i + 1)), start, tk_start(tk, i + 1), i + 1, tg_atom());
+        } else {
+            value = p_expr_full(txt, tk, i + 1, true, true);
+            if sn(value.err) != "" { return raise(&value); }
+        }
+        let semi = semi_after(txt, tk, value.next);
+        if sn(semi.err) != "" { return raise(&semi); }
+        return ok(nest("return " + sp(start, semi.end), sn(value.text)), start, semi.end, semi.next, 0);
+    }
+    if k == k_star() {
+        if tk_kind(tk, i + 1) != k_ident() {
+            return fail(tk_start(tk, i + 1), tk_end(tk, i + 1), "expected identifier");
+        }
+        let pname = ident_at(txt, tk, i + 1);
+        var p = i + 2;
+        if tk_kind(tk, p) != k_equal() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected Equal, found " + tok_debug(txt, tk, p));
+        }
+        let value = p_expr_full(txt, tk, p + 1, false, true);
+        if sn(value.err) != "" { return raise(&value); }
+        let semi = semi_after(txt, tk, value.next);
+        if sn(semi.err) != "" { return raise(&semi); }
+        let head = "pointer_store ptr=" + sn(pname) + " " + sp(start, semi.end);
+        return ok(nest(head, sn(value.text)), start, semi.end, semi.next, 0);
+    }
+    let target = p_expr_full(txt, tk, i, true, true);
+    if sn(target.err) != "" { return raise(&target); }
+    let pk = tk_kind(tk, target.next);
+    if pk == k_equal() || pk == k_plusequal() || pk == k_minusequal() || pk == k_starequal()
+        || pk == k_slashequal() || pk == k_percentequal() {
+        let value = p_expr_full(txt, tk, target.next + 1, false, true);
+        if sn(value.err) != "" { return raise(&value); }
+        let semi = semi_after(txt, tk, value.next);
+        if sn(semi.err) != "" { return raise(&semi); }
+        var kids = add_line("", sn(target.text));
+        kids = add_line(kids, sn(value.text));
+        let head = "assign op=" + kind_name(pk) + " " + sp(start, semi.end);
+        return ok(nest(head, kids), start, semi.end, semi.next, 0);
+    }
+    let semi = semi_after(txt, tk, target.next);
+    if sn(semi.err) != "" { return raise(&semi); }
+    var prop_text = "0";
+    if target.tag == tg_prop() { prop_text = "1"; }
+    let head = "expr propagates=" + prop_text + " " + sp(start, semi.end);
+    return ok(nest(head, sn(target.text)), start, semi.end, semi.next, 0);
+}
+
+// ---------------------------------------------------------------- declarations
+
+fn join_names(a: &string, b: &string) -> string {
+    if len(a) == 0 { return slice(b, 0, len(b)); }
+    if len(b) == 0 { return slice(a, 0, len(a)); }
+    return a + "," + b;
+}
+
+fn contains_at(hay: &string, needle: &string) -> bool {
+    let raw = bytes(hay);
+    let size = len(raw);
+    let what = bytes(needle);
+    let wsize = len(what);
+    if wsize == 0 { return true; }
+    var p = 0;
+    while p + wsize <= size {
+        var same = true;
+        var q = 0;
+        while q < wsize {
+            if raw[p + q] != what[q] { same = false; q = wsize; }
+            else { q = q + 1; }
+        }
+        if same { return true; }
+        p = p + 1;
+    }
+    return false;
+}
+
+fn p_attribute(txt: &string, tk: &vec, i: i64) -> N {
+    var p = i + 1;
+    if tk_kind(tk, p) != k_lbracket() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected LBracket, found " + tok_debug(txt, tk, p));
+    }
+    p = p + 1;
+    if tk_kind(tk, p) != k_ident() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+    }
+    let aname = ident_at(txt, tk, p);
+    p = p + 1;
+    var text = "";
+    if aname == "repr" {
+        if tk_kind(tk, p) != k_lparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        if tk_kind(tk, p) != k_ident() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+        }
+        let inner = ident_at(txt, tk, p);
+        p = p + 1;
+        if inner != "C" {
+            return fail(tk_start(tk, p), tk_end(tk, p), "only '#[repr(C)]' is supported, found '#[repr(" + inner + ")]'");
+        }
+        if tk_kind(tk, p) != k_rparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected RParen, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        text = "repr(C)";
+    } else if aname == "no_mangle" {
+        text = "no_mangle";
+    } else if aname == "derive" {
+        if tk_kind(tk, p) != k_lparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        if tk_kind(tk, p) != k_ident() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+        }
+        let inner = ident_at(txt, tk, p);
+        p = p + 1;
+        if inner != "Copy" {
+            return fail(tk_start(tk, p), tk_end(tk, p), "only '#[derive(Copy)]' is supported, found '#[derive(" + inner + ")]'");
+        }
+        if tk_kind(tk, p) != k_rparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected RParen, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        text = "derive(Copy)";
+    } else {
+        return fail(tk_start(tk, p), tk_end(tk, p), "unknown attribute '" + aname + "'; supported attributes are '#[repr(C)]', '#[no_mangle]', and '#[derive(Copy)]'");
+    }
+    if tk_kind(tk, p) != k_rbracket() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected RBracket, found " + tok_debug(txt, tk, p));
+    }
+    var n = ok("", 0, 0, p + 1, 0);
+    n.name = text;
+    return n;
+}
+
+fn p_attributes(txt: &string, tk: &vec, i: i64) -> N {
+    var p = i;
+    var names = "";
+    var go = true;
+    while go {
+        if tk_kind(tk, p) != k_hash() { go = false; }
+        else {
+            let one = p_attribute(txt, tk, p);
+            if sn(one.err) != "" { return raise(&one); }
+            names = join_names(names, sn(one.name));
+            p = one.next;
+        }
+    }
+    return ok(names, 0, 0, p, 0);
+}
+
+// One `name: Type` row of a parameter list or struct body. Returns the index of
+// the closing token (not consumed) and the parameter count in `tag`.
+fn p_receiver(txt: &string, tk: &vec, i: i64) -> N {
+    if tk_kind(tk, i) == k_amp() {
+        var mutable = 0;
+        var p = i + 1;
+        if tk_kind(tk, p) == k_mut() { mutable = 1; p = p + 1; }
+        if tk_kind(tk, p) != k_ident() || ident_at(txt, tk, p) != "self" {
+            return fail(tk_start(tk, p), tk_end(tk, p), "write '&self' or '&mut self' to borrow the receiver");
+        }
+        let end = tk_end(tk, p);
+        var mut_text = "";
+        if mutable == 1 { mut_text = " mut"; }
+        return ok("param self" + mut_text + " " + sp(end, end), 0, end, p + 1, 1);
+    }
+    if tk_kind(tk, i) == k_ident() && ident_at(txt, tk, i) == "self" && tk_kind(tk, i + 1) != k_colon() {
+        let end = tk_end(tk, i);
+        return ok("param self " + sp(end, end), 0, end, i + 1, 1);
+    }
+    return ok("", 0, 0, i, 0);
+}
+
+fn p_typed_names(txt: &string, tk: &vec, i: i64, close: i64, fields: bool) -> N {
+    var p = i;
+    var kids = "";
+    var count = 0;
+    var go = true;
+    while go && tk_kind(tk, p) != close {
+        if !fields && count >= 64 {
+            return fail(tk_start(tk, p), tk_end(tk, p), "function parameter limit exceeded (64)");
+        }
+        var handled = false;
+        if !fields && count == 0 {
+            let r = p_receiver(txt, tk, p);
+            if sn(r.err) != "" { return raise(&r); }
+            if r.tag == 1 {
+                kids = add_line(kids, sn(r.text));
+                count = count + 1;
+                p = r.next;
+                handled = true;
+                if tk_kind(tk, p) != k_comma() { go = false; }
+                else { p = p + 1; }
+            }
+        }
+        if go && !handled {
+            var mutable = 0;
+            if !fields && tk_kind(tk, p) == k_var() {
+                mutable = 1;
+                p = p + 1;
+            }
+            if tk_kind(tk, p) != k_ident() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+            }
+            let pname = ident_at(txt, tk, p);
+            p = p + 1;
+            if tk_kind(tk, p) != k_colon() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Colon, found " + tok_debug(txt, tk, p));
+            }
+            p = p + 1;
+            var t = ok("", 0, 0, p, 0);
+            if fields {
+                t = p_ty(txt, tk, p, k_comma(), k_rbrace(), -1, true);
+            } else {
+                t = p_ty(txt, tk, p, k_comma(), k_rparen(), k_lbrace(), false);
+            }
+            if sn(t.err) != "" { return raise(&t); }
+            var mut_text = "";
+            if mutable == 1 { mut_text = " mut"; }
+            var row = "param ";
+            if fields { row = "field "; }
+            kids = add_line(kids, row + pname + mut_text + " " + sp(t.start, t.end));
+
+            count = count + 1;
+            p = t.next;
+            if tk_kind(tk, p) == k_comma() {
+                p = p + 1;
+                if !fields && tk_kind(tk, p) == close {
+                    return fail(tk_start(tk, p), tk_end(tk, p), "expected a parameter after ','");
+                }
+            } else if !(fields && at_field_name(tk, p)) {
+                go = false;
+            }
+        }
+    }
+    var n = ok(kids, 0, tk_end(tk, p), p, count);
+    n.aux = count;
+    return n;
+}
+
+fn skip_single_bound(txt: &string, tk: &vec, i: i64) -> i64 {
+    if tk_kind(tk, i) != k_ident() { return i + 1; }
+    let name = ident_at(txt, tk, i);
+    let sugar = name == "Fn" || name == "FnMut" || name == "FnOnce";
+    if !sugar || tk_kind(tk, i + 1) != k_lparen() { return i + 1; }
+    var pos = scan_to_close(tk, i + 2, k_lparen(), k_rparen());
+    if pos < 0 { return i + 1; }
+    if tk_kind(tk, pos) != k_arrow() { return pos; }
+    pos = pos + 1;
+    var paren = 0;
+    var bracket = 0;
+    while true {
+        let kk = tk_kind(tk, pos);
+        if kk == k_lparen() { paren = paren + 1; }
+        else if kk == k_rparen() {
+            if paren == 0 { break; }
+            paren = paren - 1;
+        } else if kk == k_lbracket() { bracket = bracket + 1; }
+        else if kk == k_rbracket() {
+            if bracket == 0 && paren == 0 { break; }
+            if bracket > 0 { bracket = bracket - 1; }
+        } else if (kk == k_plus() || kk == k_comma()) && paren == 0 && bracket == 0 {
+            break;
+        } else if kk == k_eof() { break; }
+        pos = pos + 1;
+    }
+    return pos;
+}
+
+// Index just past the matching close token, or -1 when the file ends first.
+fn scan_to_close(tk: &vec, start: i64, open: i64, close: i64) -> i64 {
+    var depth = 1;
+    var p = start;
+    while p < tk_count(tk) {
+        let kk = tk_kind(tk, p);
+        if kk == open { depth = depth + 1; }
+        else if kk == close {
+            depth = depth - 1;
+            if depth == 0 { return p + 1; }
+        } else if kk == k_eof() { return -1; }
+        p = p + 1;
+    }
+    return -1;
+}
+
+fn first_name(s: &string) -> string {
+    let raw = bytes(s);
+    var p = 0;
+    while p < len(raw) {
+        if raw[p] == 44 { return slice(s, 0, p); }
+        p = p + 1;
+    }
+    return slice(s, 0, len(s));
+}
+
+fn p_decl(txt: &string, tk: &vec, i: i64) -> N {
+    let start = tk_start(tk, i);
+    var p = i;
+    let first_attrs = p_attributes(txt, tk, p);
+    if sn(first_attrs.err) != "" { return raise(&first_attrs); }
+    var attrs = sn(first_attrs.text);
+    p = first_attrs.next;
+    let first_attr = first_name(attrs);
+    var public = 0;
+    if tk_kind(tk, p) == k_ident() && ident_at(txt, tk, p) == "pub" {
+        public = 1;
+        let more = p_attributes(txt, tk, p + 1);
+        if sn(more.err) != "" { return raise(&more); }
+        attrs = join_names(attrs, sn(more.text));
+        p = more.next;
+    }
+    let nk = tk_kind(tk, p);
+    if contains_at(attrs, "repr(C)") && nk != k_struct() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "'#[repr(C)]' applies to a struct declaration");
+    }
+    if contains_at(attrs, "no_mangle") && nk != k_extern() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "'#[no_mangle]' applies to an extern function definition");
+    }
+    if contains_at(attrs, "derive(Copy)") && nk != k_struct() && nk != k_enum() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "'#[derive(Copy)]' applies to a struct or enum declaration");
+    }
+    var unsafe_fn = 0;
+    if nk == k_unsafe() {
+        unsafe_fn = 1;
+        p = p + 1;
+    }
+    var abi = "";
+    var has_abi = 0;
+    if unsafe_fn == 0 && tk_kind(tk, p) == k_extern() {
+        let abi_at = p + 1;
+        if tk_kind(tk, abi_at) != k_text() {
+            return fail(tk_start(tk, abi_at), tk_end(tk, abi_at), "expected the ABI string \"C\", found " + tok_debug(txt, tk, abi_at));
+        }
+        let abi_text = slice(txt, tk_start(tk, abi_at) + 1, tk_end(tk, abi_at) - 1);
+        if abi_text != "C" {
+            return fail(tk_start(tk, abi_at), tk_end(tk, abi_at), "only the C ABI is supported; write extern \"C\" fn");
+        }
+        if tk_kind(tk, abi_at + 1) != k_fn() {
+            return fail(tk_start(tk, abi_at + 1), tk_end(tk, abi_at + 1), "expected Fn, found " + tok_debug(txt, tk, abi_at + 1));
+        }
+        abi = abi_text;
+        has_abi = 1;
+        p = abi_at + 2;
+    }
+    if unsafe_fn == 1 && tk_kind(tk, p) != k_fn() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected 'fn' after function qualifier");
+    }
+    var kw = 0;
+    if has_abi == 1 {
+        kw = k_fn();
+    } else {
+        let kk = tk_kind(tk, p);
+        if kk == k_fn() || kk == k_struct() || kk == k_enum() || kk == k_trait() || kk == k_impl() {
+            kw = kk;
+            p = p + 1;
+        } else {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected a top-level declaration");
+        }
+    }
+    if tk_kind(tk, p) != k_ident() {
+        return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+    }
+    let name = ident_at(txt, tk, p);
+    p = p + 1;
+    var generics = "";
+    var type_count = 0;
+    if tk_kind(tk, p) == k_lbracket() {
+        p = p + 1;
+        var go = true;
+        while go {
+            if type_count >= 8 {
+                return fail(tk_start(tk, p), tk_end(tk, p), "type parameter limit exceeded (8)");
+            }
+            if tk_kind(tk, p) != k_ident() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+            }
+            let gname = ident_at(txt, tk, p);
+            let gradient = bytes(gname);
+            if len(gradient) != 1 || gradient[0] < 65 || gradient[0] > 90 {
+                return fail(tk_start(tk, p), tk_end(tk, p), "type parameters are single uppercase letters, e.g. 'T'");
+            }
+            if contains_at(generics, "generic " + sn(gname) + " ") {
+                return fail(tk_start(tk, p), tk_end(tk, p), "duplicate type parameter '" + sn(gname) + "'");
+            }
+            p = p + 1;
+            var bounds = "";
+            if tk_kind(tk, p) == k_colon() {
+                p = p + 1;
+                var more = true;
+                while more {
+                    if tk_kind(tk, p) != k_ident() {
+                        return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+                    }
+                    let bstart = tk_start(tk, p);
+                    let bname = ident_at(txt, tk, p);
+                    let next = skip_single_bound(txt, tk, p);
+                    var btext = bname;
+                    if next > p + 1 {
+                        btext = slice(txt, bstart, tk_end(tk, next - 1));
+                    }
+                    bounds = join_names(bounds, btext);
+                    p = next;
+                    if tk_kind(tk, p) != k_plus() { more = false; }
+                    else { p = p + 1; }
+                }
+            }
+            var gline = "generic " + sn(gname);
+            if bounds != "" { gline += " bounds=" + bounds; }
+
+            generics = add_line(generics, gline);
+            type_count = type_count + 1;
+            if tk_kind(tk, p) != k_comma() { go = false; }
+            else { p = p + 1; }
+        }
+        if tk_kind(tk, p) != k_rbracket() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected ']' after type parameters");
+        }
+        p = p + 1;
+    }
+
+    var kids = generics;
+    var body_end = 0;
+    if kw == k_fn() {
+        if tk_kind(tk, p) != k_lparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
+        }
+        let params = p_typed_names(txt, tk, p + 1, k_rparen(), false);
+        if sn(params.err) != "" { return raise(&params); }
+        kids = add_line(kids, sn(params.text));
+        p = params.next;
+        if tk_kind(tk, p) != k_rparen() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected RParen, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        var has_returns = 0;
+        if name == "main" {
+            if has_abi == 1 {
+                return fail(tk_start(tk, p), tk_end(tk, p), "main cannot be an extern declaration");
+            }
+            if type_count > 0 {
+                return fail(tk_start(tk, p), tk_end(tk, p), "main cannot be generic");
+            }
+            if params.aux > 0 {
+                return fail(tk_start(tk, p), tk_end(tk, p), "main cannot have parameters");
+            }
+        } else if has_abi == 1 || tk_kind(tk, p) == k_arrow() {
+            if tk_kind(tk, p) != k_arrow() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Arrow, found " + tok_debug(txt, tk, p));
+            }
+            var t = ok("", 0, 0, p, 0);
+            if has_abi == 1 {
+                t = p_ty(txt, tk, p + 1, k_lbrace(), k_semi(), -1, false);
+            } else {
+                t = p_ty(txt, tk, p + 1, k_lbrace(), -1, -1, false);
+            }
+            if sn(t.err) != "" { return raise(&t); }
+            kids = add_line(kids, "returns " + sp(t.start, t.end));
+            has_returns = 1;
+            p = t.next;
+        }
+        if has_abi == 1 && first_attr != "no_mangle" {
+            if tk_kind(tk, p) != k_semi() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Semi, found " + tok_debug(txt, tk, p));
+            }
+        }
+        if has_abi == 1 && tk_kind(tk, p) == k_semi() {
+            if first_attr == "no_mangle" {
+                return fail(tk_start(tk, p), tk_end(tk, p), "'#[no_mangle]' requires a function body");
+            }
+            p = p + 1;
+            body_end = tk_end(tk, p - 1);
+        } else {
+            if tk_kind(tk, p) != k_lbrace() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+            }
+            // The reference keeps a function body opaque during declaration
+            // parsing: an unterminated block is diagnosed by the brace scan
+            // before the statements inside it are looked at.
+            let after = brace_body_end(tk, p + 1);
+            if after < 0 {
+                return fail(tk_start(tk, tk_count(tk) - 1), tk_end(tk, tk_count(tk) - 1), "expected '}' before end of file");
+            }
+            let body = p_block(txt, tk, p);
+            if sn(body.err) != "" {
+                // Declaration errors outrank body errors: the reference builds
+                // every declaration (bodies opaque) before it re-parses a body,
+                // so a later top-level complaint wins over this one. Carry the
+                // body error forward from the token after the block and let
+                // parse_module decide.
+                var deferred = raise(&body);
+                deferred.next = after;
+                deferred.aux2 = 1;
+                return deferred;
+            }
+            kids = add_line(kids, nest("body " + sp(body.start, body.end), sn(body.text)));
+            p = body.next;
+            body_end = tk_end(tk, p - 1);
+        }
+    } else if kw == k_struct() {
+        if tk_kind(tk, p) != k_lbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+        }
+        let fields = p_typed_names(txt, tk, p + 1, k_rbrace(), true);
+        if sn(fields.err) != "" { return raise(&fields); }
+        kids = add_line(kids, sn(fields.text));
+        p = fields.next;
+        if tk_kind(tk, p) != k_rbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected '}' after fields");
+        }
+        p = p + 1;
+        body_end = tk_end(tk, p - 1);
+    } else if kw == k_enum() {
+        if tk_kind(tk, p) != k_lbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        while tk_kind(tk, p) != k_rbrace() {
+            let vstart = tk_start(tk, p);
+            if tk_kind(tk, p) != k_ident() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+            }
+            let vname = ident_at(txt, tk, p);
+            p = p + 1;
+            var payloads = "";
+            if tk_kind(tk, p) == k_lparen() {
+                p = p + 1;
+                if tk_kind(tk, p) != k_rparen() {
+                    var go = true;
+                    while go {
+                        let t = p_ty(txt, tk, p, k_comma(), k_rparen(), -1, false);
+                        if sn(t.err) != "" { return raise(&t); }
+                        payloads = add_line(payloads, "payload " + sp(t.start, t.end));
+                        p = t.next;
+                        if tk_kind(tk, p) != k_comma() { go = false; }
+                        else { p = p + 1; }
+                    }
+                    if tk_kind(tk, p) != k_rparen() {
+                        return fail(tk_start(tk, p), tk_end(tk, p), "expected ')' after enum payload");
+                    }
+                }
+                p = p + 1;
+            }
+            let head = "variant " + vname + " " + sp(vstart, tk_end(tk, p - 1));
+            kids = add_line(kids, nest(head, payloads));
+            if tk_kind(tk, p) == k_comma() { p = p + 1; }
+        }
+        p = p + 1;
+        body_end = tk_end(tk, p - 1);
+    } else if kw == k_trait() {
+        if tk_kind(tk, p) != k_lbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+        }
+        p = p + 1;
+        while tk_kind(tk, p) != k_rbrace() {
+            if tk_kind(tk, p) == k_eof() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected '}' before end of file");
+            }
+            let mstart = tk_start(tk, p);
+            if tk_kind(tk, p) != k_fn() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Fn, found " + tok_debug(txt, tk, p));
+            }
+            p = p + 1;
+            if tk_kind(tk, p) != k_ident() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+            }
+            let mname = ident_at(txt, tk, p);
+            p = p + 1;
+            if tk_kind(tk, p) != k_lparen() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
+            }
+            p = p + 1;
+            var mkids = "";
+            var mcount = 0;
+            var mgo = true;
+            while mgo && tk_kind(tk, p) != k_rparen() {
+                if mcount >= 8 {
+                    return fail(tk_start(tk, p), tk_end(tk, p), "trait method parameter limit exceeded (8)");
+                }
+                if tk_kind(tk, p) != k_ident() {
+                    return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+                }
+                let pname = ident_at(txt, tk, p);
+                p = p + 1;
+                if tk_kind(tk, p) != k_colon() {
+                    return fail(tk_start(tk, p), tk_end(tk, p), "expected Colon, found " + tok_debug(txt, tk, p));
+                }
+                let t = p_ty(txt, tk, p + 1, k_comma(), k_rparen(), -1, false);
+                if sn(t.err) != "" { return raise(&t); }
+                mkids = add_line(mkids, "param " + pname + " " + sp(t.start, t.end));
+                mcount = mcount + 1;
+                p = t.next;
+                if tk_kind(tk, p) != k_comma() { mgo = false; }
+                else { p = p + 1; }
+            }
+            p = p + 1;
+            if tk_kind(tk, p) != k_arrow() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Arrow, found " + tok_debug(txt, tk, p));
+            }
+            let ret = p_ty(txt, tk, p + 1, k_semi(), -1, -1, false);
+            if sn(ret.err) != "" { return raise(&ret); }
+            mkids = add_line(mkids, "returns " + sp(ret.start, ret.end));
+            p = ret.next;
+            if tk_kind(tk, p) != k_semi() {
+                return fail(tk_start(tk, p), tk_end(tk, p), "expected Semi, found " + tok_debug(txt, tk, p));
+            }
+            let head = "method " + mname + " " + sp(mstart, tk_end(tk, p));
+            kids = add_line(kids, nest(head, mkids));
+            p = p + 1;
+        }
+        p = p + 1;
+        body_end = tk_end(tk, p - 1);
+    } else {
+        var target = ok("", 0, 0, p, 0);
+        if tk_kind(tk, p) == k_for() {
+            let t = p_ty(txt, tk, p + 1, k_lbrace(), -1, -1, false);
+            if sn(t.err) != "" { return raise(&t); }
+            target = ok("target " + sp(t.start, t.end), 0, 0, t.next, 0);
+            p = t.next;
+        }
+        if tk_kind(tk, p) != k_lbrace() {
+            return fail(tk_start(tk, p), tk_end(tk, p), "expected LBrace, found " + tok_debug(txt, tk, p));
+        }
+        let after = brace_body_end(tk, p + 1);
+        if after < 0 {
+            return fail(tk_start(tk, tk_count(tk) - 1), tk_end(tk, tk_count(tk) - 1), "expected '}' before end of file");
+        }
+        kids = add_line(kids, sn(target.text));
+        p = after;
+        body_end = tk_end(tk, p - 1);
+    }
+
+    var head = "decl ";
+    if kw == k_fn() { head += "fn "; }
+    else if kw == k_struct() { head += "struct "; }
+    else if kw == k_enum() { head += "enum "; }
+    else if kw == k_trait() { head += "trait "; }
+    else { head += "impl "; }
+    head += name;
+    if public == 1 { head += " pub"; }
+    if unsafe_fn == 1 { head += " unsafe"; }
+    if has_abi == 1 { head += " abi=" + abi; }
+    if len(attrs) > 0 { head += " attrs=" + attrs; }
+    head += " " + sp(start, body_end);
+    return ok(nest(head, kids), start, body_end, p, kw);
+}
+
+// ---------------------------------------------------------------- module
+
+fn parse_module(txt: &string, text: &string) -> N {
+    let tk = scan_tokens(text);
+    if tk_count(&tk) == 0 { return ok("", 0, 0, 0, 0); }
+    var out = "module @ 0.." + to_string(len(bytes(text))) + "\n";
+    var p = 0;
+    while tk_kind(&tk, p) == k_use() {
+        if tk_kind(&tk, p + 1) != k_text() {
+            return fail(tk_start(&tk, p + 1), tk_end(&tk, p + 1), "expected a string path after 'use'");
+        }
+        if tk_kind(&tk, p + 2) != k_semi() {
+            return fail(tk_start(&tk, p + 2), tk_end(&tk, p + 2), "expected ';' after 'use' path");
+        }
+        let from = tk_start(&tk, p + 1) + 1;
+        let to = tk_end(&tk, p + 1) - 1;
+        out += "  use \"" + escape_text(slice(txt, from, to)) + "\"\n";
+        p = p + 3;
+    }
+    var body_err = "";
+    while tk_kind(&tk, p) != k_eof() {
+        let d = p_decl(txt, &tk, p);
+        if sn(d.err) != "" {
+            // A function body is parsed after every declaration in the
+            // reference, so a body error only stands when no later
+            // declaration-level error replaces it.
+            if d.aux2 == 1 && len(body_err) == 0 {
+                body_err = sn(d.err);
+                p = d.next;
+            } else {
+                return raise(&d);
+            }
+        } else {
+            out += indent2(sn(d.text)) + "\n";
+            p = d.next;
+        }
+    }
+    if len(body_err) > 0 { return fail_text(body_err); }
+    return ok(out, 0, len(bytes(text)), p, 0);
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        print("usage: ae-parser <file>");
+        return;
+    }
+    let opened = try_read_file(parts[1]);
+    var text = "";
+    match opened {
+        ReadResult::Ok(body) => { text = slice(body, 0, len(body)); }
+        ReadResult::Err(reason) => {
+            print(slice(reason, 0, len(reason)));
+            exit(1);
+        }
+    }
+    let root = parse_module(text, text);
+    if sn(root.err) != "" {
+        print(sn(root.err));
+        exit(1);
+    }
+    let dump = sn(root.text);
+    if len(dump) == 0 { exit(1); }
+    print(slice(dump, 0, len(dump) - 1));
+}

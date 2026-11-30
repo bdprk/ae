@@ -6,7 +6,7 @@ mod render;
 mod frontend_cache;
 mod bindgen;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
        ae check --json [source.ae|project]
        ae check --render [source.ae|project]
        ae fmt [--check] <source.ae|directory>
@@ -741,8 +741,8 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 29] = [
-        "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-tokens", "run", "build", "test",
+    const COMMANDS: [&str; 30] = [
+        "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-ast", "emit-tokens", "run", "build", "test",
         "fmt", "cache", "new", "init", "update", "deps", "version", "doc", "explain",
         "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
@@ -1133,7 +1133,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     }
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-tokens" => args.len() == 1,
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast" | "emit-tokens" => args.len() == 1,
         "run" => args.len() == 1 || matches!(first, Some("--release" | "--debug" | "--interp" | "--")),
         "build" => first == Some("-o"),
         _ => false,
@@ -1191,10 +1191,10 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         _ => level.unwrap_or(false),
     };
     let output = match cmd.as_str() {
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-tokens" | "run" if args.len() == 2 => None,
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast" | "emit-tokens" | "run" if args.len() == 2 => None,
         "run" if level.is_some() => None,
         "build" if (args.len() == 4 || level.is_some()) && args[2] == "-o" => Some(PathBuf::from(&args[3])),
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast" | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
         _ => return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}"))),
     };
     let package::PackageEntry { path: input, imports, lock } = package::entry_path(Path::new(&args[1]))?;
@@ -1306,6 +1306,25 @@ fn run_source(
     lock: Option<package::PackageLock>,
 ) -> Result<u8, String> {
     let started = Instant::now();
+    if cmd == "emit-ast" {
+        // The shared syntax tree (M7.2.02): the reference an AE parser is
+        // compared against. A parse error prints one `error @ start..end:
+        // message` line and exits 1, so both sides can be compared on error
+        // recovery as well as on the tree.
+        let source = fs::read_to_string(input)
+            .map_err(|e| format!("cannot read {}: {e}", input.display()))?;
+        let name = input.display().to_string();
+        match ae_syntax::ast_dump::ast_dump(&name, &source) {
+            Ok(dump) => {
+                print!("{dump}");
+                return Ok(0);
+            }
+            Err(error) => {
+                println!("{error}");
+                return Ok(1);
+            }
+        }
+    }
     if cmd == "emit-tokens" {
         // The Rust lexer's token stream (M7.2.01): the reference an AE lexer
         // is compared against. A lexical error fails like `check` would.
