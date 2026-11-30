@@ -1,0 +1,28 @@
+// tests/run/extern_ownership.ae
+// M7.1.03: owned and borrowed buffers round-trip through the C boundary with
+// explicit release responsibility. The borrowed probe only reads; the caller
+// keeps ownership and releases the buffer. The owned probe takes ownership
+// and releases it; the caller must not touch the pointer afterwards.
+extern "C" fn ae_std_alloc(size: i64, line: i64, column: i64) -> *mut i64;
+extern "C" fn ae_std_free(block: *mut i64) -> *mut i64;
+extern "C" fn ae_borrowed_probe(data: *mut i64, len: i64) -> i64;
+extern "C" fn ae_owned_probe(data: *mut i64, len: i64) -> i64;
+
+fn main() {
+    unsafe {
+        let borrowed = ae_std_alloc(24, 1, 1);
+        let _a = ptr_write(borrowed, 10);
+        let _b = ptr_write(borrowed.offset(1), 20);
+        let _c = ptr_write(borrowed.offset(2), 30);
+        // Borrowed: the probe reads, the caller still owns the buffer.
+        print(ae_borrowed_probe(borrowed, 3));
+        let _d = ae_std_free(borrowed);
+
+        let owned = ae_std_alloc(24, 1, 1);
+        let _e = ptr_write(owned, 7);
+        let _f = ptr_write(owned.offset(1), 8);
+        let _g = ptr_write(owned.offset(2), 9);
+        // Owned: the probe releases the buffer; no AE-side release follows.
+        print(ae_owned_probe(owned, 3));
+    }
+}
