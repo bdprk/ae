@@ -1,0 +1,25 @@
+// Roadmap P2.4, map half: `Map[K, V]` is the 2026 spelling of
+// `map[K, V]`. Both spellings name the same type from 1.0 on, everywhere a
+// type is written, and edition 2026 will print the uppercase form with
+// `ae fix --migrate` rewriting the lowercase one.
+//
+// The vector half is deliberately absent: `std/alloc/vec.ae` already declares
+// `pub struct Vec[T]`, the growable record vector, so `Vec[i64]` currently
+// names that struct. Renaming the builtin `vec[T]` to `Vec[T]` has to resolve
+// that collision first (docs/stabilization/breaking-changes.md §2.6).
+
+fn size(counts: &Map[string, i64]) -> i64 {
+    return len(counts);
+}
+
+fn main() {
+    var counts: Map[string, i64] = map_new();
+    counts["a"] = 2;
+    counts["b"] = 3;
+    print(size(&counts));
+    print(len(counts));
+    // The lowercase spelling still names the same type, and the two spellings
+    // are interchangeable in one program.
+    let lowercase: map[string, i64] = map_new();
+    print(len(lowercase));
+}

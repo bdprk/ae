@@ -1795,3 +1795,24 @@ newline the runner prints, and `iterator_trait.stdout` (main's 44329025) carried
 blank line. All three are regenerated in LF with the byte-exact output.
 Gates: `cargo test --test execution` (395) and `cargo test --test snapshots` (6) green;
 `python scripts/gen_checklist.py --check` green.
+
+
+Slice 199 (**`Map[K, V]` is accepted as the builtin map; `Vec[T]` waits on a name collision**).
+Roadmap P2.4 renames `vec[T]`/`map[K, V]` to `Vec[T]`/`Map[K, V]` in edition 2026. The map half is
+additive and landed: `named_type` folds `Map` onto the `map` family before matching, so a declaration,
+a local annotation, a parameter, a return type and a borrowed parameter (`&Map[string, i64]`) accept
+either spelling, and the resolver's `TypeSpelling` parser folds the same name onto the `map` family so
+container detection in `lower_scan` keeps seeing one family. The lowercase spelling is untouched.
+The vector half was attempted and reverted by evidence: `std/alloc/vec.ae` declares
+`pub struct Vec[T]`, so folding `Vec` onto the builtin made `Vec[i64]::new()` unsupported and
+`tests/run/alloc_records.ae` failed at `5:13` with `this expression is not supported by the resolved
+route yet`. `docs/stabilization/breaking-changes.md` §2.6 now records the collision and the three ways
+out, recommending that the primitive keeps `Vec[T]` and the std record vector becomes `Buffer[T]`
+under edition 2026 with `ae fix --migrate` rewriting call sites; until that decision is taken the
+uppercase `Vec` keeps meaning the std struct. `Vec[` appears in 4 files, all in the record-vector API
+or its callers; `Map[` appears in none.
+Fixture `tests/run/container_spelling.ae` pins both map spellings in one program (annotation,
+borrowed parameter, and a lowercase local) and joins `capability_fixtures_match_across_backends`;
+it is byte-identical on mir/tree/default/release/interp.
+Gates: `cargo test --test execution` (396) and `cargo test --test snapshots` green;
+`python scripts/gen_checklist.py --check` green.
