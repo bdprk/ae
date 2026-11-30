@@ -1,0 +1,3775 @@
+// selfhost/driver.ae — Self-hosted AE Codegen Driver (M7.2.06).
+//
+// Lowers core executable AE programs (functions, locals, arithmetic, bitwise,
+// casts, control flow, strings, structs, impl methods, enums/match, arrays,
+// vectors, pointers, prints, asserts, returns) to portable C11, then invokes
+// the host C compiler (`AE_CC` / `gcc` / `cc` / `clang` / `cl`) via
+// `run_command` to build and optionally run a native binary.
+//
+// CLI:
+//   driver emit-c <input.ae>
+//   driver build <input.ae> -o <output>
+//   driver run <input.ae>
+//   driver <input.ae> -o <output>
+//   driver <input.ae>
+
+// ---------------------------------------------------------------- helpers
+
+fn copy_str(s: &string) -> string {
+    return slice(s, 0, len(s));
+}
+
+fn str_starts_with(s: &string, prefix: &string) -> bool {
+    return starts_with(s, prefix);
+}
+
+fn str_ends_with(s: &string, suffix: &string) -> bool {
+    return ends_with(s, suffix);
+}
+
+// ---------------------------------------------------------------- lexer
+
+fn tk_unknown() -> i64 { return 0; }
+fn tk_eof() -> i64 { return 1; }
+fn tk_ident() -> i64 { return 2; }
+fn tk_number() -> i64 { return 3; }
+fn tk_float() -> i64 { return 4; }
+fn tk_text() -> i64 { return 5; }
+fn tk_char() -> i64 { return 6; }
+fn tk_fn() -> i64 { return 7; }
+fn tk_let() -> i64 { return 8; }
+fn tk_var() -> i64 { return 9; }
+fn tk_mut() -> i64 { return 10; }
+fn tk_print() -> i64 { return 11; }
+fn tk_if() -> i64 { return 12; }
+fn tk_else() -> i64 { return 13; }
+fn tk_while() -> i64 { return 14; }
+fn tk_for() -> i64 { return 15; }
+fn tk_in() -> i64 { return 16; }
+fn tk_return() -> i64 { return 17; }
+fn tk_break() -> i64 { return 18; }
+fn tk_continue() -> i64 { return 19; }
+fn tk_assert() -> i64 { return 20; }
+fn tk_true() -> i64 { return 21; }
+fn tk_false() -> i64 { return 22; }
+fn tk_use() -> i64 { return 23; }
+fn tk_struct() -> i64 { return 24; }
+fn tk_enum() -> i64 { return 25; }
+fn tk_match() -> i64 { return 26; }
+fn tk_trait() -> i64 { return 27; }
+fn tk_impl() -> i64 { return 28; }
+fn tk_unsafe() -> i64 { return 29; }
+fn tk_const() -> i64 { return 30; }
+fn tk_as() -> i64 { return 31; }
+fn tk_extern() -> i64 { return 32; }
+fn tk_pub() -> i64 { return 33; }
+fn tk_eqeq() -> i64 { return 34; }
+fn tk_noteq() -> i64 { return 35; }
+fn tk_less() -> i64 { return 36; }
+fn tk_lesseq() -> i64 { return 37; }
+fn tk_greater() -> i64 { return 38; }
+fn tk_greatereq() -> i64 { return 39; }
+fn tk_and() -> i64 { return 40; }
+fn tk_or() -> i64 { return 41; }
+fn tk_bang() -> i64 { return 42; }
+fn tk_pipe() -> i64 { return 43; }
+fn tk_lparen() -> i64 { return 44; }
+fn tk_rparen() -> i64 { return 45; }
+fn tk_lbrace() -> i64 { return 46; }
+fn tk_rbrace() -> i64 { return 47; }
+fn tk_lbracket() -> i64 { return 48; }
+fn tk_rbracket() -> i64 { return 49; }
+fn tk_comma() -> i64 { return 50; }
+fn tk_colon() -> i64 { return 51; }
+fn tk_arrow() -> i64 { return 52; }
+fn tk_amp() -> i64 { return 53; }
+fn tk_semi() -> i64 { return 54; }
+fn tk_equal() -> i64 { return 55; }
+fn tk_plus() -> i64 { return 56; }
+fn tk_minus() -> i64 { return 57; }
+fn tk_star() -> i64 { return 58; }
+fn tk_slash() -> i64 { return 59; }
+fn tk_percent() -> i64 { return 60; }
+fn tk_caret() -> i64 { return 61; }
+fn tk_shl() -> i64 { return 62; }
+fn tk_shr() -> i64 { return 63; }
+fn tk_pluseq() -> i64 { return 64; }
+fn tk_minuseq() -> i64 { return 65; }
+fn tk_stareq() -> i64 { return 66; }
+fn tk_slasheq() -> i64 { return 67; }
+fn tk_percenteq() -> i64 { return 68; }
+fn tk_dot() -> i64 { return 69; }
+fn tk_dotdot() -> i64 { return 70; }
+fn tk_coloncolon() -> i64 { return 71; }
+fn tk_fatarrow() -> i64 { return 72; }
+fn tk_question() -> i64 { return 73; }
+fn tk_hash() -> i64 { return 74; }
+
+fn is_digit(b: i64) -> bool { return b >= 48 && b <= 57; }
+
+fn is_hex(b: i64) -> bool {
+    if b >= 48 && b <= 57 { return true; }
+    if b >= 97 && b <= 102 { return true; }
+    if b >= 65 && b <= 70 { return true; }
+    return false;
+}
+
+fn is_id_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_id_cont(b: i64) -> bool {
+    if is_id_start(b) { return true; }
+    return is_digit(b);
+}
+
+fn utf8_width(lead: i64) -> i64 {
+    if lead >= 192 && lead <= 223 { return 2; }
+    if lead >= 224 && lead <= 239 { return 3; }
+    if lead >= 240 && lead <= 247 { return 4; }
+    return 1;
+}
+
+fn codepoint_at(raw: &vec[i64], at: i64) -> i64 {
+    let lead = raw[at];
+    let w = utf8_width(lead);
+    if w == 1 { return lead; }
+    if w == 2 { return (lead - 192) * 64 + (raw[at + 1] - 128); }
+    if w == 3 { return (lead - 224) * 4096 + (raw[at + 1] - 128) * 64 + (raw[at + 2] - 128); }
+    return (lead - 240) * 262144 + (raw[at + 1] - 128) * 4096 + (raw[at + 2] - 128) * 64 + (raw[at + 3] - 128);
+}
+
+fn is_ws(cp: i64) -> bool {
+    if cp >= 9 && cp <= 13 { return true; }
+    if cp == 32 || cp == 133 || cp == 160 || cp == 5760 { return true; }
+    if cp >= 8192 && cp <= 8202 { return true; }
+    if cp == 8232 || cp == 8233 || cp == 8239 || cp == 8287 || cp == 12288 { return true; }
+    return false;
+}
+
+fn kw_kind(name: &string) -> i64 {
+    if name == "fn" { return tk_fn(); }
+    if name == "let" { return tk_let(); }
+    if name == "var" { return tk_var(); }
+    if name == "mut" { return tk_mut(); }
+    if name == "print" { return tk_print(); }
+    if name == "if" { return tk_if(); }
+    if name == "else" { return tk_else(); }
+    if name == "while" { return tk_while(); }
+    if name == "for" { return tk_for(); }
+    if name == "in" { return tk_in(); }
+    if name == "return" { return tk_return(); }
+    if name == "break" { return tk_break(); }
+    if name == "continue" { return tk_continue(); }
+    if name == "assert" { return tk_assert(); }
+    if name == "true" { return tk_true(); }
+    if name == "false" { return tk_false(); }
+    if name == "use" { return tk_use(); }
+    if name == "struct" { return tk_struct(); }
+    if name == "enum" { return tk_enum(); }
+    if name == "match" { return tk_match(); }
+    if name == "trait" { return tk_trait(); }
+    if name == "impl" { return tk_impl(); }
+    if name == "unsafe" { return tk_unsafe(); }
+    if name == "const" { return tk_const(); }
+    if name == "as" { return tk_as(); }
+    if name == "extern" { return tk_extern(); }
+    if name == "pub" { return tk_pub(); }
+    return tk_ident();
+}
+
+fn two_op(a: i64, b: i64) -> i64 {
+    if a == 61 && b == 61 { return tk_eqeq(); }
+    if a == 33 && b == 61 { return tk_noteq(); }
+    if a == 60 && b == 61 { return tk_lesseq(); }
+    if a == 62 && b == 61 { return tk_greatereq(); }
+    if a == 45 && b == 62 { return tk_arrow(); }
+    if a == 38 && b == 38 { return tk_and(); }
+    if a == 124 && b == 124 { return tk_or(); }
+    if a == 46 && b == 46 { return tk_dotdot(); }
+    if a == 61 && b == 62 { return tk_fatarrow(); }
+    if a == 58 && b == 58 { return tk_coloncolon(); }
+    return 0;
+}
+
+fn single_op(c: i64) -> i64 {
+    if c == 40 { return tk_lparen(); }
+    if c == 41 { return tk_rparen(); }
+    if c == 123 { return tk_lbrace(); }
+    if c == 125 { return tk_rbrace(); }
+    if c == 91 { return tk_lbracket(); }
+    if c == 93 { return tk_rbracket(); }
+    if c == 44 { return tk_comma(); }
+    if c == 58 { return tk_colon(); }
+    if c == 38 { return tk_amp(); }
+    if c == 59 { return tk_semi(); }
+    if c == 61 { return tk_equal(); }
+    if c == 43 { return tk_plus(); }
+    if c == 45 { return tk_minus(); }
+    if c == 42 { return tk_star(); }
+    if c == 47 { return tk_slash(); }
+    if c == 37 { return tk_percent(); }
+    if c == 60 { return tk_less(); }
+    if c == 62 { return tk_greater(); }
+    if c == 94 { return tk_caret(); }
+    if c == 33 { return tk_bang(); }
+    if c == 46 { return tk_dot(); }
+    if c == 63 { return tk_question(); }
+    if c == 35 { return tk_hash(); }
+    if c == 124 { return tk_pipe(); }
+    return tk_unknown();
+}
+
+fn scan_tokens(text: &string) -> vec[i64] {
+    var out: vec[i64] = vec[];
+    let raw = bytes(text);
+    let size = len(raw);
+    var i = 0;
+    var loc_off = 0;
+    var line = 1;
+    var col = 1;
+    while i < size {
+        let start = i;
+        let c = codepoint_at(&raw, i);
+        let w = utf8_width(raw[i]);
+        if is_ws(c) {
+            i = i + w;
+        } else if c == 47 && i + 1 < size && raw[i + 1] == 47 {
+            i = i + 2;
+            while i < size && raw[i] != 10 { i = i + 1; }
+        } else {
+            var kind = tk_unknown();
+            if c == 34 {
+                i = i + 1;
+                var closed = false;
+                while i < size && !closed {
+                    let b = raw[i];
+                    if b == 34 { closed = true; i = i + 1; }
+                    else if b == 92 {
+                        i = i + 1;
+                        if i < size { i = i + 1; }
+                    } else {
+                        i = i + 1;
+                    }
+                }
+                kind = tk_text();
+            } else if c == 39 {
+                i = i + 1;
+                if i < size && raw[i] == 92 {
+                    i = i + 1;
+                    if i < size && raw[i] == 117 {
+                        i = i + 1;
+                        if i < size && raw[i] == 123 { i = i + 1; }
+                        while i < size && is_hex(raw[i]) { i = i + 1; }
+                        if i < size && raw[i] == 125 { i = i + 1; }
+                    } else if i < size {
+                        i = i + 1;
+                    }
+                } else if i < size {
+                    i = i + utf8_width(raw[i]);
+                }
+                if i < size && raw[i] == 39 { i = i + 1; }
+                kind = tk_char();
+            } else if is_id_start(c) {
+                i = i + 1;
+                while i < size && is_id_cont(raw[i]) { i = i + 1; }
+                kind = kw_kind(slice(text, start, i));
+            } else if is_digit(c) {
+                i = i + 1;
+                while i < size && is_digit(raw[i]) { i = i + 1; }
+                var floating = false;
+                if i + 1 < size && raw[i] == 46 && is_digit(raw[i + 1]) {
+                    floating = true;
+                    i = i + 1;
+                    while i < size && is_digit(raw[i]) { i = i + 1; }
+                }
+                if i < size && (raw[i] == 101 || raw[i] == 69) {
+                    var eat = i + 1;
+                    if eat < size && (raw[eat] == 43 || raw[eat] == 45) { eat = eat + 1; }
+                    if eat < size && is_digit(raw[eat]) {
+                        floating = true;
+                        i = eat;
+                        while i < size && is_digit(raw[i]) { i = i + 1; }
+                    }
+                }
+                if floating { kind = tk_float(); } else { kind = tk_number(); }
+            } else if i + 1 < size && two_op(raw[i], raw[i + 1]) != 0 {
+                kind = two_op(raw[i], raw[i + 1]);
+                i = i + 2;
+            } else {
+                kind = single_op(c);
+                i = i + w;
+                if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 {
+                    if i < size && raw[i] == 61 {
+                        if c == 43 { kind = tk_pluseq(); }
+                        else if c == 45 { kind = tk_minuseq(); }
+                        else if c == 42 { kind = tk_stareq(); }
+                        else if c == 47 { kind = tk_slasheq(); }
+                        else { kind = tk_percenteq(); }
+                        i = i + 1;
+                    }
+                } else if c == 60 && i < size && raw[i] == 60 {
+                    kind = tk_shl(); i = i + 1;
+                } else if c == 62 && i < size && raw[i] == 62 {
+                    kind = tk_shr(); i = i + 1;
+                }
+            }
+            var k = loc_off;
+            while k < start {
+                let b = raw[k];
+                if b == 10 { line = line + 1; col = 1; }
+                else if b < 128 || b >= 192 { col = col + 1; }
+                k = k + 1;
+            }
+            loc_off = start;
+            push(out, kind);
+            push(out, start);
+            push(out, i);
+            push(out, line);
+            push(out, col);
+        }
+    }
+    var k3 = loc_off;
+    while k3 < size {
+        let b = raw[k3];
+        if b == 10 { line = line + 1; col = 1; }
+        else if b < 128 || b >= 192 { col = col + 1; }
+        k3 = k3 + 1;
+    }
+    push(out, tk_eof());
+    push(out, size);
+    push(out, size);
+    push(out, line);
+    push(out, col);
+    return out;
+}
+
+fn tok_kind(tk: &vec[i64], p: i64) -> i64 { return tk[p * 5]; }
+fn tok_start(tk: &vec[i64], p: i64) -> i64 { return tk[p * 5 + 1]; }
+fn tok_end(tk: &vec[i64], p: i64) -> i64 { return tk[p * 5 + 2]; }
+fn tok_line(tk: &vec[i64], p: i64) -> i64 { return tk[p * 5 + 3]; }
+fn tok_col(tk: &vec[i64], p: i64) -> i64 { return tk[p * 5 + 4]; }
+
+fn tok_text(src: &string, tk: &vec[i64], p: i64) -> string {
+    return slice(src, tok_start(tk, p), tok_end(tk, p));
+}
+
+// ---------------------------------------------------------------- AST
+
+fn n_module() -> i64 { return 1; }
+fn n_struct() -> i64 { return 2; }
+fn n_field_def() -> i64 { return 3; }
+fn n_enum() -> i64 { return 4; }
+fn n_variant_def() -> i64 { return 5; }
+fn n_impl() -> i64 { return 6; }
+fn n_fn() -> i64 { return 7; }
+fn n_param() -> i64 { return 8; }
+fn n_const() -> i64 { return 9; }
+fn n_type() -> i64 { return 10; }
+fn n_block() -> i64 { return 11; }
+fn n_let() -> i64 { return 12; }
+fn n_assign() -> i64 { return 13; }
+fn n_print() -> i64 { return 14; }
+fn n_assert() -> i64 { return 15; }
+fn n_return() -> i64 { return 16; }
+fn n_break() -> i64 { return 17; }
+fn n_continue() -> i64 { return 18; }
+fn n_if() -> i64 { return 19; }
+fn n_while() -> i64 { return 20; }
+fn n_for_range() -> i64 { return 21; }
+fn n_for_in() -> i64 { return 22; }
+fn n_match() -> i64 { return 23; }
+fn n_arm() -> i64 { return 24; }
+fn n_expr_stmt() -> i64 { return 25; }
+fn n_ptr_store() -> i64 { return 26; }
+fn n_int() -> i64 { return 30; }
+fn n_float() -> i64 { return 31; }
+fn n_bool() -> i64 { return 32; }
+fn n_char() -> i64 { return 33; }
+fn n_str() -> i64 { return 34; }
+fn n_unit() -> i64 { return 35; }
+fn n_ident() -> i64 { return 36; }
+fn n_unary() -> i64 { return 37; }
+fn n_binary() -> i64 { return 38; }
+fn n_cast() -> i64 { return 39; }
+fn n_call() -> i64 { return 40; }
+fn n_borrow() -> i64 { return 41; }
+fn n_field() -> i64 { return 42; }
+fn n_index() -> i64 { return 43; }
+fn n_struct_lit() -> i64 { return 44; }
+fn n_field_init() -> i64 { return 45; }
+fn n_qual() -> i64 { return 46; }
+fn n_array_lit() -> i64 { return 47; }
+fn n_vec_lit() -> i64 { return 48; }
+
+struct Ast {
+    nk: vec[i64],
+    na: vec[i64],
+    nb: vec[i64],
+    nc: vec[i64],
+    nd: vec[i64],
+    ns: vec[string],
+    items: vec[i64],
+    pos: i64,
+    err: string,
+}
+
+fn ast_new() -> Ast {
+    return Ast {
+        nk: vec[], na: vec[], nb: vec[], nc: vec[], nd: vec[],
+        ns: strvec_new(), items: vec[], pos: 0, err: ""
+    };
+}
+
+fn ast_add(ast: &mut Ast, kind: i64, a: i64, b: i64, c: i64, d: i64, s: &string) -> i64 {
+    let id = len(ast.nk);
+    push(ast.nk, kind);
+    push(ast.na, a);
+    push(ast.nb, b);
+    push(ast.nc, c);
+    push(ast.nd, d);
+    push(ast.ns, s);
+    return id;
+}
+
+fn ast_push_list(ast: &mut Ast, kids: &vec[i64]) -> i64 {
+    let start = len(ast.items);
+    for i in 0..len(kids) {
+        push(ast.items, kids[i]);
+    }
+    return start;
+}
+
+fn p_fail(ast: &mut Ast, tk: &vec[i64], msg: &string) -> i64 {
+    if len(ast.err) == 0 {
+        let ln = tok_line(tk, ast.pos);
+        let cl = tok_col(tk, ast.pos);
+        ast.err = "parse error at " + to_string(ln) + ":" + to_string(cl) + ": " + msg;
+    }
+    return -1;
+}
+
+fn p_peek(ast: &mut Ast, tk: &vec[i64]) -> i64 {
+    return tok_kind(tk, ast.pos);
+}
+
+fn p_peek2(ast: &mut Ast, tk: &vec[i64]) -> i64 {
+    let nxt = ast.pos + 1;
+    if nxt * 5 >= len(tk) { return tk_eof(); }
+    return tok_kind(tk, nxt);
+}
+
+fn p_line(ast: &mut Ast, tk: &vec[i64]) -> i64 {
+    return tok_line(tk, ast.pos);
+}
+
+fn p_expect(ast: &mut Ast, tk: &vec[i64], want: i64, msg: &string) -> bool {
+    if len(ast.err) > 0 { return false; }
+    if tok_kind(tk, ast.pos) == want {
+        ast.pos = ast.pos + 1;
+        return true;
+    }
+    let _f = p_fail(&mut ast, tk, msg);
+    return false;
+}
+
+fn hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 97 && b <= 102 { return b - 97 + 10; }
+    return b - 65 + 10;
+}
+
+fn decode_char_cp(raw_tok: &string) -> i64 {
+    let raw = bytes(raw_tok);
+    let n = len(raw);
+    if n < 3 { return 0; }
+    if raw[1] != 92 { return codepoint_at(&raw, 1); }
+    if n < 4 { return 0; }
+    let e = raw[2];
+    if e == 110 { return 10; }
+    if e == 114 { return 13; }
+    if e == 116 { return 9; }
+    if e == 92 { return 92; }
+    if e == 39 { return 39; }
+    if e == 34 { return 34; }
+    if e == 48 { return 0; }
+    if e == 117 {
+        var i = 4;
+        var hv = 0;
+        while i < n && is_hex(raw[i]) {
+            hv = hv * 16 + hex_val(raw[i]);
+            i = i + 1;
+        }
+        return hv;
+    }
+    return e;
+}
+
+// Type parser: kind (0=named, 1=&T, 2=&mut T, 3=unit (), 4=vec[T], 5=[T;N], 6=*const T, 7=*mut T)
+fn p_type(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    if len(ast.err) > 0 { return -1; }
+    let k = tok_kind(tk, ast.pos);
+    if k == tk_lparen() {
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' in unit type") { return -1; }
+        return ast_add(&mut ast, n_type(), 3, -1, 0, 0, "()");
+    }
+    if k == tk_amp() {
+        ast.pos = ast.pos + 1;
+        var is_mut = false;
+        if tok_kind(tk, ast.pos) == tk_mut() {
+            is_mut = true;
+            ast.pos = ast.pos + 1;
+        }
+        let inner = p_type(src, tk, &mut ast);
+        if inner < 0 { return -1; }
+        var tk_kind = 1;
+        if is_mut { tk_kind = 2; }
+        return ast_add(&mut ast, n_type(), tk_kind, inner, 0, 0, "");
+    }
+    if k == tk_star() {
+        ast.pos = ast.pos + 1;
+        var is_mut = false;
+        if tok_kind(tk, ast.pos) == tk_mut() {
+            is_mut = true;
+            ast.pos = ast.pos + 1;
+        } else if tok_kind(tk, ast.pos) == tk_const() {
+            ast.pos = ast.pos + 1;
+        } else {
+            return p_fail(&mut ast, tk, "expected 'const' or 'mut' after '*'");
+        }
+        let inner = p_type(src, tk, &mut ast);
+        if inner < 0 { return -1; }
+        var tk_kind = 6;
+        if is_mut { tk_kind = 7; }
+        return ast_add(&mut ast, n_type(), tk_kind, inner, 0, 0, "");
+    }
+    if k == tk_lbracket() {
+        ast.pos = ast.pos + 1;
+        let inner = p_type(src, tk, &mut ast);
+        if inner < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';' in array type") { return -1; }
+        if tok_kind(tk, ast.pos) != tk_number() {
+            return p_fail(&mut ast, tk, "expected array length");
+        }
+        let len_txt = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        var arr_len = 0;
+        match parse_int(len_txt) {
+            IntResult::Ok(n) => { arr_len = n; }
+            IntResult::Err(_) => { return p_fail(&mut ast, tk, "invalid array length"); }
+        }
+        if !p_expect(&mut ast, tk, tk_rbracket(), "expected ']' in array type") { return -1; }
+        return ast_add(&mut ast, n_type(), 5, inner, arr_len, 0, "");
+    }
+    if k == tk_ident() {
+        let name = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        if name == "vec" {
+            if tok_kind(tk, ast.pos) == tk_lbracket() {
+                ast.pos = ast.pos + 1;
+                let inner = p_type(src, tk, &mut ast);
+                if inner < 0 { return -1; }
+                if !p_expect(&mut ast, tk, tk_rbracket(), "expected ']' after vec element type") { return -1; }
+                return ast_add(&mut ast, n_type(), 4, inner, 0, 0, "vec");
+            }
+            let def_inner = ast_add(&mut ast, n_type(), 0, -1, 0, 0, "i64");
+            return ast_add(&mut ast, n_type(), 4, def_inner, 0, 0, "vec");
+        }
+        if tok_kind(tk, ast.pos) == tk_lbracket() {
+            // Skip type args if present on unsupported generic types cleanly
+            var depth = 1;
+            ast.pos = ast.pos + 1;
+            while tok_kind(tk, ast.pos) != tk_eof() && depth > 0 {
+                if tok_kind(tk, ast.pos) == tk_lbracket() { depth = depth + 1; }
+                else if tok_kind(tk, ast.pos) == tk_rbracket() { depth = depth - 1; }
+                ast.pos = ast.pos + 1;
+            }
+        }
+        return ast_add(&mut ast, n_type(), 0, -1, 0, 0, name);
+    }
+    return p_fail(&mut ast, tk, "expected type");
+}
+
+fn bin_prec(k: i64) -> i64 {
+    if k == tk_or() { return 1; }
+    if k == tk_and() { return 2; }
+    if k == tk_eqeq() || k == tk_noteq() || k == tk_less() || k == tk_lesseq() || k == tk_greater() || k == tk_greatereq() { return 3; }
+    if k == tk_pipe() { return 4; }
+    if k == tk_caret() { return 5; }
+    if k == tk_amp() { return 6; }
+    if k == tk_shl() || k == tk_shr() { return 7; }
+    if k == tk_plus() || k == tk_minus() { return 8; }
+    if k == tk_star() || k == tk_slash() || k == tk_percent() { return 9; }
+    return 0;
+}
+
+fn p_expr_prec(src: &string, tk: &vec[i64], ast: &mut Ast, min_prec: i64, no_struct: bool) -> i64 {
+    if len(ast.err) > 0 { return -1; }
+    let ln = p_line(&mut ast, tk);
+    let k = tok_kind(tk, ast.pos);
+    var lhs = -1;
+
+    if k == tk_minus() || k == tk_bang() {
+        ast.pos = ast.pos + 1;
+        let op = k;
+        let sub = p_expr_prec(src, tk, &mut ast, 11, no_struct);
+        if sub < 0 { return -1; }
+        lhs = ast_add(&mut ast, n_unary(), op, sub, 0, ln, "");
+    } else if k == tk_amp() {
+        ast.pos = ast.pos + 1;
+        var is_mut = 0;
+        if tok_kind(tk, ast.pos) == tk_mut() {
+            is_mut = 1;
+            ast.pos = ast.pos + 1;
+        }
+        let sub = p_expr_prec(src, tk, &mut ast, 11, no_struct);
+        if sub < 0 { return -1; }
+        lhs = ast_add(&mut ast, n_borrow(), is_mut, sub, 0, ln, "");
+    } else if k == tk_number() {
+        let t = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        lhs = ast_add(&mut ast, n_int(), 0, 0, 0, ln, t);
+    } else if k == tk_float() {
+        let t = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        lhs = ast_add(&mut ast, n_float(), 0, 0, 0, ln, t);
+    } else if k == tk_true() {
+        ast.pos = ast.pos + 1;
+        lhs = ast_add(&mut ast, n_bool(), 1, 0, 0, ln, "");
+    } else if k == tk_false() {
+        ast.pos = ast.pos + 1;
+        lhs = ast_add(&mut ast, n_bool(), 0, 0, 0, ln, "");
+    } else if k == tk_char() {
+        let t = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        let cp = decode_char_cp(t);
+        lhs = ast_add(&mut ast, n_char(), cp, 0, 0, ln, "");
+    } else if k == tk_text() {
+        let st = tok_start(tk, ast.pos) + 1;
+        let en = tok_end(tk, ast.pos) - 1;
+        ast.pos = ast.pos + 1;
+        var inner = "";
+        if en >= st { inner = slice(src, st, en); }
+        lhs = ast_add(&mut ast, n_str(), 0, 0, 0, ln, inner);
+    } else if k == tk_lparen() {
+        ast.pos = ast.pos + 1;
+        if tok_kind(tk, ast.pos) == tk_rparen() {
+            ast.pos = ast.pos + 1;
+            lhs = ast_add(&mut ast, n_unit(), 0, 0, 0, ln, "");
+        } else {
+            lhs = p_expr_prec(src, tk, &mut ast, 0, false);
+            if lhs < 0 { return -1; }
+            if !p_expect(&mut ast, tk, tk_rparen(), "expected ')'") { return -1; }
+        }
+    } else if k == tk_lbracket() {
+        ast.pos = ast.pos + 1;
+        var elems: vec[i64] = vec[];
+        while tok_kind(tk, ast.pos) != tk_rbracket() && tok_kind(tk, ast.pos) != tk_eof() {
+            let e = p_expr_prec(src, tk, &mut ast, 0, false);
+            if e < 0 { return -1; }
+            push(elems, e);
+            if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+            else { break; }
+        }
+        if !p_expect(&mut ast, tk, tk_rbracket(), "expected ']' in array literal") { return -1; }
+        let s = ast_push_list(&mut ast, &elems);
+        lhs = ast_add(&mut ast, n_array_lit(), s, len(elems), 0, ln, "");
+    } else if k == tk_ident() {
+        let name = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        if name == "vec" && tok_kind(tk, ast.pos) == tk_lbracket() {
+            ast.pos = ast.pos + 1;
+            var elems: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rbracket() && tok_kind(tk, ast.pos) != tk_eof() {
+                let e = p_expr_prec(src, tk, &mut ast, 0, false);
+                if e < 0 { return -1; }
+                push(elems, e);
+                if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                else { break; }
+            }
+            if !p_expect(&mut ast, tk, tk_rbracket(), "expected ']' in vec literal") { return -1; }
+            let s = ast_push_list(&mut ast, &elems);
+            lhs = ast_add(&mut ast, n_vec_lit(), s, len(elems), 0, ln, "");
+        } else if tok_kind(tk, ast.pos) == tk_coloncolon() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() {
+                return p_fail(&mut ast, tk, "expected member name after '::'");
+            }
+            let member = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            let rhs_id = ast_add(&mut ast, n_ident(), 0, 0, 0, ln, member);
+            lhs = ast_add(&mut ast, n_qual(), rhs_id, 0, 0, ln, name);
+        } else if !no_struct && tok_kind(tk, ast.pos) == tk_lbrace() {
+            ast.pos = ast.pos + 1;
+            var finits: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() {
+                if tok_kind(tk, ast.pos) != tk_ident() {
+                    return p_fail(&mut ast, tk, "expected field name in struct literal");
+                }
+                let fname = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+                if !p_expect(&mut ast, tk, tk_colon(), "expected ':' after struct field name") { return -1; }
+                let fval = p_expr_prec(src, tk, &mut ast, 0, false);
+                if fval < 0 { return -1; }
+                let fi = ast_add(&mut ast, n_field_init(), fval, 0, 0, ln, fname);
+                push(finits, fi);
+                if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                else { break; }
+            }
+            if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}' after struct literal") { return -1; }
+            let s = ast_push_list(&mut ast, &finits);
+            lhs = ast_add(&mut ast, n_struct_lit(), s, len(finits), 0, ln, name);
+        } else {
+            lhs = ast_add(&mut ast, n_ident(), 0, 0, 0, ln, name);
+        }
+    } else {
+        return p_fail(&mut ast, tk, "expected expression");
+    }
+
+    // Postfix loop
+    while len(ast.err) == 0 {
+        let pk = tok_kind(tk, ast.pos);
+        let pln = p_line(&mut ast, tk);
+        if pk == tk_lparen() {
+            ast.pos = ast.pos + 1;
+            var args_list: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rparen() && tok_kind(tk, ast.pos) != tk_eof() {
+                let a = p_expr_prec(src, tk, &mut ast, 0, false);
+                if a < 0 { return -1; }
+                push(args_list, a);
+                if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                else { break; }
+            }
+            if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' after arguments") { return -1; }
+            let s = ast_push_list(&mut ast, &args_list);
+            lhs = ast_add(&mut ast, n_call(), lhs, s, len(args_list), pln, "");
+        } else if pk == tk_dot() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() {
+                return p_fail(&mut ast, tk, "expected field or method name after '.'");
+            }
+            let fname = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            lhs = ast_add(&mut ast, n_field(), lhs, 0, 0, pln, fname);
+        } else if pk == tk_lbracket() {
+            ast.pos = ast.pos + 1;
+            let idx = p_expr_prec(src, tk, &mut ast, 0, false);
+            if idx < 0 { return -1; }
+            if !p_expect(&mut ast, tk, tk_rbracket(), "expected ']'") { return -1; }
+            lhs = ast_add(&mut ast, n_index(), lhs, idx, 0, pln, "");
+        } else if pk == tk_as() && min_prec <= 10 {
+            ast.pos = ast.pos + 1;
+            let ty = p_type(src, tk, &mut ast);
+            if ty < 0 { return -1; }
+            lhs = ast_add(&mut ast, n_cast(), lhs, ty, 0, pln, "");
+        } else {
+            break;
+        }
+    }
+
+    // Binary loop
+    while len(ast.err) == 0 {
+        let op = tok_kind(tk, ast.pos);
+        let prec = bin_prec(op);
+        if prec == 0 || prec < min_prec { break; }
+        let bln = p_line(&mut ast, tk);
+        ast.pos = ast.pos + 1;
+        let rhs = p_expr_prec(src, tk, &mut ast, prec + 1, no_struct);
+        if rhs < 0 { return -1; }
+        lhs = ast_add(&mut ast, n_binary(), op, lhs, rhs, bln, "");
+    }
+    return lhs;
+}
+
+fn p_expr(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    return p_expr_prec(src, tk, &mut ast, 0, false);
+}
+
+fn p_block(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    if !p_expect(&mut ast, tk, tk_lbrace(), "expected '{'") { return -1; }
+    var stmts: vec[i64] = vec[];
+    while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+        let s = p_stmt(src, tk, &mut ast);
+        if s < 0 { return -1; }
+        push(stmts, s);
+    }
+    if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}'") { return -1; }
+    let start = ast_push_list(&mut ast, &stmts);
+    return ast_add(&mut ast, n_block(), start, len(stmts), 0, 0, "");
+}
+
+fn is_assign_op(k: i64) -> bool {
+    return k == tk_equal() || k == tk_pluseq() || k == tk_minuseq() || k == tk_stareq() || k == tk_slasheq() || k == tk_percenteq();
+}
+
+fn p_if(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    let ln = p_line(&mut ast, tk);
+    ast.pos = ast.pos + 1;
+    let cond = p_expr_prec(src, tk, &mut ast, 0, true);
+    if cond < 0 { return -1; }
+    let then_blk = p_block(src, tk, &mut ast);
+    if then_blk < 0 { return -1; }
+    var else_node = -1;
+    if tok_kind(tk, ast.pos) == tk_else() {
+        ast.pos = ast.pos + 1;
+        if tok_kind(tk, ast.pos) == tk_if() {
+            else_node = p_if(src, tk, &mut ast);
+        } else {
+            else_node = p_block(src, tk, &mut ast);
+        }
+        if else_node < 0 { return -1; }
+    }
+    return ast_add(&mut ast, n_if(), cond, then_blk, else_node, ln, "");
+}
+
+fn p_stmt(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    if len(ast.err) > 0 { return -1; }
+    let k = tok_kind(tk, ast.pos);
+    let ln = p_line(&mut ast, tk);
+
+    if k == tk_let() || k == tk_var() {
+        var is_var = 0;
+        if k == tk_var() { is_var = 1; }
+        ast.pos = ast.pos + 1;
+        if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected variable name"); }
+        let name = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        var ty_node = -1;
+        if tok_kind(tk, ast.pos) == tk_colon() {
+            ast.pos = ast.pos + 1;
+            ty_node = p_type(src, tk, &mut ast);
+            if ty_node < 0 { return -1; }
+        }
+        if !p_expect(&mut ast, tk, tk_equal(), "expected '=' in binding") { return -1; }
+        let init_e = p_expr(src, tk, &mut ast);
+        if init_e < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_let(), is_var, ty_node, init_e, ln, name);
+    }
+    if k == tk_print() {
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_lparen(), "expected '(' after print") { return -1; }
+        let e = p_expr(src, tk, &mut ast);
+        if e < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' after print") { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_print(), e, 0, 0, ln, "");
+    }
+    if k == tk_assert() {
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_lparen(), "expected '(' after assert") { return -1; }
+        let e = p_expr(src, tk, &mut ast);
+        if e < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' after assert") { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_assert(), e, 0, 0, ln, "");
+    }
+    if k == tk_return() {
+        ast.pos = ast.pos + 1;
+        var e = -1;
+        if tok_kind(tk, ast.pos) != tk_semi() {
+            e = p_expr(src, tk, &mut ast);
+            if e < 0 { return -1; }
+        }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_return(), e, 0, 0, ln, "");
+    }
+    if k == tk_break() {
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_break(), 0, 0, 0, ln, "");
+    }
+    if k == tk_continue() {
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_continue(), 0, 0, 0, ln, "");
+    }
+    if k == tk_if() {
+        return p_if(src, tk, &mut ast);
+    }
+    if k == tk_while() {
+        ast.pos = ast.pos + 1;
+        let cond = p_expr_prec(src, tk, &mut ast, 0, true);
+        if cond < 0 { return -1; }
+        let body = p_block(src, tk, &mut ast);
+        if body < 0 { return -1; }
+        return ast_add(&mut ast, n_while(), cond, body, 0, ln, "");
+    }
+    if k == tk_for() {
+        ast.pos = ast.pos + 1;
+        if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected loop variable"); }
+        let vname = tok_text(src, tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        if !p_expect(&mut ast, tk, tk_in(), "expected 'in' in for loop") { return -1; }
+        let first = p_expr_prec(src, tk, &mut ast, 0, true);
+        if first < 0 { return -1; }
+        if tok_kind(tk, ast.pos) == tk_dotdot() {
+            ast.pos = ast.pos + 1;
+            let second = p_expr_prec(src, tk, &mut ast, 0, true);
+            if second < 0 { return -1; }
+            let body = p_block(src, tk, &mut ast);
+            if body < 0 { return -1; }
+            return ast_add(&mut ast, n_for_range(), first, second, body, ln, vname);
+        }
+        let body = p_block(src, tk, &mut ast);
+        if body < 0 { return -1; }
+        return ast_add(&mut ast, n_for_in(), first, body, 0, ln, vname);
+    }
+    if k == tk_match() {
+        ast.pos = ast.pos + 1;
+        let subj = p_expr_prec(src, tk, &mut ast, 0, true);
+        if subj < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_lbrace(), "expected '{' in match") { return -1; }
+        var arms: vec[i64] = vec[];
+        while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+            let aln = p_line(&mut ast, tk);
+            var pat_s = "";
+            var pat_vars: vec[i64] = vec[];
+            let pk = tok_kind(tk, ast.pos);
+            if pk == tk_ident() {
+                let first = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+                if tok_kind(tk, ast.pos) == tk_coloncolon() {
+                    ast.pos = ast.pos + 1;
+                    if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected variant name"); }
+                    let vname = tok_text(src, tk, ast.pos);
+                    ast.pos = ast.pos + 1;
+                    pat_s = first + "::" + vname;
+                    if tok_kind(tk, ast.pos) == tk_lparen() {
+                        ast.pos = ast.pos + 1;
+                        while tok_kind(tk, ast.pos) != tk_rparen() && tok_kind(tk, ast.pos) != tk_eof() {
+                            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected pattern binding name"); }
+                            let bname = tok_text(src, tk, ast.pos);
+                            ast.pos = ast.pos + 1;
+                            let bid = ast_add(&mut ast, n_ident(), 0, 0, 0, aln, bname);
+                            push(pat_vars, bid);
+                            if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                            else { break; }
+                        }
+                        if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' in pattern") { return -1; }
+                    }
+                } else {
+                    pat_s = first;
+                }
+            } else if pk == tk_number() || pk == tk_true() || pk == tk_false() {
+                pat_s = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+            } else {
+                return p_fail(&mut ast, tk, "expected match pattern");
+            }
+            if !p_expect(&mut ast, tk, tk_fatarrow(), "expected '=>' after match pattern") { return -1; }
+            let body = p_block(src, tk, &mut ast);
+            if body < 0 { return -1; }
+            let ps = ast_push_list(&mut ast, &pat_vars);
+            let arm = ast_add(&mut ast, n_arm(), body, ps, len(pat_vars), aln, pat_s);
+            push(arms, arm);
+        }
+        if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}' after match") { return -1; }
+        let start = ast_push_list(&mut ast, &arms);
+        return ast_add(&mut ast, n_match(), subj, start, len(arms), ln, "");
+    }
+    if k == tk_unsafe() {
+        ast.pos = ast.pos + 1;
+        return p_block(src, tk, &mut ast);
+    }
+    if k == tk_lbrace() {
+        return p_block(src, tk, &mut ast);
+    }
+    if k == tk_star() {
+        ast.pos = ast.pos + 1;
+        let ptr_e = p_expr(src, tk, &mut ast);
+        if ptr_e < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_equal(), "expected '=' after '*ptr'") { return -1; }
+        let val_e = p_expr(src, tk, &mut ast);
+        if val_e < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_ptr_store(), ptr_e, val_e, 0, ln, "");
+    }
+
+    let lhs = p_expr(src, tk, &mut ast);
+    if lhs < 0 { return -1; }
+    if is_assign_op(tok_kind(tk, ast.pos)) {
+        let op = tok_kind(tk, ast.pos);
+        ast.pos = ast.pos + 1;
+        let rhs = p_expr(src, tk, &mut ast);
+        if rhs < 0 { return -1; }
+        if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        return ast_add(&mut ast, n_assign(), lhs, op, rhs, ln, "");
+    }
+    if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+    return ast_add(&mut ast, n_expr_stmt(), lhs, 0, 0, ln, "");
+}
+
+fn p_fn_decl(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    let ln = p_line(&mut ast, tk);
+    ast.pos = ast.pos + 1;
+    if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected function name"); }
+    let fname = tok_text(src, tk, ast.pos);
+    ast.pos = ast.pos + 1;
+    if tok_kind(tk, ast.pos) == tk_lbracket() {
+        var depth = 1;
+        ast.pos = ast.pos + 1;
+        while tok_kind(tk, ast.pos) != tk_eof() && depth > 0 {
+            if tok_kind(tk, ast.pos) == tk_lbracket() { depth = depth + 1; }
+            else if tok_kind(tk, ast.pos) == tk_rbracket() { depth = depth - 1; }
+            ast.pos = ast.pos + 1;
+        }
+    }
+    if !p_expect(&mut ast, tk, tk_lparen(), "expected '(' after function name") { return -1; }
+    var params: vec[i64] = vec[];
+    while tok_kind(tk, ast.pos) != tk_rparen() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+        let pk = tok_kind(tk, ast.pos);
+        if pk == tk_amp() {
+            ast.pos = ast.pos + 1;
+            var rflag = 3;
+            if tok_kind(tk, ast.pos) == tk_mut() {
+                rflag = 4;
+                ast.pos = ast.pos + 1;
+            }
+            if tok_kind(tk, ast.pos) != tk_ident() || tok_text(src, tk, ast.pos) != "self" {
+                return p_fail(&mut ast, tk, "expected 'self' after '&'");
+            }
+            ast.pos = ast.pos + 1;
+            let pid = ast_add(&mut ast, n_param(), -1, rflag, 0, ln, "self");
+            push(params, pid);
+        } else if pk == tk_ident() && tok_text(src, tk, ast.pos) == "self" && p_peek2(&mut ast, tk) != tk_colon() {
+            ast.pos = ast.pos + 1;
+            let pid = ast_add(&mut ast, n_param(), -1, 2, 0, ln, "self");
+            push(params, pid);
+        } else {
+            var is_var = 0;
+            if pk == tk_var() {
+                is_var = 1;
+                ast.pos = ast.pos + 1;
+            }
+            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected parameter name"); }
+            let pname = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            if !p_expect(&mut ast, tk, tk_colon(), "expected ':' after parameter name") { return -1; }
+            let pty = p_type(src, tk, &mut ast);
+            if pty < 0 { return -1; }
+            let pid = ast_add(&mut ast, n_param(), pty, is_var, 0, ln, pname);
+            push(params, pid);
+        }
+        if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+        else { break; }
+    }
+    if !p_expect(&mut ast, tk, tk_rparen(), "expected ')' after parameters") { return -1; }
+    var ret_ty = -1;
+    if tok_kind(tk, ast.pos) == tk_arrow() {
+        ast.pos = ast.pos + 1;
+        ret_ty = p_type(src, tk, &mut ast);
+        if ret_ty < 0 { return -1; }
+    }
+    var body = -1;
+    if tok_kind(tk, ast.pos) == tk_semi() {
+        ast.pos = ast.pos + 1;
+    } else {
+        body = p_block(src, tk, &mut ast);
+        if body < 0 { return -1; }
+    }
+    let pstart = ast_push_list(&mut ast, &params);
+    return ast_add(&mut ast, n_fn(), pstart, len(params), ret_ty, body, fname);
+}
+
+fn p_module(src: &string, tk: &vec[i64], ast: &mut Ast) -> i64 {
+    var decls: vec[i64] = vec[];
+    while tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+        // Skip #[...] attributes
+        while tok_kind(tk, ast.pos) == tk_hash() {
+            ast.pos = ast.pos + 1;
+            if !p_expect(&mut ast, tk, tk_lbracket(), "expected '[' after '#'") { return -1; }
+            var depth = 1;
+            while tok_kind(tk, ast.pos) != tk_eof() && depth > 0 {
+                if tok_kind(tk, ast.pos) == tk_lbracket() { depth = depth + 1; }
+                else if tok_kind(tk, ast.pos) == tk_rbracket() { depth = depth - 1; }
+                ast.pos = ast.pos + 1;
+            }
+        }
+        if tok_kind(tk, ast.pos) == tk_pub() { ast.pos = ast.pos + 1; }
+        if tok_kind(tk, ast.pos) == tk_unsafe() { ast.pos = ast.pos + 1; }
+        let k = tok_kind(tk, ast.pos);
+        let ln = p_line(&mut ast, tk);
+        if k == tk_use() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_text() { return p_fail(&mut ast, tk, "expected string path after use"); }
+            ast.pos = ast.pos + 1;
+            if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+        } else if k == tk_fn() {
+            let f = p_fn_decl(src, tk, &mut ast);
+            if f < 0 { return -1; }
+            push(decls, f);
+        } else if k == tk_struct() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected struct name"); }
+            let sname = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            if !p_expect(&mut ast, tk, tk_lbrace(), "expected '{' after struct name") { return -1; }
+            var fields: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+                if tok_kind(tk, ast.pos) == tk_pub() { ast.pos = ast.pos + 1; }
+                if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected field name"); }
+                let fname = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+                if !p_expect(&mut ast, tk, tk_colon(), "expected ':'") { return -1; }
+                let fty = p_type(src, tk, &mut ast);
+                if fty < 0 { return -1; }
+                push(fields, ast_add(&mut ast, n_field_def(), fty, 0, 0, ln, fname));
+                if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                else { break; }
+            }
+            if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}' after struct fields") { return -1; }
+            let fs = ast_push_list(&mut ast, &fields);
+            push(decls, ast_add(&mut ast, n_struct(), fs, len(fields), ln, 0, sname));
+        } else if k == tk_enum() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected enum name"); }
+            let ename = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            if !p_expect(&mut ast, tk, tk_lbrace(), "expected '{' after enum name") { return -1; }
+            var variants: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+                if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected variant name"); }
+                let vname = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+                var payloads: vec[i64] = vec[];
+                if tok_kind(tk, ast.pos) == tk_lparen() {
+                    ast.pos = ast.pos + 1;
+                    while tok_kind(tk, ast.pos) != tk_rparen() && tok_kind(tk, ast.pos) != tk_eof() {
+                        let pty = p_type(src, tk, &mut ast);
+                        if pty < 0 { return -1; }
+                        push(payloads, pty);
+                        if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                        else { break; }
+                    }
+                    if !p_expect(&mut ast, tk, tk_rparen(), "expected ')'") { return -1; }
+                }
+                let ps = ast_push_list(&mut ast, &payloads);
+                push(variants, ast_add(&mut ast, n_variant_def(), ps, len(payloads), 0, ln, vname));
+                if tok_kind(tk, ast.pos) == tk_comma() { ast.pos = ast.pos + 1; }
+                else { break; }
+            }
+            if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}' after enum") { return -1; }
+            let vs = ast_push_list(&mut ast, &variants);
+            push(decls, ast_add(&mut ast, n_enum(), vs, len(variants), ln, 0, ename));
+        } else if k == tk_impl() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected type name in impl"); }
+            let first = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            var target = first;
+            if tok_kind(tk, ast.pos) == tk_for() {
+                ast.pos = ast.pos + 1;
+                if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected target type after 'for'"); }
+                target = tok_text(src, tk, ast.pos);
+                ast.pos = ast.pos + 1;
+            }
+            if !p_expect(&mut ast, tk, tk_lbrace(), "expected '{' in impl") { return -1; }
+            var methods: vec[i64] = vec[];
+            while tok_kind(tk, ast.pos) != tk_rbrace() && tok_kind(tk, ast.pos) != tk_eof() && len(ast.err) == 0 {
+                if tok_kind(tk, ast.pos) == tk_pub() { ast.pos = ast.pos + 1; }
+                if tok_kind(tk, ast.pos) == tk_unsafe() { ast.pos = ast.pos + 1; }
+                if tok_kind(tk, ast.pos) != tk_fn() { return p_fail(&mut ast, tk, "expected 'fn' in impl block"); }
+                let m = p_fn_decl(src, tk, &mut ast);
+                if m < 0 { return -1; }
+                push(methods, m);
+            }
+            if !p_expect(&mut ast, tk, tk_rbrace(), "expected '}' after impl") { return -1; }
+            let ms = ast_push_list(&mut ast, &methods);
+            push(decls, ast_add(&mut ast, n_impl(), ms, len(methods), ln, 0, target));
+        } else if k == tk_const() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) != tk_ident() { return p_fail(&mut ast, tk, "expected const name"); }
+            let cname = tok_text(src, tk, ast.pos);
+            ast.pos = ast.pos + 1;
+            var cty = -1;
+            if tok_kind(tk, ast.pos) == tk_colon() {
+                ast.pos = ast.pos + 1;
+                cty = p_type(src, tk, &mut ast);
+                if cty < 0 { return -1; }
+            }
+            if !p_expect(&mut ast, tk, tk_equal(), "expected '=' in const") { return -1; }
+            let cval = p_expr(src, tk, &mut ast);
+            if cval < 0 { return -1; }
+            if !p_expect(&mut ast, tk, tk_semi(), "expected ';'") { return -1; }
+            push(decls, ast_add(&mut ast, n_const(), cty, cval, 0, ln, cname));
+        } else if k == tk_extern() {
+            ast.pos = ast.pos + 1;
+            if tok_kind(tk, ast.pos) == tk_text() { ast.pos = ast.pos + 1; }
+            if tok_kind(tk, ast.pos) == tk_fn() {
+                let _skip = p_fn_decl(src, tk, &mut ast);
+            } else {
+                return p_fail(&mut ast, tk, "unexpected extern declaration");
+            }
+        } else {
+            return p_fail(&mut ast, tk, "unexpected top-level token");
+        }
+    }
+    let start = ast_push_list(&mut ast, &decls);
+    return ast_add(&mut ast, n_module(), start, len(decls), 0, 0, "");
+}
+
+// ---------------------------------------------------------------- types & codegen state
+
+fn ty_void() -> i64 { return 0; }
+fn ty_i64() -> i64 { return 1; }
+fn ty_f64() -> i64 { return 2; }
+fn ty_bool() -> i64 { return 3; }
+fn ty_char() -> i64 { return 4; }
+fn ty_str() -> i64 { return 5; }
+fn ty_strview() -> i64 { return 6; }
+fn ty_i8() -> i64 { return 7; }
+fn ty_i16() -> i64 { return 8; }
+fn ty_i32() -> i64 { return 9; }
+fn ty_isize() -> i64 { return 10; }
+fn ty_u8() -> i64 { return 11; }
+fn ty_u16() -> i64 { return 12; }
+fn ty_u32() -> i64 { return 13; }
+fn ty_u64() -> i64 { return 14; }
+fn ty_usize() -> i64 { return 15; }
+fn ty_f32() -> i64 { return 16; }
+
+fn tk_ty_void() -> i64 { return 0; }
+fn tk_ty_int() -> i64 { return 1; }
+fn tk_ty_float() -> i64 { return 2; }
+fn tk_ty_bool() -> i64 { return 3; }
+fn tk_ty_char() -> i64 { return 4; }
+fn tk_ty_str() -> i64 { return 5; }
+fn tk_ty_strview() -> i64 { return 6; }
+fn tk_ty_struct() -> i64 { return 7; }
+fn tk_ty_struct_ref() -> i64 { return 8; }
+fn tk_ty_struct_mut() -> i64 { return 9; }
+fn tk_ty_enum() -> i64 { return 10; }
+fn tk_ty_vec() -> i64 { return 11; }
+fn tk_ty_vec_ref() -> i64 { return 12; }
+fn tk_ty_vec_mut() -> i64 { return 13; }
+fn tk_ty_array() -> i64 { return 14; }
+fn tk_ty_array_ref() -> i64 { return 15; }
+fn tk_ty_ptr() -> i64 { return 16; }
+fn tk_ty_ptr_mut() -> i64 { return 17; }
+
+struct Cg {
+    ty_kind: vec[i64],
+    ty_elem: vec[i64],
+    ty_len: vec[i64],
+
+    s_names: vec[string],
+    s_fstart: vec[i64],
+    s_fcount: vec[i64],
+    s_owned: vec[i64],
+    sf_names: vec[string],
+    sf_tys: vec[i64],
+
+    e_names: vec[string],
+    e_vstart: vec[i64],
+    e_vcount: vec[i64],
+    e_owned: vec[i64],
+    ev_names: vec[string],
+    ev_pstart: vec[i64],
+    ev_pcount: vec[i64],
+    ep_tys: vec[i64],
+
+    f_names: vec[string],
+    f_cnames: vec[string],
+    f_pstart: vec[i64],
+    f_pcount: vec[i64],
+    f_ret: vec[i64],
+    f_recv: vec[i64],
+    f_owner: vec[i64],
+    f_node: vec[i64],
+    f_is_main: vec[i64],
+    fp_names: vec[string],
+    fp_tys: vec[i64],
+
+    c_names: vec[string],
+    c_tys: vec[i64],
+    c_vals: vec[string],
+
+    l_names: vec[string],
+    l_cnames: vec[string],
+    l_tys: vec[i64],
+    l_depths: vec[i64],
+    l_active: vec[i64],
+
+    loop_depths: vec[i64],
+    hdr_parts: vec[string],
+    body_parts: vec[string],
+    tmp_id: i64,
+    var_id: i64,
+    scope_depth: i64,
+    indent: i64,
+    cur_ret_ty: i64,
+    cur_is_main: i64,
+    cur_self_sid: i64,
+    err: string,
+}
+
+fn cg_add_ty(cg: &mut Cg, kind: i64, elem: i64, tlen: i64) -> i64 {
+    for i in 0..len(cg.ty_kind) {
+        if cg.ty_kind[i] == kind && cg.ty_elem[i] == elem && cg.ty_len[i] == tlen {
+            return i;
+        }
+    }
+    let id = len(cg.ty_kind);
+    push(cg.ty_kind, kind);
+    push(cg.ty_elem, elem);
+    push(cg.ty_len, tlen);
+    return id;
+}
+
+fn cg_new() -> Cg {
+    var cg = Cg {
+        ty_kind: vec[], ty_elem: vec[], ty_len: vec[],
+        s_names: strvec_new(), s_fstart: vec[], s_fcount: vec[], s_owned: vec[], sf_names: strvec_new(), sf_tys: vec[],
+        e_names: strvec_new(), e_vstart: vec[], e_vcount: vec[], e_owned: vec[], ev_names: strvec_new(), ev_pstart: vec[], ev_pcount: vec[], ep_tys: vec[],
+        f_names: strvec_new(), f_cnames: strvec_new(), f_pstart: vec[], f_pcount: vec[], f_ret: vec[], f_recv: vec[], f_owner: vec[], f_node: vec[], f_is_main: vec[], fp_names: strvec_new(), fp_tys: vec[],
+        c_names: strvec_new(), c_tys: vec[], c_vals: strvec_new(),
+        l_names: strvec_new(), l_cnames: strvec_new(), l_tys: vec[], l_depths: vec[], l_active: vec[],
+        loop_depths: vec[], hdr_parts: strvec_new(), body_parts: strvec_new(),
+        tmp_id: 0, var_id: 0, scope_depth: 0, indent: 1, cur_ret_ty: 0, cur_is_main: 0, cur_self_sid: -1, err: "",
+    };
+
+    // Pre-register primitive types 0..=16 matching ty_*() constants
+    let _0 = cg_add_ty(&mut cg, tk_ty_void(), 0, 0);
+    let _1 = cg_add_ty(&mut cg, tk_ty_int(), 0, 0);    // i64
+    let _2 = cg_add_ty(&mut cg, tk_ty_float(), 0, 0);  // f64
+    let _3 = cg_add_ty(&mut cg, tk_ty_bool(), 0, 0);   // bool
+    let _4 = cg_add_ty(&mut cg, tk_ty_char(), 0, 0);   // char
+    let _5 = cg_add_ty(&mut cg, tk_ty_str(), 0, 0);    // string
+    let _6 = cg_add_ty(&mut cg, tk_ty_strview(), 0, 0);// &string
+    let _7 = cg_add_ty(&mut cg, tk_ty_int(), 3, 0);    // i8
+    let _8 = cg_add_ty(&mut cg, tk_ty_int(), 2, 0);    // i16
+    let _9 = cg_add_ty(&mut cg, tk_ty_int(), 1, 0);    // i32
+    let _10 = cg_add_ty(&mut cg, tk_ty_int(), 4, 0);   // isize
+    let _11 = cg_add_ty(&mut cg, tk_ty_int(), 8, 0);   // u8
+    let _12 = cg_add_ty(&mut cg, tk_ty_int(), 7, 0);   // u16
+    let _13 = cg_add_ty(&mut cg, tk_ty_int(), 6, 0);   // u32
+    let _14 = cg_add_ty(&mut cg, tk_ty_int(), 5, 0);   // u64
+    let _15 = cg_add_ty(&mut cg, tk_ty_int(), 9, 0);   // usize
+    let _16 = cg_add_ty(&mut cg, tk_ty_float(), 1, 0); // f32
+    return cg;
+}
+
+fn cg_s_name(cg: &mut Cg, i: i64) -> string { return copy_str(cg.s_names[i]); }
+fn cg_sf_name(cg: &mut Cg, i: i64) -> string { return copy_str(cg.sf_names[i]); }
+fn cg_f_cname(cg: &mut Cg, i: i64) -> string { return copy_str(cg.f_cnames[i]); }
+fn cg_fp_name(cg: &mut Cg, i: i64) -> string { return copy_str(cg.fp_names[i]); }
+fn cg_l_cname(cg: &mut Cg, i: i64) -> string { return copy_str(cg.l_cnames[i]); }
+
+fn find_struct(cg: &mut Cg, name: &string) -> i64 {
+    for i in 0..len(cg.s_names) {
+        if cg.s_names[i] == name { return i; }
+    }
+    return -1;
+}
+
+fn find_enum(cg: &mut Cg, name: &string) -> i64 {
+    for i in 0..len(cg.e_names) {
+        if cg.e_names[i] == name { return i; }
+    }
+    return -1;
+}
+
+fn find_fn(cg: &mut Cg, name: &string) -> i64 {
+    for i in 0..len(cg.f_names) {
+        if cg.f_names[i] == name { return i; }
+    }
+    return -1;
+}
+
+fn find_const(cg: &mut Cg, name: &string) -> i64 {
+    for i in 0..len(cg.c_names) {
+        if cg.c_names[i] == name { return i; }
+    }
+    return -1;
+}
+
+fn is_int_ty(ty: i64) -> bool {
+    return ty == ty_i64() || (ty >= ty_i8() && ty <= ty_usize());
+}
+
+fn is_unsigned_int_ty(ty: i64) -> bool {
+    return ty >= ty_u8() && ty <= ty_usize();
+}
+
+fn is_float_ty(ty: i64) -> bool {
+    return ty == ty_f64() || ty == ty_f32();
+}
+
+fn is_owned_ty(cg: &mut Cg, ty: i64) -> bool {
+    let k = cg.ty_kind[ty];
+    if k == tk_ty_str() || k == tk_ty_vec() { return true; }
+    if k == tk_ty_struct() { return cg.s_owned[cg.ty_elem[ty]] == 1; }
+    if k == tk_ty_enum() { return cg.e_owned[cg.ty_elem[ty]] == 1; }
+    return false;
+}
+
+fn c_ty(cg: &mut Cg, ty: i64) -> string {
+    let k = cg.ty_kind[ty];
+    let el = cg.ty_elem[ty];
+    if k == tk_ty_void() { return "void"; }
+    if k == tk_ty_bool() { return "bool"; }
+    if k == tk_ty_char() { return "uint32_t"; }
+    if k == tk_ty_str() || k == tk_ty_strview() { return "ae_str"; }
+    if k == tk_ty_int() {
+        if el == 0 { return "int64_t"; }
+        if el == 1 { return "int32_t"; }
+        if el == 2 { return "int16_t"; }
+        if el == 3 { return "int8_t"; }
+        if el == 4 { return "intptr_t"; }
+        if el == 5 { return "uint64_t"; }
+        if el == 6 { return "uint32_t"; }
+        if el == 7 { return "uint16_t"; }
+        if el == 8 { return "uint8_t"; }
+        return "uintptr_t";
+    }
+    if k == tk_ty_float() {
+        if el == 1 { return "float"; }
+        return "double";
+    }
+    if k == tk_ty_struct() { return "ae_s_" + to_string(el); }
+    if k == tk_ty_struct_ref() { return "const ae_s_" + to_string(el) + " *"; }
+    if k == tk_ty_struct_mut() { return "ae_s_" + to_string(el) + " *"; }
+    if k == tk_ty_enum() { return "ae_e_" + to_string(el); }
+    if k == tk_ty_vec() { return "ae_vec"; }
+    if k == tk_ty_vec_ref() { return "const ae_vec *"; }
+    if k == tk_ty_vec_mut() { return "ae_vec *"; }
+    if k == tk_ty_array() { return "ae_arr_" + to_string(ty); }
+    if k == tk_ty_array_ref() { return "const ae_arr_" + to_string(cg.ty_elem[ty]) + " *"; }
+    if k == tk_ty_ptr() { return "const " + c_ty(&mut cg, el) + " *"; }
+    if k == tk_ty_ptr_mut() { return c_ty(&mut cg, el) + " *"; }
+    return "int64_t";
+}
+
+fn c_val_ty(cg: &mut Cg, ty: i64) -> string {
+    if ty == ty_void() { return "ae_unit_t"; }
+    return c_ty(&mut cg, ty);
+}
+
+fn resolve_type_node(ast: &Ast, cg: &mut Cg, node: i64) -> i64 {
+    if node < 0 { return ty_void(); }
+    let tkind = ast.na[node];
+    let inner = ast.nb[node];
+    let alen = ast.nc[node];
+    let name = ast.ns[node];
+
+    if tkind == 3 { return ty_void(); }
+    if tkind == 0 {
+        if name == "i64" { return ty_i64(); }
+        if name == "f64" { return ty_f64(); }
+        if name == "bool" { return ty_bool(); }
+        if name == "char" { return ty_char(); }
+        if name == "string" { return ty_str(); }
+        if name == "i8" { return ty_i8(); }
+        if name == "i16" { return ty_i16(); }
+        if name == "i32" { return ty_i32(); }
+        if name == "isize" { return ty_isize(); }
+        if name == "u8" { return ty_u8(); }
+        if name == "u16" { return ty_u16(); }
+        if name == "u32" { return ty_u32(); }
+        if name == "u64" { return ty_u64(); }
+        if name == "usize" { return ty_usize(); }
+        if name == "f32" { return ty_f32(); }
+        if name == "Self" && cg.cur_self_sid >= 0 {
+            return cg_add_ty(&mut cg, tk_ty_struct(), cg.cur_self_sid, 0);
+        }
+        let sid = find_struct(&mut cg, name);
+        if sid >= 0 { return cg_add_ty(&mut cg, tk_ty_struct(), sid, 0); }
+        let eid = find_enum(&mut cg, name);
+        if eid >= 0 { return cg_add_ty(&mut cg, tk_ty_enum(), eid, 0); }
+        cg.err = "unknown type: " + copy_str(name);
+        return ty_i64();
+    }
+    if tkind == 1 || tkind == 2 {
+        let base = resolve_type_node(ast, &mut cg, inner);
+        let bk = cg.ty_kind[base];
+        if bk == tk_ty_str() { return ty_strview(); }
+        if bk == tk_ty_struct() {
+            if tkind == 2 { return cg_add_ty(&mut cg, tk_ty_struct_mut(), cg.ty_elem[base], 0); }
+            return cg_add_ty(&mut cg, tk_ty_struct_ref(), cg.ty_elem[base], 0);
+        }
+        if bk == tk_ty_vec() {
+            if tkind == 2 { return cg_add_ty(&mut cg, tk_ty_vec_mut(), cg.ty_elem[base], 0); }
+            return cg_add_ty(&mut cg, tk_ty_vec_ref(), cg.ty_elem[base], 0);
+        }
+        if bk == tk_ty_array() {
+            return cg_add_ty(&mut cg, tk_ty_array_ref(), base, 0);
+        }
+        return base;
+    }
+    if tkind == 4 {
+        let elem = resolve_type_node(ast, &mut cg, inner);
+        return cg_add_ty(&mut cg, tk_ty_vec(), elem, 0);
+    }
+    if tkind == 5 {
+        let elem = resolve_type_node(ast, &mut cg, inner);
+        return cg_add_ty(&mut cg, tk_ty_array(), elem, alen);
+    }
+    if tkind == 6 {
+        let elem = resolve_type_node(ast, &mut cg, inner);
+        return cg_add_ty(&mut cg, tk_ty_ptr(), elem, 0);
+    }
+    if tkind == 7 {
+        let elem = resolve_type_node(ast, &mut cg, inner);
+        return cg_add_ty(&mut cg, tk_ty_ptr_mut(), elem, 0);
+    }
+    return ty_void();
+}
+
+// ---------------------------------------------------------------- C11 runtime preamble
+
+fn emit_hdr(cg: &mut Cg, s: &string) {
+    push(cg.hdr_parts, s);
+}
+
+fn emit_body_raw(cg: &mut Cg, s: &string) {
+    push(cg.body_parts, s);
+}
+
+fn emit_indent(cg: &mut Cg) {
+    for _i in 0..cg.indent {
+        push(cg.body_parts, "    ");
+    }
+}
+
+fn emit_line(cg: &mut Cg, s: &string) {
+    emit_indent(&mut cg);
+    push(cg.body_parts, s);
+    push(cg.body_parts, "\n");
+}
+
+fn next_tmp(cg: &mut Cg) -> string {
+    let id = cg.tmp_id;
+    cg.tmp_id = cg.tmp_id + 1;
+    return "_t" + to_string(id);
+}
+
+fn next_var(cg: &mut Cg) -> string {
+    let id = cg.var_id;
+    cg.var_id = cg.var_id + 1;
+    return "_v" + to_string(id);
+}
+
+fn emit_runtime_preamble(cg: &mut Cg) {
+    emit_hdr(&mut cg, "#include <inttypes.h>\n#include <limits.h>\n#include <math.h>\n");
+    emit_hdr(&mut cg, "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n");
+    emit_hdr(&mut cg, "#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n");
+    emit_hdr(&mut cg, "typedef struct { uint8_t _unused; } ae_unit_t;\n\n");
+    emit_hdr(&mut cg, "static void ae_trap(const char *msg, int64_t line, int64_t col) {\n");
+    emit_hdr(&mut cg, "    fprintf(stderr, \"ae:%\" PRId64 \":%\" PRId64 \": %s\\n\", line, col, msg);\n");
+    emit_hdr(&mut cg, "    exit(1);\n}\n\n");
+
+    // Checked integer ops (portable C11)
+    emit_hdr(&mut cg, "static inline int64_t ae_add(int64_t a, int64_t b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return a + b;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_sub(int64_t a, int64_t b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return a - b;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_mul(int64_t a, int64_t b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (a == 0 || b == 0) return 0;\n");
+    emit_hdr(&mut cg, "    if ((a == -1 && b == INT64_MIN) || (b == -1 && a == INT64_MIN)) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    int64_t r = (int64_t)((uint64_t)a * (uint64_t)b);\n");
+    emit_hdr(&mut cg, "    if (r / b != a) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return r;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_div(int64_t a, int64_t b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (b == 0) ae_trap(\"division by zero\", ln, cl);\n");
+    emit_hdr(&mut cg, "    if (a == INT64_MIN && b == -1) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return a / b;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_mod(int64_t a, int64_t b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (b == 0) ae_trap(\"division by zero\", ln, cl);\n");
+    emit_hdr(&mut cg, "    if (a == INT64_MIN && b == -1) return 0;\n");
+    emit_hdr(&mut cg, "    return a % b;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_neg(int64_t a, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (a == INT64_MIN) ae_trap(\"integer overflow\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return -a;\n}\n");
+    emit_hdr(&mut cg, "static inline double ae_f64_div(double a, double b, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (b == 0.0) ae_trap(\"f64 division by zero\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return a / b;\n}\n");
+    emit_hdr(&mut cg, "static inline double ae_f64_from_i64(int64_t v, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (v > INT64_C(9007199254740992) || v < -INT64_C(9007199254740992)) ae_trap(\"i64 to f64 precision loss\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return (double)v;\n}\n\n");
+
+    // String runtime
+    emit_hdr(&mut cg, "typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_lit(const char *p, int64_t n) { ae_str s = { p, n, false }; return s; }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_view(ae_str s) { s.owned = false; return s; }\n");
+    emit_hdr(&mut cg, "static inline void ae_str_release(ae_str *s) { if (s->owned && s->ptr) free((void *)s->ptr); s->ptr = NULL; s->len = 0; s->owned = false; }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_take(ae_str *s) { ae_str v = *s; s->ptr = NULL; s->len = 0; s->owned = false; return v; }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_clone(ae_str s) {\n");
+    emit_hdr(&mut cg, "    char *b = (char *)malloc((size_t)s.len + 1u);\n");
+    emit_hdr(&mut cg, "    if (!b) ae_trap(\"out of memory\", 0, 0);\n");
+    emit_hdr(&mut cg, "    if (s.len > 0) memcpy(b, s.ptr, (size_t)s.len);\n");
+    emit_hdr(&mut cg, "    b[s.len] = 0;\n");
+    emit_hdr(&mut cg, "    ae_str r = { b, s.len, true }; return r;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_concat(ae_str a, ae_str b) {\n");
+    emit_hdr(&mut cg, "    int64_t tot = a.len + b.len;\n");
+    emit_hdr(&mut cg, "    char *o = (char *)malloc((size_t)tot + 1u);\n");
+    emit_hdr(&mut cg, "    if (!o) ae_trap(\"out of memory\", 0, 0);\n");
+    emit_hdr(&mut cg, "    if (a.len > 0) memcpy(o, a.ptr, (size_t)a.len);\n");
+    emit_hdr(&mut cg, "    if (b.len > 0) memcpy(o + a.len, b.ptr, (size_t)b.len);\n");
+    emit_hdr(&mut cg, "    o[tot] = 0;\n");
+    emit_hdr(&mut cg, "    ae_str_release(&a); ae_str_release(&b);\n");
+    emit_hdr(&mut cg, "    ae_str r = { o, tot, true }; return r;\n}\n");
+    emit_hdr(&mut cg, "static inline bool ae_str_eq(ae_str a, ae_str b) {\n");
+    emit_hdr(&mut cg, "    bool eq = (a.len == b.len) && (a.len == 0 || memcmp(a.ptr, b.ptr, (size_t)a.len) == 0);\n");
+    emit_hdr(&mut cg, "    ae_str_release(&a); ae_str_release(&b); return eq;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_str_len(ae_str s) { int64_t n = s.len; ae_str_release(&s); return n; }\n");
+    emit_hdr(&mut cg, "static inline bool ae_utf8_cont(unsigned char b) { return (b & 0xC0u) == 0x80u; }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_slice(ae_str s, int64_t st, int64_t en, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (st < 0 || en < st || en > s.len) ae_trap(\"string index out of bounds\", ln, cl);\n");
+    emit_hdr(&mut cg, "    if ((st > 0 && st < s.len && ae_utf8_cont((unsigned char)s.ptr[st])) || (en > 0 && en < s.len && ae_utf8_cont((unsigned char)s.ptr[en]))) ae_trap(\"string index splits a UTF-8 character\", ln, cl);\n");
+    emit_hdr(&mut cg, "    ae_str sub = { s.ptr + st, en - st, false };\n");
+    emit_hdr(&mut cg, "    ae_str r = ae_str_clone(sub); ae_str_release(&s); return r;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_slice_view(ae_str s, int64_t st, int64_t en, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (st < 0 || en < st || en > s.len) ae_trap(\"string index out of bounds\", ln, cl);\n");
+    emit_hdr(&mut cg, "    if ((st > 0 && st < s.len && ae_utf8_cont((unsigned char)s.ptr[st])) || (en > 0 && en < s.len && ae_utf8_cont((unsigned char)s.ptr[en]))) ae_trap(\"string index splits a UTF-8 character\", ln, cl);\n");
+    emit_hdr(&mut cg, "    ae_str sub = { s.ptr + st, en - st, false }; return sub;\n}\n");
+    emit_hdr(&mut cg, "static inline bool ae_str_contains(ae_str h, ae_str n) {\n");
+    emit_hdr(&mut cg, "    bool ok = false;\n");
+    emit_hdr(&mut cg, "    if (n.len == 0) ok = true;\n");
+    emit_hdr(&mut cg, "    else if (n.len <= h.len) { for (int64_t i = 0; i <= h.len - n.len; i++) { if (memcmp(h.ptr + i, n.ptr, (size_t)n.len) == 0) { ok = true; break; } } }\n");
+    emit_hdr(&mut cg, "    ae_str_release(&h); ae_str_release(&n); return ok;\n}\n");
+    emit_hdr(&mut cg, "static inline bool ae_str_starts(ae_str s, ae_str p) {\n");
+    emit_hdr(&mut cg, "    bool ok = s.len >= p.len && (p.len == 0 || memcmp(s.ptr, p.ptr, (size_t)p.len) == 0);\n");
+    emit_hdr(&mut cg, "    ae_str_release(&s); ae_str_release(&p); return ok;\n}\n");
+    emit_hdr(&mut cg, "static inline bool ae_str_ends(ae_str s, ae_str p) {\n");
+    emit_hdr(&mut cg, "    bool ok = s.len >= p.len && (p.len == 0 || memcmp(s.ptr + s.len - p.len, p.ptr, (size_t)p.len) == 0);\n");
+    emit_hdr(&mut cg, "    ae_str_release(&s); ae_str_release(&p); return ok;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_str_trim(ae_str s) {\n");
+    emit_hdr(&mut cg, "    int64_t a = 0, b = s.len;\n");
+    emit_hdr(&mut cg, "    while (a < b && (s.ptr[a] == ' ' || s.ptr[a] == '\\t' || s.ptr[a] == '\\n' || s.ptr[a] == '\\r')) a++;\n");
+    emit_hdr(&mut cg, "    while (b > a && (s.ptr[b - 1] == ' ' || s.ptr[b - 1] == '\\t' || s.ptr[b - 1] == '\\n' || s.ptr[b - 1] == '\\r')) b--;\n");
+    emit_hdr(&mut cg, "    ae_str sub = { s.ptr + a, b - a, false }; ae_str r = ae_str_clone(sub); ae_str_release(&s); return r;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_count_lines_with(ae_str text, ae_str pat) {\n");
+    emit_hdr(&mut cg, "    int64_t count = 0, i = 0;\n");
+    emit_hdr(&mut cg, "    while (i <= text.len) {\n");
+    emit_hdr(&mut cg, "        int64_t end = i;\n");
+    emit_hdr(&mut cg, "        while (end < text.len && text.ptr[end] != '\\n') end++;\n");
+    emit_hdr(&mut cg, "        if (end > i || i < text.len) {\n");
+    emit_hdr(&mut cg, "            int64_t llen = end - i;\n");
+    emit_hdr(&mut cg, "            if (pat.len == 0) count++;\n");
+    emit_hdr(&mut cg, "            else if (pat.len <= llen) { for (int64_t k = 0; k <= llen - pat.len; k++) { if (memcmp(text.ptr + i + k, pat.ptr, (size_t)pat.len) == 0) { count++; break; } } }\n");
+    emit_hdr(&mut cg, "        }\n");
+    emit_hdr(&mut cg, "        if (end >= text.len) break;\n");
+    emit_hdr(&mut cg, "        i = end + 1;\n");
+    emit_hdr(&mut cg, "    }\n");
+    emit_hdr(&mut cg, "    ae_str_release(&text); ae_str_release(&pat); return count;\n}\n\n");
+
+    // Print + float formatting + to_string
+    emit_hdr(&mut cg, "static inline size_t ae_utf8_enc(uint32_t cp, char out[4]) {\n");
+    emit_hdr(&mut cg, "    if (cp <= 0x7Fu) { out[0] = (char)cp; return 1; }\n");
+    emit_hdr(&mut cg, "    if (cp <= 0x7FFu) { out[0] = (char)(0xC0u | (cp >> 6)); out[1] = (char)(0x80u | (cp & 0x3Fu)); return 2; }\n");
+    emit_hdr(&mut cg, "    if (cp <= 0xFFFFu) { out[0] = (char)(0xE0u | (cp >> 12)); out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu)); out[2] = (char)(0x80u | (cp & 0x3Fu)); return 3; }\n");
+    emit_hdr(&mut cg, "    out[0] = (char)(0xF0u | (cp >> 18)); out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu)); out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu)); out[3] = (char)(0x80u | (cp & 0x3Fu)); return 4;\n}\n");
+    emit_hdr(&mut cg, "static inline size_t ae_f64_fixed(double v, char *out, size_t cap) {\n");
+    emit_hdr(&mut cg, "    for (int d = 0; d <= 17; d++) {\n");
+    emit_hdr(&mut cg, "        int w = snprintf(out, cap, \"%.*f\", d, v);\n");
+    emit_hdr(&mut cg, "        if (w < 0 || (size_t)w >= cap) return 0;\n");
+    emit_hdr(&mut cg, "        if (strtod(out, NULL) != v) continue;\n");
+    emit_hdr(&mut cg, "        size_t len = (size_t)w;\n");
+    emit_hdr(&mut cg, "        char *dot = memchr(out, '.', len);\n");
+    emit_hdr(&mut cg, "        if (dot) { char *e = out + len; while (e > dot + 2 && e[-1] == '0') e--; len = (size_t)(e - out); }\n");
+    emit_hdr(&mut cg, "        return len;\n    }\n    return 0;\n}\n");
+    emit_hdr(&mut cg, "static inline size_t ae_f64_sci(double v, char *out, size_t cap) {\n");
+    emit_hdr(&mut cg, "    for (int d = 1; d <= 17; d++) {\n");
+    emit_hdr(&mut cg, "        int w = snprintf(out, cap, \"%.*e\", d - 1, v);\n");
+    emit_hdr(&mut cg, "        if (w < 0 || (size_t)w >= cap) return 0;\n");
+    emit_hdr(&mut cg, "        if (strtod(out, NULL) == v) return (size_t)w;\n    }\n    return 0;\n}\n");
+    emit_hdr(&mut cg, "static inline size_t ae_f64_exp(char *t, size_t len) {\n");
+    emit_hdr(&mut cg, "    char *m = memchr(t, 'e', len); if (!m) m = memchr(t, 'E', len); if (!m) return len;\n");
+    emit_hdr(&mut cg, "    size_t man = (size_t)(m - t), at = man + 1; char sgn = '+';\n");
+    emit_hdr(&mut cg, "    if (at < len && (t[at] == '+' || t[at] == '-')) { sgn = t[at]; at++; }\n");
+    emit_hdr(&mut cg, "    while (at < len && t[at] == '0') at++;\n");
+    emit_hdr(&mut cg, "    size_t c = man; t[c++] = 'e'; t[c++] = sgn;\n");
+    emit_hdr(&mut cg, "    if (at == len) t[c++] = '0'; else while (at < len) t[c++] = t[at++];\n");
+    emit_hdr(&mut cg, "    return c;\n}\n");
+    emit_hdr(&mut cg, "static inline size_t ae_f64_text(double v, char *out, size_t cap) {\n");
+    emit_hdr(&mut cg, "    if (isnan(v)) { memcpy(out, \"nan\", 3); return 3; }\n");
+    emit_hdr(&mut cg, "    if (isinf(v)) { const char *t = v < 0.0 ? \"-inf\" : \"inf\"; size_t l = strlen(t); memcpy(out, t, l); return l; }\n");
+    emit_hdr(&mut cg, "    char fx[64], sc[64];\n");
+    emit_hdr(&mut cg, "    size_t fl = (v > -1e17 && v < 1e17) ? ae_f64_fixed(v, fx, sizeof fx) : 0;\n");
+    emit_hdr(&mut cg, "    size_t sl = ae_f64_sci(v, sc, sizeof sc);\n");
+    emit_hdr(&mut cg, "    char *ch = fx; size_t len = fl;\n");
+    emit_hdr(&mut cg, "    if (sl > 0 && (fl == 0 || sl < fl)) { ch = sc; len = sl; }\n");
+    emit_hdr(&mut cg, "    if (len == 0) { memcpy(out, \"nan\", 3); return 3; }\n");
+    emit_hdr(&mut cg, "    len = ae_f64_exp(ch, len);\n");
+    emit_hdr(&mut cg, "    bool plain = !memchr(ch, '.', len) && !memchr(ch, 'e', len);\n");
+    emit_hdr(&mut cg, "    memcpy(out, ch, len);\n");
+    emit_hdr(&mut cg, "    if (plain && len + 2 <= cap) { out[len++] = '.'; out[len++] = '0'; }\n");
+    emit_hdr(&mut cg, "    return len;\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_print_i64(int64_t v) { printf(\"%\" PRId64, v); fputc(10, stdout); }\n");
+    emit_hdr(&mut cg, "static inline void ae_print_u64(uint64_t v) { printf(\"%\" PRIu64, v); fputc(10, stdout); }\n");
+    emit_hdr(&mut cg, "static inline void ae_print_bool(bool v) { fputs(v ? \"true\" : \"false\", stdout); fputc(10, stdout); }\n");
+    emit_hdr(&mut cg, "static inline void ae_print_char(uint32_t v) { char b[4]; size_t n = ae_utf8_enc(v, b); fwrite(b, 1, n, stdout); fputc(10, stdout); }\n");
+    emit_hdr(&mut cg, "static inline void ae_print_f64(double v) { char b[96]; size_t n = ae_f64_text(v, b, sizeof b); fwrite(b, 1, n, stdout); fputc(10, stdout); }\n");
+    emit_hdr(&mut cg, "static inline void ae_print_str(ae_str s) { if (s.len > 0) fwrite(s.ptr, 1, (size_t)s.len, stdout); fputc(10, stdout); ae_str_release(&s); }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_to_str_i64(int64_t v) { char b[32]; int n = snprintf(b, sizeof b, \"%\" PRId64, v); return ae_str_clone(ae_str_lit(b, n)); }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_to_str_u64(uint64_t v) { char b[32]; int n = snprintf(b, sizeof b, \"%\" PRIu64, v); return ae_str_clone(ae_str_lit(b, n)); }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_to_str_f64(double v) { char b[96]; size_t n = ae_f64_text(v, b, sizeof b); return ae_str_clone(ae_str_lit(b, (int64_t)n)); }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_to_str_bool(bool v) { return v ? ae_str_clone(ae_str_lit(\"true\", 4)) : ae_str_clone(ae_str_lit(\"false\", 5)); }\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_to_str_char(uint32_t v) { char b[4]; size_t n = ae_utf8_enc(v, b); return ae_str_clone(ae_str_lit(b, (int64_t)n)); }\n\n");
+
+    // Generic vector runtime
+    emit_hdr(&mut cg, "typedef struct { char *data; int64_t len; int64_t cap; int64_t elem_size; void (*drop_fn)(void *); } ae_vec;\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_drop_str(void *p) { ae_str_release((ae_str *)p); }\n");
+    emit_hdr(&mut cg, "static inline ae_vec ae_vec_new(int64_t elem_size, void (*drop_fn)(void *)) {\n");
+    emit_hdr(&mut cg, "    ae_vec v = { NULL, 0, 0, elem_size > 0 ? elem_size : 1, drop_fn }; return v;\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_push(ae_vec *v, const void *elem) {\n");
+    emit_hdr(&mut cg, "    if (v->len == v->cap) {\n");
+    emit_hdr(&mut cg, "        int64_t nc = v->cap > 0 ? v->cap * 2 : 4;\n");
+    emit_hdr(&mut cg, "        char *nd = (char *)realloc(v->data, (size_t)nc * (size_t)v->elem_size);\n");
+    emit_hdr(&mut cg, "        if (!nd) ae_trap(\"out of memory\", 0, 0);\n");
+    emit_hdr(&mut cg, "        v->data = nd; v->cap = nc;\n    }\n");
+    emit_hdr(&mut cg, "    memcpy(v->data + v->len * v->elem_size, elem, (size_t)v->elem_size);\n");
+    emit_hdr(&mut cg, "    v->len++;\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_pop(ae_vec *v, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (v->len <= 0) ae_trap(\"pop on empty vector\", ln, cl);\n");
+    emit_hdr(&mut cg, "    v->len--;\n");
+    emit_hdr(&mut cg, "    if (v->drop_fn) v->drop_fn(v->data + v->len * v->elem_size);\n}\n");
+    emit_hdr(&mut cg, "static inline void *ae_vec_at(const ae_vec *v, int64_t idx, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (idx < 0 || idx >= v->len) ae_trap(\"vector index out of bounds\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return v->data + idx * v->elem_size;\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_set(ae_vec *v, int64_t idx, const void *elem, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (idx < 0 || idx >= v->len) ae_trap(\"vector index out of bounds\", ln, cl);\n");
+    emit_hdr(&mut cg, "    void *slot = v->data + idx * v->elem_size;\n");
+    emit_hdr(&mut cg, "    if (v->drop_fn) v->drop_fn(slot);\n");
+    emit_hdr(&mut cg, "    memcpy(slot, elem, (size_t)v->elem_size);\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_release(ae_vec *v) {\n");
+    emit_hdr(&mut cg, "    if (v->data) {\n");
+    emit_hdr(&mut cg, "        if (v->drop_fn) { for (int64_t i = 0; i < v->len; i++) v->drop_fn(v->data + i * v->elem_size); }\n");
+    emit_hdr(&mut cg, "        free(v->data);\n    }\n");
+    emit_hdr(&mut cg, "    v->data = NULL; v->len = 0; v->cap = 0;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_vec ae_vec_take(ae_vec *v) {\n");
+    emit_hdr(&mut cg, "    ae_vec r = *v; v->data = NULL; v->len = 0; v->cap = 0; return r;\n}\n");
+    emit_hdr(&mut cg, "static inline void ae_vec_drop_vec(void *p) { ae_vec_release((ae_vec *)p); }\n");
+    emit_hdr(&mut cg, "static inline ae_vec ae_str_split(ae_str s, ae_str sep, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (sep.len <= 0) ae_trap(\"split separator must not be empty\", ln, cl);\n");
+    emit_hdr(&mut cg, "    ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_vec_drop_str);\n");
+    emit_hdr(&mut cg, "    int64_t pos = 0;\n");
+    emit_hdr(&mut cg, "    while (pos <= s.len) {\n");
+    emit_hdr(&mut cg, "        int64_t hit = -1;\n");
+    emit_hdr(&mut cg, "        for (int64_t k = pos; k <= s.len - sep.len; k++) { if (memcmp(s.ptr + k, sep.ptr, (size_t)sep.len) == 0) { hit = k; break; } }\n");
+    emit_hdr(&mut cg, "        if (hit < 0) { ae_str part = ae_str_clone(ae_str_lit(s.ptr + pos, s.len - pos)); ae_vec_push(&out, &part); break; }\n");
+    emit_hdr(&mut cg, "        ae_str part = ae_str_clone(ae_str_lit(s.ptr + pos, hit - pos)); ae_vec_push(&out, &part);\n");
+    emit_hdr(&mut cg, "        pos = hit + sep.len;\n    }\n");
+    emit_hdr(&mut cg, "    ae_str_release(&s); ae_str_release(&sep); return out;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_str ae_vec_join(const ae_vec *v, ae_str sep) {\n");
+    emit_hdr(&mut cg, "    int64_t total = 0;\n");
+    emit_hdr(&mut cg, "    for (int64_t i = 0; i < v->len; i++) {\n");
+    emit_hdr(&mut cg, "        if (i > 0) total += sep.len;\n");
+    emit_hdr(&mut cg, "        total += ((const ae_str *)v->data)[i].len;\n    }\n");
+    emit_hdr(&mut cg, "    char *buf = (char *)malloc((size_t)total + 1u);\n");
+    emit_hdr(&mut cg, "    if (!buf) ae_trap(\"out of memory\", 0, 0);\n");
+    emit_hdr(&mut cg, "    int64_t at = 0;\n");
+    emit_hdr(&mut cg, "    for (int64_t i = 0; i < v->len; i++) {\n");
+    emit_hdr(&mut cg, "        if (i > 0 && sep.len > 0) { memcpy(buf + at, sep.ptr, (size_t)sep.len); at += sep.len; }\n");
+    emit_hdr(&mut cg, "        ae_str el = ((const ae_str *)v->data)[i];\n");
+    emit_hdr(&mut cg, "        if (el.len > 0) { memcpy(buf + at, el.ptr, (size_t)el.len); at += el.len; }\n    }\n");
+    emit_hdr(&mut cg, "    buf[total] = 0; ae_str_release(&sep);\n");
+    emit_hdr(&mut cg, "    ae_str r = { buf, total, true }; return r;\n}\n");
+    emit_hdr(&mut cg, "static inline ae_vec ae_str_bytes(ae_str s) {\n");
+    emit_hdr(&mut cg, "    ae_vec out = ae_vec_new((int64_t)sizeof(int64_t), NULL);\n");
+    emit_hdr(&mut cg, "    for (int64_t i = 0; i < s.len; i++) { int64_t b = (unsigned char)s.ptr[i]; ae_vec_push(&out, &b); }\n");
+    emit_hdr(&mut cg, "    ae_str_release(&s); return out;\n}\n");
+    emit_hdr(&mut cg, "static inline int64_t ae_arr_index(int64_t idx, int64_t len, int64_t ln, int64_t cl) {\n");
+    emit_hdr(&mut cg, "    if (idx < 0 || idx >= len) ae_trap(\"array index out of bounds\", ln, cl);\n");
+    emit_hdr(&mut cg, "    return idx;\n}\n\n");
+}
+
+// ---------------------------------------------------------------- C escape helpers
+
+fn escape_c_str(raw_inner: &string) -> string {
+    let bs = bytes(raw_inner);
+    let n = len(bs);
+    var out = "";
+    var i = 0;
+    while i < n {
+        let b = bs[i];
+        if b == 10 { out += "\\n"; i = i + 1; }
+        else if b == 13 { out += "\\r"; i = i + 1; }
+        else {
+            let w = utf8_width(b);
+            out += slice(raw_inner, i, i + w);
+            i = i + w;
+        }
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------- Pass 1: declarations & typedefs
+
+fn collect_decls(ast: &Ast, cg: &mut Cg, mod_node: i64) {
+    let dstart = ast.na[mod_node];
+    let dcount = ast.nb[mod_node];
+
+    // 1a. Register struct and enum names first (allows mutually-referential fields)
+    for i in 0..dcount {
+        let d = ast.items[dstart + i];
+        if ast.nk[d] == n_struct() {
+            push(cg.s_names, ast.ns[d]);
+            push(cg.s_fstart, 0);
+            push(cg.s_fcount, 0);
+            push(cg.s_owned, 0);
+        } else if ast.nk[d] == n_enum() {
+            push(cg.e_names, ast.ns[d]);
+            push(cg.e_vstart, 0);
+            push(cg.e_vcount, 0);
+            push(cg.e_owned, 0);
+        }
+    }
+
+    // 1b. Resolve struct fields and enum variants
+    var s_idx = 0;
+    var e_idx = 0;
+    for i in 0..dcount {
+        let d = ast.items[dstart + i];
+        if ast.nk[d] == n_struct() {
+            let fstart = ast.na[d];
+            let fcount = ast.nb[d];
+            let sf_base = len(cg.sf_names);
+            for j in 0..fcount {
+                let fd = ast.items[fstart + j];
+                let fty = resolve_type_node(ast, &mut cg, ast.na[fd]);
+                push(cg.sf_names, ast.ns[fd]);
+                push(cg.sf_tys, fty);
+            }
+            cg.s_fstart[s_idx] = sf_base;
+            cg.s_fcount[s_idx] = fcount;
+            s_idx = s_idx + 1;
+        } else if ast.nk[d] == n_enum() {
+            let vstart = ast.na[d];
+            let vcount = ast.nb[d];
+            let ev_base = len(cg.ev_names);
+            for j in 0..vcount {
+                let vd = ast.items[vstart + j];
+                let pstart = ast.na[vd];
+                let pcount = ast.nb[vd];
+                let ep_base = len(cg.ep_tys);
+                for p in 0..pcount {
+                    let pty = resolve_type_node(ast, &mut cg, ast.items[pstart + p]);
+                    push(cg.ep_tys, pty);
+                }
+                push(cg.ev_names, ast.ns[vd]);
+                push(cg.ev_pstart, ep_base);
+                push(cg.ev_pcount, pcount);
+            }
+            cg.e_vstart[e_idx] = ev_base;
+            cg.e_vcount[e_idx] = vcount;
+            e_idx = e_idx + 1;
+        }
+    }
+
+    // Fixed point for struct/enum ownedness
+    var changed = true;
+    while changed {
+        changed = false;
+        for si in 0..len(cg.s_names) {
+            if cg.s_owned[si] == 0 {
+                let fb = cg.s_fstart[si];
+                let fc = cg.s_fcount[si];
+                for j in 0..fc {
+                    if is_owned_ty(&mut cg, cg.sf_tys[fb + j]) {
+                        cg.s_owned[si] = 1;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        for ei in 0..len(cg.e_names) {
+            if cg.e_owned[ei] == 0 {
+                let vb = cg.e_vstart[ei];
+                let vc = cg.e_vcount[ei];
+                for j in 0..vc {
+                    let pb = cg.ev_pstart[vb + j];
+                    let pc = cg.ev_pcount[vb + j];
+                    for p in 0..pc {
+                        if is_owned_ty(&mut cg, cg.ep_tys[pb + p]) {
+                            cg.e_owned[ei] = 1;
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 1c. Register functions & impl methods
+    for i in 0..dcount {
+        let d = ast.items[dstart + i];
+        if ast.nk[d] == n_fn() {
+            register_fn(ast, &mut cg, d, -1);
+        } else if ast.nk[d] == n_impl() {
+            let target = ast.ns[d];
+            let sid = find_struct(&mut cg, target);
+            if sid < 0 {
+                cg.err = "unknown impl target: " + copy_str(target);
+                return;
+            }
+            let mstart = ast.na[d];
+            let mcount = ast.nb[d];
+            for j in 0..mcount {
+                let m = ast.items[mstart + j];
+                register_fn(ast, &mut cg, m, sid);
+            }
+        }
+    }
+}
+
+fn register_fn(ast: &Ast, cg: &mut Cg, fnode: i64, owner_sid: i64) {
+    cg.cur_self_sid = owner_sid;
+    let raw_name = ast.ns[fnode];
+    var full_name = copy_str(raw_name);
+    if owner_sid >= 0 {
+        full_name = cg_s_name(&mut cg, owner_sid) + "::" + raw_name;
+    }
+    let fid = len(cg.f_names);
+    var cname = "ae_fn_" + to_string(fid) + "_" + raw_name;
+    var is_main = 0;
+    if owner_sid < 0 && raw_name == "main" {
+        cname = "ae_user_main";
+        is_main = 1;
+    }
+    let pstart = ast.na[fnode];
+    let pcount = ast.nb[fnode];
+    let fp_base = len(cg.fp_names);
+    var recv = 0;
+    for i in 0..pcount {
+        let p = ast.items[pstart + i];
+        let pflag = ast.nb[p];
+        if pflag == 2 {
+            recv = 1;
+            push(cg.fp_names, "self");
+            push(cg.fp_tys, cg_add_ty(&mut cg, tk_ty_struct(), owner_sid, 0));
+        } else if pflag == 3 {
+            recv = 2;
+            push(cg.fp_names, "self");
+            push(cg.fp_tys, cg_add_ty(&mut cg, tk_ty_struct_ref(), owner_sid, 0));
+        } else if pflag == 4 {
+            recv = 3;
+            push(cg.fp_names, "self");
+            push(cg.fp_tys, cg_add_ty(&mut cg, tk_ty_struct_mut(), owner_sid, 0));
+        } else {
+            let pty = resolve_type_node(ast, &mut cg, ast.na[p]);
+            push(cg.fp_names, ast.ns[p]);
+            push(cg.fp_tys, pty);
+        }
+    }
+    let ret = resolve_type_node(ast, &mut cg, ast.nc[fnode]);
+    push(cg.f_names, full_name);
+    push(cg.f_cnames, cname);
+    push(cg.f_pstart, fp_base);
+    push(cg.f_pcount, pcount);
+    push(cg.f_ret, ret);
+    push(cg.f_recv, recv);
+    push(cg.f_owner, owner_sid);
+    push(cg.f_node, fnode);
+    push(cg.f_is_main, is_main);
+    cg.cur_self_sid = -1;
+}
+
+fn emit_array_typedefs(cg: &mut Cg) {
+    for i in 0..len(cg.ty_kind) {
+        if cg.ty_kind[i] == tk_ty_array() {
+            let elem_c = c_ty(&mut cg, cg.ty_elem[i]);
+            let n = cg.ty_len[i];
+            emit_hdr(&mut cg, "typedef struct { " + elem_c + " data[" + to_string(n) + "]; } ae_arr_" + to_string(i) + ";\n");
+        }
+    }
+}
+
+fn emit_struct_and_enum_defs(cg: &mut Cg) {
+    // Forward tag declarations so self-referential pointer fields work
+    for si in 0..len(cg.s_names) {
+        emit_hdr(&mut cg, "typedef struct ae_s_" + to_string(si) + " ae_s_" + to_string(si) + ";\n");
+    }
+
+    var done: vec[i64] = vec[];
+    var order: vec[i64] = vec[];
+    for _si in 0..len(cg.s_names) { push(done, 0); }
+    var progress = true;
+    while progress {
+        progress = false;
+        for si in 0..len(cg.s_names) {
+            if done[si] == 0 {
+                var ready = true;
+                let fb = cg.s_fstart[si];
+                let fc = cg.s_fcount[si];
+                for j in 0..fc {
+                    let fty = cg.sf_tys[fb + j];
+                    if cg.ty_kind[fty] == tk_ty_struct() && done[cg.ty_elem[fty]] == 0 {
+                        ready = false;
+                        break;
+                    }
+                }
+                if ready {
+                    done[si] = 1;
+                    push(order, si);
+                    progress = true;
+                }
+            }
+        }
+    }
+    for si in 0..len(cg.s_names) {
+        if done[si] == 0 { push(order, si); }
+    }
+
+    for oi in 0..len(order) {
+        let si = order[oi];
+        let fb = cg.s_fstart[si];
+        let fc = cg.s_fcount[si];
+        emit_hdr(&mut cg, "struct ae_s_" + to_string(si) + " {\n");
+        if fc == 0 {
+            emit_hdr(&mut cg, "    uint8_t _empty;\n");
+        } else {
+            for j in 0..fc {
+                let fname = cg_sf_name(&mut cg, fb + j);
+                let fty = cg.sf_tys[fb + j];
+                let _cty = c_ty(&mut cg, fty);
+                emit_hdr(&mut cg, "    " + _cty + " " + fname + ";\n");
+            }
+        }
+        emit_hdr(&mut cg, "};\n");
+        if cg.s_owned[si] == 1 {
+            let sname_own = "ae_s_" + to_string(si);
+            let sname = slice_view(sname_own, 0, len(sname_own));
+            emit_hdr(&mut cg, "static inline void " + sname + "_release(" + sname + " *v) {\n");
+            for j in 0..fc {
+                let fname = cg_sf_name(&mut cg, fb + j);
+                let fty = cg.sf_tys[fb + j];
+                emit_field_release(&mut cg, "v->" + fname, fty);
+            }
+            emit_hdr(&mut cg, "}\n");
+            emit_hdr(&mut cg, "static inline " + sname + " " + sname + "_take(" + sname + " *v) {\n");
+            emit_hdr(&mut cg, "    " + sname + " r = *v;\n");
+            for j in 0..fc {
+                let fname = cg_sf_name(&mut cg, fb + j);
+                let fty = cg.sf_tys[fb + j];
+                emit_field_clear(&mut cg, "v->" + fname, fty);
+            }
+            emit_hdr(&mut cg, "    return r;\n}\n");
+        }
+    }
+
+    for ei in 0..len(cg.e_names) {
+        let ename_own = "ae_e_" + to_string(ei);
+        let ename = slice_view(ename_own, 0, len(ename_own));
+        let vb = cg.e_vstart[ei];
+        let vc = cg.e_vcount[ei];
+        var has_payload = false;
+        for j in 0..vc {
+            if cg.ev_pcount[vb + j] > 0 { has_payload = true; }
+        }
+        emit_hdr(&mut cg, "typedef struct {\n    int64_t tag;\n");
+        if has_payload {
+            emit_hdr(&mut cg, "    union {\n");
+            for j in 0..vc {
+                let pb = cg.ev_pstart[vb + j];
+                let pc = cg.ev_pcount[vb + j];
+                if pc > 0 {
+                    emit_hdr(&mut cg, "        struct { ");
+                    for p in 0..pc {
+                        let _cty = c_ty(&mut cg, cg.ep_tys[pb + p]);
+                        emit_hdr(&mut cg, _cty + " f" + to_string(p) + "; ");
+                    }
+                    emit_hdr(&mut cg, "} v" + to_string(j) + ";\n");
+                }
+            }
+            emit_hdr(&mut cg, "    } data;\n");
+        }
+        emit_hdr(&mut cg, "} " + ename + ";\n");
+        if cg.e_owned[ei] == 1 {
+            emit_hdr(&mut cg, "static inline void " + ename + "_release(" + ename + " *v) {\n");
+            for j in 0..vc {
+                let pb = cg.ev_pstart[vb + j];
+                let pc = cg.ev_pcount[vb + j];
+                var any_owned = false;
+                for p in 0..pc {
+                    if is_owned_ty(&mut cg, cg.ep_tys[pb + p]) { any_owned = true; }
+                }
+                if any_owned {
+                    emit_hdr(&mut cg, "    if (v->tag == " + to_string(j) + ") {\n");
+                    for p in 0..pc {
+                        emit_field_release(&mut cg, "v->data.v" + to_string(j) + ".f" + to_string(p), cg.ep_tys[pb + p]);
+                    }
+                    emit_hdr(&mut cg, "    }\n");
+                }
+            }
+            emit_hdr(&mut cg, "    v->tag = -1;\n}\n");
+            emit_hdr(&mut cg, "static inline " + ename + " " + ename + "_take(" + ename + " *v) {\n");
+            emit_hdr(&mut cg, "    " + ename + " r = *v; v->tag = -1; return r;\n}\n");
+        }
+    }
+}
+
+fn emit_field_release(cg: &mut Cg, lval: &string, ty: i64) {
+    let k = cg.ty_kind[ty];
+    if k == tk_ty_str() {
+        emit_hdr(&mut cg, "    ae_str_release(&" + lval + ");\n");
+    } else if k == tk_ty_vec() {
+        emit_hdr(&mut cg, "    ae_vec_release(&" + lval + ");\n");
+    } else if k == tk_ty_struct() && cg.s_owned[cg.ty_elem[ty]] == 1 {
+        emit_hdr(&mut cg, "    ae_s_" + to_string(cg.ty_elem[ty]) + "_release(&" + lval + ");\n");
+    } else if k == tk_ty_enum() && cg.e_owned[cg.ty_elem[ty]] == 1 {
+        emit_hdr(&mut cg, "    ae_e_" + to_string(cg.ty_elem[ty]) + "_release(&" + lval + ");\n");
+    }
+}
+
+fn emit_field_clear(cg: &mut Cg, lval: &string, ty: i64) {
+    let k = cg.ty_kind[ty];
+    if k == tk_ty_str() {
+        emit_hdr(&mut cg, "    " + lval + ".ptr = NULL; " + lval + ".len = 0; " + lval + ".owned = false;\n");
+    } else if k == tk_ty_vec() {
+        emit_hdr(&mut cg, "    " + lval + ".data = NULL; " + lval + ".len = 0; " + lval + ".cap = 0;\n");
+    } else if k == tk_ty_struct() && cg.s_owned[cg.ty_elem[ty]] == 1 {
+        emit_hdr(&mut cg, "    (void)ae_s_" + to_string(cg.ty_elem[ty]) + "_take(&" + lval + ");\n");
+    } else if k == tk_ty_enum() && cg.e_owned[cg.ty_elem[ty]] == 1 {
+        emit_hdr(&mut cg, "    " + lval + ".tag = -1;\n");
+    }
+}
+
+fn vec_drop_fn_for(cg: &mut Cg, elem_ty: i64) -> string {
+    let k = cg.ty_kind[elem_ty];
+    if k == tk_ty_str() { return "ae_vec_drop_str"; }
+    if k == tk_ty_vec() { return "ae_vec_drop_vec"; }
+    if k == tk_ty_struct() && cg.s_owned[cg.ty_elem[elem_ty]] == 1 {
+        return "ae_drop_s_" + to_string(cg.ty_elem[elem_ty]);
+    }
+    if k == tk_ty_enum() && cg.e_owned[cg.ty_elem[elem_ty]] == 1 {
+        return "ae_drop_e_" + to_string(cg.ty_elem[elem_ty]);
+    }
+    return "NULL";
+}
+
+fn emit_drop_thunks_and_fn_decls(cg: &mut Cg) {
+    for si in 0..len(cg.s_names) {
+        if cg.s_owned[si] == 1 {
+            let sn_own = "ae_s_" + to_string(si);
+            let sn = slice_view(sn_own, 0, len(sn_own));
+            emit_hdr(&mut cg, "static void ae_drop_s_" + to_string(si) + "(void *p) { " + sn + "_release((" + sn + " *)p); }\n");
+        }
+    }
+    for ei in 0..len(cg.e_names) {
+        if cg.e_owned[ei] == 1 {
+            let en_own = "ae_e_" + to_string(ei);
+            let en = slice_view(en_own, 0, len(en_own));
+            emit_hdr(&mut cg, "static void ae_drop_e_" + to_string(ei) + "(void *p) { " + en + "_release((" + en + " *)p); }\n");
+        }
+    }
+    emit_hdr(&mut cg, "\n");
+    for fi in 0..len(cg.f_names) {
+        let ret_s = c_ty(&mut cg, cg.f_ret[fi]);
+        let cname = cg_f_cname(&mut cg, fi);
+        let pb = cg.f_pstart[fi];
+        let pc = cg.f_pcount[fi];
+        var sig = ret_s + " " + cname + "(";
+        if pc == 0 {
+            sig += "void";
+        } else {
+            for j in 0..pc {
+                if j > 0 { sig += ", "; }
+                sig += c_ty(&mut cg, cg.fp_tys[pb + j]);
+            }
+        }
+        sig += ");\n";
+        emit_hdr(&mut cg, "static " + sig);
+    }
+    emit_hdr(&mut cg, "\n");
+}
+
+// ---------------------------------------------------------------- local scope management
+
+fn add_local(cg: &mut Cg, name: &string, cname: &string, ty: i64) {
+    push(cg.l_names, name);
+    push(cg.l_cnames, cname);
+    push(cg.l_tys, ty);
+    push(cg.l_depths, cg.scope_depth);
+    push(cg.l_active, 1);
+}
+
+fn find_local(cg: &mut Cg, name: &string) -> i64 {
+    var i = len(cg.l_names) - 1;
+    while i >= 0 {
+        if cg.l_active[i] == 1 && cg.l_names[i] == name {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn emit_release_expr(cg: &mut Cg, lval: &string, ty: i64) {
+    let k = cg.ty_kind[ty];
+    if k == tk_ty_str() {
+        emit_line(&mut cg, "ae_str_release(&" + lval + ");");
+    } else if k == tk_ty_vec() {
+        emit_line(&mut cg, "ae_vec_release(&" + lval + ");");
+    } else if k == tk_ty_struct() && cg.s_owned[cg.ty_elem[ty]] == 1 {
+        emit_line(&mut cg, "ae_s_" + to_string(cg.ty_elem[ty]) + "_release(&" + lval + ");");
+    } else if k == tk_ty_enum() && cg.e_owned[cg.ty_elem[ty]] == 1 {
+        emit_line(&mut cg, "ae_e_" + to_string(cg.ty_elem[ty]) + "_release(&" + lval + ");");
+    }
+}
+
+fn emit_take_expr(cg: &mut Cg, lval: &string, ty: i64) -> string {
+    let k = cg.ty_kind[ty];
+    if k == tk_ty_str() { return "ae_str_take(&" + lval + ")"; }
+    if k == tk_ty_vec() { return "ae_vec_take(&" + lval + ")"; }
+    if k == tk_ty_struct() && cg.s_owned[cg.ty_elem[ty]] == 1 {
+        return "ae_s_" + to_string(cg.ty_elem[ty]) + "_take(&" + lval + ")";
+    }
+    if k == tk_ty_enum() && cg.e_owned[cg.ty_elem[ty]] == 1 {
+        return "ae_e_" + to_string(cg.ty_elem[ty]) + "_take(&" + lval + ")";
+    }
+    return copy_str(lval);
+}
+
+fn release_locals_down_to(cg: &mut Cg, min_depth: i64, deactivate: bool) {
+    var i = len(cg.l_names) - 1;
+    while i >= 0 {
+        if cg.l_active[i] == 1 && cg.l_depths[i] >= min_depth {
+            let ty = cg.l_tys[i];
+            if is_owned_ty(&mut cg, ty) {
+                let lcn = cg_l_cname(&mut cg, i);
+                emit_release_expr(&mut cg, lcn, ty);
+            }
+            if deactivate {
+                cg.l_active[i] = 0;
+            }
+        }
+        i = i - 1;
+    }
+}
+
+// ---------------------------------------------------------------- expressions
+
+struct EVal {
+    expr: string,
+    ty: i64,
+    owned: i64,
+    is_lval: i64,
+}
+
+fn ev_val(e: &string, ty: i64, owned: i64, is_lval: i64) -> EVal {
+    return EVal { expr: copy_str(e), ty: ty, owned: owned, is_lval: is_lval };
+}
+
+fn as_str_view(v: &EVal) -> string {
+    if v.owned == 1 { return copy_str(v.expr); }
+    return "ae_str_view(" + v.expr + ")";
+}
+
+fn emit_consume_owned_if_temp(cg: &mut Cg, v: &EVal) {
+    if v.owned == 1 && is_owned_ty(&mut cg, v.ty) {
+        emit_release_expr(&mut cg, v.expr, v.ty);
+    }
+}
+
+fn move_or_clone_for_store(cg: &mut Cg, v: &EVal, target_ty: i64) -> string {
+    if !is_owned_ty(&mut cg, target_ty) {
+        return copy_str(v.expr);
+    }
+    if v.owned == 1 {
+        return copy_str(v.expr);
+    }
+    if v.is_lval == 1 {
+        return emit_take_expr(&mut cg, v.expr, target_ty);
+    }
+    if target_ty == ty_str() {
+        return "ae_str_clone(" + v.expr + ")";
+    }
+    return copy_str(v.expr);
+}
+
+fn emit_lval_expr(ast: &Ast, cg: &mut Cg, node: i64) -> EVal {
+    let k = ast.nk[node];
+    if k == n_ident() {
+        let name = ast.ns[node];
+        let li = find_local(&mut cg, name);
+        if li >= 0 {
+            return ev_val(cg.l_cnames[li], cg.l_tys[li], 0, 1);
+        }
+        let ci = find_const(&mut cg, name);
+        if ci >= 0 {
+            return ev_val(cg.c_vals[ci], cg.c_tys[ci], 0, 0);
+        }
+        cg.err = "unknown variable: " + copy_str(name);
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    if k == n_field() {
+        let base = emit_lval_expr(ast, &mut cg, ast.na[node]);
+        let fname = ast.ns[node];
+        let bty = base.ty;
+        let bk = cg.ty_kind[bty];
+        var sid = -1;
+        var sep = ".";
+        if bk == tk_ty_struct() {
+            sid = cg.ty_elem[bty];
+        } else if bk == tk_ty_struct_ref() || bk == tk_ty_struct_mut() {
+            sid = cg.ty_elem[bty];
+            sep = "->";
+        } else {
+            cg.err = "field access on non-struct";
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        let fb = cg.s_fstart[sid];
+        let fc = cg.s_fcount[sid];
+        var fty = ty_i64();
+        var found = false;
+        for j in 0..fc {
+            if cg.sf_names[fb + j] == fname {
+                fty = cg.sf_tys[fb + j];
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            cg.err = "unknown field: " + copy_str(fname);
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        let lval = base.expr + sep + fname;
+        // A string field read is borrowed (not moved), so is_lval=0 unless assigned
+        return ev_val(lval, fty, 0, 0);
+    }
+    return emit_expr(ast, &mut cg, node, -1);
+}
+
+fn emit_field_lval_target(ast: &Ast, cg: &mut Cg, node: i64) -> EVal {
+    // Same as emit_lval_expr, but preserves lvalue path for field stores
+    let k = ast.nk[node];
+    if k == n_ident() {
+        return emit_lval_expr(ast, &mut cg, node);
+    }
+    if k == n_field() {
+        let base = emit_field_lval_target(ast, &mut cg, ast.na[node]);
+        let fname = ast.ns[node];
+        let bty = base.ty;
+        let bk = cg.ty_kind[bty];
+        var sid = -1;
+        var sep = ".";
+        if bk == tk_ty_struct() { sid = cg.ty_elem[bty]; }
+        else if bk == tk_ty_struct_ref() || bk == tk_ty_struct_mut() { sid = cg.ty_elem[bty]; sep = "->"; }
+        let fb = cg.s_fstart[sid];
+        let fc = cg.s_fcount[sid];
+        var fty = ty_i64();
+        for j in 0..fc {
+            if cg.sf_names[fb + j] == fname { fty = cg.sf_tys[fb + j]; break; }
+        }
+        return ev_val(base.expr + sep + fname, fty, 0, 1);
+    }
+    return emit_expr(ast, &mut cg, node, -1);
+}
+
+fn emit_expr(ast: &Ast, cg: &mut Cg, node: i64, hint_ty: i64) -> EVal {
+    if len(cg.err) > 0 { return ev_val("0", ty_i64(), 0, 0); }
+    let k = ast.nk[node];
+    let ln = ast.nd[node];
+
+    if k == n_int() {
+        if hint_ty >= 0 && is_int_ty(hint_ty) && hint_ty != ty_i64() {
+            return ev_val("((" + c_ty(&mut cg, hint_ty) + ")INT64_C(" + ast.ns[node] + "))", hint_ty, 0, 0);
+        }
+        return ev_val("INT64_C(" + ast.ns[node] + ")", ty_i64(), 0, 0);
+    }
+    if k == n_float() {
+        if hint_ty == ty_f32() {
+            return ev_val("((float)" + ast.ns[node] + ")", ty_f32(), 0, 0);
+        }
+        return ev_val("((double)" + ast.ns[node] + ")", ty_f64(), 0, 0);
+    }
+    if k == n_bool() {
+        if ast.na[node] != 0 { return ev_val("true", ty_bool(), 0, 0); }
+        return ev_val("false", ty_bool(), 0, 0);
+    }
+    if k == n_char() {
+        return ev_val("UINT32_C(" + to_string(ast.na[node]) + ")", ty_char(), 0, 0);
+    }
+    if k == n_unit() {
+        return ev_val("((ae_unit_t){0})", ty_void(), 0, 0);
+    }
+    if k == n_str() {
+        let esc = escape_c_str(ast.ns[node]);
+        let c_lit_own = "\"" + esc + "\"";
+        let c_lit = slice_view(c_lit_own, 0, len(c_lit_own));
+        return ev_val("ae_str_lit(" + c_lit + ", (int64_t)(sizeof(" + c_lit + ") - 1))", ty_str(), 0, 0);
+    }
+    if k == n_ident() || k == n_field() {
+        // Check for `.deref()` or `.method()`? No, `.method()` is handled in n_call!
+        return emit_lval_expr(ast, &mut cg, node);
+    }
+    if k == n_qual() {
+        let ename = ast.ns[node];
+        let vname = ast.ns[ast.na[node]];
+        let eid = find_enum(&mut cg, ename);
+        if eid >= 0 {
+            let vb = cg.e_vstart[eid];
+            let vc = cg.e_vcount[eid];
+            for j in 0..vc {
+                if cg.ev_names[vb + j] == vname {
+                    let ety = cg_add_ty(&mut cg, tk_ty_enum(), eid, 0);
+                    let tmp_own = next_tmp(&mut cg);
+                    let tmp = slice_view(tmp_own, 0, len(tmp_own));
+                    let _cty = c_ty(&mut cg, ety);
+                    emit_line(&mut cg, _cty + " " + tmp + " = { .tag = " + to_string(j) + " };");
+                    return ev_val(tmp, ety, cg.e_owned[eid], 0);
+                }
+            }
+        }
+        cg.err = "unknown qualified value: " + ename + "::" + vname;
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    if k == n_borrow() {
+        let is_mut = ast.na[node];
+        let inner = emit_lval_expr(ast, &mut cg, ast.nb[node]);
+        let ity = inner.ty;
+        let ik = cg.ty_kind[ity];
+        if ik == tk_ty_str() { return ev_val("ae_str_view(" + inner.expr + ")", ty_strview(), 0, 0); }
+        if ik == tk_ty_strview() { return ev_val(inner.expr, ity, inner.owned, inner.is_lval); }
+        if ik == tk_ty_struct() {
+            var rk = tk_ty_struct_ref();
+            if is_mut == 1 { rk = tk_ty_struct_mut(); }
+            let rty = cg_add_ty(&mut cg, rk, cg.ty_elem[ity], 0);
+            return ev_val("(&" + inner.expr + ")", rty, 0, 0);
+        }
+        if ik == tk_ty_struct_ref() || ik == tk_ty_struct_mut() {
+            return ev_val(inner.expr, ity, inner.owned, inner.is_lval);
+        }
+        if ik == tk_ty_vec() {
+            var vk = tk_ty_vec_ref();
+            if is_mut == 1 { vk = tk_ty_vec_mut(); }
+            let rty = cg_add_ty(&mut cg, vk, cg.ty_elem[ity], 0);
+            return ev_val("(&" + inner.expr + ")", rty, 0, 0);
+        }
+        if ik == tk_ty_vec_ref() || ik == tk_ty_vec_mut() {
+            return ev_val(inner.expr, ity, inner.owned, inner.is_lval);
+        }
+        if ik == tk_ty_array() {
+            let rty = cg_add_ty(&mut cg, tk_ty_array_ref(), ity, 0);
+            return ev_val("(&" + inner.expr + ")", rty, 0, 0);
+        }
+        if ik == tk_ty_array_ref() {
+            return ev_val(inner.expr, ity, inner.owned, inner.is_lval);
+        }
+        var pkind = tk_ty_ptr();
+        if is_mut == 1 { pkind = tk_ty_ptr_mut(); }
+        let pty = cg_add_ty(&mut cg, pkind, ity, 0);
+        return ev_val("(&" + inner.expr + ")", pty, 0, 0);
+    }
+    if k == n_unary() {
+        let op = ast.na[node];
+        let sub = emit_expr(ast, &mut cg, ast.nb[node], hint_ty);
+        if op == tk_minus() {
+            if is_float_ty(sub.ty) {
+                return ev_val("(-(" + sub.expr + "))", sub.ty, 0, 0);
+            }
+            if sub.ty == ty_i64() {
+                return ev_val("ae_neg(" + sub.expr + ", " + to_string(ln) + ", 1)", ty_i64(), 0, 0);
+            }
+            return ev_val("(-(" + sub.expr + "))", sub.ty, 0, 0);
+        }
+        if op == tk_bang() {
+            return ev_val("(!(" + sub.expr + "))", ty_bool(), 0, 0);
+        }
+    }
+    if k == n_cast() {
+        let target_ty = resolve_type_node(ast, &mut cg, ast.nb[node]);
+        let sub = emit_expr(ast, &mut cg, ast.na[node], -1);
+        if target_ty == ty_f64() && sub.ty == ty_i64() {
+            return ev_val("ae_f64_from_i64(" + sub.expr + ", " + to_string(ln) + ", 1)", ty_f64(), 0, 0);
+        }
+        return ev_val("((" + c_ty(&mut cg, target_ty) + ")(" + sub.expr + "))", target_ty, 0, 0);
+    }
+    if k == n_binary() {
+        let op = ast.na[node];
+        if op == tk_and() || op == tk_or() {
+            let l = emit_expr(ast, &mut cg, ast.nb[node], ty_bool());
+            let tmp_own = next_tmp(&mut cg);
+            let tmp = slice_view(tmp_own, 0, len(tmp_own));
+            emit_line(&mut cg, "bool " + tmp + " = " + l.expr + ";");
+            if op == tk_and() {
+                emit_line(&mut cg, "if (" + tmp + ") {");
+            } else {
+                emit_line(&mut cg, "if (!" + tmp + ") {");
+            }
+            cg.indent = cg.indent + 1;
+            let r = emit_expr(ast, &mut cg, ast.nc[node], ty_bool());
+            emit_line(&mut cg, tmp + " = " + r.expr + ";");
+            cg.indent = cg.indent - 1;
+            emit_line(&mut cg, "}");
+            return ev_val(tmp, ty_bool(), 0, 0);
+        }
+        let l = emit_expr(ast, &mut cg, ast.nb[node], hint_ty);
+        let r = emit_expr(ast, &mut cg, ast.nc[node], l.ty);
+        if l.ty == ty_str() || l.ty == ty_strview() {
+            if op == tk_plus() {
+                let tmp_own = next_tmp(&mut cg);
+                let tmp = slice_view(tmp_own, 0, len(tmp_own));
+                emit_line(&mut cg, "ae_str " + tmp + " = ae_str_concat(" + as_str_view(&l) + ", " + as_str_view(&r) + ");");
+                return ev_val(tmp, ty_str(), 1, 0);
+            }
+            if op == tk_eqeq() {
+                return ev_val("ae_str_eq(" + as_str_view(&l) + ", " + as_str_view(&r) + ")", ty_bool(), 0, 0);
+            }
+            if op == tk_noteq() {
+                return ev_val("!ae_str_eq(" + as_str_view(&l) + ", " + as_str_view(&r) + ")", ty_bool(), 0, 0);
+            }
+        }
+        if op == tk_eqeq() { return ev_val("(" + l.expr + " == " + r.expr + ")", ty_bool(), 0, 0); }
+        if op == tk_noteq() { return ev_val("(" + l.expr + " != " + r.expr + ")", ty_bool(), 0, 0); }
+        if op == tk_less() { return ev_val("(" + l.expr + " < " + r.expr + ")", ty_bool(), 0, 0); }
+        if op == tk_lesseq() { return ev_val("(" + l.expr + " <= " + r.expr + ")", ty_bool(), 0, 0); }
+        if op == tk_greater() { return ev_val("(" + l.expr + " > " + r.expr + ")", ty_bool(), 0, 0); }
+        if op == tk_greatereq() { return ev_val("(" + l.expr + " >= " + r.expr + ")", ty_bool(), 0, 0); }
+
+        if is_float_ty(l.ty) {
+            if op == tk_plus() { return ev_val("(" + l.expr + " + " + r.expr + ")", l.ty, 0, 0); }
+            if op == tk_minus() { return ev_val("(" + l.expr + " - " + r.expr + ")", l.ty, 0, 0); }
+            if op == tk_star() { return ev_val("(" + l.expr + " * " + r.expr + ")", l.ty, 0, 0); }
+            if op == tk_slash() { return ev_val("ae_f64_div(" + l.expr + ", " + r.expr + ", " + to_string(ln) + ", 1)", l.ty, 0, 0); }
+        }
+        if l.ty == ty_i64() {
+            let lc_own = to_string(ln) + ", 1";
+            let lc = slice_view(lc_own, 0, len(lc_own));
+            if op == tk_plus() { return ev_val("ae_add(" + l.expr + ", " + r.expr + ", " + lc + ")", ty_i64(), 0, 0); }
+            if op == tk_minus() { return ev_val("ae_sub(" + l.expr + ", " + r.expr + ", " + lc + ")", ty_i64(), 0, 0); }
+            if op == tk_star() { return ev_val("ae_mul(" + l.expr + ", " + r.expr + ", " + lc + ")", ty_i64(), 0, 0); }
+            if op == tk_slash() { return ev_val("ae_div(" + l.expr + ", " + r.expr + ", " + lc + ")", ty_i64(), 0, 0); }
+            if op == tk_percent() { return ev_val("ae_mod(" + l.expr + ", " + r.expr + ", " + lc + ")", ty_i64(), 0, 0); }
+            if op == tk_shl() { return ev_val("((int64_t)((uint64_t)(" + l.expr + ") << ((" + r.expr + ") & 63)))", ty_i64(), 0, 0); }
+            if op == tk_shr() { return ev_val("((" + l.expr + ") >> ((" + r.expr + ") & 63))", ty_i64(), 0, 0); }
+        } else {
+            let ct_own = c_ty(&mut cg, l.ty);
+            let ct = slice_view(ct_own, 0, len(ct_own));
+            if op == tk_plus() { return ev_val("((" + ct + ")(" + l.expr + " + " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_minus() { return ev_val("((" + ct + ")(" + l.expr + " - " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_star() { return ev_val("((" + ct + ")(" + l.expr + " * " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_slash() { return ev_val("((" + ct + ")(" + l.expr + " / " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_percent() { return ev_val("((" + ct + ")(" + l.expr + " % " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_shl() { return ev_val("((" + ct + ")(" + l.expr + " << " + r.expr + "))", l.ty, 0, 0); }
+            if op == tk_shr() { return ev_val("((" + ct + ")(" + l.expr + " >> " + r.expr + "))", l.ty, 0, 0); }
+        }
+        if op == tk_amp() { return ev_val("(" + l.expr + " & " + r.expr + ")", l.ty, 0, 0); }
+        if op == tk_pipe() { return ev_val("(" + l.expr + " | " + r.expr + ")", l.ty, 0, 0); }
+        if op == tk_caret() { return ev_val("(" + l.expr + " ^ " + r.expr + ")", l.ty, 0, 0); }
+        cg.err = "unsupported binary operator";
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    if k == n_struct_lit() {
+        var sname = copy_str(ast.ns[node]);
+        if sname == "Self" && cg.cur_self_sid >= 0 {
+            sname = cg_s_name(&mut cg, cg.cur_self_sid);
+        }
+        let sid = find_struct(&mut cg, sname);
+        if sid < 0 {
+            cg.err = "unknown struct: " + sname;
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        let sty = cg_add_ty(&mut cg, tk_ty_struct(), sid, 0);
+        let fb = cg.s_fstart[sid];
+        let fc = cg.s_fcount[sid];
+        let is_start = ast.na[node];
+        let is_count = ast.nb[node];
+
+        var vals: vec[string] = vec[];
+        for j in 0..fc {
+            let want_name = cg_sf_name(&mut cg, fb + j);
+            let want_ty = cg.sf_tys[fb + j];
+            var fexpr = "0";
+            for m in 0..is_count {
+                let fi = ast.items[is_start + m];
+                if ast.ns[fi] == want_name {
+                    let ev = emit_expr(ast, &mut cg, ast.na[fi], want_ty);
+                    fexpr = move_or_clone_for_store(&mut cg, &ev, want_ty);
+                    break;
+                }
+            }
+            push(vals, fexpr);
+        }
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        var init_s = c_ty(&mut cg, sty) + " " + tmp + " = { ";
+        if fc == 0 {
+            init_s += "0";
+        } else {
+            for j in 0..fc {
+                if j > 0 { init_s += ", "; }
+                init_s += copy_str(vals[j]);
+            }
+        }
+        init_s += " };";
+        emit_line(&mut cg, init_s);
+        return ev_val(tmp, sty, cg.s_owned[sid], 0);
+    }
+    if k == n_array_lit() {
+        let es = ast.na[node];
+        let ec = ast.nb[node];
+        var elem_ty = ty_i64();
+        if hint_ty >= 0 && cg.ty_kind[hint_ty] == tk_ty_array() {
+            elem_ty = cg.ty_elem[hint_ty];
+        }
+        var elems: vec[string] = vec[];
+        for i in 0..ec {
+            let ev = emit_expr(ast, &mut cg, ast.items[es + i], elem_ty);
+            if i == 0 { elem_ty = ev.ty; }
+            push(elems, ev.expr);
+        }
+        let aty = cg_add_ty(&mut cg, tk_ty_array(), elem_ty, ec);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        var s = c_ty(&mut cg, aty) + " " + tmp + " = { { ";
+        for i in 0..ec {
+            if i > 0 { s += ", "; }
+            s += copy_str(elems[i]);
+        }
+        s += " } };";
+        emit_line(&mut cg, s);
+        return ev_val(tmp, aty, 0, 0);
+    }
+    if k == n_vec_lit() {
+        let es = ast.na[node];
+        let ec = ast.nb[node];
+        var elem_ty = ty_i64();
+        if hint_ty >= 0 && cg.ty_kind[hint_ty] == tk_ty_vec() {
+            elem_ty = cg.ty_elem[hint_ty];
+        }
+        var vals: vec[string] = vec[];
+        for i in 0..ec {
+            let ev = emit_expr(ast, &mut cg, ast.items[es + i], elem_ty);
+            if i == 0 { elem_ty = ev.ty; }
+            push(vals, move_or_clone_for_store(&mut cg, &ev, elem_ty));
+        }
+        let vty = cg_add_ty(&mut cg, tk_ty_vec(), elem_ty, 0);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        let dfn = vec_drop_fn_for(&mut cg, elem_ty);
+        let _cty_own = c_ty(&mut cg, elem_ty);
+        let _cty = slice_view(_cty_own, 0, len(_cty_own));
+        emit_line(&mut cg, "ae_vec " + tmp + " = ae_vec_new((int64_t)sizeof(" + _cty + "), " + dfn + ");");
+        for i in 0..ec {
+            let etmp_own = next_tmp(&mut cg);
+            let etmp = slice_view(etmp_own, 0, len(etmp_own));
+            emit_line(&mut cg, _cty + " " + etmp + " = " + vals[i] + ";");
+            emit_line(&mut cg, "ae_vec_push(&" + tmp + ", &" + etmp + ");");
+        }
+        return ev_val(tmp, vty, 1, 0);
+    }
+    if k == n_index() {
+        let base = emit_lval_expr(ast, &mut cg, ast.na[node]);
+        let idx = emit_expr(ast, &mut cg, ast.nb[node], ty_i64());
+        let bk = cg.ty_kind[base.ty];
+        if bk == tk_ty_array() {
+            let ety = cg.ty_elem[base.ty];
+            let alen = cg.ty_len[base.ty];
+            return ev_val(base.expr + ".data[ae_arr_index(" + idx.expr + ", " + to_string(alen) + ", " + to_string(ln) + ", 1)]", ety, 0, 0);
+        }
+        if bk == tk_ty_array_ref() {
+            let inner = cg.ty_elem[base.ty];
+            let ety = cg.ty_elem[inner];
+            let alen = cg.ty_len[inner];
+            return ev_val(base.expr + "->data[ae_arr_index(" + idx.expr + ", " + to_string(alen) + ", " + to_string(ln) + ", 1)]", ety, 0, 0);
+        }
+        if bk == tk_ty_vec() || bk == tk_ty_vec_ref() || bk == tk_ty_vec_mut() {
+            let ety = cg.ty_elem[base.ty];
+            var ptr_e = "&" + base.expr;
+            if bk == tk_ty_vec_ref() || bk == tk_ty_vec_mut() { ptr_e = copy_str(base.expr); }
+            let get_e_own = "(*((const " + c_ty(&mut cg, ety) + " *)ae_vec_at(" + ptr_e + ", " + idx.expr + ", " + to_string(ln) + ", 1)))";
+            let get_e = slice_view(get_e_own, 0, len(get_e_own));
+            if ety == ty_str() {
+                return ev_val("ae_str_view(" + get_e + ")", ty_strview(), 0, 0);
+            }
+            return ev_val(get_e, ety, 0, 0);
+        }
+        cg.err = "indexing unsupported type";
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    if k == n_call() {
+        return emit_call(ast, &mut cg, node);
+    }
+    cg.err = "unsupported expression kind";
+    return ev_val("0", ty_i64(), 0, 0);
+}
+
+fn emit_call(ast: &Ast, cg: &mut Cg, node: i64) -> EVal {
+    let callee = ast.na[node];
+    let astart = ast.nb[node];
+    let acount = ast.nc[node];
+    let ln = ast.nd[node];
+    let ck = ast.nk[callee];
+
+    // Method call: `recv.method(args...)`
+    if ck == n_field() {
+        let mname = ast.ns[callee];
+        let recv_node = ast.na[callee];
+        if mname == "deref" && acount == 0 {
+            let r = emit_expr(ast, &mut cg, recv_node, -1);
+            let rk = cg.ty_kind[r.ty];
+            if rk == tk_ty_ptr() || rk == tk_ty_ptr_mut() {
+                let pty = cg.ty_elem[r.ty];
+                if pty == ty_str() {
+                    return ev_val("ae_str_view(*(" + r.expr + "))", ty_strview(), 0, 0);
+                }
+                return ev_val("(*(" + r.expr + "))", pty, 0, 0);
+            }
+        }
+        let r = emit_lval_expr(ast, &mut cg, recv_node);
+        let rk = cg.ty_kind[r.ty];
+        var sid = -1;
+        if rk == tk_ty_struct() || rk == tk_ty_struct_ref() || rk == tk_ty_struct_mut() {
+            sid = cg.ty_elem[r.ty];
+        }
+        if sid < 0 {
+            cg.err = "method call on non-struct: " + copy_str(mname);
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        let fn_name = cg_s_name(&mut cg, sid) + "::" + mname;
+        let fi = find_fn(&mut cg, fn_name);
+        if fi < 0 {
+            cg.err = "unknown method: " + fn_name;
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        let recv_kind = cg.f_recv[fi];
+        var first_arg = "";
+        if recv_kind == 1 {
+            // by value: move or copy
+            let _rty = cg_add_ty(&mut cg, tk_ty_struct(), sid, 0);
+            first_arg = move_or_clone_for_store(&mut cg, &r, _rty);
+        } else if recv_kind == 2 || recv_kind == 3 {
+            if rk == tk_ty_struct() {
+                if r.is_lval == 1 {
+                    first_arg = "&" + r.expr;
+                } else {
+                    let rtmp_own = next_tmp(&mut cg);
+                    let rtmp = slice_view(rtmp_own, 0, len(rtmp_own));
+                    let _cty = c_ty(&mut cg, r.ty);
+                    emit_line(&mut cg, _cty + " " + rtmp + " = " + r.expr + ";");
+                    first_arg = "&" + rtmp;
+                }
+            } else {
+                first_arg = copy_str(r.expr);
+            }
+        }
+        return emit_user_fn_call(ast, &mut cg, fi, first_arg, astart, acount);
+    }
+
+    // Qualified call: `Type::fn(args...)` or `Enum::Variant(args...)`
+    if ck == n_qual() {
+        let left = ast.ns[callee];
+        let right = ast.ns[ast.na[callee]];
+        let eid = find_enum(&mut cg, left);
+        if eid >= 0 {
+            let vb = cg.e_vstart[eid];
+            let vc = cg.e_vcount[eid];
+            for j in 0..vc {
+                if cg.ev_names[vb + j] == right {
+                    let ety = cg_add_ty(&mut cg, tk_ty_enum(), eid, 0);
+                    let pb = cg.ev_pstart[vb + j];
+                    let pc = cg.ev_pcount[vb + j];
+                    let tmp_own = next_tmp(&mut cg);
+                    let tmp = slice_view(tmp_own, 0, len(tmp_own));
+                    let _cty = c_ty(&mut cg, ety);
+                    emit_line(&mut cg, _cty + " " + tmp + " = { .tag = " + to_string(j) + " };");
+                    for p in 0..pc {
+                        let pty = cg.ep_tys[pb + p];
+                        let av = emit_expr(ast, &mut cg, ast.items[astart + p], pty);
+                        let stored = move_or_clone_for_store(&mut cg, &av, pty);
+                        emit_line(&mut cg, tmp + ".data.v" + to_string(j) + ".f" + to_string(p) + " = " + stored + ";");
+                    }
+                    return ev_val(tmp, ety, cg.e_owned[eid], 0);
+                }
+            }
+        }
+        var qname = left + "::" + right;
+        if left == "Self" && cg.cur_self_sid >= 0 {
+            qname = cg_s_name(&mut cg, cg.cur_self_sid) + "::" + right;
+        }
+        let fi = find_fn(&mut cg, qname);
+        if fi < 0 {
+            cg.err = "unknown qualified function: " + qname;
+            return ev_val("0", ty_i64(), 0, 0);
+        }
+        return emit_user_fn_call(ast, &mut cg, fi, "", astart, acount);
+    }
+
+    if ck != n_ident() {
+        cg.err = "unsupported call target";
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    let name = ast.ns[callee];
+
+    // Builtins
+    if name == "len" && acount == 1 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let ak = cg.ty_kind[a.ty];
+        if ak == tk_ty_str() || ak == tk_ty_strview() {
+            return ev_val("ae_str_len(" + as_str_view(&a) + ")", ty_i64(), 0, 0);
+        }
+        if ak == tk_ty_vec() { return ev_val("(" + a.expr + ".len)", ty_i64(), 0, 0); }
+        if ak == tk_ty_vec_ref() || ak == tk_ty_vec_mut() { return ev_val("(" + a.expr + "->len)", ty_i64(), 0, 0); }
+        if ak == tk_ty_array() { return ev_val("INT64_C(" + to_string(cg.ty_len[a.ty]) + ")", ty_i64(), 0, 0); }
+    }
+    if name == "to_string" && acount == 1 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        if is_int_ty(a.ty) {
+            if is_unsigned_int_ty(a.ty) {
+                emit_line(&mut cg, "ae_str " + tmp + " = ae_to_str_u64((uint64_t)" + a.expr + ");");
+            } else {
+                emit_line(&mut cg, "ae_str " + tmp + " = ae_to_str_i64((int64_t)" + a.expr + ");");
+            }
+            return ev_val(tmp, ty_str(), 1, 0);
+        }
+        if is_float_ty(a.ty) {
+            emit_line(&mut cg, "ae_str " + tmp + " = ae_to_str_f64((double)" + a.expr + ");");
+            return ev_val(tmp, ty_str(), 1, 0);
+        }
+        if a.ty == ty_bool() {
+            emit_line(&mut cg, "ae_str " + tmp + " = ae_to_str_bool(" + a.expr + ");");
+            return ev_val(tmp, ty_str(), 1, 0);
+        }
+        if a.ty == ty_char() {
+            emit_line(&mut cg, "ae_str " + tmp + " = ae_to_str_char(" + a.expr + ");");
+            return ev_val(tmp, ty_str(), 1, 0);
+        }
+        if a.ty == ty_str() || a.ty == ty_strview() {
+            emit_line(&mut cg, "ae_str " + tmp + " = ae_str_clone(" + a.expr + ");");
+            emit_consume_owned_if_temp(&mut cg, &a);
+            return ev_val(tmp, ty_str(), 1, 0);
+        }
+    }
+    if name == "to_f64" && acount == 1 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_i64());
+        return ev_val("ae_f64_from_i64(" + a.expr + ", " + to_string(ln) + ", 1)", ty_f64(), 0, 0);
+    }
+    if name == "slice" && acount == 3 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let st = emit_expr(ast, &mut cg, ast.items[astart + 1], ty_i64());
+        let en = emit_expr(ast, &mut cg, ast.items[astart + 2], ty_i64());
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_str " + tmp + " = ae_str_slice(" + as_str_view(&s) + ", " + st.expr + ", " + en.expr + ", " + to_string(ln) + ", 1);");
+        return ev_val(tmp, ty_str(), 1, 0);
+    }
+    if name == "slice_view" && acount == 3 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let st = emit_expr(ast, &mut cg, ast.items[astart + 1], ty_i64());
+        let en = emit_expr(ast, &mut cg, ast.items[astart + 2], ty_i64());
+        return ev_val("ae_str_slice_view(ae_str_view(" + s.expr + "), " + st.expr + ", " + en.expr + ", " + to_string(ln) + ", 1)", ty_strview(), 0, 0);
+    }
+    if name == "contains" && acount == 2 {
+        let h = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let n = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        return ev_val("ae_str_contains(" + as_str_view(&h) + ", " + as_str_view(&n) + ")", ty_bool(), 0, 0);
+    }
+    if name == "starts_with" && acount == 2 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let p = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        return ev_val("ae_str_starts(" + as_str_view(&s) + ", " + as_str_view(&p) + ")", ty_bool(), 0, 0);
+    }
+    if name == "ends_with" && acount == 2 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let p = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        return ev_val("ae_str_ends(" + as_str_view(&s) + ", " + as_str_view(&p) + ")", ty_bool(), 0, 0);
+    }
+    if name == "trim" && acount == 1 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_str " + tmp + " = ae_str_trim(" + as_str_view(&s) + ");");
+        return ev_val(tmp, ty_str(), 1, 0);
+    }
+    if name == "count_lines_with" && acount == 2 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let p = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        return ev_val("ae_count_lines_with(" + as_str_view(&s) + ", " + as_str_view(&p) + ")", ty_i64(), 0, 0);
+    }
+    if name == "split" && acount == 2 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let sep = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        let vty = cg_add_ty(&mut cg, tk_ty_vec(), ty_str(), 0);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_vec " + tmp + " = ae_str_split(" + as_str_view(&s) + ", " + as_str_view(&sep) + ", " + to_string(ln) + ", 1);");
+        return ev_val(tmp, vty, 1, 0);
+    }
+    if name == "join" && acount == 2 {
+        let v = emit_lval_expr(ast, &mut cg, ast.items[astart]);
+        let sep = emit_expr(ast, &mut cg, ast.items[astart + 1], -1);
+        var ptr_e = "&" + v.expr;
+        if cg.ty_kind[v.ty] == tk_ty_vec_ref() || cg.ty_kind[v.ty] == tk_ty_vec_mut() {
+            ptr_e = copy_str(v.expr);
+        }
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_str " + tmp + " = ae_vec_join(" + ptr_e + ", " + as_str_view(&sep) + ");");
+        return ev_val(tmp, ty_str(), 1, 0);
+    }
+    if name == "bytes" && acount == 1 {
+        let s = emit_expr(ast, &mut cg, ast.items[astart], -1);
+        let vty = cg_add_ty(&mut cg, tk_ty_vec(), ty_i64(), 0);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_vec " + tmp + " = ae_str_bytes(" + as_str_view(&s) + ");");
+        return ev_val(tmp, vty, 1, 0);
+    }
+    if name == "strvec_new" && acount == 0 {
+        let vty = cg_add_ty(&mut cg, tk_ty_vec(), ty_str(), 0);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_vec " + tmp + " = ae_vec_new((int64_t)sizeof(ae_str), ae_vec_drop_str);");
+        return ev_val(tmp, vty, 1, 0);
+    }
+    if name == "f64vec_new" && acount == 0 {
+        let vty = cg_add_ty(&mut cg, tk_ty_vec(), ty_f64(), 0);
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        emit_line(&mut cg, "ae_vec " + tmp + " = ae_vec_new((int64_t)sizeof(double), NULL);");
+        return ev_val(tmp, vty, 1, 0);
+    }
+    if name == "push" && acount == 2 {
+        let v = emit_field_lval_target(ast, &mut cg, ast.items[astart]);
+        let ety = cg.ty_elem[v.ty];
+        let val = emit_expr(ast, &mut cg, ast.items[astart + 1], ety);
+        let stored = move_or_clone_for_store(&mut cg, &val, ety);
+        let etmp_own = next_tmp(&mut cg);
+        let etmp = slice_view(etmp_own, 0, len(etmp_own));
+        let _cty = c_ty(&mut cg, ety);
+        emit_line(&mut cg, _cty + " " + etmp + " = " + stored + ";");
+        var ptr_e = "&" + v.expr;
+        if cg.ty_kind[v.ty] == tk_ty_vec_mut() { ptr_e = copy_str(v.expr); }
+        emit_line(&mut cg, "ae_vec_push(" + ptr_e + ", &" + etmp + ");");
+        return ev_val("((ae_unit_t){0})", ty_void(), 0, 0);
+    }
+    if name == "pop" && acount == 1 {
+        let v = emit_field_lval_target(ast, &mut cg, ast.items[astart]);
+        var ptr_e = "&" + v.expr;
+        if cg.ty_kind[v.ty] == tk_ty_vec_mut() { ptr_e = copy_str(v.expr); }
+        emit_line(&mut cg, "ae_vec_pop(" + ptr_e + ", " + to_string(ln) + ", 1);");
+        return ev_val("((ae_unit_t){0})", ty_void(), 0, 0);
+    }
+    if name == "exit" && acount == 1 {
+        let c = emit_expr(ast, &mut cg, ast.items[astart], ty_i64());
+        emit_line(&mut cg, "exit((int)(" + c.expr + "));");
+        return ev_val("((ae_unit_t){0})", ty_void(), 0, 0);
+    }
+    if (name == "sqrt" || name == "exp" || name == "log" || name == "sin" || name == "cos" || name == "floor" || name == "ceil" || name == "round") && acount == 1 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_f64());
+        return ev_val(name + "(" + a.expr + ")", ty_f64(), 0, 0);
+    }
+    if name == "abs" && acount == 1 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_f64());
+        return ev_val("fabs(" + a.expr + ")", ty_f64(), 0, 0);
+    }
+    if (name == "pow" || name == "atan2") && acount == 2 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_f64());
+        let b = emit_expr(ast, &mut cg, ast.items[astart + 1], ty_f64());
+        return ev_val(name + "(" + a.expr + ", " + b.expr + ")", ty_f64(), 0, 0);
+    }
+    if name == "min" && acount == 2 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_f64());
+        let b = emit_expr(ast, &mut cg, ast.items[astart + 1], ty_f64());
+        return ev_val("fmin(" + a.expr + ", " + b.expr + ")", ty_f64(), 0, 0);
+    }
+    if name == "max" && acount == 2 {
+        let a = emit_expr(ast, &mut cg, ast.items[astart], ty_f64());
+        let b = emit_expr(ast, &mut cg, ast.items[astart + 1], ty_f64());
+        return ev_val("fmax(" + a.expr + ", " + b.expr + ")", ty_f64(), 0, 0);
+    }
+
+    let fi = find_fn(&mut cg, name);
+    if fi < 0 {
+        cg.err = "unknown function: " + copy_str(name);
+        return ev_val("0", ty_i64(), 0, 0);
+    }
+    return emit_user_fn_call(ast, &mut cg, fi, "", astart, acount);
+}
+
+fn emit_user_fn_call(ast: &Ast, cg: &mut Cg, fi: i64, first_arg: &string, astart: i64, acount: i64) -> EVal {
+    let pb = cg.f_pstart[fi];
+    let pc = cg.f_pcount[fi];
+    var args_c: vec[string] = vec[];
+    var arg_offset = 0;
+    if len(first_arg) > 0 {
+        push(args_c, first_arg);
+        arg_offset = 1;
+    }
+    for i in 0..acount {
+        var want_ty = ty_i64();
+        if i + arg_offset < pc {
+            want_ty = cg.fp_tys[pb + i + arg_offset];
+        }
+        let av = emit_expr(ast, &mut cg, ast.items[astart + i], want_ty);
+        let want_owned = is_owned_ty(&mut cg, want_ty);
+        if cg.ty_kind[want_ty] == tk_ty_strview() {
+            push(args_c, as_str_view(&av));
+        } else if want_owned {
+            push(args_c, move_or_clone_for_store(&mut cg, &av, want_ty));
+        } else {
+            push(args_c, av.expr);
+        }
+    }
+    var call_s = cg_f_cname(&mut cg, fi) + "(";
+    for i in 0..len(args_c) {
+        if i > 0 { call_s += ", "; }
+        call_s += copy_str(args_c[i]);
+    }
+    call_s += ")";
+    let ret = cg.f_ret[fi];
+    if ret == ty_void() {
+        emit_line(&mut cg, call_s + ";");
+        return ev_val("((ae_unit_t){0})", ty_void(), 0, 0);
+    } else {
+        let tmp_own = next_tmp(&mut cg);
+        let tmp = slice_view(tmp_own, 0, len(tmp_own));
+        let _cty = c_ty(&mut cg, ret);
+        emit_line(&mut cg, _cty + " " + tmp + " = " + call_s + ";");
+        var owned = 0;
+        if is_owned_ty(&mut cg, ret) { owned = 1; }
+        return ev_val(tmp, ret, owned, 0);
+    }
+}
+
+// ---------------------------------------------------------------- statements & blocks
+
+fn emit_block_stmts(ast: &Ast, cg: &mut Cg, block_node: i64) {
+    let prev_depth = cg.scope_depth;
+    cg.scope_depth = cg.scope_depth + 1;
+    let ss = ast.na[block_node];
+    let sc = ast.nb[block_node];
+    for i in 0..sc {
+        if len(cg.err) > 0 { break; }
+        emit_stmt(ast, &mut cg, ast.items[ss + i]);
+    }
+    release_locals_down_to(&mut cg, cg.scope_depth, true);
+    cg.scope_depth = prev_depth;
+}
+
+fn emit_stmt(ast: &Ast, cg: &mut Cg, node: i64) {
+    if len(cg.err) > 0 { return; }
+    let k = ast.nk[node];
+    let ln = ast.nd[node];
+
+    if k == n_block() {
+        emit_line(&mut cg, "{");
+        cg.indent = cg.indent + 1;
+        emit_block_stmts(ast, &mut cg, node);
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_let() {
+        let name = ast.ns[node];
+        let ty_node = ast.nb[node];
+        var hint = -1;
+        if ty_node >= 0 { hint = resolve_type_node(ast, &mut cg, ty_node); }
+        let val = emit_expr(ast, &mut cg, ast.nc[node], hint);
+        var vty = val.ty;
+        if hint >= 0 { vty = hint; }
+        let cname_own = next_var(&mut cg);
+        let cname = slice_view(cname_own, 0, len(cname_own));
+        let init_c = move_or_clone_for_store(&mut cg, &val, vty);
+        let _cty = c_val_ty(&mut cg, vty);
+        emit_line(&mut cg, _cty + " " + cname + " = " + init_c + ";");
+        add_local(&mut cg, name, cname, vty);
+        return;
+    }
+    if k == n_assign() {
+        let target_node = ast.na[node];
+        let op = ast.nb[node];
+        let rhs_node = ast.nc[node];
+        if ast.nk[target_node] == n_index() {
+            let base = emit_field_lval_target(ast, &mut cg, ast.na[target_node]);
+            let idx = emit_expr(ast, &mut cg, ast.nb[target_node], ty_i64());
+            let bk = cg.ty_kind[base.ty];
+            if bk == tk_ty_array() {
+                let ety = cg.ty_elem[base.ty];
+                let alen = cg.ty_len[base.ty];
+                let rhs = emit_expr(ast, &mut cg, rhs_node, ety);
+                let lval = base.expr + ".data[ae_arr_index(" + idx.expr + ", " + to_string(alen) + ", " + to_string(ln) + ", 1)]";
+                emit_scalar_assign(&mut cg, lval, op, rhs.expr, ety, ln);
+                return;
+            }
+            if bk == tk_ty_vec() || bk == tk_ty_vec_mut() {
+                let ety = cg.ty_elem[base.ty];
+                let rhs = emit_expr(ast, &mut cg, rhs_node, ety);
+                let stored = move_or_clone_for_store(&mut cg, &rhs, ety);
+                let etmp_own = next_tmp(&mut cg);
+                let etmp = slice_view(etmp_own, 0, len(etmp_own));
+                let _cty = c_ty(&mut cg, ety);
+                emit_line(&mut cg, _cty + " " + etmp + " = " + stored + ";");
+                var ptr_e = "&" + base.expr;
+                if bk == tk_ty_vec_mut() { ptr_e = copy_str(base.expr); }
+                emit_line(&mut cg, "ae_vec_set(" + ptr_e + ", " + idx.expr + ", &" + etmp + ", " + to_string(ln) + ", 1);");
+                return;
+            }
+        }
+        let lhs = emit_field_lval_target(ast, &mut cg, target_node);
+        let rhs = emit_expr(ast, &mut cg, rhs_node, lhs.ty);
+        if op == tk_pluseq() && lhs.ty == ty_str() {
+            let tmp_own = next_tmp(&mut cg);
+            let tmp = slice_view(tmp_own, 0, len(tmp_own));
+            emit_line(&mut cg, "ae_str " + tmp + " = ae_str_concat(ae_str_view(" + lhs.expr + "), " + as_str_view(&rhs) + ");");
+            emit_release_expr(&mut cg, lhs.expr, lhs.ty);
+            emit_line(&mut cg, lhs.expr + " = " + tmp + ";");
+            return;
+        }
+        if op == tk_equal() && is_owned_ty(&mut cg, lhs.ty) {
+            let stored = move_or_clone_for_store(&mut cg, &rhs, lhs.ty);
+            let tmp_own = next_tmp(&mut cg);
+            let tmp = slice_view(tmp_own, 0, len(tmp_own));
+            let _cty = c_ty(&mut cg, lhs.ty);
+            emit_line(&mut cg, _cty + " " + tmp + " = " + stored + ";");
+            emit_release_expr(&mut cg, lhs.expr, lhs.ty);
+            emit_line(&mut cg, lhs.expr + " = " + tmp + ";");
+            return;
+        }
+        emit_scalar_assign(&mut cg, lhs.expr, op, rhs.expr, lhs.ty, ln);
+        return;
+    }
+    if k == n_ptr_store() {
+        let ptr_v = emit_expr(ast, &mut cg, ast.na[node], -1);
+        let pty = cg.ty_elem[ptr_v.ty];
+        let val_v = emit_expr(ast, &mut cg, ast.nb[node], pty);
+        let stored = move_or_clone_for_store(&mut cg, &val_v, pty);
+        emit_line(&mut cg, "*(" + ptr_v.expr + ") = " + stored + ";");
+        return;
+    }
+    if k == n_print() {
+        let v = emit_expr(ast, &mut cg, ast.na[node], -1);
+        if v.ty == ty_str() || v.ty == ty_strview() {
+            emit_line(&mut cg, "ae_print_str(" + as_str_view(&v) + ");");
+        } else if is_int_ty(v.ty) {
+            if is_unsigned_int_ty(v.ty) {
+                emit_line(&mut cg, "ae_print_u64((uint64_t)(" + v.expr + "));");
+            } else {
+                emit_line(&mut cg, "ae_print_i64((int64_t)(" + v.expr + "));");
+            }
+        } else if is_float_ty(v.ty) {
+            emit_line(&mut cg, "ae_print_f64((double)(" + v.expr + "));");
+        } else if v.ty == ty_bool() {
+            emit_line(&mut cg, "ae_print_bool(" + v.expr + ");");
+        } else if v.ty == ty_char() {
+            emit_line(&mut cg, "ae_print_char(" + v.expr + ");");
+        } else {
+            cg.err = "cannot print value of this type";
+        }
+        return;
+    }
+    if k == n_assert() {
+        let v = emit_expr(ast, &mut cg, ast.na[node], ty_bool());
+        emit_line(&mut cg, "if (!(" + v.expr + ")) ae_trap(\"assertion failed\", " + to_string(ln) + ", 1);");
+        return;
+    }
+    if k == n_return() {
+        let e = ast.na[node];
+        if e >= 0 && cg.cur_ret_ty != ty_void() {
+            let v = emit_expr(ast, &mut cg, e, cg.cur_ret_ty);
+            let rval = move_or_clone_for_store(&mut cg, &v, cg.cur_ret_ty);
+            let rtmp_own = next_tmp(&mut cg);
+            let rtmp = slice_view(rtmp_own, 0, len(rtmp_own));
+            let _cty = c_ty(&mut cg, cg.cur_ret_ty);
+            emit_line(&mut cg, _cty + " " + rtmp + " = " + rval + ";");
+            release_locals_down_to(&mut cg, 1, false);
+            emit_line(&mut cg, "return " + rtmp + ";");
+        } else {
+            if e >= 0 {
+                let _v = emit_expr(ast, &mut cg, e, -1);
+            }
+            release_locals_down_to(&mut cg, 1, false);
+            emit_line(&mut cg, "return;");
+        }
+        return;
+    }
+    if k == n_break() {
+        if len(cg.loop_depths) > 0 {
+            let ld = cg.loop_depths[len(cg.loop_depths) - 1];
+            release_locals_down_to(&mut cg, ld, false);
+        }
+        emit_line(&mut cg, "break;");
+        return;
+    }
+    if k == n_continue() {
+        if len(cg.loop_depths) > 0 {
+            let ld = cg.loop_depths[len(cg.loop_depths) - 1];
+            release_locals_down_to(&mut cg, ld, false);
+        }
+        emit_line(&mut cg, "continue;");
+        return;
+    }
+    if k == n_if() {
+        let cond = emit_expr(ast, &mut cg, ast.na[node], ty_bool());
+        emit_line(&mut cg, "if (" + cond.expr + ") {");
+        cg.indent = cg.indent + 1;
+        emit_block_stmts(ast, &mut cg, ast.nb[node]);
+        cg.indent = cg.indent - 1;
+        let enode = ast.nc[node];
+        if enode >= 0 {
+            emit_line(&mut cg, "} else {");
+            cg.indent = cg.indent + 1;
+            if ast.nk[enode] == n_if() {
+                emit_stmt(ast, &mut cg, enode);
+            } else {
+                emit_block_stmts(ast, &mut cg, enode);
+            }
+            cg.indent = cg.indent - 1;
+        }
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_while() {
+        emit_line(&mut cg, "while (1) {");
+        cg.indent = cg.indent + 1;
+        let cond = emit_expr(ast, &mut cg, ast.na[node], ty_bool());
+        emit_line(&mut cg, "if (!(" + cond.expr + ")) break;");
+        push(cg.loop_depths, cg.scope_depth + 1);
+        emit_block_stmts(ast, &mut cg, ast.nb[node]);
+        pop(cg.loop_depths);
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_for_range() {
+        let vname = ast.ns[node];
+        let st = emit_expr(ast, &mut cg, ast.na[node], ty_i64());
+        let en = emit_expr(ast, &mut cg, ast.nb[node], ty_i64());
+        let st_t_own = next_tmp(&mut cg);
+        let st_t = slice_view(st_t_own, 0, len(st_t_own));
+        let en_t_own = next_tmp(&mut cg);
+        let en_t = slice_view(en_t_own, 0, len(en_t_own));
+        let cname_own = next_var(&mut cg);
+        let cname = slice_view(cname_own, 0, len(cname_own));
+        emit_line(&mut cg, "{");
+        cg.indent = cg.indent + 1;
+        emit_line(&mut cg, "int64_t " + st_t + " = " + st.expr + ";");
+        emit_line(&mut cg, "int64_t " + en_t + " = " + en.expr + ";");
+        emit_line(&mut cg, "for (int64_t " + cname + " = " + st_t + "; " + cname + " < " + en_t + "; " + cname + "++) {");
+        cg.indent = cg.indent + 1;
+        let prev_d = cg.scope_depth;
+        cg.scope_depth = cg.scope_depth + 1;
+        add_local(&mut cg, vname, cname, ty_i64());
+        push(cg.loop_depths, cg.scope_depth + 1);
+        emit_block_stmts(ast, &mut cg, ast.nc[node]);
+        pop(cg.loop_depths);
+        release_locals_down_to(&mut cg, cg.scope_depth, true);
+        cg.scope_depth = prev_d;
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_for_in() {
+        let vname = ast.ns[node];
+        let iter_v = emit_lval_expr(ast, &mut cg, ast.na[node]);
+        let ik = cg.ty_kind[iter_v.ty];
+        if ik == tk_ty_array() || ik == tk_ty_array_ref() {
+            var arr_ty = iter_v.ty;
+            var arr_ptr = "&" + iter_v.expr;
+            if ik == tk_ty_array_ref() {
+                arr_ty = cg.ty_elem[iter_v.ty];
+                arr_ptr = copy_str(iter_v.expr);
+            }
+            let ety = cg.ty_elem[arr_ty];
+            let alen = cg.ty_len[arr_ty];
+            let ptmp_own = next_tmp(&mut cg);
+            let ptmp = slice_view(ptmp_own, 0, len(ptmp_own));
+            let idx_own = next_tmp(&mut cg);
+            let idx = slice_view(idx_own, 0, len(idx_own));
+            let cname_own = next_var(&mut cg);
+            let cname = slice_view(cname_own, 0, len(cname_own));
+            emit_line(&mut cg, "{");
+            cg.indent = cg.indent + 1;
+            let _aty = c_ty(&mut cg, arr_ty);
+            emit_line(&mut cg, "const " + _aty + " *" + ptmp + " = " + arr_ptr + ";");
+            emit_line(&mut cg, "for (int64_t " + idx + " = 0; " + idx + " < " + to_string(alen) + "; " + idx + "++) {");
+            cg.indent = cg.indent + 1;
+            let prev_d = cg.scope_depth;
+            cg.scope_depth = cg.scope_depth + 1;
+            let _cty = c_ty(&mut cg, ety);
+            emit_line(&mut cg, _cty + " " + cname + " = " + ptmp + "->data[" + idx + "];");
+            add_local(&mut cg, vname, cname, ety);
+            push(cg.loop_depths, cg.scope_depth + 1);
+            emit_block_stmts(ast, &mut cg, ast.nb[node]);
+            pop(cg.loop_depths);
+            release_locals_down_to(&mut cg, cg.scope_depth, true);
+            cg.scope_depth = prev_d;
+            cg.indent = cg.indent - 1;
+            emit_line(&mut cg, "}");
+            cg.indent = cg.indent - 1;
+            emit_line(&mut cg, "}");
+            return;
+        }
+        var ety = ty_i64();
+        var vec_ptr = "";
+        var release_temp = "";
+        emit_line(&mut cg, "{");
+        cg.indent = cg.indent + 1;
+        if ik == tk_ty_vec() {
+            ety = cg.ty_elem[iter_v.ty];
+            if iter_v.owned == 1 {
+                let vtmp_own = next_tmp(&mut cg);
+                let vtmp = slice_view(vtmp_own, 0, len(vtmp_own));
+                emit_line(&mut cg, "ae_vec " + vtmp + " = " + iter_v.expr + ";");
+                vec_ptr = "&" + vtmp;
+                release_temp = copy_str(vtmp);
+            } else {
+                vec_ptr = "&" + iter_v.expr;
+            }
+        } else if ik == tk_ty_vec_ref() || ik == tk_ty_vec_mut() {
+            ety = cg.ty_elem[iter_v.ty];
+            vec_ptr = copy_str(iter_v.expr);
+        } else {
+            cg.err = "for-in expects a vector";
+            return;
+        }
+        let ptmp_own = next_tmp(&mut cg);
+        let ptmp = slice_view(ptmp_own, 0, len(ptmp_own));
+        let idx_own = next_tmp(&mut cg);
+        let idx = slice_view(idx_own, 0, len(idx_own));
+        let cname_own = next_var(&mut cg);
+        let cname = slice_view(cname_own, 0, len(cname_own));
+        emit_line(&mut cg, "const ae_vec *" + ptmp + " = " + vec_ptr + ";");
+        emit_line(&mut cg, "for (int64_t " + idx + " = 0; " + idx + " < " + ptmp + "->len; " + idx + "++) {");
+        cg.indent = cg.indent + 1;
+        let prev_d = cg.scope_depth;
+        cg.scope_depth = cg.scope_depth + 1;
+        let elem_ptr_expr = "(*((const " + c_ty(&mut cg, ety) + " *)(" + ptmp + "->data + " + idx + " * " + ptmp + "->elem_size)))";
+        if ety == ty_str() {
+            emit_line(&mut cg, "ae_str " + cname + " = ae_str_view(" + elem_ptr_expr + ");");
+            add_local(&mut cg, vname, cname, ty_strview());
+        } else {
+            let _cty = c_ty(&mut cg, ety);
+            emit_line(&mut cg, _cty + " " + cname + " = " + elem_ptr_expr + ";");
+            add_local(&mut cg, vname, cname, ety);
+        }
+        push(cg.loop_depths, cg.scope_depth + 1);
+        emit_block_stmts(ast, &mut cg, ast.nb[node]);
+        pop(cg.loop_depths);
+        release_locals_down_to(&mut cg, cg.scope_depth, true);
+        cg.scope_depth = prev_d;
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        if len(release_temp) > 0 {
+            emit_line(&mut cg, "ae_vec_release(&" + release_temp + ");");
+        }
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_match() {
+        let subj = emit_expr(ast, &mut cg, ast.na[node], -1);
+        let stmp_own = next_tmp(&mut cg);
+        let stmp = slice_view(stmp_own, 0, len(stmp_own));
+        emit_line(&mut cg, "{");
+        cg.indent = cg.indent + 1;
+        let s_stored = move_or_clone_for_store(&mut cg, &subj, subj.ty);
+        let _cty = c_ty(&mut cg, subj.ty);
+        emit_line(&mut cg, _cty + " " + stmp + " = " + s_stored + ";");
+        let astart = ast.nb[node];
+        let acount = ast.nc[node];
+        for i in 0..acount {
+            let arm = ast.items[astart + i];
+            let pat = ast.ns[arm];
+            let pvs = ast.nb[arm];
+            let pvc = ast.nc[arm];
+            let body = ast.na[arm];
+            var cond = "1";
+            var v_idx = -1;
+            var eid = -1;
+            if pat == "_" {
+                cond = "1";
+            } else if cg.ty_kind[subj.ty] == tk_ty_enum() {
+                eid = cg.ty_elem[subj.ty];
+                let vb = cg.e_vstart[eid];
+                let vc = cg.e_vcount[eid];
+                // Split "Enum::Variant" -> variant name after "::"
+                var vname = copy_str(pat);
+                match find(pat, "::") {
+                    IntResult::Ok(pos) => { vname = slice(pat, pos + 2, len(pat)); }
+                    IntResult::Err(_) => {}
+                }
+                for j in 0..vc {
+                    if cg.ev_names[vb + j] == vname { v_idx = j; break; }
+                }
+                cond = stmp + ".tag == " + to_string(v_idx);
+            } else {
+                cond = stmp + " == " + pat;
+            }
+            if i == 0 {
+                emit_line(&mut cg, "if (" + cond + ") {");
+            } else {
+                emit_line(&mut cg, "} else if (" + cond + ") {");
+            }
+            cg.indent = cg.indent + 1;
+            let prev_d = cg.scope_depth;
+            cg.scope_depth = cg.scope_depth + 1;
+            if eid >= 0 && v_idx >= 0 && pvc > 0 {
+                let pb = cg.ev_pstart[cg.e_vstart[eid] + v_idx];
+                for p in 0..pvc {
+                    let bnode = ast.items[pvs + p];
+                    let bname = ast.ns[bnode];
+                    if bname != "_" {
+                        let pty = cg.ep_tys[pb + p];
+                        let cname_own = next_var(&mut cg);
+                        let cname = slice_view(cname_own, 0, len(cname_own));
+                        let src_f = stmp + ".data.v" + to_string(v_idx) + ".f" + to_string(p);
+                        if pty == ty_str() {
+                            emit_line(&mut cg, "ae_str " + cname + " = ae_str_view(" + src_f + ");");
+                            add_local(&mut cg, bname, cname, ty_strview());
+                        } else {
+                            let _pcty = c_ty(&mut cg, pty);
+                            emit_line(&mut cg, _pcty + " " + cname + " = " + src_f + ";");
+                            add_local(&mut cg, bname, cname, pty);
+                        }
+                    }
+                }
+            }
+            emit_block_stmts(ast, &mut cg, body);
+            release_locals_down_to(&mut cg, cg.scope_depth, true);
+            cg.scope_depth = prev_d;
+            cg.indent = cg.indent - 1;
+        }
+        if acount > 0 { emit_line(&mut cg, "}"); }
+        if is_owned_ty(&mut cg, subj.ty) {
+            emit_release_expr(&mut cg, stmp, subj.ty);
+        }
+        cg.indent = cg.indent - 1;
+        emit_line(&mut cg, "}");
+        return;
+    }
+    if k == n_expr_stmt() {
+        let v = emit_expr(ast, &mut cg, ast.na[node], -1);
+        if v.owned == 1 && is_owned_ty(&mut cg, v.ty) {
+            emit_release_expr(&mut cg, v.expr, v.ty);
+        }
+        return;
+    }
+    cg.err = "unsupported statement";
+}
+
+fn emit_scalar_assign(cg: &mut Cg, lval: &string, op: i64, rhs_expr: &string, ty: i64, ln: i64) {
+    if op == tk_equal() {
+        emit_line(&mut cg, lval + " = " + rhs_expr + ";");
+        return;
+    }
+    let lc_own = to_string(ln) + ", 1";
+    let lc = slice_view(lc_own, 0, len(lc_own));
+    if ty == ty_i64() {
+        if op == tk_pluseq() { emit_line(&mut cg, lval + " = ae_add(" + lval + ", " + rhs_expr + ", " + lc + ");"); return; }
+        if op == tk_minuseq() { emit_line(&mut cg, lval + " = ae_sub(" + lval + ", " + rhs_expr + ", " + lc + ");"); return; }
+        if op == tk_stareq() { emit_line(&mut cg, lval + " = ae_mul(" + lval + ", " + rhs_expr + ", " + lc + ");"); return; }
+        if op == tk_slasheq() { emit_line(&mut cg, lval + " = ae_div(" + lval + ", " + rhs_expr + ", " + lc + ");"); return; }
+        if op == tk_percenteq() { emit_line(&mut cg, lval + " = ae_mod(" + lval + ", " + rhs_expr + ", " + lc + ");"); return; }
+    }
+    if op == tk_pluseq() { emit_line(&mut cg, lval + " += " + rhs_expr + ";"); return; }
+    if op == tk_minuseq() { emit_line(&mut cg, lval + " -= " + rhs_expr + ";"); return; }
+    if op == tk_stareq() { emit_line(&mut cg, lval + " *= " + rhs_expr + ";"); return; }
+    if op == tk_slasheq() { emit_line(&mut cg, lval + " /= " + rhs_expr + ";"); return; }
+    if op == tk_percenteq() { emit_line(&mut cg, lval + " %= " + rhs_expr + ";"); return; }
+}
+
+fn emit_all_functions(ast: &Ast, cg: &mut Cg) {
+    var has_main = false;
+    for fi in 0..len(cg.f_names) {
+        if len(cg.err) > 0 { break; }
+        let fnode = cg.f_node[fi];
+        let body = ast.nd[fnode];
+        if body < 0 { continue; }
+        if cg.f_is_main[fi] == 1 { has_main = true; }
+        cg.cur_self_sid = cg.f_owner[fi];
+        cg.cur_ret_ty = cg.f_ret[fi];
+        cg.cur_is_main = cg.f_is_main[fi];
+        cg.scope_depth = 1;
+        cg.indent = 1;
+
+        let ret_s = c_ty(&mut cg, cg.f_ret[fi]);
+        let cname = cg_f_cname(&mut cg, fi);
+        let pb = cg.f_pstart[fi];
+        let pc = cg.f_pcount[fi];
+        var sig = "static " + ret_s + " " + cname + "(";
+        if pc == 0 {
+            sig += "void";
+        } else {
+            for j in 0..pc {
+                if j > 0 { sig += ", "; }
+                let pty = cg.fp_tys[pb + j];
+                let pname = cg_fp_name(&mut cg, pb + j);
+                let lcname_own = next_var(&mut cg);
+                let lcname = slice_view(lcname_own, 0, len(lcname_own));
+                sig += c_ty(&mut cg, pty) + " " + lcname;
+                add_local(&mut cg, pname, lcname, pty);
+            }
+        }
+        sig += ") {\n";
+        emit_body_raw(&mut cg, sig);
+        emit_block_stmts(ast, &mut cg, body);
+        release_locals_down_to(&mut cg, 1, true);
+        if cg.f_ret[fi] == ty_void() {
+            emit_line(&mut cg, "return;");
+        } else {
+            emit_line(&mut cg, "ae_trap(\"function exited without return\", 0, 0);");
+        }
+        emit_body_raw(&mut cg, "}\n\n");
+        cg.cur_self_sid = -1;
+    }
+    if has_main {
+        emit_body_raw(&mut cg, "int main(void) {\n    ae_user_main();\n    if (fflush(stdout) == EOF) return 1;\n    return 0;\n}\n");
+    } else if len(cg.err) == 0 {
+        cg.err = "program has no main function";
+    }
+}
+
+fn join_vec(parts: &vec[string]) -> string {
+    return join(parts, "");
+}
+
+fn compile_source_to_c(src: &string) -> ReadResult {
+    let tk = scan_tokens(src);
+    var ast = ast_new();
+    let root = p_module(src, &tk, &mut ast);
+    if len(ast.err) > 0 || root < 0 {
+        return ReadResult::Err(copy_str(ast.err));
+    }
+    var cg = cg_new();
+    emit_runtime_preamble(&mut cg);
+    collect_decls(&ast, &mut cg, root);
+    if len(cg.err) > 0 { return ReadResult::Err(copy_str(cg.err)); }
+    emit_struct_and_enum_defs(&mut cg);
+    emit_all_functions(&ast, &mut cg);
+    if len(cg.err) > 0 { return ReadResult::Err(copy_str(cg.err)); }
+    emit_array_typedefs(&mut cg);
+    emit_drop_thunks_and_fn_decls(&mut cg);
+    let full = join_vec(&cg.hdr_parts) + join_vec(&cg.body_parts);
+    return ReadResult::Ok(full);
+}
+
+// ---------------------------------------------------------------- host C compiler invocation
+
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(v) => { return v == "Windows_NT"; }
+        ReadResult::Err(_) => { return false; }
+    }
+}
+
+fn cc_is_msvc(cc: &string) -> bool {
+    return cc == "cl" || str_ends_with(cc, "\\cl") || str_ends_with(cc, "/cl") || str_ends_with(cc, "cl.exe");
+}
+
+fn probe_cc(candidate: &string) -> bool {
+    var probe_args = strvec_new();
+    if !cc_is_msvc(candidate) {
+        push(probe_args, "--version");
+    }
+    match run_command(candidate, probe_args) {
+        CommandResult::Ok(_) => { return true; }
+        CommandResult::Err(msg) => {
+            if str_starts_with(msg, "cannot start") { return false; }
+            return true;
+        }
+    }
+}
+
+fn find_c_compiler() -> string {
+    match env("AE_CC") {
+        ReadResult::Ok(v) => {
+            if len(v) > 0 { return copy_str(v); }
+        }
+        ReadResult::Err(_) => {}
+    }
+    if probe_cc("gcc") { return "gcc"; }
+    if probe_cc("cc") { return "cc"; }
+    if probe_cc("clang") { return "clang"; }
+    if probe_cc("cl") { return "cl"; }
+    return "gcc";
+}
+
+fn invoke_c_compiler(cc: &string, c_path: &string, out_path: &string) -> ReadResult {
+    var args_v = strvec_new();
+    if cc_is_msvc(cc) {
+        push(args_v, "/nologo");
+        push(args_v, "/std:c11");
+        push(args_v, "/Fe:" + out_path);
+        push(args_v, c_path);
+    } else {
+        push(args_v, "-std=c11");
+        push(args_v, "-O0");
+        push(args_v, c_path);
+        push(args_v, "-o");
+        push(args_v, out_path);
+        if !is_windows() {
+            push(args_v, "-lm");
+        }
+    }
+    match run_command(cc, args_v) {
+        CommandResult::Ok(res) => {
+            if res.status == 0 {
+                return ReadResult::Ok(copy_str(res.output));
+            }
+            return ReadResult::Err("C compiler exited " + to_string(res.status) + ": " + res.output);
+        }
+        CommandResult::Err(reason) => {
+            return ReadResult::Err("C compiler failed (" + cc + "): " + reason);
+        }
+    }
+}
+
+fn build_file(input_path: &string, out_path: &string) -> bool {
+    var src = "";
+    match try_read_file(input_path) {
+        ReadResult::Ok(t) => { src = copy_str(t); }
+        ReadResult::Err(r) => {
+            print("error reading " + input_path + ": " + r);
+            return false;
+        }
+    }
+    var c_src = "";
+    match compile_source_to_c(src) {
+        ReadResult::Ok(c) => { c_src = copy_str(c); }
+        ReadResult::Err(e) => {
+            print("compile error: " + e);
+            return false;
+        }
+    }
+    let c_path_own = out_path + ".ae_tmp.c";
+    let c_path = slice_view(c_path_own, 0, len(c_path_own));
+    match try_write_file(c_path, c_src) {
+        WriteResult::Ok(_) => {}
+        WriteResult::Err(r) => {
+            print("error writing " + c_path + ": " + r);
+            return false;
+        }
+    }
+    let cc = find_c_compiler();
+    let compiled = invoke_c_compiler(cc, c_path, out_path);
+    let _rm = try_remove_file(c_path);
+    match compiled {
+        ReadResult::Ok(_) => { return true; }
+        ReadResult::Err(msg) => {
+            print(msg);
+            return false;
+        }
+    }
+}
+
+fn temp_dir() -> string {
+    if is_windows() {
+        match env("TEMP") {
+            ReadResult::Ok(v) => { if len(v) > 0 { return copy_str(v); } }
+            ReadResult::Err(_) => {}
+        }
+        match env("TMP") {
+            ReadResult::Ok(v) => { if len(v) > 0 { return copy_str(v); } }
+            ReadResult::Err(_) => {}
+        }
+        return ".";
+    }
+    match env("TMPDIR") {
+        ReadResult::Ok(v) => { if len(v) > 0 { return copy_str(v); } }
+        ReadResult::Err(_) => {}
+    }
+    return "/tmp";
+}
+
+fn print_captured_output(out: &string) {
+    let n = len(out);
+    if n == 0 { return; }
+    let bs = bytes(out);
+    var cleaned = "";
+    var i = 0;
+    while i < n {
+        let b = bs[i];
+        if b == 13 && i + 1 < n && bs[i + 1] == 10 {
+            i = i + 1;
+        } else {
+            let w = utf8_width(b);
+            cleaned += slice(out, i, i + w);
+            i = i + w;
+        }
+    }
+    let cn = len(cleaned);
+    if cn == 0 { return; }
+    let cbs = bytes(cleaned);
+    if cbs[cn - 1] == 10 {
+        print(slice(cleaned, 0, cn - 1));
+    } else {
+        print(cleaned);
+    }
+}
+
+fn run_file(input_path: &string) -> i64 {
+    let tdir = temp_dir();
+    let stem = path_join(tdir, "ae_drv_run_" + to_string(now_ms()));
+    var exe_path = copy_str(stem);
+    if is_windows() { exe_path = stem + ".exe"; }
+    if !build_file(input_path, exe_path) {
+        return 1;
+    }
+    let empty_args = strvec_new();
+    let res = run_command(exe_path, empty_args);
+    let _rm = try_remove_file(exe_path);
+    match res {
+        CommandResult::Ok(finished) => {
+            print_captured_output(finished.output);
+            return finished.status;
+        }
+        CommandResult::Err(msg) => {
+            if len(msg) > 0 { print_captured_output(msg); }
+            return 1;
+        }
+    }
+}
+
+fn main() {
+    let argv = args();
+    let argc = len(argv);
+    if argc < 2 {
+        print("usage: driver <emit-c|build|run> <file.ae> [-o <output>]");
+        exit(2);
+    }
+    let cmd = argv[1];
+    if cmd == "emit-c" {
+        if argc < 3 {
+            print("usage: driver emit-c <file.ae>");
+            exit(2);
+        }
+        match try_read_file(argv[2]) {
+            ReadResult::Ok(src) => {
+                match compile_source_to_c(src) {
+                    ReadResult::Ok(c_src) => { print_captured_output(c_src); }
+                    ReadResult::Err(e) => { print("compile error: " + e); exit(1); }
+                }
+            }
+            ReadResult::Err(r) => { print("cannot read " + argv[2] + ": " + r); exit(1); }
+        }
+        return;
+    }
+    if cmd == "build" {
+        if argc < 5 || argv[3] != "-o" {
+            print("usage: driver build <file.ae> -o <output>");
+            exit(2);
+        }
+        if !build_file(argv[2], argv[4]) { exit(1); }
+        return;
+    }
+    if cmd == "run" {
+        if argc < 3 {
+            print("usage: driver run <file.ae>");
+            exit(2);
+        }
+        let code = run_file(argv[2]);
+        if code != 0 { exit(code); }
+        return;
+    }
+    if argc >= 4 && argv[2] == "-o" {
+        if !build_file(argv[1], argv[3]) { exit(1); }
+        return;
+    }
+    let code = run_file(argv[1]);
+    if code != 0 { exit(code); }
+}
