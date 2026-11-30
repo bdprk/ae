@@ -5,7 +5,7 @@ Status: describes the implemented language (2026-11-26). Wildcard `_` arms/paylo
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Exhaustiveness Is Not Optional**: a `match` must cover every variant (and nested variant combination) of the matched enum. Wildcard `_` is supported as a catch-all arm (`_ => { ... }`) or in payload positions (`Color::Custom(r, _)`), and every arm is checked for exhaustiveness, reachability, and redundancy: missing combinations, arms shadowed by an earlier `_` or nested wildcard, and redundant `_` arms when all cases are already covered are compile-time rejections.
+1. **Exhaustiveness Is Not Optional**: a `match` must cover every variant (and nested variant combination) of the matched enum. Wildcard `_` is supported as a catch-all arm (`_ => { ... }`) or in payload positions (`Color::Custom(r, _)`), and every arm is checked for exhaustiveness, reachability, and redundancy: missing combinations, arms shadowed by an earlier `_` or nested wildcard, and redundant `_` arms when all cases are already covered are compile-time rejections. [R:patterns.exhaustive]
 2. **Bindings Borrow, Never Move**: a pattern binding is a read-only binding (including directly-bound non-Copy enum payloads such as `Outer::Wrap(inner)`); payloads cannot be moved out or returned from the arm. Ownership of the whole enum is the only ownership there is.
 3. **The Subject Is Borrowed for the Match**: while the `match` runs, the subject variable cannot be moved or reassigned as a whole. Rebinding other variables is unaffected.
 
@@ -43,7 +43,7 @@ match at {
     IntResult::Err(reason) => { print(reason); }
 }
 ```
-- The subject must be a **bare enum variable**. Every variant (and nested variant combination) must be covered: missing variants/combinations (`match is not exhaustive: 'Outer::Wrap(Inner::B)' is not handled`), duplicate arms, wrong-enum variants, unreachable arms after `_` or an earlier nested wildcard (`unreachable match arm after wildcard '_'`), and redundant `_` when all cases are already covered (`wildcard '_' is redundant: all variants are already covered`) are rejected.
+- The subject must be a **bare enum variable**. Every variant (and nested variant combination) must be covered: missing variants/combinations (`match is not exhaustive: 'Outer::Wrap(Inner::B)' is not handled`), duplicate arms, wrong-enum variants, unreachable arms after `_` or an earlier nested wildcard (`unreachable match arm after wildcard '_'`) [R:patterns.no-arm-after-wildcard], and redundant `_` when all cases are already covered (`wildcard '_' is redundant: all variants are already covered`) are rejected. [R:patterns.no-redundant-wildcard]
 - **Wildcards and nested patterns (P2.5.3)**: `_` matches any remaining variant (`_ => { ... }`) or ignores an individual payload (`Color::Custom(r, _)`). Enum payloads can be destructured recursively (`Outer::Wrap(Inner::Val(n))`, `Holder::Full(Option::Some(v))`).
 - **Bindings are read-only**: `i64`/`bool`/`f64` payloads are copied by value; `string` payloads are bound as `string` views; `vec` as `&vec`; `vec[string]` as `&vec[string]`. Directly-bound non-Copy enum payloads (`Outer::Wrap(inner)`) are borrowed for the arm and cannot be moved into a call or returned (`while it is borrowed`), though they can be `match`ed on inside the arm. None can be moved out of the enum.
 - Views bound this way follow the view rules (`len`/`contains`/`slice`/`==`/`print`/`+`); borrowed vectors support `len`/indexing/`for-in`/further borrowing.

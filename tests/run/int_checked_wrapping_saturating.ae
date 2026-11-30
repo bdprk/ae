@@ -1,3 +1,4 @@
+// covers: R:types.trapping-arithmetic
 fn print_opt_i8(opt: Option[i8]) {
     match opt {
         Option::Some(v) => { print(v); }
