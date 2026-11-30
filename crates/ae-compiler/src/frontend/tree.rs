@@ -591,6 +591,7 @@ impl<'a> TreePrinter<'a> {
             Expr::UdpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push(' '); self.expression(wait, out); out.push_str(&format!(" udp_recv_timeout @ {}:{}", line, col)); }
             Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
             Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
+            Expr::TcpRecvQueued(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_recv_queued @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {
                 let (name, _, _) = MATH_FNS[*index as usize];
                 out.push_str(&format!("{}(", name));

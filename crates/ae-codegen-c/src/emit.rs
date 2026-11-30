@@ -1167,6 +1167,13 @@ fn emit_intrinsic(
             finish_value(out, body, types, destination, target,
                 &format!("ae_net_tcp_port((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        // Bytes readable in the receive queue (FIONREAD): the
+        // language-visible half of the backpressure bound.
+        "tcp_recv_queued" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_net_tcp_recv_queued((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "sort" | "reverse" | "sort_field" | "reverse_field" | "sort_strings" | "reverse_strings" => {
             let (ptr, elem) = vector_operand(
                 body,

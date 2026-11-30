@@ -2044,6 +2044,7 @@ impl<'a> PureMirBuilder<'a> {
             Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![self.lower_operand(handle), self.lower_operand(limit)]),
             Expr::TcpClose(handle, ..) => ("tcp_close", vec![self.lower_operand(handle)]),
             Expr::TcpPort(handle, ..) => ("tcp_port", vec![self.lower_operand(handle)]),
+            Expr::TcpRecvQueued(handle, ..) => ("tcp_recv_queued", vec![self.lower_operand(handle)]),
             Expr::Contains(h, n, ..) => {
                 let h_op = self.lower_operand(h);
                 let n_op = self.lower_operand(n);

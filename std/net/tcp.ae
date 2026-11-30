@@ -19,6 +19,12 @@ impl TcpListener {
     pub fn wait_read(&self, ms: i64) -> bool {
         return tcp_wait_read(self.handle, ms);
     }
+    // Bytes already readable in this socket's receive queue (FIONREAD).
+    // A slow-reader backpressure loop can ask how much is queued before it
+    // drains; the answer returns to zero once the queue is drained.
+    pub fn recv_queued(&self) -> i64 {
+        return tcp_recv_queued(self.handle);
+    }
     pub fn set_nonblocking(&self, on: bool) -> () {
         let _ = tcp_set_nonblocking(self.handle, on);
     }
