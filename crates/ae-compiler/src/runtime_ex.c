@@ -25,19 +25,24 @@ int64_t ae_extern_probe(int64_t v) {
 // M7.1.03: the ownership-annotation probes. `ae_borrowed_probe` only reads
 // the host's buffer (the caller keeps ownership and must release it);
 // `ae_owned_probe` takes ownership of an `ae_std_alloc` buffer and releases
-// it, so the caller must not touch it afterwards. Both are non-static so the
-// extern "C" corpus declaration keeps them through the pruner.
+// it, so the caller must not touch it afterwards. Each probe is its own named
+// prune unit: a program that never declares it carries neither the probe nor
+// the allocator its body names (pay-as-you-go).
+// unit: ae_borrowed_probe
 int64_t ae_borrowed_probe(int64_t *data, int64_t len) {
     int64_t total = 0;
     for (int64_t at = 0; at < len; at++) total += data[at];
     return total;
 }
+// unit: -
+// unit: ae_owned_probe
 int64_t ae_owned_probe(int64_t *data, int64_t len) {
     int64_t total = 0;
     for (int64_t at = 0; at < len; at++) total += data[at];
     ae_free(data);
     return total;
 }
+// unit: -
 static double ae_f64_min(double a, double b) {
     if (isnan(a)) return b;
     if (isnan(b)) return a;
