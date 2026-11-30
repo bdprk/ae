@@ -319,3 +319,68 @@ fn m5_3_03_public_field_change_alters_interface_fingerprint() {
         "private-body edits must leave the interface fingerprint unchanged"
     );
 }
+
+// M5.3.02: per-function dependency edges. A function whose parameter or
+// return type spelling names a public declaration of an imported file
+// records that file; a function whose signature names only builtin types
+// records no edge. The query's dependency on the imported interface keeps
+// early cutoff: a private body edit in the imported file does not recompute
+// the edges, a public rename does.
+#[test]
+fn m5_3_02_function_level_edges_reference_imported_types() {
+    let mut db = QueryDb::new();
+    let file_a = FileId(1);
+    let file_b = FileId(2);
+
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Widget { size: i64 }\npub fn make() -> i64 { return 1; }",
+    );
+    db.set_source(
+        file_b,
+        "b.ae",
+        "use \"a.ae\";\nfn uses_widget(w: Widget) -> i64 { return 1; }\nfn plain(x: i64) -> i64 { return x; }",
+    );
+
+    let key = QueryKey { kind: QueryKind::FunctionDependencies, file: file_b };
+    let first = db.function_dependencies(file_b).expect("edges for B");
+    assert_eq!(db.recompute_count(key), 1);
+    let uses = first
+        .edges
+        .iter()
+        .find(|(name, _)| name == "uses_widget")
+        .unwrap_or_else(|| panic!("missing uses_widget edge: {:?}", first.edges));
+    assert_eq!(uses.1, vec![file_a], "uses_widget must reference imported file A");
+    assert!(
+        !first.edges.iter().any(|(name, _)| name == "plain"),
+        "plain names no imported type, so it must have no edge: {:?}",
+        first.edges
+    );
+
+    // Private body edit in A: no public name changes, so the edge query is
+    // not recomputed (early cutoff through the interface fingerprint).
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Widget { size: i64 }\npub fn make() -> i64 { let t = 1; return t; }",
+    );
+    let again = db.function_dependencies(file_b).expect("edges for B after private edit");
+    assert_eq!(db.recompute_count(key), 1, "private edit must not recompute edges");
+    assert_eq!(again.fingerprint, first.fingerprint);
+
+    // Renaming the public struct changes the interface fingerprint and the
+    // edges: uses_widget no longer names a public declaration of A.
+    db.set_source(
+        file_a,
+        "a.ae",
+        "pub struct Gadget { size: i64 }\npub fn make() -> i64 { return 1; }",
+    );
+    let renamed = db.function_dependencies(file_b).expect("edges for B after rename");
+    assert_eq!(db.recompute_count(key), 2, "public rename must recompute edges");
+    assert!(
+        !renamed.edges.iter().any(|(name, _)| name == "uses_widget"),
+        "uses_widget names Widget, which is no longer public in A: {:?}",
+        renamed.edges
+    );
+}
