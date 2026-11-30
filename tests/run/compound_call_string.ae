@@ -1,0 +1,15 @@
+// tests/run/compound_call_string.ae
+// A compound string append whose value is a user call borrowing the target:
+// `s += tag(s)` evaluates the call first (reading the old value) and then
+// replaces the string, so the old buffer is never read after release.
+fn tag(text: &string) -> string {
+    return text + "!";
+}
+
+fn main() {
+    var s = "hello";
+    s += tag(s);
+    print(s);
+    s += tag(tag(s));
+    print(len(s));
+}
