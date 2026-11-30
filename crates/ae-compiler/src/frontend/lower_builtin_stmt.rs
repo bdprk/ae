@@ -137,7 +137,10 @@ impl<'a> Parser<'a> {
             }
             if !matches!(elem_ty, Type::Int(IntTy::I64) | Type::String) {
                 self.seek_scalar_offset(arguments[0].range.end);
-                return Err(self.fail(&format!("{builtin} is not supported for vec[{}]", elem_ty.name(self.ctx))));
+                return Err(self.fail(&format!(
+                    "{builtin} needs an order on its elements and {} has none; use an index loop over the vector",
+                    self.type_spelling(elem_ty),
+                )));
             }
             self.seek_scalar_offset(call.range.end);
             self.take(Kind::Semi)?;

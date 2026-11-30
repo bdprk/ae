@@ -58,7 +58,7 @@ Charter-1.0 progress: 145 of 202 items done (29 prototype-done items still name 
 
 ## M1.3 Generics
 
-- [x] M1.3.01: **Bind parameters.** Keep a nested type parameter distinct from an outer one with the same spelling. (re-probed this pass: `Box[i64] { inner: Inner[string] { .. } }` → `field 'inner' must be struct #0`, so the two `T`s stay distinct)
+- [x] M1.3.01: **Bind parameters.** Keep a nested type parameter distinct from an outer one with the same spelling. (re-probed this pass: `Box[i64] { inner: Inner[string] { .. } }` → `field 'inner' must be Wrap[i64]`, so the two `T`s stay distinct)
 - [x] M1.3.02: **collect obligations.** List the required operations of a bounded generic call. (table row M1.3.02: `add[bool](true, false)` → `type argument 'bool' for 'add' does not satisfy 'Add'; that constraint allows i64, string, f64`; missing impl → `no impl of trait 'Area' for 'string'`)
 - [x] M1.3.03: **check generic body.** Reject an unused generic function that invokes an operation absent from its bounds. (both built-in constraint bounds per ADR-40 and declaration-site trait method checking per P2.5.4 (`generic_trait_check.rs`, `tests/generic_trait_check_p25.rs`) are verified: unused generic bodies are rejected for unbounded `T`, missing methods on `T`/`&T`/`&mut T`/locals, arity mismatches, and ambiguity across bounds)
 - [x] M1.3.04: **test overlap.** Reject two applicable implementations and identify both declarations. (overlap in the blanket sense is impossible (impl Area for T rejected by design); the achievable overlap, an exact duplicate (trait, type) pair, is diagnosed naming both declarations)

@@ -1,0 +1,10 @@
+// `print` takes a printable scalar; a struct has no textual form. The message
+// names the user's type, not the internal `struct #N` id.
+struct P {
+    x: i64,
+}
+
+fn main() {
+    let p = P { x: 1 };
+    print(p);
+}

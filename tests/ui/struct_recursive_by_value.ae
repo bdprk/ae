@@ -1,0 +1,12 @@
+// A struct cannot contain itself by value: the C layout would have no size,
+// so `ae check` rejects it instead of emitting a typedef that contains itself.
+// The pointer spelling (`next: *mut Node`) is the way to build a list; see
+// tests/run/recursive_struct.ae.
+struct Node {
+    next: Node,
+    value: i64,
+}
+
+fn main() {
+    print(1);
+}

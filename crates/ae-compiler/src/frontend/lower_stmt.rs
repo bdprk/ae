@@ -615,7 +615,7 @@ impl<'a> Parser<'a> {
                 let (value, ty) = self.lower_scalar_body_expression(argument, slots)?;
                 if !matches!(ty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::StrView) {
                     self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail(&format!("cannot print a value of type {}", ty.name(self.ctx))).with_code("E0206"));
+                    return Err(self.fail(&format!("cannot print a value of type {}", self.type_spelling(ty))).with_code("E0206"));
                 }
                 Statement::Print(Printed::Expr(value))
             }
@@ -901,7 +901,7 @@ impl<'a> Parser<'a> {
         if !matches!(ty, Type::Enum(..)) {
             return Err(self.error_at(
                 subject.range.start,
-                &format!("match needs an enum value as its subject, found {}", ty.name(self.ctx)),
+                &format!("match needs an enum value as its subject, found {}", self.type_spelling(ty)),
             ));
         }
         self.seek_scalar_offset(subject.range.start);

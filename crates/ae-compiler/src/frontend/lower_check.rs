@@ -68,7 +68,7 @@ impl<'a> Parser<'a> {
         {
             return Ok(());
         }
-        Err(self.fail(&format!("compound assignment is not supported for type '{}'", target.name(self.ctx))))
+        Err(self.fail(&format!("compound assignment is not supported for type '{}'", self.type_spelling(target))))
     }
 
     pub(super) fn matches_value_type(&self, expected: Type, actual: Type, range: Option<&std::ops::Range<usize>>) -> bool {
@@ -96,7 +96,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, expected.name(self.ctx))))
+        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, self.type_spelling(expected))))
     }
 
     pub(super) fn check_field_value_type(
@@ -112,7 +112,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("field '{name}' must be {}", expected.name(self.ctx))))
+        Err(self.fail(&format!("field '{name}' must be {}", self.type_spelling(expected))))
     }
 
     pub(super) fn check_assignment_type(
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
         if self.matches_value_type(target, value, range) {
             return Ok(());
         }
-        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", value.name(self.ctx), target.name(self.ctx))))
+        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", self.type_spelling(value), self.type_spelling(target))))
     }
 
 }
