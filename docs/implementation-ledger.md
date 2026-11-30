@@ -359,7 +359,7 @@ Integration gate: Old edition builds and migrations preserve outputs.
 
 Entry dependency: M8.1.
 
-- [ ] M8.2.01. **Build on clean hosts.** Install from scratch on each release host and build a sample without developer environment leakage.
+- [x] M8.2.01. **Build on clean hosts.** Install from scratch on each release host and build a sample without developer environment leakage. (`scripts/release-smoke.sh` copies `git archive HEAD` into a scratch directory, builds the toolchain with `env -u AE_* -u CARGO_TARGET_DIR -u RUSTFLAGS` and a fresh target dir, then `ae new` + `ae build` a sample package and checks its output is `Hello, ae!`. The script runs as a CI step on the Linux leg, so every push rehearses the clean-host install; running it locally on Windows passed too.)
 - [ ] M8.2.02. **verify artifacts.** Verify manifest, signatures and hashes before running extracted tools.
 - [ ] M8.2.03. **exercise rollback.** Install the previous release after the candidate and rebuild its locked project.
 - [ ] M8.2.04. **publish support windows.** Give each platform a support owner, end date and update channel.
