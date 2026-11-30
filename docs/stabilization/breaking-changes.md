@@ -134,11 +134,15 @@ different workload. None of them changes an accepted program, a signature or a f
   ordinary identifiers. In the 601-file corpus they appear only inside comments and string
   literals (verified; `type:` appears twice, both in comments or `"Content-Type: "`), so
   reserving them costs the corpus nothing.
-- **Target behaviour.** The seven words are reserved in identifier position from edition
-  2026 on; the parser reports
+- **Target behaviour.** The seven words are reserved now, in every edition, at every site
+  that introduces a name: `fn`/method names, parameter names, `let`/`var` bindings, struct
+  fields and struct-literal keys. The parser reports
   `'<word>' is reserved for a future AE feature and cannot be an identifier` instead of
-  treating them as names. Reserved words stay usable as *field* names after `.` and in
-  struct literals, so data shapes that use them keep compiling.
+  treating them as names. Reserving them only from edition 2026 on would leave the door
+  open for a 1.0 program to adopt one as a name and then break; reserving them at 1.0
+  costs the corpus nothing (see below), so the reservation is in force from 1.0. Editions
+  only differ in *syntax*, and `type` is still reserved even though the 2026 edition is
+  where the `vec[T]`/`Vec[T]` rename lands.
 - **Corpus impact.** 0 files, because every occurrence is a comment or a string.
 - **Migration.** `ae fix --migrate` renames a colliding identifier and reports the rename;
   there is nothing to rename in this repository.

@@ -472,7 +472,9 @@ impl<'a> DeclarationParser<'a> {
     }
 
     fn identifier(&mut self) -> Result<&'a str, Diagnostic> {
-        let name = crate::parse_identifier(self.file, self.source, &self.tokens[self.pos])?;
+        let token = &self.tokens[self.pos];
+        let name = crate::parse_identifier(self.file, self.source, token)?;
+        crate::reject_reserved(self.file, self.source, name, token.offset..token.end)?;
         self.pos += 1;
         Ok(name)
     }

@@ -127,8 +127,17 @@ impl<'a> Parser<'a> {
         ae_syntax::expect_token(&self.file, self.source, &self.tokens[self.pos], expected)?;
         self.pos += 1; Ok(())
     }
+    // Words the language has claimed but not implemented yet (S1.B #9,
+    // ADR-248). The list itself lives in ae-syntax so every name-introducing
+    // site -- declarations, parameters, bindings, fields -- agrees on it.
     pub(super) fn identifier(&mut self) -> Result<String, ae_span::Diagnostic> {
-        let name = ae_syntax::parse_identifier(&self.file, self.source, &self.tokens[self.pos])?;
+        let token = &self.tokens[self.pos];
+        let name = ae_syntax::parse_identifier(&self.file, self.source, token)?;
+        if ae_syntax::RESERVED_WORDS.contains(&name) {
+            return Err(self.fail(&format!(
+                "'{name}' is reserved for a future AE feature and cannot be an identifier"
+            )));
+        }
         self.pos += 1;
         Ok(name.to_owned())
     }

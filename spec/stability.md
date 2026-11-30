@@ -70,8 +70,15 @@ An edition is a per-manifest opt-in (`edition = "0.1" | "0.2"` today, `"2026"`
 planned). Within an edition, syntax does not change. A rename lands as: new
 spelling in the new edition, old spelling accepted in the old edition with a
 deprecation warning, `ae fix --migrate` rewriting the old to the new. The 2026
-edition carries the `vec[T]` → `Vec[T]` / `map[K, V]` → `Map[K, V]` rename and
-the reserved keywords `async`, `await`, `yield`, `macro`, `where`, `dyn`, `type`.
+edition carries the `vec[T]` → `Vec[T]` / `map[K, V]` → `Map[K, V]` rename.
+
+The seven words `async`, `await`, `yield`, `macro`, `where`, `dyn`, `type` are
+reserved now, in every edition, at every site that introduces a name (a `fn` or
+method name, a parameter, a `let`/`var` binding, a struct field or struct-literal
+key); the parser rejects them with
+`'<word>' is reserved for a future AE feature and cannot be an identifier`. They
+appear nowhere as names in the corpus, so reserving them at 1.0 costs nothing
+and a later feature cannot break a program that adopted the word first.
 
 ## 7. What is not frozen
 

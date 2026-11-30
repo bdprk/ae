@@ -1,0 +1,7 @@
+// S1.B #9: the seven words reserved for future features cannot name a
+// binding. The reservation is in force from 1.0 so a later `type`/
+// `async`/`macro` feature cannot break a program that used the word first.
+fn main() {
+    let type = 1;
+    print(type);
+}

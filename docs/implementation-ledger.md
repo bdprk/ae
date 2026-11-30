@@ -1774,3 +1774,24 @@ a `&map[string, i64]` parameter, the forwarded parameter, and the caller keeping
 (`len(v)`/`len(counts)` after the calls); it joins `capability_fixtures_match_across_backends` and is
 byte-identical on legacy, release, pure and interp.
 Gates: `cargo test --test execution` (395 tests) green.
+
+Slice 198 (**the seven future keywords are reserved now**). `async`, `await`, `yield`, `macro`,
+`where`, `dyn` and `type` were ordinary identifiers; S1.B #9 wanted them reserved but had never been
+implemented. The list now lives once, in `ae_syntax::RESERVED_WORDS`, and one helper
+(`ae_syntax::reject_reserved`) reports
+`'<word>' is reserved for a future AE feature and cannot be an identifier`. It is called from every
+site that introduces a name: `ae-syntax`'s declaration parser (`fn`/method/struct/trait names and the
+`name: Type` entries of parameter lists and struct bodies), `parse_binding_header` (`let`/`var`), and
+the compiler's own `identifier()`. Reservation is in force in every edition rather than from edition
+2026 on: no corpus file uses one of the words as a name (all occurrences are comments or string
+literals), so reserving them at 1.0 costs nothing, while deferring the reservation would let a 1.0
+program adopt `type` as a field and break later. `spec/stability.md` §6 and
+`docs/stabilization/breaking-changes.md` §2.4 now say the reservation is current, name fields and
+struct-literal keys as reserved too, and leave the `vec[T]`/`Vec[T]` rename as the 2026 edition's
+job. Fixture `tests/ui/reserved_word_binding.ae` pins the diagnostic.
+The same pass repaired three stale `tests/run` expectations that made `cargo test --test snapshots`
+red: `alloc_containers.stdout` and `borrow_args.stdout` (added in Slice 194) lacked the final
+newline the runner prints, and `iterator_trait.stdout` (main's 44329025) carried CRLF and a trailing
+blank line. All three are regenerated in LF with the byte-exact output.
+Gates: `cargo test --test execution` (395) and `cargo test --test snapshots` (6) green;
+`python scripts/gen_checklist.py --check` green.

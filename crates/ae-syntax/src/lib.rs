@@ -710,6 +710,29 @@ pub fn parse_comma_list<P, T, E>(
     }
 }
 
+/// Words the language has claimed but not implemented yet (S1.B #9,
+/// ADR-248). Reserving them in 1.0 costs nothing today -- no corpus file uses
+/// one as a name -- and means a later feature cannot break a program that had
+/// used the word as an identifier.
+pub const RESERVED_WORDS: &[&str] = &["async", "await", "yield", "macro", "where", "dyn", "type"];
+
+/// Reject a reserved word at a site that introduces a new name: a
+/// declaration, a parameter, a binding, or a field. `range` is the name
+/// token, so the diagnostic underlines the name itself.
+pub fn reject_reserved(
+    file: &str,
+    source: &str,
+    name: &str,
+    range: std::ops::Range<usize>,
+) -> Result<(), Diagnostic> {
+    if RESERVED_WORDS.contains(&name) {
+        return Err(diagnostic_range(file, source, range,
+            &format!("'{name}' is reserved for a future AE feature and cannot be an identifier"))
+            .with_code("E0010"));
+    }
+    Ok(())
+}
+
 /// Read an identifier without advancing the caller's token cursor.
 pub fn parse_identifier<'a>(
     file: &str,
