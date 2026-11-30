@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 164 of 202 items done.
-Charter-1.0 progress: 135 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 165 of 202 items done.
+Charter-1.0 progress: 136 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -249,7 +249,7 @@ Charter-1.0 progress: 135 of 202 items done (29 prototype-done items still name 
 
 ## M8.1 Compatibility
 
-- [ ] M8.1.01: **Freeze observable rules.** Map every frozen public behavior to a versioned conformance case.
+- [x] M8.1.01: **Freeze observable rules.** Map every frozen public behavior to a versioned conformance case. (`docs/conformance.md` is the registry: C001–C010 freeze the run output/exit contract, the arithmetic/index/UTF-8 traps with their positions, the rejected-program diagnostic shape, the `check --json` array shape, the usage-vs-rejection exit codes, the match-exhaustiveness message, and the reverse-declaration drop order. `tests/conformance.rs` pins each case through the public CLI; the policy in the registry says a case is never edited to accept a different outcome — a changed behavior needs an edition boundary and a new id.)
 - [x] M8.1.02: **edition policy.** Compile an old-edition package consumed by a new-edition package. (`ae.toml` gains an optional `package.edition` (default `0.1`); the compiler accepts `0.1` and `0.2` and rejects anything else with the supported list. An edition-0.1 library consumed by an edition-0.2 package compiles and runs, and `ae deps` reports each package's edition. The two editions are identical today; the field is the version boundary a future syntax change binds to. Test `old_edition_packages_are_consumed_by_new_edition_packages` pins the accepted path and the rejection.)
 - [x] M8.1.03: **deprecated syntax diagnostics.** Emit a location, replacement and removal policy for one deprecated feature. (The first deprecated surface is the builtins that moved from the compiler to std modules in ADR-0224 R2.4: `cancel_*` -> `std/std/sync/cancel.ae`, `timer_*` -> `std/std/task/timer.ae`. A call now reports the callee's location plus `it moved from a compiler builtin to std/std/sync/cancel.ae — add use "…"; (removal policy: the builtin is gone for good; the module form is the permanent spelling, ADR-0224 R2.4)`. The table lives in `ae_compiler::MOVED_BUILTINS`; test `moved_builtin_reports_replacement_and_migration_is_idempotent` pins the diagnostic.)
 - [x] M8.1.04: **migration tool.** Apply migration twice and verify the second run produces no changes. (`ae fix --migrate <file.ae>` scans for calls to `MOVED_BUILTINS` names and inserts the `use` header for their std module, computing the import path relative to the file (POSIX spelling) and placing it with the existing header block. The same test runs it twice: the first run writes the header and the program then compiles and prints the module form's output; the second run reports `no changes` and the file stays byte-identical.)
