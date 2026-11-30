@@ -40,6 +40,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added — tooling
 
+- **Multi-optimization-level corpus parity** (`tests/opt_level_corpus.rs`, the corpus half of M5.2.04): 14 edge-case fixtures (checked arithmetic and an overflow trap, a bounds trap, strings, vectors/maps, enums/match, generics and the newer std helpers) run through `ae run` (−O0) and `ae run --release` (−O2) on the same generated C, comparing exit status, stdout and the positioned stderr — so development and release semantics stay identical as the corpus grows. The item stays open for the LLVM half: `--release` is GCC -O2 on the same C emitter, not an optimization pass of our own.
+
 - **`ae emit-ast <file.ae>`** prints the normalized syntax tree the self-hosting ladder diffs against (M7.2.02): one line per node, two spaces of indentation per level, byte spans (`@ start..end`), Rust-variant spellings for expressions, and declaration/statement labels (`decl fn area pub @ 112..252`, `param s @ 127..132`, `binding mutable=0 name=p ty=- @ 270..299`). A rejected source prints the single `error @ start..end: message` line and exits 1, so a self-hosted parser reproduces both the success and the failure shape.
 
 - **`ae fmt [--check] <file.ae|directory>`** formats or checks a file, or recurses every `.ae` file under a directory (hidden directories and `target`/`worktrees`/`_cache` build output are skipped). `--check` reports each file that would change (`would reformat <path>`) and exits 1 if any would, without touching the tree. The check and write forms share the same read/lex/format path, so they cannot disagree.

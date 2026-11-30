@@ -266,7 +266,7 @@ Entry dependency: M5.1.
 - [ ] M5.2.01. **Lower MIR to LLVM.** Lower one checked MIR operation family at a time against reference outputs.
 - [ ] M5.2.02. **validate IR.** Run the IR verifier on each function and inject one malformed fixture.
 - [ ] M5.2.03. **implement ABI attributes from proven facts.** Trace each emitted alias or alignment attribute to a checker guarantee.
-- [ ] M5.2.04. **optimize.** Compile the same edge-case corpus at multiple optimization levels.
+- [ ] M5.2.04. **optimize.** Compile the same edge-case corpus at multiple optimization levels. (Slice 191 adds `tests/opt_level_corpus.rs`: 14 edge-case fixtures — checked arithmetic, a bounds trap, strings, vectors/maps, enums/match, generics and std helpers — run through `ae run` (-O0) and `ae run --release` (-O2) with exit status, stdout and the positioned stderr compared. That is the corpus-level, multi-opt-level check this item's first half asks for (Hard Rule 7: development and release semantics identical). Still open for the LLVM half: there is no LLVM backend or optimization pass, and `--release` is GCC -O2 on the same C emitter, so the pass-level "optimize" deliverable is not met and Hard Rule 10 keeps the item unchecked.)
 - [ ] M5.2.05. **compare outputs.** Compare status, bytes and destructor traces across C, debug and release backends.
 - [ ] M5.2.06. **measure size and speed.** Archive raw timings, allocation counts, stripped sizes and tool versions per workload.
 
@@ -1618,3 +1618,14 @@ What remained:
    explicitly). The audit measured ~20% on the allocation-heavy benchmark. Not carried in this slice: proving
    that no caller writes the slack byte needs the leak gate plus an ASan run, which is its own slice.
 Gates: workspace tests green, snapshots 6/6, pure diagnostic parity 1/1, `gen_checklist.py --check` green.
+
+Slice 191 (**multi-optimization-level corpus parity, M5.2.04's corpus half**). `tests/opt_level_corpus.rs`
+runs 14 edge-case fixtures through `ae run` (-O0) and `ae run --release` (-O2), comparing exit status,
+stdout and the positioned stderr of a trap on the same generated C: checked/wrapping/saturating arithmetic,
+an overflow trap, a bounds trap, a value-subject `match`, a generic return annotation, and the std helpers
+(`regex_helpers`, `rand_helpers`, `bitwise_ops`, `path_normalize`, `parse_float`, `json_helpers`,
+`csv_helpers`, `string_utils`, `option_prelude`, `nested_vectors`). Hard Rule 7 makes a divergence a
+compiler bug rather than a test expectation, so the fixture list is a floor, not a target: `compared >= 14`
+keeps a shrinking corpus from passing silently. The item stays open — `--release` is GCC -O2 over the same
+C emitter, there is no LLVM backend or optimization pass of our own, and that is M5.2.04's other half.
+Gates: the test passes in 5 s, workspace tests green.
