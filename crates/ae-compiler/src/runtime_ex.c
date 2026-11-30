@@ -457,6 +457,22 @@ static AE_INT_RESULT ae_parse_int(ae_strview text, size_t line, size_t column) {
     return out;
 }
 
+// Correctly-rounded decimal f64 parse, the f64 companion to parse_int. strtod
+// does the rounding (the same nearest-f64 answer Rust's `str::parse` gives);
+// the whole string must be consumed and a conversion must happen, otherwise it
+// is a reported failure rather than a silent partial read. No allocator is
+// touched: a short stack buffer holds the NUL-terminated copy strtod needs.
+static double ae_parse_f64(ae_strview text, size_t line, size_t column) {
+    char buffer[512];
+    if (text.len <= 0 || (size_t)text.len >= sizeof buffer) ae_fail("invalid float literal", line, column);
+    memcpy(buffer, text.ptr, (size_t)text.len);
+    buffer[text.len] = '\0';
+    char *end = NULL;
+    const double value = strtod(buffer, &end);
+    if (end == buffer || *end != '\0') ae_fail("invalid float literal", line, column);
+    return value;
+}
+
 static ae_string ae_to_string(int64_t value, size_t line, size_t column) {
     char buffer[24];
     const int length = snprintf(buffer, sizeof buffer, "%" PRId64, value);

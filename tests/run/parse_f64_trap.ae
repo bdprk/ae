@@ -1,0 +1,6 @@
+// tests/run/parse_f64_trap.ae
+// A malformed float literal is a positioned trap, not a silent partial read.
+fn main() {
+    let x = parse_f64("12abc");
+    print(to_string(x));
+}

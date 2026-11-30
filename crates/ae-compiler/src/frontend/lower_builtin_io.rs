@@ -459,6 +459,16 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ParseInt(Box::new(value), ty, line, column), ty))
                 }
+                "parse_f64" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (value, actual) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(actual, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("parse_f64 expects a string or string view"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ParseF64(Box::new(value), line, column), Type::Float(FloatTy::F64)))
+                }
                 "find" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (doc, doc_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

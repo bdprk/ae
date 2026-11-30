@@ -2702,6 +2702,21 @@ static inline ae_parse_i64_result ae_parse_i64(ae_str text) {
     return out;
 }
 
+// parse_f64: correctly-rounded decimal parse (strtod), the f64 companion to
+// parse_int. The whole string must be a decimal literal; a partial read or no
+// conversion traps at the call site. A short stack buffer holds the
+// NUL-terminated copy strtod needs, so no allocator is touched.
+static inline double ae_parse_f64(ae_str text, size_t line, size_t column) {
+    char buffer[512];
+    if (text.len <= 0 || (size_t)text.len >= sizeof buffer) ae_fail_at("invalid float literal", line, column);
+    memcpy(buffer, text.ptr, (size_t)text.len);
+    buffer[text.len] = '\0';
+    char *end = NULL;
+    const double value = strtod(buffer, &end);
+    if (end == buffer || *end != '\0') ae_fail_at("invalid float literal", line, column);
+    return value;
+}
+
 // to_i64: status 0 = value, 1 = not finite, 2 = outside the i64 range,
 // 3 = not an exact integer. The emitter turns the status into IntResult's
 // Ok/Err payload.

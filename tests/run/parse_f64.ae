@@ -1,0 +1,33 @@
+// tests/run/parse_f64.ae
+// parse_f64: correctly-rounded decimal parse, the f64 companion to parse_int.
+// The values below include 16-17 significant-digit literals and exponents that
+// the accumulating std parse_float gets wrong; parse_f64 must agree with the
+// compiler's own literal parse (Rust str::parse / strtod) on every one.
+fn show(text: &string) {
+    let value = parse_f64(text);
+    print(text + " -> " + to_string(value));
+}
+
+fn main() {
+    show("0");
+    show("42");
+    show("-7");
+    show("+3");
+    show("3.5");
+    show("1e3");
+    show("2.5E-2");
+    show("-0.25");
+    show("0.1");
+    show("1e308");
+    show("1e-15");
+    show("0.5403023058681398");
+    show("1.4142135623730951");
+    show("1.7976931348623157e308");
+    show("3.14159");
+    show("4294967295.25");
+    show("0.0005");
+    show("0.95");
+    print(parse_f64("0.5403023058681398") == 0.5403023058681398);
+    print(parse_f64("1.7976931348623157e308") == 1.7976931348623157e308);
+    print(parse_f64("3.14159") == 3.14159);
+}

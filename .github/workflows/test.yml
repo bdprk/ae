@@ -62,6 +62,14 @@ jobs:
         # (extern and network shapes) are counted, not compared. Windows and
         # Linux both report 242 agreed / 54 uncovered / 0 diverged.
         run: python scripts/interp_parity.py --max 0
+      - name: Self-hosted lexer agreement (M7.2.01)
+        # The AE lexer (selfhost/lexer.ae) must dump the same token stream as
+        # the Rust reference (ae emit-tokens) over the whole baseline corpus
+        # (tests/run + examples + std = 590 files). The interpreter sweep also
+        # reports 590 agreed / 0 diverged; CI runs the two compiled backends.
+        run: |
+          python scripts/lexer_parity.py legacy
+          python scripts/lexer_parity.py pure
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.
