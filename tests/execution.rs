@@ -12374,3 +12374,42 @@ fn bindgen_bindings_match_a_compiled_c_probe() {
     assert!(stderr.contains("bitfield 'a'"), "{stderr}");
     assert!(stderr.contains("width 3"), "{stderr}");
 }
+
+// M8.1.02: edition policy. A package declares its edition; the compiler
+// accepts the editions it knows, and an old-edition library is consumed by a
+// newer-edition package (both spellings compile to the same language today;
+// the field is the version boundary for future syntax changes).
+#[test]
+fn old_edition_packages_are_consumed_by_new_edition_packages() {
+    let dir = unique_temp_dir("edition");
+    for (name, file, source, edition, dependency) in [
+        ("app", "main.ae", "use \"@old\"; fn main() { print(answer()); }", "0.2", "old = { path = '../old' }"),
+        ("old", "lib.ae", "pub fn answer() -> i64 { return 42; }", "0.1", ""),
+    ] {
+        let package = dir.join(name);
+        fs::create_dir_all(package.join("src")).unwrap();
+        fs::write(package.join("ae.toml"), format!(
+            "[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '{edition}'\nae = '0.1'\n\n[dependencies]\n{dependency}"
+        )).unwrap();
+        fs::write(package.join("src").join(file), source).unwrap();
+    }
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let output = Command::new(cli).current_dir(dir.join("app")).arg("run").output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "42\n");
+    // `ae deps` reports each package's edition.
+    let deps = Command::new(cli).current_dir(dir.join("app")).arg("deps").output().unwrap();
+    assert!(deps.status.success(), "{}", String::from_utf8_lossy(&deps.stderr));
+    let text = String::from_utf8_lossy(&deps.stdout);
+    assert!(text.contains("edition 0.2"), "{text}");
+    assert!(text.contains("edition 0.1"), "{text}");
+
+    // An unknown edition fails with the supported list.
+    fs::write(dir.join("old").join("ae.toml"),
+        "[package]\nname = 'old'\nversion = '0.1.0'\nedition = '9.9'\nae = '0.1'\n").unwrap();
+    let rejected = Command::new(cli).current_dir(dir.join("app")).arg("run").output().unwrap();
+    assert!(!rejected.status.success());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("package.edition"), "{stderr}");
+    assert!(stderr.contains("0.1, 0.2"), "{stderr}");
+}

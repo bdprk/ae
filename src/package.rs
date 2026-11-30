@@ -3,6 +3,13 @@ use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = "ae.toml";
 
+/// The edition policy (M8.1.02): every package declares an edition, the
+/// compiler accepts the editions it knows, and an old-edition package can be
+/// consumed by a newer-edition one. The two editions differ in nothing yet;
+/// the field exists so a future syntax change has a version boundary.
+const SUPPORTED_EDITIONS: &[&str] = &["0.1", "0.2"];
+const CURRENT_EDITION: &str = "0.2";
+
 const PACKAGE_NAME_ERROR: &str = "package.name must have 1 to 64 lowercase letters, digits, underscores or hyphens";
 
 fn valid_name(name: &str) -> bool {
@@ -15,7 +22,7 @@ const HELLO: &str = "fn main() {\n    print(\"Hello, ae!\");\n}\n";
 
 fn manifest_text(name: &str) -> String {
     format!(
-        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nae = \"{}\"\n",
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{CURRENT_EDITION}\"\nae = \"{}\"\n",
         env!("CARGO_PKG_VERSION"),
     )
 }
@@ -214,6 +221,7 @@ pub(super) fn update_lock(manifest: &Path) -> Result<(), String> {
 struct Manifest {
     name: String,
     version: Version,
+    edition: String,
     dependencies: toml::Table,
     digest: String,
 }
@@ -290,6 +298,17 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
 
     let version = Version::parse(field("version")?, false)
         .ok_or_else(|| fail("package.version must be a three-component version such as 0.1.0"))?;
+    let edition = match package.get("edition") {
+        None => "0.1".to_owned(),
+        Some(toml::Value::String(edition)) => edition.clone(),
+        Some(_) => return Err(fail("package.edition must be a string such as 0.2")),
+    };
+    if !SUPPORTED_EDITIONS.contains(&edition.as_str()) {
+        return Err(fail(&format!(
+            "package.edition is not supported; this toolchain accepts: {}",
+            SUPPORTED_EDITIONS.join(", ")
+        )));
+    }
     let floor = field("ae")?;
     let minimum = Version::parse(floor, true).ok_or_else(|| {
         fail("package.ae must be a toolchain version such as 0.1 or 0.1.1")
@@ -328,7 +347,7 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
             }
         }
     }
-    Ok(Manifest { name, version, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
+    Ok(Manifest { name, version, edition, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
 }
 
 fn platform_matches(platform: &str) -> Option<bool> {
@@ -781,7 +800,7 @@ impl PathGraph {
         if !is_cached_archive {
             self.manifests.push((path.clone(), package.digest));
         }
-        writeln!(self.output, "{} {} ({})", package.name, package.version, path.display())
+        writeln!(self.output, "{} {} edition {} ({})", package.name, package.version, package.edition, path.display())
             .map_err(|error| format!("failed to format package graph: {error}"))?;
         for (alias, relative) in edges {
             writeln!(self.output, "  {alias} -> {relative}")
