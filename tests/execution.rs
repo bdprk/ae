@@ -12242,3 +12242,76 @@ fn shared_library_export_is_callable_from_a_separately_compiled_c_host() {
     let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     assert_eq!(stdout.trim(), "42", "the C host must call the exported function");
 }
+
+// M7.1.01/M7.1.02: `ae bindgen` accepts the supported C header subset,
+// reports bitfields precisely, and the generated AE declarations agree with a
+// compiled C probe on sizes and offsets.
+#[test]
+fn bindgen_bindings_match_a_compiled_c_probe() {
+    let dir = unique_temp_dir("bindgen");
+    let header = dir.join("mixed.h");
+    fs::write(
+        &header,
+        "// A mixed-layout struct.\nstruct Mixed {\n    bool flag;\n    int64_t val;\n    double rate;\n    int32_t code;\n};\nint64_t probe_add(int64_t a, int64_t b);\n",
+    )
+    .unwrap();
+    let bindings = dir.join("mixed.ae");
+    let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("bindgen")
+        .arg(&header)
+        .arg("-o")
+        .arg(&bindings)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let generated = fs::read_to_string(&bindings).unwrap();
+    assert!(generated.contains("pub struct Mixed {"), "{generated}");
+    assert!(generated.contains("pub fn Mixed_size() -> i64"), "{generated}");
+
+    // The C probe: the same facts through sizeof/offsetof.
+    let probe_c = dir.join("probe.c");
+    let probe_source = "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdio.h>\nstruct Mixed { bool flag; int64_t val; double rate; int32_t code; };\nint main(void) { printf(\"%zu\\n\", sizeof(struct Mixed)); printf(\"%zu\\n\", offsetof(struct Mixed, flag)); printf(\"%zu\\n\", offsetof(struct Mixed, val)); printf(\"%zu\\n\", offsetof(struct Mixed, rate)); printf(\"%zu\\n\", offsetof(struct Mixed, code)); return 0; }\n";
+    fs::write(&probe_c, probe_source).unwrap();
+    let cc = std::env::var_os("AE_CC").unwrap_or_else(|| "gcc".into());
+    let probe_exe = dir.join(if cfg!(windows) { "probe.exe" } else { "probe" });
+    let compiled = Command::new(&cc)
+        .current_dir(&dir)
+        .arg("-std=c11")
+        .arg("probe.c")
+        .arg("-o")
+        .arg(&probe_exe)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
+    let probe = Command::new(&probe_exe).output().unwrap();
+    let probe_text = String::from_utf8_lossy(&probe.stdout).replace("\r\n", "\n");
+
+    // The AE side prints the same facts through c_size_of/c_offset_of.
+    let main_ae = dir.join("main.ae");
+    fs::write(
+        &main_ae,
+        "use \"mixed.ae\";\nfn main() {\n    print(Mixed_size());\n    print(Mixed_offset_flag());\n    print(Mixed_offset_val());\n    print(Mixed_offset_rate());\n    print(Mixed_offset_code());\n}\n",
+    )
+    .unwrap();
+    let run = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("run")
+        .arg(&main_ae)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let ae_text = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+    assert_eq!(ae_text, probe_text, "bindings and the compiled C probe must agree");
+
+    // A bitfield header fails with the field and its width.
+    let bits = dir.join("bits.h");
+    fs::write(&bits, "struct Bits { unsigned a : 3; };\n").unwrap();
+    let rejected = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("bindgen")
+        .arg(&bits)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("bitfield 'a'"), "{stderr}");
+    assert!(stderr.contains("width 3"), "{stderr}");
+}

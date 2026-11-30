@@ -813,7 +813,9 @@ impl StructDef {
         let mut offsets = Vec::with_capacity(self.fields.len());
         for (_, ty) in &self.fields {
             let (size, align) = match ty {
-                Type::Int(IntTy::I64) | Type::Float(FloatTy::F64) | Type::Bool => ty.scalar_c_layout()?,
+                // Every machine scalar lays out by its width (i8..u64, f32,
+                // f64, char, bool): a bindgen'd C struct mixes widths freely.
+                Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char => ty.scalar_c_layout()?,
                 Type::Struct(k) => {
                     let (inner_size, inner_align, _) = structs[*k].c_layout(structs)?;
                     (inner_size, inner_align)

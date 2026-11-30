@@ -4,8 +4,10 @@ use ae_compiler::{fmt, frontend, harness, sha256};
 mod package;
 mod render;
 mod frontend_cache;
+mod bindgen;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]\n       ae cache [dir|clear|stats]\n       ae bindgen <header.h> [-o <out.ae>]
+       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -537,10 +539,10 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 25] = [
+    const COMMANDS: [&str; 26] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "run", "build", "test",
         "fmt", "cache", "new", "init", "update", "deps", "version", "doc", "explain",
-        "add", "remove", "lsp",
+        "add", "remove", "lsp", "bindgen",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
         return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
@@ -804,6 +806,41 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     // POSIX and --export-all-symbols on MinGW), and a `.dll`/`.so` output.
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
     args.retain(|a| a.to_str() != Some("--shared"));
+    // `ae bindgen <header.h> [-o <out.ae>]` (M7.1.01/M7.1.02): parse the
+    // supported C header subset and emit AE declarations with layout facts.
+    if cmd == "bindgen" {
+        let mut header: Option<PathBuf> = None;
+        let mut output: Option<PathBuf> = None;
+        let mut at = 1;
+        while at < args.len() {
+            let arg = args[at].to_str().unwrap_or("");
+            if arg == "-o" {
+                let Some(path) = args.get(at + 1) else {
+                    return Err(Failure::usage("bindgen: -o needs a path"));
+                };
+                output = Some(PathBuf::from(path));
+                at += 2;
+            } else {
+                header = Some(PathBuf::from(&args[at]));
+                at += 1;
+            }
+        }
+        let Some(header) = header else {
+            return Err(Failure::usage("usage: ae bindgen <header.h> [-o <out.ae>]"));
+        };
+        let text = fs::read_to_string(&header)
+            .map_err(|e| format!("cannot read {}: {e}", header.display()))?;
+        let bindings = bindgen::parse_header(&header.display().to_string(), &text)
+            .map_err(|e| format!("{}: {e}", header.display()))?;
+        match output {
+            Some(path) => {
+                fs::write(&path, &bindings.source)
+                    .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            }
+            None => print!("{}", bindings.source),
+        }
+        return Ok(0);
+    }
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" => args.len() == 1,
