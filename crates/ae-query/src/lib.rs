@@ -116,6 +116,9 @@ pub enum QueryKind {
     ParseFile,
     PublicInterfaceFingerprint,
     CheckFile,
+    /// Per-function edges: each function whose type spellings name a public
+    /// declaration of an imported file records that file (M5.3.02).
+    FunctionDependencies,
 }
 
 impl QueryKind {
@@ -125,6 +128,7 @@ impl QueryKind {
             Self::ParseFile => 2,
             Self::PublicInterfaceFingerprint => 3,
             Self::CheckFile => 4,
+            Self::FunctionDependencies => 5,
         }
     }
 
@@ -134,6 +138,7 @@ impl QueryKind {
             2 => Some(Self::ParseFile),
             3 => Some(Self::PublicInterfaceFingerprint),
             4 => Some(Self::CheckFile),
+            5 => Some(Self::FunctionDependencies),
             _ => None,
         }
     }
@@ -172,6 +177,7 @@ pub struct QueryStats {
     pub parse_executions: u64,
     pub interface_executions: u64,
     pub check_executions: u64,
+    pub function_executions: u64,
 }
 
 /// Result of parsing a single source file via `ae_syntax`.
@@ -192,6 +198,16 @@ pub struct CheckSummary {
     pub declaration_count: usize,
     pub diagnostic_count: usize,
     pub imported_interfaces: Vec<(FileId, Fingerprint)>,
+    pub fingerprint: Fingerprint,
+}
+
+/// One function's direct dependency edges: the imported files whose public
+/// declarations its parameter/return type spellings name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FunctionDependencySummary {
+    pub file: FileId,
+    /// (function name, imported files referenced), sorted deterministically.
+    pub edges: Vec<(String, Vec<FileId>)>,
     pub fingerprint: Fingerprint,
 }
 
@@ -232,6 +248,7 @@ pub struct QueryDb {
     parse_cache: BTreeMap<FileId, MemoEntry<ParseSummary>>,
     interface_cache: BTreeMap<FileId, MemoEntry<Fingerprint>>,
     check_cache: BTreeMap<FileId, MemoEntry<CheckSummary>>,
+    function_cache: BTreeMap<FileId, MemoEntry<FunctionDependencySummary>>,
     active_deps: Vec<Vec<(QueryKey, Fingerprint)>>,
     recompute_counts: BTreeMap<QueryKey, u64>,
     stats: QueryStats,
@@ -256,6 +273,7 @@ impl QueryDb {
             parse_cache: BTreeMap::new(),
             interface_cache: BTreeMap::new(),
             check_cache: BTreeMap::new(),
+            function_cache: BTreeMap::new(),
             active_deps: Vec::new(),
             recompute_counts: BTreeMap::new(),
             stats: QueryStats::default(),
@@ -364,6 +382,21 @@ impl QueryDb {
         Ok(summary)
     }
 
+    /// Per-function dependency edges for `file`: each function whose
+    /// parameter or return type spelling names a public declaration of an
+    /// imported file records that file. The query depends on `ParseFile(file)`
+    /// and the imported files' interface fingerprints, so an edit that does
+    /// not change a public name does not invalidate it (early cutoff), while
+    /// renaming or adding a public declaration does.
+    pub fn function_dependencies(
+        &mut self,
+        file: FileId,
+    ) -> Result<FunctionDependencySummary, QueryError> {
+        let (summary, fp) = self.ensure_function_dependencies(file)?;
+        self.record_dep(QueryKey { kind: QueryKind::FunctionDependencies, file }, fp);
+        Ok(summary)
+    }
+
     /// Atomically persist the database state to `path` using a temporary file
     /// and rename, protected by a magic header and trailing FNV-1a checksum.
     pub fn save_cache(&self, path: &Path) -> Result<(), QueryError> {
@@ -444,6 +477,7 @@ impl QueryDb {
             QueryKind::ParseFile => self.stats.parse_executions += 1,
             QueryKind::PublicInterfaceFingerprint => self.stats.interface_executions += 1,
             QueryKind::CheckFile => self.stats.check_executions += 1,
+            QueryKind::FunctionDependencies => self.stats.function_executions += 1,
         }
     }
 
@@ -456,6 +490,9 @@ impl QueryDb {
             QueryKind::ParseFile => self.ensure_parse_file(key.file).map(|(_, fp)| fp),
             QueryKind::PublicInterfaceFingerprint => self.ensure_public_interface(key.file),
             QueryKind::CheckFile => self.ensure_check_file(key.file).map(|(_, fp)| fp),
+            QueryKind::FunctionDependencies => {
+                self.ensure_function_dependencies(key.file).map(|(_, fp)| fp)
+            }
         }
     }
 
@@ -678,6 +715,157 @@ impl QueryDb {
             },
         );
 
+        Ok((summary, value_fingerprint))
+    }
+
+    fn ensure_function_dependencies(
+        &mut self,
+        file: FileId,
+    ) -> Result<(FunctionDependencySummary, Fingerprint), QueryError> {
+        if let Some(entry) = self.function_cache.get(&file)
+            && entry.verified_at == self.revision
+        {
+            return Ok((entry.value.clone(), entry.value_fingerprint));
+        }
+
+        if let Some(existing) = self.function_cache.get(&file) {
+            let deps = existing.dependencies.clone();
+            if self.dependencies_unchanged(&deps)?
+                && let Some(entry) = self.function_cache.get_mut(&file)
+            {
+                entry.verified_at = self.revision;
+                return Ok((entry.value.clone(), entry.value_fingerprint));
+            }
+        }
+
+        if !self.sources.contains_key(&file) {
+            return Err(QueryError::UnknownFile(file));
+        }
+
+        self.active_deps.push(Vec::new());
+        let (parsed, parse_fp) = self.ensure_parse_file(file)?;
+        self.record_dep(QueryKey { kind: QueryKind::ParseFile, file }, parse_fp);
+
+        // The imported files whose public names the signatures may name.
+        let mut imported_ids = self.explicit_imports.get(&file).cloned().unwrap_or_default();
+        for import_path in &parsed.imports {
+            if let Some(&dep_id) = self.path_to_file.get(import_path)
+                && dep_id != file
+                && !imported_ids.contains(&dep_id)
+            {
+                imported_ids.push(dep_id);
+            }
+        }
+        imported_ids.sort_unstable();
+
+        // Public declaration names per imported file. The interface
+        // fingerprint is the recorded dependency: a private body edit does
+        // not change it (early cutoff), a public rename/add does.
+        let mut public_names: Vec<(FileId, Vec<String>)> = Vec::new();
+        for dep_id in imported_ids {
+            let dep_fp = self.ensure_public_interface(dep_id)?;
+            self.record_dep(
+                QueryKey { kind: QueryKind::PublicInterfaceFingerprint, file: dep_id },
+                dep_fp,
+            );
+            let (dep_parsed, _) = self.ensure_parse_file(dep_id)?;
+            let names: Vec<String> = dep_parsed
+                .declarations
+                .iter()
+                .filter(|decl| decl.public)
+                .map(|decl| decl.name.clone())
+                .collect();
+            public_names.push((dep_id, names));
+        }
+
+        // Extract identifier spellings from a source slice.
+        let identifiers = |slice: &str| -> Vec<String> {
+            let mut out = Vec::new();
+            let mut current = String::new();
+            for ch in slice.chars() {
+                if ch.is_alphanumeric() || ch == '_' {
+                    current.push(ch);
+                } else if !current.is_empty() {
+                    out.push(std::mem::take(&mut current));
+                }
+            }
+            if !current.is_empty() {
+                out.push(current);
+            }
+            out
+        };
+
+        let source = self
+            .sources
+            .get(&file)
+            .map(|s| s.text.clone())
+            .ok_or(QueryError::UnknownFile(file))?;
+        let mut edges: Vec<(String, Vec<FileId>)> = Vec::new();
+        for decl in &parsed.declarations {
+            let DeclarationKind::Function { parameters, returns, .. } = &decl.kind else {
+                continue;
+            };
+            let mut spellings: Vec<&str> = parameters
+                .iter()
+                .filter_map(|param| source.get(param.ty.clone()))
+                .collect();
+            if let Some(range) = returns
+                && let Some(slice) = source.get(range.clone())
+            {
+                spellings.push(slice);
+            }
+            let mut referenced: Vec<FileId> = Vec::new();
+            for spelling in spellings {
+                for identifier in identifiers(spelling) {
+                    for (dep_id, names) in &public_names {
+                        if names.contains(&identifier)
+                            && !referenced.contains(dep_id)
+                        {
+                            referenced.push(*dep_id);
+                        }
+                    }
+                }
+            }
+            if !referenced.is_empty() {
+                referenced.sort_unstable();
+                edges.push((decl.name.clone(), referenced));
+            }
+        }
+        edges.sort_by(|a, b| a.0.cmp(&b.0));
+
+        self.bump_recompute(QueryKey { kind: QueryKind::FunctionDependencies, file });
+        let mut hasher = FingerprintHasher::new();
+        hasher.write_str("function-dependencies");
+        hasher.write_u32(file.0);
+        hasher.write_usize(edges.len());
+        for (name, deps) in &edges {
+            hasher.write_str(name);
+            hasher.write_usize(deps.len());
+            for dep in deps {
+                hasher.write_u32(dep.0);
+            }
+        }
+        let value_fingerprint = hasher.finish();
+        let summary = FunctionDependencySummary { file, edges, fingerprint: value_fingerprint };
+        let deps = self.active_deps.pop().unwrap_or_default();
+
+        let prev_fp = self.function_cache.get(&file).map(|e| e.value_fingerprint);
+        let prev_changed = self.function_cache.get(&file).map(|e| e.changed_at);
+        let changed_at = if prev_fp == Some(value_fingerprint) {
+            prev_changed.unwrap_or(self.revision)
+        } else {
+            self.revision
+        };
+        self.function_cache.insert(
+            file,
+            MemoEntry {
+                value: summary.clone(),
+                value_fingerprint,
+                verified_at: self.revision,
+                changed_at,
+                dependencies: deps,
+            },
+        );
         Ok((summary, value_fingerprint))
     }
 

@@ -479,6 +479,8 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
             let parsed = db.parse_file(entry).map_err(|error| error.to_string())?;
             let checked = db.check_file(entry).map_err(|error| error.to_string())?;
             let interface = db.public_interface_fingerprint(entry).map_err(|error| error.to_string())?;
+            // M5.3.02: per-function edges to imported public declarations.
+            let function_edges = db.function_dependencies(entry).map_err(|error| error.to_string())?;
             let stats = db.stats();
             println!("file: {}", parsed.path);
             println!("declarations: {}", parsed.declarations.len());
@@ -488,6 +490,11 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
             println!("interface fingerprint: {:016x}", interface.0);
             println!("check fingerprint: {:016x}", checked.fingerprint.0);
             println!("imported interfaces: {}", checked.imported_interfaces.len());
+            println!("function edges: {}", function_edges.edges.len());
+            for (function, imported) in &function_edges.edges {
+                let ids: Vec<String> = imported.iter().map(|id| id.0.to_string()).collect();
+                println!("  {function} -> [{}]", ids.join(", "));
+            }
             println!("dependencies: {}", db.dependencies_of(entry).len());
             println!("parse executions: {}", stats.parse_executions);
             println!("interface executions: {}", stats.interface_executions);
