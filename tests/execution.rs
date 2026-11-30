@@ -12545,3 +12545,30 @@ fn emit_tokens_dumps_a_deterministic_token_stream() {
     let second = Command::new(cli).arg("emit-tokens").arg(&path).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&second.stdout).replace("\r\n", "\n"), text);
 }
+
+// A safety fix: `to_string(owned_string)` must copy, not move. The old
+// lowering was `s + ""`, which consumed the operand; a later read of `s`
+// read a released buffer (corrupted header on the legacy route, an internal
+// CFG error on the pure route). The copying conversion is `slice(s, 0,
+// len(s))`, so the source stays owned and usable on both backends.
+#[test]
+fn to_string_of_an_owned_string_copies_and_leaves_the_source_usable() {
+    let dir = unique_temp_dir("tostring_owned");
+    let source = dir.join("owned.ae");
+    fs::write(
+        &source,
+        "fn main() {\n    let s = \"hello\";\n    let t = to_string(s);\n    print(s);\n    print(t);\n    print(len(s));\n}\n",
+    )
+    .unwrap();
+    for flags in [&[][..], &["--pure"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("run")
+            .args(flags)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, "hello\nhello\n5\n", "the source must stay usable ({flags:?})");
+    }
+}

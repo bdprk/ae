@@ -1549,3 +1549,18 @@ reuse cache still keys on whole source-unit digests, so production integration i
 of this item. Checklist regenerates to Prototype 154/202 and Charter-1.0 125/202; ae-query tests
 5/5. Gates: `gen_checklist.py --check`, its unit tests, execution 381/381, clippy, workspace tests.
 Slice 185 (**M4.4.02 Linux epoll rung: interest arming and epoll_wait draining**). The readiness surface (slice 139) answers the language side of M4.4.02, but the kernel-event half was still a per-call `poll`; the audit (slice 183) kept the item open for exactly that. Both runtime spellings (legacy MIR C, pure-MIR C) now run a real epoll event loop on Linux: a process-lifetime lazily-created `ae_net_epoll_fd` (`epoll_create1`, never closed — process-lifetime like the atomic cells), interest re-armed on every wait with `EPOLL_CTL_ADD` under `EPOLLIN` (EEXIST tolerated — the interest is idempotent and re-arming is what keeps a drain loop alive), then one ready event drained by `epoll_wait`. Level-triggered semantics are preserved: interest survives a would-block round, so the next wait still reports data that arrived meanwhile; closed descriptors are removed from the set by the kernel, so no deregistration bookkeeping is needed. The observable surface is unchanged (`tcp_wait_read` bool budget, `tcp_try_recv` Ok/Err("would block"), `tcp_accept_timeout` Ok/Err("timed out")); Windows keeps `select` behind the same contract (IOCP is M4.4.03's rung). `sys/epoll.h` joins the POSIX include set; `poll.h` stays for other kept units. Fixture `tests/run/tcp_epoll_drain.ae`: the server sets the accepted socket nonblocking and runs two drain rounds (wait -> try_recv until "would block" -> wait again); the would-block ending round one must not consume the interest, so round two still reports the second message — output `10/hello/world` byte-identical on legacy, `--release` and `--pure`; the interpreter refuses network shapes by design. Gates: pure corpus gate green (fixture emits through the pure backend), execution suite green, `interp_parity.py --max 0` agreed=246 uncovered=55 diverged=0, `verify_generated_c.py --leak` clean, workspace tests green, clippy clean. ADR-0247 records the design; a follow-up fix keeps the epoll instance per-thread (a process-wide instance mixed every thread's sockets into every wait), filters epoll_wait results to the target fd, and retries under the caller's deadline instead of treating a foreign ready event as this socket's timeout (the Linux `http_roundtrip` example caught this). M4.4.02's remaining half is the Windows IOCP rung (M4.4.03).
+
+Slice 186 (**to_string copies an owned string; the ownership probes stay pay-as-you-go**).
+`to_string(s)` on an owned string lowered to `s + ""`, which *moved* the operand: a later
+read of `s` read a released buffer (a corrupted header on the legacy route; the pure route
+reported `internal: ... the parser's move rules and the CFG disagree`). The conversion now
+copies: an owned `String` lowers to `slice(s, 0, len(s))` (the slice borrows its operand),
+while a `StrView` keeps the concatenation-with-empty spelling. Test
+`to_string_of_an_owned_string_copies_and_leaves_the_source_usable` pins `hello/hello/5` on
+legacy and `--pure`. The same run exposed a regression from the M7.1.03 slice: the two
+ownership probes sat in the always-emitted prefix, so `ae_owned_probe`'s body naming
+`ae_free` kept the whole allocator in every scalar program (the pay-as-you-go gate
+`scalar_programs_link_without_the_allocator_and_string_programs_keep_it` caught it). Each
+probe is now its own named prune unit (`// unit: ae_borrowed_probe`, `// unit:
+ae_owned_probe`), kept only when a program declares it. Gates: execution 390/390, pure
+corpus 246/246, clippy clean.

@@ -142,17 +142,28 @@ impl<'a> Parser<'a> {
                     let value = match actual {
                         Type::Int(_) | Type::Char => Expr::ToString(Box::new(value), line, column),
                         Type::Float(_) => Expr::FloatToString(Box::new(value), line, column),
-                        // A string or its view copies into a fresh owned
-                        // string: the view-to-owned conversion the borrow
-                        // surface otherwise spells as concatenation with an
-                        // empty literal.
-                        Type::String | Type::StrView => Expr::Binary(
+                        // A string view copies into a fresh owned string:
+                        // concatenation with an empty literal is the
+                        // view-to-owned conversion.
+                        Type::StrView => Expr::Binary(
                             Box::new(value),
                             Kind::Plus,
                             Box::new(Expr::StrLit(String::new(), line, column)),
                             line,
                             column,
                             Type::String,
+                        ),
+                        // An owned string must NOT be moved here: `s + ""`
+                        // would consume the operand, and a later read of `s`
+                        // would read a released buffer. `slice(s, 0, len(s))`
+                        // is the copying conversion (the slice borrows its
+                        // operand), so `to_string(s)` leaves `s` owned.
+                        Type::String => Expr::Slice(
+                            Box::new(value.clone()),
+                            Box::new(Expr::Number(0)),
+                            Box::new(Expr::Len(Box::new(value), line, column)),
+                            line,
+                            column,
                         ),
                         _ => {
                             self.seek_scalar_offset(argument.range.end);
