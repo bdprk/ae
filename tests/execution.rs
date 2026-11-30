@@ -12188,3 +12188,57 @@ fn fmt_directory_modes_walk_nested_files() {
     assert!(clean.stderr.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// M7.1.05: `build --shared` links the generated C into a shared library, and
+// a separately compiled C host links against it and calls the exported
+// function on both platforms. The DLL/SO records its final file name (a
+// Windows import descriptor does), so the host is built against the output
+// artifact itself.
+#[test]
+fn shared_library_export_is_callable_from_a_separately_compiled_c_host() {
+    let dir = unique_temp_dir("shared_lib");
+    let source = dir.join("lib.ae");
+    fs::write(
+        &source,
+        "#[no_mangle]\nextern \"C\" fn test_add(a: i64, b: i64) -> i64 { return a + b; }\nfn main() { print(test_add(1, 2)); }\n",
+    )
+    .unwrap();
+    let artifact_name = if cfg!(windows) { "libprog.dll" } else { "libprog.so" };
+    let artifact = dir.join(artifact_name);
+    let build = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("build")
+        .arg("--shared")
+        .arg(&source)
+        .arg("-o")
+        .arg(&artifact)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    assert!(artifact.is_file(), "the shared artifact must exist: {}", artifact.display());
+
+    let host_c = dir.join("host.c");
+    fs::write(
+        &host_c,
+        "#include <stdint.h>\n#include <stdio.h>\nextern int64_t test_add(int64_t a, int64_t b);\nint main(void) { printf(\"%lld\\n\", (long long)test_add(20, 22)); return 0; }\n",
+    )
+    .unwrap();
+    let cc = std::env::var_os("AE_CC").unwrap_or_else(|| "gcc".into());
+    let host_exe = dir.join(if cfg!(windows) { "host.exe" } else { "host" });
+    let mut compile = Command::new(&cc);
+    compile.current_dir(&dir).arg("-std=c11").arg("host.c").arg(artifact_name);
+    if !cfg!(windows) {
+        // Find the library next to the host binary on Linux.
+        compile.arg("-Wl,-rpath,$ORIGIN");
+    }
+    compile.arg("-o").arg(&host_exe);
+    let compiled = compile.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "host compile failed: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let run = Command::new(&host_exe).output().unwrap();
+    assert!(run.status.success(), "host run failed: {}", String::from_utf8_lossy(&run.stderr));
+    let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+    assert_eq!(stdout.trim(), "42", "the C host must call the exported function");
+}

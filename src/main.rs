@@ -5,7 +5,7 @@ mod package;
 mod render;
 mod frontend_cache;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -277,8 +277,16 @@ fn structured_diagnostic_json(diagnostic: &ae_compiler::frontend::FrontendDiagno
 /// Build the generated C. Results are cached under a key covering every
 /// input that can change the executable: generated C text, optimization
 /// mode, C compiler identity, compiler version, and target platform.
-fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBuf, String> {
-    let exe_name = if cfg!(windows) { "program.exe" } else { "program" };
+fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool, shared: bool, artifact: Option<&str>) -> Result<PathBuf, String> {
+    let exe_name = match (cfg!(windows), shared) {
+        (true, false) => "program.exe",
+        // A Windows DLL records its own file name in the import descriptor;
+        // a host linked against it asks the loader for that exact name, so
+        // the shared artifact must be built under the final output name.
+        (true, true) => artifact.unwrap_or("program.dll"),
+        (false, false) => "program",
+        (false, true) => artifact.unwrap_or("libprogram.so"),
+    };
     let cfile = dir.join("program.c");
     let exe = dir.join(exe_name);
     fs::write(&cfile, c).map_err(|e| format!("writing generated C: {e}"))?;
@@ -302,6 +310,7 @@ fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBu
                     cc_name.as_bytes(),
                     env!("CARGO_PKG_VERSION").as_bytes(),
                     if cfg!(windows) { &b"windows"[..] } else { &b"unix"[..] },
+                    if shared { &b"shared"[..] } else { &b"executable"[..] },
                 ]);
                 let entry = cache_root().join("entries").join(key);
                 let cached = entry.join(exe_name);
@@ -342,8 +351,15 @@ fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool) -> Result<PathBu
     // from the C runtime; glibc older than 2.35 needs an explicit -lm, so the
     // Linux link line carries it (a no-op stub where libm merged into libc).
     let mut command = Command::new(&cc);
-    command.current_dir(dir).arg("-std=c11").arg(optimization)
-        .arg("program.c").arg("-o").arg(exe_name);
+    command.current_dir(dir).arg("-std=c11").arg(optimization);
+    if shared {
+        command.arg("-shared");
+        if !cfg!(windows) { command.arg("-fPIC"); }
+        // MinGW exports nothing from a DLL unless asked; a POSIX shared
+        // object exports every non-static symbol by default.
+        if cfg!(windows) { command.arg("-Wl,--export-all-symbols"); }
+    }
+    command.arg("program.c").arg("-o").arg(exe_name);
     if !cfg!(windows) { command.arg("-lm"); }
     let status = command.status().map_err(|e| format!("cannot start C compiler {:?}: {e}; set AE_CC to its executable", cc))?;
     if timings_enabled() {
@@ -783,6 +799,11 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         pure = false;
     }
     args.retain(|a| a.to_str() != Some("--pure") && a.to_str() != Some("--legacy"));
+    // `build --shared` links a shared library (M7.1.05) instead of an
+    // executable: the same generated C, compiled with -shared (plus -fPIC on
+    // POSIX and --export-all-symbols on MinGW), and a `.dll`/`.so` output.
+    let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
+    args.retain(|a| a.to_str() != Some("--shared"));
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" => args.len() == 1,
@@ -851,7 +872,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     let package::PackageEntry { path: input, imports, lock } = package::entry_path(Path::new(&args[1]))?;
     let import_key = sha256::hex(format!("{imports:?}").as_bytes());
-    run_source(&cmd, &input, output, &program_args, release, pure, &import_key, &imports, lock.filter(|_| cmd == "build"))
+    run_source(&cmd, &input, output, &program_args, release, pure, shared, &import_key, &imports, lock.filter(|_| cmd == "build"))
         .map_err(Failure::from)
 }
 
@@ -892,7 +913,7 @@ fn doc_test(path: &Path, source: &str) -> Result<u8, Failure> {
         let outcome = fs::write(&file, &example.source)
             .map_err(|error| format!("{}: {error}", file.display()))
             .and_then(|()| frontend::compile_path(&file))
-            .and_then(|c| build_c(&c, &directory.0, false, false))
+            .and_then(|c| build_c(&c, &directory.0, false, false, false, None))
             .and_then(|exe| Command::new(&exe).output()
                 .map_err(|error| format!("cannot start doc example: {error}")));
         match outcome {
@@ -936,7 +957,7 @@ fn run_tests(input: &Path, filter: Option<&str>, use_interp: bool, imports: &fro
     }
     let c = frontend::compile_path_with_imports(&program.staging, imports)?;
     let dir = TempDir::create(&env::temp_dir())?;
-    let exe = build_c(&c, &dir.0, false, true)?;
+    let exe = build_c(&c, &dir.0, false, true, false, None)?;
     let status = Command::new(&exe).status().map_err(|e| format!("cannot start test program: {e}"))?;
     if timings_enabled() {
         eprintln!("ae timing: test_ms={:.3} tests={}", started.elapsed().as_secs_f64() * 1000.0, program.tests.len());
@@ -952,6 +973,7 @@ fn run_source(
     program_args: &[OsString],
     release: bool,
     pure: bool,
+    shared: bool,
     import_key: &str,
     imports: &frontend::PackageImports,
     lock: Option<package::PackageLock>,
@@ -1087,7 +1109,7 @@ fn run_source(
         "emit-c" => { print!("{c}"); Ok(0) },
         "run" => {
             let dir = TempDir::create(&env::temp_dir())?;
-            let exe = build_c(&c, &dir.0, release, true)?;
+            let exe = build_c(&c, &dir.0, release, true, false, None)?;
             let status = Command::new(&exe).args(program_args).status().map_err(|e| format!("cannot start program: {e}"))?;
             Ok(status.code().and_then(|n| u8::try_from(n).ok()).unwrap_or(1))
         }
@@ -1097,7 +1119,8 @@ fn run_source(
             // create_new as a second check so an intervening file is not overwritten either.
             let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
             let dir = TempDir::create(parent)?;
-            let exe = build_c(&c, &dir.0, release, true)?;
+            let artifact = output.file_name().and_then(|name| name.to_str());
+            let exe = build_c(&c, &dir.0, release, true, shared, artifact)?;
             let mut src = fs::File::open(&exe).map_err(|e| format!("opening generated executable: {e}"))?;
             let mut dest = fs::OpenOptions::new().write(true).create_new(true).open(&output)
                 .map_err(|e| format!("cannot create {} (existing files are not overwritten): {e}", output.display()))?;
