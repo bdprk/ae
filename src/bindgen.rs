@@ -74,6 +74,52 @@ fn map_type(spelling: &str) -> Result<(&'static str, usize, usize), String> {
     })
 }
 
+/// Split a parameter list on commas that are not inside parentheses.
+fn split_top_level_commas(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(text[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = text[start..].trim();
+    if !tail.is_empty() {
+        parts.push(tail);
+    }
+    parts
+}
+
+/// Map a C function-pointer parameter (`int64_t (*cb)(int64_t)`) to an AE
+/// `fn(..) -> ret` spelling. Returns `None` for a non-pointer parameter.
+fn map_function_pointer(spelling: &str) -> Option<Result<String, String>> {
+    let trimmed = spelling.trim();
+    let pointer_at = trimmed.find("(*")?;
+    let ret = trimmed[..pointer_at].trim();
+    let close = trimmed[pointer_at..].find(')')? + pointer_at;
+    let inner = trimmed[close + 1..].trim();
+    let inner = inner.strip_prefix('(')?.strip_suffix(')')?;
+    Some((|| {
+        let (ret_ty, _, _) = map_type(ret)?;
+        let mut params = Vec::new();
+        for (index, arg) in split_top_level_commas(inner).into_iter().enumerate() {
+            let mut words = arg.split_whitespace().collect::<Vec<_>>();
+            if words.len() >= 2 { words.pop(); }
+            let (arg_ty, _, _) = map_type(&words.join(" "))?;
+            let _ = index;
+            params.push(arg_ty);
+        }
+        Ok(format!("fn({}) -> {ret_ty}", params.join(", ")))
+    })())
+}
+
 fn align_up(value: usize, align: usize) -> usize {
     value.div_ceil(align) * align
 }
@@ -216,13 +262,16 @@ pub fn parse_header(header: &str, text: &str) -> Result<Bindings, String> {
             }
             let (ret_ty, _, _) = map_type(ret)?;
             let mut params = Vec::new();
-            for (index, arg) in args.split(',').map(str::trim).filter(|a| !a.is_empty()).enumerate() {
+            for arg in split_top_level_commas(args) {
+                if let Some(mapped) = map_function_pointer(arg) {
+                    params.push(mapped?);
+                    continue;
+                }
                 // Drop a trailing parameter name: `int64_t a` -> `int64_t`.
                 let mut words = arg.split_whitespace().collect::<Vec<_>>();
                 if words.len() >= 2 { words.pop(); }
                 let (arg_ty, _, _) = map_type(&words.join(" "))?;
-                let _ = index;
-                params.push(arg_ty);
+                params.push(arg_ty.to_owned());
             }
             let named = params
                 .iter()
@@ -298,6 +347,12 @@ mod tests {
     fn platform_dependent_types_are_rejected() {
         let error = parse_header("long.h", "struct L { long value; };").unwrap_err();
         assert!(error.contains("unsupported C type 'long'"), "{error}");
+    }
+
+    #[test]
+    fn prototypes_map_function_pointer_parameters() {
+        let bindings = parse_header("cb.h", "int64_t apply(int64_t (*cb)(int64_t), int64_t value);").unwrap();
+        assert!(bindings.source.contains("extern \"C\" fn apply(a0: fn(i64) -> i64, a1: i64) -> i64;"), "{}", bindings.source);
     }
 
     #[test]
