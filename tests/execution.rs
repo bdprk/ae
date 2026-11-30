@@ -12590,3 +12590,37 @@ fn argument_mismatch_diagnostics_name_user_structs() {
     assert!(stderr.contains("argument must be &mut Counter, found Counter"), "{stderr}");
     assert!(!stderr.contains("struct #"), "{stderr}");
 }
+
+// M7.1.04: the C callback lifecycle. A non-capturing closure registers as a
+// function pointer, the C side invokes it, unregistering clears the slot, and
+// a capturing closure is rejected at the call site (it has an environment
+// that could outlive the call, so the type system never lets it convert).
+#[test]
+fn c_callbacks_register_invoke_unregister_and_reject_environments() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("extern_callback.ae");
+    for flags in [&[][..], &["--pure"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("run")
+            .args(flags)
+            .arg(&fixture)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, "0\n1\n42\n0\n", "register/invoke/unregister lifecycle ({flags:?})");
+    }
+    let dir = unique_temp_dir("callback_capture");
+    let source = dir.join("capture.ae");
+    fs::write(
+        &source,
+        "extern \"C\" fn ae_callback_register(callback: fn(i64) -> i64) -> i64;\nfn main() {\n    let n = 5;\n    let capture = |x: i64| -> i64 { return x + n; };\n    unsafe { let _r = ae_callback_register(capture); }\n}\n",
+    )
+    .unwrap();
+    let rejected = Command::new(env!("CARGO_BIN_EXE_ae")).arg("check").arg(&source).output().unwrap();
+    assert!(!rejected.status.success());
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("a closure with captures cannot be passed as a function value"), "{stderr}");
+}

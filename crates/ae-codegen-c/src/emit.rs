@@ -3063,7 +3063,9 @@ fn runtime_extern(symbol: &str) -> bool {
     matches!(
         symbol,
         "ae_std_alloc" | "ae_std_free" | "ae_extern_probe" | "ae_exposure_trampoline"
-            | "ae_borrowed_probe" | "ae_owned_probe"
+            | "ae_borrowed_probe" | "ae_owned_probe" | "ae_callback_probe"
+            | "ae_callback_register" | "ae_callback_invoke" | "ae_callback_unregister"
+            | "ae_callback_registered"
     )
 }
 

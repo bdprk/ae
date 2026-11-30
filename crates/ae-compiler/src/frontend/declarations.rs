@@ -55,6 +55,14 @@ impl Parser<'_> {
                 }
                 def.fields.iter().all(|(_, fty)| self.c_abi_shape(fty, offset))
             }
+            // M7.1.04: a function pointer crosses the C ABI when its own
+            // signature is C-ABI shaped. Only non-capturing closures convert
+            // to `fn(..)`, so the callee never sees an environment it could
+            // outlive — the lifetime rule is enforced by the type, not here.
+            Type::Fn(sig) => {
+                let (params, returns) = self.ctx.fn_sig(*sig);
+                params.iter().chain(std::iter::once(&returns)).all(|ty| self.c_abi_shape(ty, offset))
+            }
             _ => false,
         }
     }
