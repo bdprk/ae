@@ -181,6 +181,18 @@ impl<'a> Parser<'a> {
                 // `tcp_send`/`tcp_connect` accept an owned string or a view
                 // (the runtime only reads the bytes), and `tcp_recv` returns
                 // an owned string (empty when the peer closed).
+                // Bytes currently readable in the socket's receive queue
+                // (FIONREAD): the backpressure bound's language-visible half.
+                "tcp_recv_queued" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (arg, arg_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if arg_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tcp_recv_queued expects an i64 handle"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TcpRecvQueued(Box::new(arg), line, column), Type::Int(IntTy::I64)))
+                }
                 "tcp_listen" | "tcp_accept" | "tcp_close" | "tcp_port" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let (arg, arg_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

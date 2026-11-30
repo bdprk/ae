@@ -2037,6 +2037,7 @@ static int (__stdcall *ae_net_tcp_last_error_fn)(void) = NULL;
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/epoll.h>
 // glibc hides the reentrant resolver behind feature macros under -std=c11;
 // the prototype below is the documented one, so the call stays prototyped.
@@ -2497,6 +2498,27 @@ static inline int64_t ae_net_tcp_port(int64_t handle, size_t line, size_t column
     const uint16_t port = ae_net_tcp_os_port((ae_net_tcp_socket)(intptr_t)handle);
     if (port == 0) ae_net_tcp_fail("tcp_port", ae_net_tcp_last_error(), line, column);
     return (int64_t)port;
+}
+// Bytes already readable in the socket's receive queue (FIONREAD). This is
+// the language-visible half of the M4.4.07 backpressure bound: a slow reader
+// can ask how much is queued before draining, and the answer returns to zero
+// once the queue is drained.
+static inline int64_t ae_net_tcp_recv_queued(int64_t handle, size_t line, size_t column) {
+    if (handle == 0) ae_fail_at("tcp_recv_queued on a closed handle", line, column);
+    const ae_net_tcp_socket fd = (ae_net_tcp_socket)(intptr_t)handle;
+#ifdef _WIN32
+    unsigned long available = 0;
+    if (ae_net_tcp_os_ioctl_fn(fd, 0x4004667fL /* FIONREAD */, &available) != 0) {
+        ae_net_tcp_fail("tcp_recv_queued", ae_net_tcp_last_error(), line, column);
+    }
+    return (int64_t)available;
+#else
+    int available = 0;
+    if (ioctl(fd, FIONREAD, &available) != 0) {
+        ae_net_tcp_fail("tcp_recv_queued", errno, line, column);
+    }
+    return (int64_t)available;
+#endif
 }
 static inline int ae_net_tcp_os_sendto(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port, const char *data, int64_t len) {
     ae_net_tcp_addr address;

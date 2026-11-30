@@ -553,6 +553,7 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::TcpTryRecv(handle, limit, ..) => ("tcp_try_recv", vec![lower_operand(handle, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::TcpClose(handle, ..) => ("tcp_close", vec![lower_operand(handle, bindings, lowering)]),
         Expr::TcpPort(handle, ..) => ("tcp_port", vec![lower_operand(handle, bindings, lowering)]),
+        Expr::TcpRecvQueued(handle, ..) => ("tcp_recv_queued", vec![lower_operand(handle, bindings, lowering)]),
         Expr::RunCommand(program, vid, ..) => ("run_command", vec![lower_operand(program, bindings, lowering), MirOperand::Place(MirPlace::Local(*vid, vector_type(lowering.ctx, Type::String, false)))]),
         Expr::ToString(e, ..) => ("to_string", vec![lower_operand(e, bindings, lowering)]),
         Expr::Lines(e, ..) => ("lines", vec![lower_operand(e, bindings, lowering)]),
@@ -760,7 +761,7 @@ pub(super) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
         Expr::WriteFile(..) | Expr::CountLinesWith(..) | Expr::Utf8Len(..)
         | Expr::NowMs | Expr::NowS
         | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
-        | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) => Type::Int(IntTy::I64),
+        | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) | Expr::TcpRecvQueued(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::UdpRecvFrom(..) => Type::String,
         Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,

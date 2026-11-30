@@ -1,0 +1,44 @@
+// tests/run/tcp_queued_bytes.ae
+// M4.4.07 backpressure bound: bytes queued in a socket's receive queue are
+// visible to the language (tcp_recv_queued / FIONREAD), bounded by what the
+// peer sent, and drain back to zero.
+//
+// The client sends a 64 KiB frame before the server reads anything. The
+// server waits for readability, queries the queue (positive, and never more
+// than the frame), drains exactly the frame with recv_exact, and queries
+// again: zero. The queue bound itself is the kernel receive buffer; this
+// fixture pins the language-visible surface and the recovery to empty.
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let server = spawn(|| -> i64 {
+        let conn = tcp_accept(listener);
+        var ready = false;
+        var spins = 0;
+        while !ready && spins < 100 {
+            ready = tcp_wait_read(conn, 1000);
+            spins += 1;
+        }
+        let queued = tcp_recv_queued(conn);
+        if queued > 0 { print("queued positive"); }
+        if queued <= 65536 { print("bounded"); }
+        let frame = tcp_recv_exact(conn, 65536);
+        print(len(frame));
+        print(tcp_recv_queued(conn));
+        let _a = tcp_close(conn);
+        let _b = tcp_close(listener);
+        return len(frame);
+    });
+    var parts: vec[string] = strvec_new();
+    var at = 0;
+    while at < 1024 {
+        push(parts, "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        at += 1;
+    }
+    let payload = join(parts, "");
+    let client = tcp_connect("127.0.0.1", port);
+    let _w = tcp_send(client, payload);
+    let _c = tcp_close(client);
+    let got = wait(server);
+    print("sent " + to_string(len(payload)));
+}
