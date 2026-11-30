@@ -378,7 +378,57 @@ impl<'a> Parser<'a> {
             let Some(expected) = signature.params.get(index + 1).copied() else {
                 return Err(self.fail(&format!("too many arguments to '{method_name}'")));
             };
+            // A method that takes a borrowed struct argument (`a.same(&b)`)
+            // is handed the caller's binding, not a copy: the argument is a
+            // place borrow with the same bookkeeping the free-function path
+            // keeps, so the borrow graph sees the read (or the mutation) and
+            // nothing moves.
+            if matches!(expected, Type::StructRef(_) | Type::StructMut(_))
+                && let ae_syntax::expression::ExpressionKind::BorrowArgument { name, name_range, mutable, index: place, fields } = &argument.kind
+                && fields.is_empty()
+                && place.is_none()
+                && let Some((Expr::Variable(source, ..), actual)) = self.lower_resolved_local(name, name_range.start)
+                && let Some(borrow) = super::declarations::CallBorrow::classify(expected, actual)
+                && matches!(borrow, super::declarations::CallBorrow::Struct { .. })
+            {
+                let declared_mutable = self.names.get(name).map(|&(_, mutable, _)| mutable).unwrap_or(false);
+                if *mutable != matches!(expected, Type::StructMut(_)) {
+                    return Err(self.fail(&format!(
+                        "argument {} to '{method_name}' takes {}, so the borrow must be spelled '{}'",
+                        index + 1,
+                        expected.name(self.ctx),
+                        if matches!(expected, Type::StructMut(_)) { "&mut " } else { "&" }
+                    )));
+                }
+                if *mutable {
+                    if !declared_mutable {
+                        return Err(self.fail(&format!("cannot borrow '{name}' mutably; the variable was declared without 'var'")));
+                    }
+                    if self.is_borrowed(source) && !self.all_borrows_are_views(source) {
+                        return Err(self.fail(&format!("cannot borrow '{name}' mutably while it is borrowed in this statement")));
+                    }
+                    self.mut_borrows.push((source, self.scopes.len()));
+                } else {
+                    if self.mut_borrows.iter().any(|&(borrowed, _)| borrowed == source) {
+                        return Err(self.fail(&format!("cannot borrow '{name}' as immutable while it is mutably borrowed in this statement")));
+                    }
+                    if !self.is_borrowed(source) {
+                        self.call_borrows.push((source, self.scopes.len()));
+                    }
+                }
+                args.push(Argument::Borrow(source, borrow.address()));
+                continue;
+            }
             let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
+            // A closure literal at a `fn(..) -> ..` parameter becomes the
+            // function reference the call passes (the free-function path's
+            // `coerce_to_fn`); a capturing closure keeps its pinned refusal.
+            let (value, actual) = self.coerce_to_fn(
+                value,
+                actual,
+                expected,
+                &format!("argument {} to '{method_name}'", index + 1),
+            )?;
             // A `&string` parameter reads a view of a string value: a
             // literal or an owned binding passes without moving (the same
             // conversion the free-function argument path gives).

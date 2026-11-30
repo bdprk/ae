@@ -195,31 +195,64 @@ fn map_val_ref<'a>(
     locals: &'a mut HashMap<usize, Val>,
     caller_locals: &'a mut Option<&mut HashMap<usize, Val>>,
 ) -> Result<MapVal<'a>, Flow> {
-    let slot: Option<&mut Val> = match place {
-        MapPlace::Var(id, _) | MapPlace::VarBorrow(id, _) => locals.get_mut(id),
+    let (slot, field) = match place {
+        MapPlace::Var(id, _) | MapPlace::VarBorrow(id, _) => (*id, None),
+        MapPlace::Field(id, fname, _) | MapPlace::FieldPtr(id, fname, _) => (*id, Some(fname.as_str())),
         MapPlace::Pointer(..) => {
             return Err(Flow::Trap("map calls over a heap slot cannot run in the interpreter; run the compiled program".to_owned()))
         }
-        MapPlace::Field(id, fname, _) | MapPlace::FieldPtr(id, fname, _) => match locals.get_mut(id) {
-            Some(Val::Struct(_, fields)) => fields.get_mut(fname),
-            _ => None,
-        },
     };
-    let slot = slot.or_else(|| match (place, caller_locals.as_deref_mut()) {
-        (MapPlace::Var(id, _), Some(caller)) => caller.get_mut(id),
-        (MapPlace::Field(id, fname, _), Some(caller)) => match caller.get_mut(id) {
-            Some(Val::Struct(_, fields)) => fields.get_mut(fname),
-            _ => None,
-        },
+    // `self` in a borrowing method is a `Val::Ref` into the calling frame, so a
+    // field place has to follow the reference before it names storage. The same
+    // walk the read (`field_place_get`) and write (`field_place_put`) paths do.
+    let borrowed = match locals.get(&slot) {
+        Some(Val::Ref(target)) => Some(*target),
         _ => None,
-    });
-    match (place, slot) {
-        (_, Some(Val::Map(m))) => Ok(MapVal::MapI(m)),
-        (_, Some(Val::MapF(m))) => Ok(MapVal::MapF(m)),
-        (_, Some(Val::MapS(m))) => Ok(MapVal::MapS(m)),
-        (_, Some(Val::Moved)) => Err(trap("use of moved map", 0, 0)),
+    };
+    if let Some(target) = borrowed {
+        // A borrowing receiver: the storage belongs to the calling frame.
+        if let Some(storage) = caller_locals.as_deref_mut() {
+            if let Some(value) = storage.get_mut(&target) {
+                return map_field_of(value, field);
+            }
+        }
+        return Ok(MapVal::Missing);
+    }
+    if let Some(value) = locals.get_mut(&slot) {
+        return map_field_of(value, field);
+    }
+    if let Some(storage) = caller_locals.as_deref_mut() {
+        if let Some(value) = storage.get_mut(&slot) {
+            return map_field_of(value, field);
+        }
+    }
+    Ok(MapVal::Missing)
+}
+
+/// The map a `(slot, field)` place names: the slot itself for a bare map, the
+/// named field for a struct, `Missing` for anything else.
+fn map_field_of<'a>(value: &'a mut Val, field: Option<&str>) -> Result<MapVal<'a>, Flow> {
+    match (field, value) {
+        (None, value) => map_slot_value(value),
+        (Some(name), Val::Struct(_, fields)) => match fields.get_mut(name) {
+            Some(value) => map_slot_value(value),
+            None => Ok(MapVal::Missing),
+        },
         _ => Ok(MapVal::Missing),
     }
+}
+
+/// The map a resolved place names, or `Missing` when the slot holds something
+/// else (the callers trap on it with their own wording). A moved map is the
+/// pinned use-after-move trap.
+fn map_slot_value<'a>(value: &'a mut Val) -> Result<MapVal<'a>, Flow> {
+    Ok(match value {
+        Val::Map(map) => MapVal::MapI(map),
+        Val::MapF(map) => MapVal::MapF(map),
+        Val::MapS(map) => MapVal::MapS(map),
+        Val::Moved => return Err(trap("use of moved map", 0, 0)),
+        _ => MapVal::Missing,
+    })
 }
 
 // A prelude result value: the enum type carries the name, the Ok/Err

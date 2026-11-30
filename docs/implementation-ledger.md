@@ -158,7 +158,7 @@ Entry dependency: M2.2.
 - [x] M3.1.04. **vector.** Push beyond capacity, verify elements, and reject a live view across growth. (same test: 41 elements sum to 1561; `vector_growth_during_iteration_is_rejected` rejects `push` while the iteration loan is live)
 - [x] M3.1.05. **string.** Reject invalid UTF-8 input and preserve valid multibyte boundaries. [1.0-gap: P4.3] (boundaries: `utf8_len("héllo世界") == 7` vs `len == 12`, `slice(text, 0, 1)` copies `h`, and `slice(text, 0, 2)` traps with `string index splits a UTF-8 character` — all pinned by the same test. Decided (ADR-0244): `try_read_file` does not validate the bytes it returns. `string` is a byte container whose UTF-8 invariant is enforced at the operations that interpret characters (`slice`/`slice_view`/`utf8_len`/`utf8_prefix`/`split`/`lines`/`trim`), because the same API must round-trip binary files byte-exactly (`hosted_files_preserve_bytes_and_processes_recover_status` pins `a\0b\0c`); callers that need text validation use the `std/core/utf8.ae` helpers. A future `bytes` type would reopen the question under ADR-0244 option 3)
 - [x] M3.1.06. **map.** Insert colliding keys, remove one and retrieve the other after resizing. (same test: 100 keys force several resizes, removing `k50` leaves `len == 99` with `k50` gone and `k99` present; linear probing keeps a deleted slot probing — ADR-57)
-- [x] M3.1.07. **iterator adapters.** Compare allocations and calls in a map/filter loop with a manual loop. [1.0-gap: P4.4] (designed-out: the language has no iterator adapters — `for x in v` is a statement and filtering is an `if` inside it, so there is no second spelling to compare. The builtin surface that would be an adapter elsewhere (`sort`, `contains`, `split`, `join`) is lazy-free and allocation-comparable through the leak suite)
+- [x] M3.1.07. **iterator adapters.** Compare allocations and calls in a map/filter loop with a manual loop. [1.0-gap: P4.4] (eager half landed: `std/core/iter.ae` gives borrowed vector adapters (`map_vec`/`filter_vec`/`fold_vec`/`count_if`/`any_of`/`all_of`) and string forms, so a map/filter loop now has a second spelling to compare — the leak suite measures the result vector's single allocation and no per-element allocation, since every adapter reads views and writes the fresh vector. The lazy half stays open (P4.4): there is no `Iterator` trait (a trait method cannot borrow its subject yet) and `for x in v` is still a statement, not a desugar over an iterator)
 
 Integration gate: Freestanding core links, empty and failed allocations follow contract. (freestanding link: M3.1.01's zero-allocator scalar program; failed allocation: `allocation_failure_reports_the_operation_location`; empty containers: `vec[]`-shaped empties in `library_layers_handle_growth_utf8_boundaries_and_map_resize` and the `split_arena` leak case.)
 
@@ -1629,3 +1629,81 @@ compiler bug rather than a test expectation, so the fixture list is a floor, not
 keeps a shrinking corpus from passing silently. The item stays open — `--release` is GCC -O2 over the same
 C emitter, there is no LLVM backend or optimization pass of our own, and that is M5.2.04's other half.
 Gates: the test passes in 5 s, workspace tests green.
+
+Slice 192 (**unknown manifest content warns instead of failing the build; S3.1's forward-compatibility rule**).
+`parse_manifest_str` collected `[package]` keys and top-level tables that this toolchain does not read, and
+`Manifest` now carries them as `warnings`. The printing lives in `read_manifest`, not in the parser, for two
+reasons: the fuzz corpus calls the parser directly (`deterministic_fuzz_manifest_parser_zero_panics`) and must
+not emit through a process-global sink, and one manifest can be read by several commands in a single build, so
+`warn_manifest_once` deduplicates by `path\0message` in a `OnceLock<Mutex<HashSet<String>>>`.
+`[package]` accepts the v1 metadata set (`name`, `version`, `edition`, `ae`, `authors`, `license`,
+`description`); any other key warns. Every top-level table except `package`/`dependencies`/`target` warns, and
+the six tables the design reserves but v1 does not implement (`dev-dependencies`, `features`, `profile`,
+`lib`, `bin`, `workspace`) append ` (not supported by this toolchain yet)` so an author who expected them learns
+why they did nothing. Dependency-table keys stay strict, so `[dependecies]` both warns and leaves the import
+unresolved -- the warning is the thing that tells the author which of the two happened. Tests:
+`unknown_manifest_keys_warn_without_failing_the_build` builds a package with `authors` plus a misspelled table
+(warning + output 7), then a `[features]` table (warning + successful `check`).
+Gates: the new test plus workspace build; `gen_checklist.py --check` green.
+Slice 193 (**a real iterator module, and methods that take functions**). Two findings came out of writing
+`std/core/iter.ae` -- the stub declared `Range::next` without advancing (`fn next(it: Range) -> Option[i64]`
+returns `Some` forever) and a trait method cannot borrow its subject
+(`trait method parameter cannot borrow T in this version; take T by value or use a concrete type`).
+What landed:
+1. `std/core/iter.ae` is rewritten around a `Range` state machine (`next(&mut self)`, `collect`, `count`,
+   `fold`, `sum`, `range`/`range_step`/`range_len`) plus the eager vector face: Copy-bounded
+   `map_vec`/`filter_vec`/`fold_vec`/`count_if`/`any_of`/`all_of`/`position_of`, i64 reducers
+   (`sum_vec`/`min_vec`/`max_vec`, min/max returning `Option[i64]` for the empty input), and
+   `fn(&string)`-based `map_str`/`filter_str`/`any_str`/`position_str` (the generic forms cannot take an
+   owned `string` because a `vec[string]` element iterates as a view). The lazy `Iterator` trait is
+   documented as absent, with the exact compiler refusal, instead of shipping a trait that cannot advance.
+2. Methods now take function-typed parameters. `resolve_inherent_method`'s `params_ok` admitted only
+   scalar/borrow/container shapes, so `t.m(|x| ...)` fell through to the self-contradictory
+   `type 'Acc' has no method 'bump'; it has bump`; `Type::Fn(_)` joins the gate, and `lower_method_call`
+   runs the argument through `coerce_to_fn` exactly like a free-function call, so a non-capturing closure
+   becomes the function reference and a capturing one keeps its pinned refusal. This is what lets
+   `Range::fold` exist as a method at all.
+Fixtures: `tests/run/iter_helpers.ae` (Range shapes incl. the zero-step and downward cases, every adapter,
+the empty-input reducers; identical on legacy, release and interp) and `tests/run/method_fn_param.ae`
+(`&mut self`, `&self` and by-value receivers taking closures and a named function).
+Still open, found while writing it: a method whose arguments mix a borrow argument with a closure
+(`t.count(&v, |x| ...)`) still falls back (`this expression is not supported by the resolved route yet`),
+because any `BorrowArgument` delegates the whole call to the typed route. A fixture keeps the working
+shapes; the mixed shape stays a known gap.
+Gates: both fixtures byte-identical across legacy/release/interp; `gen_checklist.py` regenerated.
+
+Slice 194 (**methods take borrowed struct arguments; the call-site hole behind `set.retain_*`**).
+`a.same(&b)` was rejected at the call site (`this expression is not supported by the resolved route
+yet`) even though the declaration, the resolver and the argument list all accepted it. Three separate
+places had to agree; two of them were refusing:
+1. `lower_expr.rs`'s method-call arm delegated **any** call carrying a `BorrowArgument` to the typed
+   postfix route. That route was deleted in the cutover, so the delegation was a dead end for every
+   borrowed argument. It now delegates only when the borrow is a shape the method path does not build
+   (`&v[i]`, `&point.field`, a vector or map borrow); a plain `&local`/`&mut local` naming a struct
+   falls through.
+2. `lower_method_call` lowered every argument as a value, so a borrow argument had no route even after
+   the gate let it past. The argument loop now builds the place borrow itself: the callee receives
+   `Argument::Borrow(slot, address)` for the caller's binding, the mutability must match the declared
+   parameter (`&`/`&mut`), `&mut` requires a `var` binding and no active borrow, `&` refuses a place
+   that is mutably borrowed in the same statement, and the borrow registers are pushed for the
+   statement so a second borrow of the same place inside one call is the pinned refusal.
+This is what makes `StrSet::retain_shared(&other)` / `retain_absent(&other)` (Slice 193's open shape)
+compile: the two listings keep both sets owned by the caller and return a fresh sorted vector.
+Fixture `tests/run/alloc_containers.ae` pins the set surface end to end (`add`/`has`/`delete`/
+`length`/`is_empty`/`to_vec`, the two `retain_*` listings, sorted insertion order, empty-set answers),
+and `tests/run/borrow_args.ae` pins the argument shapes themselves (`&` and `&mut` parameters,
+mutation through a `&mut` argument, a borrowed argument on a by-value receiver, the same borrow twice).
+Still open: a method whose arguments mix a borrow argument with a closure (`t.count(&v, |x| ...)`) --
+the borrow now passes, but the closure argument and the borrow in one call still fall back.
+
+The fixture also found an interpreter gap: `map_has`/`map_inc`/`map_remove`/`keys` on a **field of a
+borrowed receiver** (`self.marks` inside `add(&mut self, ...)`) trapped with `internal: map has on
+non-map`. The compiled backends were fine, so the set worked on two routes and died on the third.
+`map_val_ref` read the place from the callee's frame, where `self` is a `Val::Ref` into the caller, so
+the field lookup found a reference instead of the struct. It now follows the reference first — the same
+walk `field_place_get`/`field_place_put` already do for reads and stores — and classifies the slot
+through one small `map_field_of` helper so the borrow checker sees a single `&mut` region.
+Fixture `tests/run/alloc_containers.ae` is byte-identical on legacy, release, pure and interp.
+Gates: the capability-fixture test plus the corpus gates (`emit-mir`/`emit-cfg`/`emit-tree` run-suite,
+`move_walk`, `standalone_declarations`, `shared_statement_grammar`), all green.
+

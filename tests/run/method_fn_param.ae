@@ -1,0 +1,59 @@
+// tests/run/method_fn_param.ae
+// A method may take a function-typed parameter: a closure literal coerces to
+// `fn(..) -> ..` like a free-function argument, and a named function passes as
+// a value. The receiver kinds (borrowed, `&mut`, by value) all work.
+
+struct Tally {
+    total: i64,
+    steps: i64,
+}
+
+impl Tally {
+    pub fn new() -> Tally {
+        return Tally { total: 0, steps: 0 };
+    }
+
+    // `&mut self` plus a function parameter.
+    pub fn add_through(&mut self, f: fn(i64) -> i64, value: i64) -> i64 {
+        let next = f(value);
+        self.total += next;
+        self.steps += 1;
+        return next;
+    }
+
+    // A read-only receiver and a scalar argument plus a predicate.
+    pub fn count_above(&self, threshold: i64, keep: fn(i64) -> bool) -> i64 {
+        var n = 0;
+        var probe = self.steps;
+        while probe < threshold {
+            if keep(probe) {
+                n += 1;
+            }
+            probe += 1;
+        }
+        return n;
+    }
+
+    // A by-value receiver that consumes the tally through a folding function.
+    pub fn drained(self, f: fn(i64, i64) -> i64) -> i64 {
+        return f(self.total, self.steps);
+    }
+}
+
+fn double(x: i64) -> i64 {
+    return x * 2;
+}
+
+fn main() {
+    var tally = Tally::new();
+    print(tally.add_through(|x: i64| -> i64 { return x + 1; }, 10));
+    print(tally.add_through(double, 10));
+    print(tally.total);
+    print(tally.steps);
+
+    let nums = vec[1, 2, 3, 4];
+    print(len(nums));
+    print(tally.count_above(6, |n: i64| -> bool { return n % 2 == 0; }));
+
+    print(tally.drained(|total: i64, steps: i64| -> i64 { return total * 10 + steps; }));
+}

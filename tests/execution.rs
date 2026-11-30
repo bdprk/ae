@@ -8098,6 +8098,35 @@ fn package_manifest_selects_entry_and_validates_metadata() {
 }
 
 #[test]
+fn unknown_manifest_keys_warn_without_failing_the_build() {
+    // S3.1: a key this toolchain does not read is a warning, not an error — a
+    // manifest written for a newer toolchain must still load here — but a typo
+    // must be visible instead of silently dropping a dependency table.
+    let dir = unique_temp_dir("manifest_warn");
+    fs::create_dir(dir.join("src")).unwrap();
+    fs::write(dir.join("src/main.ae"), "fn main() { print(7); }").unwrap();
+    let manifest = dir.join("ae.toml");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    fs::write(&manifest, "[package]\nname = 'warn-pkg'\nversion = '0.1.0'\nae = '0.1'\nauthors = 'nobody'\n[dependecies]\nutil = '1.0'\n").unwrap();
+    let output = Command::new(cli).arg("run").arg(&dir).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "7\n");
+    assert!(stderr.contains("warning: unknown manifest table [dependecies] is ignored"), "{stderr}");
+    // `authors` is v1 metadata: accepted and ignored, no warning.
+    assert!(!stderr.contains("unknown [package] key 'authors'"), "{stderr}");
+    assert!(!stderr.contains("[package] is ignored"), "{stderr}");
+
+    // A v1 table that is future work says so, and the build still succeeds.
+    fs::write(&manifest, "[package]\nname = 'warn-pkg'\nversion = '0.1.0'\nae = '0.1'\n[features]\ndefault = []\n").unwrap();
+    let output = Command::new(cli).arg("check").arg(&dir).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains("warning: unknown manifest table [features] is ignored (not supported by this toolchain yet)"), "{stderr}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn new_scaffolds_a_runnable_package_without_overwriting() {
     let dir = unique_temp_dir("new_package");
     let cli = env!("CARGO_BIN_EXE_ae");
@@ -12647,3 +12676,50 @@ fn compound_append_of_a_call_borrowing_the_target() {
         assert_eq!(stdout, "hellohello!\n24\n", "({flags:?})");
     }
 }
+
+// The four fixtures added with the 1.0 capability slices: the iterator module,
+// methods that take functions, methods that take borrowed structs, and the
+// string set. Every route has to print the recorded answer.
+#[test]
+fn capability_fixtures_match_across_backends() {
+    fn lines(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
+    }
+    for name in ["iter_helpers", "method_fn_param", "borrow_args", "alloc_containers"] {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("run")
+            .join(format!("{name}.ae"));
+        let expected = lines(&fs::read(fixture.with_extension("stdout")).unwrap());
+        for (label, codegen, interp) in [
+            ("mir", Some("mir"), false),
+            ("tree", Some("tree"), false),
+            ("default", None, false),
+            ("release", None, false),
+            ("interp", None, true),
+        ] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+            command.arg("run").arg(&fixture);
+            match label {
+                "release" => {
+                    command.arg("--release");
+                }
+                _ => {}
+            }
+            if let Some(codegen) = codegen {
+                command.env("AE_CODEGEN", codegen);
+            }
+            if interp {
+                command.arg("--interp");
+            }
+            let output = command.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{name} mode {label} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(lines(&output.stdout), expected, "{name} mode {label} differs");
+        }
+    }
+}
+

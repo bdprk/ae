@@ -1,20 +1,277 @@
 // std/core/iter.ae
-// Core Iterator Trait Specification & Range Iterator (M1.8)
-
-pub trait Iterator {
-    fn next(it: T) -> Option[i64];
-}
+// Core iteration surface (M1.8; the std half of P4.4).
+//
+// Two faces, one module:
+//
+// `Range` is a state machine over an integer half-open interval. `next`
+// advances it and reports `Option[i64]`, so a caller can drive a loop without
+// materialising the sequence (`while let`-style matching, or `sum`/`count`/
+// `fold`/`collect`, which consume the remaining elements).
+//
+// The `*_vec` adapters are the eager face over the language's vectors:
+// borrowing adapters (`map_vec`, `filter_vec`, `fold_vec`, `count_if`,
+// `any_of`, `all_of`) and reducers (`sum_vec`, `min_vec`, `max_vec`) that read
+// a borrowed vector and return an owned result. They are generic over `T: Copy`
+// because a generic closure parameter is passed by value; the string forms are
+// separate functions over `fn(&string) -> _` closures, because a `vec[string]`
+// element iterates as a view and an owned `string` parameter would require a
+// copy the language does not spell generically yet.
+//
+// Deliberately absent: a lazy `Iterator` trait. A trait method cannot borrow
+// its subject in this version (`trait method parameter cannot borrow T in this
+// version; take T by value or use a concrete type`), and a `next(it: T)` that
+// takes the iterator by value cannot advance it — the shape this module used
+// to declare returned `Some` forever. `Range` keeps the intended method shape
+// so that the trait lands on it unchanged when P4.4 allows `&mut self`.
 
 pub struct Range {
     current: i64,
     end: i64,
+    step: i64,
 }
 
-impl Iterator for Range {
-    fn next(it: Range) -> Option[i64] {
-        if it.current < it.end {
-            return Option[i64]::Some(it.current);
+impl Range {
+    // The next element, or `None` once the interval is spent. A zero step is
+    // an empty range (never an infinite one).
+    pub fn next(&mut self) -> Option[i64] {
+        if self.step == 0 {
+            return Option[i64]::None;
         }
+        if self.step > 0 {
+            if self.current >= self.end {
+                return Option[i64]::None;
+            }
+        } else {
+            if self.current <= self.end {
+                return Option[i64]::None;
+            }
+        }
+        let value = self.current;
+        self.current += self.step;
+        return Option[i64]::Some(value);
+    }
+
+    // The elements left, as an owned vector.
+    pub fn collect(&mut self) -> vec[i64] {
+        var out: vec[i64] = vec[];
+        var more = true;
+        while more {
+            match self.next() {
+                Option::Some(value) => { push(out, value); }
+                Option::None => { more = false; }
+            }
+        }
+        return out;
+    }
+
+    // How many elements are left (the range is consumed).
+    pub fn count(&mut self) -> i64 {
+        var n = 0;
+        var more = true;
+        while more {
+            match self.next() {
+                Option::Some(_value) => { n += 1; }
+                Option::None => { more = false; }
+            }
+        }
+        return n;
+    }
+
+    // Fold the remaining elements into `init`, left to right.
+    pub fn fold(&mut self, init: i64, f: fn(i64, i64) -> i64) -> i64 {
+        var acc = init;
+        var more = true;
+        while more {
+            match self.next() {
+                Option::Some(value) => { acc = f(acc, value); }
+                Option::None => { more = false; }
+            }
+        }
+        return acc;
+    }
+
+    // The sum of the remaining elements (0 for an empty range).
+    pub fn sum(&mut self) -> i64 {
+        var total = 0;
+        var more = true;
+        while more {
+            match self.next() {
+                Option::Some(value) => { total += value; }
+                Option::None => { more = false; }
+            }
+        }
+        return total;
+    }
+}
+
+// `start` up to but not including `end`, step 1. `range(5, 5)` is empty;
+// `range(5, 2)` is empty too (the step's direction decides).
+pub fn range(start: i64, end: i64) -> Range {
+    return Range { current: start, end: end, step: 1 };
+}
+
+// A stepping range. A negative step counts down (`range_step(5, 0, -2)` is
+// 5, 3, 1); a zero step is an empty range.
+pub fn range_step(start: i64, end: i64, step: i64) -> Range {
+    return Range { current: start, end: end, step: step };
+}
+
+// How many elements `range(start, end)` would yield, without building it.
+pub fn range_len(start: i64, end: i64) -> i64 {
+    if end <= start {
+        return 0;
+    }
+    return end - start;
+}
+
+// Map every element through `f` into a fresh vector.
+pub fn map_vec[T: Copy](items: &vec[T], f: fn(T) -> T) -> vec[T] {
+    var out: vec[T] = vec[];
+    for item in items {
+        push(out, f(item));
+    }
+    return out;
+}
+
+// Keep the elements `keep` accepts, in order.
+pub fn filter_vec[T: Copy](items: &vec[T], keep: fn(T) -> bool) -> vec[T] {
+    var out: vec[T] = vec[];
+    for item in items {
+        if keep(item) {
+            push(out, item);
+        }
+    }
+    return out;
+}
+
+// Fold left to right; `A` is the accumulator, `T` the element.
+pub fn fold_vec[T: Copy, A: Copy](items: &vec[T], init: A, f: fn(A, T) -> A) -> A {
+    var acc = init;
+    for item in items {
+        acc = f(acc, item);
+    }
+    return acc;
+}
+
+// How many elements `keep` accepts.
+pub fn count_if[T: Copy](items: &vec[T], keep: fn(T) -> bool) -> i64 {
+    var n = 0;
+    for item in items {
+        if keep(item) {
+            n += 1;
+        }
+    }
+    return n;
+}
+
+// Whether any element satisfies `predicate` (short-circuits).
+pub fn any_of[T: Copy](items: &vec[T], predicate: fn(T) -> bool) -> bool {
+    for item in items {
+        if predicate(item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether every element satisfies `predicate` (short-circuits; empty is true).
+pub fn all_of[T: Copy](items: &vec[T], predicate: fn(T) -> bool) -> bool {
+    for item in items {
+        if !predicate(item) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The first index whose element satisfies `predicate`, or -1.
+pub fn position_of[T: Copy](items: &vec[T], predicate: fn(T) -> bool) -> i64 {
+    var at = 0;
+    for item in items {
+        if predicate(item) {
+            return at;
+        }
+        at += 1;
+    }
+    return -1;
+}
+
+// The sum of the elements (0 for an empty vector).
+pub fn sum_vec(items: &vec[i64]) -> i64 {
+    var total = 0;
+    for item in items {
+        total += item;
+    }
+    return total;
+}
+
+// The largest element, or `None` for an empty vector.
+pub fn max_vec(items: &vec[i64]) -> Option[i64] {
+    if len(items) == 0 {
         return Option[i64]::None;
     }
+    var best = items[0];
+    for item in items {
+        if item > best {
+            best = item;
+        }
+    }
+    return Option[i64]::Some(best);
+}
+
+// The smallest element, or `None` for an empty vector.
+pub fn min_vec(items: &vec[i64]) -> Option[i64] {
+    if len(items) == 0 {
+        return Option[i64]::None;
+    }
+    var best = items[0];
+    for item in items {
+        if item < best {
+            best = item;
+        }
+    }
+    return Option[i64]::Some(best);
+}
+
+// Map every string view through `f` into a fresh vector of owned strings.
+pub fn map_str(items: &vec[string], f: fn(&string) -> string) -> vec[string] {
+    var out = strvec_new();
+    for item in items {
+        push(out, f(item));
+    }
+    return out;
+}
+
+// Keep the string views `keep` accepts. The result holds views into `items`'
+// storage: the caller keeps the source vector alive, exactly like `split`.
+pub fn filter_str(items: &vec[string], keep: fn(&string) -> bool) -> vec[string] {
+    var out = strvec_new();
+    for item in items {
+        if keep(item) {
+            push(out, item);
+        }
+    }
+    return out;
+}
+
+// Whether any string view satisfies `predicate` (short-circuits).
+pub fn any_str(items: &vec[string], predicate: fn(&string) -> bool) -> bool {
+    for item in items {
+        if predicate(item) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The first string view's index satisfying `predicate`, or -1.
+pub fn position_str(items: &vec[string], predicate: fn(&string) -> bool) -> i64 {
+    var at = 0;
+    for item in items {
+        if predicate(item) {
+            return at;
+        }
+        at += 1;
+    }
+    return -1;
 }
