@@ -331,12 +331,22 @@ impl<'a> Parser<'a> {
                                 ExpressionKind::Closure { .. } => {
                                     expressions.closure_bindings.insert(id);
                                 }
-                                ExpressionKind::Atom(Kind::Ident(name))
+                                ExpressionKind::Atom(Kind::Ident(name)) => {
                                     if self.functions.contains_key(name)
                                         || expressions.scalar_reads.get(&initializer.range.start)
-                                            .is_some_and(|other| expressions.fn_value_bindings.contains(other)) =>
-                                {
-                                    expressions.fn_value_bindings.insert(id);
+                                            .is_some_and(|other| expressions.fn_value_bindings.contains(other))
+                                    {
+                                        expressions.fn_value_bindings.insert(id);
+                                    }
+                                    // A map handed to a new binding keeps its
+                                    // shape: `var b = a;` must still accept
+                                    // `b[k] = v`, even though the initializer
+                                    // is a name rather than a constructor.
+                                    if let Some(source) = expressions.scalar_reads.get(&initializer.range.start).copied()
+                                        && expressions.map_definitions.contains(&source)
+                                    {
+                                        expressions.map_definitions.insert(id);
+                                    }
                                 }
                                 ExpressionKind::Field { base, name: field_name }
                                     if field_owner_struct(base, &expressions, self.struct_names, self.structs)

@@ -320,7 +320,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
                 let family = c_output::map_family(ctx, map_id);
                 let id = *next; *next += 1;
                 out.push_str(&format!("    const {family} *t{id} = ((const {family} *)({}));\n", t.text));
-                out.push_str(&format!("    if (!t{id}->slots) ae_fail(\"use of moved map\", {line}, {column});\n"));
+                out.push_str(&format!("    if (t{id}->cap < 0) ae_fail(\"use of moved map\", {line}, {column});\n"));
                 Emitted { text: format!("t{id}"), ty: Type::MapRef(map_id), owned: false, moves: Vec::new(), materialized: true }
             } else {
                 Emitted::value(format!("AE_PTR_READ({})", t.text), ty)
@@ -493,7 +493,10 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
                     // string/vec sentinel backstop here.
                     Type::Thread(_) | Type::Guard | Type::TaskScope => {}
                     _ => {
-                        let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("!v{id}.slots"), _ => format!("!v{id}.ptr") };
+                        // A map is allocated lazily, so an empty live map has
+                        // slots == NULL too; the dead marker is cap == -1
+                        // (written by forfeit and release).
+                        let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("v{id}.cap < 0"), _ => format!("!v{id}.ptr") };
                         let message = match ty { Type::Vector(_) => "use of moved vector", Type::MapOf(_) => "use of moved map", _ => "use of moved string" };
                         out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {line}, {column});\n"));
                     }

@@ -1272,14 +1272,15 @@ static void ae_mapf_release(ae_mapf *m) {
     ae_free(m->states);
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    // Dead maps carry cap == -1 (see ae_map_release).
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }
 static void ae_mapf_forfeit(ae_mapf *m) {
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }
@@ -1421,14 +1422,16 @@ static void ae_maps_release(ae_maps *m) {
     ae_free(m->states);
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    // Dead maps carry cap == -1 so an empty live map (cap == 0, slots ==
+    // NULL, table allocated lazily) stays distinguishable.
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }
 static void ae_maps_forfeit(ae_maps *m) {
     m->slots = NULL;
     m->states = NULL;
-    m->cap = 0;
+    m->cap = -1;
     m->len = 0;
     m->used = 0;
 }

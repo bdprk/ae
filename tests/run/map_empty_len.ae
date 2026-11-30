@@ -1,0 +1,32 @@
+// tests/run/map_empty_len.ae
+// An empty map is live, not moved. The table is allocated lazily, so an empty
+// live map and a moved-from map both have `slots == NULL`; the dead marker is
+// `cap == -1` (written by forfeit and release). Reading the length of a fresh
+// map must therefore work before the first put.
+
+fn size(m: map[string, i64]) -> i64 {
+    return len(m);
+}
+
+fn main() {
+    var empty = map_new();
+    print(len(empty));
+    print(len(empty));
+
+    var counted = map_new();
+    counted["a"] = 1;
+    counted["b"] = 2;
+    print(len(counted));
+    print(size(counted));
+
+    var spare = map_new();
+    let n = len(spare);
+    print(n);
+
+    var handed = map_new();
+    handed["k"] = 7;
+    var taken = handed;
+    print(len(taken));
+    taken["j"] = 8;
+    print(len(taken));
+}

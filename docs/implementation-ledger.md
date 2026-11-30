@@ -1707,3 +1707,22 @@ Fixture `tests/run/alloc_containers.ae` is byte-identical on legacy, release, pu
 Gates: the capability-fixture test plus the corpus gates (`emit-mir`/`emit-cfg`/`emit-tree` run-suite,
 `move_walk`, `standalone_declarations`, `shared_statement_grammar`), all green.
 
+
+Slice 195 (**an empty map is live, not moved; a map handed to a new binding keeps its shape**).
+Reading a freshly created map's length (`var m = map_new(); len(m);`) trapped with `use of moved map`
+on the compiled route. The runtime backstop for a moved map checked `slots == NULL` -- but that is
+also the state of a live empty map, because the table is allocated lazily on the first put. Dead maps
+now carry `cap == -1` (written by `ae_map_release`/`ae_map_forfeit`, `ae_mapf_*`, `ae_maps_*`) and
+both guards test `cap < 0` (`codegen.rs`, the `Expr::Variable` probe and the `MapRef` materialization);
+a real use-after-move is still rejected before codegen (`cannot use 'm' because it was moved`), so the
+runtime guard stays a backstop rather than the rule.
+The same probe found a second hole: `var b = a; b["k"] = 1;` (a map received from another binding,
+then written) reported `this function's body is not on the resolved route yet`. The statement scan
+marked a binding as a map only when its initializer was `map_new`/`f64map_new`/`strmap_new` or a call
+returning a map, so the received binding lost the mark and the index-store statement never reached the
+map path. The bare-identifier binding arm in `lower_scan.rs` now inherits the source binding's mark.
+Fixture `tests/run/map_empty_len.ae` covers the empty length before the first put, two reads, a length
+through a by-value parameter, and a put through a move-initialized binding; it is byte-identical on
+legacy, release, pure and interp, and joins `capability_fixtures_match_across_backends`.
+Gates: `cargo test --test execution` (395 tests, including the run-suite emit/move-walk/resolver gates)
+green.
