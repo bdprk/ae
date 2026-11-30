@@ -3,8 +3,8 @@
 Generated from `docs/implementation-ledger.md` by `scripts/gen_checklist.py` (R5.1): do not edit by hand. Item bodies, evidence links and progress notes
 live in the ledger; this file mirrors only the checkbox state and titles.
 
-Prototype progress: 158 of 202 items done.
-Charter-1.0 progress: 129 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
+Prototype progress: 160 of 202 items done.
+Charter-1.0 progress: 131 of 202 items done (29 prototype-done items still name an open gap, marked `[1.0-gap: …]`).
 
 ## Start here
 
@@ -251,8 +251,8 @@ Charter-1.0 progress: 129 of 202 items done (29 prototype-done items still name 
 
 - [ ] M8.1.01: **Freeze observable rules.** Map every frozen public behavior to a versioned conformance case.
 - [ ] M8.1.02: **edition policy.** Compile an old-edition package consumed by a new-edition package.
-- [ ] M8.1.03: **deprecated syntax diagnostics.** Emit a location, replacement and removal policy for one deprecated feature.
-- [ ] M8.1.04: **migration tool.** Apply migration twice and verify the second run produces no changes.
+- [x] M8.1.03: **deprecated syntax diagnostics.** Emit a location, replacement and removal policy for one deprecated feature. (The first deprecated surface is the builtins that moved from the compiler to std modules in ADR-0224 R2.4: `cancel_*` -> `std/std/sync/cancel.ae`, `timer_*` -> `std/std/task/timer.ae`. A call now reports the callee's location plus `it moved from a compiler builtin to std/std/sync/cancel.ae — add use "…"; (removal policy: the builtin is gone for good; the module form is the permanent spelling, ADR-0224 R2.4)`. The table lives in `ae_compiler::MOVED_BUILTINS`; test `moved_builtin_reports_replacement_and_migration_is_idempotent` pins the diagnostic.)
+- [x] M8.1.04: **migration tool.** Apply migration twice and verify the second run produces no changes. (`ae fix --migrate <file.ae>` scans for calls to `MOVED_BUILTINS` names and inserts the `use` header for their std module, computing the import path relative to the file (POSIX spelling) and placing it with the existing header block. The same test runs it twice: the first run writes the header and the program then compiles and prints the module form's output; the second run reports `no changes` and the file stays byte-identical.)
 - [ ] M8.1.05: **run old package corpus.** Rebuild pinned downstream packages and compare outputs with saved baselines.
 
 ## M8.2 Release

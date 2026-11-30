@@ -5,7 +5,8 @@ mod package;
 mod render;
 mod frontend_cache;
 
-const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]\n       ae cache [dir|clear|stats]\n       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
+const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir> [source.ae|project]\n       ae check --json [source.ae|project]\n       ae check --render [source.ae|project]\n       ae fmt [--check] <source.ae|directory>\n       ae test [source.ae|project] [filter] [--interp]\n       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]\n       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]\n       ae cache [dir|clear|stats]\n       ae fix --migrate <file.ae>
+       ae deps [source.ae|project]\n       ae new <directory>\n       ae init [directory]\n       ae doc [--test] [source.ae|project]\n       ae explain <E0000>\n       ae add <path>\n       ae remove <name>\n       ae update [project]\n       ae lsp\n       ae version";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -521,6 +522,108 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
     }
 }
 
+/// M8.1.04: insert the `use` header for every moved builtin the source calls
+/// (M8.1.03's table). Returns the migrated source and whether anything
+/// changed; a second run sees the header present and reports no change.
+fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), String> {
+    let mut needed: Vec<&'static str> = Vec::new();
+    for (name, module) in ae_compiler::MOVED_BUILTINS {
+        // A call spelling: the name followed by `(` after a non-identifier
+        // character. A declaration (`fn cancel_new`) does not match because
+        // the name is preceded by `fn ` and followed by `(`, so require the
+        // preceding token to not be `fn`.
+        let mut search_from = 0;
+        let mut used = false;
+        while let Some(at) = text[search_from..].find(name) {
+            let start = search_from + at;
+            let before = text[..start].chars().next_back();
+            let after = text[start + name.len()..].chars().next();
+            let boundary_before = before.is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            let is_call = after == Some('(');
+            let declared = text[..start].trim_end().ends_with("fn");
+            if boundary_before && is_call && !declared {
+                used = true;
+                break;
+            }
+            search_from = start + name.len();
+        }
+        if used && !needed.contains(module) {
+            needed.push(module);
+        }
+    }
+    if needed.is_empty() {
+        return Ok((text.to_owned(), false));
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    // Both sides must be absolute for the component diff to mean anything:
+    // a relative input path resolves against the current directory.
+    let absolute_file = if file.is_absolute() {
+        file.to_path_buf()
+    } else {
+        env::current_dir().map_err(|e| format!("cannot resolve the working directory: {e}"))?.join(file)
+    };
+    let file_dir = absolute_file.parent().unwrap_or(Path::new("."));
+    let mut headers = String::new();
+    for module in &needed {
+        let target = root.join(module);
+        let relative = relative_path(file_dir, &target);
+        let header = format!("use \"{relative}\";
+");
+        if !text.contains(&header) {
+            headers.push_str(&header);
+        }
+    }
+    if headers.is_empty() {
+        return Ok((text.to_owned(), false));
+    }
+    // Insert after any existing use headers, so the migration keeps the
+    // module header block together; a file without headers gets it at the top.
+    let mut insert_at = 0usize;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        let is_use = trimmed.starts_with("use ") && trimmed.ends_with(';');
+        let is_gap = trimmed.is_empty() && insert_at > 0;
+        if is_use || is_gap {
+            insert_at += line.len();
+        } else if !trimmed.is_empty() {
+            break;
+        }
+    }
+    let mut migrated = String::with_capacity(text.len() + headers.len());
+    migrated.push_str(&text[..insert_at]);
+    migrated.push_str(&headers);
+    migrated.push_str(&text[insert_at..]);
+    Ok((migrated, true))
+}
+
+/// A POSIX-style relative path from `from` to `to`: the migration headers
+/// must be written the way AE imports are.
+fn relative_path(from: &Path, to: &Path) -> String {
+    let from_components: Vec<std::ffi::OsString> = from
+        .components()
+        .map(|component| component.as_os_str().to_owned())
+        .collect();
+    let to_components: Vec<std::ffi::OsString> = to
+        .components()
+        .map(|component| component.as_os_str().to_owned())
+        .collect();
+    let mut common = 0;
+    while common < from_components.len()
+        && common < to_components.len()
+        && from_components[common] == to_components[common]
+    {
+        common += 1;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for _ in common..from_components.len() {
+        parts.push("..".to_owned());
+    }
+    for component in &to_components[common..] {
+        parts.push(component.to_string_lossy().into_owned());
+    }
+    parts.join("/")
+}
+
 /// A compiler error from the pure pipeline already carries its own
 /// `file:line:column` prefix when it comes from a frontend diagnostic; a
 /// lowering/backend message has none, so name the input once here. The
@@ -537,10 +640,10 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 25] = [
+    const COMMANDS: [&str; 26] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "run", "build", "test",
         "fmt", "cache", "new", "init", "update", "deps", "version", "doc", "explain",
-        "add", "remove", "lsp",
+        "add", "remove", "lsp", "fix",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
         return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
@@ -804,6 +907,35 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     // POSIX and --export-all-symbols on MinGW), and a `.dll`/`.so` output.
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
     args.retain(|a| a.to_str() != Some("--shared"));
+    // `ae fix --migrate <file.ae>` (M8.1.04): insert the `use` header for a
+    // moved builtin (M8.1.03's table), idempotently. Running it twice leaves
+    // the file byte-identical.
+    if cmd == "fix" {
+        let migrate = args.iter().any(|a| a.to_str() == Some("--migrate"));
+        if !migrate {
+            return Err(Failure::usage("usage: ae fix --migrate <file.ae>"));
+        }
+        let file = args
+            .iter()
+            .skip(1)
+            .filter_map(|a| a.to_str())
+            .find(|a| !a.starts_with('-'))
+            .map(PathBuf::from);
+        let Some(file) = file else {
+            return Err(Failure::usage("usage: ae fix --migrate <file.ae>"));
+        };
+        let text = fs::read_to_string(&file)
+            .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        let (migrated, changed) = migrate_source(&text, &file)?;
+        if changed {
+            fs::write(&file, &migrated)
+                .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            println!("migrated {}", file.display());
+        } else {
+            println!("no changes {}", file.display());
+        }
+        return Ok(0);
+    }
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" => args.len() == 1,
