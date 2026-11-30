@@ -82,3 +82,6 @@ One file per decision, four-digit numbering. Use `docs/adr/TEMPLATE.md` for new 
 | [ADR-74](0074.md) | Move the formatter into the syntax crate |
 | [ADR-75](0075.md) | Load import graphs without recursive host calls |
 
+
+| [ADR-248](0248-1.0-scope-and-compatibility-promise.md) | 1.0 scope and compatibility promise |
+| [ADR-249](0249-bytes-and-string-split.md) | `Bytes` for binary data; `string` stays a byte container |
