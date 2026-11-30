@@ -12243,6 +12243,65 @@ fn shared_library_export_is_callable_from_a_separately_compiled_c_host() {
     assert_eq!(stdout.trim(), "42", "the C host must call the exported function");
 }
 
+// M8.1.03/M8.1.04: a call to a builtin that moved to a std module reports
+// the replacement and the removal policy, and `ae fix --migrate` inserts the
+// `use` header idempotently (a second run changes nothing).
+#[test]
+fn moved_builtin_reports_replacement_and_migration_is_idempotent() {
+    // Inside the repository, so the generated relative `use` path resolves.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("migrate-test-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("use_cancel.ae");
+    fs::write(
+        &source,
+        "fn main() {\n    let c = cancel_new();\n    print(cancel_is_set(c));\n    let _t = cancel_trigger(c);\n    print(cancel_is_set(c));\n}\n",
+    )
+    .unwrap();
+
+    let check = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("check")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(!check.status.success());
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(stderr.contains("moved from a compiler builtin to std/std/sync/cancel.ae"), "{stderr}");
+    assert!(stderr.contains("removal policy"), "{stderr}");
+
+    let first = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("fix")
+        .arg("--migrate")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let migrated = fs::read_to_string(&source).unwrap();
+    assert!(migrated.starts_with("use \""), "the use header goes to the top: {migrated}");
+    assert!(migrated.contains("cancel.ae"), "{migrated}");
+
+    let run = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("run")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+    assert_eq!(stdout.trim(), "false\ntrue", "the module form keeps the builtin semantics");
+
+    let second = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("fix")
+        .arg("--migrate")
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(second.status.success());
+    let second_stdout = String::from_utf8_lossy(&second.stdout);
+    assert!(second_stdout.contains("no changes"), "{second_stdout}");
+    assert_eq!(fs::read_to_string(&source).unwrap(), migrated, "the second run must not change the file");
+}
+
 // M7.1.01/M7.1.02: `ae bindgen` accepts the supported C header subset,
 // reports bitfields precisely, and the generated AE declarations agree with a
 // compiled C probe on sizes and offsets.

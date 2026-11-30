@@ -1087,6 +1087,13 @@ impl Parser<'_> {
             }
         }
         if found.is_empty() {
+            // M8.1.03: names that moved from compiler builtins to std modules
+            // get a replacement and a removal policy in the diagnostic.
+            if let Some((_, module)) = crate::moved_builtin(method) {
+                return Err(self.error_at(offset, &format!(
+                    "unknown function '{method}'; it moved from a compiler builtin to {module} — add `use \"{module}\";` (removal policy: the builtin is gone for good; the module form is the permanent spelling, ADR-0224 R2.4)"
+                )).with_code("E0207"));
+            }
             return Err(self.error_at(offset, &format!("unknown function '{method}'")).with_code("E0207"));
         }
         if found.len() > 1 {
