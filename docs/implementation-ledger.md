@@ -1564,3 +1564,12 @@ ownership probes sat in the always-emitted prefix, so `ae_owned_probe`'s body na
 probe is now its own named prune unit (`// unit: ae_borrowed_probe`, `// unit:
 ae_owned_probe`), kept only when a program declares it. Gates: execution 390/390, pure
 corpus 246/246, clippy clean.
+
+Slice 187 (**a struct field cannot move into an enum payload**).
+`IntResult::Err(head.error)` was accepted: the payload lowering moved variable slots but not
+field expressions, so the payload and the field both released the same buffer. Windows
+tolerated the double free silently; ASan on Linux reported `double-free` at the release.
+The payload path now enforces the binding path's rule — an owned field as a payload value is
+`cannot move a field out of a struct; use it where a borrow works` (the copying spelling is
+`slice(head.error, 0, len(head.error))`). UI snapshot `tests/ui/field_move_into_payload.ae`
+pins the diagnostic; the full execution suite (390) and the snapshots (6) stay green.
