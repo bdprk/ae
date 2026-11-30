@@ -15,6 +15,17 @@ use super::parser::{moved_value_hint, SharedExpressionEffects};
 use super::route_marks::*;
 
 impl<'a> Parser<'a> {
+    /// A user-facing spelling for a type: struct ids resolve to their
+    /// declared names instead of the internal `struct #N` rendering.
+    pub(super) fn type_spelling(&self, ty: Type) -> String {
+        match ty {
+            Type::Struct(id) => self.structs[id].name.to_owned(),
+            Type::StructRef(id) => format!("&{}", self.structs[id].name),
+            Type::StructMut(id) => format!("&mut {}", self.structs[id].name),
+            other => other.name(self.ctx),
+        }
+    }
+
     pub(super) fn lower_scalar_body_expression(
         &mut self,
         expression: &ae_syntax::expression::Expression,
@@ -549,8 +560,8 @@ impl<'a> Parser<'a> {
                                 self.seek_scalar_offset(arg.range.end);
                                 return Err(self.fail(&format!(
                                     "argument to '{method_name}' must be {}, found {}",
-                                    receiver_ty.name(self.ctx),
-                                    arg_ty.name(self.ctx),
+                                    self.type_spelling(receiver_ty),
+                                    self.type_spelling(arg_ty),
                                 )));
                             }
                             Some(Box::new(arg_val))
@@ -1498,7 +1509,7 @@ impl<'a> Parser<'a> {
                     _ => false,
                 };
                 if !matches_element {
-                    return Err(self.fail(&format!("argument must be {}, found {}", expected.name(self.ctx), actual.name(self.ctx))));
+                    return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                 }
                 if self.is_borrowed(slot) {
                     if !self.only_view_borrows_active(slot) {
@@ -1537,7 +1548,7 @@ impl<'a> Parser<'a> {
                             self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot)));
                     }
                     if let Type::Slice(found) = actual && self.ctx.slice_elem(found) != wanted_elem {
-                        return Err(self.fail(&format!("argument must be {}, found {}", expected.name(self.ctx), actual.name(self.ctx))));
+                        return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                     }
                     self.seek_scalar_offset(argument.range.start);
                     let (line, column) = self.position();
@@ -1577,7 +1588,7 @@ impl<'a> Parser<'a> {
                     _ => false,
                 };
                 if !matches_element {
-                    return Err(self.fail(&format!("argument must be {}, found {}", expected.name(self.ctx), actual.name(self.ctx))));
+                    return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                 }
                 if let Some((start_range, end_range)) = range_bounds {
                     if start_range.is_empty() || end_range.is_empty() {
@@ -1635,7 +1646,7 @@ impl<'a> Parser<'a> {
                             continue;
                         }
                         self.seek_scalar_offset(argument.range.end);
-                        return Err(self.fail(&format!("argument must be {}, found {}", expected.name(self.ctx), actual.name(self.ctx))));
+                        return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                     }
                     self.seek_scalar_offset(argument.range.end);
                     // A borrow argument names a binding or a place inside one

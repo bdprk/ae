@@ -1573,3 +1573,11 @@ The payload path now enforces the binding path's rule — an owned field as a pa
 `cannot move a field out of a struct; use it where a borrow works` (the copying spelling is
 `slice(head.error, 0, len(head.error))`). UI snapshot `tests/ui/field_move_into_payload.ae`
 pins the diagnostic; the full execution suite (390) and the snapshots (6) stay green.
+
+Slice 188 (**argument diagnostics name user structs**).
+`argument must be &mut struct #2, found struct #2` used the internal type-id rendering. The
+argument and method-argument diagnostics now resolve struct ids through the parser's struct
+table (`Parser::type_spelling`), so the same program reports
+`argument must be &mut Counter, found Counter`. Test
+`argument_mismatch_diagnostics_name_user_structs` pins it and forbids `struct #` in the
+message; the execution suite stays 390/390.
