@@ -12438,3 +12438,55 @@ fn pinned_old_packages_rebuild_to_their_saved_baseline() {
         assert_eq!(stdout, expected, "pinned package output drifted ({flags:?})");
     }
 }
+
+// M7.1.06: the Python buffer bridge. A Python host passes a strided ctypes
+// buffer to an exported AE function; the callee reads through the stride and
+// retains nothing, so the host can mutate and free the storage after the
+// call (the owner stays Python for the buffer's whole life).
+#[test]
+fn python_ctypes_shares_a_strided_buffer_with_an_exported_function() {
+    let dir = unique_temp_dir("python_bridge");
+    let source = dir.join("stride.ae");
+    fs::write(
+        &source,
+        "// A strided read over a foreign host's buffer: the host pins the\n// storage while the call runs; the callee retains no pointer afterwards.\n#[no_mangle]\nextern \"C\" fn stride_sum(base: *const i64, count: i64, stride: i64) -> i64 {\n    var total = 0;\n    var i = 0;\n    while i < count {\n        unsafe {\n            let p = base.offset(i * stride);\n            total += p.deref();\n        }\n        i += 1;\n    }\n    return total;\n}\nfn main() {\n    print(0);\n}\n",
+    )
+    .unwrap();
+    let artifact_name = if cfg!(windows) { "libstride.dll" } else { "libstride.so" };
+    let artifact = dir.join(artifact_name);
+    let build = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("build")
+        .arg("--shared")
+        .arg(&source)
+        .arg("-o")
+        .arg(&artifact)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+
+    let script = dir.join("host.py");
+    fs::write(
+        &script,
+        "import ctypes, sys\n\
+         lib = ctypes.CDLL(sys.argv[1])\n\
+         lib.stride_sum.restype = ctypes.c_int64\n\
+         lib.stride_sum.argtypes = [ctypes.POINTER(ctypes.c_int64), ctypes.c_int64, ctypes.c_int64]\n\
+         arr = (ctypes.c_int64 * 8)(10, 99, 20, 99, 30, 99, 40, 99)\n\
+         print(lib.stride_sum(arr, 4, 2))\n\
+         arr[0] = 1000\n\
+         print(lib.stride_sum(arr, 4, 2))\n\
+         del arr\n\
+         fresh = (ctypes.c_int64 * 2)(3, 4)\n\
+         print(lib.stride_sum(fresh, 2, 1))\n",
+    )
+    .unwrap();
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let run = Command::new(python)
+        .arg(&script)
+        .arg(&artifact)
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "python failed: {}", String::from_utf8_lossy(&run.stderr));
+    let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
+    assert_eq!(stdout, "100\n1090\n7\n", "strided reads, owner mutation and release must all work");
+}
