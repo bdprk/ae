@@ -209,6 +209,21 @@ static inline uint32_t ae_u32_to_char(uint32_t value, size_t line, size_t column
 // a symbol outside this set still fails closed, so an unsupported extern is
 // a compile-time diagnostic rather than a link error.
 static inline int64_t ae_extern_probe(int64_t v) { return v * 2 + 1; }
+// M7.1.03: the ownership-annotation probes. `ae_borrowed_probe` only reads
+// the host's buffer (the caller keeps ownership and releases it);
+// `ae_owned_probe` takes ownership of an `ae_std_alloc` buffer and releases
+// it, so the caller must not touch it afterwards.
+static inline int64_t ae_borrowed_probe(int64_t *data, int64_t len) {
+    int64_t total = 0;
+    for (int64_t at = 0; at < len; at++) total += data[at];
+    return total;
+}
+static inline int64_t ae_owned_probe(int64_t *data, int64_t len) {
+    int64_t total = 0;
+    for (int64_t at = 0; at < len; at++) total += data[at];
+    free((void *)data);
+    return total;
+}
 // M2.12 U7 exposure trampoline: a real C caller reaches the `#[no_mangle]`
 // exposure through a foreign declaration of a symbol defined later in the
 // same translation unit. `static inline` keeps it uninstantiated unless a

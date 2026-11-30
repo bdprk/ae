@@ -3058,7 +3058,13 @@ fn runtime_extern(symbol: &str) -> bool {
     // instantiates it — and a program that calls it without defining the
     // `test_add` exposure fails at link time, exactly like the legacy
     // backend's pruned trampoline.
-    matches!(symbol, "ae_std_alloc" | "ae_std_free" | "ae_extern_probe" | "ae_exposure_trampoline")
+    // The ownership probes (M7.1.03) live in the same preamble: the borrowed
+    // one only reads, the owned one releases an `ae_std_alloc` buffer.
+    matches!(
+        symbol,
+        "ae_std_alloc" | "ae_std_free" | "ae_extern_probe" | "ae_exposure_trampoline"
+            | "ae_borrowed_probe" | "ae_owned_probe"
+    )
 }
 
 /// String operands the lowering materialized as private temporaries are the
