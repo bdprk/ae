@@ -72,3 +72,10 @@ jobs:
       - name: Verify generated C (Windows leak checks)
         if: runner.os == 'Windows'
         run: python scripts/verify_generated_c.py --leak
+      - name: Clean-host release smoke (M8.2.01)
+        # Copies the sources to a scratch directory, builds the toolchain
+        # with a scrubbed environment and a clean target dir, then creates and
+        # builds a sample package with the resulting binary. Dev-environment
+        # leakage fails here instead of on a user's machine.
+        if: runner.os == 'Linux'
+        run: sh scripts/release-smoke.sh
