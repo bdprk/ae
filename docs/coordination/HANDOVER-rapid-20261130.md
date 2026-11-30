@@ -47,8 +47,23 @@
 13. **M8.2.04 support windows** (`cdadcebf`): `docs/support-windows.md`.
 14. **M4.4.03 evidence** (`ea9354ca`): recorded why IOCP stays blocked
     (WSAEventSelect prototype rejected; needs an async submission surface).
+15. **M7.2.01 prerequisite** (`da96fcd1`): `ae emit-tokens` dumps the Rust
+    lexer's token stream deterministically (the reference for the AE lexer
+    differential).
+16. **to_string safety fix** (`679ec1d0`, slice 186): `to_string(owned)` now
+    copies via `slice(s, 0, len(s))` instead of `s + ""` (which moved and left
+    a dangling read); the M7.1.03 probes became named prune units so scalar
+    programs stay allocator-free.
+17. **field-move rejection** (`62b11836`, slice 187): an owned struct field
+    can no longer move into an enum payload (ASan-verified double free);
+    UI snapshot added.
+18. **struct names in diagnostics** (`e5f9e213`, slice 188): argument
+    mismatches say `&mut Counter`, not `struct #2`.
+19. **M7.1.04 C callbacks** (`5483303d`): `fn(..)` crosses the C ABI; both
+    runtimes carry `ae_callback_register/invoke/unregister/registered`; a
+    capturing closure is rejected (no environment outlives the call).
 
-Progress: Prototype **169/202**, Charter-1.0 **140/202**.
+Progress: Prototype **172/202**, Charter-1.0 **143/202**.
 
 ## What is half-done / open
 
