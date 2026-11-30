@@ -164,6 +164,33 @@ different workload. None of them changes an accepted program, a signature or a f
   anyway because the roadmap puts it on the critical path.
 - **Owner / slice.** line A, slice `S1.B-1`.
 
+### 2.6 P2.4 — container spelling: `Map[K, V]` lands, `Vec[T]` waits on a name collision
+
+- **Current behaviour (after Slice 199).** `Map[K, V]` is accepted wherever a type is
+  written — a declaration, a local annotation, a parameter, a return type, a borrowed
+  parameter (`&Map[string, i64]`) and a struct field. The compiler folds `Map` onto the
+  builtin `map` family and the resolver records the `map` family for both spellings, so
+  nothing downstream sees a second type. The lowercase spelling keeps working unchanged.
+- **The `Vec` half has a blocker that the corpus found.** `std/alloc/vec.ae` already
+  declares `pub struct Vec[T]`, the growable record vector (`let v = Vec[i64]::new()`).
+  Folding `Vec` onto the builtin `vec` made that name mean the primitive, and
+  `tests/run/alloc_records.ae` failed at `5:13` with
+  `this expression is not supported by the resolved route yet`; the alias was reverted for
+  the vector half and the failing program is the guard. P2.4 therefore needs a name
+  decision before the vector rename: (a) the builtin takes `Vec[T]` and the std struct
+  becomes `Buffer[T]`; (b) the std struct keeps `Vec[T]` and the builtin stays lowercase
+  past 1.0 (defer the vector rename); (c) both coexist as different types, uppercase
+  meaning the std struct. Recommendation: (a) — the primitive is what the language talks
+  about in its own diagnostics, and `ae fix --migrate` can rewrite `Vec[` used as a record
+  vector to `Buffer[`. That is source-breaking for std users, which is why it belongs to
+  the edition that was going to carry the rename anyway.
+- **Corpus impact.** 0 of 601 files spell `Map[`; `Vec[` appears in 4 files, all of them
+  the record-vector API or its callers.
+- **Migration.** `ae fix --migrate`: `Map[` ← `map[` in type positions; the `Vec`
+  decision above decides whether `Vec[` is rewritten or left alone.
+- **Owner / slice.** line A, slice `S1.B-2` (spelling half; the `TypeSpelling`/`Type`
+  unification is §2.5).
+
 ---
 
 ## 3. `FREEZE` entries

@@ -246,7 +246,11 @@ impl SpellingParser<'_> {
                     _ => "pool",
                 });
             }
-            "shared" | "vec" | "map" => {
+            "shared" | "vec" | "map" | "Map" => {
+                // `Map[K, V]` is the 2026 spelling of `map[K, V]`; both fold
+                // onto the same family so every downstream consumer keeps
+                // seeing `map`. `Vec` stays out: std/alloc/vec.ae already
+                // declares a generic `Vec[T]` struct.
                 let family = match name.as_str() {
                     "shared" => "shared",
                     "vec" => "vec",

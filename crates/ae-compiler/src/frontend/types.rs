@@ -65,6 +65,17 @@ impl Parser<'_> {
             return Ok(Type::Fn(sig));
         }
         let name = self.identifier()?;
+        // `Map[K, V]` is the 2026 spelling of `map[K, V]` (roadmap P2.4).
+        // Accepting it early is additive: the rename is a spelling change, so
+        // edition 2026 will print the uppercase form and `ae fix --migrate`
+        // will rewrite the lowercase one. `Vec[T]` cannot follow yet:
+        // `std/alloc/vec.ae` already declares `pub struct Vec[T]`, so the
+        // uppercase name belongs to the growable record vector (see
+        // docs/stabilization/breaking-changes.md §2.6).
+        let name = match name.as_str() {
+            "Map" => "map".to_owned(),
+            _ => name,
+        };
         // Inside a generic instantiation a type parameter stands for the
         // argument the call site supplied; nothing must reach code generation
         // with a parameter still in it.
@@ -1020,7 +1031,7 @@ impl Parser<'_> {
                 // mutating forms cast), so the mut spelling is an alias for
                 // the read borrow — the map surface has no separate
                 // exclusive-borrow model.
-                if borrowed == "map" && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
                     self.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;
@@ -1071,7 +1082,7 @@ impl Parser<'_> {
                 // reads and mutates through the pointer the map calls consume
                 // directly, with the borrow's lifetime the call's — the same
                 // contract `&vec` gives vectors.
-                if borrowed == "map" && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
                     self.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;
