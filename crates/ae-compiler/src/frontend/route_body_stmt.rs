@@ -222,6 +222,12 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                             // aggregate), positioned at the target name like
                             // the typed route.
                             || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)))
+                            // A user call returning a fresh string
+                            // (`s += tag(s)`): the lowering evaluates the
+                            // value, then releases the old string, and its
+                            // assignment type check answers a non-string
+                            // result.
+                            || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Call { .. })
                     })
                 }
                 // `a[i] = v` stores through a resolved array binding. A

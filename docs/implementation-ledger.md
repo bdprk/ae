@@ -1581,3 +1581,13 @@ table (`Parser::type_spelling`), so the same program reports
 `argument must be &mut Counter, found Counter`. Test
 `argument_mismatch_diagnostics_name_user_structs` pins it and forbids `struct #` in the
 message; the execution suite stays 390/390.
+
+Slice 189 (**a compound string append accepts a call that borrows the target**).
+`s += tag(s)` (the value is a user call taking `&string`, and the target is the borrowed
+argument) failed the resolved-route scan with "this function's body is not on the resolved
+route yet"; binding the call to a temp worked around it. The string-assignment arm now admits
+a user call, and the lowering evaluates the value before releasing the old string — ASan
+stays clean on the generated C. Fixture `tests/run/compound_call_string.ae` prints
+`hellohello!` / `24` on legacy, `--pure` and under sanitizers; test
+`compound_append_of_a_call_borrowing_the_target` pins it. Gates: execution 393/393, pure
+corpus 247/247, route ratchet 0/0.

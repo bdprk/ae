@@ -12624,3 +12624,26 @@ fn c_callbacks_register_invoke_unregister_and_reject_environments() {
     let stderr = String::from_utf8_lossy(&rejected.stderr);
     assert!(stderr.contains("a closure with captures cannot be passed as a function value"), "{stderr}");
 }
+
+// A compound string append whose value is a user call borrowing the target
+// (`s += tag(s)`) used to fail the route with "this function's body is not on
+// the resolved route yet". The scan admits the call and the lowering
+// evaluates it before releasing the old string; ASan stays clean.
+#[test]
+fn compound_append_of_a_call_borrowing_the_target() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("compound_call_string.ae");
+    for flags in [&[][..], &["--pure"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("run")
+            .args(flags)
+            .arg(&fixture)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, "hellohello!\n24\n", "({flags:?})");
+    }
+}
