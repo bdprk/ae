@@ -98,13 +98,19 @@ pub(super) struct PackageEntry {
 }
 
 pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
-    entry_path_inner(input, false)
+    entry_path_inner(input, false, false)
+}
+
+/// `dev` pulls the root package's `[dev-dependencies]` into the graph; only
+/// `ae test` passes true. Every other command must see the build graph alone.
+pub(super) fn entry_path_with(input: &Path, dev: bool) -> Result<PackageEntry, String> {
+    entry_path_inner(input, false, dev)
 }
 
 /// `refresh_registry` re-resolves `registry` dependencies from their
 /// directories instead of honoring an existing lock pin; `ae update` uses it,
 /// while check/run/build keep the locked archive path and checksum.
-fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry, String> {
+fn entry_path_inner(input: &Path, refresh_registry: bool, dev: bool) -> Result<PackageEntry, String> {
     let Some(manifest) = manifest_path(input) else {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
@@ -115,10 +121,12 @@ fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
         refresh_registry,
+        include_dev: dev,
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
-    if package.dependencies.is_empty() && !has_lock {
+    let has_deps = !package.dependencies.is_empty() || (dev && !package.dev_dependencies.is_empty());
+    if !has_deps && !has_lock {
         // No dependency graph to visit, but the root package still carries the
         // grammar edition the parser must use for its own sources.
         let canonical = manifest.canonicalize().map_err(|error| format!("{}: {error}", manifest.display()))?;
@@ -126,17 +134,13 @@ fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry
         imports.insert_package(canonical.with_file_name("src"), Default::default(), edition);
         return Ok(PackageEntry { path: manifest.with_file_name("src").join("main.ae"), imports, lock: None });
     }
-    let lock = if package.dependencies.is_empty() && !has_lock {
-        None
-    } else {
-        graph.visit(&manifest)?;
-        Some(PackageLock {
-            path: lock_path,
-            manifests: graph.manifests,
-            archive_lines: graph.archive_lines,
-            extracted_roots: graph.extracted_roots,
-        })
-    };
+    graph.visit(&manifest)?;
+    let lock = Some(PackageLock {
+        path: lock_path,
+        manifests: graph.manifests,
+        archive_lines: graph.archive_lines,
+        extracted_roots: graph.extracted_roots,
+    });
     Ok(PackageEntry { path: manifest.with_file_name("src").join("main.ae"), imports: graph.imports, lock })
 }
 
@@ -242,7 +246,7 @@ impl PackageLock {
 }
 
 pub(super) fn update_lock(manifest: &Path) -> Result<(), String> {
-    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true)?;
+    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true, false)?;
     let lock = match lock {
         Some(lock) => lock,
         None => {
@@ -270,6 +274,9 @@ struct Manifest {
     version: Version,
     edition: String,
     dependencies: toml::Table,
+    // S3.2: `[dev-dependencies]` join the graph only for `ae test`, and only
+    // from the root package. Same entry rules as `[dependencies]`.
+    dev_dependencies: toml::Table,
     digest: String,
 }
 
@@ -381,6 +388,15 @@ struct DependencySpec {
     requirement: Option<Requirement>,
 }
 
+/// Adds the root package's `[dev-dependencies]` to its build dependency table
+/// for `ae test`. Conflicts were rejected when the manifest was parsed, so a
+/// byte-identical duplicate keeps its existing entry.
+fn merge_dev_dependencies(dependencies: &mut toml::Table, dev_dependencies: toml::Table) {
+    for (alias, dependency) in dev_dependencies {
+        dependencies.entry(alias).or_insert(dependency);
+    }
+}
+
 fn dependency_specs(path: &Path, dependencies: &toml::Table) -> Result<Vec<DependencySpec>, String> {
     let mut specs = Vec::with_capacity(dependencies.len());
     for (alias, dependency) in dependencies {
@@ -486,6 +502,11 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
         Some(toml::Value::Table(table)) => table,
         Some(_) => return Err(fail("expected a [dependencies] table")),
     };
+    let dev_dependencies = match document.remove("dev-dependencies") {
+        None => toml::Table::new(),
+        Some(toml::Value::Table(table)) => table,
+        Some(_) => return Err(fail("expected a [dev-dependencies] table")),
+    };
     if let Some(targets) = document.remove("target") {
         let targets = targets.as_table().ok_or_else(|| fail("expected a [target] table"))?;
         for (selector, value) in targets {
@@ -508,7 +529,12 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
             }
         }
     }
-    Ok(Manifest { name, version, edition, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
+    for (alias, dependency) in &dev_dependencies {
+        if dependencies.get(alias).is_some_and(|previous| previous != dependency) {
+            return Err(fail(&format!("multiple active declarations for dependency '{alias}'")));
+        }
+    }
+    Ok(Manifest { name, version, edition, dependencies, dev_dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()) })
 }
 
 fn platform_matches(platform: &str) -> Option<bool> {
@@ -1124,6 +1150,8 @@ impl RegistryNode {
 struct RegistryPass<'a> {
     lock_archives: &'a [ArchiveLockEntry],
     refresh_registry: bool,
+    /// `ae test` includes the root package's `[dev-dependencies]` in the plan.
+    include_dev: bool,
     lock_base: PathBuf,
     /// alias -> every requirement collected by this pass
     requirements: std::collections::HashMap<String, Vec<RequirementRecord>>,
@@ -1139,12 +1167,14 @@ impl<'a> RegistryPass<'a> {
     fn new(
         lock_archives: &'a [ArchiveLockEntry],
         refresh_registry: bool,
+        include_dev: bool,
         lock_base: PathBuf,
         previous: &std::collections::HashMap<String, RegistrySelection>,
     ) -> Self {
         Self {
             lock_archives,
             refresh_registry,
+            include_dev,
             lock_base,
             requirements: std::collections::HashMap::new(),
             registries: std::collections::HashMap::new(),
@@ -1197,8 +1227,12 @@ impl<'a> RegistryPass<'a> {
             return Ok(());
         }
         let package = read_manifest(&path)?;
+        let mut dependencies = package.dependencies;
+        if self.visiting.len() == 1 && self.include_dev {
+            merge_dev_dependencies(&mut dependencies, package.dev_dependencies);
+        }
         let base = path.parent().map(Path::to_path_buf);
-        let result = self.walk_dependencies(&path, base.as_deref(), &package.dependencies);
+        let result = self.walk_dependencies(&path, base.as_deref(), &dependencies);
         self.visiting.pop();
         self.visited.insert(node);
         result
@@ -1457,6 +1491,7 @@ fn resolve_registry_plan(
     root: &Path,
     lock_path: Option<&Path>,
     refresh_registry: bool,
+    include_dev: bool,
 ) -> Result<std::collections::HashMap<String, RegistrySelection>, String> {
     let lock_archives = match lock_path {
         Some(path) if path.try_exists().map_err(|error| format!("{}: {error}", path.display()))? => {
@@ -1478,7 +1513,7 @@ fn resolve_registry_plan(
         .to_path_buf();
     let mut selections = std::collections::HashMap::new();
     for _ in 0..64 {
-        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, lock_base.clone(), &selections);
+        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, include_dev, lock_base.clone(), &selections);
         pass.walk_path(root)?;
         let (next, changed) = pass.recompute(&selections)?;
         if !changed {
@@ -1525,6 +1560,8 @@ struct PathGraph {
     /// `ae update` re-resolves `registry` dependencies instead of taking an
     /// existing lock entry as the answer.
     refresh_registry: bool,
+    /// `ae test` includes the root package's `[dev-dependencies]` in the graph.
+    include_dev: bool,
 }
 
 impl PathGraph {
@@ -1533,6 +1570,7 @@ impl PathGraph {
             manifest,
             self.lock_path.as_deref(),
             self.refresh_registry,
+            self.include_dev,
         )?;
         self.visit_inner(manifest, false)
     }
@@ -1617,9 +1655,14 @@ impl PathGraph {
             });
         }
         self.visiting.push(path.clone());
+        let is_root = self.visiting.len() == 1;
         let mut edges = Vec::new();
         let mut imports = std::collections::BTreeMap::new();
-        for spec in dependency_specs(&path, &package.dependencies)? {
+        let mut dependencies = package.dependencies;
+        if is_root && self.include_dev {
+            merge_dev_dependencies(&mut dependencies, package.dev_dependencies);
+        }
+        for spec in dependency_specs(&path, &dependencies)? {
             let DependencySpec { alias, relative, archive_override, registry, requirement } = spec;
             if relative.is_none() && (requirement.is_some() || archive_override.is_some() || registry.is_some()) {
                 let locked = match registry {

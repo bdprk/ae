@@ -596,7 +596,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             None => package::discover_manifest()?,
         };
         let is_package = package::manifest_path(&input).is_some();
-        let package::PackageEntry { mut path, imports, .. } = package::entry_path(&input)?;
+        let package::PackageEntry { mut path, imports, .. } = package::entry_path_with(&input, true)?;
         if is_package {
             path.set_file_name("test.ae");
         }
