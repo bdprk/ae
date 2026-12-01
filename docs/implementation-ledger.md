@@ -1763,6 +1763,11 @@ Slice 222 (**S4.2/B6 generic adapters**). `iter_map[T]`, `iter_filter[T]` and
 `iter_take[T]` are generic function-pointer adapters; `iter_generic_adapters.ae` pins the i64
 instantiations on legacy, `--pure` and `--interp`. For-desugaring remains the last B6 rung.
 
+Slice 225 (**S3.2 first rung: `ae vendor`**). The command copies every local path
+dependency into `vendor/<alias>/` recursively (refusing existing destinations) and prints the
+count; the manifest is left untouched so a caller chooses where the vendored tree is used.
+`spec/cli.md` lists the command; the recursive copy skips dot directories and build caches.
+
 Slice 210 (**S3.3: `ae bench`**). `ae bench [project]` resolves its input like `ae check`
 (package directory, `ae.toml`, a single `.ae` file, or the nearest manifest), compiles and
 runs every `benches/*.ae` program (or the named file) through the normal run path, and prints
