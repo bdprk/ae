@@ -1624,3 +1624,13 @@ Slice 192 (**S1.D.4 crater corpus: five more pinned downstream packages**).
 records the accepted spelling). Each package has an `expected.txt`; test
 `crater_corpus_packages_rebuild_to_their_saved_baselines` rebuilds all five through legacy and
 `--pure` and compares byte-for-byte.
+
+Slice 193 (**self-hosted parser: the first body error stands**).
+CI's parser-agreement step went red on two std fixtures (`std/core/optional.ae`,
+`std/core/result_combinators.ae`) where both parsers reject unbraced `return` match arms but
+reported different positions: rust `216..222` vs the AE parser `373..379`. Root cause in
+`selfhost/parser.ae`'s module driver: after the first body error was recorded, a later body
+error hit the `else` arm and replaced it. The reference parses bodies after every declaration
+and stops at the first body error; the driver now keeps the first and skips later ones (a true
+declaration-level error still replaces it). Parser parity is back to 590 agreed / 0 diverged /
+4 rejected on legacy and `--pure`.

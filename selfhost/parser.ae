@@ -2282,10 +2282,11 @@ fn parse_module(txt: &string, text: &string) -> N {
         let d = p_decl(txt, &tk, p);
         if sn(d.err) != "" {
             // A function body is parsed after every declaration in the
-            // reference, so a body error only stands when no later
-            // declaration-level error replaces it.
-            if d.aux2 == 1 && len(body_err) == 0 {
-                body_err = sn(d.err);
+            // reference: the FIRST body error stands unless a later
+            // declaration-level error replaces it. Later body errors are
+            // skipped (the reference never reaches them).
+            if d.aux2 == 1 {
+                if len(body_err) == 0 { body_err = sn(d.err); }
                 p = d.next;
             } else {
                 return raise(&d);
