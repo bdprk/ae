@@ -1,4 +1,4 @@
-use std::{env, fs, path::{Path, PathBuf}};
+use std::{env, fs, path::Path};
 
 fn migrate_container_spellings(text: &str) -> Result<(String, bool), String> {
     let tokens = ae_syntax::lex_diagnostic(text).map_err(|diagnostic| diagnostic.to_string())?;
