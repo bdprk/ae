@@ -1740,3 +1740,9 @@ Slice 208 (**S3/B8 first rung: SemVer range parser**). `Requirement` now parses 
 (`0.3`/`^0.3`), tilde (`~0.3.1`), `>=`/`>`/`<`/`<=` and exact `=` ranges, with a focused unit
 test for each boundary. The path-dependency graph keeps rejecting versions outside the range;
 full MVS across registry candidates remains the next rung.
+
+Slice 211 (**S1.D.2 first rung: `#[stable]` / `#[unstable]`**). The declaration attribute
+parser and AST dump accept both attributes; `#[unstable]` records the name and every call
+site warns once (`ae: warning: '<name>' is unstable and outside the 1.0 compatibility
+promise`) without changing stdout or exit codes. `stability_attributes.ae` pins the accepted
+surface. Feature gates (`#![feature]`) remain the next S1.D.2 rung.

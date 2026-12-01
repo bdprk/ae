@@ -440,6 +440,8 @@ impl Dumper<'_> {
 fn attribute_name(attribute: &DeclarationAttribute) -> &'static str {
     match attribute {
         DeclarationAttribute::Deprecated => "deprecated",
+        DeclarationAttribute::Stable => "stable",
+        DeclarationAttribute::Unstable => "unstable",
         DeclarationAttribute::ReprC => "repr(C)",
         DeclarationAttribute::NoMangle => "no_mangle",
         DeclarationAttribute::DeriveCopy => "derive(Copy)",

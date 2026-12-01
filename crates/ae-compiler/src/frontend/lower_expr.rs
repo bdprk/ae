@@ -994,6 +994,11 @@ impl<'a> Parser<'a> {
                 {
                     eprintln!("ae: warning: '{name}' is deprecated");
                 }
+                if self.ctx.unstable_fns.contains(name)
+                    && self.ctx.warned_unstable.insert(name.clone())
+                {
+                    eprintln!("ae: warning: '{name}' is unstable and outside the 1.0 compatibility promise");
+                }
                 let signature = match self.functions.get(name).cloned() {
                     Some(signature) => signature,
                     // A bare call infers direct value parameters (and the
