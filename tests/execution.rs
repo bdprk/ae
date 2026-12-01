@@ -1535,7 +1535,7 @@ fn library_layers_handle_growth_utf8_boundaries_and_map_resize() {
     assert!(tree.status.success(), "{}",
         String::from_utf8_lossy(&tree.stderr));
     let dumped = String::from_utf8_lossy(&tree.stdout);
-    assert_eq!(dumped.matches("release v0: vec").count(), 1, "{dumped}");
+    assert_eq!(dumped.matches("release v0: Vec").count(), 1, "{dumped}");
 
     // M3.1.05: byte length and code-point length disagree, a boundary slice
     // copies one character, and cutting inside one is a trap.
@@ -4560,8 +4560,8 @@ fn main() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("(f64) = index(v0 (&vec[f64]), 0) -> f64"), "{mir}");
-    assert!(mir.contains("(string) = index(v1 (&vec[string]), 0) -> string"), "{mir}");
+    assert!(mir.contains("(f64) = index(v0 (&Vec[f64]), 0) -> f64"), "{mir}");
+    assert!(mir.contains("(string) = index(v1 (&Vec[string]), 0) -> string"), "{mir}");
 }
 
 #[test]
@@ -5973,7 +5973,7 @@ fn main() {
         ("fn f[T](x: T) -> &T { return x; } fn main() { print(f[i64](1)); }", "cannot return a borrow"),
         ("struct B[T] { v: &T } fn main() { print(1); }", "expected identifier"),
         // A borrowed string vector is not a borrowed i64 vector.
-        ("fn inner(v: &vec) -> i64 { return len(v); } fn outer(v: &vec[string]) -> i64 { return inner(&v); } fn main() { print(1); }", "argument must be vec"),
+        ("fn inner(v: &vec) -> i64 { return len(v); } fn outer(v: &vec[string]) -> i64 { return inner(&v); } fn main() { print(1); }", "argument must be Vec"),
         // Forwarding must not relax the read-only rule.
         ("fn inner(v: &vec) -> i64 { push(v, 1); return 0; } fn outer(v: &vec) -> i64 { return inner(&v); } fn main() { print(1); }", "push expects a vec"),
         // A view cannot escape the callee, generic or not.
@@ -10689,7 +10689,7 @@ fn indexed_borrow_arguments_match_across_backends() {
         (
             "element shape mismatch",
             r#"fn total(row: &vec) -> i64 { return len(row); } fn main() { let words = vec["a"]; print(total(&words[0])); }"#,
-            "argument must be &vec[i64]",
+            "argument must be &Vec[i64]",
         ),
         (
             "element borrow after the vector moved",
@@ -11107,7 +11107,7 @@ fn typed_bindings_match_across_backends() {
         (
             "vector element annotation mismatch",
             r#"fn main() { let v: vec[f64] = vec[1, 2]; }"#,
-            "the annotation says vec[f64], but the initializer is vec[i64]",
+            "the annotation says Vec[f64], but the initializer is Vec[i64]",
         ),
         (
             "borrow annotation",
@@ -11176,7 +11176,7 @@ fn slices_match_across_backends() {
         (
             "element mismatch",
             r#"fn sum(values: &[i64]) -> i64 { return len(values); } fn main() { var words = vec["a"]; print(sum(&words)); }"#,
-            "argument must be &[i64], found vec[string]",
+            "argument must be &[i64], found Vec[string]",
         ),
         (
             "element slice",
@@ -11410,17 +11410,17 @@ fn generic_slices_match_across_backends() {
         (
             "i64 slice, string source",
             r#"fn size[T](v: &[T]) -> i64 { return len(v); } fn main() { let w = vec["a"]; print(size[i64](&w)); }"#,
-            "argument must be &[i64], found vec[string]",
+            "argument must be &[i64], found Vec[string]",
         ),
         (
             "string slice, i64 source",
             r#"fn size[T](v: &[T]) -> i64 { return len(v); } fn main() { let a = vec[1]; print(size[string](&a)); }"#,
-            "argument must be &[string], found vec[i64]",
+            "argument must be &[string], found Vec[i64]",
         ),
         (
             "vec slice, scalar source",
             r#"fn size[T](v: &[T]) -> i64 { return len(v); } fn main() { let a = vec[1]; print(size[vec](&a)); }"#,
-            "argument must be &[vec[i64]], found vec[i64]",
+            "argument must be &[Vec[i64]], found Vec[i64]",
         ),
     ] {
         let path = std::env::temp_dir().join(format!(

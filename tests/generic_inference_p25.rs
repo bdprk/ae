@@ -57,7 +57,7 @@ fn generic_borrow_slice_and_vec_inference_rejects_invalid_calls() {
         // Repeated type parameter conflict on vec[T]
         (
             "fn same_v[T](a: vec[T], b: vec[T]) -> i64 { return len(a) + len(b); } fn main() { let vi = vec[1]; let vs = vec[\"a\"]; print(same_v(vi, vs)); }",
-            "argument 2 to 'same_v' must be vec[i64]",
+            "argument 2 to 'same_v' must be Vec[i64]",
         ),
         // Repeated type parameter conflict on &T
         (
@@ -67,7 +67,7 @@ fn generic_borrow_slice_and_vec_inference_rejects_invalid_calls() {
         // Repeated type parameter conflict through &vec[T]
         (
             "fn same_r[T](a: &vec[T], b: &vec[T]) -> i64 { return len(a) + len(b); } fn main() { let vi = vec[1]; let vs = vec[\"a\"]; print(same_r(&vi, &vs)); }",
-            "must be vec[i64]",
+            "must be Vec[i64]",
         ),
         // &vec[T] still needs a vector behind the borrow
         (

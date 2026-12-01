@@ -1677,3 +1677,9 @@ Slice 198 (**S2.3 first rung: spec ↔ conformance traceability gate**).
 reference under `spec/` must name a baseline case. The gate is wired into CI after the
 append-only conformance check; all 14 cases are cited and no dangling ids exist. The full
 S2.3 goal (rule ids per paragraph) builds on this traceability map.
+
+Slice 199 (**S1.B/B1 rung 2: canonical container printing**). `TypeDisplay` now renders
+`Vec[T]`/`Map[K, V]` (and their borrows) instead of the lowercase spellings, so diagnostics,
+`emit-tree` and `emit-mir` all show the 1.0 names while old-edition source can still use the
+lowercase spelling. Diagnostic assertions and the ADR-0235 unit expectations moved to the
+canonical names; the full execution suite stays green.
