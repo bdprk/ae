@@ -1,0 +1,72 @@
+// std/alloc/set.ae
+// A generic set over the language's string-keyed map surface (P4.1).
+//
+// The map builtins are the storage: membership is `map_has`, removal is
+// `map_remove`, and the stored keys are the elements. The map's only key
+// type is `string`, so the built-in element codecs are the string form and
+// the decimal encoding of `i64` (`SetElement::set_key`); a new element type
+// joins by implementing that trait. `Set[T]` keeps `T` as the element slot;
+// membership and storage remain string keys, so `set_values` returns the
+// canonical key strings in map (byte) order.
+//
+// Mutation is value-threaded: `set_insert`/`set_remove` take the set by
+// value and return the updated set. The language's `&mut` free-function
+// parameters do not reach a generic struct field, so a caller writes
+// `let next = set_insert(old, value); old = next;`.
+
+pub trait SetElement {
+    fn set_key(value: T) -> string;
+}
+
+impl SetElement for string {
+    fn set_key(value: string) -> string {
+        return value;
+    }
+}
+
+impl SetElement for i64 {
+    fn set_key(value: i64) -> string {
+        return to_string(value);
+    }
+}
+
+pub struct Set[T] {
+    items: map[string, i64],
+}
+
+pub fn set_new[T]() -> Set[T] {
+    return Set[T] { items: map_new() };
+}
+
+// Insert one element; the updated set is the return value.
+pub fn set_insert[T: SetElement](s: Set[T], value: T) -> Set[T] {
+    let key = set_key(value);
+    var out = s;
+    out.items[key] = 1;
+    return out;
+}
+
+pub fn set_contains[T: SetElement](s: &Set[T], value: T) -> bool {
+    return map_has(s.items, set_key(value));
+}
+
+// Remove one element; the updated set is the return value.
+pub fn set_remove[T: SetElement](s: Set[T], value: T) -> Set[T] {
+    let key = set_key(value);
+    var out = s;
+    let _removed = map_remove(out.items, key);
+    return out;
+}
+
+pub fn set_len[T](s: &Set[T]) -> i64 {
+    return len(s.items);
+}
+
+pub fn set_is_empty[T](s: &Set[T]) -> bool {
+    return len(s.items) == 0;
+}
+
+// The elements as their canonical key strings, in byte order.
+pub fn set_values[T](s: &Set[T]) -> Vec[string] {
+    return keys(s.items);
+}

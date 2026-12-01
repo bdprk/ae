@@ -1,0 +1,46 @@
+// tests/run/iter_extended.ae
+// S4.2: the extended iterator adapters: enumerate, fold, collect, zip and
+// chain over vectors, including the string convenience forms.
+use "../../std/core/iter.ae";
+
+fn add_i64(acc: i64, value: i64) -> i64 {
+    return acc + value;
+}
+
+fn weigh_text(acc: i64, value: &string) -> i64 {
+    return acc + len(value);
+}
+
+fn add_pair(a: i64, b: i64) -> i64 {
+    return a + b;
+}
+
+fn concat_pair(a: &string, b: &string) -> string {
+    return "" + a + b;
+}
+
+fn main() {
+    let pairs = iter_enumerate[i64](Vec[10, 20]);
+    print(pairs[0].index);
+    print(pairs[1].value);
+
+    let text_pairs = iter_enumerate_str(Vec["a", "bb"]);
+    print(text_pairs[1].value);
+
+    print(iter_fold[i64](Vec[1, 2, 3], 10, add_i64));
+    print(iter_fold_str(Vec["a", "bb"], 0, weigh_text));
+
+    let copied = iter_collect[i64](Vec[4, 5]);
+    print(len(copied));
+
+    let zipped = iter_zip[i64](Vec[1, 2], Vec[10, 20, 30], add_pair);
+    print(len(zipped));
+    print(zipped[1]);
+
+    let joined = iter_zip_str(Vec["x", "y"], Vec["1", "2"], concat_pair);
+    print(joined[0] + joined[1]);
+
+    let chained = iter_chain[string](Vec["a"], Vec["b", "c"]);
+    print(len(chained));
+    print(chained[0] + chained[2]);
+}

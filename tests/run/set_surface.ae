@@ -1,0 +1,41 @@
+// tests/run/set_surface.ae
+// S4.2: the generic Set[T] surface over the string-keyed map: typed element
+// codecs for i64 and string, value-threaded insert/remove, membership, length
+// and byte-ordered values.
+use "../../std/alloc/set.ae";
+
+fn main() {
+    var ints: Set[i64] = set_new[i64]();
+    print(set_is_empty[i64](&ints));
+
+    let ints1 = set_insert[i64](ints, 7);
+    ints = ints1;
+    let ints2 = set_insert[i64](ints, 9);
+    ints = ints2;
+    let ints3 = set_insert[i64](ints, 7);
+    ints = ints3;
+
+    print(set_len[i64](&ints));
+    print(set_contains[i64](&ints, 7));
+    print(set_contains[i64](&ints, 8));
+
+    let values = set_values[i64](&ints);
+    print(values[0]);
+    print(values[1]);
+
+    let ints4 = set_remove[i64](ints, 7);
+    ints = ints4;
+    print(set_len[i64](&ints));
+    print(set_contains[i64](&ints, 7));
+
+    var words: Set[string] = set_new[string]();
+    let words1 = set_insert[string](words, "beta");
+    words = words1;
+    let words2 = set_insert[string](words, "alpha");
+    words = words2;
+    print(set_len[string](&words));
+    let names = set_values[string](&words);
+    print(names[0]);
+    print(names[1]);
+    print(set_is_empty[string](&words));
+}
