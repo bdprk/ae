@@ -4,17 +4,20 @@
 #              migrate   = must move behind a std module wrapper over a minimal primitive
 #              demote    = test scaffolding; must leave the compiler and live in std/test fakes
 # Adding a name here requires a new ADR. Removing a name (after migration) is always allowed.
-shared_new        sync     migrate
-shared_get        sync     migrate
-mutex_new         sync     keep
-mutex_lock        sync     keep
-chan_new          chan     keep
-chan_send         chan     keep
-chan_try_send     chan     keep
-chan_recv         chan     keep
-chan_select       chan     keep
-exec_new          task     migrate
-exec_run          task     migrate
-scope_new         task     keep
-pool_new          task     migrate
-pool_join         task     migrate
+# The migrated user-facing wrappers live in std/std/sync/arc.ae,
+# std/std/sync/chan.ae and std/std/task/*.ae; the runtime names below stay
+# as the minimal primitives those wrappers call.
+shared_new         sync    keep
+shared_get         sync    keep
+mutex_new          sync    keep
+mutex_lock         sync    keep
+chan_new           chan    keep
+chan_send          chan    keep
+chan_try_send      chan    keep
+chan_recv          chan    keep
+chan_select        chan    keep
+exec_new           task    keep
+exec_run           task    keep
+scope_new          task    keep
+pool_new           task    keep
+pool_join          task    keep
