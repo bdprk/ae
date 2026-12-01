@@ -1,6 +1,6 @@
 # Package Management Specification (M3.4 / M3.6 target)
 
-Status: The CLI builds dependency-free packages and inspects local path dependency graphs. Check, run and locked builds support local path dependencies. Registry version resolution and publishing specify future milestones.
+Status: The CLI builds packages with local path dependencies and consumes v1 local directory registries (`ae publish` writes them; dependency tables name them with `registry`). Check, run and locked builds support both. HTTP registry transport and signing remain future milestones.
 
 ## 1. Design Rules
 
@@ -36,16 +36,16 @@ posix = "1.0"
 
 - `[package]` requires `name` (lowercase, `[a-z0-9_-]`, ≤64 bytes), `version` (three-number semver, no prerelease in this cycle), and the `ae` floor.
 - A path dependency table accepts `path` and an optional `version` range. Supported spellings: bare `0.3`/`^0.3` (caret: `0.3.0` through `0.3.9`, not `0.4.0`), `~0.3.1` (patch-level: `0.3.1` through `0.3.x`), `>=0.3`, `>0.3`, `<1.0`, `<=1.0`, and `=0.3.1`. Resolution rejects a dependency whose manifest version falls outside the range, naming the alias, the requirement and the version found; unknown dependency keys are rejected rather than ignored.
-- Registry dependencies take an MVS range; git deps pin a `rev` (branch/tag names are rejected — the lockfile must be reproducible without consulting the remote's mutable state); path deps are for in-repo development and are **rejected in `publish`**.
+- A registry dependency is `{ registry = "<dir>", version = "<range>" }`: `registry` names a v1 local registry directory (relative to the declaring manifest's directory, or absolute) and `version` is required. `registry` cannot be combined with `path` or `archive`. Resolution selects the minimum matching `<alias>-<version>.aepkg` and pins the archive path and SHA-256 in `ae.lock`. Git deps pin a `rev` (branch/tag names are rejected — the lockfile must be reproducible without consulting the remote's mutable state); path deps are for in-repo development and are **rejected in `publish`**.
 - Platform-conditional dependencies select per target; the condition subset is `{windows, unix, x86_64, arm64}` until M7 needs more.
 
 Pass a package directory or its ae.toml path to check, run, build, emit-c, emit-tree, emit-cfg, or emit-mir. Omit the source argument to use the nearest ae.toml in the working directory or its parents. The entry is src/main.ae relative to the manifest. check --json and run --interp use the same entry. The ae field accepts a major.minor floor with optional patch. Local path dependencies can appear in a target table. The native toolchain selects tables for its own OS and architecture. Conflicting declarations for the same active alias are rejected. Build with local dependencies requires a current ae.lock.
 
 ae new DIRECTORY creates a package with version 0.1.0 and a compatibility floor matching the installed compiler. It takes the package name from the final directory component and creates src/main.ae. The directory must be new, and its parent must exist. ae init [DIRECTORY] scaffolds in a directory that already exists: it writes the manifest, creates src/, and writes src/main.ae only when that file is absent, so adopting a directory of sources never overwrites them; a directory that already has ae.toml is refused. The package name comes from the directory in both cases.
 
-ae deps accepts a package path or discovers the nearest manifest. It follows path dependencies relative to each declaring manifest, lists dependencies before their dependents and prints each canonical package once. Cycles report the chain of manifests. Registry and git dependencies remain future work.
+ae deps accepts a package path or discovers the nearest manifest. It follows path dependencies relative to each declaring manifest, resolves local registry dependencies from their directory, lists dependencies before their dependents and prints each canonical package once. Cycles report the chain of manifests. Git dependencies remain future work.
 
-Use `use "@alias";` to load a declared path dependency's src/lib.ae. Each import resolves against the declaring package's direct dependency table. The existing compiler module rules apply to symbols loaded from those files. Check, run and emit commands support library imports. Frontend cache reuse checks both the resolved import map and all previously loaded source hashes. Locked builds verify their lockfile even when the frontend cache hits.
+Use `use "@alias";` to load a declared dependency's src/lib.ae. Each import resolves against the declaring package's direct dependency table. The existing compiler module rules apply to symbols loaded from those files. Check, run and emit commands support library imports. Frontend cache reuse checks both the resolved import map and all previously loaded source hashes. Locked builds verify their lockfile even when the frontend cache hits.
 
 For an application package, ae test reads src/test.ae and uses the same dependency aliases as src/main.ae. Test entry files use the existing test harness convention and omit main. The --interp option runs the same tests in the interpreter.
 
@@ -68,8 +68,8 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 
 ## 5. Registry
 
-- **Static index + object storage**: the index maps `name` → sorted list of `(version, requirements, content hash, storage key)`; artifacts are immutable blobs.
-- Publishing (`ae publish`) uploads a source archive (the package's ae files + manifest, no `target/`, no lock) and appends to the index; path deps, missing fields, or a re-upload of an existing version fail.
+- **v1 local directory**: `ae publish [project] --registry <dir>` packs the package's ae files + manifest (no `target/`, no lock) into `<dir>/<name>-<version>.aepkg`; path deps and missing fields fail. A dependency table consumes the same directory with `{ registry = "<dir>", version = "<range>" }`. Resolution scans `<alias>-<version>.aepkg`, keeps the versions satisfying the range, selects the minimum matching version (MVS), and pins the archive path and SHA-256 in `ae.lock`; later builds verify the bytes before extraction.
+- **Future static index + object storage**: the index maps `name` → sorted list of `(version, requirements, content hash, storage key)`; artifacts are immutable blobs, and publishing appends to the index.
 - Signing and revocation policies land with the registry prototype (M3.6) and follow the plan's security posture; until signing exists, the content hash is the only trust anchor and the registry URL is pinned in the lockfile.
 
 ## 6. Diagnostics
