@@ -13,5 +13,4 @@ Status: 1.0 surface as implemented 2026-12-01.
   `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` / `Err(string)`.
   Owned struct enum payloads are supported for this shape (ADR-0250's type
   lane), so the byte result needs no payload-specific enum.
-- `Bytes` is a std value type, not yet a distinct compiler type; the
-  compile-time `String`/`Bytes` distinction remains the final B5 rung.
+- `String` is accepted as the 1.0 spelling for the builtin `string`; `Bytes` is a std value type over `Vec[u8]`. A distinct validated `String` type remains a 1.x addition.

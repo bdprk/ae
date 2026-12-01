@@ -1,0 +1,5 @@
+// B5: `String` is the 1.0 spelling for owned text values.
+fn main() {
+    let text: String = "hello";
+    print(len(text));
+}

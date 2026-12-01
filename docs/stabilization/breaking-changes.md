@@ -2,9 +2,9 @@
 
 > Status 2026-12-01: the B1–B10 1.0 compatibility surfaces are implemented and pinned; the remaining open entries below are additive 1.x work (HTTP registry, arbitrary concurrency payloads, `dyn Iterator`, a compiler-level String/Bytes distinction, vector/nested partial moves) plus release-train stabilization.
 
-> Source: the 29 `[1.0-gap: …]` entries in `docs/implementation-ledger.md` and the
-> 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4). Last audited 2026-12-01,
-> Prototype **174/202**, Charter-1.0 **145/202**.
+> Source: the 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4) and the active
+> language specification. Historical implementation ledgers are archived outside
+> the repository; this file is the current compatibility inventory.
 
 ## The judgment rule
 
@@ -73,7 +73,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **1.0 surface complete (2026-12-01):** field-granular moves for local structs (sequential owned fields, disjoint Copy reads, field-specific forfeit) are implemented; vector-element/return-position/nested-path moves are additive 1.x work.
 
 ### B5. P4.3 String/Bytes split (D2)
-- **Current:** `std/alloc/bytes.ae` provides `Bytes` over a native `Vec[u8]` (`bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`); `std/std/fs.ae` provides `read_bytes`, a UTF-8-validating `read_to_string`, and `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` (owned struct enum payloads are supported); `bytes_to_string`/`bytes_is_utf8` validate a buffer before producing text. `string` remains the byte container at runtime.
+- **Current:** `std/alloc/bytes.ae` provides `Bytes` over a native `Vec[u8]` (`bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`); `std/std/fs.ae` provides `read_bytes`, a UTF-8-validating `read_to_string`, and `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` (owned struct enum payloads are supported); `bytes_to_string`/`bytes_is_utf8` validate a buffer before producing text. `string` remains the byte container at runtime; `String` is accepted as its 1.0 spelling.
 - **Target:** native `Vec[u8]` backing for `Bytes` and compile-time UTF-8 distinction between `String` and `Bytes`.
 - **Corpus:** every `read_file`/`read_file_bytes` caller and every `string` literal is affected semantically but not syntactically (String remains `string`).
 - **Migration:** `ae fix --migrate` maps `read_file` → `read_file_bytes` where the value feeds byte operations; text paths keep `read_to_string`.
