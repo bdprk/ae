@@ -1,0 +1,50 @@
+// tests/run/iterator_surface.ae
+// S4.2/B6 first rung: the inherent `Range` surface advances in place while
+// the `Iterator` trait's by-value `next` stays a non-advancing snapshot.
+use "../../std/core/iter.ae";
+
+fn main() {
+    var r = Range { current: 3, end: 8 };
+    print(r.remaining());
+
+    let first = r.next_value();
+    match first {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    print(r.remaining());
+
+    let second = r.next_value();
+    match second {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    print(r.remaining());
+
+    let rest = r.collect_remaining();
+    print(len(rest));
+    var i = 0;
+    while i < len(rest) {
+        print(rest[i]);
+        i += 1;
+    }
+    print(r.remaining());
+
+    let drained = r.next_value();
+    match drained {
+        Option::Some(value) => { print("unexpected " + to_string(value)); }
+        Option::None => { print("none"); }
+    }
+
+    var f = Range { current: 1, end: 4 };
+    let free_first = range_next(&mut f);
+    match free_first {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    let free_rest = range_collect(&mut f);
+    print(len(free_rest));
+    print(free_rest[0]);
+    print(free_rest[1]);
+    print(f.remaining());
+}

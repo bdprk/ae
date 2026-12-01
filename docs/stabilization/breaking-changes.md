@@ -76,10 +76,11 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Rung landed (2026-12-01):** `bytes_string_split.ae` pins Bytes construction/slicing and the checked read face on legacy, `--pure` and `--interp`.
 
 ### B6. P4.4 Iterator
-- **Current:** `for x in v` is a statement; no adapters.
+- **Current:** `std/core/iter.ae` provides the `Iterator` trait (`fn next(it: T) -> Option[i64]`) and `Range`; the trait's `next` takes its receiver by value, so it reports the current value but cannot advance. The inherent `Range` surface is the first advancing rung: `next_value(&mut self)` advances and returns the current value, `remaining(&self)` reports the count left, `collect_remaining(&mut self)` drains into `Vec[i64]`, and `range_next`/`range_collect` mirror it as free functions. `for x in v` remains a statement; no adapters.
 - **Target:** `Iterator` trait + `for` desugaring to `Iterator::next`; adapters in `core::iter`.
 - **Corpus:** `for` statements are everywhere; desugaring must be behavior-identical.
 - **Migration:** none for source; `for` keeps its spelling.
+- **Rung landed (2026-12-01):** `iterator_surface.ae` pins advancement, the remaining count and `collect_remaining` on legacy and `--pure`; for-desugaring and adapters remain.
 
 ### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
 - **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]`, `Mutex[T]`); `shared` is process-lifetime; mutex is an OS handle.
