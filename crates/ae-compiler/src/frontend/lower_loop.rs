@@ -79,6 +79,10 @@ impl<'a> Parser<'a> {
         };
         if ty == Type::Tokens {
             self.lower_token_loop(binding, iterable_value, statement.range.start, result, lower_body)
+        } else if matches!(ty, Type::Struct(_) | Type::StructMut(_))
+            && self.trait_impl_method("Iterator", ty, "next").is_some()
+        {
+            self.lower_iterator_value_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
         } else if matches!(ty, Type::Struct(_)) && self.resolve_inherent_method("next_value", ty).is_some() {
             self.lower_range_value_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
         } else {
@@ -86,13 +90,37 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `for x in range` over `Range`: desugars to repeated
-    /// `next_value(&mut range)` calls, binding `x` to the `Some` payload and
-    /// ending on `None`. A mutable bare variable is borrowed and advanced in
-    /// place; any other shape moves into a compiler-generated mutable slot
-    /// (Range has no `Copy` derive, so the loop owns that slot). The
-    /// synthetic `match` reuses the ordinary match lowering, so payload
-    /// binding, drops and all three backends see the same tree.
+    /// `for x in iterator` over a struct implementing the `Iterator` trait:
+    /// desugars to repeated `Iterator::next(&mut iterator)` calls, binding
+    /// `x` to the `Some` payload and ending on `None`. A mutable bare
+    /// variable is borrowed and advanced in place; any other shape moves
+    /// into a compiler-generated mutable slot. The synthetic `match` reuses
+    /// the ordinary match lowering, so payload binding, drops and all three
+    /// backends see the same tree.
+    pub(super) fn lower_iterator_value_loop(
+        &mut self,
+        var_name: &str,
+        iterable: Expr,
+        range_ty: Type,
+        loop_offset: usize,
+        result: &mut Vec<Statement>,
+        lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
+    ) -> Result<(), ae_span::Diagnostic> {
+        let signature = self.trait_impl_method("Iterator", range_ty, "next")
+            .ok_or_else(|| self.fail("for-in over a struct needs an 'Iterator' impl with 'next(&mut self)'"))?;
+        if !matches!(signature.params.first(), Some(Type::StructMut(_))) {
+            return Err(self.fail("'Iterator::next' must borrow its receiver mutably ('&mut self')"));
+        }
+        if signature.params.len() != 1 {
+            return Err(self.fail("'Iterator::next' must take no arguments"));
+        }
+        self.lower_next_value_loop(var_name, iterable, range_ty, loop_offset, result, lower_body, signature, "Iterator::next")
+    }
+
+    /// `for x in range` over `Range`: the inherent `next_value(&mut range)`
+    /// spelling of the same loop. A mutable bare variable is borrowed and
+    /// advanced in place; any other shape moves into a compiler-generated
+    /// mutable slot (Range has no `Copy` derive, so the loop owns that slot).
     pub(super) fn lower_range_value_loop(
         &mut self,
         var_name: &str,
@@ -110,9 +138,24 @@ impl<'a> Parser<'a> {
         if signature.params.len() != 1 {
             return Err(self.fail("'next_value' must take no arguments"));
         }
+        self.lower_next_value_loop(var_name, iterable, range_ty, loop_offset, result, lower_body, signature, "next_value")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn lower_next_value_loop(
+        &mut self,
+        var_name: &str,
+        iterable: Expr,
+        range_ty: Type,
+        loop_offset: usize,
+        result: &mut Vec<Statement>,
+        lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
+        signature: Signature,
+        method_label: &str,
+    ) -> Result<(), ae_span::Diagnostic> {
         let option_ty = signature.ret;
         let Type::Enum(_, eid) = option_ty else {
-            return Err(self.fail("'next_value' must return Option[i64]"));
+            return Err(self.fail(&format!("'{method_label}' must return Option[i64]")));
         };
         let item_ty = Type::Int(IntTy::I64);
         let option_ok = self.enums.get(eid).is_some_and(|def| {
@@ -123,7 +166,7 @@ impl<'a> Parser<'a> {
                 && def.variants[1].1.is_empty()
         });
         if !option_ok {
-            return Err(self.fail("'next_value' must return Option[i64]"));
+            return Err(self.fail(&format!("'{method_label}' must return Option[i64]")));
         }
         if self.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
         // A mutable bare variable is the iterator itself; anything else
@@ -168,7 +211,7 @@ impl<'a> Parser<'a> {
         if let Some(id) = source_slot { self.borrows.retain(|&(bid, _, _)| bid != id); }
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
-        let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, true)], option_ty);
+        let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty);
         let arms = vec![
             MatchArm {
                 pattern: CompiledPattern::Variant {

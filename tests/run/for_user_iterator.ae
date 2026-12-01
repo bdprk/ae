@@ -1,0 +1,55 @@
+// B6: a user-defined iterator struct. `Countdown` implements the
+// `Iterator` trait with `fn next(&mut self) -> Option[i64]`; the loop
+// lowers to `Iterator::next(&mut countdown)` and the mutation persists
+// after the loop.
+use "../../std/core/iter.ae";
+
+struct Countdown {
+    at: i64,
+}
+
+impl Iterator for Countdown {
+    fn next(&mut self) -> Option[i64] {
+        if self.at <= 0 {
+            return Option[i64]::None;
+        }
+        self.at = self.at - 1;
+        return Option[i64]::Some(self.at + 1);
+    }
+}
+
+fn drain[T: Iterator](iterator: &mut T) -> i64 {
+    var total = 0;
+    for value in iterator {
+        total = total + value;
+    }
+    return total;
+}
+
+fn main() {
+    var countdown = Countdown { at: 3 };
+    var total = 0;
+    for value in countdown {
+        total = total + value;
+    }
+    print(total);
+    print(countdown.at);
+
+    // The same impl is callable directly; the loop and the method share the
+    // cursor.
+    var second = Countdown { at: 2 };
+    let first = second.next();
+    match first {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    for value in second {
+        print(value);
+    }
+
+    // A bounded generic body loops over its `&mut T` parameter through the
+    // same trait dispatch.
+    var third = Countdown { at: 3 };
+    print(drain[Countdown](&mut third));
+    print(third.at);
+}
