@@ -235,22 +235,22 @@ impl SpellingParser<'_> {
             return TypeSpelling::Primitive("string");
         }
         match name.as_str() {
-            "atomic" | "mutex" | "guard" | "chan" | "exec" | "task_scope" | "pool" => {
+            "atomic" | "mutex" | "Mutex" | "guard" | "chan" | "Chan" | "exec" | "task_scope" | "pool" => {
                 return TypeSpelling::Handle(match name.as_str() {
                     "atomic" => "atomic",
-                    "mutex" => "mutex",
+                    "mutex" | "Mutex" => "mutex",
                     "guard" => "guard",
-                    "chan" => "chan",
+                    "chan" | "Chan" => "chan",
                     "exec" => "exec",
                     "task_scope" => "task_scope",
                     _ => "pool",
                 });
             }
-            "shared" | "vec" | "Vec" | "map" | "Map" => {
+            "shared" | "Arc" | "vec" | "Vec" | "map" | "Map" => {
                 // The 1.0 spellings `Vec[T]`/`Map[K,V]` are accepted as
                 // aliases of the lowercase families (S1.B/B1 first rung).
                 let family = match name.as_str() {
-                    "shared" => "shared",
+                    "shared" | "Arc" => "shared",
                     "vec" | "Vec" => "vec",
                     _ => "map",
                 };
