@@ -11116,8 +11116,8 @@ fn typed_bindings_match_across_backends() {
         ),
         (
             "unknown annotated type",
-            r#"fn main() { let extra: Vec[i64] = vec[1]; }"#,
-            "unknown type 'Vec'",
+            r#"fn main() { let extra: Unknown[i64] = vec[1]; }"#,
+            "unknown type 'Unknown'",
         ),
     ] {
         let path = std::env::temp_dir().join(format!(
@@ -12671,5 +12671,27 @@ fn crater_corpus_packages_rebuild_to_their_saved_baselines() {
             let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
             assert_eq!(stdout, expected, "{package} output drifted ({flags:?})");
         }
+    }
+}
+
+// S1.B/B1 first rung: the 1.0 container spellings `Vec[T]`/`Map[K, V]` are
+// accepted in type positions (parameter borrows and local annotations) as
+// aliases of the lowercase families, on both backends.
+#[test]
+fn container_spellings_vec_and_map_are_accepted() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("container_spellings.ae");
+    for flags in [&[][..], &["--pure"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("run")
+            .args(flags)
+            .arg(&fixture)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+        assert_eq!(stdout, "10\n2\n32\n", "({flags:?})");
     }
 }

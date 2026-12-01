@@ -1,0 +1,27 @@
+// tests/run/container_spellings.ae
+// S1.B/B1 first rung: the 1.0 container spellings `Vec[T]` and `Map[K, V]`
+// are accepted as aliases of the lowercase families in type positions
+// (parameters, borrows and local annotations). Values still come from the
+// container builtins; the edition gating and canonical printing are later
+// rungs.
+fn total(items: &Vec[i64]) -> i64 {
+    var sum = 0;
+    for item in items {
+        sum += item;
+    }
+    return sum;
+}
+
+fn main() {
+    var numbers: Vec[i64] = vec[1, 2, 3];
+    push(numbers, 4);
+    print(total(&numbers));
+    var counts: Map[string, i64] = map_new();
+    counts["a"] = 10;
+    counts["b"] = 32;
+    print(len(counts));
+    match map_get(counts, "b") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+}

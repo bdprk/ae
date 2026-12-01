@@ -517,7 +517,8 @@ impl<'a> Parser<'a> {
                                 let known = text.is_some_and(|text| {
                                     super::types::scalar_type(text).is_some()
                                         || matches!(text, "string" | "atomic" | "mutex" | "chan" | "exec" | "pool" | "shared" | "task_scope")
-                                        || text.starts_with("vec") || text.starts_with("strvec") || text.starts_with("map")
+                                        || text.starts_with("vec") || text.starts_with("Vec")
+                                        || text.starts_with("strvec") || text.starts_with("map") || text.starts_with("Map")
                                         || self.struct_names.contains_key(text) || self.enum_names.contains_key(text)
                                 });
                                 if known { expressions.scalar_address_casts.insert(expression.range.start); }
