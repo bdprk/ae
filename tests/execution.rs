@@ -8337,7 +8337,7 @@ fn path_dependency_versions_must_satisfy_caret_requirements() {
     for (declaration, message) in [
         ("lib = { path = '../lib', version = '0.3.x' }", "must be a major.minor version"),
         ("lib = { path = '../lib', version = 3 }", "version must be a string"),
-        ("lib = { path = '../lib', registry = 'x' }", "unsupported key 'registry'"),
+        ("lib = { path = '../lib', registry = 'x' }", "cannot specify both 'path' and 'registry'"),
     ] {
         write("app", "0.1.0", declaration);
         let output = deps();
@@ -8713,7 +8713,7 @@ fn malformed_dependency_declarations_are_reported_at_the_manifest_location() {
         ("lib = { path = '/abs' }", "path must be relative to its manifest"),
         ("lib = { path = '../lib', version = 3 }", "version must be a string"),
         ("lib = { path = '../lib', version = '3' }", "must be a major.minor version"),
-        ("lib = { path = '../lib', registry = 'x' }", "unsupported key 'registry'"),
+        ("lib = { path = '../lib', registry = 'x' }", "cannot specify both 'path' and 'registry'"),
     ] {
         let (ok, stderr) = check(dependency);
         assert!(!ok, "{dependency}: {stderr}");
