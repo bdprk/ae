@@ -5,6 +5,7 @@ use "../../std/std/fs.ae";
 fn main() {
     let b = bytes_from_text("hello");
     print(b.length());
+    print(b.byte_at(1));
     print(b.is_empty());
     let part = b.slice_bytes(1, 4);
     print(part.as_text());

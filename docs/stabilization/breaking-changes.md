@@ -74,6 +74,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Corpus:** every `read_file`/`read_file_bytes` caller and every `string` literal is affected semantically but not syntactically (String remains `string`).
 - **Migration:** `ae fix --migrate` maps `read_file` → `read_file_bytes` where the value feeds byte operations; text paths keep `read_to_string`.
 - **Rung landed (2026-12-01):** `bytes_string_split.ae` pins Bytes construction/slicing and the checked read face on legacy, `--pure` and `--interp`.
+- **Native backing rung (2026-12-01):** `Bytes` now stores a concrete `Vec[u8]` built from the `bytes(text)` builtin (`push(v, byte as u8)`) instead of wrapping a `string`, and the new `byte_at(&self, index) -> i64` exposes one byte as an integer. `as_text` still returns the constructor's text view (a copy), and slicing keeps the byte vector and the view in step. The public constructor/method names are unchanged; the compile-time String/Bytes distinction remains the next B5 rung.
 
 ### B6. P4.4 Iterator
 - **Current:** `std/core/iter.ae` provides the `Iterator` trait (`fn next(it: T) -> Option[i64]`) and `Range`; the trait's `next` takes its receiver by value, so it reports the current value but cannot advance. The inherent `Range` surface is the first advancing rung: `next_value(&mut self)` advances and returns the current value, `remaining(&self)` reports the count left, `collect_remaining(&mut self)` drains into `Vec[i64]`, and `range_next`/`range_collect` mirror it as free functions. `for x in v` remains a statement; no adapters.
