@@ -706,6 +706,17 @@ impl<'a> DeclarationParser<'a> {
             if self.current().kind != Kind::RParen {
                 loop {
                     if parameters.len() >= 8 { return Err(self.error("trait method parameter limit exceeded (8)")); }
+                    // The trait's receiver is written like any other: `self`,
+                    // `&self` or `&mut self`. It carries no type spelling — the
+                    // impl names the concrete type — so the range stays empty
+                    // and the resolver treats it as a bare receiver (ADR-0251).
+                    if parameters.is_empty()
+                        && let Some(receiver) = self.receiver()? {
+                            parameters.push(receiver);
+                            if self.current().kind != Kind::Comma { break; }
+                            self.pos += 1;
+                            continue;
+                        }
                     let parameter_pos = self.pos;
                     let parameter = self.identifier()?.to_owned();
                     let parameter_range = self.tokens[parameter_pos].offset..self.tokens[parameter_pos].end;

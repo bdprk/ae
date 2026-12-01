@@ -112,15 +112,15 @@ different workload. None of them changes an accepted program, a signature or a f
   — a call (`keys(m)`), a vector literal — is materialized into a hidden local and iterated
   (ADR-0250), so the four concrete forms cover every vector-shaped expression. A shape that
   is none of these still reports `for-in needs a bare vec, slice or array variable or an int
-  range (start..end)`. `std/core/iter.ae` offers eager adapters
-  (`map_vec`, `filter_vec`, `fold_vec`, …) but deliberately no `Iterator` trait: a trait
-  method cannot borrow its receiver yet
-  (`trait method parameter cannot borrow T in this version`).
+  range (start..end)`. Trait methods now take `self`, `&self` and `&mut self` (ADR-0251), so
+  the former blocker is gone; `std/core/iter.ae` has not yet grown the lazy `Iterator` trait
+  and `for` is not yet desugared to `next`.
 - **Target behaviour.** One definition: `for x in e` desugars to `Iterator::next` when `e`
   is an iterator, and the concrete-container forms stay as the fast path with identical
-  semantics (left-to-right, counter immutable, bounds evaluated once). The trait method
-  must be allowed to take `&mut self`, which is the same restriction that blocks borrowed
-  trait parameters.
+  semantics (left-to-right, counter immutable, bounds evaluated once). Trait-method borrows
+  and the bounded-generic dispatch they need are in place (ADR-0251); what remains is the
+  std trait declaration, the `for` desugaring and the coherence check that a vector value's
+  `next` does not shadow the fast path.
 - **Fallback (decided now, so beta is not held hostage).** If trait-method borrows are not
   ready at the beta freeze, 1.0 pins `for` over the four concrete forms and `Iterator`
   moves to 1.x. That is compatible: adding a desugaring later only accepts programs that

@@ -86,3 +86,4 @@ One file per decision, four-digit numbering. Use `docs/adr/TEMPLATE.md` for new 
 | [ADR-248](0248-1.0-scope-and-compatibility-promise.md) | 1.0 scope and compatibility promise |
 | [ADR-249](0249-bytes-and-string-split.md) | `Bytes` for binary data; `string` stays a byte container |
 | [ADR-250](0250-for-in-materializes-a-temporary.md) | A `for` loop materializes a temporary iterable |
+| [ADR-251](0251-trait-methods-borrow-their-receiver.md) | Trait methods borrow their receiver |

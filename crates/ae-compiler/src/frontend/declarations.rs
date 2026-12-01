@@ -472,12 +472,30 @@ impl Parser<'_> {
             }
             self.take(Kind::LParen)?;
             let mut params = Vec::new();
+            // The receiver may be borrowed (`&self`, `&mut self`): the payload
+            // stays `Param(0)` and the borrow lives on the method's receiver
+            // kind, so the impl decides the concrete receiver type and a
+            // generic body can mutate the value it was handed (ADR-0251).
+            let mut receiver = ReceiverKind::ByValue;
             if *self.current() != Kind::RParen {
                 loop {
                     if params.len() >= 8 { return Err(self.fail("trait method parameter limit exceeded (8)")); }
-                    let _param = self.identifier()?;
-                    self.take(Kind::Colon)?;
-                    params.push(self.trait_payload("trait method parameter")?);
+                    if params.is_empty() && *self.current() == Kind::Amp {
+                        self.pos += 1;
+                        if *self.current() == Kind::Mut { self.pos += 1; receiver = ReceiverKind::Mutable; } else { receiver = ReceiverKind::Shared; }
+                        if !matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
+                            return Err(self.fail("a trait method receiver is written 'self', '&self' or '&mut self'; any other parameter is written 'name: Type'"));
+                        }
+                        self.pos += 1;
+                        params.push(Payload::Param(0));
+                    } else if params.is_empty() && matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
+                        self.pos += 1;
+                        params.push(Payload::Param(0));
+                    } else {
+                        let _param = self.identifier()?;
+                        self.take(Kind::Colon)?;
+                        params.push(self.trait_payload("trait method parameter")?);
+                    }
                     if *self.current() != Kind::Comma { break; }
                     self.pos += 1;
                 }
@@ -489,7 +507,7 @@ impl Parser<'_> {
             self.take(Kind::Arrow)?;
             let returns = self.trait_payload("trait method return")?;
             self.take(Kind::Semi)?;
-            methods.push(TraitMethod { name: method, params, returns });
+            methods.push(TraitMethod { name: method, params, returns, receiver });
         }
         self.take(Kind::RBrace)?;
         let tid = self.generics.traits.len();
@@ -964,17 +982,46 @@ impl Parser<'_> {
             if *self.current() != Kind::RParen {
                 loop {
                     if types.len() >= 8 { return Err(self.fail("impl method parameter limit exceeded (8)")); }
-                    if let Kind::Ident(text) = self.current()
-                        && text == "T" { return Err(self.fail("an impl method signature uses the concrete type, not the trait's parameter T")); }
-                    let _param = self.identifier()?;
-                    self.take(Kind::Colon)?;
-                    types.push(self.parameter_type()?);
+                    // The receiver mirrors the trait's own spelling: `self`,
+                    // `&self` or `&mut self`. A borrowed receiver becomes the
+                    // same `StructRef`/`StructMut` an inherent method uses, so
+                    // the stored signature is what the call site already knows
+                    // how to pass (ADR-0251).
+                    if types.is_empty() && *self.current() == Kind::Amp {
+                        self.pos += 1;
+                        let mut mutable_borrow = false;
+                        if *self.current() == Kind::Mut { self.pos += 1; mutable_borrow = true; }
+                        if !matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
+                            return Err(self.fail("write the receiver as '&self' or '&mut self'; any other parameter is written 'name: Type'"));
+                        }
+                        self.pos += 1;
+                        let Type::Struct(sid) = ty else {
+                            return Err(self.fail("a borrowed receiver needs a struct type; enum receivers are by value"));
+                        };
+                        types.push(if mutable_borrow { Type::StructMut(sid) } else { Type::StructRef(sid) });
+                    } else if types.is_empty() && matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
+                        self.pos += 1;
+                        types.push(ty);
+                    } else {
+                        if let Kind::Ident(text) = self.current()
+                            && text == "T" { return Err(self.fail("an impl method signature uses the concrete type, not the trait's parameter T")); }
+                        let _param = self.identifier()?;
+                        self.take(Kind::Colon)?;
+                        types.push(self.parameter_type()?);
+                    }
                     if *self.current() != Kind::Comma { break; }
                     self.pos += 1;
                 }
             }
             self.take(Kind::RParen)?;
-            let expected_params: Vec<Type> = expected.params.iter().map(substitute).collect();
+            let mut expected_params: Vec<Type> = expected.params.iter().map(substitute).collect();
+            if let Some(Type::Struct(sid)) = expected_params.first().copied() {
+                match expected.receiver {
+                    ReceiverKind::ByValue => {}
+                    ReceiverKind::Shared => expected_params[0] = Type::StructRef(sid),
+                    ReceiverKind::Mutable => expected_params[0] = Type::StructMut(sid),
+                }
+            }
             if types != expected_params {
                 let want = expected_params.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", ");
                 let got = types.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", ");
@@ -1018,10 +1065,12 @@ impl Parser<'_> {
         }
         // The same shape decision the signature pass made, asked again from the
         // tokens: `for` means a trait impl, its absence an inherent one.
+        let mut impl_target: Option<Type> = None;
         let inherent_type = if *self.current() == Kind::For {
             self.take(Kind::For)?;
             let ty = self.parameter_type()?;
             self.impl_self = Some(ty);
+            impl_target = Some(ty);
             if first == "Drop" {
                 if let Type::Struct(sid) = ty {
                     Some(self.structs[sid].name.clone())
@@ -1067,10 +1116,17 @@ impl Parser<'_> {
             // The body pass binds `self` to the type the signature pass gave
             // THIS method — by value or as a read-only borrow — so an impl
             // block can mix `self` and `&self` methods. A trait impl has no
-            // inherent entry, and its bodies never see `self`.
-            self.receiver = inherent_type.as_ref()
-                .and_then(|type_name| self.generics.inherent.get(&format!("{type_name}#{method}")))
-                .and_then(|def| def.receiver);
+            // inherent entry; its receiver comes from the mangled signature the
+            // signature pass recorded for `trait#method#type` (ADR-0251).
+            self.receiver = match inherent_type.as_ref() {
+                Some(type_name) => self.generics.inherent.get(&format!("{type_name}#{method}")).and_then(|def| def.receiver),
+                None => impl_target.and_then(|ty| {
+                    let key = format!("{first}#{method}#{}", ty.name(self.ctx));
+                    self.functions.get(&key)
+                        .and_then(|sig| sig.params.first().copied())
+                        .filter(|ty| matches!(ty, Type::Struct(_) | Type::StructRef(_) | Type::StructMut(_)))
+                }),
+            };
             let parsed = self.function_rest_with_parameters(false, id, parsed_parameters);
             self.receiver = None;
             result.push(parsed?);
@@ -1085,7 +1141,42 @@ impl Parser<'_> {
     // the enclosing generic's constrained parameters. The dispatch type is
     // the parameter's substituted type, fixed when the generic was
     // instantiated, so the impl lookup cannot be ambiguous at runtime.
+    // A trait impl's methods are not in the type's inherent namespace, but a
+    // concrete value can still call one: the mangled `Trait#method#Type`
+    // signature is registered exactly like an inherent method's (ADR-0251).
+    pub(super) fn concrete_trait_method(&self, ty: Type, method: &str) -> Option<Signature> {
+        // The registered key and the coherence entry both spell the type the
+        // same way the generic dispatch does (`ty.name`), so a struct whose
+        // display name is interned later still matches (ADR-0251).
+        let type_name = ty.name(self.ctx);
+        for (tid, def) in self.generics.traits.iter().enumerate() {
+            if !def.methods.iter().any(|m| m.name == method) { continue; }
+            if !self.generics.impls.contains(&(tid, type_name.clone())) { continue; }
+            if let Some(signature) = self.functions.get(&format!("{}#{}#{}", def.name, method, type_name)) {
+                return Some(signature.clone());
+            }
+        }
+        None
+    }
+
     pub(super) fn resolve_trait_call(&mut self, method: &str, offset: usize) -> Result<Signature, ae_span::Diagnostic> {
+        if let Some(signature) = self.try_resolve_trait_call(method, offset)? {
+            return Ok(signature);
+        }
+        // M8.1.03: names that moved from compiler builtins to std modules
+        // get a replacement and a removal policy in the diagnostic.
+        if let Some((_, module)) = crate::moved_builtin(method) {
+            return Err(self.error_at(offset, &format!(
+                "unknown function '{method}'; it moved from a compiler builtin to {module} — add `use \"{module}\";` (removal policy: the builtin is gone for good; the module form is the permanent spelling, ADR-0224 R2.4)"
+            )).with_code("E0207"));
+        }
+        Err(self.error_at(offset, &format!("unknown function '{method}'")).with_code("E0207"))
+    }
+
+    // The same dispatch, but a miss is not an error: a method call first asks
+    // whether one of the enclosing generic's constrained parameters declares
+    // the name, and only then looks for an inherent method (ADR-0251).
+    pub(super) fn try_resolve_trait_call(&mut self, method: &str, offset: usize) -> Result<Option<Signature>, ae_span::Diagnostic> {
         let mut found: Vec<(String, usize, usize)> = Vec::new();
         for (param, tids) in &self.trait_bounds {
             for &tid in tids {
@@ -1095,14 +1186,7 @@ impl Parser<'_> {
             }
         }
         if found.is_empty() {
-            // M8.1.03: names that moved from compiler builtins to std modules
-            // get a replacement and a removal policy in the diagnostic.
-            if let Some((_, module)) = crate::moved_builtin(method) {
-                return Err(self.error_at(offset, &format!(
-                    "unknown function '{method}'; it moved from a compiler builtin to {module} — add `use \"{module}\";` (removal policy: the builtin is gone for good; the module form is the permanent spelling, ADR-0224 R2.4)"
-                )).with_code("E0207"));
-            }
-            return Err(self.error_at(offset, &format!("unknown function '{method}'")).with_code("E0207"));
+            return Ok(None);
         }
         if found.len() > 1 {
             return Err(self.error_at(offset, &format!("method '{method}' is ambiguous; several constrained parameters of this generic declare it")));
@@ -1111,7 +1195,7 @@ impl Parser<'_> {
         let ty = self.subst.get(&param).cloned()
             .ok_or_else(|| self.error_at(offset, &format!("'{method}' dispatches on '{param}', which has no type argument here")))?;
         let key = format!("{}#{}#{}", self.generics.traits[tid].name, self.generics.traits[tid].methods[mid].name, ty.name(self.ctx));
-        self.functions.get(&key).cloned().ok_or_else(|| {
+        self.functions.get(&key).cloned().map(Some).ok_or_else(|| {
             self.error_at(offset, &format!("no impl of trait '{}' for '{}'", self.generics.traits[tid].name, self.type_spelling(ty)))
         })
     }

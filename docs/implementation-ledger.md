@@ -1866,3 +1866,23 @@ in the capability list, so it is compared across mir/tree/default/release/interp
 the decision; `breaking-changes.md` §2.3 now states that every vector-shaped expression iterates and
 that the missing iterator protocol is still the trait-receiver-borrow blocker.
 Gates: `cargo test --test execution` green; `python scripts/gen_checklist.py --check` green.
+
+Slice 203 (**trait methods borrow their receiver**). A trait method could only spell its subject as a
+positional parameter (`fn area(shape: T)`), so an impl body could not reach the fields through `self`
+and no iterator protocol could exist: `fn next(&mut self) -> Option[i64]` reported `expected
+identifier` in both the trait declaration and the impl, and a method call in a bounded generic body
+reported `type '<T>' has no methods`. `TraitMethod` now carries `ReceiverKind { ByValue, Shared,
+Mutable }`; `parse_trait_def` and `ae-syntax`'s `trait_body()` parse `self`, `&self` and `&mut self`,
+`collect_trait_impl` maps the impl's receiver onto `Struct`/`StructRef`/`StructMut` and rewrites
+`expected_params[0]` through the declared kind before comparing, and `parse_impl_bodies` reads the
+receiver back out of the registered mangled signature (`Trait#method#Type`) so the body parser
+accepts `self` in a trait impl. Dispatch grew two paths in `lower_expr`'s method fallback:
+`try_resolve_trait_call` for a bounded generic receiver (`source.next()` where `source: &mut T`) and
+`concrete_trait_method` for a concrete one (`t.peek()`); both key on `ty.name(ctx)`, the same spelling
+the impl registration and the coherence table store, and both hand the impl's `Signature` to
+`lower_method_call`, so receiver borrows, `&mut` alias checks and moves are the inherent-method ones.
+Fixture `tests/run/trait_receiver.ae` (`3 18 7`: a shared peek, a generic drain that mutates through
+`&mut T`, a second peek that sees the mutation) is registered in the capability list. ADR-0251
+records the decision; `breaking-changes.md` §2.3 loses the "a trait method cannot borrow its subject"
+limitation that kept `Iterator` out of `std/core/iter.ae`.
+Gates: `cargo test --test execution` green; `python scripts/gen_checklist.py --check` green.
