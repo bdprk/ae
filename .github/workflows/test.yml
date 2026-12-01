@@ -31,6 +31,8 @@ jobs:
         run: python scripts/check_conformance.py
       - name: Spec rules pair with fixture cases (S2)
         run: python scripts/spec_coverage.py --check
+      - name: Stable std API diff (1.0 release gate)
+        run: python scripts/api_diff.py --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
