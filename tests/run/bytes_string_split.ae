@@ -1,0 +1,20 @@
+// D2/B5: Bytes construction/slicing and the UTF-8-checked read face.
+use "../../std/alloc/bytes.ae";
+use "../../std/std/fs.ae";
+
+fn main() {
+    let b = bytes_from_text("hello");
+    print(b.length());
+    print(b.is_empty());
+    let part = b.slice_bytes(1, 4);
+    print(part.as_text());
+
+    let path = "ae_bytes_split_test.txt";
+    let _w = write_text(path, "roundtrip text");
+    let text = read_to_string(path);
+    match text {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+    let _r = remove(path);
+}

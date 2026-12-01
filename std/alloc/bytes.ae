@@ -1,0 +1,36 @@
+// std/alloc/bytes.ae
+// Raw byte buffer surface (D2 / B5). `Bytes` is the byte-validated counterpart
+// of `string`: construction is explicit, and `as_text` returns the underlying
+// bytes (callers that need UTF-8 validation use fs::read_to_string or is_utf8).
+
+pub struct Bytes {
+    data: string,
+}
+
+pub fn bytes_new() -> Bytes {
+    return Bytes { data: "" };
+}
+
+pub fn bytes_from_text(text: string) -> Bytes {
+    return Bytes { data: text };
+}
+
+impl Bytes {
+    pub fn length(&self) -> i64 {
+        return len(self.data);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        return len(self.data) == 0;
+    }
+
+    pub fn slice_bytes(&self, start: i64, end: i64) -> Bytes {
+        return Bytes { data: "" + slice(self.data, start, end) };
+    }
+
+    pub fn as_text(self) -> string {
+        // A copy: the field-move rule keeps `self.data` owned by the wrapper
+        // until its scope exit (the same rule as any struct field read).
+        return "" + slice(self.data, 0, len(self.data));
+    }
+}
