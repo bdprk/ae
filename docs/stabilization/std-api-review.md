@@ -258,8 +258,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
   and the `Box`/`Rc` wrappers. Moving them to official extension packages
   or completing their missing work is a 1.x path unless SA-5/SA-6/SA-7
   promote them before the freeze.
-- `Bytes` is the nominal byte-buffer struct in 1.0 (ADR-0251); the validated
-  nominal `String` newtype remains 1.x work. The 1.0 text type is `string`
-  with the checked boundary conversion over `Bytes`.
+- `Bytes` is the nominal byte-buffer struct in 1.0 (ADR-0251). `String` is
+  frozen as the text spelling of `string`; a separately named validated-string
+  type, if ever added, is additive 1.x work and cannot change `String`.
 - Test scaffolding (`std/std/test/fake_*`, `std/core/io_adapter.ae`) is not a
   public testing framework in 1.0.

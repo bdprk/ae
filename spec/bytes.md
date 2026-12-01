@@ -24,6 +24,6 @@ Status: 1.0 surface as implemented 2026-12-02.
   `ByteReadResult::Ok(Bytes)` / `Err(string)`. Owned struct enum payloads are
   supported for this shape (ADR-0250's type lane), so the byte result needs no
   payload-specific enum. [R:bytes.fs-surface]
-- A validated `String` newtype — a separate layout and identity with a UTF-8
-  invariant enforced at construction — remains 1.x work. `String` stays the
-  `string` spelling with boundary checks as today.
+- `String` stays the `string` spelling with boundary checks as today; a
+  separately named validated-string type, if ever added, is additive 1.x work
+  and cannot change the meaning of `String`.
