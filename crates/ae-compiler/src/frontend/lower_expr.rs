@@ -396,8 +396,8 @@ impl<'a> Parser<'a> {
                             slot,
                         )));
                     }
-                    if self.partially_moved.contains(&slot) {
-                        if self.moved_fields.get(&slot).is_some_and(|fields| fields.contains(name)) {
+                    if self.partial_moves.is_partial(slot) {
+                        if self.partial_moves.field_moved(slot, name) {
                             return Err(self.fail(&format!("cannot use field '{name}' because it was moved")));
                         }
                         if self.is_owned(fty) && !self.field_move_probe {
