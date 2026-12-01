@@ -1763,6 +1763,15 @@ Slice 222 (**S4.2/B6 generic adapters**). `iter_map[T]`, `iter_filter[T]` and
 `iter_take[T]` are generic function-pointer adapters; `iter_generic_adapters.ae` pins the i64
 instantiations on legacy, `--pure` and `--interp`. For-desugaring remains the last B6 rung.
 
+Slice 224 (**S4.2/B6 final rung: `for` over `Range`**). `for x in range_var` now desugars
+through `Range::next_value(&mut self) -> Option[i64]`: the lowering calls the method once per
+iteration, binds the `Some` payload to `x: i64`, and ends the loop on `None`. A mutable bare
+`Range` variable is borrowed and advanced in place; any other `Range` value moves into a
+compiler-generated mutable slot (`Range` has no `Copy` derive), so the source is not read
+after the loop. Vector/array/slice/token `for` forms are unchanged. `for_range.ae` pins
+`0 + 1 + 2 + 3 == 6` on legacy, `--pure` and `--interp`; `cargo test --test execution --locked`
+is green (402 tests).
+
 Slice 225 (**S3.2 first rung: `ae vendor`**). The command copies every local path
 dependency into `vendor/<alias>/` recursively (refusing existing destinations) and prints the
 count; the manifest is left untouched so a caller chooses where the vendored tree is used.
