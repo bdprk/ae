@@ -150,6 +150,13 @@ fn lower_statement(statement: &Statement, bindings: &mut Vec<MirBinding>, loweri
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });
         }
+        // ADR-0250 vector rung: the element read names the moved place; the
+        // destination is the owned element type and the codegen forfeits only
+        // the source slot.
+        Statement::DeclareFromElement { dest: id, value: expr, element_move, .. } => {
+            let rvalue = lower_expr(expr, bindings, lowering);
+            bindings.push(MirBinding { target: MirPlace::Local(*id, element_move.elem_ty), rvalue });
+        }
         Statement::Assign(id, expr, _) => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });
