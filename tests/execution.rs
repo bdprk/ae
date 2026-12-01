@@ -13131,3 +13131,28 @@ fn vendor_copies_path_dependencies() {
     assert!(out.join("lib").join("ae.toml").is_file());
     assert!(out.join("lib").join("src").join("lib.ae").is_file());
 }
+
+// S3.2: `ae vendor` copies registry archives into a self-contained vendor dir.
+#[test]
+fn vendor_copies_registry_archives() {
+    let dir = unique_temp_dir("vendor_registry");
+    let lib = dir.join("lib");
+    fs::create_dir_all(lib.join("src")).unwrap();
+    fs::write(lib.join("ae.toml"),
+        "[package]\nname = 'lib'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(lib.join("src").join("lib.ae"), "pub fn answer() -> i64 { return 42; }\n").unwrap();
+    let registry = dir.join("registry");
+    let publish = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("publish").arg(&lib).arg("--registry").arg(&registry).output().unwrap();
+    assert!(publish.status.success(), "{}", String::from_utf8_lossy(&publish.stderr));
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"),
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlib = { registry = '../registry', version = '0.1' }\n").unwrap();
+    fs::write(app.join("src").join("main.ae"), "fn main() { print(1); }\n").unwrap();
+    let vendor = dir.join("vendor");
+    let result = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("vendor").arg(&app).arg("--dir").arg(&vendor).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(vendor.join("lib-0.1.0.aepkg").is_file());
+}
