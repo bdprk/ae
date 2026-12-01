@@ -1660,3 +1660,13 @@ snapshots are unchanged, and an uncalled declaration is silent. Test
 Slice 196 (**S1.C: C014 pins `?` cleanup**). A `Drop` guard live at a `?` early return prints
 exactly once before the error is published (`7` then `boom`), pinned by
 `c014_question_propagation_drops_locals_once` and registered in the conformance baseline.
+
+Slice 197 (**S4.1: the self-hosting compiler records leave the public std tree**).
+`std/compiler` (126 IR/backend record modules) moved to `selfhost/compiler`, matching the
+roadmap's classification: public library (`std/core`, `std/alloc`, `std/std`), self-hosting
+compiler records (`selfhost/compiler`), and the standalone lexer/parser (`selfhost/`). All 160
+path references (`../../std/compiler/...` in fixtures and the files' own headers) were
+rewritten to `selfhost/compiler/...`. The lexer/parser parity scripts now include
+`selfhost/**/*.ae`, keeping the corpus at 593 files (593 agreed / 0 diverged / 4 rejected,
+lexer 593/0/0); `std_layering.py` holds on the smaller public tree, and `pure_route_coverage`
+collects selfhost programs too. Execution suite 396/396.

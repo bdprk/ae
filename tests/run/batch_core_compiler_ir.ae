@@ -1,7 +1,7 @@
-use "../../std/compiler/ir_opcode.ae";
-use "../../std/compiler/basic_block.ae";
-use "../../std/compiler/vreg.ae";
-use "../../std/compiler/cfg_edge.ae";
+use "../../selfhost/compiler/ir_opcode.ae";
+use "../../selfhost/compiler/basic_block.ae";
+use "../../selfhost/compiler/vreg.ae";
+use "../../selfhost/compiler/cfg_edge.ae";
 
 fn main() {
     assert(!ir_opcode_is_jump(IrOpcode::OpNop));

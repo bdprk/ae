@@ -52,9 +52,10 @@ the user-visible breaking-change inventory is
   inspection dumps (including `emit-ast`/`emit-tokens`), editions (`0.1`,
   `0.2`, `2026`), `ae fix --migrate`, `ae release manifest/verify`, a
   query-engine rehearsal (`ae cache query`) and conformance/parity gates in CI.
-- **Standard library**: `std/core`, `std/alloc`, `std/compiler` and hosted
-  `std/std` modules, including the `fs`/`path`/`time`/`process`/`io` surfaces and
-  a UTF-8 validator (`is_utf8`, `utf8_error_offset`).
+- **Standard library**: `std/core`, `std/alloc` and hosted `std/std` modules,
+  including the `fs`/`path`/`time`/`process`/`io` surfaces and a UTF-8 validator
+  (`is_utf8`, `utf8_error_offset`); the self-hosting compiler records live in
+  `selfhost/compiler` (outside the public std tree).
 - **Text helpers**: `std/core/parse.ae` (`parse_float`/`parse_float_or`) and
   `std/core/fmt.ae` (alignment, zero padding, radix, fixed decimals, thousands
   separators, percentages) cover the formatting the language has no format

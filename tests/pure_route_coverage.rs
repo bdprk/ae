@@ -32,6 +32,9 @@ fn pure_route_accepts_every_accepted_program() {
     let mut paths = Vec::new();
     collect(&repo_path("examples"), &mut paths);
     collect(&repo_path("std"), &mut paths);
+    // Self-hosting compiler records live outside the public std tree (S4.1)
+    // but are still accepted programs the pure route must cover.
+    collect(&repo_path("selfhost"), &mut paths);
     paths.sort();
 
     let mut accepted = 0usize;
