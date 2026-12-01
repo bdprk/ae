@@ -222,11 +222,10 @@ impl<'a> Parser<'a> {
                                 && self.structs[*sid].drop_fn.is_none()
                                 && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
                                 && !self.moved.contains(source)
-                                && !self.moved_fields.get(source).is_some_and(|fields| fields.contains(field_name))
+                                && !self.partial_moves.field_moved(*source, field_name)
                             {
-                                if !self.partially_moved.contains(source) { self.check_variable_move(*source)?; }
-                                self.partially_moved.insert(*source);
-                                self.moved_fields.entry(*source).or_default().insert(field_name.clone());
+                                if !self.partial_moves.is_partial(*source) { self.check_variable_move(*source)?; }
+                                self.partial_moves.record(*source, field_name.clone());
                                 Some((*source, field_name.clone(), ty))
                             } else {
                                 self.seek_scalar_offset(initializer.range.end);
@@ -791,12 +790,10 @@ impl<'a> Parser<'a> {
             StatementKind::If { condition, then_body, else_body } => {
                 let value = self.lower_scalar_condition(condition, slots)?;
                 let before = self.moved.clone();
-                let partial_before = self.partially_moved.clone();
-                let fields_before = self.moved_fields.clone();
+                let partial_before = self.partial_moves.clone();
                 let yes = self.lower_scalar_statements(then_body, slots)?;
                 let after_yes = std::mem::replace(&mut self.moved, before);
-                let partial_yes = std::mem::replace(&mut self.partially_moved, partial_before);
-                let fields_yes = std::mem::replace(&mut self.moved_fields, fields_before);
+                let partial_yes = std::mem::replace(&mut self.partial_moves, partial_before);
                 let no = if let Some(branch) = else_body {
                     self.pos += 1;
                     match branch {
@@ -807,10 +804,7 @@ impl<'a> Parser<'a> {
                     Vec::new()
                 };
                 self.moved.extend(after_yes);
-                self.partially_moved.extend(partial_yes);
-                for (slot, fields) in fields_yes {
-                    self.moved_fields.entry(slot).or_default().extend(fields);
-                }
+                self.partial_moves.merge(partial_yes);
                 Statement::If(value, yes, no)
             }
             StatementKind::While { condition, body } => {
