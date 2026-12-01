@@ -1,1 +1,1 @@
-ae: $DIR/field_move_two_owned.ae:8:16: cannot move a field out of a struct; use it where a borrow works
+ae: $DIR/field_move_two_owned.ae:11:11: cannot use field 'a' because it was moved

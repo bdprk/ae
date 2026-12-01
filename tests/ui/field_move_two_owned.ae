@@ -1,10 +1,12 @@
-// ADR-0250 rung 1 only lifts one-owned-field structs. A struct with two
-// owned fields keeps the whole-struct rejection: forfeiting the source would
-// otherwise skip the second owned field's release.
+// ADR-0250: a struct with two owned fields can move them one at a time, but
+// reading an already-moved field remains rejected.
 struct Two { a: string, b: string }
 
 fn main() {
     let t = Two { a: "x", b: "y" };
-    let s = t.a;
-    print(s);
+    let first = t.a;
+    let second = t.b;
+    print(first);
+    print(second);
+    print(t.a);
 }
