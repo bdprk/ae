@@ -8,9 +8,10 @@ keeping CPU, memory and disk footprint small. Safety and correctness are non-neg
 runtime cost, compile speed and binary size are optimized jointly against benchmark
 budgets. A broad ecosystem is a long-term but secondary goal.
 
-Status: a working prototype with concurrency (OS threads, channels, atomic
-cells, a cooperative executor and a worker pool), not yet a complete
-memory-safe language (no formal safety proof). Exact rules and limits live in
+Status: 1.0 compatibility candidate (2026-12-01) with the language, std and
+local-registry surfaces implemented and pinned; the release train is the
+remaining stabilization gate. It is not yet a formally proven memory-safe
+language (no formal safety proof). Exact rules and limits live in
 [Current Language Semantics](docs/current-language.md). The 1.0 scope and
 compatibility promise are in [ADR-0248](docs/adr/0248-1.0-scope-and-compatibility.md);
 the user-visible breaking-change inventory is
