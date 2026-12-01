@@ -1,0 +1,12 @@
+// B10: the method facade over the chunked ByteReader. The scripted source is
+// small enough to exercise refills and the line split deterministically.
+use "../../std/std/io/reader.ae";
+
+fn main() {
+    var reader = reader_new("ab\ncd", 2, 4);
+    print(reader.read(1));
+    print(reader.read_line());
+    print(reader.read(10));
+    print(reader.eof());
+    print(reader.read(1));
+}

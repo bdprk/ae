@@ -1706,3 +1706,9 @@ Slice 202 (**S4.2/B10: `std::time::Instant`**). `std/std/time.ae` gains `Instant
 `instant_elapsed_millis(start)`, all over the existing `now_ms` clock. `time_module_surface.ae`
 pins the non-negative/agreement relations on both backends. The remaining B10 surface is the
 `std::io::Read`/`BufReader` trait layer and the direct-builtin deprecation warning.
+
+Slice 203 (**S4.2/B10: ByteReader method facade**). `std/std/io/reader.ae` now exposes
+`reader.read(n)`, `reader.read_line()` and `reader.eof()` as inherent methods over the same
+chunked state as the free functions, with the bodies kept behavior-identical. `buf_reader.ae`
+and its saved stdout pin refill + line splitting + EOF on both backends. The generic
+`std::io::Read` trait object remains a 1.x extension; concrete readers are the 1.0 API.
