@@ -8,6 +8,12 @@ fn main() {
     let d2 = duration_from_millis(1500);
     assert(d2.secs == 1);
     assert(d2.nanos == 500000000);
+    assert(duration_as_millis(d2) == 1500);
+    assert(duration_is_zero(duration_from_secs(0)));
+    let sum = duration_add(d1, d2);
+    assert(sum.secs == 43 && sum.nanos == 500000000);
+    let diff = duration_sub(duration_from_secs(2), duration_from_millis(500));
+    assert(diff.secs == 1 && diff.nanos == 500000000);
 
     print("DURATION PRIMITIVES OPERATIONAL\n");
 }

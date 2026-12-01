@@ -1,6 +1,7 @@
 // std/core/time.ae
 // Core Duration & Instant primitives (M1.4 / M3.3)
 
+#[derive(Copy)]
 pub struct Duration {
     secs: i64,
     nanos: i64,
@@ -22,4 +23,34 @@ pub fn duration_as_secs(d: Duration) -> i64 {
 
 pub fn duration_subsec_nanos(d: Duration) -> i64 {
     return d.nanos;
+}
+pub fn duration_as_millis(d: Duration) -> i64 {
+    return d.secs * 1000 + d.nanos / 1000000;
+}
+
+pub fn duration_is_zero(d: Duration) -> bool {
+    return d.secs == 0 && d.nanos == 0;
+}
+
+// Normalize a seconds/nanos pair: nanos is always in [0, 1e9).
+fn duration_normalized(secs: i64, nanos: i64) -> Duration {
+    var s = secs;
+    var n = nanos;
+    while n >= 1000000000 {
+        n = n - 1000000000;
+        s = s + 1;
+    }
+    while n < 0 {
+        n = n + 1000000000;
+        s = s - 1;
+    }
+    return Duration { secs: s, nanos: n };
+}
+
+pub fn duration_add(a: Duration, b: Duration) -> Duration {
+    return duration_normalized(a.secs + b.secs, a.nanos + b.nanos);
+}
+
+pub fn duration_sub(a: Duration, b: Duration) -> Duration {
+    return duration_normalized(a.secs - b.secs, a.nanos - b.nanos);
 }
