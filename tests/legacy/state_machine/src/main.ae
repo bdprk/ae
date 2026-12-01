@@ -1,0 +1,26 @@
+enum State {
+    Idle,
+    Running(i64),
+    Done,
+}
+
+fn step(state: State, input: i64) -> State {
+    match state {
+        State::Idle => { return State::Running(input); }
+        State::Running(n) => { return State::Running(n + input); }
+        State::Done => { return State::Done; }
+    }
+}
+
+fn main() {
+    var state = State::Idle;
+    let first = step(state, 3);
+    state = first;
+    let second = step(state, 4);
+    state = second;
+    match state {
+        State::Idle => { print("idle"); }
+        State::Running(n) => { print(n); }
+        State::Done => { print("done"); }
+    }
+}
