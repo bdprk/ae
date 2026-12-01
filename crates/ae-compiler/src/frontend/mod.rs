@@ -803,8 +803,16 @@ enum Printed { Expr(Expr), Text(String) }
 #[derive(Debug, Clone)]
 struct FieldMove {
     source: usize,
-    field: String,
-    field_ty: Type,
+    /// The field steps from the source binding to the moved leaf, each with
+    /// its declared field type. A bare `p.field` has one step; `a.b.c` has
+    /// one step per segment.
+    path: Vec<(String, Type)>,
+}
+
+impl FieldMove {
+    fn field_ty(&self) -> Type {
+        self.path.last().map(|(_, ty)| *ty).expect("a field move names at least one field")
+    }
 }
 
 // ADR-0250 vector rung: `let dest = source[index]` moves one owned element
@@ -838,8 +846,23 @@ impl PartialMoves {
         self.roots.contains(&root) || self.elements.contains_key(&root)
     }
 
-    fn field_moved(&self, root: usize, field: &str) -> bool {
-        self.fields.get(&root).is_some_and(|fields| fields.contains(field))
+    // Whether using `path` (a full field chain from `root`) overlaps a moved
+    // place: the same place, a place inside it, or a place that contains it.
+    fn path_conflicts(&self, root: usize, path: &[(String, Type)]) -> bool {
+        let key = Self::field_key(path);
+        self.fields.get(&root).is_some_and(|moved| {
+            moved.iter().any(|m| {
+                m == &key || m.starts_with(&format!("{key}.")) || key.starts_with(&format!("{m}."))
+            })
+        })
+    }
+
+    fn field_key(path: &[(String, Type)]) -> String {
+        path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".")
+    }
+
+    fn record_path(&mut self, root: usize, path: &[(String, Type)]) {
+        self.record(root, Self::field_key(path));
     }
 
     // Whether this vector has lost at least one element to a move.
@@ -908,6 +931,11 @@ enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(u
     // local struct. `FieldMove` names the source place explicitly; the
     // destination owns the bytes and only that field is forfeited.
     DeclareFromField { dest: usize, value: Expr, field_move: FieldMove },
+    // ADR-0250 return-position rung: `return source.path` moves one owned
+    // field out of a local struct and hands it to the caller. The field is
+    // forfeited in place before the scope releases run, so the remaining
+    // fields free exactly once.
+    ReturnField { value: Expr, field_move: FieldMove, frees: Vec<(usize, Type)> },
     // ADR-0250 vector rung: `let dest = source[index]` moves one owned
     // element out of a local vector. The value is the element read used by
     // display/walks; `ElementMove` carries the place the codegen forfeits.
@@ -917,7 +945,7 @@ enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(u
 struct Function { id: usize, params: Vec<(usize, Type)>, body: Vec<Statement>, is_main: bool, returns: Type }
 fn returns(stmts: &[Statement]) -> bool {
     stmts.iter().any(|s| match s {
-        Statement::Return(..) => true,
+        Statement::Return(..) | Statement::ReturnField { .. } => true,
         // Terminating the process is a valid way to end a function that never
         // produces a value.
         Statement::Exit(..) => true,

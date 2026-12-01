@@ -1,0 +1,1 @@
+ae: $DIR/field_move_drop_struct.ae:14:12: cannot move a field out of a struct with a Drop impl

@@ -405,7 +405,8 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
             Statement::Return(expr, _) | Statement::Declare(_, expr) => walk_expr(expr, used, mutated),
             // ADR-0250: a field move reads (and invalidates) the source
             // binding, which is a mutation of the captured variable.
-            Statement::DeclareFromField { value: expr, field_move, .. } => {
+            Statement::DeclareFromField { value: expr, field_move, .. }
+            | Statement::ReturnField { value: expr, field_move, .. } => {
                 walk_expr(expr, used, mutated);
                 mutated.insert(field_move.source);
             }
@@ -805,7 +806,7 @@ fn rewrite_mut_closure_stmts(
             Statement::Assert(expr, ..) => {
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
             }
-            Statement::Return(expr, frees) => {
+            Statement::Return(expr, frees) | Statement::ReturnField { value: expr, frees, .. } => {
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
                 frees.retain(|(s, _)| !slot_to_field.contains_key(s));
                 for (s, _) in frees.iter_mut() {

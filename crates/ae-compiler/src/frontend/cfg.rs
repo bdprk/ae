@@ -376,6 +376,24 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             lowering.block(current).terminator = CfgTerminator::Return(value);
             (lowering.new_block(), true)
         }
+        Statement::ReturnField { value: expr, field_move, frees } => {
+            // ADR-0250: materialize the moved field into a synthetic local
+            // (the DeclareFromField statement performs the field forfeit),
+            // run the scope releases, then return that local. The MIR and
+            // pure-MIR backends see the same statement shapes a `let` field
+            // move produces.
+            let temp = lowering.synthetic_local();
+            lowering.block(current).statements.push(Statement::DeclareFromField {
+                dest: temp,
+                value: expr.clone(),
+                field_move: field_move.clone(),
+            });
+            if !frees.is_empty() {
+                lowering.block(current).statements.push(Statement::Frees(frees.clone()));
+            }
+            lowering.block(current).terminator = CfgTerminator::Return(Expr::Variable(temp, field_move.field_ty(), 0, 0));
+            (lowering.new_block(), true)
+        }
         Statement::Exit(code, frees) => {
             let (current, value) = lower_exit_operand(code, current, lowering);
             if !frees.is_empty() {

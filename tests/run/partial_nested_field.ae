@@ -1,0 +1,30 @@
+// ADR-0250 nested-path rung: `let label = o.inner.label;` moves an owned
+// leaf through an owned intermediate struct. The leaf is forfeited in place;
+// Copy fields at every level stay readable and the remaining owned field
+// releases normally at scope exit.
+struct Inner {
+    label: string,
+    id: i64,
+}
+
+struct Outer {
+    inner: Inner,
+    tag: string,
+    id: i64,
+}
+
+fn take_label(o: Outer) -> string {
+    return o.inner.label;
+}
+
+fn main() {
+    let o = Outer { inner: Inner { label: "deep", id: 2 }, tag: "outer", id: 1 };
+    let label = o.inner.label;
+    print(label);
+    print(o.inner.id);
+    print(o.id);
+    let tag = o.tag;
+    print(tag);
+    let other = Outer { inner: Inner { label: "returned", id: 4 }, tag: "tail", id: 5 };
+    print(take_label(other));
+}

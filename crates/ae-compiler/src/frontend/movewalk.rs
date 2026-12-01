@@ -251,6 +251,10 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
         // A return's expression is a moving position: an owned variable in it
         // is consumed by the return.
         Statement::Return(expr, _) => walk_moving_expr(expr, moved),
+        // ADR-0250 return-position field move: the leaf read touches its
+        // source (which stays live for the remaining fields), not a whole
+        // variable move.
+        Statement::ReturnField { value: expr, .. } => walk_expr(expr, moved),
         // A declaration writes a fresh slot: the binding holds a value again,
         // even when the declaration re-runs on every iteration of a loop. The
         // init is a moving position — `let t = s;` consumes s.
@@ -786,7 +790,7 @@ mod tests {
             "name".to_owned(),
             Type::String,
         );
-        let effects = statement_move_effects(&Statement::DeclareFromField { dest: 3, value: expr, field_move: FieldMove { source: 2, field: "f".to_owned(), field_ty: Type::String } });
+        let effects = statement_move_effects(&Statement::DeclareFromField { dest: 3, value: expr, field_move: FieldMove { source: 2, path: vec![("f".to_owned(), Type::String)] } });
         assert!(effects.moved.is_empty());
         assert_eq!(effects.revived, vec![3]);
     }

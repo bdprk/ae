@@ -369,27 +369,48 @@ impl<'a> Parser<'a> {
                 }
                 self.finish_struct_literal(sid, target.range.start, values)?
             }
-            ExpressionKind::Field { base, name } => {
-                if let ExpressionKind::Atom(Kind::Ident(base_name)) = &base.kind {
+            ExpressionKind::Field { .. } => {
+                // A field read names one place. Resolve the whole chain from
+                // its root binding in one step so a nested path (`a.b.c`) is
+                // checked against the partial-move state as a single place,
+                // not as a read of every prefix (`a.b` above all).
+                let mut names = Vec::new();
+                let mut node = expression;
+                while let ExpressionKind::Field { base, name } = &node.kind {
+                    names.push((name.clone(), node.range.clone()));
+                    node = base;
+                }
+                if let ExpressionKind::Atom(Kind::Ident(base_name)) = &node.kind {
                     // A struct parameter's scalar field read: the slot carries
-                    // the struct type with its registry id, so the field type
+                    // the struct type with its registry id, so each field type
                     // comes straight from the compiler's own table. A
                     // permissive scan can hand the lowering a chain the
                     // resolver never marked (a mutant, or a name the body
                     // never bound): that is a diagnostic, never a panic.
-                    let Some(&def) = self.resolved_expressions().scalar_reads.get(&base.range.start)
-                        .or_else(|| self.resolved_expressions().call_definitions.get(&base.range.start)) else {
+                    let Some(&def) = self.resolved_expressions().scalar_reads.get(&node.range.start)
+                        .or_else(|| self.resolved_expressions().call_definitions.get(&node.range.start)) else {
                         return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
                     };
                     let Some(&(slot, struct_ty)) = slots.get(&def) else {
                         return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
                     };
-                    let sid = match struct_ty {
-                        Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
-                        other => return Err(self.error_at(expression.range.start, &format!("type {} has no fields or methods", other.name(self.ctx)))),
-                    };
-                    self.seek_scalar_offset(base.range.start);
-                    let fty = self.field_ty_checked(sid, name)?;
+                    self.seek_scalar_offset(node.range.start);
+                    let mut path = Vec::with_capacity(names.len());
+                    let mut current = struct_ty;
+                    for (name, range) in names.iter().rev() {
+                        let sid = match current {
+                            Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
+                            Type::Enum(enum_name, _) => {
+                                return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
+                            }
+                            other => {
+                                return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                            }
+                        };
+                        let fty = self.field_ty_checked(sid, name)?;
+                        path.push((name.clone(), fty));
+                        current = fty;
+                    }
                     if self.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
@@ -397,35 +418,45 @@ impl<'a> Parser<'a> {
                         )));
                     }
                     if self.partial_moves.is_partial(slot) {
-                        if self.partial_moves.field_moved(slot, name) {
-                            return Err(self.fail(&format!("cannot use field '{name}' because it was moved")));
+                        if self.partial_moves.path_conflicts(slot, &path) {
+                            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
+                            return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")));
                         }
-                        if self.is_owned(fty) && !self.field_move_probe {
-                            return Err(self.fail(&format!("cannot read owned field '{name}' after a partial move; move it into a binding")));
+                        if self.is_owned(current) && !self.field_move_probe {
+                            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
+                            return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")));
                         }
                     }
                     let (line, column) = self.position();
-                    (Expr::Field(Box::new(Expr::Variable(slot, struct_ty, line, column)), name.clone(), fty), fty)
+                    let mut expr = Expr::Variable(slot, struct_ty, line, column);
+                    for (name, fty) in &path {
+                        expr = Expr::Field(Box::new(expr), name.clone(), *fty);
+                    }
+                    (expr, current)
                 } else {
                     // A nested read (`o.inner.x`): the marked base lowers
                     // recursively and its declared type supplies the owner.
-                    let (base_expr, base_ty) = self.lower_scalar_body_expression(base, slots)?;
-                    let sid = match base_ty {
-                        Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
-                        // A permissive scan can hand the lowering a chain whose
-                        // base is not a struct; the typed route's diagnostics
-                        // stay authoritative.
-                        Type::Enum(enum_name, _) => {
-                            self.seek_scalar_offset(expression.range.start);
-                            return Err(self.fail(&format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
-                        }
-                        other => {
-                            self.seek_scalar_offset(expression.range.start);
-                            return Err(self.fail(&format!("type {} has no fields or methods", other.name(self.ctx))));
-                        }
-                    };
-                    let fty = self.field_ty_checked(sid, name)?;
-                    (Expr::Field(Box::new(base_expr), name.clone(), fty), fty)
+                    let (base_expr, base_ty) = self.lower_scalar_body_expression(node, slots)?;
+                    let mut current = base_ty;
+                    let mut expr = base_expr;
+                    for (name, range) in names.iter().rev() {
+                        let sid = match current {
+                            Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
+                            // A permissive scan can hand the lowering a chain
+                            // whose base is not a struct; the typed route's
+                            // diagnostics stay authoritative.
+                            Type::Enum(enum_name, _) => {
+                                return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
+                            }
+                            other => {
+                                return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                            }
+                        };
+                        let fty = self.field_ty_checked(sid, name)?;
+                        expr = Expr::Field(Box::new(expr), name.clone(), fty);
+                        current = fty;
+                    }
+                    (expr, current)
                 }
             }
             ExpressionKind::Prefix { operator, operand } => {

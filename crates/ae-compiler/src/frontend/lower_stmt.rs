@@ -208,27 +208,23 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(initializer.range.end);
                         lowered
                     };
-                    // ADR-0250: `let dest = source.field` moves one owned
+                    // ADR-0250: `let dest = source.path` moves one owned
                     // field out of a local struct with no Drop impl. Only that
-                    // field is forfeited; the source's remaining fields
+                    // leaf is forfeited; the source's remaining fields
                     // release at scope exit and the whole source binding may
                     // not move.
                     let forfeit_source = if self.is_owned(ty)
                         && matches!(&initializer.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
-                            if let Expr::Field(base, field_name, _) = &value
-                                && let Expr::Variable(source, source_ty, ..) = base.as_ref()
-                                && let Type::Struct(sid) = source_ty
-                                && self.structs[*sid].drop_fn.is_none()
-                                && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
-                                && !self.moved.contains(source)
-                                && !self.partial_moves.field_moved(*source, field_name)
-                            {
-                                if !self.partial_moves.is_partial(*source) { self.check_variable_move(*source)?; }
-                                self.partial_moves.record(*source, field_name.clone());
-                                Some((*source, field_name.clone(), ty))
-                            } else {
-                                self.seek_scalar_offset(initializer.range.end);
-                                return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                            match Self::field_move_place(&value) {
+                                Some((source, source_ty, path)) => {
+                                    self.validate_field_move(source, source_ty, &path, initializer.range.start)?;
+                                    self.partial_moves.record_path(source, &path);
+                                    Some(FieldMove { source, path })
+                                }
+                                None => {
+                                    self.seek_scalar_offset(initializer.range.end);
+                                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                                }
                             }
                         } else {
                             None
@@ -279,10 +275,10 @@ impl<'a> Parser<'a> {
                         self.check_borrowed_binding(ty)?;
                     }
                     let statement = match (forfeit_source, element_move) {
-                        (Some((source, field_name, field_ty)), _) => Statement::DeclareFromField {
+                        (Some(field_move), _) => Statement::DeclareFromField {
                             dest: slot,
                             value,
-                            field_move: FieldMove { source, field: field_name, field_ty },
+                            field_move,
                         },
                         (None, Some(element_move)) => Statement::DeclareFromElement {
                             dest: slot,
@@ -723,7 +719,11 @@ impl<'a> Parser<'a> {
                         self.live_owned(),
                     ));
                 }
-                let (lowered, ty) = self.lower_scalar_body_expression(value, slots)?;
+                let previous_probe = self.field_move_probe;
+                self.field_move_probe = true;
+                let lowered = self.lower_scalar_body_expression(value, slots);
+                self.field_move_probe = previous_probe;
+                let (lowered, ty) = lowered?;
                 if let Some(impl_fn_id) = self.impl_fn_id
                     && let Some(info) = self.generics.impl_fns.get(&impl_fn_id).cloned()
                 {
@@ -792,14 +792,25 @@ impl<'a> Parser<'a> {
                 // Frees and later reads are rejected (E0102). This covers
                 // `return self;` and `return binding;` for structs, strings
                 // and vectors alike.
-                // An owned field cannot be moved out of its struct (the
-                // struct owns its fields as a whole), so `return p.text;` is
-                // the typed route's rejection, not a value.
-                if self.is_owned(ty)
+                // ADR-0250: `return p.text;` moves the owned field into the
+                // caller instead of being rejected; the source's remaining
+                // fields release at return through the trimmed frees list.
+                let field_move = if self.is_owned(ty)
                     && matches!(&value.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
-                        self.seek_scalar_offset(value.range.end);
-                        return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
-                    }
+                        match Self::field_move_place(&lowered) {
+                            Some((source, source_ty, path)) => {
+                                self.validate_field_move(source, source_ty, &path, value.range.start)?;
+                                self.partial_moves.record_path(source, &path);
+                                Some(FieldMove { source, path })
+                            }
+                            None => {
+                                self.seek_scalar_offset(value.range.end);
+                                return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                            }
+                        }
+                    } else {
+                        None
+                    };
                 if let Expr::Variable(slot, ty, ..) = &lowered
                     && self.is_owned(*ty) {
                         self.seek_scalar_offset(value.range.end);
@@ -808,7 +819,14 @@ impl<'a> Parser<'a> {
                     }
                 self.seek_scalar_offset(statement.range.end);
                 self.check_return_type(ty, Some(&value.range))?;
-                Statement::Return(lowered, self.live_owned())
+                match field_move {
+                    Some(field_move) => Statement::ReturnField {
+                        value: lowered,
+                        field_move,
+                        frees: self.live_owned(),
+                    },
+                    None => Statement::Return(lowered, self.live_owned()),
+                }
             }
             StatementKind::If { condition, then_body, else_body } => {
                 let value = self.lower_scalar_condition(condition, slots)?;
@@ -1138,6 +1156,88 @@ impl<'a> Parser<'a> {
         defn.fields.iter().position(|(n, _)| n == name)
             .map(|fidx| defn.fields[fidx].1)
             .ok_or_else(|| self.fail(&format!("struct '{}' has no field '{}'", defn.name, name)))
+    }
+
+    /// The root binding and field path a lowered expression names when it is
+    /// a pure field chain (`p.name`, `a.b.c`). Anything else has no move
+    /// place and is handled by the ordinary read rules.
+    pub(super) fn field_move_place(expr: &Expr) -> Option<(usize, Type, Vec<(String, Type)>)> {
+        let mut path = Vec::new();
+        let mut node = expr;
+        loop {
+            match node {
+                Expr::Field(base, name, fty) => {
+                    path.push((name.clone(), *fty));
+                    node = base;
+                }
+                Expr::Variable(source, source_ty, ..) => {
+                    path.reverse();
+                    return Some((*source, *source_ty, path));
+                }
+                _ => return None,
+            }
+        }
+    }
+
+    /// ADR-0250: a field move is legal only for an owned leaf of a local
+    /// struct tree with no Drop impl at any level. Every intermediate step
+    /// must be an inline struct owned by the root; a borrow receiver cannot
+    /// transfer ownership, and a Drop impl would observe a field its type
+    /// still believes it owns.
+    pub(super) fn validate_field_move(
+        &mut self,
+        source: usize,
+        source_ty: Type,
+        path: &[(String, Type)],
+        offset: usize,
+    ) -> Result<(), ae_span::Diagnostic> {
+        let root_sid = match source_ty {
+            Type::Struct(sid) => sid,
+            Type::StructRef(_) | Type::StructMut(_) => {
+                return Err(self.error_at(offset, "cannot move a field out of a struct: a borrow cannot transfer ownership"));
+            }
+            _ => return Err(self.error_at(offset, "cannot move a field out of a struct; use it where a borrow works")),
+        };
+        if self.structs[root_sid].drop_fn.is_some() {
+            return Err(self.error_at(offset, "cannot move a field out of a struct with a Drop impl"));
+        }
+        for (index, (_, fty)) in path.iter().enumerate() {
+            if index + 1 == path.len() {
+                if !self.is_owned(*fty) {
+                    return Err(self.error_at(offset, "cannot move a field out of a struct; use it where a borrow works"));
+                }
+                break;
+            }
+            match fty {
+                Type::Struct(sid) if self.structs[*sid].drop_fn.is_none() => {}
+                Type::Struct(_) => {
+                    return Err(self.error_at(offset, "cannot move a field out of a struct with a Drop impl"));
+                }
+                Type::StructRef(_) | Type::StructMut(_) => {
+                    return Err(self.error_at(offset, "cannot move a field out of a struct: a borrow cannot transfer ownership"));
+                }
+                _ => return Err(self.error_at(offset, "cannot move a field out of a struct; use it where a borrow works")),
+            }
+        }
+        if self.moved.contains(&source) {
+            return Err(moved_value_hint(self.binding_label(
+                self.error_at(offset, &format!("cannot use '{}' because it was moved", self.binding_name(source))).with_code("E0102"),
+                source,
+            )));
+        }
+        if self.partial_moves.path_conflicts(source, path) {
+            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or("field");
+            return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")));
+        }
+        if !self.partial_moves.is_partial(source) {
+            self.check_variable_move(source)?;
+        }
+        Ok(())
+    }
+
+    fn binding_name(&self, slot: usize) -> String {
+        self.names.iter().find(|(_, (bound, _, _))| *bound == slot)
+            .map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"))
     }
 
     /// ADR-0250 vector rung: recognise `let dest = source[index]` where the

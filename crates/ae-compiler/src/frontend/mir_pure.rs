@@ -1019,6 +1019,7 @@ impl<'a> PureMirBuilder<'a> {
             | Statement::Match(..)
             | Statement::Propagate(..)
             | Statement::Return(..)
+            | Statement::ReturnField { .. }
             | Statement::Exit(..)
             | Statement::Break
             | Statement::Continue(..)

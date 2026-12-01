@@ -1,0 +1,1 @@
+ae: $DIR/field_move_from_borrow.ae:8:12: cannot move a field out of a struct: a borrow cannot transfer ownership
