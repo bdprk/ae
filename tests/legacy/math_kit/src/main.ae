@@ -1,0 +1,8 @@
+fn main() {
+    print(sqrt(81.0));
+    print(abs(-7.0));
+    print(floor(3.9));
+    print(ceil(3.1));
+    print(min(4.0, 9.0));
+    print(max(4.0, 9.0));
+}

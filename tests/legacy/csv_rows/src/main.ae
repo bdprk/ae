@@ -1,0 +1,7 @@
+fn main() {
+    let rows = split("a,1\nb,2\nc,3", "\n");
+    for row in rows {
+        let cells = split(row, ",");
+        print(cells[0] + "=" + cells[1]);
+    }
+}

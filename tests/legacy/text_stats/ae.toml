@@ -1,0 +1,5 @@
+[package]
+name = "text_stats"
+version = "0.1.0"
+edition = "0.1"
+ae = "0.1"

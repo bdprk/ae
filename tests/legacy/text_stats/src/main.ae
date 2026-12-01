@@ -1,0 +1,11 @@
+fn main() {
+    let text = "the quick brown fox jumps over the lazy dog";
+    let words = split(text, " ");
+    var letters = 0;
+    for word in words {
+        letters += len(word);
+    }
+    print(len(words));
+    print(letters);
+    print(len(text));
+}

@@ -1614,3 +1614,13 @@ The package edition set now includes the 1.0 edition name `2026` (S1.D.3):
 `SUPPORTED_EDITIONS = 0.1 | 0.2 | 2026`, the scaffold writes `edition = "2026"`, and the
 edition-policy test consumes an edition-0.1 library from an edition-2026 package (deps output
 reports `edition 2026`). `spec/manifest.md` records the three editions.
+
+Slice 192 (**S1.D.4 crater corpus: five more pinned downstream packages**).
+`tests/legacy/` grows from two packages (`calc`, `report`) to seven with real small programs:
+`text_stats` (split/len loop), `json_reader` (json_get/int/bool/len/has with result matching),
+`csv_rows` (nested splits and concatenation), `math_kit` (float math and min/max),
+`state_machine` (enum payload + match + reassignment through a temp — the direct
+`state = step(state, n)` shape is correctly rejected as a same-statement move, so the package
+records the accepted spelling). Each package has an `expected.txt`; test
+`crater_corpus_packages_rebuild_to_their_saved_baselines` rebuilds all five through legacy and
+`--pure` and compares byte-for-byte.

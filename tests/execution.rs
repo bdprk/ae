@@ -12647,3 +12647,29 @@ fn compound_append_of_a_call_borrowing_the_target() {
         assert_eq!(stdout, "hellohello!\n24\n", "({flags:?})");
     }
 }
+
+// S1.D.4: the crater-style corpus. Every pinned downstream package is rebuilt
+// through both backends and compared with its checked-in baseline; a language
+// change that changes a frozen package's output fails here.
+#[test]
+fn crater_corpus_packages_rebuild_to_their_saved_baselines() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("legacy");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    for package in ["text_stats", "json_reader", "csv_rows", "math_kit", "state_machine"] {
+        let dir = root.join(package);
+        let expected = fs::read_to_string(dir.join("expected.txt"))
+            .unwrap_or_else(|e| panic!("{package}: missing expected.txt: {e}"))
+            .replace("\r\n", "\n");
+        for flags in [&[][..], &["--pure"][..]] {
+            let out = Command::new(cli)
+                .current_dir(&dir)
+                .arg("run")
+                .args(flags)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{package}: {}", String::from_utf8_lossy(&out.stderr));
+            let stdout = String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n");
+            assert_eq!(stdout, expected, "{package} output drifted ({flags:?})");
+        }
+    }
+}

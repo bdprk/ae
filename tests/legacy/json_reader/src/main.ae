@@ -1,0 +1,20 @@
+fn main() {
+    let doc = "{\"name\":\"ae\",\"stars\":42,\"ok\":true,\"tags\":[1,2,3]}";
+    match json_get(doc, "name") {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+    match json_int(doc, "stars") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+    match json_bool(doc, "ok") {
+        BoolResult::Ok(value) => { print(value); }
+        BoolResult::Err(reason) => { print(reason); }
+    }
+    match json_len(doc, "tags") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+    print(json_has(doc, "missing"));
+}
