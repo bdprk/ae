@@ -1,0 +1,11 @@
+// B5: Bytes only becomes String text after whole-buffer UTF-8 validation.
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let good = bytes_from_text("héllo");
+    let text = bytes_to_string(good);
+    match text {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+}
