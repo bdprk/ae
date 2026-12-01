@@ -1700,3 +1700,9 @@ unresolved; the compiler actually already ships the materialized closure-environ
 model as the 1.0 rule instead of inventing a second one: captures are owned, escaping frame
 borrows are rejected, and `fn(..)` remains the non-capturing `Copy` callback type. M1.4.04
 closes as implemented (dual backend); `tests/run/first_class_closures.ae` is the evidence.
+
+Slice 202 (**S4.2/B10: `std::time::Instant`**). `std/std/time.ae` gains `Instant`,
+`instant_now()`, `elapsed_millis()`/`elapsed_seconds()` methods and the free
+`instant_elapsed_millis(start)`, all over the existing `now_ms` clock. `time_module_surface.ae`
+pins the non-negative/agreement relations on both backends. The remaining B10 surface is the
+`std::io::Read`/`BufReader` trait layer and the direct-builtin deprecation warning.
