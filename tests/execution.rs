@@ -12685,7 +12685,7 @@ fn capability_fixtures_match_across_backends() {
     fn lines(bytes: &[u8]) -> String {
         String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
     }
-    for name in ["iter_helpers", "method_fn_param", "borrow_args", "alloc_containers", "map_empty_len", "borrow_container_args", "container_spelling", "for_call_iterable"] {
+    for name in ["iter_helpers", "method_fn_param", "borrow_args", "alloc_containers", "map_empty_len", "borrow_container_args", "container_spelling", "for_call_iterable", "trait_receiver"] {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("run")

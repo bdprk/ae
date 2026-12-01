@@ -917,7 +917,7 @@ struct GenericEnum { name: String, params: Vec<String>, variants: Vec<(String, V
 // that stand for it, and every other type must be concrete. V1 deliberately
 // has no generic impls and no default method bodies.
 #[derive(Debug, Clone)]
-struct TraitMethod { name: String, params: Vec<Payload>, returns: Payload }
+struct TraitMethod { name: String, params: Vec<Payload>, returns: Payload, receiver: ReceiverKind }
 #[derive(Debug, Clone)]
 struct TraitDef { name: String, methods: Vec<TraitMethod>, file: String, public: bool }
 // `struct Pair[K, V] { left: K, right: V }` before it is instantiated. Same
