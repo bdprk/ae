@@ -101,3 +101,4 @@
 | C011 | shift count trap |
 | C012 | integer cast truncation/constant range |
 | C013 | left-to-right evaluation |
+| C014 | `?` releases live locals exactly once before publishing the error |

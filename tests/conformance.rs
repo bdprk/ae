@@ -200,3 +200,18 @@ fn c013_evaluation_order_is_left_to_right() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(normalized(&out.stdout), "1\n2\n3\n");
 }
+
+/// C014: `?` propagation releases the locals live at the early return
+/// exactly once (a `Drop` guard prints once) before the error is published.
+#[test]
+fn c014_question_propagation_drops_locals_once() {
+    let dir = case_dir("c014");
+    let path = write_case(
+        &dir,
+        "c014.ae",
+        "struct Guard { id: i64 }\nimpl Drop for Guard {\n    fn drop(&mut self) -> i64 {\n        print(self.id);\n        return 0;\n    }\n}\nfn fail() -> IntResult {\n    return IntResult::Err(\"boom\");\n}\nfn work() -> IntResult {\n    let g = Guard { id: 7 };\n    let v = fail()?;\n    return IntResult::Ok(v);\n}\nfn main() {\n    match work() {\n        IntResult::Ok(v) => { print(v); }\n        IntResult::Err(reason) => { print(reason); }\n    }\n}\n",
+    );
+    let out = run(&[std::ffi::OsStr::new("run"), path.as_os_str()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(normalized(&out.stdout), "7\nboom\n");
+}

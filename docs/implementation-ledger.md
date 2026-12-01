@@ -1656,3 +1656,7 @@ snapshots are unchanged, and an uncalled declaration is silent. Test
 `deprecated_functions_warn_once_at_the_call_site` pins both backends and the uncalled case.
 `docs/stabilization/stability-attributes.md` records the implemented half and the planned
 `#[stable]`/`#[unstable]`/`#![feature]` design (S1.D.2 still open).
+
+Slice 196 (**S1.C: C014 pins `?` cleanup**). A `Drop` guard live at a `?` early return prints
+exactly once before the error is published (`7` then `boom`), pinned by
+`c014_question_propagation_drops_locals_once` and registered in the conformance baseline.
