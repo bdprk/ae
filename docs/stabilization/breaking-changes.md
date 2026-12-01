@@ -1,6 +1,6 @@
 # Breaking-change inventory (S1.A.2)
 
-> Status 2026-12-01: the B1–B10 1.0 compatibility surfaces are implemented and pinned; the remaining open entries below are additive 1.x work (HTTP registry, arbitrary concurrency payloads, `dyn Iterator`, a compiler-level String/Bytes distinction, vector/nested partial moves) plus release-train stabilization.
+> Status 2026-12-02: this is a **1.0 compatibility candidate**, not a signed 1.0. The B1–B10 public surfaces are implemented and pinned. Open 1.0 exit gates remain for deeper forms (vector/nested/return-position partial moves, a compiler-level String/Bytes distinction, trait-based Iterator desugaring, arbitrary concurrency payloads and Send/Sync, HTTP registry) plus S2 rule-level traceability and the release train; these are tracked below and must not be mistaken for completed.
 
 > Source: the 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4) and the active
 > language specification. Historical process records are archived outside the
