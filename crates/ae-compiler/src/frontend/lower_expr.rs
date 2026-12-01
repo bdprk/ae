@@ -1442,6 +1442,18 @@ impl<'a> Parser<'a> {
             }
             let &expected = params.get(index)
                 .ok_or_else(|| self.fail(&format!("too many arguments to '{callee_name}'")))?;
+            // B2: an empty vector literal takes its element type from the
+            // parameter it is passed to (`take(Vec[])` where the parameter is
+            // `Vec[string]`). Non-empty literals keep their inferred type.
+            if let ExpressionKind::Vector(elements) = &argument.kind
+                && elements.is_empty()
+                && let Type::Vector(_) = expected
+            {
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                args.push(Argument::Value(Expr::VecLit(Vec::new(), expected, line, column)));
+                continue;
+            }
             // A function-typed parameter takes a closure literal (or
             // a named function) as `Argument::FnPtr`; the typed reader
             // owns the shape check and the generated function.
