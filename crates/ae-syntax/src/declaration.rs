@@ -210,6 +210,10 @@ pub enum DeclarationAttribute {
     ReprC,
     NoMangle,
     DeriveCopy,
+    /// `#[deprecated]` (S1.D.1): the declaration's name is frozen but its use
+    /// should warn. The note-free form keeps the surface small; editions and
+    /// the migration tool carry the replacement guidance.
+    Deprecated,
 }
 
 /// Parse an optional declaration attribute and return the next token index.
@@ -235,6 +239,7 @@ pub fn parse_declaration_attribute(
             DeclarationAttribute::ReprC
         }
         "no_mangle" => DeclarationAttribute::NoMangle,
+        "deprecated" => DeclarationAttribute::Deprecated,
         "derive" => {
             parser.take(Kind::LParen)?;
             let inner = parser.identifier()?;

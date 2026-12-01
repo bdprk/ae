@@ -989,6 +989,11 @@ impl<'a> Parser<'a> {
                     }
                     return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.ctx))));
                 };
+                if self.ctx.deprecated_fns.contains(name)
+                    && self.ctx.warned_deprecated.insert(name.clone())
+                {
+                    eprintln!("ae: warning: '{name}' is deprecated");
+                }
                 let signature = match self.functions.get(name).cloned() {
                     Some(signature) => signature,
                     // A bare call infers direct value parameters (and the

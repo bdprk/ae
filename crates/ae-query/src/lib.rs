@@ -1093,6 +1093,7 @@ fn fingerprint_public_declarations(source: &str, declarations: &[Declaration]) -
         hasher.write_usize(decl.attributes.len());
         for attr in &decl.attributes {
             let tag: u8 = match attr {
+                DeclarationAttribute::Deprecated => 4,
                 DeclarationAttribute::ReprC => 1,
                 DeclarationAttribute::NoMangle => 2,
                 DeclarationAttribute::DeriveCopy => 3,

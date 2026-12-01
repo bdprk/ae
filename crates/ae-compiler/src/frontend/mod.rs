@@ -72,6 +72,10 @@ pub struct CompileContext {
     spawned_threads: Vec<closures::SpawnedThread>,
     closure_borrow_captures: Vec<Vec<(usize, Type)>>,
     package_imports: PackageImports,
+    /// Names declared `#[deprecated]` (S1.D.1); `warned_deprecated` keeps the
+    /// warning to one line per name per compilation.
+    deprecated_fns: HashSet<String>,
+    warned_deprecated: HashSet<String>,
 }
 
 impl Default for CompileContext {
@@ -91,6 +95,8 @@ impl CompileContext {
             spawned_threads: Vec::new(),
             closure_borrow_captures: Vec::new(),
             package_imports: PackageImports::default(),
+            deprecated_fns: HashSet::new(),
+            warned_deprecated: HashSet::new(),
         };
         let i64_id = ctx.intern_vector_elem(Type::Int(IntTy::I64));
         let str_id = ctx.intern_vector_elem(Type::String);
