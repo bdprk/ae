@@ -1852,7 +1852,9 @@ fn structs_construct_access_and_move() {
         "struct P { x: i64 } fn main() { let p = P{x: 1}; print(p.z); }",
         "struct P { x: i64 } fn main() { let p = P{x: 1, y: 2}; }",
         "struct P { x: i64 } fn main() { let p = P{y: 1}; }",
-        "struct P { x: i64, s: string } fn main() { let p = P{x: 1, s: \"a\"}; let t = p.s; }",
+        // Two owned fields keep the whole-struct rejection; only the
+        // single-owned-field rung of ADR-0250 is lifted.
+        "struct P { x: i64, s: string, t: string } fn main() { let p = P{x: 1, s: \"a\", t: \"b\"}; let q = p.s; }",
         "struct P { x: i64 } fn main() { var p = P{x: 1}; p.x = true; }",
         "struct P { x: i64, p: P } fn main() { let q = P{x: 1}; }",
         "struct P { x: i64 } fn main() { let P = 1; }",
@@ -10600,7 +10602,7 @@ fn string_vector_literals_copy_views_and_move_owned_strings() {
         ),
         (
             "field moved out instead of copied",
-            r#"struct L { name: string, n: i64 } fn main() { let p = L { name: "a", n: 1 }; let s = p.name; print(s); }"#,
+            r#"struct L { name: string, other: string } fn main() { let p = L { name: "a", other: "b" }; let s = p.name; print(s); }"#,
             "cannot move a field out of a struct",
         ),
     ] {

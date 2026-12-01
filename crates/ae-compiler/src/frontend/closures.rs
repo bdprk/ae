@@ -403,6 +403,12 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
             }
             Statement::TaskYield => {}
             Statement::Return(expr, _) | Statement::Declare(_, expr) => walk_expr(expr, used, mutated),
+            // ADR-0250: a field move reads (and invalidates) the source
+            // binding, which is a mutation of the captured variable.
+            Statement::DeclareForfeit(_, expr, source, _) => {
+                walk_expr(expr, used, mutated);
+                mutated.insert(*source);
+            }
             Statement::Array(_, values, _) => for v in values { walk_expr(v, used, mutated); },
             Statement::Assign(id, expr, _) => { mutated.insert(*id); walk_expr(expr, used, mutated); }
             Statement::Store(id, _, index, value, _, _, _) => { mutated.insert(*id); walk_expr(index, used, mutated); walk_expr(value, used, mutated); }

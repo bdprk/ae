@@ -1958,6 +1958,22 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                     null_moves(out, &t.moves, ctx);
                 }
             }
+            Statement::DeclareForfeit(id, e, source, source_ty) => {
+                // ADR-0250 rung 1: copy the moved field header into the new
+                // slot, then zero every owned field of the source struct
+                // without releasing any bytes. The source's own release (if
+                // the drop pass keeps it) is then a no-op, so the field is
+                // never freed twice.
+                let t = emit_expr(e, out, next, true, ctx);
+                if t.ty != Type::Unit {
+                    out.push_str(&format!("    {}v{id} = {};\n", t.ty.c_temp(ctx), t.text));
+                }
+                null_moves(out, &t.moves, ctx);
+                match source_ty {
+                    Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&v{source});\n")),
+                    _ => unreachable!("DeclareForfeit source must be a struct"),
+                }
+            }
             Statement::Array(id, values, elem_ty) => {
                 let items: Vec<_> = values.iter().map(|e| emit_expr(e, out, next, false, ctx).text).collect();
                 out.push_str(&format!("    {} v{id}[{}] = {{", c_output::c_type_field(*elem_ty, ctx), items.len()));

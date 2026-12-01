@@ -810,7 +810,12 @@ enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(u
     VecPushField(usize, Vec<(String, Type)>, Type, Expr, Type, bool, usize, usize),
     VecPopField(usize, Vec<(String, Type)>, Type, Type, usize, usize),
     VecStoreField(usize, Vec<(String, Type)>, Type, Expr, Expr, Type, bool, usize, usize),
-    VecSortField(usize, Vec<(String, Type)>, Type, Type, bool, usize, usize) }
+    VecSortField(usize, Vec<(String, Type)>, Type, Type, bool, usize, usize),
+    // ADR-0250 first rung: `let dest = source.field` moves one owned field
+    // out of a local struct. The destination slot owns the bytes; the source
+    // slot is forfeited (its owned fields zeroed, nothing released) and is
+    // invalidated whole until per-field move state lands.
+    DeclareForfeit(usize, Expr, usize, Type) }
 #[derive(Debug)]
 #[derive(Clone)]
 struct Function { id: usize, params: Vec<(usize, Type)>, body: Vec<Statement>, is_main: bool, returns: Type }
