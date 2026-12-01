@@ -51,6 +51,7 @@ def main() -> int:
         sorted((ROOT / "tests" / "run").glob("*.ae"))
         + sorted((ROOT / "examples").glob("*.ae"))
         + sorted((ROOT / "std").rglob("*.ae"))
+        + sorted((ROOT / "selfhost").rglob("*.ae"))
     )
     with tempfile.TemporaryDirectory(prefix="ae-lexer-") as tmp:
         binary = Path(tmp) / ("lexer.exe" if os.name == "nt" else "lexer")

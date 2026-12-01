@@ -1,7 +1,7 @@
-use "../../std/compiler/ast_node_kind.ae";
-use "../../std/compiler/scope_tree.ae";
-use "../../std/compiler/symbol_table.ae";
-use "../../std/compiler/type_unify.ae";
+use "../../selfhost/compiler/ast_node_kind.ae";
+use "../../selfhost/compiler/scope_tree.ae";
+use "../../selfhost/compiler/symbol_table.ae";
+use "../../selfhost/compiler/type_unify.ae";
 
 fn main() {
     assert(ast_node_kind_id(AstNodeKind::NodeFunction) == 1);
