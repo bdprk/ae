@@ -606,6 +606,84 @@ pub(super) fn extract_verified_archive(
     write_archive_entries_atomically(dest_dir, &entries)
 }
 
+/// Every `.ae` file under `directory`, recursively. Package publishing only
+/// walks `src/`, so build outputs never enter the archive.
+fn collect_source_files(directory: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let entries = fs::read_dir(directory)
+        .map_err(|error| format!("{}: {error}", directory.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("{}: {error}", directory.display()))?;
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|error| format!("{}: {error}", path.display()))?;
+        if file_type.is_dir() {
+            collect_source_files(&path, out)?;
+        } else if file_type.is_file() && path.extension().is_some_and(|extension| extension == "ae") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+/// Publishes a package into a local filesystem registry. The archive carries
+/// `ae.toml` plus every `.ae` file under `src/` in the deterministic `AEAR1`
+/// format the cache verifies, and is written as
+/// `<registry>/<name>-<version>.aepkg` from a staged temporary file.
+pub(super) fn publish_archive(manifest: &Path, registry: &Path) -> Result<String, String> {
+    let manifest = manifest.canonicalize()
+        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+    let package = read_manifest(&manifest)?;
+    let root = manifest.parent()
+        .ok_or_else(|| format!("{}: manifest path has no parent directory", manifest.display()))?;
+
+    let mut entries: Vec<(String, Vec<u8>)> = vec![(
+        MANIFEST.to_owned(),
+        fs::read(&manifest).map_err(|error| format!("{}: {error}", manifest.display()))?,
+    )];
+    let mut sources = Vec::new();
+    collect_source_files(&root.join("src"), &mut sources)?;
+    sources.sort();
+    for source in sources {
+        let relative = source.strip_prefix(root)
+            .map_err(|_| format!("{}: cannot publish a source outside the package root", source.display()))?;
+        let mut name = String::new();
+        for component in relative.components() {
+            let part = component.as_os_str().to_str()
+                .ok_or_else(|| format!("cannot publish non-UTF-8 path {}", source.display()))?;
+            if !name.is_empty() { name.push('/'); }
+            name.push_str(part);
+        }
+        let bytes = fs::read(&source).map_err(|error| format!("{}: {error}", source.display()))?;
+        entries.push((name, bytes));
+    }
+    let borrowed: Vec<(&str, &[u8])> = entries.iter()
+        .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+        .collect();
+    let archive = pack_archive(&borrowed)?;
+
+    let destination = registry.join(format!("{}-{}.aepkg", package.name, package.version));
+    // Round-trip the exact bytes before publishing: a truncated or malformed
+    // archive must never reach the registry.
+    let parsed = parse_archive_entries(&package.name, &destination, &archive)?;
+    if parsed.len() != entries.len() {
+        return Err(format!(
+            "{}: archive contains {} entries but {} were packed",
+            destination.display(), parsed.len(), entries.len()
+        ));
+    }
+
+    fs::create_dir_all(registry).map_err(|error| format!("{}: {error}", registry.display()))?;
+    let staging = super::TempDir::create(registry)?;
+    let staged = staging.0.join("archive.aepkg");
+    fs::write(&staged, &archive).map_err(|error| format!("{}: {error}", staged.display()))?;
+    // Windows cannot rename over an existing file, so a republish replaces
+    // the old archive explicitly; the replacement bytes are already staged.
+    if destination.is_file() {
+        fs::remove_file(&destination).map_err(|error| format!("{}: {error}", destination.display()))?;
+    }
+    fs::rename(&staged, &destination).map_err(|error| format!("{}: {error}", destination.display()))?;
+    Ok(format!("published {}-{} -> {}", package.name, package.version, destination.display()))
+}
+
 #[derive(Clone, Debug)]
 struct ArchiveLockEntry {
     name: String,

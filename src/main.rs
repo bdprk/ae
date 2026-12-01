@@ -13,6 +13,7 @@ const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree
        ae clean
        ae vet [source.ae|project]
        ae bench [source.ae|project]
+       ae publish [project] --registry <dir>
        ae test [source.ae|project] [filter] [--interp]
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
@@ -890,9 +891,9 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 33] = [
+    const COMMANDS: [&str; 34] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-ast", "emit-tokens", "run", "build", "test",
-        "fmt", "cache", "clean", "vet", "bench", "new", "init", "update", "deps", "version", "doc", "explain",
+        "fmt", "cache", "clean", "vet", "bench", "publish", "new", "init", "update", "deps", "version", "doc", "explain",
         "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
@@ -976,6 +977,46 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if cmd == "bench" {
         if args.len() > 2 { return Err(Failure::usage("usage: ae bench [source.ae|project]")); }
         return bench_command(args.get(1)).map_err(Failure::from);
+    }
+    if cmd == "publish" {
+        // `ae publish [project] --registry <dir>`: the v1 registry is a local
+        // directory; HTTP transport is intentionally not part of this slice.
+        let mut registry: Option<PathBuf> = None;
+        let mut rest: Vec<&OsString> = Vec::new();
+        let mut at = 1;
+        while at < args.len() {
+            let arg = args[at].to_str().unwrap_or_default();
+            if arg == "--registry" {
+                let Some(path) = args.get(at + 1) else {
+                    return Err(Failure::usage("usage: ae publish [project] --registry <dir>"));
+                };
+                registry = Some(PathBuf::from(path));
+                at += 2;
+            } else if arg.starts_with("--") {
+                return Err(Failure::usage("usage: ae publish [project] --registry <dir>"));
+            } else {
+                rest.push(&args[at]);
+                at += 1;
+            }
+        }
+        let Some(registry) = registry else {
+            return Err(Failure::usage("usage: ae publish [project] --registry <dir>"));
+        };
+        if rest.len() > 1 {
+            return Err(Failure::usage("usage: ae publish [project] --registry <dir>"));
+        }
+        let input = match rest.first() {
+            Some(input) => PathBuf::from(input),
+            None => package::discover_manifest()?,
+        };
+        let manifest = package::manifest_path(&input).ok_or_else(|| {
+            Failure::usage(format!("{} is not a package directory or ae.toml", input.display()))
+        })?;
+        // Resolve the package once so a broken manifest or dependency graph is
+        // reported before anything is written to the registry.
+        let _ = package::entry_path(&manifest)?;
+        println!("{}", package::publish_archive(&manifest, &registry)?);
+        return Ok(0);
     }
     if cmd == "vet" {
         if args.len() > 2 { return Err(Failure::usage("usage: ae vet [source.ae|project]")); }
