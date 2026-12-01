@@ -1,0 +1,7 @@
+// B7: Arc[T] covers the copy-semantics scalar payloads.
+fn main() {
+    let flag: Arc[bool] = shared_new(true);
+    let ratio: Arc[f64] = shared_new(1.5);
+    print(shared_get(flag));
+    print(shared_get(ratio));
+}
