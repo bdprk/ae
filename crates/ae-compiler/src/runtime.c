@@ -439,6 +439,11 @@ static int16_t ae_mul_i16(int16_t a, int16_t b, size_t line, size_t column) { /*
 static int16_t ae_div_i16(int16_t a, int16_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_DIV_S(int16_t, INT16_MIN, a, b, line, column); }
 static int16_t ae_mod_i16(int16_t a, int16_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_MOD_S(int16_t, INT16_MIN, a, b, line, column); }
 static int16_t ae_neg_i16(int16_t a, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_NEG_S(int16_t, INT16_MIN, a, line, column); }
+// Checked 64-bit shifts: the count must be in 0..63 (a negative or too-large
+// count traps). The other widths use the ae_shl_<width> family; i64 keeps the
+// shorter names because its arithmetic does too.
+static int64_t ae_shl(int64_t a, int64_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_SHL_S(int64_t, uint64_t, 64, a, b, line, column); }
+static int64_t ae_shr(int64_t a, int64_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_SHR_S(int64_t, 64, a, b, line, column); }
 static int16_t ae_shl_i16(int16_t a, int16_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_SHL_S(int16_t, uint16_t, 16, a, b, line, column); }
 static int16_t ae_shr_i16(int16_t a, int16_t b, size_t line, size_t column) { /* ae_int_macros */ AE_CHK_SHR_S(int16_t, 16, a, b, line, column); }
 

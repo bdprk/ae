@@ -1762,12 +1762,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
                     _ => format!("({} & {})", l.text, r.text),
                 },
                 Kind::Shl => match l.ty {
-                    Type::Int(IntTy::I64) => format!("((int64_t)((uint64_t)({}) << (({}) & 63)))", l.text, r.text),
+                    // A shift count at or past the width traps (spec/types.md);
+                    // the masked inline form was x86-only wrapping semantics.
+                    Type::Int(IntTy::I64) => format!("ae_shl({}, {}, {line}, {column})", l.text, r.text),
                     Type::Int(_) => format!("ae_shl{suffix}({}, {}, {line}, {column})", l.text, r.text),
                     _ => unreachable!(),
                 },
                 Kind::Shr => match l.ty {
-                    Type::Int(IntTy::I64) => format!("({} >> (({}) & 63))", l.text, r.text),
+                    Type::Int(IntTy::I64) => format!("ae_shr({}, {}, {line}, {column})", l.text, r.text),
                     Type::Int(_) => format!("ae_shr{suffix}({}, {}, {line}, {column})", l.text, r.text),
                     _ => unreachable!(),
                 },
