@@ -304,6 +304,7 @@ enum RequirementOp {
     Exact,
 }
 
+#[derive(Clone)]
 struct Requirement {
     text: String,
     op: RequirementOp,
@@ -362,6 +363,75 @@ impl std::fmt::Display for Requirement {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.text)
     }
+}
+
+/// One parsed dependency table entry. `relative`, `archive_override` and
+/// `registry` name the source; `requirement` is the optional SemVer range that
+/// path dependencies are checked against and registry candidates are filtered
+/// by.
+struct DependencySpec {
+    alias: String,
+    relative: Option<String>,
+    archive_override: Option<String>,
+    registry: Option<String>,
+    requirement: Option<Requirement>,
+}
+
+fn dependency_specs(path: &Path, dependencies: &toml::Table) -> Result<Vec<DependencySpec>, String> {
+    let mut specs = Vec::with_capacity(dependencies.len());
+    for (alias, dependency) in dependencies {
+        let table = dependency.as_table().ok_or_else(|| {
+            format!("{}: dependency resolution for '{alias}' requires a nonempty path table", path.display())
+        })?;
+        let mut relative: Option<String> = None;
+        let mut archive_override: Option<String> = None;
+        let mut registry: Option<String> = None;
+        let mut requirement = None;
+        for (key, value) in table {
+            match key.as_str() {
+                "path" => relative = value.as_str().map(str::to_owned),
+                "archive" => {
+                    archive_override = Some(value.as_str().ok_or_else(|| {
+                        format!("{}: dependency '{alias}' archive must be a string", path.display())
+                    })?.to_owned());
+                }
+                "registry" => {
+                    registry = Some(value.as_str().ok_or_else(|| {
+                        format!("{}: dependency '{alias}' registry must be a string", path.display())
+                    })?.to_owned());
+                }
+                "version" => {
+                    let text = value.as_str().ok_or_else(|| {
+                        format!("{}: dependency '{alias}' version must be a string", path.display())
+                    })?;
+                    requirement = Some(Requirement::parse(text).ok_or_else(|| {
+                        format!("{}: dependency '{alias}' version '{text}' must be a major.minor version such as 0.3", path.display())
+                    })?);
+                }
+                other => return Err(format!("{}: dependency '{alias}' has unsupported key '{other}'", path.display())),
+            }
+        }
+        if relative.is_some() && archive_override.is_some() {
+            return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'archive'", path.display()));
+        }
+        if relative.is_some() && registry.is_some() {
+            return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'registry'", path.display()));
+        }
+        if archive_override.is_some() && registry.is_some() {
+            return Err(format!("{}: dependency '{alias}' cannot specify both 'archive' and 'registry'", path.display()));
+        }
+        if registry.is_some() && requirement.is_none() {
+            return Err(format!("{}: dependency '{alias}' with 'registry' requires a 'version'", path.display()));
+        }
+        specs.push(DependencySpec {
+            alias: alias.clone(),
+            relative,
+            archive_override,
+            registry,
+            requirement,
+        });
+    }
+    Ok(specs)
 }
 
 fn read_manifest(manifest: &Path) -> Result<Manifest, String> {
@@ -814,43 +884,359 @@ fn registry_directory(manifest: &Path, registry: &str) -> Result<PathBuf, String
     directory.canonicalize().map_err(|error| format!("{}: {error}", directory.display()))
 }
 
-/// Scans a v1 local registry directory for `<alias>-<version>.aepkg` files
-/// and returns the minimum version satisfying `requirement` (MVS).
-fn select_registry_archive(
-    alias: &str,
-    requirement: &Requirement,
-    registry: &Path,
-) -> Result<(Version, PathBuf), String> {
-    let prefix = format!("{alias}-");
-    let entries = fs::read_dir(registry)
-        .map_err(|error| format!("{}: {error}", registry.display()))?;
-    let mut selected: Option<(Version, PathBuf)> = None;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("{}: {error}", registry.display()))?;
-        let file_type = entry.file_type().map_err(|error| format!("{}: {error}", entry.path().display()))?;
-        if !file_type.is_file() {
-            continue;
-        }
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let Some(rest) = name.strip_prefix(&prefix) else { continue };
-        let Some(version_text) = rest.strip_suffix(".aepkg") else { continue };
-        let Some(version) = Version::parse(version_text, false) else { continue };
-        if !requirement.contains(version) {
-            continue;
-        }
-        if selected.as_ref().map_or(true, |(best, _)| version < *best) {
-            selected = Some((version, entry.path()));
+/// The registry version MVS picked for a dependency alias, together with the
+/// archive the emission walk will verify and extract.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RegistrySelection {
+    version: Version,
+    archive_path: PathBuf,
+}
+
+#[derive(Clone)]
+struct RequirementRecord {
+    requirement: Requirement,
+    origin: PathBuf,
+}
+
+/// A logical node of the resolution walk. Path packages are keyed by their
+/// canonical manifest path; registry packages by the canonical archive path so
+/// that two aliases selecting the same archive are visited once per pass.
+#[derive(Clone, PartialEq, Eq, Hash)]
+enum RegistryNode {
+    Path(PathBuf),
+    Archive(PathBuf),
+}
+
+impl RegistryNode {
+    fn display(&self) -> String {
+        match self {
+            RegistryNode::Path(path) | RegistryNode::Archive(path) => path.display().to_string(),
         }
     }
-    let Some((version, path)) = selected else {
-        return Err(format!(
-            "{}: dependency '{alias}' requires version {requirement} but no matching {alias}-<version>.aepkg was found",
-            registry.display()
-        ));
+}
+
+/// One pass of registry resolution. Each pass walks every reachable manifest,
+/// collects every range that mentions a registry alias, and picks the minimum
+/// version in the union of the registries that satisfies all of them (MVS).
+/// A changed selection triggers another pass; selections only move to versions
+/// that satisfy a larger constraint set, so the fixpoint terminates.
+struct RegistryPass<'a> {
+    lock_archives: &'a [ArchiveLockEntry],
+    refresh_registry: bool,
+    lock_base: PathBuf,
+    /// alias -> every requirement collected by this pass
+    requirements: std::collections::HashMap<String, Vec<RequirementRecord>>,
+    /// alias -> registry directories named by an edge in this pass
+    registries: std::collections::HashMap<String, Vec<PathBuf>>,
+    /// alias -> selection used while walking this pass (seeded from the previous pass)
+    working: std::collections::HashMap<String, RegistrySelection>,
+    visited: std::collections::HashSet<RegistryNode>,
+    visiting: Vec<RegistryNode>,
+}
+
+impl<'a> RegistryPass<'a> {
+    fn new(
+        lock_archives: &'a [ArchiveLockEntry],
+        refresh_registry: bool,
+        lock_base: PathBuf,
+        previous: &std::collections::HashMap<String, RegistrySelection>,
+    ) -> Self {
+        Self {
+            lock_archives,
+            refresh_registry,
+            lock_base,
+            requirements: std::collections::HashMap::new(),
+            registries: std::collections::HashMap::new(),
+            working: previous.clone(),
+            visited: std::collections::HashSet::new(),
+            visiting: Vec::new(),
+        }
+    }
+
+    fn lock_entry(&self, alias: &str) -> Option<&'a ArchiveLockEntry> {
+        self.lock_archives.iter().find(|entry| entry.name == alias)
+    }
+
+    fn locked(&self, alias: &str) -> Option<&'a ArchiveLockEntry> {
+        if self.refresh_registry {
+            return None;
+        }
+        self.lock_entry(alias)
+    }
+
+    fn locked_archive_path(&self, entry: &ArchiveLockEntry) -> PathBuf {
+        match entry.archive_path.as_deref() {
+            Some(raw) => resolve_recorded_path(&self.lock_base, raw),
+            None => super::cache_root()
+                .join("packages")
+                .join(format!("{}-{}.aepkg", entry.name, entry.version)),
+        }
+    }
+
+    fn enter(&mut self, node: &RegistryNode) -> Result<bool, String> {
+        if let Some(start) = self.visiting.iter().position(|ancestor| ancestor == node) {
+            let cycle = self.visiting[start..].iter().chain(std::iter::once(node))
+                .map(RegistryNode::display).collect::<Vec<_>>().join(" -> ");
+            return Err(format!("package dependency cycle: {cycle}"));
+        }
+        if self.visiting.len() == 128 {
+            return Err(format!("{}: package dependency nesting exceeds 128 levels", node.display()));
+        }
+        if self.visited.contains(node) {
+            return Ok(false);
+        }
+        self.visiting.push(node.clone());
+        Ok(true)
+    }
+
+    fn walk_path(&mut self, manifest: &Path) -> Result<(), String> {
+        let path = manifest.canonicalize().map_err(|error| format!("{}: {error}", manifest.display()))?;
+        let node = RegistryNode::Path(path.clone());
+        if !self.enter(&node)? {
+            return Ok(());
+        }
+        let package = read_manifest(&path)?;
+        let base = path.parent().map(Path::to_path_buf);
+        let result = self.walk_dependencies(&path, base.as_deref(), &package.dependencies);
+        self.visiting.pop();
+        self.visited.insert(node);
+        result
+    }
+
+    fn walk_archive(
+        &mut self,
+        alias: &str,
+        selection: &RegistrySelection,
+        expected_sha256: Option<&str>,
+    ) -> Result<(), String> {
+        // Read/verify before canonicalizing so a missing archive reports the
+        // same package/checksum diagnostics as the emission walk.
+        let bytes = match expected_sha256 {
+            Some(expected) => verify_cached_archive(alias, &selection.archive_path, expected)?,
+            None => fs::read(&selection.archive_path)
+                .map_err(|error| format!("{}: {error}", selection.archive_path.display()))?,
+        };
+        let archive_path = selection.archive_path.canonicalize()
+            .map_err(|error| format!("{}: {error}", selection.archive_path.display()))?;
+        let node = RegistryNode::Archive(archive_path.clone());
+        if !self.enter(&node)? {
+            return Ok(());
+        }
+        let manifest = manifest_from_archive(alias, &archive_path, &bytes)?;
+        let result = self.walk_dependencies(&archive_path, None, &manifest.dependencies);
+        self.visiting.pop();
+        self.visited.insert(node);
+        result
+    }
+
+    fn walk_dependencies(
+        &mut self,
+        manifest: &Path,
+        manifest_dir: Option<&Path>,
+        dependencies: &toml::Table,
+    ) -> Result<(), String> {
+        for spec in dependency_specs(manifest, dependencies)? {
+            if let Some(relative) = &spec.relative {
+                let base = manifest_dir.ok_or_else(|| format!(
+                    "{}: dependency '{}' path is not available inside a registry archive",
+                    manifest.display(), spec.alias
+                ))?;
+                if relative.is_empty() {
+                    return Err(format!(
+                        "{}: dependency resolution for '{}' requires a nonempty path table",
+                        manifest.display(), spec.alias
+                    ));
+                }
+                let source = Path::new(relative);
+                if source.has_root() || matches!(source.components().next(), Some(std::path::Component::Prefix(_))) {
+                    return Err(format!(
+                        "{}: dependency '{}' path must be relative to its manifest",
+                        manifest.display(), spec.alias
+                    ));
+                }
+                let dependency = base.join(source).join(MANIFEST);
+                self.walk_path(&dependency)?;
+                continue;
+            }
+            if let Some(registry) = &spec.registry {
+                let requirement = spec.requirement.as_ref().expect("registry requires version");
+                self.requirements.entry(spec.alias.clone()).or_default().push(RequirementRecord {
+                    requirement: requirement.clone(),
+                    origin: manifest.to_path_buf(),
+                });
+                // A locked registry dependency resolves from the pin alone; the
+                // registry directory need not exist for an offline rebuild.
+                if let Some(locked) = self.locked(&spec.alias) {
+                    if !requirement.contains(locked.version) {
+                        return Err(format!(
+                            "{}: dependency '{}' requires version {requirement} but locked archive is {}",
+                            manifest.display(), spec.alias, locked.version
+                        ));
+                    }
+                    let selection = RegistrySelection {
+                        version: locked.version,
+                        archive_path: self.locked_archive_path(locked),
+                    };
+                    self.working.insert(spec.alias.clone(), selection.clone());
+                    self.walk_archive(&spec.alias, &selection, Some(locked.sha256.as_str()))?;
+                    continue;
+                }
+                let registry_dir = registry_directory(manifest, registry)?;
+                let dirs = self.registries.entry(spec.alias.clone()).or_default();
+                if !dirs.contains(&registry_dir) {
+                    dirs.push(registry_dir.clone());
+                }
+                let selection = if let Some(selection) = self.working.get(&spec.alias) {
+                    selection.clone()
+                } else {
+                    let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&registry_dir))?;
+                    let selected = candidates.into_iter().find(|(version, _)| requirement.contains(*version))
+                        .ok_or_else(|| format!(
+                            "{}: dependency '{}' requires version {requirement} but no matching {}-<version>.aepkg was found",
+                            registry_dir.display(), spec.alias, spec.alias
+                        ))?;
+                    RegistrySelection { version: selected.0, archive_path: selected.1 }
+                };
+                self.working.insert(spec.alias.clone(), selection.clone());
+                self.walk_archive(&spec.alias, &selection, None)?;
+                continue;
+            }
+            // An `archive`-only dependency (or a version-only cached one) is
+            // pinned by its lock entry and does not participate in MVS.
+            let locked = self.lock_entry(&spec.alias).ok_or_else(|| {
+                format!(
+                    "cached package '{}' has no locked archive entry in {}: expected <missing>, observed <not verified>",
+                    spec.alias, self.lock_base.display()
+                )
+            })?;
+            let selection = RegistrySelection {
+                version: locked.version,
+                archive_path: self.locked_archive_path(locked),
+            };
+            self.walk_archive(&spec.alias, &selection, Some(locked.sha256.as_str()))?;
+        }
+        Ok(())
+    }
+
+    /// Recomputes every registry selection from this pass's collected
+    /// requirements. Returns the new map and whether it differs from the map
+    /// the pass started with.
+    fn recompute(
+        &self,
+        previous: &std::collections::HashMap<String, RegistrySelection>,
+    ) -> Result<(std::collections::HashMap<String, RegistrySelection>, bool), String> {
+        let mut next = previous.clone();
+        for (alias, requirements) in &self.requirements {
+            if let Some(locked) = self.locked(alias) {
+                next.insert(alias.clone(), RegistrySelection {
+                    version: locked.version,
+                    archive_path: self.locked_archive_path(locked),
+                });
+                continue;
+            }
+            let dirs = self.registries.get(alias).cloned().unwrap_or_default();
+            let candidates = scan_registry_candidates(alias, &dirs)?;
+            let selected = candidates.iter().find(|(version, _)| {
+                requirements.iter().all(|record| record.requirement.contains(*version))
+            });
+            let Some((version, archive_path)) = selected else {
+                let required = requirements.iter()
+                    .map(|record| format!("{} (from {})", record.requirement, record.origin.display()))
+                    .collect::<Vec<_>>().join(", ");
+                let considered = if candidates.is_empty() {
+                    "<none>".to_owned()
+                } else {
+                    candidates.iter().map(|(version, _)| version.to_string()).collect::<Vec<_>>().join(", ")
+                };
+                return Err(format!(
+                    "package '{alias}' has no version satisfying all requirements: {required}; candidate versions considered: {considered}"
+                ));
+            };
+            next.insert(alias.clone(), RegistrySelection { version: *version, archive_path: archive_path.clone() });
+        }
+        Ok((next.clone(), next != *previous))
+    }
+}
+
+/// Scans every registry directory that declared `alias` for
+/// `<alias>-<version>.aepkg` files and returns the distinct candidates in
+/// version order (the first directory wins when two registries carry the same
+/// version).
+fn scan_registry_candidates(alias: &str, registries: &[PathBuf]) -> Result<Vec<(Version, PathBuf)>, String> {
+    let prefix = format!("{alias}-");
+    let mut candidates: Vec<(Version, PathBuf)> = Vec::new();
+    for registry in registries {
+        let entries = fs::read_dir(registry)
+            .map_err(|error| format!("{}: {error}", registry.display()))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| format!("{}: {error}", registry.display()))?;
+            let file_type = entry.file_type().map_err(|error| format!("{}: {error}", entry.path().display()))?;
+            if !file_type.is_file() {
+                continue;
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(rest) = name.strip_prefix(&prefix) else { continue };
+            let Some(version_text) = rest.strip_suffix(".aepkg") else { continue };
+            let Some(version) = Version::parse(version_text, false) else { continue };
+            candidates.push((version, entry.path()));
+        }
+    }
+    candidates.sort_by(|(a, a_path), (b, b_path)| a.cmp(b).then_with(|| a_path.cmp(b_path)));
+    candidates.dedup_by(|(a, _), (b, _)| a == b);
+    Ok(candidates)
+}
+
+/// Reads `<MANIFEST>` out of an archive in memory, so resolution can inspect a
+/// candidate's requirements before extraction commits to it.
+fn manifest_from_archive(package: &str, archive_path: &Path, bytes: &[u8]) -> Result<Manifest, String> {
+    let entries = parse_archive_entries(package, archive_path, bytes)?;
+    let (_, data) = entries.iter()
+        .find(|(path, _)| path.as_path() == Path::new(MANIFEST))
+        .ok_or_else(|| format!("cached package '{package}' archive {} is missing {MANIFEST}", archive_path.display()))?;
+    let source = std::str::from_utf8(data).map_err(|_| {
+        format!("cached package '{package}' archive {} has a non-UTF-8 {MANIFEST}", archive_path.display())
+    })?;
+    parse_manifest_str(archive_path, source)
+}
+
+/// Computes the registry version for every alias: walk the graph, collect all
+/// requirements per alias, then select the minimum candidate satisfying all of
+/// them. Repeat until the selections stop moving.
+fn resolve_registry_plan(
+    root: &Path,
+    lock_path: Option<&Path>,
+    refresh_registry: bool,
+) -> Result<std::collections::HashMap<String, RegistrySelection>, String> {
+    let lock_archives = match lock_path {
+        Some(path) if path.try_exists().map_err(|error| format!("{}: {error}", path.display()))? => {
+            match parse_lock_archives(path) {
+                Ok(entries) => entries,
+                // `ae update` rewrites the lock from scratch, so a stale or
+                // malformed pin must not block re-resolution. Archive-only
+                // dependencies will still report the missing entry.
+                Err(_) if refresh_registry => Vec::new(),
+                Err(error) => return Err(error),
+            }
+        }
+        _ => Vec::new(),
     };
-    let path = path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok((version, path))
+    let lock_base = lock_path
+        .and_then(Path::parent)
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_path_buf();
+    let mut selections = std::collections::HashMap::new();
+    for _ in 0..64 {
+        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, lock_base.clone(), &selections);
+        pass.walk_path(root)?;
+        let (next, changed) = pass.recompute(&selections)?;
+        if !changed {
+            return Ok(next);
+        }
+        selections = next;
+    }
+    Err(format!("{}: registry dependency resolution did not converge after 64 passes", root.display()))
 }
 
 pub(super) fn describe_graph(root: &Path) -> Result<String, String> {
@@ -862,11 +1248,21 @@ pub(super) fn describe_graph(root: &Path) -> Result<String, String> {
     Ok(graph.output)
 }
 
+/// A package name already registered during the emission walk. `registry`
+/// distinguishes a manifest extracted from a registry archive from a path
+/// package, so the same name reached through both source kinds is a duplicate
+/// identity even when the versions happen to match.
+struct PackageIdentity {
+    version: Version,
+    manifest: PathBuf,
+    registry: bool,
+}
+
 #[derive(Default)]
 struct PathGraph {
     visiting: Vec<PathBuf>,
     visited: std::collections::HashMap<PathBuf, Version>,
-    packages: std::collections::HashMap<String, (Version, PathBuf)>,
+    packages: std::collections::HashMap<String, PackageIdentity>,
     output: String,
     imports: ae_compiler::frontend::PackageImports,
     manifests: Vec<(PathBuf, String)>,
@@ -874,6 +1270,8 @@ struct PathGraph {
     lock_archives: Option<Vec<ArchiveLockEntry>>,
     archive_lines: Vec<String>,
     extracted_roots: Vec<PathBuf>,
+    /// Multi-constraint MVS selection per registry dependency alias.
+    registry_plan: std::collections::HashMap<String, RegistrySelection>,
     /// `ae update` re-resolves `registry` dependencies instead of taking an
     /// existing lock entry as the answer.
     refresh_registry: bool,
@@ -881,6 +1279,11 @@ struct PathGraph {
 
 impl PathGraph {
     fn visit(&mut self, manifest: &Path) -> Result<Version, String> {
+        self.registry_plan = resolve_registry_plan(
+            manifest,
+            self.lock_path.as_deref(),
+            self.refresh_registry,
+        )?;
         self.visit_inner(manifest, false)
     }
 
@@ -935,63 +1338,42 @@ impl PathGraph {
         let package = read_manifest(&path)?;
         let edition = ae_compiler::frontend::Edition::parse(&package.edition)
             .ok_or_else(|| format!("package.edition is not supported; this toolchain accepts: {}", SUPPORTED_EDITIONS.join(", ")))?;
-        // Two copies of one package at different versions cannot both be linked;
-        // name the two manifests instead of letting the second silently shadow the first.
-        if let Some((known, origin)) = self.packages.get(&package.name) {
-            if *known != package.version {
+        // Two copies of one package at different versions cannot both be
+        // linked; name the two manifests instead of letting the second
+        // silently shadow the first. A path package and a registry package
+        // with the same name are distinct identities even at one version.
+        if let Some(known) = self.packages.get(&package.name) {
+            if known.registry != is_cached_archive {
+                return Err(format!(
+                    "{}: package '{}' has duplicate identity: {} package at {} and {} package at {}",
+                    path.display(),
+                    package.name,
+                    if known.registry { "registry" } else { "path" },
+                    known.manifest.display(),
+                    if is_cached_archive { "registry" } else { "path" },
+                    path.display()
+                ));
+            }
+            if known.version != package.version {
                 return Err(format!(
                     "{}: package '{}' is version {} here but version {} in {}",
-                    path.display(), package.name, package.version, known, origin.display()));
+                    path.display(), package.name, package.version, known.version, known.manifest.display()));
             }
         } else {
-            self.packages.insert(package.name.clone(), (package.version, path.clone()));
+            self.packages.insert(package.name.clone(), PackageIdentity {
+                version: package.version,
+                manifest: path.clone(),
+                registry: is_cached_archive,
+            });
         }
         self.visiting.push(path.clone());
         let mut edges = Vec::new();
         let mut imports = std::collections::BTreeMap::new();
-        for (alias, dependency) in package.dependencies {
-            let table = dependency.as_table().ok_or_else(|| {
-                format!("{}: dependency resolution for '{alias}' requires a nonempty path table", path.display())
-            })?;
-            let mut relative = None;
-            let mut archive_override = None;
-            let mut registry = None;
-            let mut requirement = None;
-            for (key, value) in table {
-                match key.as_str() {
-                    "path" => relative = value.as_str(),
-                    "archive" => {
-                        archive_override = Some(value.as_str().ok_or_else(|| {
-                            format!("{}: dependency '{alias}' archive must be a string", path.display())
-                        })?);
-                    }
-                    "registry" => {
-                        registry = Some(value.as_str().ok_or_else(|| {
-                            format!("{}: dependency '{alias}' registry must be a string", path.display())
-                        })?);
-                    }
-                    "version" => {
-                        let text = value.as_str().ok_or_else(|| format!("{}: dependency '{alias}' version must be a string", path.display()))?;
-                        requirement = Some(Requirement::parse(text).ok_or_else(|| format!("{}: dependency '{alias}' version '{text}' must be a major.minor version such as 0.3", path.display()))?);
-                    }
-                    other => return Err(format!("{}: dependency '{alias}' has unsupported key '{other}'", path.display())),
-                }
-            }
-            if relative.is_some() && archive_override.is_some() {
-                return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'archive'", path.display()));
-            }
-            if relative.is_some() && registry.is_some() {
-                return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'registry'", path.display()));
-            }
-            if archive_override.is_some() && registry.is_some() {
-                return Err(format!("{}: dependency '{alias}' cannot specify both 'archive' and 'registry'", path.display()));
-            }
-            if registry.is_some() && requirement.is_none() {
-                return Err(format!("{}: dependency '{alias}' with 'registry' requires a 'version'", path.display()));
-            }
+        for spec in dependency_specs(&path, &package.dependencies)? {
+            let DependencySpec { alias, relative, archive_override, registry, requirement } = spec;
             if relative.is_none() && (requirement.is_some() || archive_override.is_some() || registry.is_some()) {
                 let locked = match registry {
-                    Some(registry) => match if self.refresh_registry { None } else { self.find_lock_archive(&alias)? } {
+                    Some(_) => match if self.refresh_registry { None } else { self.find_lock_archive(&alias)? } {
                         Some(locked) => {
                             if let Some(requirement) = &requirement
                                 && !requirement.contains(locked.version)
@@ -1005,8 +1387,16 @@ impl PathGraph {
                         }
                         None => {
                             let requirement = requirement.as_ref().expect("registry requires version");
-                            let registry_dir = registry_directory(&path, registry)?;
-                            let (version, archive_path) = select_registry_archive(&alias, requirement, &registry_dir)?;
+                            let selection = self.registry_plan.get(&alias).cloned().ok_or_else(|| {
+                                format!("{}: dependency '{alias}' has no registry resolution", path.display())
+                            })?;
+                            if !requirement.contains(selection.version) {
+                                return Err(format!(
+                                    "{}: dependency '{alias}' requires version {requirement} but resolved archive is {}",
+                                    path.display(), selection.version
+                                ));
+                            }
+                            let archive_path = selection.archive_path;
                             let bytes = fs::read(&archive_path)
                                 .map_err(|error| format!("{}: {error}", archive_path.display()))?;
                             let sha256 = ae_compiler::sha256::hex(&bytes);
@@ -1015,10 +1405,10 @@ impl PathGraph {
                                 .filter(|p| !p.as_os_str().is_empty())
                                 .unwrap_or(Path::new("."));
                             let recorded = lock_archive_path(lock_base, &archive_path);
-                            let raw_line = format!("archive {alias} {version} {sha256} {recorded:?}");
+                            let raw_line = format!("archive {alias} {} {sha256} {recorded:?}", selection.version);
                             ArchiveLockEntry {
                                 name: alias.clone(),
-                                version,
+                                version: selection.version,
                                 sha256,
                                 archive_path: Some(recorded),
                                 raw_line,
@@ -1031,7 +1421,7 @@ impl PathGraph {
                     .and_then(Path::parent)
                     .filter(|p| !p.as_os_str().is_empty())
                     .unwrap_or(Path::new("."));
-                let archive_path = match archive_override.or(locked.archive_path.as_deref()) {
+                let archive_path = match archive_override.as_deref().or(locked.archive_path.as_deref()) {
                     Some(raw) => resolve_recorded_path(lock_base, raw),
                     None => super::cache_root()
                         .join("packages")
@@ -1060,7 +1450,7 @@ impl PathGraph {
             let relative = relative.filter(|value| !value.is_empty()).ok_or_else(|| {
                 format!("{}: dependency resolution for '{alias}' requires a nonempty path table", path.display())
             })?;
-            let source = Path::new(relative);
+            let source = Path::new(&relative);
             if source.has_root() || matches!(source.components().next(), Some(std::path::Component::Prefix(_))) {
                 return Err(format!("{}: dependency '{alias}' path must be relative to its manifest", path.display()));
             }
@@ -1076,7 +1466,7 @@ impl PathGraph {
                     path.display(), canonical.display()));
             }
             imports.insert(alias.clone(), canonical.with_file_name("src").join("lib.ae"));
-            edges.push((alias, relative.to_owned()));
+            edges.push((alias, relative));
         }
         self.visiting.pop();
         self.imports.insert_package(path.with_file_name("src"), imports, edition);

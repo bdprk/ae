@@ -1853,6 +1853,24 @@ document the v1 local directory registry, and
 `local_registry_dependency_is_consumed_and_locked` covers publish → registry dependency →
 run → update → rerun.
 
+Slice 226 (**S3/B8: diamond registry MVS**). Registry resolution no longer chooses a
+version per dependency edge. `package::resolve_registry_plan` walks the manifest graph in
+fixpoint passes, collecting every `Requirement` that mentions a registry alias (including
+requirements carried by registry package manifests read in memory from their archives)
+before selecting the minimum `<alias>-<version>.aepkg` in the union of the registries that
+satisfies all collected ranges. A diamond `a -> lib >=0.1`, `b -> lib >=0.1.1` now resolves
+once to `0.1.1` instead of tripping the single-version `packages` map; path dependencies
+stay pinned exactly as before. An unsatisfiable set fails with
+`package '<name>' has no version satisfying all requirements: <req> (from <manifest>), ...;
+candidate versions considered: ...`. Package identities now record their source kind, so a
+path package and a registry package with the same name are rejected as a duplicate
+identity even at one version. `diamond_registry_dependencies_resolve_to_one_mvs_version`
+publishes lib `0.1.0`/`0.1.1`/`0.2.0`, asserts the app runs the `0.1.1` marker through both
+edges and that the lock pins `0.1.1`;
+`diamond_registry_dependencies_reject_unsatisfiable_mvs` pins the error naming both ranges
+and all candidates. `spec/packages.md` §2/§4/§5/§6 and `spec/cli.md` describe the
+aggregated MVS rule.
+
 Slice 223 (**S4.2/B5: owned struct enum payloads and `Bytes` results**). A user enum
 declaration now accepts a direct owned struct payload (`enum ByteReadResult { Ok(Bytes),
 Err(string) }`). The legacy C layout pass emits a payload struct's typedef and
