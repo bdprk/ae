@@ -1,18 +1,46 @@
 // std/alloc/bytes.ae
-// Raw byte buffer surface (D2 / B5). `Bytes` is the byte-validated counterpart
-// of `string`: construction is explicit, and `as_text` returns the underlying
-// bytes (callers that need UTF-8 validation use fs::read_to_string or is_utf8).
+// Raw byte buffer surface (D2 / B5). `Bytes` holds a native `Vec[u8]`; the
+// `text` field keeps the constructor's view so `as_text` stays a copy without
+// re-validating the bytes, and slicing keeps both faces in step. The
+// compile-time String/Bytes distinction remains a later rung.
 
 pub struct Bytes {
-    data: string,
+    data: Vec[u8],
+    text: string,
+}
+
+fn native_empty() -> Vec[u8] {
+    var out: Vec[u8] = Vec[];
+    return out;
+}
+
+fn native_from_text(text: &string) -> Vec[u8] {
+    let raw = bytes(text);
+    var out: Vec[u8] = Vec[];
+    var i = 0;
+    while i < len(raw) {
+        push(out, raw[i] as u8);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn native_slice(data: &Vec[u8], start: i64, end: i64) -> Vec[u8] {
+    var out: Vec[u8] = Vec[];
+    var i = start;
+    while i < end {
+        push(out, data[i]);
+        i = i + 1;
+    }
+    return out;
 }
 
 pub fn bytes_new() -> Bytes {
-    return Bytes { data: "" };
+    return Bytes { data: native_empty(), text: "" };
 }
 
 pub fn bytes_from_text(text: string) -> Bytes {
-    return Bytes { data: text };
+    return Bytes { data: native_from_text(text), text: text };
 }
 
 impl Bytes {
@@ -25,12 +53,19 @@ impl Bytes {
     }
 
     pub fn slice_bytes(&self, start: i64, end: i64) -> Bytes {
-        return Bytes { data: "" + slice(self.data, start, end) };
+        return Bytes {
+            data: native_slice(&self.data, start, end),
+            text: "" + slice(self.text, start, end),
+        };
+    }
+
+    pub fn byte_at(&self, index: i64) -> i64 {
+        return self.data[index] as i64;
     }
 
     pub fn as_text(self) -> string {
-        // A copy: the field-move rule keeps `self.data` owned by the wrapper
+        // A copy: the field-move rule keeps `self.text` owned by the wrapper
         // until its scope exit (the same rule as any struct field read).
-        return "" + slice(self.data, 0, len(self.data));
+        return "" + slice(self.text, 0, len(self.text));
     }
 }
