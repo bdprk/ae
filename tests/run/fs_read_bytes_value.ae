@@ -1,4 +1,5 @@
 // S4.2/B5: read_bytes_value returns the owned Bytes inside ByteReadResult.
+use "../../std/alloc/bytes.ae";
 use "../../std/std/fs.ae";
 
 fn main() {
@@ -7,9 +8,9 @@ fn main() {
     let result = read_bytes_value(path, 6, 5);
     match result {
         ByteReadResult::Ok(data) => {
-            print(data.length());
-            print(data.byte_at(0));
-            print(data.as_text());
+            print(bytes_length(&data));
+            print(bytes_byte_at(&data, 0));
+            print(bytes_as_text(&data));
         }
         ByteReadResult::Err(reason) => {
             print(reason);
