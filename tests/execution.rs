@@ -12973,3 +12973,25 @@ fn main() {
     assert_eq!(stderr.matches("warning: 'experimental_api' is unstable").count(), 1, "{stderr}");
 }
 
+
+// S3.2: `ae vendor` copies local path dependencies into a source drop.
+#[test]
+fn vendor_copies_path_dependencies() {
+    let dir = unique_temp_dir("vendor");
+    let lib = dir.join("lib");
+    fs::create_dir_all(lib.join("src")).unwrap();
+    fs::write(lib.join("ae.toml"),
+        "[package]\nname = 'lib'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(lib.join("src").join("lib.ae"), "pub fn answer() -> i64 { return 42; }\n").unwrap();
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"),
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlib = { path = '../lib' }\n").unwrap();
+    fs::write(app.join("src").join("main.ae"), "fn main() { print(1); }\n").unwrap();
+    let out = dir.join("vendor");
+    let result = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("vendor").arg(&app).arg("--dir").arg(&out).output().unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(out.join("lib").join("ae.toml").is_file());
+    assert!(out.join("lib").join("src").join("lib.ae").is_file());
+}
