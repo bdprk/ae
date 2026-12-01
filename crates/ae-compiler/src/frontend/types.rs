@@ -123,8 +123,11 @@ impl Parser<'_> {
             // accepted so user code can migrate before the runtime widens.
             "Chan" => {
                 self.take(Kind::LBracket)?;
-                let _elem = self.named_type()?;
+                let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
+                if elem != Type::Int(IntTy::I64) {
+                    return Err(self.fail("Chan[T] in this rung requires i64 (the runtime channel family)"));
+                }
                 Ok(Type::Chan)
             }
             "Arc" => {
@@ -138,8 +141,11 @@ impl Parser<'_> {
             }
             "Mutex" => {
                 self.take(Kind::LBracket)?;
-                let _elem = self.named_type()?;
+                let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
+                if elem != Type::Int(IntTy::I64) {
+                    return Err(self.fail("Mutex[T] in this rung requires i64 (the runtime mutex family)"));
+                }
                 Ok(Type::Mutex)
             }
             "map" | "Map" => {
