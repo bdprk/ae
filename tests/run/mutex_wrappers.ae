@@ -2,8 +2,8 @@
 use "../../std/std/sync/mutex.ae";
 
 fn main() {
-    let a: Mutex[i64] = mutex_i64_new();
-    let b: Mutex[bool] = mutex_bool_new();
-    let c: Mutex[f64] = mutex_f64_new();
+    let a: Mutex[i64] = mutex_i64_new(0);
+    let b: Mutex[bool] = mutex_bool_new(false);
+    let c: Mutex[f64] = mutex_f64_new(0.0);
     print(1);
 }
