@@ -1670,3 +1670,10 @@ rewritten to `selfhost/compiler/...`. The lexer/parser parity scripts now includ
 `selfhost/**/*.ae`, keeping the corpus at 593 files (593 agreed / 0 diverged / 4 rejected,
 lexer 593/0/0); `std_layering.py` holds on the smaller public tree, and `pure_route_coverage`
 collects selfhost programs too. Execution suite 396/396.
+
+Slice 198 (**S2.3 first rung: spec ↔ conformance traceability gate**).
+`scripts/spec_coverage.py` checks both directions across `spec/**/*.md`: every case in
+`tests/conformance-baseline.txt` must be cited by at least one chapter, and every `Cnnn`
+reference under `spec/` must name a baseline case. The gate is wired into CI after the
+append-only conformance check; all 14 cases are cited and no dangling ids exist. The full
+S2.3 goal (rule ids per paragraph) builds on this traceability map.

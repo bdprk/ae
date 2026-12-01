@@ -33,6 +33,8 @@ jobs:
       - name: Conformance registry is append-only (S1.D.5)
         # Cases may only be added; a changed observable outcome needs a new id.
         run: python scripts/check_conformance.py
+      - name: Spec chapters cite the conformance registry (S2.3)
+        run: python scripts/spec_coverage.py
       - name: Commit titles record their ledger work (R5.1)
         if: github.event_name == 'pull_request'
         run: python scripts/check_commit_ids.py --base "${{ github.event.pull_request.base.sha }}"
