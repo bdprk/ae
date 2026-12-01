@@ -107,9 +107,12 @@ different workload. None of them changes an accepted program, a signature or a f
 
 ### 2.3 M3.1.07 — `Iterator` and the meaning of `for`
 
-- **Current behaviour.** `for x in e` is a statement over a bare `vec`, slice, array or
-  integer range (`start..end`); anything else reports `for-in needs a bare vec, slice or
-  array variable or an int range (start..end)`. `std/core/iter.ae` offers eager adapters
+- **Current behaviour.** `for x in e` is a statement over a place (a `vec`, slice or array
+  variable, a vector field) or an integer range (`start..end`); a value that is not a place
+  — a call (`keys(m)`), a vector literal — is materialized into a hidden local and iterated
+  (ADR-0250), so the four concrete forms cover every vector-shaped expression. A shape that
+  is none of these still reports `for-in needs a bare vec, slice or array variable or an int
+  range (start..end)`. `std/core/iter.ae` offers eager adapters
   (`map_vec`, `filter_vec`, `fold_vec`, …) but deliberately no `Iterator` trait: a trait
   method cannot borrow its receiver yet
   (`trait method parameter cannot borrow T in this version`).

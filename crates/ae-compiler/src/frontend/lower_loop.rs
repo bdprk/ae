@@ -66,8 +66,23 @@ impl<'a> Parser<'a> {
         if self.names.contains_key(binding) {
             return Err(self.duplicate_binding_error(binding));
         }
-        let (iterable_value, ty) = self.lower_scalar_body_expression(iterable, slots)?;
+        let (mut iterable_value, ty) = self.lower_scalar_body_expression(iterable, slots)?;
         self.seek_scalar_offset(iterable.range.end);
+        // A call result (or any other value that is not a bare place) is
+        // materialized into a hidden local: the loop needs one stable base to
+        // take `len` from and to index into, and the temporary owns its
+        // elements, so the loop releases it once it is done (ADR-0250).
+        let mut owned_temp: Option<(usize, Type)> = None;
+        if !matches!(iterable_value, Expr::Variable(..) | Expr::Field(..))
+            && matches!(ty, Type::Vector(_))
+        {
+            let (line, column) = self.position();
+            let slot = self.next_var;
+            self.next_var += 1;
+            result.push(Statement::Declare(slot, iterable_value));
+            iterable_value = Expr::Variable(slot, ty, line, column);
+            owned_temp = Some((slot, ty));
+        }
         let def = self.resolved_definition(
             self.resolved_expressions().scalar_definitions.get(&binding_range.start),
             binding_range.start, binding)?;
@@ -77,11 +92,16 @@ impl<'a> Parser<'a> {
             slots.remove(&def);
             result
         };
-        if ty == Type::Tokens {
+        let lowered = if ty == Type::Tokens {
             self.lower_token_loop(binding, iterable_value, statement.range.start, result, lower_body)
         } else {
             self.lower_vector_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
+        };
+        if let Some((slot, temp_ty)) = owned_temp
+            && lowered.is_ok() {
+            result.push(Statement::Frees(vec![(slot, temp_ty)]));
         }
+        lowered
     }
 
     pub(super) fn lower_token_loop(

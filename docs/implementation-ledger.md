@@ -1848,3 +1848,21 @@ above a run fixture does not change its output).
 enforces it.
 Gates: `python scripts/spec_coverage.py --check` green; `cargo test --test snapshots` and
 `cargo test --test execution` green.
+
+Slice 202 (**a `for` loop iterates a temporary**). `for k in keys(m)` and `for x in make()` were
+rejected with `for-in needs a bare vec, slice or array variable or an int range (start..end)`, a
+lowering limitation rather than a rule of the language: the loop needs one stable base to read `len`
+from and to index into. `lower_scalar_for_in` now materializes any iterable that is neither
+`Expr::Variable` nor `Expr::Field` and whose type is `Type::Vector(_)` into a hidden slot
+(`Statement::Declare` before the loop), rewrites the iterable to that slot and reuses
+`lower_vector_loop` unchanged, then emits `Statement::Frees([(slot, ty)])` once the loop has been
+lowered, so the temporary's elements are released exactly once at loop exit and a diagnostic never
+leaves a half-declared temporary behind. The route gate admits `ExpressionKind::Vector(_)` as well,
+so `for i in vec[1, 1, 1]` routes to the same lowering. The negative case list in
+`for_in_iterates_vector_elements_by_value` drops `for x in make(3)` (now valid) and pins
+`for x in v[0]` instead. New fixture `tests/run/for_call_iterable.ae` (single-key `keys(m)`, a call
+returning a vector, a total accumulated across a call loop and a vector-literal loop) is registered
+in the capability list, so it is compared across mir/tree/default/release/interp. ADR-0250 records
+the decision; `breaking-changes.md` §2.3 now states that every vector-shaped expression iterates and
+that the missing iterator protocol is still the trait-receiver-borrow blocker.
+Gates: `cargo test --test execution` green; `python scripts/gen_checklist.py --check` green.
