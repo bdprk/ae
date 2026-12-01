@@ -131,7 +131,9 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - `std/std/sync` covers `Mutex[T]` and `Once`; there is no `RwLock` or
   condition variable because the runtime exposes no reader-count/wakeup
   primitive.
-- `f64` has no implicit conversions; `vec`/`map` are otherwise integer-oriented.
+- `f64` has no implicit conversions; `Map` keys are currently string-oriented,
+  so the stable map surface carries `i64`/`f64`/`string` values over string
+  keys.
 - Module interface hashes do not yet participate in cache invalidation.
 - Performance is benchmarked, not claimed: `fib` pays for checked arithmetic
   that the comparison languages do not perform. Numbers and caveats live in

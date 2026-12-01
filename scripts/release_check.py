@@ -7,7 +7,8 @@ Checks, in order:
 2. CHANGELOG.md has a `## [<version>]` section;
 3. `scripts/check_conformance.py` passes;
 4. `scripts/spec_coverage.py` passes;
-5. `cargo check --workspace --locked` passes.
+5. `scripts/api_diff.py --check` reports no removed or changed stable std items;
+6. `cargo check --workspace --locked` passes.
 
 Run it from the repository root (or any directory): paths resolve from this
 file. Exit status is 0 only when every check passes, so CI and a release
@@ -94,8 +95,8 @@ def ae_version_json() -> dict[str, str]:
     return payload
 
 
-def run_python_script(script: str) -> str:
-    result = run_command([sys.executable, "-I", str(ROOT / "scripts" / script)])
+def run_python_script(script: str, *arguments: str) -> str:
+    result = run_command([sys.executable, "-I", str(ROOT / "scripts" / script), *arguments])
     if result.returncode != 0:
         raise RuntimeError(
             f"{script} failed (exit {result.returncode}):\n"
@@ -148,6 +149,7 @@ def main() -> int:
         lambda: run_python_script("check_conformance.py"),
     )
     check("spec_coverage.py", lambda: run_python_script("spec_coverage.py"))
+    check("api_diff.py --check", lambda: run_python_script("api_diff.py", "--check"))
 
     def cargo_check() -> str:
         result = run_command(["cargo", "check", "--workspace", "--locked"])

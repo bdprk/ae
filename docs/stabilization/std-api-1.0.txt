@@ -1,0 +1,191 @@
+# ae 1.0 stable std API snapshot; refresh only for an additive change.
+fn std/alloc/allocator.ae::pub fn allocator_alloc(size: i64, align: i64) -> *mut i64
+fn std/alloc/allocator.ae::pub fn allocator_free(block: *mut i64) ->()
+fn std/alloc/allocator.ae::pub fn system_allocator() -> SystemAllocator
+fn std/alloc/bytes.ae::pub fn bytes_as_text(value: &Bytes) -> string
+fn std/alloc/bytes.ae::pub fn bytes_byte_at(value: &Bytes, index: i64) -> i64
+fn std/alloc/bytes.ae::pub fn bytes_from_i64_vec(data: &Vec[i64]) -> Bytes
+fn std/alloc/bytes.ae::pub fn bytes_from_text(text: string) -> Bytes
+fn std/alloc/bytes.ae::pub fn bytes_is_empty(value: &Bytes) -> bool
+fn std/alloc/bytes.ae::pub fn bytes_is_utf8(value: &Bytes) -> bool
+fn std/alloc/bytes.ae::pub fn bytes_length(value: &Bytes) -> i64
+fn std/alloc/bytes.ae::pub fn bytes_new() -> Bytes
+fn std/alloc/bytes.ae::pub fn bytes_slice(value: &Bytes, start: i64, end: i64) -> Bytes
+fn std/alloc/bytes.ae::pub fn bytes_to_string(value: Bytes) -> ReadResult
+fn std/core/ini.ae::pub fn bool_or(config: &map[string, string], section: &string, key: &string, fallback: bool) -> bool
+fn std/core/ini.ae::pub fn int_or(config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64
+fn std/core/ini.ae::pub fn lookup(config: &map[string, string], section: &string, key: &string) -> ReadResult
+fn std/core/ini.ae::pub fn parse(text: &string) -> map[string, string]
+fn std/core/ini.ae::pub fn text_or(config: &map[string, string], section: &string, key: &string, fallback: &string) -> string
+fn std/core/iter.ae::pub fn collect_remaining(&mut self) -> Vec[i64]
+fn std/core/iter.ae::pub fn iter_enumerate_str(values: Vec[string]) -> Vec[IndexedStr]
+fn std/core/iter.ae::pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[string]
+fn std/core/iter.ae::pub fn iter_fold_str(values: Vec[string], seed: i64, combine: fn(i64, &string) -> i64) -> i64
+fn std/core/iter.ae::pub fn iter_map_str(values: Vec[string], transform: fn(&string) -> string) -> Vec[string]
+fn std/core/iter.ae::pub fn iter_zip_str(left: Vec[string], right: Vec[string], combine: fn(&string, &string) -> string) -> Vec[string]
+fn std/core/iter.ae::pub fn next_value(&mut self) -> Option[i64]
+fn std/core/iter.ae::pub fn range_collect(r: &mut Range) -> Vec[i64]
+fn std/core/iter.ae::pub fn range_next(r: &mut Range) -> Option[i64]
+fn std/core/iter.ae::pub fn remaining(&self) -> i64
+fn std/core/iter.ae::pub fn vec_filter(values: Vec[i64], keep: fn(i64) -> bool) -> Vec[i64]
+fn std/core/iter.ae::pub fn vec_map(values: Vec[i64], transform: fn(i64) -> i64) -> Vec[i64]
+fn std/core/iter.ae::pub fn vec_take(values: &Vec[i64], count: i64) -> Vec[i64]
+fn std/core/parse.ae::pub fn parse_float(text: &string) -> FloatResult
+fn std/core/parse.ae::pub fn parse_float_or(text: &string, fallback: f64) -> f64
+fn std/core/time.ae::pub fn duration_add(a: Duration, b: Duration) -> Duration
+fn std/core/time.ae::pub fn duration_as_millis(d: Duration) -> i64
+fn std/core/time.ae::pub fn duration_as_secs(d: Duration) -> i64
+fn std/core/time.ae::pub fn duration_from_millis(millis: i64) -> Duration
+fn std/core/time.ae::pub fn duration_from_secs(secs: i64) -> Duration
+fn std/core/time.ae::pub fn duration_is_zero(d: Duration) -> bool
+fn std/core/time.ae::pub fn duration_sub(a: Duration, b: Duration) -> Duration
+fn std/core/time.ae::pub fn duration_subsec_nanos(d: Duration) -> i64
+fn std/core/utf8.ae::pub fn is_utf8(text: &string) -> bool
+fn std/core/utf8.ae::pub fn is_utf8_continuation_byte(b: i64) -> bool
+fn std/core/utf8.ae::pub fn utf8_error_offset(text: &string) -> i64
+fn std/core/utf8.ae::pub fn utf8_sequence_length(first_byte: i64) -> i64
+fn std/net/tcp.ae::pub fn close(&mut self) ->()
+fn std/net/tcp.ae::pub fn port(&self) -> i64
+fn std/net/tcp.ae::pub fn recv(&self, limit: i64) -> string
+fn std/net/tcp.ae::pub fn recv_exact(&self, want: i64) -> string
+fn std/net/tcp.ae::pub fn recv_queued(&self) -> i64
+fn std/net/tcp.ae::pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult
+fn std/net/tcp.ae::pub fn send(&self, text: &string) -> i64
+fn std/net/tcp.ae::pub fn set_nonblocking(&self, on: bool) ->()
+fn std/net/tcp.ae::pub fn tcp_accept_one(listener: &TcpListener) -> TcpStream
+fn std/net/tcp.ae::pub fn tcp_bind(port: i64) -> TcpListener
+fn std/net/tcp.ae::pub fn tcp_dial(host: &string, port: i64) -> TcpStream
+fn std/net/tcp.ae::pub fn tcp_stream_of(handle: i64) -> TcpStream
+fn std/net/tcp.ae::pub fn try_recv(&self, limit: i64) -> ReadResult
+fn std/net/tcp.ae::pub fn wait_read(&self, ms: i64) -> bool
+fn std/net/udp.ae::pub fn close(&mut self) ->()
+fn std/net/udp.ae::pub fn port(&self) -> i64
+fn std/net/udp.ae::pub fn recv(&self, limit: i64) -> string
+fn std/net/udp.ae::pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult
+fn std/net/udp.ae::pub fn send_to(&self, host: &string, port: i64, text: &string) -> i64
+fn std/net/udp.ae::pub fn udp_socket(port: i64) -> UdpSocket
+fn std/std/fs.ae::pub fn append_text(path: &string, text: &string) -> WriteResult
+fn std/std/fs.ae::pub fn child(dir: &string, name: &string) -> string
+fn std/std/fs.ae::pub fn copy(from: &string, to: &string) -> StatusResult
+fn std/std/fs.ae::pub fn exists(path: &string) -> bool
+fn std/std/fs.ae::pub fn info(path: &string) -> FileResult
+fn std/std/fs.ae::pub fn is_dir(path: &string) -> bool
+fn std/std/fs.ae::pub fn list(path: &string) -> DirResult
+fn std/std/fs.ae::pub fn mkdir(path: &string) -> StatusResult
+fn std/std/fs.ae::pub fn name(path: &string) -> string
+fn std/std/fs.ae::pub fn parent(path: &string) -> string
+fn std/std/fs.ae::pub fn read(path: &string) -> ByteReadResult
+fn std/std/fs.ae::pub fn read_bytes(path: &string, offset: i64, max_bytes: i64) -> BytesResult
+fn std/std/fs.ae::pub fn read_bytes_value(path: &string, offset: i64, max_bytes: i64) -> ByteReadResult
+fn std/std/fs.ae::pub fn read_text(path: &string) -> ReadResult
+fn std/std/fs.ae::pub fn read_to_string(path: &string) -> ReadResult
+fn std/std/fs.ae::pub fn remove(path: &string) -> StatusResult
+fn std/std/fs.ae::pub fn rename(from: &string, to: &string) -> StatusResult
+fn std/std/fs.ae::pub fn rmdir(path: &string) -> StatusResult
+fn std/std/fs.ae::pub fn write_text(path: &string, text: &string) -> WriteResult
+fn std/std/fs.ae::pub fn write_text_in(dir: &string, name: &string, text: &string) -> WriteResult
+fn std/std/io.ae::pub fn lines_of(text: &string) -> vec[string]
+fn std/std/io.ae::pub fn read_all() -> ReadResult
+fn std/std/io.ae::pub fn split_of(text: &string, separator: &string) -> vec[string]
+fn std/std/io.ae::pub fn token_count(text: &string, separator: &string) -> i64
+fn std/std/io.ae::pub fn write_bool(value: bool)
+fn std/std/io.ae::pub fn write_line(text: &string)
+fn std/std/io.ae::pub fn write_number(value: i64)
+fn std/std/io/file_reader.ae::pub fn file_reader_new(path: string) -> FileByteReader
+fn std/std/io/file_reader.ae::pub fn file_reader_read(reader: &mut FileByteReader, max_bytes: i64) -> vec
+fn std/std/io/file_reader.ae::pub fn file_reader_try_read(reader: &mut FileByteReader, max_bytes: i64) -> BytesResult
+fn std/std/io/reader.ae::pub fn buf_reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader
+fn std/std/io/reader.ae::pub fn buf_reader_read_all(r: &mut ByteReader) -> string
+fn std/std/io/reader.ae::pub fn eof(&self) -> bool
+fn std/std/io/reader.ae::pub fn min_i64(a: i64, b: i64) -> i64
+fn std/std/io/reader.ae::pub fn read(&mut self, max_bytes: i64) -> string
+fn std/std/io/reader.ae::pub fn read_line(&mut self) -> string
+fn std/std/io/reader.ae::pub fn reader_eof(r: &ByteReader) -> bool
+fn std/std/io/reader.ae::pub fn reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader
+fn std/std/io/reader.ae::pub fn reader_read(r: &mut ByteReader, max_bytes: i64) -> string
+fn std/std/io/reader.ae::pub fn reader_read_all(r: &mut ByteReader) -> string
+fn std/std/io/reader.ae::pub fn reader_read_line(r: &mut ByteReader) -> string
+fn std/std/io/writer.ae::pub fn buf_writer_flush(writer: &mut BufWriter) -> WriteResult
+fn std/std/io/writer.ae::pub fn buf_writer_is_empty(writer: &BufWriter) -> bool
+fn std/std/io/writer.ae::pub fn buf_writer_len(writer: &BufWriter) -> i64
+fn std/std/io/writer.ae::pub fn buf_writer_new(path: &string) -> BufWriter
+fn std/std/io/writer.ae::pub fn buf_writer_write(writer: &mut BufWriter, text: string) -> i64
+fn std/std/io/writer.ae::pub fn file_writer_new(path: &string) -> FileWriter
+fn std/std/io/writer.ae::pub fn stdout() -> Stdout
+fn std/std/path.ae::pub fn components(path: &string) -> vec[string]
+fn std/std/path.ae::pub fn extension(path: &string) -> string
+fn std/std/path.ae::pub fn extension_offset(path: &string) -> i64
+fn std/std/path.ae::pub fn is_absolute(path: &string) -> bool
+fn std/std/path.ae::pub fn last_separator(path: &string) -> i64
+fn std/std/path.ae::pub fn normalize(path: &string) -> string
+fn std/std/path.ae::pub fn stem(path: &string) -> string
+fn std/std/path.ae::pub fn with_extension(path: &string, ext: &string) -> string
+fn std/std/path.ae::pub fn without_extension(path: &string) -> string
+fn std/std/process.ae::pub fn argv() -> vec[string]
+fn std/std/process.ae::pub fn exit_with(code: i64)
+fn std/std/process.ae::pub fn launch(program: &string, arguments: vec[string]) -> CommandResult
+fn std/std/process.ae::pub fn launch_plain(program: &string) -> CommandResult
+fn std/std/sync/arc.ae::pub fn arc_get_bool(value: shared[bool]) -> bool
+fn std/std/sync/arc.ae::pub fn arc_get_f64(value: shared[f64]) -> f64
+fn std/std/sync/arc.ae::pub fn arc_get_i64(value: shared[i64]) -> i64
+fn std/std/sync/arc.ae::pub fn arc_new(value: i64) -> shared[i64]
+fn std/std/sync/arc.ae::pub fn arc_new_bool(value: bool) -> shared[bool]
+fn std/std/sync/arc.ae::pub fn arc_new_f64(value: f64) -> shared[f64]
+fn std/std/sync/chan.ae::pub fn chan_bool_new(capacity: i64) -> Chan[bool]
+fn std/std/sync/chan.ae::pub fn chan_bool_recv(channel: Chan[bool]) -> bool
+fn std/std/sync/chan.ae::pub fn chan_bool_send(channel: Chan[bool], value: bool) ->()
+fn std/std/sync/chan.ae::pub fn chan_f64_new(capacity: i64) -> Chan[f64]
+fn std/std/sync/chan.ae::pub fn chan_f64_recv(channel: Chan[f64]) -> f64
+fn std/std/sync/chan.ae::pub fn chan_f64_send(channel: Chan[f64], value: f64) ->()
+fn std/std/sync/mutex.ae::pub fn mutex_bool_get(m: &Mutex[bool]) -> bool
+fn std/std/sync/mutex.ae::pub fn mutex_bool_new(value: bool) -> Mutex[bool]
+fn std/std/sync/mutex.ae::pub fn mutex_bool_set(m: &Mutex[bool], value: bool) ->()
+fn std/std/sync/mutex.ae::pub fn mutex_f64_get(m: &Mutex[f64]) -> f64
+fn std/std/sync/mutex.ae::pub fn mutex_f64_new(value: f64) -> Mutex[f64]
+fn std/std/sync/mutex.ae::pub fn mutex_f64_set(m: &Mutex[f64], value: f64) ->()
+fn std/std/sync/mutex.ae::pub fn mutex_i64_get(m: &Mutex[i64]) -> i64
+fn std/std/sync/mutex.ae::pub fn mutex_i64_new(value: i64) -> Mutex[i64]
+fn std/std/sync/mutex.ae::pub fn mutex_i64_set(m: &Mutex[i64], value: i64) ->()
+fn std/std/sync/once.ae::pub fn once_call(once: &Once, init: fn())
+fn std/std/sync/once.ae::pub fn once_is_done(once: &Once) -> bool
+fn std/std/sync/once.ae::pub fn once_new() -> Once
+fn std/std/task/executor.ae::pub fn executor_new() -> exec
+fn std/std/task/executor.ae::pub fn executor_run(executor: exec) -> i64
+fn std/std/task/pool.ae::pub fn worker_pool_join(pool: pool) -> i64
+fn std/std/task/pool.ae::pub fn worker_pool_new(workers: i64) -> pool
+fn std/std/time.ae::pub fn elapsed_millis(&self) -> i64
+fn std/std/time.ae::pub fn elapsed_seconds(&self) -> i64
+fn std/std/time.ae::pub fn epoch_millis() -> i64
+fn std/std/time.ae::pub fn instant_elapsed_millis(start: Instant) -> i64
+fn std/std/time.ae::pub fn instant_now() -> Instant
+fn std/std/time.ae::pub fn millis_per_second() -> i64
+fn std/std/time.ae::pub fn now_millis() -> i64
+fn std/std/time.ae::pub fn now_seconds() -> i64
+fn std/std/time.ae::pub fn system_time_elapsed_millis(from: &SystemTime, to: &SystemTime) -> i64
+fn std/std/time.ae::pub fn system_time_now() -> SystemTime
+fn std/std/time.ae::pub fn system_time_unix_millis(time: &SystemTime) -> i64
+fn std/std/time.ae::pub fn system_time_unix_seconds(time: &SystemTime) -> i64
+type std/alloc/allocator.ae::struct::SystemAllocator
+type std/alloc/allocator.ae::trait::Allocator
+type std/alloc/bytes.ae::struct::Bytes
+type std/alloc/set.ae::struct::Set
+type std/alloc/set.ae::trait::SetElement
+type std/core/iter.ae::struct::Indexed
+type std/core/iter.ae::struct::IndexedStr
+type std/core/iter.ae::struct::Range
+type std/core/iter.ae::trait::Iterator
+type std/core/time.ae::struct::Duration
+type std/net/tcp.ae::struct::TcpListener
+type std/net/tcp.ae::struct::TcpStream
+type std/net/udp.ae::struct::UdpSocket
+type std/std/fs.ae::enum::ByteReadResult
+type std/std/io/file_reader.ae::struct::FileByteReader
+type std/std/io/reader.ae::struct::ByteReader
+type std/std/io/writer.ae::struct::BufWriter
+type std/std/io/writer.ae::struct::FileWriter
+type std/std/io/writer.ae::struct::Stdout
+type std/std/io/writer.ae::trait::Write
+type std/std/sync/mutex.ae::struct::Mutex
+type std/std/sync/once.ae::struct::Once
+type std/std/time.ae::struct::Instant
+type std/std/time.ae::struct::SystemTime
