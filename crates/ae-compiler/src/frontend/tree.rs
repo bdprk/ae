@@ -140,16 +140,37 @@ impl<'a> TreePrinter<'a> {
                 let drops = self.frees_text(frees);
                 self.line(&format!("return {}{}", value, drops));
             }
+            Statement::ReturnField { value: expr, field_move, frees } => {
+                let value = self.expression_text(expr);
+                let drops = self.frees_text(frees);
+                let path = field_path_text(&field_move.path);
+                self.line(&format!(
+                    "return {} (forfeit v{}.{}: {}){}",
+                    value,
+                    field_move.source,
+                    path,
+                    field_move.field_ty().name(self.ctx),
+                    drops,
+                ));
+            }
             Statement::Declare(id, expr) => {
                 let ty = expr_type_name(expr);
                 let value = self.expression_text(expr);
                 self.line(&format!("v{}: {} = {}", id, ty, value));
             }
             Statement::DeclareFromField { dest: id, value: expr, field_move } => {
-                let FieldMove { source, field, field_ty, .. } = field_move;
                 let ty = expr_type_name(expr);
                 let value = self.expression_text(expr);
-                self.line(&format!("v{}: {} = {} (forfeit v{}.{}: {})", id, ty, value, source, field, field_ty.name(self.ctx)));
+                let path = field_path_text(&field_move.path);
+                self.line(&format!(
+                    "v{}: {} = {} (forfeit v{}.{}: {})",
+                    id,
+                    ty,
+                    value,
+                    field_move.source,
+                    path,
+                    field_move.field_ty().name(self.ctx),
+                ));
             }
             Statement::DeclareFromElement { dest: id, element_move, .. } => {
                 let ElementMove { source, index, elem_ty, .. } = element_move;

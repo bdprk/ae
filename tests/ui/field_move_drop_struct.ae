@@ -1,0 +1,20 @@
+// ADR-0250: a field cannot move out of a struct with a Drop impl — the
+// destructor would observe a field its type still believes it owns.
+struct Boxed {
+    name: string,
+}
+
+impl Drop for Boxed {
+    fn drop(&mut self) {
+        print(self.name);
+    }
+}
+
+fn take(b: Boxed) -> string {
+    return b.name;
+}
+
+fn main() {
+    let b = Boxed { name: "x" };
+    print(take(b));
+}

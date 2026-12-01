@@ -173,7 +173,7 @@ fn lower_statement(statement: &Statement, bindings: &mut Vec<MirBinding>, loweri
             };
             bindings.push(MirBinding { target, rvalue });
         }
-        Statement::Return(expr, _) => {
+        Statement::Return(expr, _) | Statement::ReturnField { value: expr, .. } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             let temp = lowering.fresh(expr_type(expr, lowering.ctx));
             bindings.push(MirBinding { target: temp, rvalue });
