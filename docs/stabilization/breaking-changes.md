@@ -3,8 +3,8 @@
 > Status 2026-12-01: the B1–B10 1.0 compatibility surfaces are implemented and pinned; the remaining open entries below are additive 1.x work (HTTP registry, arbitrary concurrency payloads, `dyn Iterator`, a compiler-level String/Bytes distinction, vector/nested partial moves) plus release-train stabilization.
 
 > Source: the 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4) and the active
-> language specification. Historical implementation ledgers are archived outside
-> the repository; this file is the current compatibility inventory.
+> language specification. Historical process records are archived outside the
+> repository; this file is the current compatibility inventory.
 
 ## The judgment rule
 
