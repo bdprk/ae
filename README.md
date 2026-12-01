@@ -26,10 +26,13 @@ breaking-change inventory is
 - **Data**: fixed arrays and dynamic `vec`, both fully bounds-checked; structs;
   enums with exhaustive `match`; slices `&[T]` and `&mut [T]`.
 - **Memory**: move semantics with deterministic deallocation; borrow checking for
-  `&T`, `&vec`, `&string` and zero-copy string views.
+  `&T`, `&vec`, `&string` and zero-copy string views; local partial field
+  moves (including nested paths and return position) and owned vector-element
+  moves with per-field release.
 - **Abstraction**: modules (`use`/`pub`), monomorphized generics with constraints
-  (`Add`/`Eq`/`Ord`/`Copy`), traits and impls with static dispatch, `Option[T]` and
-  `?` propagation, plus a family of recoverable `*Result` types.
+  (`Add`/`Eq`/`Ord`/`Copy`), traits and impls with static dispatch, the
+  advancing `Iterator` protocol behind `for`, `Option[T]` and `?` propagation,
+  plus a family of recoverable `*Result` types.
 - **Strings**: `split`/`join`/`lines`/`slice`/`find`/`trim`/`contains`/
   `starts_with`/`ends_with`/`count_lines_with`, plus zero-copy `slice_view` and the
   zero-allocation streaming cursor `tokenize`.
