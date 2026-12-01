@@ -1,0 +1,15 @@
+// B4 rung 4: move two owned fields out of the same struct, one at a time.
+struct Pair {
+    first: string,
+    second: string,
+    id: i64,
+}
+
+fn main() {
+    let pair = Pair { first: "alpha", second: "beta", id: 3 };
+    let first = pair.first;
+    let second = pair.second;
+    print(first);
+    print(second);
+    print(pair.id);
+}

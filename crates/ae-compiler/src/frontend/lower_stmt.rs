@@ -200,7 +200,11 @@ impl<'a> Parser<'a> {
                             (expr, cty)
                         }
                     } else {
-                        let lowered = self.lower_scalar_body_expression(initializer, slots)?;
+                        let previous_probe = self.field_move_probe;
+                        self.field_move_probe = true;
+                        let lowered = self.lower_scalar_body_expression(initializer, slots);
+                        self.field_move_probe = previous_probe;
+                        let lowered = lowered?;
                         self.seek_scalar_offset(initializer.range.end);
                         lowered
                     };
@@ -217,9 +221,12 @@ impl<'a> Parser<'a> {
                                 && let Type::Struct(sid) = source_ty
                                 && self.structs[*sid].drop_fn.is_none()
                                 && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
+                                && !self.moved.contains(source)
+                                && !self.moved_fields.get(source).is_some_and(|fields| fields.contains(field_name))
                             {
-                                self.check_variable_move(*source)?;
+                                if !self.partially_moved.contains(source) { self.check_variable_move(*source)?; }
                                 self.partially_moved.insert(*source);
+                                self.moved_fields.entry(*source).or_default().insert(field_name.clone());
                                 Some((*source, *source_ty, field_name.clone(), ty))
                             } else {
                                 self.seek_scalar_offset(initializer.range.end);
