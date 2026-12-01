@@ -98,12 +98,22 @@ pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
     let package = read_manifest(&manifest)?;
+    let edition = ae_compiler::frontend::Edition::parse(&package.edition)
+        .ok_or_else(|| format!("package.edition is not supported; this toolchain accepts: {}", SUPPORTED_EDITIONS.join(", ")))?;
     let lock_path = manifest.with_file_name("ae.lock");
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
+    if package.dependencies.is_empty() && !has_lock {
+        // No dependency graph to visit, but the root package still carries the
+        // grammar edition the parser must use for its own sources.
+        let canonical = manifest.canonicalize().map_err(|error| format!("{}: {error}", manifest.display()))?;
+        let mut imports = ae_compiler::frontend::PackageImports::new();
+        imports.insert_package(canonical.with_file_name("src"), Default::default(), edition);
+        return Ok(PackageEntry { path: manifest.with_file_name("src").join("main.ae"), imports, lock: None });
+    }
     let lock = if package.dependencies.is_empty() && !has_lock {
         None
     } else {
@@ -694,6 +704,8 @@ impl PathGraph {
         }
 
         let package = read_manifest(&path)?;
+        let edition = ae_compiler::frontend::Edition::parse(&package.edition)
+            .ok_or_else(|| format!("package.edition is not supported; this toolchain accepts: {}", SUPPORTED_EDITIONS.join(", ")))?;
         // Two copies of one package at different versions cannot both be linked;
         // name the two manifests instead of letting the second silently shadow the first.
         if let Some((known, origin)) = self.packages.get(&package.name) {
@@ -795,7 +807,7 @@ impl PathGraph {
             edges.push((alias, relative.to_owned()));
         }
         self.visiting.pop();
-        self.imports.insert(path.with_file_name("src"), imports);
+        self.imports.insert_package(path.with_file_name("src"), imports, edition);
         self.visited.insert(path.clone(), package.version);
         if !is_cached_archive {
             self.manifests.push((path.clone(), package.digest));

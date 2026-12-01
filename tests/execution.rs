@@ -12414,6 +12414,104 @@ fn old_edition_packages_are_consumed_by_new_edition_packages() {
     assert!(stderr.contains("0.1, 0.2, 2026"), "{stderr}");
 }
 
+// Roadmap D3: edition 2026 accepts only the canonical container spellings.
+// The lowercase form is a syntax error pointing at `ae fix --migrate`, while a
+// 0.2 dependency keeps its own grammar inside the same build.
+#[test]
+fn edition_2026_requires_canonical_container_spellings() {
+    let dir = unique_temp_dir("edition_containers");
+    let old = dir.join("old");
+    fs::create_dir_all(old.join("src")).unwrap();
+    fs::write(old.join("ae.toml"),
+        "[package]
+name = 'old'
+version = '0.1.0'
+edition = '0.2'
+ae = '0.1'
+").unwrap();
+    fs::write(old.join("src").join("lib.ae"),
+        "pub fn total(v: &vec[i64]) -> i64 { return len(v); }
+").unwrap();
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"),
+        "[package]
+name = 'app'
+version = '0.1.0'
+edition = '2026'
+ae = '0.1'
+
+[dependencies]
+old = { path = '../old' }
+").unwrap();
+    let main = app.join("src").join("main.ae");
+    fs::write(&main, "use \"@old\";
+fn main() { let v: vec[i64] = vec[1, 2]; print(total(&v)); }
+").unwrap();
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let rejected = Command::new(cli).current_dir(&app).arg("run").output().unwrap();
+    assert!(!rejected.status.success(), "edition 2026 accepted lowercase containers");
+    let stderr = String::from_utf8_lossy(&rejected.stderr);
+    assert!(stderr.contains("edition 2026"), "{stderr}");
+    assert!(stderr.contains("Vec[T]"), "{stderr}");
+    assert!(stderr.contains("ae fix --migrate"), "{stderr}");
+
+    fs::write(&main, "use \"@old\";\nfn main() { let v: Vec[i64] = Vec[1, 2]; print(total(&v)); }\n").unwrap();
+    let accepted = Command::new(cli).current_dir(&app).arg("run").output().unwrap();
+    assert!(accepted.status.success(), "{}", String::from_utf8_lossy(&accepted.stderr));
+    assert_eq!(String::from_utf8_lossy(&accepted.stdout).lines().collect::<Vec<_>>(), ["2"]);
+}
+
+// Roadmap B1 / D3: `ae fix --migrate <package>` rewrites the lowercase
+// container spellings in every source and pins the manifest to edition 2026.
+// The rewrite is token-based, so a variable literally named `map` is not
+// touched (`map[0]` stays an index expression), and a second run is a no-op.
+#[test]
+fn fix_migrate_rewrites_container_spellings_and_is_idempotent() {
+    let dir = unique_temp_dir("migrate_containers");
+    let package = dir.join("pkg");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::write(package.join("ae.toml"), r#"[package]
+name = "pkg"
+version = "0.1.0"
+edition = "0.2"
+ae = "0.1"
+"#).unwrap();
+    let main = package.join("src").join("main.ae");
+    fs::write(&main, r#"fn total(v: &vec[i64]) -> i64 { return len(v); }
+fn main() {
+    let v: vec[i64] = vec[1, 2];
+    var counts: map[string, i64] = map_new();
+    counts["a"] = 1;
+    let map = [10, 20];
+    print(total(&v));
+    print(map[0]);
+    print(len(counts));
+}
+"#).unwrap();
+    let cli = env!("CARGO_BIN_EXE_ae");
+    let first = Command::new(cli).arg("fix").arg("--migrate").arg(&package).output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    let text = fs::read_to_string(&main).unwrap();
+    assert!(text.contains("&Vec[i64]"), "{text}");
+    assert!(text.contains("let v: Vec[i64] = Vec[1, 2];"), "{text}");
+    assert!(text.contains("var counts: Map[string, i64]"), "{text}");
+    assert!(text.contains("let map = [10, 20];"), "variable named map was rewritten: {text}");
+    assert!(text.contains("print(map[0]);"), "index expression was rewritten: {text}");
+    assert!(!text.contains("vec["), "{text}");
+    assert!(!text.contains("map[string"), "{text}");
+    let manifest = fs::read_to_string(package.join("ae.toml")).unwrap();
+    assert!(manifest.contains("edition = \"2026\""), "{manifest}");
+
+    let second = Command::new(cli).arg("fix").arg("--migrate").arg(&package).output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert!(String::from_utf8_lossy(&second.stdout).contains("no changes"), "{}", String::from_utf8_lossy(&second.stdout));
+
+    let run = Command::new(cli).arg("run").arg(&package).output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).lines().collect::<Vec<_>>(), ["2", "10", "1"]);
+}
+
 // M8.1.05: the old-package corpus. Two pinned downstream packages (edition
 // 0.1) are rebuilt and their stdout compared with the checked-in baseline;
 // a language change that alters the observable output of a frozen package

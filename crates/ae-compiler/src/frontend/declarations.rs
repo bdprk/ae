@@ -1424,6 +1424,8 @@ impl Parser<'_> {
                 fn_once_type_params.insert(param.clone());
             }
         }
+        let previous_edition = self.ctx.current_edition();
+        self.ctx.set_current_edition(self.ctx.edition_for(Path::new(&def.file)));
         let mut sub = Parser {
             file: def.file.clone(), source: &def.source, tokens: Rc::clone(&def.tokens), shared_source: Rc::clone(&def.source), pos: def.start,
             names: HashMap::new(), binding_ranges: HashMap::new(), capture_origins: HashMap::new(), resolved_expressions: self.expression_index_for(&def.file, &def.tokens), next_var: 0, expression_depth: 0, expression_nodes: 0, block_depth: 0,
@@ -1436,6 +1438,7 @@ impl Parser<'_> {
         let parsed = sub.function_rest_with_parameters(false, id, def.bindings.as_deref());
         let mut nested = std::mem::take(&mut sub.pending);
         drop(sub);
+        self.ctx.set_current_edition(previous_edition);
         self.generics.fn_in_progress.remove(&key);
         self.generics.instantiation_trace.pop();
         let function = parsed?;
@@ -1496,6 +1499,8 @@ impl Parser<'_> {
         for (index, param) in def.params.iter().enumerate() {
             subst.insert(param.clone(), args[index]);
         }
+        let previous_edition = self.ctx.current_edition();
+        self.ctx.set_current_edition(self.ctx.edition_for(Path::new(&def.file)));
         let mut sub = Parser {
             file: def.file.clone(), source: &mdef.source, tokens: Rc::clone(&mdef.tokens), shared_source: Rc::clone(&mdef.source), pos: mdef.body_start,
             names: HashMap::new(), binding_ranges: HashMap::new(), capture_origins: HashMap::new(), resolved_expressions: self.expression_index_for(&def.file, &mdef.tokens), next_var: 0, expression_depth: 0, expression_nodes: 0, block_depth: 0,
@@ -1510,6 +1515,7 @@ impl Parser<'_> {
         let parsed = sub.function_rest(false, id);
         let mut nested = std::mem::take(&mut sub.pending);
         drop(sub);
+        self.ctx.set_current_edition(previous_edition);
         self.generics.impl_in_progress.remove(&key);
         self.generics.instantiation_trace.pop();
         let function = parsed?;

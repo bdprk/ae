@@ -334,7 +334,7 @@ impl Parser<'_> {
                     range.end = self.tokens[self.cursor - 1].end;
                     kind
                 }
-                Kind::Ident(name) if name == "vec"
+                Kind::Ident(name) if (name == "vec" || name == "Vec")
                     && self.tokens.get(self.cursor + 1).is_some_and(|token| token.kind == Kind::LBracket) =>
                 {
                     self.cursor += 1;

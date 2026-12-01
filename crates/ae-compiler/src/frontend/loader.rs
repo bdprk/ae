@@ -4,7 +4,48 @@ use std::path::PathBuf;
 
 // Leading `use "path";` headers. Parsed from tokens before the Parser owns
 // the shared function table, so imports can be loaded depth-first.
-pub type PackageImports = std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, PathBuf>>;
+//
+// Besides the alias maps, each package source root records its language
+// edition (roadmap D3): a 2026 package parses with the canonical container
+// grammar while a 0.x dependency keeps its legacy spelling.
+#[derive(Debug, Clone, Default)]
+pub struct PackageImports {
+    aliases: std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, PathBuf>>,
+    editions: std::collections::BTreeMap<PathBuf, Edition>,
+}
+
+impl PackageImports {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn insert_package(&mut self, root: PathBuf, aliases: std::collections::BTreeMap<String, PathBuf>, edition: Edition) {
+        self.editions.insert(root.clone(), edition);
+        self.aliases.insert(root, aliases);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.aliases.is_empty() && self.editions.is_empty()
+    }
+
+    /// The edition of the package whose source root contains `path`; the
+    /// longest matching root wins so nested package directories behave.
+    pub fn edition_for(&self, path: &Path) -> Option<Edition> {
+        let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        self.editions.iter()
+            .filter(|(root, _)| canonical.starts_with(root) || path.starts_with(root))
+            .max_by_key(|(root, _)| root.components().count())
+            .map(|(_, edition)| *edition)
+    }
+
+    fn resolve(&self, canonical: &Path, alias: &str) -> Option<PathBuf> {
+        self.aliases.iter()
+            .filter(|(root, _)| canonical.starts_with(root))
+            .max_by_key(|(root, _)| root.components().count())
+            .and_then(|(_, aliases)| aliases.get(alias))
+            .cloned()
+    }
+}
 
 fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &PackageImports) -> Result<PathBuf, FrontendError> {
     let Some(alias) = import.strip_prefix('@') else {
@@ -13,11 +54,7 @@ fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &Package
     if imports.is_empty() {
         return Ok(file.parent().unwrap_or(Path::new(".")).join(import));
     }
-    imports.iter()
-        .filter(|(root, _)| canonical.starts_with(root))
-        .max_by_key(|(root, _)| root.components().count())
-        .and_then(|(_, aliases)| aliases.get(alias))
-        .cloned()
+    imports.resolve(canonical, alias)
         .ok_or_else(|| FrontendError::Legacy(format!("{}: unknown package dependency '{alias}'", file.display())))
 }
 
@@ -237,6 +274,43 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
             continue;
         }
         let frame = stack.pop().expect("stack is nonempty");
+        let edition = ctx.edition_for(&frame.path);
+        ctx.set_current_edition(edition);
+        if edition.requires_canonical_containers() {
+            // One grammar rule covers both type spellings and vector literals:
+            // in edition 2026 the token `vec` (and `map[`) must be written in
+            // its canonical form. Comments and strings never produce Ident
+            // tokens, so this is exact for source text.
+            let bad = frame.tokens.iter().enumerate().find(|(index, token)| match &token.kind {
+                Kind::Ident(name) if name == "vec" => true,
+                Kind::Ident(name) if name == "map" => frame.tokens.get(index + 1).is_some_and(|next| next.kind == Kind::LBracket)
+                    && {
+                        // A type argument list has a top-level comma; an index
+                        // expression on a variable named `map` does not.
+                        let mut depth = 0usize;
+                        let mut comma = false;
+                        for candidate in &frame.tokens[index + 1..] {
+                            match candidate.kind {
+                                Kind::LBracket => depth += 1,
+                                Kind::RBracket => {
+                                    depth = depth.saturating_sub(1);
+                                    if depth == 0 { break; }
+                                }
+                                Kind::Comma if depth == 1 => comma = true,
+                                _ => {}
+                            }
+                        }
+                        comma
+                    },
+                _ => false,
+            });
+            if let Some((_, token)) = bad {
+                let spelling = match &token.kind { Kind::Ident(name) => name.as_str(), _ => "container" };
+                let hint = if spelling == "vec" { "Vec[T] / Vec[...]" } else { "Map[K, V]" };
+                return Err(FrontendError::Diagnostic(ae_syntax::diagnostic(&frame.file, &frame.source, token.offset,
+                    &format!("the lowercase '{spelling}' spelling is not available in edition 2026; write {hint} (run `ae fix --migrate` to rewrite old sources)"))));
+            }
+        }
         let mut parser = make_parser(&frame.file, &frame.source, Rc::clone(&frame.tokens), shared, structs, struct_names, enums, enum_names, generics, ctx);
         let declarations = match parser.collect_functions(next_id, frame.body_start) {
             Ok(declarations) => declarations,
