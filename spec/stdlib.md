@@ -55,8 +55,12 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 ## 4a. Implemented 1.0 surfaces (2026-12-01)
 
 - `std/alloc/bytes.ae` — `Bytes` byte buffer (`bytes_new`, `bytes_from_text`,
-  `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`), backed by a
-  native `Vec[u8]` since B5 rung 2.
+  `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`,
+  `as_text`), backed by a native `Vec[u8]` since B5 rung 2.
+- `std/std/fs.ae` — `ByteReadResult` (`Ok(Bytes)` / `Err(string)`) and
+  `read_bytes_value(path, offset, max_bytes)`, which converts the builtin
+  `try_read_file_bytes` `BytesResult::Ok(Vec[i64])` payload into an owned
+  `Bytes`; the underlying `read_bytes`/`read_to_string` surfaces are unchanged.
 - `std/alloc/allocator.ae` — the `Allocator` contract, `SystemAllocator` and
   the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*`
   runtime bridge.
