@@ -807,19 +807,56 @@ struct FieldMove {
     field_ty: Type,
 }
 
+// ADR-0250 vector rung: `let dest = source[index]` moves one owned element
+// out of a local vector. The vector keeps its length and its other elements;
+// only the moved slot is forfeited.
+#[derive(Debug, Clone)]
+struct ElementMove {
+    source: usize,
+    source_ty: Type,
+    index: Box<Expr>,
+    elem_ty: Type,
+    line: usize,
+    column: usize,
+}
+
+#[derive(Debug, Default, Clone)]
+struct PartialElements {
+    indices: std::collections::HashSet<i64>,
+    dynamic: bool,
+}
+
 #[derive(Debug, Default, Clone)]
 struct PartialMoves {
     roots: std::collections::HashSet<usize>,
     fields: HashMap<usize, std::collections::HashSet<String>>,
+    elements: HashMap<usize, PartialElements>,
 }
 
 impl PartialMoves {
     fn is_partial(&self, root: usize) -> bool {
-        self.roots.contains(&root)
+        self.roots.contains(&root) || self.elements.contains_key(&root)
     }
 
     fn field_moved(&self, root: usize, field: &str) -> bool {
         self.fields.get(&root).is_some_and(|fields| fields.contains(field))
+    }
+
+    // Whether this vector has lost at least one element to a move.
+    fn elements_moved(&self, root: usize) -> bool {
+        self.elements.contains_key(&root)
+    }
+
+    // A constant index whose element was moved: a later read or move of the
+    // same slot is a use after move.
+    fn element_moved(&self, root: usize, index: i64) -> bool {
+        self.elements.get(&root).is_some_and(|moved| moved.indices.contains(&index))
+    }
+
+    // A move through a non-constant index could have taken any slot, so no
+    // later element move or dynamic read can be proven disjoint.
+    fn dynamic_element_moved(&self, root: usize) -> bool {
+        self.elements.get(&root).is_some_and(|moved| moved.dynamic)
     }
 
     fn record(&mut self, root: usize, field: String) {
@@ -827,10 +864,31 @@ impl PartialMoves {
         self.fields.entry(root).or_default().insert(field);
     }
 
+    fn record_element(&mut self, root: usize, index: Option<i64>) {
+        let moved = self.elements.entry(root).or_default();
+        match index {
+            Some(index) => { moved.indices.insert(index); }
+            None => moved.dynamic = true,
+        }
+    }
+
+    // Reassignment installs a fresh value: every partial move on the old
+    // value is gone with it.
+    fn clear(&mut self, root: usize) {
+        self.roots.remove(&root);
+        self.fields.remove(&root);
+        self.elements.remove(&root);
+    }
+
     fn merge(&mut self, other: PartialMoves) {
         self.roots.extend(other.roots);
         for (root, fields) in other.fields {
             self.fields.entry(root).or_default().extend(fields);
+        }
+        for (root, moved) in other.elements {
+            let entry = self.elements.entry(root).or_default();
+            entry.indices.extend(moved.indices);
+            entry.dynamic |= moved.dynamic;
         }
     }
 }
@@ -849,7 +907,11 @@ enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(u
     // ADR-0250: `let dest = source.field` moves one owned field out of a
     // local struct. `FieldMove` names the source place explicitly; the
     // destination owns the bytes and only that field is forfeited.
-    DeclareFromField { dest: usize, value: Expr, field_move: FieldMove } }
+    DeclareFromField { dest: usize, value: Expr, field_move: FieldMove },
+    // ADR-0250 vector rung: `let dest = source[index]` moves one owned
+    // element out of a local vector. The value is the element read used by
+    // display/walks; `ElementMove` carries the place the codegen forfeits.
+    DeclareFromElement { dest: usize, value: Expr, element_move: ElementMove } }
 #[derive(Debug)]
 #[derive(Clone)]
 struct Function { id: usize, params: Vec<(usize, Type)>, body: Vec<Statement>, is_main: bool, returns: Type }

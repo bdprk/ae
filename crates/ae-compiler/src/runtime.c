@@ -978,6 +978,22 @@ static int64_t ae_strvec_index(int64_t index, int64_t len, size_t line, size_t c
     if (index < 0 || index >= len) ae_fail("array index out of bounds", line, column);
     return index;
 }
+// ADR-0250 vector rung: move one string element out of the vector. An
+// element inside the vector's own arena cannot leave (the vector still frees
+// the arena), so its bytes are copied into a fresh owned buffer; a slot that
+// owns its buffer transfers it directly. Either way the source slot is
+// cleared, so the vector's release skips it and the destination is the only
+// owner.
+static ae_string ae_strvec_take(ae_strvec *v, int64_t index, size_t line, size_t column) {
+    ae_strvec_index(index, v->len, line, column);
+    ae_string value = v->data[index];
+    if (ae_strvec_borrowed(v, &v->data[index])) {
+        value = ae_str_copy_view(AE_VIEW(value), line, column);
+    }
+    v->data[index].ptr = NULL;
+    v->data[index].len = 0;
+    return value;
+}
 static ae_string *ae_strvec_get(ae_strvec *v, int64_t index, size_t line, size_t column) {
     ae_strvec_index(index, v->len, line, column);
     return &v->data[index];
@@ -1331,6 +1347,17 @@ static int64_t ae_gvec_len(ae_gvec v, size_t line, size_t column) {
 static const void *ae_gvec_at(const ae_gvec *v, int64_t index, size_t line, size_t column) {
     ae_vec_index(index, v->len, line, column);
     return (const char *)v->data + (size_t)index * (size_t)v->elem_size;
+}
+// ADR-0250 vector rung: copy one owned element into `out` and zero its slot.
+// The header moves as bytes (a nested vector/map/struct travels with its
+// pointers); the vector's release skips the zeroed slot and the destination
+// owns the value. The size check keeps the element layout and the caller's
+// destination in agreement.
+static void ae_gvec_take_elem(ae_gvec *v, int64_t index, void *out, size_t size, size_t line, size_t column) {
+    const void *slot = ae_gvec_at(v, index, line, column);
+    if (size != (size_t)v->elem_size) ae_fail("internal: vector element size mismatch", line, column);
+    memcpy(out, slot, (size_t)v->elem_size);
+    memset((void *)slot, 0, (size_t)v->elem_size);
 }
 static void ae_gvec_set(ae_gvec *v, int64_t index, const void *elem, size_t line, size_t column) {
     ae_vec_index(index, v->len, line, column);

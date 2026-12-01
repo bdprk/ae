@@ -136,6 +136,7 @@ fn collect_waits_stmt(statement: &Statement, out: &mut Vec<usize>) {
         // ADR-0250: the declared value may itself be a wait result (the
         // forfeit shape does not apply to threads, but the walk stays total).
         Statement::DeclareFromField { value: expr, .. } => collect_waits_expr(expr, out),
+        Statement::DeclareFromElement { value: expr, .. } => collect_waits_expr(expr, out),
         Statement::Print(Printed::Expr(expr)) => collect_waits_expr(expr, out),
         Statement::If(cond, yes, no) => {
             collect_waits_expr(cond, out);
@@ -758,6 +759,9 @@ fn writes_slot(statement: &Statement) -> Option<usize> {
         // ADR-0250: a field move writes the source place, so a live view of
         // the source struct conflicts even though only one field moves.
         Statement::DeclareFromField { field_move: FieldMove { source, .. }, .. } => Some(*source),
+        // ADR-0250 vector rung: the element move writes the source vector's
+        // element slot, so a live view of the vector conflicts.
+        Statement::DeclareFromElement { element_move, .. } => Some(element_move.source),
         _ => None,
     }
 }

@@ -270,6 +270,17 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
             }
             violation
         }
+        // ADR-0250 vector rung: the element read touches the source vector
+        // (which stays live) and the index; only the moved slot is forfeit,
+        // so the source's release still runs and skips the zeroed element.
+        Statement::DeclareFromElement { dest: id, element_move, .. } => {
+            if let Some(violation) = moved.read(element_move.source) { return Some(violation); }
+            let violation = walk_expr(&element_move.index, moved);
+            if violation.is_none() {
+                moved.revive(*id);
+            }
+            violation
+        }
         Statement::Assign(id, expr, _) => {
             // The right side evaluates first, then the slot is overwritten —
             // a re-assignment clears the slot's moved state. The right side

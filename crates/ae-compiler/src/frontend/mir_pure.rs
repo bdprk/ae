@@ -564,6 +564,26 @@ impl<'a> PureMirBuilder<'a> {
                     ty,
                 );
             }
+            // ADR-0250 vector rung: the element move is an intrinsic call
+            // whose destination is the new binding. The backend emits a
+            // take helper that copies the element and zeroes only that slot;
+            // the vector stays initialized (its release skips the zeroed
+            // element), so the move is not a move of the whole vector.
+            Statement::DeclareFromElement { dest: id, element_move, .. } => {
+                let (local, _) = self.ensure_var(*id, element_move.elem_ty);
+                let (vec_local, _) = self.ensure_var(element_move.source, element_move.source_ty);
+                let index = self.lower_operand(&element_move.index);
+                self.pending_span = Some(self.span_at(element_move.line, element_move.column));
+                let func = self.intrinsic_fn("vec_take_elem");
+                let next_bb = self.new_block();
+                self.set_terminator(TerminatorKind::Call {
+                    func,
+                    args: vec![Operand::Copy(Place::from_local(vec_local)), index],
+                    destination: Place::from_local(local),
+                    target: Some(next_bb),
+                });
+                self.cur_bb = next_bb;
+            }
             Statement::Assign(id, expr, release_old) => {
                 let rhs_ty = expr_type(expr, self.ctx);
                 let (local, var_ty) = self.ensure_var(*id, rhs_ty);
