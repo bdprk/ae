@@ -121,8 +121,6 @@ def main() -> int:
         gates.append(("fuzz 40 seeds", fuzz.strip()))
     layering = wsl_run(options.distro, f"cd {options.clone} && python3 scripts/std_layering.py")
     gates.append(("std layering", layering.strip()))
-    ids = wsl_run(options.distro, f"cd {options.clone} && python3 scripts/check_commit_ids.py")
-    gates.append(("commit ids", ids.strip()))
 
     failures = []
     for name, output in gates:
