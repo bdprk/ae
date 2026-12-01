@@ -768,8 +768,8 @@ mod tests {
 
     #[test]
     fn forfeit_declaration_consumes_the_source_root() {
-        // ADR-0250 rung 1: `let v3 = v2.name;` moves the field and forfeits
-        // the whole source binding, so the drop pass sees v2 moved.
+        // ADR-0250: `let v3 = v2.name;` moves the field; the field-specific
+        // forfeit keeps v2 initialized for its remaining fields.
         let expr = Expr::Field(
             Box::new(Expr::Variable(2, Type::Struct(0), 0, 0)),
             "name".to_owned(),
