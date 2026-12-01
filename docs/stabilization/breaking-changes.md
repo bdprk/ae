@@ -91,7 +91,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 
 ### B8. P4.5 package manager: MVS solver + registry + offline
 - **Current:** path dependencies and local-directory registries work end to end: `ae publish` writes `<name>-<version>.aepkg`, dependency tables accept `{ registry = "<dir>", version = "<range>" }`, the resolver selects the minimum satisfying version (MVS), and the lock pins the archive SHA-256. `ae vendor` copies path dependencies for a source drop. The requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges.
-- **Target:** HTTP registry protocol v1, multi-constraint diamond aggregation, `--offline` enforcement against missing cache archives.
+- **Target:** local-directory registry resolution including diamond MVS is the 1.0 surface; HTTP registry transport, signing and git dependencies move to 1.x. `--offline` is accepted and v1 never opens a network connection; a missing pinned archive fails closed.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
 
