@@ -1,0 +1,9 @@
+// B10: drain helpers over both concrete readers.
+use "../../std/std/io/reader.ae";
+
+fn main() {
+    var first = reader_new("hello\nworld", 3, 8);
+    print(reader_read_all(&mut first));
+    var second = buf_reader_new("second", 2, 8);
+    print(buf_reader_read_all(&mut second));
+}

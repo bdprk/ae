@@ -227,3 +227,21 @@ impl BufReader {
         return self.buf_pos >= len(self.buf) && self.src_pos >= len(self.src);
     }
 }
+
+// Drain a reader to end-of-stream. Chunked reads keep memory bounded by the
+// reader's configured chunk; the result is the exact concatenation.
+pub fn reader_read_all(r: &mut ByteReader) -> string {
+    var parts = strvec_new();
+    while !r.eof() {
+        push(parts, r.read(65536));
+    }
+    return join(parts, "");
+}
+
+pub fn buf_reader_read_all(r: &mut BufReader) -> string {
+    var parts = strvec_new();
+    while !r.eof() {
+        push(parts, r.read(65536));
+    }
+    return join(parts, "");
+}
