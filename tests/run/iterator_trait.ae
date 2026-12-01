@@ -1,19 +1,29 @@
 use "../../std/core/iter.ae";
 
-fn step_iter[T: Iterator](it: T) -> Option[i64] {
-    return next(it);
+fn step_iter[T: Iterator](it: &mut T) -> Option[i64] {
+    return it.next();
 }
 
 fn main() {
-    let r = Range { current: 5, end: 10 };
-    let first = step_iter[Range](r);
+    var r = Range { current: 5, end: 10 };
+    let first = step_iter[Range](&mut r);
     match first {
         Option::Some(val) => {
             assert(val == 5);
+        }
+        Option::None => {
+            assert(false);
+        }
+    }
+    let second = step_iter[Range](&mut r);
+    match second {
+        Option::Some(val) => {
+            assert(val == 6);
             print("ITERATOR TRAIT SUCCEEDED\n");
         }
         Option::None => {
             assert(false);
         }
     }
+    print(r.remaining());
 }

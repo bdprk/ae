@@ -71,8 +71,10 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 - `std/std/io/reader.ae` — the chunked `ByteReader` and concrete `BufReader`
   with `read`/`read_line`/`eof`; `std/std/io/file_reader.ae` adds a file
   cursor.
-- `std/core/iter.ae` — the `Iterator` trait, `Range` struct and the advancing
-  `Range` surface (`next_value`, `remaining`, `collect_remaining`).
+- `std/core/iter.ae` — the `Iterator` trait (`next(&mut self) -> Option[i64]`),
+  the `Range` struct with `impl Iterator for Range`, and the inherent
+  `Range` surface (`next_value`, `remaining`, `collect_remaining`) that
+  delegates to the same cursor.
 - `std/std/sync/chan.ae` — `Chan[bool]` and `Chan[f64]` wrappers over the i64
   channel primitive. f64 payloads cross as exact IEEE-754 bit patterns through
   `std/std/sync/bits.ae` (`f64_to_bits`/`bits_to_f64`), pinned by

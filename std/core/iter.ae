@@ -2,7 +2,7 @@
 // Core Iterator Trait Specification & Range Iterator (M1.8)
 
 pub trait Iterator {
-    fn next(it: T) -> Option[i64];
+    fn next(&mut self) -> Option[i64];
 }
 
 pub struct Range {
@@ -11,20 +11,7 @@ pub struct Range {
 }
 
 impl Iterator for Range {
-    fn next(it: Range) -> Option[i64] {
-        if it.current < it.end {
-            return Option[i64]::Some(it.current);
-        }
-        return Option[i64]::None;
-    }
-}
-
-// The trait `next` takes its receiver by value, so it can report the current
-// value but cannot advance the range. This inherent surface is the first
-// advancing rung: `next_value` advances `current`, `remaining` reports the
-// count left, and `collect_remaining` drains the range into a vector.
-impl Range {
-    pub fn next_value(&mut self) -> Option[i64] {
+    fn next(&mut self) -> Option[i64] {
         let current = self.current;
         let end = self.end;
         if current < end {
@@ -32,6 +19,15 @@ impl Range {
             return Option[i64]::Some(current);
         }
         return Option[i64]::None;
+    }
+}
+
+// The inherent surface stays the ergonomic spelling for a concrete `Range`;
+// it advances through the same `Iterator::next` implementation, so mixing
+// both names on one value sees one cursor.
+impl Range {
+    pub fn next_value(&mut self) -> Option[i64] {
+        return self.next();
     }
 
     pub fn remaining(&self) -> i64 {
@@ -47,7 +43,7 @@ impl Range {
         var values: Vec[i64] = vec[];
         var done = false;
         while !done {
-            match self.next_value() {
+            match self.next() {
                 Option::Some(value) => {
                     push(values, value);
                 }
