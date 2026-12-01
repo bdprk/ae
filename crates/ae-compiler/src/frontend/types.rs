@@ -104,6 +104,11 @@ impl Parser<'_> {
                 Ok(Type::Shared(self.ctx.intern_shared(elem)))
             }
             "vec" | "Vec" => {
+                // Roadmap D3: the 1.0 edition accepts only `Vec[T]`; 0.x
+                // packages keep the lowercase spelling during migration.
+                if name == "vec" && self.ctx.current_edition().requires_canonical_containers() {
+                    return Err(self.fail("the lowercase 'vec' spelling is not available in edition 2026; write 'Vec[T]' (run `ae fix --migrate` to rewrite old sources)"));
+                }
                 // `vec` alone is the i64 vector; `vec[T]` names any
                 // supported element type (string or a Copy non-borrow type).
                 if *self.current() != Kind::LBracket {
@@ -114,6 +119,9 @@ impl Parser<'_> {
                 Ok(Type::Vector(self.ctx.intern_vector_elem(elem_ty)))
             }
             "map" | "Map" => {
+                if name == "map" && self.ctx.current_edition().requires_canonical_containers() {
+                    return Err(self.fail("the lowercase 'map' spelling is not available in edition 2026; write 'Map[K, V]' (run `ae fix --migrate` to rewrite old sources)"));
+                }
                 // The key is always a string; the value is a scalar or, since
                 // the container ladder's string rung, an owned string.
                 self.take(Kind::LBracket)?;

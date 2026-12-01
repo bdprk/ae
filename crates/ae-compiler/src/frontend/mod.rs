@@ -7,6 +7,8 @@ use std::rc::Rc;
 pub(crate) use ae_ty::Type;
 pub(crate) use ae_ty::{FloatTy, IntTy};
 mod parser;
+mod edition;
+pub use edition::Edition;
 mod route_marks;
 mod route_body_expr;
 mod route_body_stmt;
@@ -76,6 +78,10 @@ pub struct CompileContext {
     /// warning to one line per name per compilation.
     deprecated_fns: HashSet<String>,
     warned_deprecated: HashSet<String>,
+    /// Grammar edition of the file currently being parsed. The loader sets
+    /// this per package source root (roadmap D3); bare-file compilation and
+    /// unit tests default to the legacy grammar.
+    current_edition: Edition,
 }
 
 impl Default for CompileContext {
@@ -97,6 +103,7 @@ impl CompileContext {
             package_imports: PackageImports::default(),
             deprecated_fns: HashSet::new(),
             warned_deprecated: HashSet::new(),
+            current_edition: Edition::default(),
         };
         let i64_id = ctx.intern_vector_elem(Type::Int(IntTy::I64));
         let str_id = ctx.intern_vector_elem(Type::String);
@@ -115,6 +122,20 @@ impl CompileContext {
 
     pub fn with_package_imports(package_imports: PackageImports) -> Self {
         Self { package_imports, ..Self::new() }
+    }
+
+    /// The grammar edition of the file being parsed (roadmap D3).
+    fn current_edition(&self) -> Edition {
+        self.current_edition
+    }
+
+    fn set_current_edition(&mut self, edition: Edition) {
+        self.current_edition = edition;
+    }
+
+    /// The edition a file belongs to, from the longest matching package root.
+    fn edition_for(&self, path: &Path) -> Edition {
+        self.package_imports.edition_for(path).unwrap_or_default()
     }
 
     fn register_extern(&mut self, id: usize, c_name: String, params: Vec<Type>, ret: Type) {

@@ -14,7 +14,7 @@ const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
        ae cache [dir|clear|stats]
-       ae fix --migrate <file.ae>
+       ae fix --migrate <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
        ae deps [source.ae|project]
        ae new <directory>
@@ -626,7 +626,106 @@ fn release_verify(manifest: &str, root: &Path, manifest_path: &Path) -> Result<(
 /// M8.1.04: insert the `use` header for every moved builtin the source calls
 /// (M8.1.03's table). Returns the migrated source and whether anything
 /// changed; a second run sees the header present and reports no change.
+/// Rewrite the lowercase container spellings to the 1.0 names. Tokens make
+/// this parser-aware without a full parse: `vec` is reserved in every
+/// edition, and `map[...]` only rewrites when the bracket holds a top-level
+/// comma (a type argument list), so an index on a user variable named `map`
+/// is never touched. Running it twice is a no-op.
+fn migrate_container_spellings(text: &str) -> Result<(String, bool), String> {
+    let tokens = ae_syntax::lex_diagnostic(text).map_err(|diagnostic| diagnostic.to_string())?;
+    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
+    for (index, token) in tokens.iter().enumerate() {
+        match &token.kind {
+            ae_syntax::Kind::Ident(name) if name == "vec" => edits.push((token.offset, token.end, "Vec")),
+            ae_syntax::Kind::Ident(name) if name == "map"
+                && tokens.get(index + 1).is_some_and(|next| next.kind == ae_syntax::Kind::LBracket) =>
+            {
+                let mut depth = 0usize;
+                let mut has_comma = false;
+                for candidate in &tokens[index + 1..] {
+                    match candidate.kind {
+                        ae_syntax::Kind::LBracket => depth += 1,
+                        ae_syntax::Kind::RBracket => {
+                            depth = depth.saturating_sub(1);
+                            if depth == 0 { break; }
+                        }
+                        ae_syntax::Kind::Comma if depth == 1 => has_comma = true,
+                        _ => {}
+                    }
+                }
+                if has_comma {
+                    edits.push((token.offset, token.end, "Map"));
+                }
+            }
+            _ => {}
+        }
+    }
+    if edits.is_empty() {
+        return Ok((text.to_owned(), false));
+    }
+    edits.sort_by_key(|(start, _, _)| *start);
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (start, end, replacement) in edits {
+        out.push_str(&text[cursor..start]);
+        out.push_str(replacement);
+        cursor = end;
+    }
+    out.push_str(&text[cursor..]);
+    Ok((out, true))
+}
+
+/// `ae fix --migrate <package>`: rewrite every `.ae` file under `src/` and
+/// pin the manifest to edition 2026. Idempotent; returns the number of files
+/// whose contents changed.
+fn migrate_package(directory: &Path) -> Result<(usize, usize), String> {
+    let manifest = if directory.is_dir() { directory.join("ae.toml") } else { directory.to_path_buf() };
+    if !manifest.is_file() {
+        return Err(format!("{}: not a package directory or ae.toml", directory.display()));
+    }
+    let source = fs::read_to_string(&manifest).map_err(|error| format!("{}: {error}", manifest.display()))?;
+    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let mut in_package = false;
+    let mut replaced = false;
+    let mut insert_at = None;
+    for (index, line) in lines.iter_mut().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_package = trimmed == "[package]";
+            if in_package && insert_at.is_none() { insert_at = Some(index + 1); }
+        } else if in_package && trimmed.starts_with("edition") {
+            *line = "edition = \"2026\"".to_owned();
+            replaced = true;
+        }
+    }
+    if !replaced {
+        let at = insert_at.ok_or_else(|| format!("{}: missing [package] table", manifest.display()))?;
+        lines.insert(at, "edition = \"2026\"".to_owned());
+    }
+    let updated = lines.join("
+") + "
+";
+    if updated != source {
+        fs::write(&manifest, updated).map_err(|error| format!("{}: {error}", manifest.display()))?;
+    }
+    let src = manifest.with_file_name("src");
+    let mut files = Vec::new();
+    collect_ae_files(&src, &mut files).map_err(|failure| failure.message)?;
+    let mut changed = 0usize;
+    for file in &files {
+        let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let (migrated, edited) = migrate_source(&text, file)?;
+        if edited {
+            fs::write(file, migrated).map_err(|error| format!("{}: {error}", file.display()))?;
+            changed += 1;
+        }
+    }
+    Ok((changed, files.len()))
+}
+
 fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), String> {
+    let (rewritten, container_changed) = migrate_container_spellings(text)?;
+    let text: &str = &rewritten;
     let mut needed: Vec<&'static str> = Vec::new();
     for (name, module) in ae_compiler::MOVED_BUILTINS {
         // A call spelling: the name followed by `(` after a non-identifier
@@ -653,7 +752,7 @@ fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), String> {
         }
     }
     if needed.is_empty() {
-        return Ok((text.to_owned(), false));
+        return Ok((rewritten, container_changed));
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     // Both sides must be absolute for the component diff to mean anything:
@@ -1073,7 +1172,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if cmd == "fix" {
         let migrate = args.iter().any(|a| a.to_str() == Some("--migrate"));
         if !migrate {
-            return Err(Failure::usage("usage: ae fix --migrate <file.ae>"));
+            return Err(Failure::usage("usage: ae fix --migrate <file.ae|project>"));
         }
         let file = args
             .iter()
@@ -1082,8 +1181,17 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             .find(|a| !a.starts_with('-'))
             .map(PathBuf::from);
         let Some(file) = file else {
-            return Err(Failure::usage("usage: ae fix --migrate <file.ae>"));
+            return Err(Failure::usage("usage: ae fix --migrate <file.ae|project>"));
         };
+        if file.is_dir() || file.file_name().is_some_and(|name| name == "ae.toml") {
+            let (changed, total) = migrate_package(&file)?;
+            if changed == 0 {
+                println!("no changes {} ({total} file(s), edition 2026)", file.display());
+            } else {
+                println!("migrated {changed} of {total} file(s) to edition 2026 in {}", file.display());
+            }
+            return Ok(0);
+        }
         let text = fs::read_to_string(&file)
             .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
         let (migrated, changed) = migrate_source(&text, &file)?;

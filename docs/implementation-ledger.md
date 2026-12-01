@@ -1683,3 +1683,13 @@ Slice 199 (**S1.B/B1 rung 2: canonical container printing**). `TypeDisplay` now 
 `emit-tree` and `emit-mir` all show the 1.0 names while old-edition source can still use the
 lowercase spelling. Diagnostic assertions and the ADR-0235 unit expectations moved to the
 canonical names; the full execution suite stays green.
+
+Slice 200 (**S1.B/B1 rungs 3–4: per-package editions and parser-aware migration**).
+`PackageImports` now carries a `PackageEditions` map, so every source file parses under its own
+package's grammar: a `2026` package rejects the lowercase `vec`/`map` tokens (with a message
+naming `Vec[T]`/`Map[K, V]` and `ae fix --migrate`), accepts `Vec[...]` literals, and still
+consumes a `0.2` dependency that uses `vec[i64]`. `ae fix --migrate <package>` walks `src/`,
+rewrites `vec`→`Vec` and type-position `map[...]`→`Map[...]` from the token stream (a variable
+named `map` and its `map[0]` index survive), updates the manifest edition, and reports
+`no changes` on a second run. Both paths are pinned by `edition_2026_requires_canonical_container_spellings`
+and `fix_migrate_rewrites_container_spellings_and_is_idempotent`; execution suite 398/398.
