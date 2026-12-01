@@ -102,3 +102,5 @@
 | C012 | integer cast truncation/constant range |
 | C013 | left-to-right evaluation |
 | C014 | `?` releases live locals exactly once before publishing the error |
+| C015 | edition 2026 accepts only the canonical container spellings; 0.x keeps lowercase, while the diagnosis names `Vec[T]` and `ae fix --migrate` |
+| C016 | sequential partial field moves keep disjoint Copy fields readable |
