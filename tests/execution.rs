@@ -12723,3 +12723,35 @@ fn capability_fixtures_match_across_backends() {
     }
 }
 
+/// W0101 (ADR-0256): `try_read_file` keeps working but nudges new code toward
+/// `try_read_bytes`/`try_read_text`; std modules wrap it on purpose and stay quiet.
+#[test]
+fn try_read_file_deprecation_warns_outside_std_only() {
+    let path = std::env::temp_dir().join(format!(
+        "ae-w0101-{}-{}.ae",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&path, "fn main() { let r = try_read_file(\"ae-w0101-absent.txt\"); match r { ReadResult::Ok(_) => { print(1); } ReadResult::Err(_) => { print(0); } } }").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&path).output().unwrap();
+    fs::remove_file(path).unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim_end(), "0");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("W0101"),
+        "a user call site must carry the deprecation note: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // The bytes module calls the builtin inside std/, so importing it must not
+    // surface the warning at the user's call sites.
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests").join("run").join("bytes_files.ae");
+    let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&fixture).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("W0101"),
+        "std call sites are exempt: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

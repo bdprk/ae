@@ -720,6 +720,17 @@ impl<'a> Parser<'a> {
                         return Err(self.fail(message));
                     }
                     self.seek_scalar_offset(expression.range.end);
+                    if name == "try_read_file" {
+                        // W0101 (ADR-0256): the unchecked read keeps its
+                        // signature, but new code names what it wants —
+                        // `try_read_bytes` for binary, `try_read_text` for
+                        // validated text. The standard library wraps the
+                        // builtin on purpose, so its own files stay quiet.
+                        let site = self.file.replace('\\', "/");
+                        if !site.contains("/std/") {
+                            eprintln!("ae: {}:{}: warning: try_read_file is deprecated (W0101): use try_read_bytes for binary data or try_read_text for validated UTF-8 (std/alloc/bytes.ae)", line, column);
+                        }
+                    }
                     Ok((match name {
                         "try_read_file" => Expr::TryReadFile(Box::new(operand), ty, line, column),
                         "try_list_dir" => Expr::TryListDir(Box::new(operand), ty, line, column),

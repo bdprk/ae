@@ -54,3 +54,7 @@ Two smaller inconsistencies were worth fixing in the same move:
   `string` is a Rust `String`, so a file with invalid UTF-8 reaches
   `bytes_from_string` lossy there — the known divergence ADR-0253 records.
 - `std/bytes.ae` no longer exists; imports spell `std/alloc/bytes.ae`.
+- The `try_read_file` deprecation is implemented as warning W0101, emitted at the
+  lowering site for call sites outside `std/` (the library wraps the unchecked
+  builtin on purpose). It is a stderr note like W0702: compilation still succeeds,
+  `check --json` is unchanged, and the signature keeps working through 1.x.

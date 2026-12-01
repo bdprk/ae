@@ -40,6 +40,14 @@ The following semantic codes are currently assigned where the corresponding chec
 | `E0701` | An `unsafe fn` or `extern` declaration was called outside `unsafe` |
 | `E0704` | An `unsafe fn` is declared without a doc comment naming its preconditions |
 
+Warnings are text-mode notes on stderr; they do not fail compilation and do not
+appear in `check --json` diagnostics. The current warning codes are:
+
+| Code | Meaning |
+|---|---|
+| `W0101` | `try_read_file` is deprecated: use `try_read_bytes` (binary) or `try_read_text` (validated UTF-8) from `std/alloc/bytes.ae`. Call sites inside the standard library (`std/` modules) are exempt — the library wraps the unchecked builtin on purpose (ADR-0256). |
+| `W0702` | An `unsafe` block whose body contains no unchecked operation (`spec/unsafe.md`). |
+
 `ae explain <CODE>` prints the stable explanation for a code; the text lives in the compiler next to the assignment sites, so a new code without an explanation is a build-time omission the catalog test catches.
 
 Every JSON diagnostic includes `suggestions`, an array of human-readable guidance strings. An empty array means no suggestion is available. Suggestions are not guaranteed edits and must not be applied automatically. The current implementation offers conditional guidance for unsupported string escapes (`E0002`) and immutable local or parameter bindings whose declarations are known (`E0103`); it does not infer the programmer's intent or suggest `var` for loop or pattern bindings.
