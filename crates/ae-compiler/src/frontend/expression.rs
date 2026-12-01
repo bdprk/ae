@@ -329,6 +329,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn check_variable_move(&mut self, id: usize) -> Result<(), ae_span::Diagnostic> {
+        if self.partially_moved.contains(&id) {
+            return Err(self.fail("cannot move a partially moved value; reassign it or move the remaining fields individually"));
+        }
         let defer = self.variable_move_needs_deferral(id)
             .ok_or_else(|| self.fail("cannot move a value while it is borrowed"))?;
         if defer {

@@ -557,15 +557,21 @@ fn eval_stmts(
                     Err(f) => return f,
                 }
             }
-            Statement::DeclareForfeit(id, expr, source, _) => {
+            Statement::DeclareForfeit(id, expr, source, _, field, _) => {
                 // ADR-0250 rung 1: the field read clones its value into the
-                // destination; the source binding is invalidated whole. The
-                // interpreter's release pass treats a Moved slot as empty, so
-                // the moved bytes are freed exactly once (by the destination).
+                // destination; only the moved field of the source struct is
+                // marked Moved, so disjoint Copy fields stay readable.
                 match eval_expr(env, expr, locals, caller_locals, false) {
                     Ok(v) => {
                         locals.insert(*id, v);
-                        locals.insert(*source, Val::Moved);
+                        let updated = match locals.get_mut(source) {
+                            Some(Val::Struct(_, fields)) => {
+                                fields.insert(field.clone(), Val::Moved);
+                                true
+                            }
+                            _ => false,
+                        };
+                        if !updated { locals.insert(*source, Val::Moved); }
                     }
                     Err(f) => return f,
                 }

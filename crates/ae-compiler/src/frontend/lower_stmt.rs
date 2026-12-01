@@ -220,8 +220,8 @@ impl<'a> Parser<'a> {
                                 && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
                             {
                                 self.check_variable_move(*source)?;
-                                self.moved.insert(*source);
-                                Some((*source, *source_ty))
+                                self.partially_moved.insert(*source);
+                                Some((*source, *source_ty, field_name.clone(), ty))
                             } else {
                                 self.seek_scalar_offset(initializer.range.end);
                                 return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
@@ -259,7 +259,7 @@ impl<'a> Parser<'a> {
                         self.check_borrowed_binding(ty)?;
                     }
                     let statement = match forfeit_source {
-                        Some((source, source_ty)) => Statement::DeclareForfeit(slot, value, source, source_ty),
+                        Some((source, source_ty, field_name, field_ty)) => Statement::DeclareForfeit(slot, value, source, source_ty, field_name, field_ty),
                         None => Statement::Declare(slot, value),
                     };
                     (statement, ty)

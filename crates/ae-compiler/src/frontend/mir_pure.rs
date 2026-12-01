@@ -553,7 +553,7 @@ impl<'a> PureMirBuilder<'a> {
             // The backend's `Operand::Move` emits the take helper, which
             // zeroes the source field, so the source struct's later Drop (if
             // the Frees list keeps it) releases nothing twice.
-            Statement::DeclareForfeit(id, expr, _, _) => {
+            Statement::DeclareForfeit(id, expr, _, _, _, _) => {
                 let ty = expr_type(expr, self.ctx);
                 let (local, _) = self.ensure_var(*id, ty);
                 let place = self.lower_place(expr);

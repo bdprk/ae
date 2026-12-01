@@ -62,7 +62,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Decision (2026-12-01, ADR-0249):** the environment-struct model is the 1.0 closure storage rule; M1.4.04 is implemented on both backends. No migration; the escaping-borrow rejection stays.
 
 ### B4. P3.3 ownership: partial moves and per-field drop flags
-- **Current:** fields can never be moved out (`cannot move a field out of a struct`); drop flags are whole-value.
+- **Current:** a local struct's sole owned field can be moved out (`let s = p.field;`) when every other field is Copy and the struct has no Drop impl; disjoint Copy fields remain readable after the move. Other field/vector-element moves stay rejected and drop flags remain whole-value.
 - **Target:** partial move + per-field drop flags as specified in `docs/resource-model.md`.
 - **Decision (2026-12-01, ADR-0250):** field-granular move places with compile-time per-field drop manifests; first rung covers owned fields of local structs on all three execution paths, with vector-element moves and borrowed receivers still rejected.
 - **Corpus:** lifting the restriction only accepts more programs; no existing program changes behavior.
