@@ -240,3 +240,19 @@ fn c015_edition_2026_requires_canonical_containers() {
     let accepted = run(&[std::ffi::OsStr::new("check"), dir.join("old").as_os_str()]);
     assert_eq!(accepted.status.code(), Some(0), "{}", normalized(&accepted.stderr));
 }
+
+/// C016: partial moves are field-granular for a local struct with no Drop:
+/// two owned fields can move one at a time and disjoint Copy fields stay
+/// readable after each move.
+#[test]
+fn c016_partial_field_moves_keep_disjoint_fields() {
+    let dir = case_dir("c016");
+    let path = write_case(
+        &dir,
+        "c016.ae",
+        "struct Pair { first: string, second: string, id: i64 }\nfn main() {\n    let pair = Pair { first: \"alpha\", second: \"beta\", id: 3 };\n    let first = pair.first;\n    let second = pair.second;\n    print(first);\n    print(second);\n    print(pair.id);\n}\n",
+    );
+    let out = run(&[std::ffi::OsStr::new("run"), path.as_os_str()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(normalized(&out.stdout), "alpha\nbeta\n3\n");
+}

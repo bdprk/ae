@@ -33,6 +33,7 @@ The rule for changes:
 | C013 | Binary operands and call arguments evaluate left to right | `c013_evaluation_order_is_left_to_right` |
 | C014 | `?` propagation releases live locals exactly once before publishing the error | `c014_question_propagation_drops_locals_once` |
 | C015 | Edition 2026 rejects the lowercase `vec[T]`/`map[K, V]` spellings while a 0.x package keeps them; the diagnosis names `Vec[T]` and `ae fix --migrate` | `c015_edition_2026_requires_canonical_containers` |
+| C016 | Moving two owned fields out of a local struct one at a time leaves disjoint Copy fields readable | `c016_partial_field_moves_keep_disjoint_fields` |
 
 Not yet frozen (tracked by their own milestones): the diagnostic *codes*
 (`E0xxx`) beyond the ones already asserted in `tests/ui`, the exact float
