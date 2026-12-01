@@ -1,0 +1,50 @@
+// std/alloc/deque.ae
+// A generic double-ended queue over the language vector (P4.1).
+//
+// The deque value IS a `Vec[T]`: the language cannot yet declare a generic
+// struct field of type `vec[T]`, so this module exposes the deque operations
+// over the vector directly instead of wrapping it. Mutation is value-threaded
+// (`deque_push_back`/`deque_push_front`/`deque_pop_back`/`deque_pop_front`
+// take the vector by value and return the updated vector); a caller writes
+// `let next = deque_push_back(items, value); items = next;`.
+//
+// `deque_pop_back`/`deque_pop_front` remove the end element and discard it,
+// exactly like the language's `pop`/`remove_at` statement builtins. Read the
+// element before popping when its value is needed; `deque_len` and
+// `deque_is_empty` observe the current length.
+
+pub fn deque_new[T]() -> Vec[T] {
+    return Vec[];
+}
+
+pub fn deque_push_back[T](items: Vec[T], value: T) -> Vec[T] {
+    var out = items;
+    push(out, value);
+    return out;
+}
+
+pub fn deque_push_front[T](items: Vec[T], value: T) -> Vec[T] {
+    var out = items;
+    insert(out, 0, value);
+    return out;
+}
+
+pub fn deque_pop_back[T](items: Vec[T]) -> Vec[T] {
+    var out = items;
+    pop(out);
+    return out;
+}
+
+pub fn deque_pop_front[T](items: Vec[T]) -> Vec[T] {
+    var out = items;
+    remove_at(out, 0);
+    return out;
+}
+
+pub fn deque_len[T](items: &Vec[T]) -> i64 {
+    return len(items);
+}
+
+pub fn deque_is_empty[T](items: &Vec[T]) -> bool {
+    return len(items) == 0;
+}

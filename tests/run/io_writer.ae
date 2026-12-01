@@ -1,0 +1,45 @@
+// tests/run/io_writer.ae
+// S4.2: the Write trait (Stdout, FileWriter) and the file-backed BufWriter.
+use "../../std/std/io/writer.ae";
+
+fn main() {
+    let wrote = write_string[Stdout](stdout(), "hello");
+    match wrote {
+        WriteResult::Ok(count) => { print(count); }
+        WriteResult::Err(reason) => { print(reason); }
+    }
+
+    let path = "ae_io_writer_fixture.txt";
+    var buffer = buf_writer_new(path);
+    print(buf_writer_is_empty(&buffer));
+    let _first = buf_writer_write(&mut buffer, "alpha");
+    let _second = buf_writer_write(&mut buffer, "beta");
+    print(buf_writer_len(&buffer));
+
+    let flushed = buf_writer_flush(&mut buffer);
+    match flushed {
+        WriteResult::Ok(count) => { print(count); }
+        WriteResult::Err(reason) => { print(reason); }
+    }
+    print(buf_writer_is_empty(&buffer));
+
+    let stored = try_read_file(path);
+    match stored {
+        ReadResult::Ok(text) => { print(text); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+
+    let sink = file_writer_new(path);
+    let appended = write_string[FileWriter](sink, "!");
+    match appended {
+        WriteResult::Ok(count) => { print(count); }
+        WriteResult::Err(reason) => { print(reason); }
+    }
+
+    let updated = try_read_file(path);
+    match updated {
+        ReadResult::Ok(text) => { print(text); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+    let _removed = try_remove_file(path);
+}

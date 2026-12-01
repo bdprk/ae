@@ -1,0 +1,93 @@
+// std/std/io/writer.ae
+// Hosted writer surface (P4.3): the `Write` trait, the stdout sink and a
+// file-backed `BufWriter` over the compiler primitives.
+//
+// The runtime exposes exactly two text sinks: `print` (stdout) and the
+// `try_write_file`/`try_append_file` family (files). There is no stderr
+// primitive, so this module does not invent one; a stderr helper waits for a
+// runtime console split.
+//
+// `BufWriter` accumulates text and flushes one whole-file write. Its write
+// and flush functions take `&mut` because a buffer is mutated in place; the
+// `Write` trait's static dispatch takes its receiver by value (the v1 trait
+// rule), so `BufWriter` intentionally implements no `Write` impl.
+
+pub trait Write {
+    fn write(writer: T, text: string) -> WriteResult;
+}
+
+// The standard-output sink: `print` appends one newline per call.
+#[derive(Copy)]
+pub struct Stdout {
+    tag: i64,
+}
+
+pub fn stdout() -> Stdout {
+    return Stdout { tag: 0 };
+}
+
+impl Write for Stdout {
+    fn write(writer: Stdout, text: string) -> WriteResult {
+        let _tag = writer.tag;
+        print(text);
+        return WriteResult::Ok(len(text));
+    }
+}
+
+// A file sink that appends each write to `path`.
+pub struct FileWriter {
+    path: string,
+}
+
+pub fn file_writer_new(path: &string) -> FileWriter {
+    return FileWriter { path: "" + path };
+}
+
+impl Write for FileWriter {
+    fn write(writer: FileWriter, text: string) -> WriteResult {
+        return try_append_file(writer.path, text);
+    }
+}
+
+// The trait-dispatch entry point, one spelling for every sink.
+pub fn write_string[T: Write](writer: T, text: string) -> WriteResult {
+    return write(writer, text);
+}
+
+// A file buffer: writes accumulate in memory, `buf_writer_flush` writes the
+// whole buffer through `try_write_file` and resets it.
+pub struct BufWriter {
+    path: string,
+    buffer: string,
+}
+
+pub fn buf_writer_new(path: &string) -> BufWriter {
+    return BufWriter { path: "" + path, buffer: "" };
+}
+
+pub fn buf_writer_write(writer: &mut BufWriter, text: string) -> i64 {
+    let written = len(text);
+    writer.buffer = writer.buffer + text;
+    return written;
+}
+
+pub fn buf_writer_len(writer: &BufWriter) -> i64 {
+    return len(writer.buffer);
+}
+
+pub fn buf_writer_is_empty(writer: &BufWriter) -> bool {
+    return len(writer.buffer) == 0;
+}
+
+pub fn buf_writer_flush(writer: &mut BufWriter) -> WriteResult {
+    let result = try_write_file(writer.path, writer.buffer);
+    match result {
+        WriteResult::Ok(written) => {
+            writer.buffer = "";
+            return WriteResult::Ok(written);
+        }
+        WriteResult::Err(reason) => {
+            return WriteResult::Err("" + reason);
+        }
+    }
+}
