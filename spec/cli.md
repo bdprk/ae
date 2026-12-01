@@ -30,6 +30,8 @@ edition.
 
 `emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
 `emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`,
+`--offline` is accepted by `check`/`build`/`run`/`test`; v1 registries are local directories, so resolution never opens a network connection and a missing pinned archive fails closed.
+
 `bindgen`, `release` and `explain` are tooling surfaces. They
 are versioned with the toolchain but are not covered by the 1.0 language
 promise.

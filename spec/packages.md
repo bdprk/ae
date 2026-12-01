@@ -109,3 +109,6 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 | M3.4 | Manifest/lock/MVS/hash verification + dependency resolution test suite green |
 | M3.5 | Package-level compilation participates in the interface-summary cache: modifying one dependency's function body recompiles exactly that package |
 | M3.6 | `ae new/add/update/publish` + registry prototype; a new user completes a CLI app with 2 dependencies in 5 minutes |
+
+
+`--offline` is accepted by check/build/run/test. V1 registries are local directories; resolution never opens a network connection, and a missing pinned archive fails closed.
