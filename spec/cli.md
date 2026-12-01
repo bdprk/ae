@@ -12,6 +12,7 @@ edition.
 | `ae build [project] -o <out>` | compile an executable (or `--shared` library) |
 | `ae run [project] [-- <args>]` | build and run |
 | `ae test [project] [filter]` | run `src/test.ae` through the harness |
+| `ae bench [project]` | run `benches/*.ae` (or one file) and print per-file wall-clock |
 | `ae check [project]` | type-check only; `--json` / `--render` are diagnostic views |
 | `ae fmt [--check]` | format a file or a package tree |
 | `ae vet [project]` | `fmt --check` plus a full check pass |
