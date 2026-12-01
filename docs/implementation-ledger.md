@@ -1729,3 +1729,9 @@ Slice 206 (**S3.3 first rung: `ae clean`, `ae vet`, CLI contract**). The command
 `ae clean` (cache clear) and `ae vet` (format check over the package tree followed by a full
 frontend check), both wired into the stable-command allowlist. `spec/cli.md` records the
 stable verbs, the unstable `emit-*` surface, exit codes 0/1/2 and the stdout/stderr contract.
+
+Slice 207 (**S4.2/B5 first rung: `Bytes` and the checked read face**). `std/alloc/bytes.ae`
+adds the byte-buffer `Bytes` wrapper with construction, length, emptiness, slicing and
+`as_text`; `std/std/fs.ae` adds `read_bytes` and `read_to_string` (UTF-8 validation before the
+`ReadResult::Ok`). `bytes_string_split.ae` pins the surface on legacy, `--pure` and `--interp`.
+Native `Vec[u8]` storage and the compile-time String/Bytes distinction remain the next rung.

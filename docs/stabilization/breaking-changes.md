@@ -68,10 +68,11 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Migration:** none; the old restriction stays a valid style.
 
 ### B5. P4.3 String/Bytes split (D2)
-- **Current:** `string` is a byte container with UTF-8 checked at character operations; `read_file` returns bytes in a `string`.
-- **Target:** `Bytes` (`Vec[u8]` newtype) for raw bytes; `String` guarantees UTF-8 at construction; `fs::read` → `Bytes`, `fs::read_to_string` → validated `String`.
+- **Current:** `std/alloc/bytes.ae` provides the `Bytes` wrapper (`bytes_new`, `bytes_from_text`, `length`, `is_empty`, `slice_bytes`, `as_text`); `std/std/fs.ae` provides `read_bytes` and a UTF-8-validating `read_to_string`. `string` remains the byte container at runtime.
+- **Target:** native `Vec[u8]` backing for `Bytes` and compile-time UTF-8 distinction between `String` and `Bytes`.
 - **Corpus:** every `read_file`/`read_file_bytes` caller and every `string` literal is affected semantically but not syntactically (String remains `string`).
 - **Migration:** `ae fix --migrate` maps `read_file` → `read_file_bytes` where the value feeds byte operations; text paths keep `read_to_string`.
+- **Rung landed (2026-12-01):** `bytes_string_split.ae` pins Bytes construction/slicing and the checked read face on legacy, `--pure` and `--interp`.
 
 ### B6. P4.4 Iterator
 - **Current:** `for x in v` is a statement; no adapters.

@@ -8,6 +8,7 @@
 // reads at the use site.
 
 use "./io_error_kind.ae";
+use "../core/utf8.ae";
 
 pub fn read_text(path: &string) -> ReadResult {
     return try_read_file(path);
@@ -81,4 +82,26 @@ pub fn write_text_in(dir: &string, name: &string, text: &string) -> WriteResult 
         StatusResult::Err(_reason) => {}
     }
     return try_write_file(path_join(dir, name), text);
+}
+
+
+// D2/B5: the byte-exact read face. `read_bytes` returns the builtin's byte
+// vector unchanged; `read_to_string` validates UTF-8 before reporting text.
+pub fn read_bytes(path: &string, offset: i64, max_bytes: i64) -> BytesResult {
+    return try_read_file_bytes(path, offset, max_bytes);
+}
+
+pub fn read_to_string(path: &string) -> ReadResult {
+    let result = try_read_file(path);
+    match result {
+        ReadResult::Ok(text) => {
+            if is_utf8(text) {
+                return ReadResult::Ok("" + text);
+            }
+            return ReadResult::Err("invalid UTF-8");
+        }
+        ReadResult::Err(reason) => {
+            return ReadResult::Err("" + reason);
+        }
+    }
 }
