@@ -208,12 +208,11 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(initializer.range.end);
                         lowered
                     };
-                    // ADR-0250 first rung: `let dest = source.field` may move
-                    // the one owned field out of a local struct that has no
-                    // Drop impl. The move forfeits the source slot (the
-                    // runtime zeroes its owned fields without releasing) and
-                    // invalidates the whole binding; every other field-move
-                    // shape keeps the whole-struct rejection.
+                    // ADR-0250: `let dest = source.field` moves one owned
+                    // field out of a local struct with no Drop impl. Only that
+                    // field is forfeited; the source's remaining fields
+                    // release at scope exit and the whole source binding may
+                    // not move.
                     let forfeit_source = if self.is_owned(ty)
                         && matches!(&initializer.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
                             if let Expr::Field(base, field_name, _) = &value
