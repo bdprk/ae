@@ -3,6 +3,7 @@ use std::{env, ffi::{OsStr, OsString}, fs, path::{Path, PathBuf}, process::{Comm
 use ae_compiler::{fmt, frontend, harness, sha256};
 mod migrate;
 mod package;
+mod release;
 mod render;
 mod frontend_cache;
 mod bindgen;
@@ -597,85 +598,6 @@ fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Resu
 /// M8.2.02: the release manifest. One `sha256  path` line per file, sorted
 /// by path, relative to the directory. The release pipeline signs this file;
 /// verification recomputes every hash before a tool is trusted.
-fn release_manifest(dir: &Path) -> Result<String, String> {
-    let mut files: Vec<PathBuf> = Vec::new();
-    collect_release_files(dir, dir, &mut files)?;
-    files.sort();
-    let mut out = String::new();
-    for relative in &files {
-        let bytes = fs::read(dir.join(relative))
-            .map_err(|e| format!("cannot read {}: {e}", relative.display()))?;
-        let hash = ae_compiler::sha256::hex(&bytes);
-        let display = relative.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/");
-        out.push_str(&format!("{hash}  {display}
-"));
-    }
-    Ok(out)
-}
-
-fn collect_release_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = fs::read_dir(dir)
-        .map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
-        let path = entry.path();
-        let file_type = entry.file_type()
-            .map_err(|e| format!("cannot inspect {}: {e}", path.display()))?;
-        if file_type.is_dir() {
-            collect_release_files(root, &path, out)?;
-        } else if file_type.is_file() {
-            let relative = path.strip_prefix(root)
-                .map_err(|e| format!("{}: {e}", path.display()))?;
-            out.push(relative.to_path_buf());
-        }
-    }
-    Ok(())
-}
-
-/// Recompute every hash in `manifest` under `root`; a mismatch, a missing
-/// file or a file the manifest does not list fails closed.
-fn release_verify(manifest: &str, root: &Path, manifest_path: &Path) -> Result<(), String> {
-    let mut listed: Vec<PathBuf> = Vec::new();
-    for (index, line) in manifest.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() { continue; }
-        let mut parts = line.split_whitespace();
-        let (Some(expected), Some(relative)) = (parts.next(), parts.next()) else {
-            return Err(format!("manifest line {} is malformed: '{line}'", index + 1));
-        };
-        let path = root.join(relative);
-        let bytes = fs::read(&path)
-            .map_err(|e| format!("manifest lists {relative}, which cannot be read: {e}"))?;
-        let actual = ae_compiler::sha256::hex(&bytes);
-        if actual != expected {
-            return Err(format!(
-                "hash mismatch for {relative}: expected {expected}, observed {actual}"
-            ));
-        }
-        listed.push(PathBuf::from(relative));
-    }
-    let mut on_disk: Vec<PathBuf> = Vec::new();
-    collect_release_files(root, root, &mut on_disk)?;
-    // The manifest itself may sit inside the release directory; it is not an
-    // artifact and never lists itself.
-    let manifest_relative = manifest_path
-        .strip_prefix(root)
-        .ok()
-        .map(Path::to_path_buf);
-    for relative in &on_disk {
-        if Some(relative) == manifest_relative.as_ref() {
-            continue;
-        }
-        if !listed.contains(relative) {
-            return Err(format!(
-                "{} is not listed in the manifest; a release directory must match its manifest exactly",
-                relative.display()
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn locate_message(input: &Path, message: &str) -> String {
     let named = input.display().to_string();
     if message.contains(&format!("{named}:")) {
@@ -1090,7 +1012,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
                 let Some(output) = output else {
                     return Err(Failure::usage("usage: ae release manifest <dir> -o <manifest>"));
                 };
-                let manifest = release_manifest(&dir)?;
+                let manifest = release::release_manifest(&dir)?;
                 fs::write(&output, manifest)
                     .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
                 println!("manifest written to {}", output.display());
@@ -1105,7 +1027,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
                 let root = directory
                     .or_else(|| manifest_path.parent().map(Path::to_path_buf))
                     .unwrap_or_else(|| PathBuf::from("."));
-                release_verify(&manifest, &root, &manifest_path)?;
+                release::release_verify(&manifest, &root, &manifest_path)?;
                 println!("manifest verified: {}", manifest_path.display());
                 return Ok(0);
             }
