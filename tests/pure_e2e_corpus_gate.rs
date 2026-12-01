@@ -46,6 +46,15 @@ fn normalize(message: &str) -> String {
 
 #[test]
 fn pure_mir_c11_pipeline_matches_fixture_output() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(pure_mir_c11_pipeline_matches_fixture_output_body)
+        .expect("spawn pure corpus gate")
+        .join()
+        .expect("pure corpus gate panicked");
+}
+
+fn pure_mir_c11_pipeline_matches_fixture_output_body() {
     let mut paths: Vec<PathBuf> = fs::read_dir(repo_path("tests/run"))
         .expect("read tests/run")
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
