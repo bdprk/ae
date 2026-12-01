@@ -31,8 +31,9 @@ the user-visible breaking-change inventory is
 - **Strings**: `split`/`join`/`lines`/`slice`/`find`/`trim`/`contains`/
   `starts_with`/`ends_with`/`count_lines_with`, plus zero-copy `slice_view` and the
   zero-allocation streaming cursor `tokenize`.
-- **Containers**: `vec[T]`, `map[string, i64]`, `vec[f64]`, `map[string, f64]`;
-  the 1.0 spellings `Vec[T]`/`Map[K, V]` are accepted in type positions.
+- **Containers**: `Vec[T]`/`Map[K, V]` are the 1.0 spellings (types and `Vec[...]` literals);
+  `Bytes` provides the byte-buffer surface and `std::fs` has `read_bytes`/`read_to_string`;
+  the lowercase `vec[T]`/`map[K, V]` forms stay available in 0.x editions with a migration warning.
 - **Concurrency**: `spawn`/`wait`, channels (bounded, rendezvous, `select`),
   `atomic` cells, shared boxes, mutexes with guards, `exec`/`task_spawn`/
   `task_yield`, scoped tasks and a worker pool.
@@ -48,14 +49,16 @@ the user-visible breaking-change inventory is
   (`fn(..)` values crossing the C ABI), `ae build --shared` libraries callable
   from a C host, a Python `ctypes` strided-buffer bridge, and `ae bindgen` for a
   supported C header subset.
-- **Toolchain**: `check`/`build`/`run`/`test`/`fmt`/`doc`/`lsp`, `emit-*`
-  inspection dumps (including `emit-ast`/`emit-tokens`), editions (`0.1`,
+- **Toolchain**: `check`/`build`/`run`/`test`/`fmt`/`vet`/`clean`/`bench`/`doc`/`lsp`,
+  `emit-*` inspection dumps (including `emit-ast`/`emit-tokens`), editions (`0.1`,
   `0.2`, `2026`), `ae fix --migrate`, `ae release manifest/verify`, a
   query-engine rehearsal (`ae cache query`) and conformance/parity gates in CI.
+  `#[stable]`/`#[unstable]` declaration attributes are accepted; unstable calls
+  warn once without changing program output.
 - **Standard library**: `std/core`, `std/alloc` and hosted `std/std` modules,
-  including the `fs`/`path`/`time`/`process`/`io` surfaces and a UTF-8 validator
-  (`is_utf8`, `utf8_error_offset`); the self-hosting compiler records live in
-  `selfhost/compiler` (outside the public std tree).
+  including the `fs`/`path`/`time`/`process`/`io` surfaces, `Bytes`, `Instant`,
+  the `Allocator` contract and a UTF-8 validator (`is_utf8`, `utf8_error_offset`);
+  the self-hosting compiler records live in `selfhost/compiler` (outside the public std tree).
 - **Text helpers**: `std/core/parse.ae` (`parse_float`/`parse_float_or`) and
   `std/core/fmt.ae` (alignment, zero padding, radix, fixed decimals, thousands
   separators, percentages) cover the formatting the language has no format
