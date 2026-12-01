@@ -87,8 +87,8 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Migration:** `ae fix --migrate` rewrites `chan_new` → `Chan[i64]::new` style once the type lands; the old builtins become deprecated for one edition.
 
 ### B8. P4.5 package manager: MVS solver + registry + offline
-- **Current:** path dependencies only; lock verifies SHA-256; no registry.
-- **Target:** SemVer ranges, MVS, registry protocol v1, `--offline`, `ae vendor`.
+- **Current:** path dependencies only; lock verifies SHA-256; the requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges; no registry transport.
+- **Target:** full MVS across registry versions, registry protocol v1, `--offline`, `ae vendor`.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
 

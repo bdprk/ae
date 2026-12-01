@@ -257,27 +257,71 @@ impl std::fmt::Display for Version {
 }
 
 /// An MVS-compatible caret requirement: 0.3 admits 0.3.x but not 0.4.0.
+#[derive(Clone, Copy)]
+enum RequirementOp {
+    /// `1.2` or `^1.2`: the MVS-compatible caret range.
+    Caret,
+    /// `~1.2`: patch-level for a minor.
+    Tilde,
+    /// `>=1.2`, `>1.2`, `<1.2`, `<=1.2`, `=1.2`.
+    GreaterEqual,
+    Greater,
+    Less,
+    LessEqual,
+    Exact,
+}
+
 struct Requirement {
     text: String,
-    minimum: Version,
-    ceiling: Version,
+    op: RequirementOp,
+    version: Version,
+    ceiling: Option<Version>,
 }
 
 impl Requirement {
     fn parse(text: &str) -> Option<Self> {
-        let minimum = Version::parse(text, true)?;
-        let ceiling = if minimum.major > 0 {
-            Version { major: minimum.major + 1, minor: 0, patch: 0 }
-        } else if minimum.minor > 0 {
-            Version { major: 0, minor: minimum.minor + 1, patch: 0 }
+        let text = text.trim();
+        let (op, rest) = if let Some(rest) = text.strip_prefix(">=") {
+            (RequirementOp::GreaterEqual, rest)
+        } else if let Some(rest) = text.strip_prefix("<=") {
+            (RequirementOp::LessEqual, rest)
+        } else if let Some(rest) = text.strip_prefix('>') {
+            (RequirementOp::Greater, rest)
+        } else if let Some(rest) = text.strip_prefix('<') {
+            (RequirementOp::Less, rest)
+        } else if let Some(rest) = text.strip_prefix('=') {
+            (RequirementOp::Exact, rest)
+        } else if let Some(rest) = text.strip_prefix('^') {
+            (RequirementOp::Caret, rest)
+        } else if let Some(rest) = text.strip_prefix('~') {
+            (RequirementOp::Tilde, rest)
         } else {
-            Version { major: 0, minor: 0, patch: minimum.patch + 1 }
+            (RequirementOp::Caret, text)
         };
-        Some(Self { text: text.to_owned(), minimum, ceiling })
+        let version = Version::parse(rest.trim(), true)?;
+        let ceiling = match op {
+            RequirementOp::Caret => Some(if version.major > 0 {
+                Version { major: version.major + 1, minor: 0, patch: 0 }
+            } else if version.minor > 0 {
+                Version { major: 0, minor: version.minor + 1, patch: 0 }
+            } else {
+                Version { major: 0, minor: 0, patch: version.patch + 1 }
+            }),
+            RequirementOp::Tilde => Some(Version { major: version.major, minor: version.minor + 1, patch: 0 }),
+            RequirementOp::GreaterEqual | RequirementOp::Greater | RequirementOp::Less | RequirementOp::LessEqual | RequirementOp::Exact => None,
+        };
+        Some(Self { text: text.to_owned(), op, version, ceiling })
     }
 
     fn contains(&self, version: Version) -> bool {
-        version >= self.minimum && version < self.ceiling
+        match self.op {
+            RequirementOp::Caret | RequirementOp::Tilde => version >= self.version && self.ceiling.is_some_and(|ceiling| version < ceiling),
+            RequirementOp::GreaterEqual => version >= self.version,
+            RequirementOp::Greater => version > self.version,
+            RequirementOp::Less => version < self.version,
+            RequirementOp::LessEqual => version <= self.version,
+            RequirementOp::Exact => version == self.version,
+        }
     }
 }
 
@@ -1008,6 +1052,29 @@ pub(super) fn remove_dependency(input: &Path, alias: &str) -> Result<String, Str
         Err(error) => Ok(format!("removed dependency '{alias}'\n\
             ae.lock is now stale ({error});\n\
             run 'ae update' after removing imports of '{alias}'")),
+    }
+}
+
+#[cfg(test)]
+mod requirement_tests {
+    use super::{Requirement, Version};
+
+    fn v(text: &str) -> Version {
+        Version::parse(text, false).unwrap()
+    }
+
+    #[test]
+    fn range_operators_accept_the_expected_versions() {
+        let caret = Requirement::parse("0.3").unwrap();
+        assert!(caret.contains(v("0.3.0")) && caret.contains(v("0.3.9")) && !caret.contains(v("0.4.0")));
+        let tilde = Requirement::parse("~0.3.1").unwrap();
+        assert!(tilde.contains(v("0.3.5")) && !tilde.contains(v("0.4.0")) && !tilde.contains(v("0.3.0")));
+        let at_least = Requirement::parse(">=0.3").unwrap();
+        assert!(at_least.contains(v("0.4.0")) && !at_least.contains(v("0.2.9")));
+        let below = Requirement::parse("<1.0").unwrap();
+        assert!(below.contains(v("0.9.9")) && !below.contains(v("1.0.0")));
+        let exact = Requirement::parse("=0.3.1").unwrap();
+        assert!(exact.contains(v("0.3.1")) && !exact.contains(v("0.3.2")));
     }
 }
 
