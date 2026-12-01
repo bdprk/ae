@@ -1,3 +1,4 @@
+// covers: R:generics.inference, R:generics.borrow-t
 // P2.5.2: bare generic call-site type inference for &T, &mut T, &[T], &mut [T], vec[T], &vec[T] and &map[K, V].
 
 struct Point {

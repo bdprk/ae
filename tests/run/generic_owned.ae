@@ -1,3 +1,4 @@
+// covers: R:generics.struct-instantiation
 // Owned types through generics (M1.10): strings move into generic
 // constructors and come back out; nested instantiations of the same
 // declaration carry inner owned values; the release machinery handles every

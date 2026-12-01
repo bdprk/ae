@@ -1,3 +1,4 @@
+// covers: R:expressions.evaluation-order, R:semantics.evaluation
 // The ordered mirror (M2.5): the view read precedes the mut call, so it
 // sees the bytes intact — allowed, and nothing reads the view afterwards.
 struct Doc { name: string, note: string }

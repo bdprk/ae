@@ -1,3 +1,4 @@
+// covers: R:stdlib.implemented-surfaces
 // P4.3 hosted `std/time`: the wall-clock face over the compiler's clock
 // builtins. The values themselves are nondeterministic, so the fixture pins
 // the relations a caller relies on instead of the numbers.

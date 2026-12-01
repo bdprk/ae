@@ -1,3 +1,4 @@
+// covers: R:memory.value-classes, R:memory.moves, R:ub.memory-ub
 // ADR-0250 first rung: moving a local struct's only owned field.
 // `Mixed` owns exactly one field (`name`); `id` is Copy. The binding takes
 // the string header and forfeits only that field, so the moved bytes are

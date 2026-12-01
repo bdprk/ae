@@ -26,7 +26,7 @@ The predicate behind the owned class is `TyKind::owned()` in `crates/ae-ty`:
 `string`, `Vec[T]`, `Map[K,V]`, structs, enums, `thread`, `guard`, and
 `task_scope`. That predicate is the single source of truth for three decisions:
 whether assignment/passing moves, whether scope exit releases, and whether
-use-after-move is rejected.
+use-after-move is rejected. [R:memory.value-classes]
 
 ### 1.1 Stack and heap
 
@@ -58,7 +58,7 @@ unless the builtin is a fallible `try_*` form, which returns
 handed out and is used to make allocation-failure paths deterministic; it is a
 test hook, not a memory quota. The allocator's budget accounting is atomic so
 the limit stays exact under concurrent threads, and a user-substituted allocator
-must be thread-safe by contract.
+must be thread-safe by contract. [R:memory.allocation]
 
 ## 2. Ownership and moves
 
@@ -98,7 +98,7 @@ own `string`.
   place, and leaves disjoint fields readable. A moved field is never released by
   its old slot; the remaining fields release at scope exit. Moving vector
   elements, moving fields out of a borrowed or `&mut` receiver, and moving a
-  whole struct after any field move remain rejected.
+  whole struct after any field move remain rejected. [R:memory.moves]
 - `string`, `Vec`, and `Map` handles are also zeroed at runtime when moved or
   released; a null check before each read is a backstop that reports "use of
   moved ..." and exits 1. Structs and enums have **no runtime sentinel**; their
@@ -145,7 +145,7 @@ a borrow cannot be returned, stored, or put in a container. The compiler
 therefore proves only "the borrow does not outlive the source", using the
 call/scope boundary rather than a general lifetime calculus. Raw pointers are
 outside this rule entirely: they are untracked addresses, and their use is
-`unsafe` (see `spec/undefined-behavior.md`).
+`unsafe` (see `spec/undefined-behavior.md`). [R:memory.borrowing]
 
 ## 4. Release and drop order
 
@@ -180,7 +180,7 @@ outside this rule entirely: they are untracked addresses, and their use is
 - **User destructor**: `fn drop(&mut self)` runs at most once, before the
   automatic field releases. It cannot be called directly and cannot be marked
   `pub`. A trap inside a destructor terminates the process immediately; there
-  is no unwinding and no recovery.
+  is no unwinding and no recovery. [R:memory.release-drop]
 
 ### 4.3 Drop elaboration
 
@@ -223,7 +223,7 @@ for a future async runtime or for user-defined synchronization primitives.
 - A thread boundary accepts owned values only. Views, borrows, and raw pointers
   are rejected at `spawn`; a raw pointer captured inside an `unsafe`-constructed
   closure carries the `spec/undefined-behavior.md` obligation.
-- A failed thread records its diagnostic on its handle; `wait` reports it and
+- A failed thread records its diagnostic on its handle; `wait` reports it and [R:memory.concurrency-memory]
   exits 1 after the join. The main thread is unchanged.
 
 ### 5.2 `atomic` cells

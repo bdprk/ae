@@ -6,7 +6,7 @@ Status: target specification for the M2.12 milestone. The current language (2026
 
 ### Hard Rules:
 1. **Unsafe Never Weakens Safe Code**: every guarantee safe code enjoys (ownership, borrow checking, bounds, checked arithmetic, initialization) holds unchanged. `unsafe` only unlocks operations the checker cannot prove; it never disables a check on code the checker can prove.
-2. **The Author Owns the Invariant**: every `unsafe fn` documents its preconditions in a doc comment; every `unsafe {}` block carries a comment naming the invariant that makes it sound. A violation is undefined behavior — the language's safety story (ADR-0205) does not extend across this boundary.
+2. **The Author Owns the Invariant**: every `unsafe fn` documents its preconditions in a doc comment; every `unsafe {}` block carries a comment naming the invariant that makes it sound. A violation is undefined behavior — the language's safety story (ADR-0205) does not extend across this boundary. [R:unsafe.never-weakens]
 3. **No Safe Path to UB**: constructing a dangling pointer, an unaligned reference, or an out-of-bounds view must require `unsafe` (or an `unsafe fn`) somewhere in the program. If a safe spelling reaches UB, that is a compiler bug with the same severity as a borrow-checker false negative.
 4. **Explicitness at Every Boundary**: raw pointers do not convert to references implicitly; `extern "C"` functions are declared, not inferred; `#[repr(C)]` is opt-in per struct. Nothing about the C boundary is ambient.
 5. **Same Semantics on Both Platforms**: an FFI program's observable behavior (exit codes, stdout, file effects) is identical on Windows and Linux; the C backend's generated code already satisfies this for pure code.
@@ -28,7 +28,7 @@ Status: target specification for the M2.12 milestone. The current language (2026
 - `p.offset(n)`, `p.byte_offset(n)` — pointer arithmetic, no bounds reasoning.
 - `ptr::null[T]()`, `p.is_null()` — implemented; `is_null` is safe (it reads nothing).
 - `&v as *const T` / `&mut v as *mut T` — borrows to pointers, safe (an explicit cast); the operand must not be owned.
-- `p as usize` / `usize as *const T` — integer round trips, safe casts; what you do with the result is not.
+- `p as usize` / `usize as *const T` — integer round trips, safe casts; what you do with the result is not. [R:unsafe.raw-pointers]
 
 ### 2.3 Diagnostics
 - Dereferencing outside `unsafe` is rejected: `dereferencing a raw pointer requires 'unsafe'` (E0700).
@@ -43,7 +43,7 @@ A read `p.deref()` — and the writes `ptr_write(p, v)` / `*p = v` — is define
 3. **Alignment.** The address is a multiple of `c_align_of[T]()` — 8 for `i64`, `f64` and pointers, 1 for `bool`, the maximum field alignment for a `#[repr(C)]` struct. Taking `&v` supplies it; only arithmetic and C-supplied pointers can break it.
 4. **Initialization and aliasing.** The bytes hold a value of `T` written earlier, and no tracked borrow that overlaps them is live at the access.
 
-Breaking any of the four is undefined behavior (hard rule 3). Safe code cannot reach a violation: `&owned as *const T` is rejected, a pointer to a moved value is not constructible from safe spellings, and the interpreter's per-slot model traps a same-typed read of a moved or unwritten slot. Nothing checks alignment at runtime, so an `unsafe` block that computes an address owes rule 3 itself.
+Breaking any of the four is undefined behavior (hard rule 3). Safe code cannot reach a violation: `&owned as *const T` is rejected, a pointer to a moved value is not constructible from safe spellings, and the interpreter's per-slot model traps a same-typed read of a moved or unwritten slot. Nothing checks alignment at runtime, so an `unsafe` block that computes an address owes rule 3 itself. [R:unsafe.read-preconditions]
 
 ## 3. `unsafe` Blocks and Functions
 
@@ -62,7 +62,7 @@ unsafe fn poll(fd: i64) -> i64 { ... }   // the whole body is unchecked territor
 
 ### 3.3 Diagnostics
 - `call to unsafe function 'poll' requires 'unsafe'` (E0701) at the call site.
-- An `unsafe` block may not be silent decoration: a block whose body contains no unchecked operation triggers the `unnecessary unsafe` warning (W0702).
+- An `unsafe` block may not be silent decoration: a block whose body contains no unchecked operation triggers the `unnecessary unsafe` warning (W0702). [R:unsafe.blocks-functions]
 
 ## 4. `extern "C"`
 
@@ -82,7 +82,7 @@ extern "C" fn ae_add(a: i64, b: i64) -> i64 { return a + b; }
 ```
 - `#[no_mangle]` keeps the symbol name; without it the name is not emitted as a C-visible symbol.
 - An exposure's body is safe code: the compiler wraps it, so the C side cannot observe an ae panic directly — a trap inside an exposure aborts the process with the runtime's trap diagnostics (same as today).
-- Exposures with `&Struct`/`&mut Struct` parameters or `#[repr(C)]` by-value structs are the only structured crossing points.
+- Exposures with `&Struct`/`&mut Struct` parameters or `#[repr(C)]` by-value structs are the only structured crossing points. [R:unsafe.extern-c]
 
 ## 5. `#[repr(C)]`
 
@@ -91,7 +91,7 @@ extern "C" fn ae_add(a: i64, b: i64) -> i64 { return a + b; }
 - Without the attribute, layout is the compiler's choice (today: declaration order, natural alignment); `#[repr(C)]` is required for any struct crossing the FFI boundary in either direction.
 - A `#[repr(C)]` struct may contain another concrete `#[repr(C)]` struct. A non-`#[repr(C)]` struct field or a field owning storage is rejected; this exception does not make arbitrary structs C-compatible.
 - A `#[repr(C)]` struct must contain at least one field. Empty structs are not a portable C11 type and cannot establish an FFI layout contract.
-- The layout is pinned by a compile-time query pair, `c_size_of[T]()` and `c_offset_of[T]("field")` (each field's byte offset), evaluated in the parser to constants. The `c_` prefix keeps the pair distinct from the generic-borrow convention's user-definable `size_of[T]`; the names belong to the same `#[repr(C)]`/`extern "C"` family.
+- The layout is pinned by a compile-time query pair, `c_size_of[T]()` and `c_offset_of[T]("field")` (each field's byte offset), evaluated in the parser to constants. The `c_` prefix keeps the pair distinct from the generic-borrow convention's user-definable `size_of[T]`; the names belong to the same `#[repr(C)]`/`extern "C"` family. [R:unsafe.repr-c]
 
 #### Scalar size query
 

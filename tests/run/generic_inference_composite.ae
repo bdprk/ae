@@ -1,3 +1,4 @@
+// covers: R:generics.instantiation
 // P2.5.2 composite step: a bare generic call infers a parameter that occurs
 // inside a composite type (`&Box[T]`, `Box[T]`, an enum payload) through the
 // instantiation origin of the argument's concrete type. `Box[T]` itself is

@@ -32,11 +32,11 @@ is repeated here because evaluation order is defined together with precedence.
    a literal or a builtin (`slice`, `trim`, `to_string`, `read_file`, ...) and
    not moved into a binding is released at the end of the statement that
    consumed it. A temporary passed to a borrowed parameter is released after
-   the call returns.
+   the call returns. [R:expressions.evaluation-order]
 6. **Propagation is a statement tail.** `let x = e?;` and `call()?;` evaluate
    `e` first; on `Err`/`None` all live owned locals are released and the value
    is returned; on `Ok`/`Some` the payload is bound or discarded. `?` is not an
-   expression operator and never appears mid-expression.
+   expression operator and never appears mid-expression. [R:expressions.propagation]
 7. **No implicit conversions.** Every arithmetic and comparison operand pair
    must have the same type; mixing `i64` and `f64`, or two integer widths, is a
    type error. Convert explicitly with `as`, `to_f64`, `to_i64`, or `to_string`.
@@ -79,7 +79,7 @@ float literal is `f64`. Narrower integer types (`i8` ... `u64`, `isize`,
   integer is rejected. Unary `!` applies to `bool`.
 - The explicit opt-outs from trapping integer arithmetic are methods:
   `wrapping_*`, `saturating_*`, and `checked_*` (`checked_*` returns
-  `Option[T]`). They are ordinary methods, not operators.
+  `Option[T]`). They are ordinary methods, not operators. [R:expressions.arithmetic]
 
 ### 3.2 Comparison and logic
 
@@ -93,7 +93,7 @@ float literal is `f64`. Narrower integer types (`i8` ... `u64`, `isize`,
 - `&&` and `||` require `bool` operands and short-circuit. `!` negates a
   `bool`.
 - `&`, `|`, `^`, `<<`, `>>` require two integers of the same width. Shifts by
-  a negative count or a count at least the operand width trap.
+  a negative count or a count at least the operand width trap. [R:expressions.comparison-logic]
 
 ### 3.3 String concatenation
 
@@ -138,7 +138,7 @@ Full grammar: `spec/grammar.md` §6.2. Examples: `-a * b` is `(-a) * b`;
 - `to_f64(n)`: `i64 -> f64`; succeeds only when `|n| <= 2^53`. `to_i64(x)`:
   `f64 -> IntResult`, accepting only finite exact integers in the `i64` range.
   `to_string(v)` renders integers, floats, chars, and strings with the canonical
-  spellings. These are builtin functions, not implicit coercions.
+  spellings. These are builtin functions, not implicit coercions. [R:expressions.casts]
 
 ## 5. Calls
 
@@ -163,7 +163,7 @@ Full grammar: `spec/grammar.md` §6.2. Examples: `-a * b` is `(-a) * b`;
   `extern "C"` declaration requires an enclosing `unsafe` block (E0701).
 - A bare statement whose expression is a call must end with `?` unless it is a
   statement builtin or the call returns unit; otherwise the compiler rejects
-  it. There is no other expression-statement form.
+  it. There is no other expression-statement form. [R:expressions.calls]
 
 ## 6. Indexing
 
@@ -180,7 +180,7 @@ Full grammar: `spec/grammar.md` §6.2. Examples: `-a * b` is `(-a) * b`;
   of the chain, so bind the inner vector to a name first. Indexing a map
   (`m[k]`) is a read rejection; `map_get(m, k)` returns `IntResult`/`FloatResult`.
 - Array and vector indices are `i64`-compatible integers; a float index is
-  E0201.
+  E0201. [R:expressions.indexing-field-access]
 
 ## 7. Field access and method receivers
 
@@ -247,7 +247,7 @@ Rules:
   element; a string view is copied in. `v[i]` of an owned element is a
   read-only view, not a movable place.
 - Literal length is at most 65536; an empty literal is `vec[]` (the `Vec[]`
-  spelling is the canonical equivalent in edition 2026).
+  spelling is the canonical equivalent in edition 2026). [R:expressions.literals]
 
 ## 10. `if`, `while`, and `match` are statements
 
@@ -261,7 +261,7 @@ Rules:
   the enclosing block releases. Arms must be exhaustive; `break`/`continue`
   inside an arm apply to the enclosing loop.
 - `unsafe { ... }` is a statement scope, not an expression; it produces no
-  value.
+  value. [R:expressions.statement-forms]
 
 ## 11. Borrow arguments
 
@@ -279,7 +279,7 @@ A call argument may borrow a place instead of moving or copying it:
   cast `&x as *const T` / `&mut x as *mut T`. The operand is a bare local
   variable, never an owned value.
 - Borrowing a moved or immutable place is rejected (E0102/E0103). A borrow
-  cannot be stored in a `let` or returned (`-> &T` is rejected).
+  cannot be stored in a `let` or returned (`-> &T` is rejected). [R:expressions.borrow-arguments]
 
 ## 12. Propagation (`?`)
 

@@ -1,3 +1,4 @@
+// covers: R:iterators.for-desugar
 // tests/run/for_range.ae
 // S4.2/B6 final rung: `for x in range` desugars to `Range::next_value`.
 use "../../std/core/iter.ae";

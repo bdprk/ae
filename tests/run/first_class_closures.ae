@@ -1,3 +1,4 @@
+// covers: R:closures.capturing-environment
 fn dbl(x: i64) -> i64 {
     return x * 2;
 }

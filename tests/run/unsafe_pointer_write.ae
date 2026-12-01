@@ -1,3 +1,4 @@
+// covers: R:unsafe.read-preconditions, R:ub.memory-ub
 // M2.12 slice 3 (spec/unsafe.md 2.2): `&mut v as *mut T` takes a mutable
 // pointer to a `var` local, and `*p = value;` writes through it — inside
 // `unsafe` only, and only for pointees that can neither move nor release.

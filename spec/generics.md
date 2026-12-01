@@ -5,10 +5,10 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Explicit or Argument-Inferred Call Arguments**: explicit type arguments are always accepted (`identity[i64](41)`, `Pair[string, i64]`). A bare generic function call infers a type parameter when that parameter is determined by at least one argument matching `T`, `&T`, `&mut T`, `&[T]`, `&mut [T]`, or `vec[T]` (`identity(41)`, `read_x(&pt)`, `slice_len(&vi)`, `set_first(&mut mv, 99)`, `vec_len(vec[10, 20])`); repeated occurrences must agree. Return-only parameters, `map[K, V]`, and generic type constructors do not participate in inference, so calls that still lack a parameter are rejected with the explicit-type-argument remedy.
+1. **Explicit or Argument-Inferred Call Arguments**: explicit type arguments are always accepted (`identity[i64](41)`, `Pair[string, i64]`). A bare generic function call infers a type parameter when that parameter is determined by at least one argument matching `T`, `&T`, `&mut T`, `&[T]`, `&mut [T]`, or `vec[T]` (`identity(41)`, `read_x(&pt)`, `slice_len(&vi)`, `set_first(&mut mv, 99)`, `vec_len(vec[10, 20])`); repeated occurrences must agree. Return-only parameters, `map[K, V]`, and generic type constructors do not participate in inference, so calls that still lack a parameter are rejected with the explicit-type-argument remedy. [R:generics.inference]
 2. **One Argument List, One Layout**: `Pair[string, i64]` is the same type everywhere — freely assignable, passable, returnable. Different argument lists are different types and never interchangeable.
 3. **Check at Declaration and Instantiation**: declaration-site checks validate built-in constraint tightening and trait method calls on `T` (even for unused generics), and every generic body is fully type-checked *after* substitution with the actual arguments; errors point at expressions in the generic body itself.
-4. **No Recursive Layouts**: struct and enum names are not registered inside their own bodies, so `struct Node[T] { next: Node[T] }` is rejected — self-referential sizes cannot exist.
+4. **No Recursive Layouts**: struct and enum names are not registered inside their own bodies, so `struct Node[T] { next: Node[T] }` is rejected — self-referential sizes cannot exist. [R:generics.layout-and-checks]
 
 ### Non-Goals (this version):
 - No user-defined traits as constraints: the four built-in constraint names are fixed and not extensible.
@@ -19,19 +19,19 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 
 - Written after the name: `struct Pair[K, V]`, `enum Either[T, U]`, `fn identity[T](x: T) -> T`.
 - Single uppercase letters (`T`, `U`, `K`, `V`), at most 8 per declaration, no duplicates.
-- `main` cannot be generic.
+- `main` cannot be generic. [R:generics.parameter-rules]
 
 ## 3. Generic Structs
 
 `struct Pair[K, V] { left: K, right: V }` — the declaration produces no layout; only an instantiation (`Pair[string, i64] { left: "a", right: 1 }`) is a concrete struct.
 
 - Type arguments may be any nameable type: scalars, `string`, `vec`, `vec[string]`, `map[string, i64]`, structs, enums, or nested instantiations (`Pair[string, Pair[string, string]]`). This is more lenient than generic enums — enum payloads accept only flat types (no mutable layouts), while struct fields naturally hold nested structs.
-- Field access, field assignment, move, and drop rules are the concrete ones per instantiation: owned fields are borrowed, never moved out; `p.right = value;` releases the old value first and **owns** the written value afterwards (an owned variable on the right side is consumed); scope exit releases fields according to the instantiated types.
+- Field access, field assignment, move, and drop rules are the concrete ones per instantiation: an owned field of a local struct with no `Drop` impl may be moved out under the ADR-0250 partial-move rule (the moved field is forfeited in place and disjoint fields stay readable); `p.right = value;` releases the old value first and **owns** the written value afterwards (an owned variable on the right side is consumed); scope exit releases the fields that remain initialized, according to the instantiated types. [R:generics.struct-instantiation]
 - `pub struct Pair[K, V]` imports like any `pub` item; each program supports at most 256 struct types (regular + all instantiations).
 
 ## 4. Generic Enums
 
-`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` — same parameter rules as structs; payloads may be type parameters or fixed flat types. `()` is a valid payload and carries no value, so a variant whose only payload is unit is written without bindings (`Result::Ok =>`); `Result[(), string]` is exactly the `StatusResult` family (ADR-0233).
+`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` — same parameter rules as structs; payloads may be type parameters or fixed flat types. `()` is a valid payload and carries no value, so a variant whose only payload is unit is written without bindings (`Result::Ok =>`); `Result[(), string]` is exactly the `StatusResult` family (ADR-0233). [R:generics.enum-payloads]
 
 - Construction names the instantiation: `Option[string]::Some("x")`, `Either[string, i64]::Both("n", 3)`.
 - `match` uses the **declaration name** (`Option::Some(v)`); the binding's actual type comes from the matched value (see `spec/patterns.md`).
@@ -46,7 +46,7 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 
 - **Call-site argument inference (P2.5.2):** a bare generic call infers each type parameter `T` from arguments matching `T` (direct value), `&T`, `&mut T`, `&[T]` (from `vec[T]`, fixed array, or slice window), `&mut [T]`, or `vec[T]`. Different parameters infer independently, fixed parameters still check normally, and repeated uses of `T` must accept the same concrete type. The implementation lowers arguments once, instantiates through the same cache as an explicit call, and performs the ordinary post-instantiation argument, borrow/mutability, and body checks (`&mut T` / `&mut [T]` still require mutable bindings and reject aliasing mutable borrows). Return-only type parameters, `map[K, V]`, and generic struct/enum constructors still require explicit type arguments.
 - Mismatched argument counts or types error at the call site. Body errors point at the declaration-site expressions (e.g. `'+' requires two strings` inside the generic body).
-- The same argument list is instantiated once and cached: `identity[i64]` is the same C function everywhere.
+- The same argument list is instantiated once and cached: `identity[i64]` is the same C function everywhere. [R:generics.instantiation]
 - Type parameters flow into other generics: `fn double_wrap[T](x: T) -> Option[T] { let inner = wrap[T](x); return inner; }` resolves under the current substitution table.
 - `pub fn` generics instantiate **across files**: instantiation treats the declaration file as the "current file", so the body may call the declaration file's private functions and types.
 - Direct or indirect self-instantiation with the same argument list is rejected at the cycle closure (`is already being instantiated with these type arguments`); recursion with differing arguments is permitted.
@@ -62,7 +62,7 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 | `vec[string]` | `&vec[string]` | `size_of[vec[string]](&words)` | `len`, indexing (view), `for x in v`, re-borrowing |
 
 - Call-site shape follows the concrete type exactly as non-generic calls do: views passed directly, vector borrows written with `&`. Nothing is moved; the original stays readable and writable after the call.
-- Instantiating `&T` with a type that has no read-only borrow (`i64`, `bool`, structs, enums, maps, arrays) reports `has no read-only borrow` at the instantiation site; writing `&T` in a non-generic function reports `unsupported borrow type`.
+- Instantiating `&T` with a type that has no read-only borrow (`i64`, `bool`, structs, enums, maps, arrays) reports `has no read-only borrow` at the instantiation site; writing `&T` in a non-generic function reports `unsupported borrow type`. [R:generics.borrow-t]
 - `&vec` / `&vec[string]` re-borrow into another read-only parameter (`fn outer(v: &vec) { return inner(&v); }`); mismatched forwarding (`&vec[string]` to `&vec`) is rejected.
 - **Known shape limitation**: nesting one `&T` template call inside a generic body varies its call syntax with `T` (`string` passes bare, `vec` needs `&`) — reliable only for the `string` shape today; other shapes separate into concrete functions.
 
@@ -82,7 +82,7 @@ Four built-in constraints with fixed names:
 Checked at two levels, **both of which only reject, never permit**:
 
 1. **Call site**: the argument type must be in the constraint's allowlist; the error lists the permitted types. Applies across files for `pub fn`.
-2. **Declaration site**: for constrained functions, the **intersection** of all constraint allowlists is the valid set; the body is scanned for operations applied to type parameters, and if a valid type does not support such an operation, the declaration is rejected (`the constraint still admits bool, which does not support it`). Conservative by design: only identifiers immediately adjacent to operation tokens are examined; call results, subscripts, fields, and indeterminate locals are skipped — **false negatives are permitted** (the instantiation check still catches them), **false positives are not**.
+2. **Declaration site**: for constrained functions, the **intersection** of all constraint allowlists is the valid set; the body is scanned for operations applied to type parameters, and if a valid type does not support such an operation, the declaration is rejected (`the constraint still admits bool, which does not support it`). Conservative by design: only identifiers immediately adjacent to operation tokens are examined; call results, subscripts, fields, and indeterminate locals are skipped — **false negatives are permitted** (the instantiation check still catches them), **false positives are not**. [R:generics.constraints]
 
 Unknown constraints (`T: Printable`), duplicate constraints (`T: Add + Add`), and constraints on structs/enums are rejected at the declaration site.
 

@@ -62,9 +62,9 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
 | `std/alloc/allocator.ae` | `Allocator`, `SystemAllocator`, `system_allocator`, `allocator_alloc`, `allocator_free`, `allocator_allocate`, `allocator_deallocate` | stable 1.0 | B9. `align` is currently ignored (SA-5); raw `allocator_alloc/free` duplicate the generic trait entry points (SA-5). |
-| `std/alloc/bytes.ae` | `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_is_utf8`, `bytes_as_text`, `bytes_to_string` | stable 1.0 | B5. `Bytes` is the compiler alias for `Vec[u8]`; the nominal newtype stays 1.x and must not change the 1.0 identity (see §5). |
+| `std/alloc/bytes.ae` | `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_is_utf8`, `bytes_as_text`, `bytes_to_string` | stable 1.0 | B5. `Bytes` is a nominal `pub struct Bytes { data: Vec[u8] }`, distinct from both `String` and `Vec[u8]`; the `data` field is an implementation detail. |
 | `std/alloc/box.ae` | `Box[T]`, `box_new`, `box_get`, `box_slot`, `box_take`, `box_free` | unstable | Owned read-back is not implemented, `box_slot` exposes a raw pointer, and `Box` has no `Drop` release (scope exit leaks unless `box_free` is called). Promote after the deref-view and drop work. |
-| `std/alloc/rc.ae` | `Rc[T]`, `rc_new`, `rc_clone`, `rc_get`, `rc_count`, `rc_slot` | unstable | Last drop frees the slot without dropping the pointee: owned `T` leaks (SA-6). Raw `rc_slot` is not a stable shape. |
+| `std/alloc/rc.ae` | `Rc[T]`, `rc_new`, `rc_clone`, `rc_get`, `rc_count`, `rc_slot` | unstable | Last drop drops the pointee in place before freeing the slot; raw `rc_slot` is not a stable shape. |
 | `std/alloc/map.ae` | `Counter` with `new/bump/add/count/total/top/words` | unstable | A word-frequency convenience, not a `Map[K,V]` API. Rename or move under a text/statistics module. |
 | `std/alloc/default.ae` | `Reset` trait | unstable | Trait belongs in `core`; incomplete (i64/bool/string only). |
 | `std/alloc/fmt.ae` | `Display` trait | unstable | Trait belongs in `std::fmt`; i64/bool only. |
@@ -254,8 +254,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
   and the `Box`/`Rc` wrappers. Moving them to official extension packages
   or completing their missing work is a 1.x path unless SA-5/SA-6/SA-7
   promote them before the freeze.
-- The nominal `Bytes`/`String` newtypes remain 1.x work per ADR-0248/B5; the
-  1.0 promise is the `Bytes` = `Vec[u8]` alias and the checked text
-  conversion over it.
+- `Bytes` is the nominal byte-buffer struct in 1.0 (ADR-0251); the validated
+  nominal `String` newtype remains 1.x work. The 1.0 text type is `string`
+  with the checked boundary conversion over `Bytes`.
 - Test scaffolding (`std/std/test/fake_*`, `std/core/io_adapter.ae`) is not a
   public testing framework in 1.0.

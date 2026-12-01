@@ -1,3 +1,4 @@
+// covers: R:types.references, R:closures.capture-modes-loans, R:memory.borrowing, R:ub.safe-guarantees
 // Borrow matrix, positive faces (M2.5 L0 baseline): two shared views of one
 // base coexist for reads (§3.1), and a view created before a loop stays
 // readable inside it across the back edge, next to the cursor's own borrow

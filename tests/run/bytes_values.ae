@@ -1,3 +1,4 @@
+// covers: R:stdlib.layering, R:stdlib.implemented-surfaces, R:bytes.std-surface
 // `bytes(s)` copies the string's UTF-8 bytes into an i64 vector. The
 // interpreter now answers it too, so the values are part of the four-backend
 // parity contract.

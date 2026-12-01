@@ -1,3 +1,4 @@
+// covers: R:memory.concurrency-memory, R:concurrency.thread-boundary, R:concurrency.thread-captures
 // ADR-0214 / spec/concurrency.md: spawn moves its owned captures into a
 // thread; wait blocks and hands back the return value. The loop spawns and
 // joins one thread per iteration, so every handle is consumed exactly once

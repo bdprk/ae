@@ -1,3 +1,4 @@
+// covers: R:expressions.calls
 // P2.5.2: a bare generic call infers parameters that occur as direct
 // value parameters. Explicit type arguments remain valid.
 fn identity[T](x: T) -> T { return x; }

@@ -1,3 +1,4 @@
+// covers: R:unsafe.never-weakens, R:ub.definition-traps
 // M2.12 slice 1 (spec/unsafe.md 3.1): an `unsafe { ... }` block is a scoping
 // container — the inner statements run inline, locals bind and die inside it,
 // and every backend emits the same program. The block dereferences a pointer

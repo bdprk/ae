@@ -44,7 +44,7 @@ The following outcomes are defined and observable; they are **not** UB:
 All traps print `ae:<line>:<column>: <message>` to stderr and exit 1 (a child
 thread records the trap and reports it at `wait`). Traps do not unwind and do
 not run destructors; process memory is reclaimed by the OS. `exit(code)` is a
-defined termination that flushes stdout and releases live owned values.
+defined termination that flushes stdout and releases live owned values. [R:ub.definition-traps]
 
 Traps are the language's answer to *checked* failures. UB is reserved for
 operations the checker cannot prove and that `unsafe` unlocks.
@@ -83,7 +83,7 @@ must keep; if a safe program can violate it, the compiler is wrong.
    a non-`#[repr(C)]` struct cannot cross by value.
 8. **Arithmetic is checked.** Overflow, division by zero, `MIN / -1`, and
    invalid shift counts trap rather than wrap. `wrapping_*`, `saturating_*`,
-   and `checked_*` are the explicit opt-outs.
+   and `checked_*` are the explicit opt-outs. [R:ub.safe-guarantees]
 
 The guarantee is not a formal proof: the implementation is a tested prototype.
 Where this chapter says "safe code cannot", the intended meaning is "the
@@ -133,7 +133,7 @@ the language does not define pointer arithmetic beyond that point.
 
 A read or write through an unaligned typed pointer is UB. Taking `&v` supplies
 the alignment; arithmetic and C-supplied pointers can break it. Nothing checks
-alignment at runtime, so the `unsafe` block owes rule 3 of UB-1.
+alignment at runtime, so the `unsafe` block owes rule 3 of UB-1. [R:ub.pointer-ub]
 
 ### UB-4: Uninitialized memory
 
@@ -184,7 +184,7 @@ A pointer whose origin binding was moved or released is dangling; reading or
 writing through it is UB. The interpreter traps "reading through a pointer to a
 moved value" as a backstop, but compiled code has no such check. The same rule
 applies to a `*mut string` view: after the string is moved or released, the
-view is invalid.
+view is invalid. [R:ub.memory-ub]
 
 ### UB-8: Data race
 
@@ -194,7 +194,7 @@ non-atomic. Data races are UB. The safe concurrency surface (atomic cells,
 mutex-guarded shared boxes, channel operations, thread join) establishes the
 happens-before edges listed in `spec/memory-model.md` §5.6. A race introduced
 through raw pointers, FFI, or the `shared_get` gap is UB regardless of whether
-it appears benign on the current hardware.
+it appears benign on the current hardware. [R:ub.data-race]
 
 ### UB-9: Invalid pointer provenance through integers
 
@@ -261,7 +261,7 @@ because the runtime dereferences a pointer the language did not create.
 Writing an object into memory the runtime still tracks as a live owned value,
 or dropping an object the runtime still owns, corrupts the runtime's ownership
 state and is UB (a special case of UB-5/UB-6). The `unsafe` block owns the
-decision that the slot is free or that ownership has been transferred.
+decision that the slot is free or that ownership has been transferred. [R:ub.ffi-abi-allocator-handles]
 
 ## 4. Safe-code status and unsafe obligations
 

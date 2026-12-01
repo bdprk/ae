@@ -5,9 +5,9 @@ Status: describes the implemented language (2026-11-26). Wildcard `_` arms/paylo
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Exhaustiveness Is Not Optional**: a `match` must cover every variant (and nested variant combination) of the matched enum. Wildcard `_` is supported as a catch-all arm (`_ => { ... }`) or in payload positions (`Color::Custom(r, _)`), and every arm is checked for exhaustiveness, reachability, and redundancy: missing combinations, arms shadowed by an earlier `_` or nested wildcard, and redundant `_` arms when all cases are already covered are compile-time rejections.
-2. **Bindings Borrow, Never Move**: a pattern binding is a read-only binding (including directly-bound non-Copy enum payloads such as `Outer::Wrap(inner)`); payloads cannot be moved out or returned from the arm. Ownership of the whole enum is the only ownership there is.
-3. **The Subject Is Borrowed for the Match**: while the `match` runs, the subject variable cannot be moved or reassigned as a whole. Rebinding other variables is unaffected.
+1. **Exhaustiveness Is Not Optional**: a `match` must cover every variant (and nested variant combination) of the matched enum. Wildcard `_` is supported as a catch-all arm (`_ => { ... }`) or in payload positions (`Color::Custom(r, _)`), and every arm is checked for exhaustiveness, reachability, and redundancy: missing combinations, arms shadowed by an earlier `_` or nested wildcard, and redundant `_` arms when all cases are already covered are compile-time rejections. [R:patterns.exhaustive]
+2. **Bindings Borrow, Never Move**: a pattern binding is a read-only binding (including directly-bound non-Copy enum payloads such as `Outer::Wrap(inner)`); payloads cannot be moved out or returned from the arm. Ownership of the whole enum is the only ownership there is. [R:patterns.bindings-borrow]
+3. **The Subject Is Borrowed for the Match**: while the `match` runs, the subject variable cannot be moved or reassigned as a whole. Rebinding other variables is unaffected. [R:patterns.subject-borrowed]
 
 ### Non-Goals (this version):
 - No guards (`if` on a binding), no `@` bindings, no binding ranges, no `if let` / `let else` / `while let`.
@@ -22,7 +22,7 @@ enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }
 - Variants carry 0–16 positional payloads; non-generic payload types are limited to `i64`, `bool`, `string`, `vec`, and `vec[string]`. Generic enums may also carry their type parameters. Enums cannot be self-contained — recursive layouts do not exist.
 - Variant names are unique within an enum; enum names conflict with structs, other enums, and built-ins like any top-level name.
 - Enums are owned values: assignment, pass-by-value, and `return` move the entire enum; use after move is rejected at compile time; scope exit, early returns, and jump paths release payloads according to the *current variant*; assigning a new value releases the old payload first. `string` payloads are neither leaked nor double-freed.
-- Enums cannot be `print`ed whole or compared as a whole (`==`/`!=` are rejected on enum-typed operands).
+- Enums cannot be `print`ed whole or compared as a whole (`==`/`!=` are rejected on enum-typed operands). [R:patterns.enum-rules]
 
 ## 3. Construction
 
@@ -49,7 +49,7 @@ match at {
 - Views bound this way follow the view rules (`len`/`contains`/`slice`/`==`/`print`/`+`); borrowed vectors support `len`/indexing/`for-in`/further borrowing.
 - The subject is borrowed for the duration of the `match`: it cannot be moved or reassigned as a whole inside the arms.
 - `break`/`continue` inside an arm apply to the innermost *loop*, not the `match`.
-- Generic enums match by the **declaration name** (`Option::Some(v)`), not the instantiation name; the binding's actual type comes from the matched value.
+- Generic enums match by the **declaration name** (`Option::Some(v)`), not the instantiation name; the binding's actual type comes from the matched value. [R:patterns.match-forms]
 
 ## 5. Interaction with `?` Propagation
 
@@ -60,7 +60,7 @@ Propagation requires one of two variant shapes, with fixed variant names and ord
 - `let x = call()?;` binds the success payload (success variants must have exactly one payload); `call()?;` as a bare statement releases the payload and continues — it is the language's only expression-statement form and **must** end with `?`.
 - On the failure path, all still-alive owned variables in the current function are released first, then the result value is returned to the caller.
 - Propagation requires the enclosing function to return the **same** enum type; one function propagates one family only (crossing `DirResult` and `StatusResult` needs a `match` at the boundary); `?` cannot be used in `main`.
-- `?` is a statement, not an expression — it cannot appear inside a larger expression.
+- `?` is a statement, not an expression — it cannot appear inside a larger expression. [R:patterns.propagation]
 
 ## 6. Diagnostics Summary
 

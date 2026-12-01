@@ -1,3 +1,4 @@
+// covers: R:grammar.types-and-borrows
 // P2.4 action 1: `&[T]` slices (ADR-0236).
 // A slice is a read-only fat pointer over a whole vector, a whole array, or
 // another slice. It carries the length, reads as values or views by element

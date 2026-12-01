@@ -1,1 +1,2 @@
+// covers: R:grammar.lexical-literals, R:grammar.statements, R:grammar.precedence, R:types.arithmetic, R:expressions.arithmetic, R:semantics.integers, R:modules.main-unique, R:cli.stable-commands
 fn main() { let base = 2; var total = base + 3 * 4; total = total / 2; print(total); }

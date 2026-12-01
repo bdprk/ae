@@ -1,3 +1,4 @@
+// covers: R:semantics.floats
 // tests/run/parse_f64.ae
 // parse_f64: correctly-rounded decimal parse, the f64 companion to parse_int.
 // The values below include 16-17 significant-digit literals and exponents that

@@ -1,3 +1,4 @@
+// covers: R:bytes.fs-surface
 // B5: fs::read returns the whole file as Bytes.
 use "../../std/alloc/bytes.ae";
 use "../../std/std/fs.ae";

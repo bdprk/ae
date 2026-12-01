@@ -1,3 +1,4 @@
+// covers: R:expressions.literals
 use "../../std/core/tuple.ae";
 
 fn main() {

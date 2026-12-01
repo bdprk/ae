@@ -1,3 +1,4 @@
+// covers: R:grammar.statements, R:expressions.statement-forms, R:patterns.subject-borrowed
 // The match subject may be any value expression, not just a bare variable:
 // the compiler materializes it into a hidden local (a slot), matches over the
 // slot, and releases the value with the enclosing block — so a call result can

@@ -1,3 +1,4 @@
+// covers: R:memory.borrowing
 // ADR-0236 rung 4: `&mut [T]` — a mutable slice over a whole vector binding.
 // The callee reads and stores through the fat pointer; the owner's mutability
 // and exclusivity are checked at the call site. Copy elements only.

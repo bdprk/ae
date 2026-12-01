@@ -5,9 +5,9 @@ Status: **target specification** — not yet implemented. Per the plan's Spec-Fi
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Implement Once, Use for Any Type** (plan §2.2.1): containers, result types, and iterators are generic at the standard-library level. Hand-written container families per element type and pre-defined result enums are prohibited from this point on (the freeze is already in force, plan §5.3).
-2. **Minimal Built-ins** (plan §2.2.2): the compiler retains only primitives that cannot be expressed in the language — memory, arithmetic, syscall bridges (I/O, process, clock). Everything else becomes standard-library modules invoked via method syntax.
-3. **No Behavior Change in Migration**: a migrated built-in and its stdlib replacement are observably identical (outputs, exit codes, diagnostics) unless a documented improvement supersedes them, in which case the old name's alias keeps the old behavior for its one-version grace period.
+1. **Implement Once, Use for Any Type** (plan §2.2.1): containers, result types, and iterators are generic at the standard-library level. Hand-written container families per element type and pre-defined result enums are prohibited from this point on (the freeze is already in force, plan §5.3). [R:stdlib.implement-once]
+2. **Minimal Built-ins** (plan §2.2.2): the compiler retains only primitives that cannot be expressed in the language — memory, arithmetic, syscall bridges (I/O, process, clock). Everything else becomes standard-library modules invoked via method syntax. [R:stdlib.minimal-builtins]
+3. **No Behavior Change in Migration**: a migrated built-in and its stdlib replacement are observably identical (outputs, exit codes, diagnostics) unless a documented improvement supersedes them, in which case the old name's alias keeps the old behavior for its one-version grace period. [R:stdlib.migration-compat]
 4. **The Reserved-Name Set Shrinks Monotonically**: every name removed from `RESERVED` stays removed; a deprecated alias is an ordinary library name, not a compiler built-in.
 
 ### Non-Goals (this cycle):
@@ -18,7 +18,7 @@ Status: **target specification** — not yet implemented. Per the plan's Spec-Fi
 
 | Layer | Depends on | Contents |
 |---|---|---|
-| `core` | nothing (no allocation, no OS) | primitive type methods, `Option[T]`/`Result[T, E]`, iterators, slices, `str`, formatting traits, atomics |
+| `core` | nothing (no allocation, no OS) | primitive type methods, `Option[T]`/`Result[T, E]`, iterators, slices, `str`, formatting traits, atomics | [R:stdlib.layering]
 | `alloc` | `core` | `Box[T]`, `Vec[T]`, `String`, `Map[K, V]` (SwissTable style), `Set[T]`, `Deque[T]`, `BTreeMap[K, V]`, `Rc[T]`, `Arc[T]`, `Arena` |
 | `std` | `core` + `alloc` | `fs`, `path`, `io` (buffered, streams), `env`, `process`, `time`, `thread`*, `task`*, `sync`*, `net`*, `fmt`, `hash`, `rand`, `json`, `csv`, `regex`, `log`, `test` |
 
@@ -83,7 +83,7 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
   `bool` and `f64`: one process-lifetime `shared[i64]` value box plus the OS
   mutex handle, with `mutex_i64_new`/`mutex_bool_new`/`mutex_f64_new` and the
   matching `_get`/`_set` free functions (f64 uses the exact bit transport),
-  pinned by `tests/run/mutex_generic.ae`.
+  pinned by `tests/run/mutex_generic.ae`. [R:stdlib.implemented-surfaces]
 - `std/alloc/set.ae` — `Set[T]` over the string-keyed map: `SetElement`
   codecs for `string` and `i64`, `set_new`, `set_insert`, `set_contains`,
   `set_remove`, `set_len`, `set_is_empty` and `set_values` (canonical key

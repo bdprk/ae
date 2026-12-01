@@ -29,8 +29,8 @@ jobs:
       - name: Conformance registry is append-only (S1.D.5)
         # Cases may only be added; a changed observable outcome needs a new id.
         run: python scripts/check_conformance.py
-      - name: Spec chapters cite the conformance registry (S2.3)
-        run: python scripts/spec_coverage.py
+      - name: Spec rules pair with fixture cases (S2)
+        run: python scripts/spec_coverage.py --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test

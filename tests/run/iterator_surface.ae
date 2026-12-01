@@ -1,3 +1,4 @@
+// covers: R:stdlib.implemented-surfaces, R:iterators.trait-range, R:iterators.no-dyn
 // tests/run/iterator_surface.ae
 // S4.2/B6 first rung: the inherent `Range` surface advances in place while
 // the `Iterator` trait's by-value `next` stays a non-advancing snapshot.
