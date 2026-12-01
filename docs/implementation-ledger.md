@@ -1782,3 +1782,13 @@ Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
 `ae: warning: <file>: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and
 edition 2026` per affected source file. Bare-file compilation stays quiet (no package grammar
 context), so the existing corpus and unit tests are unaffected.
+
+Slice 216 (**S3/B8: local registry publish**). `ae publish [project] --registry <dir>`
+resolves the package through `package::manifest_path`/`entry_path`, reads `ae.toml` (name,
+version, edition), and packs `ae.toml` plus every `.ae` file under `src/` into the
+deterministic `AEAR1` format with `package::pack_archive`. The bytes are parsed back for
+verification and written atomically (temp file + rename, replacing an existing archive on
+republish) to `<registry>/<name>-<version>.aepkg`; success prints
+`published <name>-<version> -> <path>`. `--registry` is required, and HTTP transport is not
+implemented — v1 registries are local directories only. `spec/cli.md` lists the command as
+stable, and `publish_writes_a_local_registry_archive` pins the success path.
