@@ -142,10 +142,10 @@ fn lower_statement(statement: &Statement, bindings: &mut Vec<MirBinding>, loweri
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });
         }
-        // ADR-0250 rung 1: the destination binding is the same shape as a
-        // Declare; the source slot's move is recorded by the drop pass from
-        // the statement itself (`movewalk::statement_move_effects`), so its
-        // whole-struct release is elided.
+        // ADR-0250: the destination binding is the same shape as a Declare;
+        // the field-specific forfeit is emitted by the codegen and the
+        // source's whole-struct release stays, releasing the remaining
+        // fields exactly once.
         Statement::DeclareFromField { dest: id, value: expr, .. } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });

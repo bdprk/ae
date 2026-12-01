@@ -549,10 +549,10 @@ impl<'a> PureMirBuilder<'a> {
                 let rvalue = self.lower_moving_expr(expr);
                 self.assign_checked(Place::from_local(local), ty, rvalue, ty);
             }
-            // ADR-0250 rung 1: the field place moves into the destination.
-            // The backend's `Operand::Move` emits the take helper, which
-            // zeroes the source field, so the source struct's later Drop (if
-            // the Frees list keeps it) releases nothing twice.
+            // ADR-0250: the field place moves into the destination. The
+            // backend's `Operand::Move` emits the take helper, zeroing the
+            // source field; the source struct's release handles the remaining
+            // fields and finds this one empty.
             Statement::DeclareFromField { dest: id, value: expr, .. } => {
                 let ty = expr_type(expr, self.ctx);
                 let (local, _) = self.ensure_var(*id, ty);

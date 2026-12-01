@@ -755,8 +755,8 @@ fn writes_slot(statement: &Statement) -> Option<usize> {
         // slot is what a live borrow of the struct protects.
         Statement::VecPushField(id, ..) | Statement::VecPopField(id, ..) | Statement::VecStoreField(id, ..) | Statement::VecSortField(id, ..) => Some(*id),
         Statement::MapPut(place, ..) => Some(place.slot()),
-        // ADR-0250 rung 1: a field move forfeits the whole source slot in
-        // this rung, so it counts as a whole-variable write for a live view.
+        // ADR-0250: a field move writes the source place, so a live view of
+        // the source struct conflicts even though only one field moves.
         Statement::DeclareFromField { field_move: FieldMove { source, .. }, .. } => Some(*source),
         _ => None,
     }

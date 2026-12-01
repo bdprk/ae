@@ -559,9 +559,10 @@ fn eval_stmts(
             }
             Statement::DeclareFromField { dest: id, value: expr, field_move } => {
                 let FieldMove { source, field, .. } = field_move;
-                // ADR-0250 rung 1: the field read clones its value into the
+                // ADR-0250: the field read clones its value into the
                 // destination; only the moved field of the source struct is
-                // marked Moved, so disjoint Copy fields stay readable.
+                // marked Moved, so disjoint Copy fields stay readable and the
+                // remaining fields release normally at scope exit.
                 match eval_expr(env, expr, locals, caller_locals, false) {
                     Ok(v) => {
                         locals.insert(*id, v);
