@@ -1,0 +1,8 @@
+// B2: an empty vector literal takes its element type from the parameter.
+fn string_len(values: Vec[string]) -> i64 { return len(values); }
+fn int_len(values: Vec[i64]) -> i64 { return len(values); }
+
+fn main() {
+    print(string_len(Vec[]));
+    print(int_len(Vec[]));
+}

@@ -50,10 +50,11 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Rung 3 landed (2026-12-01):** edition gating and migration. Every package records its edition in `PackageImports`; `edition = "2026"` rejects the lowercase `vec`/`map` tokens and accepts `Vec[...]` literals, while a 0.2 dependency in the same build keeps its own grammar. `ae fix --migrate <package>` rewrites `vec`→`Vec` and type-position `map[...]`→`Map[...]` token-wise (never a variable named `map`), pins the manifest to edition 2026, and is idempotent (`no changes` on the second run). The 0.x deprecation warning now lands too: a legacy package that still uses `vec`/`map[...]` prints one `ae: warning:` per source file pointing at `Vec[T]`/`Map[K, V]` and edition 2026. Remaining: the corpus-wide migration itself.
 
 ### B2. P2.5 inference completeness
-- **Current:** a local without an annotation rejects an empty constructor (`M1.2.06`); return-only generics work only through a typed binding.
+- **Current:** return-only generic calls infer through a typed binding; an empty `Vec[]` passed to a `Vec[T]` parameter now takes `T` from the parameter; empty `vec[]` in a bare local still requires an annotation (or a later `push`).
 - **Target:** bidirectional inference through nested expressions; the rejection becomes an annotation requirement.
 - **Corpus:** no existing accepted program changes; rejected programs may become accepted.
 - **Migration:** none needed (relaxation).
+- **Rung landed (2026-12-01):** `empty_vec_inference.ae` pins `Vec[]` argument inference for `Vec[string]`/`Vec[i64]` on legacy, `--pure` and `--interp`.
 
 ### B3. P2.3 closures: storable/returnable `Fn` values
 - **Current:** closures passed to `F: Fn*` bounds, stored in generic structs, or returned as `-> impl Fn*` materialize anonymous closure-environment structs that own their captures; escaping frame borrows are rejected; `fn(..)` values are non-capturing.
