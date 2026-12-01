@@ -1718,3 +1718,9 @@ ADR fixes the place-based model and the implementation order: field-granular `(v
 move state, compile-time per-field drop manifests, whole-value release as the fast path, and
 all three execution paths changed together. First rung: owned fields of local structs; vector
 elements and borrowed receivers stay rejected. Implementation starts next.
+
+Slice 205 (**S4.2/B9: language-visible `Allocator` contract**). `std/alloc/allocator.ae`
+declares the `Allocator` trait, `SystemAllocator`, and the `allocator_alloc`/`allocator_free`
+call surface over the existing `ae_std_*` bridge. `allocator_trait.ae` allocates, writes,
+reads back and releases one block on both compiled backends; trait-based replacement dispatch
+remains the follow-up compiler rung.

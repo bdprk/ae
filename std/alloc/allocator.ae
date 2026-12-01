@@ -1,0 +1,37 @@
+// std/alloc/allocator.ae
+// The language-visible Allocator contract (P4.1 / B9). The C bridge in
+// bridge.ae stays the implementation; the free functions below are the 1.0
+// call surface and a replacement allocator must keep the same accounting.
+
+use "bridge.ae";
+
+pub trait Allocator {
+    fn allocate(alloc: T, size: i64, align: i64) -> *mut i64;
+    fn deallocate(alloc: T, block: *mut i64) -> ();
+}
+
+#[derive(Copy)]
+pub struct SystemAllocator {
+    tag: i64,
+}
+
+pub fn system_allocator() -> SystemAllocator {
+    return SystemAllocator { tag: 0 };
+}
+
+// Allocate one uninitialized block. The returned pointer is owned by the
+// caller and released exactly once with allocator_free.
+pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
+    let _alignment = align;
+    unsafe {
+        return ae_std_alloc(size, 0, 0);
+    }
+}
+
+// Release a block from allocator_alloc (or NULL). Returns unit so a call can
+// be used as a statement.
+pub fn allocator_free(block: *mut i64) -> () {
+    unsafe {
+        let _released = ae_std_free(block);
+    }
+}

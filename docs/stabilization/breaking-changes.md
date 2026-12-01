@@ -92,9 +92,9 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
 
 ### B9. P4.1 allocator trait (language-visible `Allocator`)
-- **Current:** `ae_allocator` is C-only; `AE_ALLOC_LIMIT` is the CLI hook.
-- **Target:** the trait is declared in `core::alloc`; the C interface stays the implementation.
-- **Corpus:** std only.
+- **Current:** `std/alloc/allocator.ae` declares the `Allocator` trait and ships `SystemAllocator` plus the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*` C bridge; `AE_ALLOC_LIMIT` is the CLI hook.
+- **Target:** trait-based dispatch for replacement allocators (the trait impl call path is still a compiler limitation).
+- **Corpus:** std only; `tests/run/allocator_trait.ae` pins the system path on both compiled backends.
 - **Migration:** none (new API).
 
 ### B10. P4.3 clocks/readers std API
