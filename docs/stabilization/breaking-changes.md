@@ -94,6 +94,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** local-directory registry resolution including diamond MVS is the 1.0 surface; HTTP registry transport, signing and git dependencies move to 1.x. `--offline` is accepted and v1 never opens a network connection; a missing pinned archive fails closed.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
+- **1.0 surface complete (2026-12-01):** local-directory registries, `ae publish`, diamond MVS, `ae vendor` and offline-style pinned archive resolution are implemented; HTTP transport/signing/git deps are 1.x.
 
 ### B9. P4.1 allocator trait (language-visible `Allocator`)
 - **Current:** `std/alloc/allocator.ae` declares the `Allocator` trait and ships `SystemAllocator` plus the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*` C bridge; `AE_ALLOC_LIMIT` is the CLI hook.
