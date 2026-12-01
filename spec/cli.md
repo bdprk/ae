@@ -13,7 +13,7 @@ edition.
 | `ae run [project] [-- <args>]` | build and run |
 | `ae test [project] [filter]` | run `src/test.ae` through the harness |
 | `ae bench [project]` | run `benches/*.ae` (or one file) and print per-file wall-clock |
-| `ae publish [project] --registry <dir>` | write `<name>-<version>.aepkg` to a local filesystem registry; dependency tables consume the directory with `registry = "<dir>"` + `version`, selecting the minimum version satisfying every requirement collected for the package (MVS; local directories only in v1, no HTTP transport) |
+| `ae publish [project] --registry <dir>` | write `<name>-<version>.aepkg` plus a version-sorted `<name>.index` to a local filesystem registry; dependency tables consume that directory with `registry = "<dir>"` or a static HTTP index with `registry = "http://host:port"` + `version`, selecting the minimum version satisfying every requirement collected for the package (MVS; plain HTTP only in v1) |
 | `ae vendor [project] [--dir <vendor>]` | copy local path dependencies into a vendor source drop |
 | `ae check [project]` | type-check only; `--json` / `--render` are diagnostic views |
 | `ae fmt [--check]` | format a file or a package tree |
@@ -30,7 +30,7 @@ edition.
 
 `emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
 `emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`,
-`--offline` is accepted by `check`/`build`/`run`/`test`; v1 registries are local directories, so resolution never opens a network connection and a missing pinned archive fails closed.
+`--offline` is accepted by `check`/`build`/`run`/`test`; a static `http://` index is contacted only for an unlocked resolve or `ae update`, while locked builds read the verified cache and a missing pinned archive fails closed.
 
 `bindgen`, `release` and `explain` are tooling surfaces. They
 are versioned with the toolchain but are not covered by the 1.0 language
@@ -51,5 +51,6 @@ structured diagnostic array is the stdout payload.
 - Adding a command or a flag is not breaking. Removing/renaming a stable
   command, changing its exit-code meaning, or changing `fmt` output is a
   breaking change and requires an edition/release-train decision.
-- `--offline` is accepted by `check`/`build`/`run`/`test`; registry transport
-  is tracked by the S3 package work.
+- `--offline` is accepted by `check`/`build`/`run`/`test`; static HTTP registry
+  transport is part of S3 and is used only when a manifest names an `http://`
+  registry.
