@@ -1,0 +1,16 @@
+// std/std/sync/mutex.ae
+// Typed mutex-handle constructors over the OS mutex primitive (B7/P2.6).
+// The type parameter names the intended protected value; the handle itself
+// remains the runtime's opaque mutex.
+
+pub fn mutex_i64_new() -> Mutex[i64] {
+    return mutex_new();
+}
+
+pub fn mutex_bool_new() -> Mutex[bool] {
+    return mutex_new();
+}
+
+pub fn mutex_f64_new() -> Mutex[f64] {
+    return mutex_new();
+}
