@@ -389,14 +389,17 @@ impl<'a> Parser<'a> {
                         other => return Err(self.error_at(expression.range.start, &format!("type {} has no fields or methods", other.name(self.ctx)))),
                     };
                     self.seek_scalar_offset(base.range.start);
+                    let fty = self.field_ty_checked(sid, name)?;
                     if self.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
                             slot,
                         )));
                     }
+                    if self.partially_moved.contains(&slot) && self.is_owned(fty) {
+                        return Err(self.fail(&format!("cannot use field '{name}' because it was moved")));
+                    }
                     let (line, column) = self.position();
-                    let fty = self.field_ty_checked(sid, name)?;
                     (Expr::Field(Box::new(Expr::Variable(slot, struct_ty, line, column)), name.clone(), fty), fty)
                 } else {
                     // A nested read (`o.inner.x`): the marked base lowers

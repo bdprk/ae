@@ -135,7 +135,7 @@ fn collect_waits_stmt(statement: &Statement, out: &mut Vec<usize>) {
             collect_waits_expr(expr, out),
         // ADR-0250: the declared value may itself be a wait result (the
         // forfeit shape does not apply to threads, but the walk stays total).
-        Statement::DeclareForfeit(_, expr, _, _) => collect_waits_expr(expr, out),
+        Statement::DeclareForfeit(_, expr, _, _, _, _) => collect_waits_expr(expr, out),
         Statement::Print(Printed::Expr(expr)) => collect_waits_expr(expr, out),
         Statement::If(cond, yes, no) => {
             collect_waits_expr(cond, out);
@@ -757,7 +757,7 @@ fn writes_slot(statement: &Statement) -> Option<usize> {
         Statement::MapPut(place, ..) => Some(place.slot()),
         // ADR-0250 rung 1: a field move forfeits the whole source slot in
         // this rung, so it counts as a whole-variable write for a live view.
-        Statement::DeclareForfeit(_, _, source, _) => Some(*source),
+        Statement::DeclareForfeit(_, _, source, _, _, _) => Some(*source),
         _ => None,
     }
 }

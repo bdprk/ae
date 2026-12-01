@@ -1852,3 +1852,5 @@ dependencies instead of taking the old pin. `spec/packages.md` §2/§5 and `spec
 document the v1 local directory registry, and
 `local_registry_dependency_is_consumed_and_locked` covers publish → registry dependency →
 run → update → rerun.
+
+Slice 227 (**S1.B/B4 rung 2: disjoint Copy fields after a field move**). `Statement::DeclareForfeit` now carries the moved field name and type and forfeits only that field in legacy C; the interpreter marks only the field `Val::Moved`, and movewalk no longer records a whole-source move, so the root release stays and is a no-op for the zeroed field. `partial_field_move.ae` now reads `m.id` after moving `m.name` and passes on legacy, `--pure` and `--interp`; the full workspace is 403/403.

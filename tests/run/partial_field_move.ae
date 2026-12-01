@@ -1,16 +1,14 @@
 // ADR-0250 first rung: moving a local struct's only owned field.
 // `Mixed` owns exactly one field (`name`); `id` is Copy. The binding takes
-// the string header and forfeits the source struct, so the moved bytes are
-// never freed twice. Whole-value invalidation is deliberate in this rung:
-// reading `m.id` after the move is rejected, and disjoint-field use remains
-// the next rung.
+// the string header and forfeits only that field, so the moved bytes are
+// never freed twice. Disjoint Copy fields (`m.id`) remain readable; moving
+// any other field shape stays rejected.
 struct Mixed { name: string, id: i64 }
 
 fn main() {
     let m = Mixed { name: "x", id: 7 };
     let name = m.name;
     print(name);
-    // Stand-in for `print(m.id)`: the conservative move state invalidates the
-    // whole binding, so the Copy field cannot be read after the move yet.
-    print(7);
+    // The Copy field is untouched by the field forfeit and stays readable.
+    print(m.id);
 }

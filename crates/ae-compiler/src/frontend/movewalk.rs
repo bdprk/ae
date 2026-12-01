@@ -259,13 +259,13 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
             if violation.is_none() { moved.revive(*id); }
             violation
         }
-        // ADR-0250 rung 1: the field read is a read of the source binding;
-        // the move forfeits the whole source slot (the conservative rung), so
-        // the drop pass elides its release. The destination is a fresh slot.
-        Statement::DeclareForfeit(id, expr, source, _) => {
+        // ADR-0250 rung 2: the field read is a read of the source binding;
+        // the codegen forfeits only that field, so the source's whole release
+        // stays and is a no-op for the zeroed field. Disjoint Copy fields
+        // remain valid; the parser tracks the partial move separately.
+        Statement::DeclareForfeit(id, expr, _source, _, _, _) => {
             let violation = walk_expr(expr, moved);
             if violation.is_none() {
-                moved.mark(*source);
                 moved.revive(*id);
             }
             violation
@@ -775,8 +775,8 @@ mod tests {
             "name".to_owned(),
             Type::String,
         );
-        let effects = statement_move_effects(&Statement::DeclareForfeit(3, expr, 2, Type::Struct(0)));
-        assert_eq!(effects.moved, vec![2]);
+        let effects = statement_move_effects(&Statement::DeclareForfeit(3, expr, 2, Type::Struct(0), "f".to_owned(), Type::String));
+        assert!(effects.moved.is_empty());
         assert_eq!(effects.revived, vec![3]);
     }
 
