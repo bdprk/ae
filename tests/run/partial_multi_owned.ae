@@ -1,0 +1,14 @@
+// B4 rung 3: a struct with several owned fields can move one field; the
+// remaining owned fields are released by the struct's own scope exit.
+struct Pair {
+    first: string,
+    second: string,
+    id: i64,
+}
+
+fn main() {
+    let pair = Pair { first: "alpha", second: "beta", id: 3 };
+    let first = pair.first;
+    print(first);
+    print(pair.id);
+}
