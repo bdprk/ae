@@ -4,7 +4,7 @@
 ae's type system provides zero-cost abstractions, static memory safety, and explicit capability boundaries without runtime overhead or hidden allocations.
 
 ### Hard Rules:
-1. **No Implicit Numeric Conversions**: Numeric conversions between distinct scalar types must be explicit via constructors or casts.
+1. **No Implicit Numeric Conversions**: Numeric conversions between distinct scalar types must be explicit via constructors or casts. [R:types.no-implicit-numeric-conversion]
 2. **Explicit Integer Semantics**: Integer overflow traps by default in both debug and release configurations. Checked/wrapping operations are provided as explicit methods.
 3. **No `nil`/`null`**: Absence of value is modeled exclusively through algebraic types `Option[T]` and fallibility through `Result[T, E]`.
 
@@ -38,7 +38,7 @@ ae's type system provides zero-cost abstractions, static memory safety, and expl
   pointer-sized integer.
 - `wrapping_*`, `checked_*` (returning `Option[T]`) and `saturating_*` methods
   are the explicit opt-outs from trapping arithmetic.
-- `char` is a Unicode scalar value, not an integer: `char as u32` and
+- `char` is a Unicode scalar value, not an integer: `char as u32` and [R:types.char-is-a-scalar]
   `u32 as char` (validating the scalar value) are the conversions, and
   arithmetic is not defined on `char`.
 - `()` is the zero-sized unit type; a function without a return type returns
