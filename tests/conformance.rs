@@ -215,3 +215,28 @@ fn c014_question_propagation_drops_locals_once() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(normalized(&out.stdout), "7\nboom\n");
 }
+
+/// C015: edition 2026 accepts only the canonical container spellings; a 0.x
+/// package keeps the lowercase spelling without an error.
+#[test]
+fn c015_edition_2026_requires_canonical_containers() {
+    let dir = case_dir("c015");
+    for (name, edition, source) in [
+        ("new", "2026", "fn f(v: vec[i64]) -> i64 { return len(v); }\nfn main() { print(f(vec[1])); }\n"),
+        ("old", "0.2", "fn f(v: vec[i64]) -> i64 { return len(v); }\nfn main() { print(f(vec[1])); }\n"),
+    ] {
+        let package = dir.join(name);
+        fs::create_dir_all(package.join("src")).unwrap();
+        fs::write(package.join("ae.toml"), format!(
+            "[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '{edition}'\nae = '0.1'\n"
+        )).unwrap();
+        fs::write(package.join("src").join("main.ae"), source).unwrap();
+    }
+    let rejected = run(&[std::ffi::OsStr::new("check"), dir.join("new").as_os_str()]);
+    assert_eq!(rejected.status.code(), Some(1));
+    let text = normalized(&rejected.stderr);
+    assert!(text.contains("edition 2026"), "{text}");
+    assert!(text.contains("Vec[T]"), "{text}");
+    let accepted = run(&[std::ffi::OsStr::new("check"), dir.join("old").as_os_str()]);
+    assert_eq!(accepted.status.code(), Some(0), "{}", normalized(&accepted.stderr));
+}
