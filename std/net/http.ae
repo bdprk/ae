@@ -120,8 +120,10 @@ fn parse_response_head(raw: &string, response: &mut HttpResponse, end: i64) -> i
     if len(lines_found) == 0 { return -1; }
     let status_line = split(lines_found[0], " ");
     if len(status_line) < 2 { return -1; }
-    let version_text = status_line[0];
-    if !starts_with(version_text, "HTTP/") { return -1; }
+    // Read the elements as views: binding them with `let` would move the
+    // string elements out of the local vector (ADR-0250), and the dynamic
+    // read below could then not be proven disjoint from the moved slots.
+    if !starts_with(status_line[0], "HTTP/") { return -1; }
     let parsed = parse_int(status_line[1]);
     match parsed {
         IntResult::Ok(code) => { response.status = code; }
