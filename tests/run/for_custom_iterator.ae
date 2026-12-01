@@ -1,0 +1,25 @@
+// B6: for-in desugars any struct with an inherent next_value(&mut self).
+struct Countdown {
+    current: i64,
+    end: i64,
+}
+
+impl Countdown {
+    fn next_value(&mut self) -> Option[i64] {
+        if self.current >= self.end {
+            return Option[i64]::None;
+        }
+        let value = self.current;
+        self.current = self.current + 1;
+        return Option[i64]::Some(value);
+    }
+}
+
+fn main() {
+    var counter = Countdown { current: 0, end: 3 };
+    var total = 0;
+    for value in counter {
+        total = total + value;
+    }
+    print(total);
+}

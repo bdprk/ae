@@ -1894,3 +1894,5 @@ Slice 230 (**S1.B/B4 rung 4: sequential owned-field moves**). The parser now tra
 Slice 231 (**S3.2: vendor registry archives**). `ae vendor` now also copies registry dependencies: it reads the declared `registry` directory, selects the minimum `.aepkg` satisfying the version range (the same MVS rule as resolution), creates the vendor directory, and copies the archive as `<alias>-<version>.aepkg`. Path dependencies continue to copy as directories; the manifest stays untouched.
 
 Slice 232 (**S4.2/B5 checked text conversion**). `std/alloc/bytes.ae` adds `bytes_is_utf8` and `bytes_to_string` (whole-buffer validation before `ReadResult::Ok`); `bytes_utf8.ae` pins the valid path on legacy, `--pure` and `--interp`. The compile-time `String`/`Bytes` distinction remains the final B5 rung.
+
+Slice 234 (**S4.2/B6 generic for-in**). The `for` desugaring is generic over any struct with an inherent `next_value(&mut self) -> Option[i64]`; `for_custom_iterator.ae` pins a user-defined `Countdown` iterator on legacy, `--pure` and `--interp`.
