@@ -18,12 +18,15 @@ pub struct Rc[T] {
 }
 
 impl Rc[T] {
-    // The last reference releases the slot. `cell_add` returns the previous
-    // count, so `previous == 1` means this handle held the last ownership.
+    // The last reference drops the pointee in place, then frees the slot.
+    // `cell_add` returns the previous count, so `previous == 1` means this
+    // handle held the last ownership. Dropping in place is what makes an
+    // owned `T` (string/vector/struct) release its own fields exactly once.
     fn drop(&mut self) {
         unsafe {
             let previous = cell_add(self.refs, -1);
             if previous == 1 {
+                let _d = ptr_drop_in_place(self.slot);
                 let _f = ae_std_free(self.slot as *mut i64);
             }
         }
