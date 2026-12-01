@@ -1,6 +1,5 @@
 fn main() {
     let words = vec["alpha", "beta"];
-    let first = words[0];
-    let pick = || -> string { return first; };
+    let pick = || -> string { return words[0]; };
     print(pick());
 }

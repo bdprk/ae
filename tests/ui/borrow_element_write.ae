@@ -1,12 +1,10 @@
-// Borrow matrix §3.8: a container element read lends the container — the
-// element view keeps the whole vector borrowed, so an element write (and a
-// push) while the element is bound is rejected.
+// ADR-0250: binding `v[0]` moves the owned string element out and forfeits
+// only that slot; reading the moved slot again is a use-after-move.
 fn main() {
     var v = strvec_new();
     push(v, "a");
     push(v, "b");
     let e = v[0];
     print(e);
-    v[0] = "z";
-    print(v);
+    print(v[0]);
 }
