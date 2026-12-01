@@ -1,3 +1,4 @@
+// covers: R:semantics.drop, R:memory.release-drop, R:destructors.declaration, R:destructors.exactly-once-move, R:destructors.field-order, R:destructors.drop-flag-safety
 struct Guard {
     id: i64,
 }

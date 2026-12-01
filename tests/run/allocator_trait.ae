@@ -1,3 +1,4 @@
+// covers: R:memory.allocation, R:stdlib.minimal-builtins, R:stdlib.implemented-surfaces, R:ub.ffi-abi-allocator-handles
 // B9: the Allocator trait through generic dispatch and the system surface.
 use "../../std/alloc/allocator.ae";
 

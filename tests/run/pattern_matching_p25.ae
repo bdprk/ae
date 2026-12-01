@@ -1,3 +1,4 @@
+// covers: R:patterns.exhaustive, R:patterns.bindings-borrow, R:patterns.match-forms
 // P2.5.3: wildcard `_` match arms and nested enum pattern destructuring.
 enum Inner { Val(i64), Text(string), Empty }
 enum Outer { Wrap(Inner), Pair(Inner, Inner), None }

@@ -23,7 +23,7 @@
 - `wrapping_*`, `checked_*` (`Option[T]`) and `saturating_*` methods are the
   explicit opt-outs. `char` converts only through `as u32`/`as char` with
   scalar-value validation.
-- `spec/types.md` §2.1.1 is the long form of this section.
+- `spec/types.md` §2.1.1 is the long form of this section. [R:semantics.integers]
 
 ## 2. Floating point
 
@@ -34,7 +34,7 @@
   `max(0.0, -0.0) == 0.0` (signed-zero rule). Pinned by the interpreter-parity
   suite (`min`/`max` case) and the float fixtures.
 - Printing uses the canonical shortest-round-trip form with a two-digit
-  exponent (`1e+308`, `0.000123`), identical on every backend.
+  exponent (`1e+308`, `0.000123`), identical on every backend. [R:semantics.floats]
 
 ## 3. Evaluation order
 
@@ -44,7 +44,7 @@
   expanded in the same order.
 - `?` evaluates its operand, then either propagates or binds; a propagated
   error path releases every live owned local/temporary exactly once (M2.4 drop
-  elaboration fixtures).
+  elaboration fixtures). [R:semantics.evaluation]
 
 ## 4. Drop order
 
@@ -53,7 +53,7 @@
   never released by its old slot; overwrite releases the old value before the
   new one is stored (drop-elaboration fixtures, ADR-0204).
 - `break`/`continue`/early `return` release the locals that go out of scope on
-  that path exactly once; the guard types (`Drop` impls) run at scope exit.
+  that path exactly once; the guard types (`Drop` impls) run at scope exit. [R:semantics.drop]
 
 ## 5. Panic policy
 
@@ -61,7 +61,7 @@
 - A child-thread failure is recorded and surfaced at `wait(handle)`; already
   joined siblings run to completion first (ADR-0217).
 - FFI boundaries never unwind: a foreign frame cannot catch or resume an AE
-  failure, and an AE `Drop` in a foreign thread is not run after abort.
+  failure, and an AE `Drop` in a foreign thread is not run after abort. [R:semantics.panic]
 
 ## 6. UTF-8 and strings
 

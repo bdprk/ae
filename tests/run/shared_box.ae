@@ -1,3 +1,4 @@
+// covers: R:memory.concurrency-memory, R:concurrency.atomic, R:concurrency.shared-mutex, R:ub.data-race
 // ADR-0216 / spec/concurrency.md §9: shared[T] is a copy-semantics handle to
 // one process-lifetime box. Copying the handle into multiple threads shares
 // the box; shared_get reads a copy of the element out.

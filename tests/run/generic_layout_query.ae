@@ -1,3 +1,4 @@
+// covers: R:generics.instantiation
 // ADR-0209 step A: the layout queries resolve a type parameter through the
 // instantiation's substitution table, so a generic body can learn its
 // element size — the piece a self-hosted Vec[T] builds its allocation on.

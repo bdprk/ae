@@ -1,3 +1,4 @@
+// covers: R:bytes.std-surface
 // D2/B5: Bytes construction/slicing and the UTF-8-checked read face.
 use "../../std/alloc/bytes.ae";
 use "../../std/std/fs.ae";

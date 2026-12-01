@@ -1,3 +1,4 @@
+// covers: R:stdlib.migration-compat
 // tests/run/container_spellings.ae
 // S1.B/B1 first rung: the 1.0 container spellings `Vec[T]` and `Map[K, V]`
 // are accepted as aliases of the lowercase families in type positions

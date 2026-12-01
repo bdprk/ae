@@ -1,3 +1,4 @@
+// covers: R:memory.concurrency-memory, R:concurrency.shared-mutex
 // ADR-0216 / spec/concurrency.md §9 (M4.1.03): mutex_lock returns an owned
 // guard whose scope-exit release unlocks the mutex on every exit path
 // (including early return), and shared_set requires a live guard in scope.

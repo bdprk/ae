@@ -1,3 +1,4 @@
+// covers: R:stdlib.implemented-surfaces
 // B7: the typed Mutex[T] facade keeps one scalar behind a value + lock handle.
 use "../../std/std/sync/mutex.ae";
 

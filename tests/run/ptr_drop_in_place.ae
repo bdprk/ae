@@ -1,3 +1,4 @@
+// covers: R:destructors.ptr-drop-preconditions, R:ub.pointer-ub
 // A scalar pointee has no owned state, so dropping in place through the
 // pointer is a well-defined no-op that still reports 0 (spec/unsafe.md 2.2).
 // A pointer to an owned value is rejected at the cast, so this is the only

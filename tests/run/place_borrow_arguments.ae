@@ -1,3 +1,4 @@
+// covers: R:expressions.borrow-arguments
 // P2.4: borrowing a place inside a binding — a struct field (`&h.item`),
 // a vector field (`&r.cells`), an element of a vector field (`&t.rows[0]`)
 // and a nested field (`&o.inner`). The place is addressed in place and the

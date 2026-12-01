@@ -1,3 +1,4 @@
+// covers: R:grammar.declarations, R:unsafe.extern-c, R:ub.ffi-abi-allocator-handles
 // M2.12 slice 4 (spec/unsafe.md 4.1, U5): an `extern "C"` declaration names
 // a C symbol the program links against; the call is unsafe (the compiler
 // knows none of the callee's preconditions) and lands inside `unsafe`. The

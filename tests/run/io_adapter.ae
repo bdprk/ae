@@ -1,3 +1,4 @@
+// covers: R:concurrency.clocks-network
 // tests/run/io_adapter.ae
 // The deterministic completion adapter: pending, out-of-order completion,
 // cancellation, a late completion, and the release-once retention oracle.

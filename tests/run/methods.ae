@@ -1,3 +1,4 @@
+// covers: R:grammar.declarations, R:types.methods-traits, R:expressions.calls, R:methods.inherent-impl
 // Inherent methods (ADR-0182): `value.method(args)` is a call to the function
 // declared in `impl Type`, with `value` as its first argument. The receiver is
 // a by-value parameter, so calling a method on an owned value moves it exactly

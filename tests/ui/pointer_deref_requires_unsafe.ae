@@ -1,3 +1,4 @@
+// covers: R:cli.exit-codes-streams
 // M2.12 slice 2 (spec/unsafe.md 3.2, U2): reading through a raw pointer is
 // the unchecked operation the unsafe block exists for — outside one, the
 // dereference is rejected at the deref site (E0700).

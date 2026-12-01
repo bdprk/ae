@@ -1,3 +1,4 @@
+// covers: R:modules.visibility, R:manifest.package-fields
 pub fn add(a: i64, b: i64) -> i64 {
     return a + b;
 }

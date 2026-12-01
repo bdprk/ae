@@ -14,7 +14,7 @@
 ## 1. Syntax and Grammar
 
 ### 1.1 Inherent `impl` Blocks
-Inherent implementations associate methods and functions directly with a nominal type (struct or enum):
+Inherent implementations associate methods and functions directly with a nominal type (struct or enum): [R:methods.inherent-impl]
 
 ```ae
 impl TypeName {
@@ -54,10 +54,10 @@ impl Display for Point {
 When resolving `expr.method(args...)`:
 1. Check inherent methods on `Type` where receiver matches `Type`, `&Type`, `&mut Type`.
 2. Check in-scope trait methods for `Type`.
-3. Auto-borrow (`&` or `&mut`) is applied implicitly when calling methods expecting a reference.
+3. Auto-borrow (`&` or `&mut`) is applied implicitly when calling methods expecting a reference. [R:methods.receiver-resolution]
 
 ## 3. Coherence and Orphan Rules
 1. An `impl Trait for Type` block is allowed only if:
    - `Trait` is defined in the current crate/module, OR
    - `Type` is defined in the current crate/module.
-2. Overlapping implementations for the same type are rejected at compile-time.
+2. Overlapping implementations for the same type are rejected at compile-time. [R:methods.traits-coherence]

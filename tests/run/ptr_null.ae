@@ -1,3 +1,4 @@
+// covers: R:unsafe.raw-pointers
 // spec/unsafe.md 2.1: `ptr::null[T]()` and `p.is_null()` — is_null is safe
 // (it reads nothing). A null pointer names no slot; a borrow-cast pointer
 // names one, so the two is_null results differ.

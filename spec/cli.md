@@ -24,7 +24,7 @@ edition.
 | `ae cache [stats\|clear]` | inspect or clear the cache |
 | `ae doc [--test]` | render or test doc comments |
 | `ae lsp` | language server over stdin/stdout |
-| `ae version [--json]` | toolchain version, host and architecture; `--json` prints the stable object `{name, version, target_os, target_arch}` |
+| `ae version [--json]` | toolchain version, host and architecture; `--json` prints the stable object `{name, version, target_os, target_arch}` | [R:cli.stable-commands]
 
 ## Offline resolution
 
@@ -45,6 +45,7 @@ it once without `--offline`, then `--offline` builds are self-contained.
 
 `emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
 `emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`.
+[R:cli.emit-unstable]
 
 `bindgen`, `release` and `explain` are tooling surfaces. They
 are versioned with the toolchain but are not covered by the 1.0 language
@@ -58,7 +59,7 @@ promise.
 
 Compilation diagnostics go to stderr in `ae: file:line:column: message` form;
 program stdout is forwarded unchanged. `check --json` is the exception: its
-structured diagnostic array is the stdout payload.
+structured diagnostic array is the stdout payload. [R:cli.exit-codes-streams]
 
 ## Stability rules
 
