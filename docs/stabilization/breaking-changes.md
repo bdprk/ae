@@ -103,7 +103,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 
 ### B10. P4.3 clocks/readers std API
 - **Current:** `std/core/time.ae` provides `Duration` (as `[derive(Copy)]` with `duration_as_millis`, `duration_is_zero`, `duration_add`/`duration_sub` normalizing nanos); `std/std/time.ae` provides wall-clock wrappers plus `Instant` (`instant_now`, `elapsed_millis`, `elapsed_seconds`); `std/std/io/reader.ae` provides the chunked `ByteReader` and the concrete `BufReader` type, both with method-shaped `read`/`read_line`/`eof`, and `file_reader.ae` a file cursor. The `clock_*`/`reader_*` C units remain private implementations.
-- **Target:** finish the stable API with the `std::io::Read`/`BufReader` trait surface and deprecation warnings for direct builtin use.
+- **Target:** the concrete `Instant`/`Duration`/`ByteReader`/`BufReader` surface is the 1.0 API; a generic `std::io::Read` trait object and direct-builtin deprecation warnings move to 1.x.
 - **Corpus:** `tests/run/byte_streams.ae`, `timers_clock.ae`, `time_module_surface.ae`, `reader_cursor.ae`.
 - **Migration:** wrappers keep working; direct builtin use warns deprecated.
 
