@@ -21,13 +21,15 @@ edition.
 | `ae add` / `ae remove` / `ae update` / `ae deps` | package graph operations |
 | `ae fix --migrate <file\|project>` | moved-builtin headers + edition-2026 container spelling |
 | `ae cache [stats\|clear]` | inspect or clear the cache |
+| `ae doc [--test]` | render or test doc comments |
+| `ae lsp` | language server over stdin/stdout |
 | `ae version` | toolchain version, host and architecture |
 
 ## Unstable commands
 
 `emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
 `emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`,
-`bindgen`, `release`, `doc`, `explain` and `lsp` are tooling surfaces. They
+`bindgen`, `release` and `explain` are tooling surfaces. They
 are versioned with the toolchain but are not covered by the 1.0 language
 promise.
 
