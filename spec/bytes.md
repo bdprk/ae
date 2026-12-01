@@ -7,12 +7,11 @@ Status: 1.0 surface as implemented 2026-12-02.
 - `String` is the 1.0 spelling for the compiler's text type. `string` remains
   its runtime representation: a byte buffer whose character operations check
   UTF-8 at the boundary.
-- `Bytes` is a compiler-recognized type name for the byte buffer. It denotes
-  `Vec[u8]` — the native byte-buffer shape — and is a distinct compile-time
-  type from `String`, so a `Bytes` value cannot be passed where text is
-  expected (and vice versa) without an explicit conversion. This is a type
-  alias, not a nominal newtype: `Bytes` and `Vec[u8]` are the same type, and
-  every vector operation applies unchanged.
+- `Bytes` is a nominal struct owned by `std/alloc/bytes.ae`:
+  `pub struct Bytes { data: Vec[u8] }`. It is a distinct type from both
+  `String` and a bare `Vec[u8]`; there is no implicit interchange in either
+  direction, so callers cross through the surface below. The `data` field is
+  an implementation detail, not part of the public contract.
 - `std/alloc/bytes.ae` provides the shared surface over that buffer:
   `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`,
   `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_as_text`,
@@ -24,6 +23,6 @@ Status: 1.0 surface as implemented 2026-12-02.
   `ByteReadResult::Ok(Bytes)` / `Err(string)`. Owned struct enum payloads are
   supported for this shape (ADR-0250's type lane), so the byte result needs no
   payload-specific enum.
-- A nominal `Bytes` newtype and a validated `String` newtype — separate
-  layouts and identities, with no implicit `Vec[u8]`/`string` interchange —
-  remain 1.x work.
+- A validated `String` newtype — a separate layout and identity with a UTF-8
+  invariant enforced at construction — remains 1.x work. `String` stays the
+  `string` spelling with boundary checks as today.

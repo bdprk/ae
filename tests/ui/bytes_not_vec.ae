@@ -1,0 +1,9 @@
+// B5/D2: `Bytes` is a nominal struct over `Vec[u8]`, not an alias: the two
+// types do not interchange without the byte surface's explicit conversion.
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let buffer: Bytes = bytes_new();
+    let raw: Vec[u8] = buffer;
+    print(len(raw));
+}

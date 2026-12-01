@@ -298,8 +298,8 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(range.start);
                         return Err(self.fail(&format!(
                             "the annotation says {}, but the initializer is {}",
-                            expected.name(self.ctx),
-                            ty.name(self.ctx),
+                            self.type_spelling(expected),
+                            self.type_spelling(ty),
                         )));
                     }
                     (Some(expected), _) => expected,
