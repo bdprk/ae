@@ -38,3 +38,16 @@ Not yet frozen (tracked by their own milestones): the diagnostic *codes*
 formatting text (pinned by the interpreter-parity suite), the cache file
 format (`CACHE_VERSION` covers it), and the `ae.toml`/`ae.lock` formats
 (pinned by the package tests).
+
+## Appendix B: edition differences (S1.D.3)
+
+| Surface | `edition = "0.1"` / `"0.2"` | `edition = "2026"` |
+|---|---|---|
+| Container type spelling | `vec[T]`/`map[K, V]` accepted; canonical `Vec[T]`/`Map[K, V]` also accepted | `Vec[T]`/`Map[K, V]` required |
+| Container literal | `vec[...]` accepted | `Vec[...]` required |
+| Legacy spelling diagnostics | one `ae: warning: <file>: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and edition 2026` per affected source file | a hard error naming `Vec[T]`/`Map[K, V]` and `ae fix --migrate` |
+| Migration | `ae fix --migrate <project>` rewrites sources and pins the manifest to 2026; the second run prints `no changes` | already canonical |
+
+Packages declare their edition in `ae.toml`; every source file is parsed under
+the edition of the package root that contains it, so a 2026 application can
+consume a 0.2 library that still uses the lowercase spelling.
