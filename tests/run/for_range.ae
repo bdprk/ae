@@ -1,0 +1,12 @@
+// tests/run/for_range.ae
+// S4.2/B6 final rung: `for x in range` desugars to `Range::next_value`.
+use "../../std/core/iter.ae";
+
+fn main() {
+    var total = 0;
+    var r = Range { current: 0, end: 4 };
+    for x in r {
+        total = total + x;
+    }
+    print(total);
+}
