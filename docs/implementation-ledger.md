@@ -1693,3 +1693,10 @@ rewrites `vec`→`Vec` and type-position `map[...]`→`Map[...]` from the token 
 named `map` and its `map[0]` index survive), updates the manifest edition, and reports
 `no changes` on a second run. Both paths are pinned by `edition_2026_requires_canonical_container_spellings`
 and `fix_migrate_rewrites_container_spellings_and_is_idempotent`; execution suite 398/398.
+
+Slice 201 (**S1.B/B3: closure storage decision, ADR-0249**). The audit said P2.3 was
+unresolved; the compiler actually already ships the materialized closure-environment model
+(generic `F: Fn*` bounds, `Runner[F]` storage, `-> impl Fn*` returns). ADR-0249 freezes that
+model as the 1.0 rule instead of inventing a second one: captures are owned, escaping frame
+borrows are rejected, and `fn(..)` remains the non-capturing `Copy` callback type. M1.4.04
+closes as implemented (dual backend); `tests/run/first_class_closures.ae` is the evidence.

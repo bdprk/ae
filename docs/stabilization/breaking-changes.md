@@ -56,9 +56,9 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Migration:** none needed (relaxation).
 
 ### B3. P2.3 closures: storable/returnable `Fn` values
-- **Current:** closures are zero-storage; returning one is rejected; `fn(..)` values are only non-capturing.
-- **Target:** 1.0 must at least decide the storage rule. If closures stay unreturnable, the restriction is frozen and documented (then M1.4.04 moves to 1.x); if lifted, it is a type-rule change and must land before 1.0.
-- **Decision needed:** ADR "closure storage and Fn traits" before S1 exit.
+- **Current:** closures passed to `F: Fn*` bounds, stored in generic structs, or returned as `-> impl Fn*` materialize anonymous closure-environment structs that own their captures; escaping frame borrows are rejected; `fn(..)` values are non-capturing.
+- **Target:** freeze this implemented model as the 1.0 rule.
+- **Decision (2026-12-01, ADR-0249):** the environment-struct model is the 1.0 closure storage rule; M1.4.04 is implemented on both backends. No migration; the escaping-borrow rejection stays.
 
 ### B4. P3.3 ownership: partial moves and per-field drop flags
 - **Current:** fields can never be moved out (`cannot move a field out of a struct`); drop flags are whole-value.
