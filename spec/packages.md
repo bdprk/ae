@@ -112,4 +112,4 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 | M3.6 | `ae new/add/update/publish` + registry prototype; a new user completes a CLI app with 2 dependencies in 5 minutes |
 
 
-`--offline` is accepted by check/build/run/test. A static HTTP registry is contacted only for an unlocked resolve or `ae update`; locked builds read the verified cache, and a missing pinned archive fails closed.
+`--offline` is accepted by check/build/run/test and never opens a network connection: an unlocked HTTP resolve fails with `offline mode: registry '<url>' is not cached; run ae update without --offline`, while a locked build reads the verified cache and a missing pinned archive fails closed. Local directory registries stay usable.
