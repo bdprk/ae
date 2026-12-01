@@ -12383,7 +12383,7 @@ fn bindgen_bindings_match_a_compiled_c_probe() {
 fn old_edition_packages_are_consumed_by_new_edition_packages() {
     let dir = unique_temp_dir("edition");
     for (name, file, source, edition, dependency) in [
-        ("app", "main.ae", "use \"@old\"; fn main() { print(answer()); }", "0.2", "old = { path = '../old' }"),
+        ("app", "main.ae", "use \"@old\"; fn main() { print(answer()); }", "2026", "old = { path = '../old' }"),
         ("old", "lib.ae", "pub fn answer() -> i64 { return 42; }", "0.1", ""),
     ] {
         let package = dir.join(name);
@@ -12401,7 +12401,7 @@ fn old_edition_packages_are_consumed_by_new_edition_packages() {
     let deps = Command::new(cli).current_dir(dir.join("app")).arg("deps").output().unwrap();
     assert!(deps.status.success(), "{}", String::from_utf8_lossy(&deps.stderr));
     let text = String::from_utf8_lossy(&deps.stdout);
-    assert!(text.contains("edition 0.2"), "{text}");
+    assert!(text.contains("edition 2026"), "{text}");
     assert!(text.contains("edition 0.1"), "{text}");
 
     // An unknown edition fails with the supported list.
@@ -12411,7 +12411,7 @@ fn old_edition_packages_are_consumed_by_new_edition_packages() {
     assert!(!rejected.status.success());
     let stderr = String::from_utf8_lossy(&rejected.stderr);
     assert!(stderr.contains("package.edition"), "{stderr}");
-    assert!(stderr.contains("0.1, 0.2"), "{stderr}");
+    assert!(stderr.contains("0.1, 0.2, 2026"), "{stderr}");
 }
 
 // M8.1.05: the old-package corpus. Two pinned downstream packages (edition

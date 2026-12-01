@@ -7,8 +7,8 @@ const MANIFEST: &str = "ae.toml";
 /// compiler accepts the editions it knows, and an old-edition package can be
 /// consumed by a newer-edition one. The two editions differ in nothing yet;
 /// the field exists so a future syntax change has a version boundary.
-const SUPPORTED_EDITIONS: &[&str] = &["0.1", "0.2"];
-const CURRENT_EDITION: &str = "0.2";
+const SUPPORTED_EDITIONS: &[&str] = &["0.1", "0.2", "2026"];
+const CURRENT_EDITION: &str = "2026";
 
 const PACKAGE_NAME_ERROR: &str = "package.name must have 1 to 64 lowercase letters, digits, underscores or hyphens";
 
