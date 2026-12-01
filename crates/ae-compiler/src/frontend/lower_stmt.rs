@@ -216,7 +216,6 @@ impl<'a> Parser<'a> {
                                 && let Expr::Variable(source, source_ty, ..) = base.as_ref()
                                 && let Type::Struct(sid) = source_ty
                                 && self.structs[*sid].drop_fn.is_none()
-                                && self.structs[*sid].fields.iter().filter(|(_, fty)| self.is_owned(*fty)).count() == 1
                                 && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
                             {
                                 self.check_variable_move(*source)?;
