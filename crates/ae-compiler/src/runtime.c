@@ -1739,6 +1739,29 @@ static ae_gvec ae_bytes(ae_strview s, size_t line, size_t column) {
     }
     return v;
 }
+// `string_from_bytes(v)`: the inverse of `bytes` (ADR-0253). Each element is
+// one byte, so a vector of byte values rebuilds the owned string that held
+// them; an element outside 0..=255 traps. The element width decides how the
+// buffer is read: a `vec[u8]` stores one byte per element, `bytes()` and
+// `read_file_bytes` store an i64 per element.
+static ae_string ae_string_from_bytes(ae_gvec v, size_t line, size_t column) {
+    char *out = ae_alloc((size_t)v.len + 1, line, column);
+    for (int64_t i = 0; i < v.len; i++) {
+        int64_t byte;
+        if (v.elem_size == 1) {
+            byte = (int64_t)(unsigned char)((char *)v.data)[i];
+        } else if (v.elem_size == (int64_t)sizeof(int64_t)) {
+            byte = ((int64_t *)v.data)[i];
+            if (byte < 0 || byte > 255) ae_fail("string_from_bytes: byte value out of range", line, column);
+        } else {
+            ae_fail("string_from_bytes: element is neither a byte nor an i64", line, column);
+        }
+        out[i] = (char)(unsigned char)byte;
+    }
+    out[v.len] = 0;
+    ae_string s = { out, v.len };
+    return s;
+}
 
 // ---- Hash map: string keys -> i64 values ------------------------------------
 // Open addressing with linear probing. A slot holds the key and the value; the

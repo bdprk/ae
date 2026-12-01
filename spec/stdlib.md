@@ -19,7 +19,7 @@ Status: **target specification** — not yet implemented. Per the plan's Spec-Fi
 | Layer | Depends on | Contents |
 |---|---|---|
 | `core` | nothing (no allocation, no OS) | primitive type methods, `Option[T]`/`Result[T, E]`, iterators, slices, `str`, formatting traits, atomics |
-| `alloc` | `core` | `Box[T]`, `Vec[T]`, `String`, `Map[K, V]` (SwissTable style), `Set[T]`, `Deque[T]`, `BTreeMap[K, V]`, `Rc[T]`, `Arc[T]`, `Arena` |
+| `alloc` | `core` | `Box[T]`, `Vec[T]`, `String`, `Bytes`, `Map[K, V]` (SwissTable style), `Set[T]`, `Deque[T]`, `BTreeMap[K, V]`, `Rc[T]`, `Arc[T]`, `Arena` |
 | `std` | `core` + `alloc` | `fs`, `path`, `io` (buffered, streams), `env`, `process`, `time`, `thread`*, `task`*, `sync`*, `net`*, `fmt`, `hash`, `rand`, `json`, `csv`, `regex`, `log`, `test` |
 
 \* M4 deliverables; the layer slots are reserved so M3 does not paint itself into a corner.
@@ -34,8 +34,9 @@ The compiler's reserved-name registry (`RESERVED`, `crates/ae-compiler/src/front
 |---|---|---|
 | Containers | `vec` literals, `vec[string]`/`vec[f64]`, `vec[T]` for Copy/owned/nested elements (ADR-0235), `strvec_new`, `f64vec_new`, `push`, `pop`, `sort`, `reverse` | `alloc::Vec[T]` — `v.push(x)`, `v.pop()`, `v.sort()`, `v.reverse()`; `vec[T]::new()` |
 | Maps | `map_new`, `f64map_new`, `map_put`, `map_get`, `map_has`, `map_remove`, `map_inc`, `keys` | `alloc::Map[K, V]` — `m.put(k, v)`, `m.get(k) -> Option[V]`, `m.has(k)`, `m.remove(k)`, `m.entry(k).or_insert(0)`, `m.keys()` |
-| Strings | `bytes`, `contains`, `slice`, `split`, `join`, `lines`, `count_lines_with`, `trim`, `starts_with`, `ends_with`, `find`, `utf8_len`, `utf8_prefix`, `to_string`, `parse_int`, `slice_view`, `tokenize` | `core::str` / `alloc::String` — `s.contains(p)`, `s.split(sep)`, `s.find(p) -> Option[usize]`, `s.trim()`, `s.lines()`, `s.bytes()`, `s.parse[T]()`, `s.tokenize(sep)` |
+| Strings | `bytes`, `string_from_bytes`, `contains`, `slice`, `split`, `join`, `lines`, `count_lines_with`, `trim`, `starts_with`, `ends_with`, `find`, `utf8_len`, `utf8_prefix`, `to_string`, `parse_int`, `slice_view`, `tokenize` | `core::str` / `alloc::String` — `s.contains(p)`, `s.split(sep)`, `s.find(p) -> Option[usize]`, `s.trim()`, `s.lines()`, `s.bytes()`, `s.parse[T]()`, `s.tokenize(sep)` |
 | Numbers | `to_f64`, `to_i64`, `sqrt`, `abs`, `floor`, `ceil`, `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max` | `core` numeric methods — `n.to_f64()`, `f.sqrt()`, `f.min(o)`; `min`/`max` keep the NaN-ignoring, ±0-total-order semantics (ADR-64) |
+| Byte buffers | `bytes`, `string_from_bytes`, `read_file`/`read_file_bytes` (unchecked), `try_read_file` | `alloc::Bytes` — `Bytes::from_string(s)`, `b.len()`, `b.get(i)`, `b.slice(a, b)`, `b.to_string()`; `std::fs` — `fs::read_bytes(path)? -> Bytes`, `fs::read_text(path)? -> string` (validates UTF-8), `fs::write_bytes(path, b)?` |
 | Files & paths | `read_file`, `write_file`, `try_read_file`, `try_write_file`, `try_append_file`, `try_list_dir`, `try_file_info`, `try_copy_file`, `try_rename_path`, `try_remove_file`, `try_create_dir`, `try_remove_dir`, `path_exists`, `path_is_dir`, `path_join`, `path_name`, `path_parent` | `std::fs` / `std::path` — `fs::read_to_string(path)?`, `fs::write(path, text)?`, `path.join(name)` |
 | Environment & process | `env`, `args`, `cwd`, `set_cwd`, `read_stdin`, `run_command`, **[keep]** `exit` | `std::env` / `std::process` — `env::get(name)?`, `env::args()`, `process::run(cmd)` |
 | Output | **[keep]** `print` (as `print`/`println`, the console bridge), `assert` (moves to the `test` convention) | `std::fmt` for the interpolation form `"{x:>8.2}"` (M1.12, compile-time parsed) |

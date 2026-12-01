@@ -1,6 +1,6 @@
 # ADR-249: `Bytes` for binary data; `string` stays a byte container
 
-- Status: Accepted
+- Status: Implemented (both halves: ADR-0253 landed the type and the byte bridge, ADR-0256 the validating file entry points)
 - Date: 2026-11-30
 - Associated Milestone: M3.1.05 (P4.3), roadmap D2
 

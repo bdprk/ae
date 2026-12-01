@@ -1902,3 +1902,44 @@ temporary passed into a call) are registered in the capability list. ADR-0252 re
 `breaking-changes.md` §2.7 states the source break (`ae fix` will add the implicit `-> i64`) and the
 additive container field. This is the shape `Bytes` needs (ADR-0249).
 Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.
+Slice 205 (**`string_from_bytes` closes the byte bridge; `Bytes` lands**). ADR-0249 decided the
+binary/text split and named `Bytes`, but the bridge ran one way: `bytes(s)` produced a `vec[i64]` of
+byte values, and there was no way back — string indexing is forbidden, `to_string` formats numbers,
+and no intrinsic accepted a buffer. The new reserved builtin `string_from_bytes(v)` takes a vector
+whose element is `u8` or `i64`, checks the argument shape at lowering, and returns `string`; the
+runtime reads the element width from the vector header (one byte per element for `vec[u8]`, an i64
+per element for the `bytes()`/`read_file_bytes` shape), traps on an i64 outside 0..=255, and builds
+an owned buffer that releases like any string. It rides every route: `Expr::StringFromBytes` in the
+HIR, `ae_string_from_bytes` in `runtime.c` (tree), `ae_str_from_bytes` in the codegen-c runtime
+(MIR), and a `VecI` → `String::from_utf8_lossy` arm in the interpreter (its string value is a Rust
+`String`, so invalid UTF-8 cannot ride there — the documented divergence that already applies to
+`read_file`). New `std/alloc/bytes.ae` holds the nominal `Bytes { data: vec[u8] }` with
+`bytes_new`/`bytes_from_string`/`bytes_from_vec`/`bytes_len`/`bytes_is_empty`/`bytes_get`/
+`bytes_append`/`bytes_extend`/`bytes_slice`/`bytes_to_string`/`bytes_equals` as free functions
+(`len`/`push` are reserved names a method may not take). Fixture `tests/run/bytes_type.ae`
+(`0 true 2 hi 5 hello 7 hihello hih ello true false 104 ABC`) is registered in the capability list.
+ADR-0253 records the decision; ADR-0249 now reads Implemented for the type half, with
+`try_read_bytes`/`try_read_text` and the `try_read_file` deprecation left open.
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.
+Slice 206 (**An enum variant may carry a struct payload; `Bytes` gets its file entry points**). The
+read side of ADR-0249 had no honest return type: `try_read_bytes` should answer "the bytes or the
+reason", `Result[Bytes, string]` is unspellable because a generic argument must name a primitive
+shape, and a user enum rejected struct payloads outright ("enum variant payloads must be i64, bool,
+f64, string, vec, vec[string], enum, or a type parameter"). The validation now accepts a struct
+declared earlier in the program, and the C layout learned the order it needs: `emit_struct_layout`
+became a shared function, `emit_program` computes which user struct each enum drags (the earliest
+enum that names it, plus the struct's by-value struct fields), the owning enum emits that layout
+inside its own typedef piece, and the struct block skips it — previously the enum re-emitted a
+private copy and C reported `redefinition of 'struct ae_t2'`. Programs without a struct payload keep
+byte-identical C, and the prelude payload structs still emit through `emit_payload_struct` inside
+their prelude enum piece for the pruner's reachability walk. With the shape spellable,
+`std/alloc/bytes.ae` (moved from `std/bytes.ae` to the layer it belongs to) gains `try_read_bytes`
+returning `BytesRead::Ok(Bytes)`/`Err(string)`, `try_read_text` validating through `is_utf8` (a
+non-UTF-8 file is an error, not a string), and `try_write_bytes` rebuilding the bytes through
+`bytes_to_string`; the path parameters are borrowed because a by-value `string` would move the
+caller's path. Match-bound string payloads arrive as views, so the wrappers own them with `+ ""`.
+Fixtures `tests/run/enum_struct_payload.ae` (`7 tag blank moved`) and `tests/run/bytes_files.ae`
+(`wrote 11 true hello bytes 11 hello bytes true`) are registered in the capability list and agree on
+mir, tree, default, release and interp. ADR-0255 and ADR-0256 record the decisions; ADR-0249 now
+reads Implemented on both halves.
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.

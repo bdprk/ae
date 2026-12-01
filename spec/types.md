@@ -87,6 +87,12 @@ instantiate them without declaring or importing anything (ADR-0233). The
 compiler's payload-specific preset result enums (`ReadResult` …) predate this
 and are being migrated onto `Result[payload, string]` instantiations.
 
+A payload may name a scalar, `string`, `vec[T]`, an earlier-declared enum, or an
+earlier-declared struct (ADR-0255): `enum Shape { Named(Tagged), Blank }` stores
+the struct by value. The value moves into the variant, a `match` binding owns it
+and reads its fields, and its fields release with the enum. Declaration order
+makes a by-value cycle through an enum unrepresentable.
+
 ## 4. Methods and `impl` Blocks
 
 ### 4.1 Inherent Implementations

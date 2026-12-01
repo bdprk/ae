@@ -562,15 +562,24 @@ pub(super) fn prune_runtime(core: &str, ex: &str, prelude: &[(String, String, St
 /// A struct-typed payload (ADR-0234) drags the payload struct's definition and
 /// its ownership helpers into the typedef piece, because C needs the complete
 /// type before the enum that stores it by value.
-pub(super) fn prelude_enum_pieces(enums: &[EnumDef], eid: usize, structs: &[StructDef], ctx: &CompileContext) -> (String, String, String) {
+pub(super) fn prelude_enum_pieces(enums: &[EnumDef], eid: usize, structs: &[StructDef], ctx: &CompileContext,
+    dragged: &std::collections::HashMap<usize, usize>) -> (String, String, String) {
     let def = &enums[eid];
     let mut typedef = String::new();
     let mut emitted_structs = std::collections::HashSet::new();
     for (_, fields) in &def.variants {
         for ty in fields {
             if let Type::Struct(k) = ty && emitted_structs.insert(*k) {
+                // A prelude payload struct rides with the prelude enum that owns
+                // it (ADR-0234). A user struct cannot be re-declared here, so
+                // the earliest user enum that stores it drags the real layout in
+                // and the struct block skips it (ADR-0255).
+                if dragged.get(k) == Some(&eid) {
+                    emit_struct_layout(&mut typedef, *k, structs, enums, ctx);
+                } else if structs[*k].file == PRELUDE {
                     emit_payload_struct(&mut typedef, *k, structs, ctx);
                 }
+            }
         }
     }
     let _ = writeln!(typedef, "\ntypedef enum {{");
@@ -676,11 +685,12 @@ fn emit_payload_struct(out: &mut String, k: usize, structs: &[StructDef], ctx: &
     let _ = writeln!(out, "static void ae_t{k}_forfeit(ae_t{k} *v) {{\n{forfeit}}}");
 }
 
-pub(super) fn emit_enum_layouts(enums: &[EnumDef], from: usize, to: usize, structs: &[StructDef], out: &mut String, ctx: &CompileContext) {
+pub(super) fn emit_enum_layouts(enums: &[EnumDef], from: usize, to: usize, structs: &[StructDef], out: &mut String, ctx: &CompileContext,
+    dragged: &std::collections::HashMap<usize, usize>) {
     // User enums (and any caller that wants a contiguous block) emit all three
     // pieces; the prelude path hands them to the pruner instead (ADR-66).
     for eid in from..to {
-        let (typedef, release, forfeit) = prelude_enum_pieces(enums, eid, structs, ctx);
+        let (typedef, release, forfeit) = prelude_enum_pieces(enums, eid, structs, ctx, dragged);
         out.push_str(&typedef);
         if !enums[eid].is_copy {
             out.push_str(&release);
@@ -697,6 +707,92 @@ fn emit_body(function: &Function, out: &mut String, ctx: &CompileContext, struct
         emit_statements(&function.body, out, &mut 0, &cg);
     }
     Ok(())
+}
+
+/// One struct's C layout: typedef, activation macro, and the release/forfeit
+/// pair. Shared by the struct block and by a user enum that stores the struct
+/// as a payload (the enum's typedef needs the complete type first, so the enum
+/// drags it in and the struct block skips it).
+fn emit_struct_layout(out: &mut String, sid: usize, structs: &[StructDef], enums: &[EnumDef], ctx: &CompileContext) {
+    let def = &structs[sid];
+    let mut layout = String::new();
+    for (n, ty) in &def.fields {
+        let _ = writeln!(layout, "    {} {n};", c_type_field(*ty, ctx));
+    }
+    if layout.is_empty() {
+        layout.push_str("    char ae_empty;\n");
+    }
+    let mut release = String::new();
+    let mut forfeit = String::new();
+    let mut activate = "((void)0)".to_owned();
+    if let Some(drop_id) = def.drop_fn {
+        if def.repr_c {
+            let _ = writeln!(release, "    ae_fn_{drop_id}(v);");
+        } else {
+            let mut live = "ae_live".to_owned();
+            while def.fields.iter().any(|(name, _)| name == &live) {
+                live.push('_');
+            }
+            let _ = writeln!(layout, "    bool {live};");
+            activate = format!("((value).{live} = true)");
+            let _ = writeln!(release, "    if (!v->{live}) return;\n    v->{live} = false;\n    ae_fn_{drop_id}(v);");
+            let _ = writeln!(forfeit, "    v->{live} = false;");
+        }
+    }
+    let _ = writeln!(out, "\n#define AE_T{sid}_ACTIVATE(value) {activate}");
+    for (n, ty) in &def.fields {
+        match ty {
+            Type::String => {
+                let _ = writeln!(release, "    ae_str_release(&v->{n});");
+                let _ = writeln!(forfeit, "    ae_str_forfeit(&v->{n});");
+            }
+            Type::Vector(id) => {
+                let fam = vector_family(ctx, *id);
+                let _ = writeln!(release, "    {fam}_release(&v->{n});");
+                let _ = writeln!(forfeit, "    {fam}_forfeit(&v->{n});");
+            }
+            Type::Struct(k) if !structs[*k].is_copy => {
+                let _ = writeln!(release, "    ae_t{k}_release(&v->{n});");
+                let _ = writeln!(forfeit, "    ae_t{k}_forfeit(&v->{n});");
+            }
+            Type::MapOf(id) => {
+                let fam = map_family(ctx, *id);
+                let _ = writeln!(release, "    {fam}_release(&v->{n});");
+                let _ = writeln!(forfeit, "    {fam}_forfeit(&v->{n});");
+            }
+            Type::Enum(_, k) if !enums[*k].is_copy => {
+                let _ = writeln!(release, "    ae_e{k}_release(&v->{n});");
+                let _ = writeln!(forfeit, "    ae_e{k}_forfeit(&v->{n});");
+            }
+            other => {
+                // Owned fields got a release/forfeit call above. Scalars
+                // zero so a released slot reads as visibly empty; copy
+                // handles (cell/channel/exec/pool/scope) and views own
+                // nothing, so releasing them is a no-op — and their C
+                // types are struct values no literal zero can assign.
+                match other {
+                    Type::Bool => {
+                        let _ = writeln!(release, "    v->{n} = false;");
+                        let _ = writeln!(forfeit, "    v->{n} = false;");
+                    }
+                    Type::Int(_) | Type::Float(_) | Type::Char => {
+                        let _ = writeln!(release, "    v->{n} = 0;");
+                        let _ = writeln!(forfeit, "    v->{n} = 0;");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let _ = writeln!(out, "\ntypedef struct ae_t{sid} {{\n{layout}}} ae_t{sid};");
+    if let Some(drop_id) = def.drop_fn {
+        let ret = if def.drop_returns_unit { "void" } else { "int64_t" };
+        let _ = writeln!(out, "static {ret} ae_fn_{drop_id}(ae_t{sid} *v);");
+    }
+    if !def.is_copy {
+        let _ = writeln!(out, "static void ae_t{sid}_release(ae_t{sid} *v) {{\n{release}}}");
+        let _ = writeln!(out, "static void ae_t{sid}_forfeit(ae_t{sid} *v) {{\n{forfeit}}}");
+    }
 }
 
 pub(super) fn emit_program(program: &mut Program) -> Result<GeneratedC, String> {
@@ -719,12 +815,32 @@ pub(super) fn emit_program(program: &mut Program) -> Result<GeneratedC, String> 
     let core = include_str!("../runtime.c");
     let ex = include_str!("../runtime_ex.c");
     let prelude: Vec<(String, String, String)> = (0..prelude_count)
-        .map(|eid| prelude_enum_pieces(enums, eid, structs, &program.ctx))
+        .map(|eid| prelude_enum_pieces(enums, eid, structs, &program.ctx, &std::collections::HashMap::new()))
         .collect();
+    // A user enum whose payload names a user struct must see the complete
+    // struct typedef first, so the earliest enum that stores it drags the
+    // struct layout into its own typedef piece and the struct block skips it
+    // (ADR-0255). Struct-typed fields inside the dragged struct ride along.
+    let mut dragged: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for eid in prelude_count..enums.len() {
+        let mut pending: Vec<usize> = Vec::new();
+        for (_, fields) in &enums[eid].variants {
+            for ty in fields {
+                if let Type::Struct(k) = ty && structs[*k].file != PRELUDE { pending.push(*k); }
+            }
+        }
+        while let Some(k) = pending.pop() {
+            if structs[k].file == PRELUDE || dragged.contains_key(&k) { continue; }
+            dragged.insert(k, eid);
+            for (_, ty) in &structs[k].fields {
+                if let Type::Struct(inner) = ty && structs[*inner].file != PRELUDE { pending.push(*inner); }
+            }
+        }
+    }
     let mut out = String::new();
     // User enums are emitted after the runtime prefix. runtime_ex.c only names
     // prelude ids, so this does not change any type it can reference.
-    emit_enum_layouts(enums, prelude_count, enums.len(), structs, &mut out, &program.ctx);
+    emit_enum_layouts(enums, prelude_count, enums.len(), structs, &mut out, &program.ctx, &dragged);
     // Struct layouts and their ownership helpers. Release zeroes every field
     // and frees owned ones; forfeit only zeroes (the value moved elsewhere).
     // The prelude payload structs (ADR-0234) ride with the prelude enum layout
@@ -768,85 +884,8 @@ pub(super) fn emit_program(program: &mut Program) -> Result<GeneratedC, String> 
         }
     }
     for sid in order {
-        let def = &structs[sid];
-        let mut layout = String::new();
-        for (n, ty) in &def.fields {
-            let _ = writeln!(layout, "    {} {n};", c_type_field(*ty, &program.ctx));
-        }
-        if layout.is_empty() {
-            layout.push_str("    char ae_empty;\n");
-        }
-        let mut release = String::new();
-        let mut forfeit = String::new();
-        let mut activate = "((void)0)".to_owned();
-        if let Some(drop_id) = def.drop_fn {
-            if def.repr_c {
-                let _ = writeln!(release, "    ae_fn_{drop_id}(v);");
-            } else {
-                let mut live = "ae_live".to_owned();
-                while def.fields.iter().any(|(name, _)| name == &live) {
-                    live.push('_');
-                }
-                let _ = writeln!(layout, "    bool {live};");
-                activate = format!("((value).{live} = true)");
-                let _ = writeln!(release, "    if (!v->{live}) return;\n    v->{live} = false;\n    ae_fn_{drop_id}(v);");
-                let _ = writeln!(forfeit, "    v->{live} = false;");
-            }
-        }
-        let _ = writeln!(out, "\n#define AE_T{sid}_ACTIVATE(value) {activate}");
-        for (n, ty) in &def.fields {
-            match ty {
-                Type::String => {
-                    let _ = writeln!(release, "    ae_str_release(&v->{n});");
-                    let _ = writeln!(forfeit, "    ae_str_forfeit(&v->{n});");
-                }
-                Type::Vector(id) => {
-                    let fam = vector_family(&program.ctx, *id);
-                    let _ = writeln!(release, "    {fam}_release(&v->{n});");
-                    let _ = writeln!(forfeit, "    {fam}_forfeit(&v->{n});");
-                }
-                Type::Struct(k) if !structs[*k].is_copy => {
-                    let _ = writeln!(release, "    ae_t{k}_release(&v->{n});");
-                    let _ = writeln!(forfeit, "    ae_t{k}_forfeit(&v->{n});");
-                }
-                Type::MapOf(id) => {
-                    let fam = map_family(&program.ctx, *id);
-                    let _ = writeln!(release, "    {fam}_release(&v->{n});");
-                    let _ = writeln!(forfeit, "    {fam}_forfeit(&v->{n});");
-                }
-                Type::Enum(_, k) if !enums[*k].is_copy => {
-                    let _ = writeln!(release, "    ae_e{k}_release(&v->{n});");
-                    let _ = writeln!(forfeit, "    ae_e{k}_forfeit(&v->{n});");
-                }
-                other => {
-                    // Owned fields got a release/forfeit call above. Scalars
-                    // zero so a released slot reads as visibly empty; copy
-                    // handles (cell/channel/exec/pool/scope) and views own
-                    // nothing, so releasing them is a no-op — and their C
-                    // types are struct values no literal zero can assign.
-                    match other {
-                        Type::Bool => {
-                            let _ = writeln!(release, "    v->{n} = false;");
-                            let _ = writeln!(forfeit, "    v->{n} = false;");
-                        }
-                        Type::Int(_) | Type::Float(_) | Type::Char => {
-                            let _ = writeln!(release, "    v->{n} = 0;");
-                            let _ = writeln!(forfeit, "    v->{n} = 0;");
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-        let _ = writeln!(out, "\ntypedef struct ae_t{sid} {{\n{layout}}} ae_t{sid};");
-        if let Some(drop_id) = def.drop_fn {
-            let ret = if def.drop_returns_unit { "void" } else { "int64_t" };
-            let _ = writeln!(out, "static {ret} ae_fn_{drop_id}(ae_t{sid} *v);");
-        }
-        if !def.is_copy {
-            let _ = writeln!(out, "static void ae_t{sid}_release(ae_t{sid} *v) {{\n{release}}}");
-            let _ = writeln!(out, "static void ae_t{sid}_forfeit(ae_t{sid} *v) {{\n{forfeit}}}");
-        }
+        if dragged.contains_key(&sid) { continue; }
+        emit_struct_layout(&mut out, sid, structs, enums, &program.ctx);
     }
     // The `extern "C"` declarations' prototypes (M2.12 slice 4): the call
     // site emits the C symbol bare, so without a prototype every foreign

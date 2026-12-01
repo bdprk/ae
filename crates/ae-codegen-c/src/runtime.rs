@@ -570,6 +570,26 @@ static inline ae_vec ae_vec_bytes(ae_str s) {
     }
     return v;
 }
+// `string_from_bytes(v)`: the inverse of `bytes`. Each element is one byte
+// (a `vec[u8]` stores single bytes, `bytes()` stores i64 elements), so a
+// vector of byte values rebuilds the owned string that held them (ADR-0253).
+static inline ae_str ae_str_from_bytes(ae_vec v, size_t line, size_t column) {
+    char *out = ae_str_alloc(v.len);
+    for (int64_t i = 0; i < v.len; i++) {
+        int64_t byte;
+        if (v.elem_size == 1) {
+            byte = (int64_t)(unsigned char)((char *)v.data)[i];
+        } else if (v.elem_size == (int64_t)sizeof(int64_t)) {
+            byte = ((int64_t *)v.data)[i];
+        } else {
+            ae_fail_at("string_from_bytes: element is neither a byte nor an i64", line, column);
+        }
+        if (byte < 0 || byte > 255) ae_fail_at("string_from_bytes: byte value out of range", line, column);
+        out[i] = (char)(unsigned char)byte;
+    }
+    out[v.len] = '\0';
+    return ae_str_from_parts(out, v.len, true);
+}
 
 // Slices (ADR-0236): a read-only fat pointer over a vector, an array, or
 // another slice. The element storage stays with the source; a slice is never

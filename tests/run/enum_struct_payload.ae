@@ -1,0 +1,38 @@
+// A user enum variant may carry a struct payload (ADR-0255): the struct moves
+// into the variant, the match binding owns it, and its fields release with the
+// enum. This is what makes `BytesRead::Ok(Bytes)` spellable in std.
+struct Tagged {
+    n: i64,
+    label: string,
+}
+
+enum Shape {
+    Named(Tagged),
+    Blank,
+}
+
+fn make(n: i64, flag: bool) -> Shape {
+    if flag {
+        return Shape::Named(Tagged { n: n, label: "tag" });
+    }
+    return Shape::Blank;
+}
+
+fn main() {
+    let a = make(7, true);
+    match a {
+        Shape::Named(t) => { print(t.n); print(t.label); }
+        Shape::Blank => { print("blank"); }
+    }
+    let b = make(0, false);
+    match b {
+        Shape::Named(t) => { print(t.n); }
+        Shape::Blank => { print("blank"); }
+    }
+    let c = Shape::Named(Tagged { n: 3, label: "moved" });
+    let d = c;
+    match d {
+        Shape::Named(t) => { print(t.label); }
+        Shape::Blank => { print("blank"); }
+    }
+}

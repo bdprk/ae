@@ -513,6 +513,25 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((value, ty))
                 }
+                // The inverse of `bytes`: a vector of byte values (i64 or u8
+                // elements) becomes an owned string holding those bytes, which
+                // is how `Bytes` hands its buffer back to the text surface
+                // (ADR-0253). A value outside 0..=255 traps in the runtime.
+                "string_from_bytes" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (value, ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    let byte_vector = match ty {
+                        Type::Vector(elem) => matches!(self.ctx.vector_elem(elem), Type::Int(IntTy::I64 | IntTy::U8)),
+                        Type::VectorRef(elem) => matches!(self.ctx.vector_elem(elem), Type::Int(IntTy::I64 | IntTy::U8)),
+                        _ => false,
+                    };
+                    if !byte_vector {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("string_from_bytes expects a vec of byte values (u8 or i64 elements)"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::StringFromBytes(Box::new(value), line, column), Type::String))
+                }
                 _ => {
                     // A math builtin: fixed arity, every argument already f64.
                     let Some((index, _, arity)) = MATH_FNS.iter().enumerate().find_map(|(index, (math, _, arity))| (*math == name).then_some((index, *math, *arity))) else {
