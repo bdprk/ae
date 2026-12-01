@@ -79,9 +79,117 @@ impl<'a> Parser<'a> {
         };
         if ty == Type::Tokens {
             self.lower_token_loop(binding, iterable_value, statement.range.start, result, lower_body)
+        } else if matches!(ty, Type::Struct(_)) && self.resolve_inherent_method("next_value", ty).is_some() {
+            self.lower_range_value_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
         } else {
             self.lower_vector_loop(binding, iterable_value, ty, statement.range.start, result, lower_body)
         }
+    }
+
+    /// `for x in range` over `Range`: desugars to repeated
+    /// `next_value(&mut range)` calls, binding `x` to the `Some` payload and
+    /// ending on `None`. A mutable bare variable is borrowed and advanced in
+    /// place; any other shape moves into a compiler-generated mutable slot
+    /// (Range has no `Copy` derive, so the loop owns that slot). The
+    /// synthetic `match` reuses the ordinary match lowering, so payload
+    /// binding, drops and all three backends see the same tree.
+    pub(super) fn lower_range_value_loop(
+        &mut self,
+        var_name: &str,
+        iterable: Expr,
+        range_ty: Type,
+        loop_offset: usize,
+        result: &mut Vec<Statement>,
+        lower_body: impl FnOnce(&mut Self, usize, Type) -> Result<Vec<Statement>, ae_span::Diagnostic>,
+    ) -> Result<(), ae_span::Diagnostic> {
+        let (signature, receiver, _) = self.resolve_inherent_method("next_value", range_ty)
+            .ok_or_else(|| self.fail("for-in over a struct needs an inherent 'next_value(&mut self)' method"))?;
+        if !matches!(receiver, Some(Type::StructMut(_))) {
+            return Err(self.fail("'next_value' must borrow its receiver mutably ('&mut self')"));
+        }
+        if signature.params.len() != 1 {
+            return Err(self.fail("'next_value' must take no arguments"));
+        }
+        let option_ty = signature.ret;
+        let Type::Enum(_, eid) = option_ty else {
+            return Err(self.fail("'next_value' must return Option[i64]"));
+        };
+        let item_ty = Type::Int(IntTy::I64);
+        let option_ok = self.enums.get(eid).is_some_and(|def| {
+            def.variants.len() == 2
+                && def.variants[0].0 == "Some"
+                && matches!(def.variants[0].1.as_slice(), [Type::Int(IntTy::I64)])
+                && def.variants[1].0 == "None"
+                && def.variants[1].1.is_empty()
+        });
+        if !option_ok {
+            return Err(self.fail("'next_value' must return Option[i64]"));
+        }
+        if self.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
+        // A mutable bare variable is the iterator itself; anything else
+        // moves into a compiler-generated mutable slot.
+        let source_slot = match &iterable {
+            Expr::Variable(id, ty, _, _) if *ty == range_ty
+                && self.names.values().any(|&(slot, mutable, _)| slot == *id && mutable) => Some(*id),
+            _ => None,
+        };
+        let range_slot = match source_slot {
+            Some(id) => id,
+            None => {
+                let slot = self.next_var;
+                self.next_var += 1;
+                let moved_source = match &iterable {
+                    Expr::Variable(id, ty, ..) if self.is_owned(*ty) => Some(*id),
+                    _ => None,
+                };
+                result.push(Statement::Declare(slot, iterable));
+                if let Some(id) = moved_source { self.moved.insert(id); }
+                slot
+            }
+        };
+        let item_slot = self.next_var; self.next_var += 1;
+        let var = self.next_var; self.next_var += 1;
+        self.loop_depth += 1;
+        let base = self.scopes.len();
+        let moved_before = self.moved.clone();
+        self.scopes.push(vec![(item_slot, option_ty), (var, item_ty)]);
+        self.loop_scopes.push(self.scopes.len());
+        self.loop_labels.push(None);
+        self.names.insert(var_name.to_owned(), (var, false, item_ty));
+        if let Some(id) = source_slot {
+            self.borrows.push((id, self.scopes.len(), BorrowKind::Container));
+        }
+        let body = lower_body(self, var, item_ty);
+        self.loop_labels.pop();
+        self.loop_scopes.pop();
+        self.scopes.pop().unwrap();
+        self.loop_depth -= 1;
+        self.names.remove(var_name);
+        if let Some(id) = source_slot { self.borrows.retain(|&(bid, _, _)| bid != id); }
+        let body = body?;
+        self.close_loop_moves(base, moved_before, loop_offset)?;
+        let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, true)], option_ty);
+        let arms = vec![
+            MatchArm {
+                pattern: CompiledPattern::Variant {
+                    eid,
+                    variant: 0,
+                    fields: vec![(0, item_ty, CompiledPattern::Binding)],
+                },
+                bindings: vec![(var, item_ty, vec![(0, 0)])],
+                body,
+            },
+            MatchArm {
+                pattern: CompiledPattern::Variant { eid, variant: 1, fields: Vec::new() },
+                bindings: Vec::new(),
+                body: vec![Statement::Break],
+            },
+        ];
+        let mut loop_body = Vec::with_capacity(2);
+        loop_body.push(Statement::Declare(item_slot, call));
+        loop_body.push(Statement::Match(item_slot, option_ty, arms));
+        result.push(Statement::While(Expr::BoolLit(true), loop_body));
+        Ok(())
     }
 
     pub(super) fn lower_token_loop(
