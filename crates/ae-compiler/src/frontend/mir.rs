@@ -142,6 +142,14 @@ fn lower_statement(statement: &Statement, bindings: &mut Vec<MirBinding>, loweri
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });
         }
+        // ADR-0250 rung 1: the destination binding is the same shape as a
+        // Declare; the source slot's move is recorded by the drop pass from
+        // the statement itself (`movewalk::statement_move_effects`), so its
+        // whole-struct release is elided.
+        Statement::DeclareForfeit(id, expr, _, _) => {
+            let rvalue = lower_expr(expr, bindings, lowering);
+            bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });
+        }
         Statement::Assign(id, expr, _) => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding { target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)), rvalue });

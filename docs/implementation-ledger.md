@@ -1782,3 +1782,14 @@ Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
 `ae: warning: <file>: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and
 edition 2026` per affected source file. Bare-file compilation stays quiet (no package grammar
 context), so the existing corpus and unit tests are unaffected.
+
+Slice 217 (**S1.B/B4 rung 1: single-owned-field moves, ADR-0250**). `let s = p.name;` now
+moves the sole owned field out of a local struct when every other field is Copy and the
+struct has no Drop impl. The new `Statement::DeclareForfeit` copies the field into the
+destination and forfeits the source struct: legacy C calls `ae_tK_forfeit`, the interpreter
+inserts `Val::Moved` for the source, and pure MIR moves the field place through the take
+helper. The source binding is invalidated whole in this rung, so reading a disjoint field
+(`p.id`) stays rejected; multiple owned fields, borrowed/non-local receivers, nested paths
+and every other field-move position keep the existing `cannot move a field out of a struct`
+diagnostic. `partial_field_move.ae` pins the accepted shape on legacy, `--pure` and
+`--interp`; `field_move_twice` and `field_move_two_owned` pin the negative edges.

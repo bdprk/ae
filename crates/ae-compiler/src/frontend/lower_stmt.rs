@@ -204,13 +204,31 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(initializer.range.end);
                         lowered
                     };
-                    // An owned field cannot be moved out of its struct: the
-                    // typed route's rule (a struct owns its fields as a whole).
-                    if self.is_owned(ty)
+                    // ADR-0250 first rung: `let dest = source.field` may move
+                    // the one owned field out of a local struct that has no
+                    // Drop impl. The move forfeits the source slot (the
+                    // runtime zeroes its owned fields without releasing) and
+                    // invalidates the whole binding; every other field-move
+                    // shape keeps the whole-struct rejection.
+                    let forfeit_source = if self.is_owned(ty)
                         && matches!(&initializer.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
-                            self.seek_scalar_offset(initializer.range.end);
-                            return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
-                        }
+                            if let Expr::Field(base, field_name, _) = &value
+                                && let Expr::Variable(source, source_ty, ..) = base.as_ref()
+                                && let Type::Struct(sid) = source_ty
+                                && self.structs[*sid].drop_fn.is_none()
+                                && self.structs[*sid].fields.iter().filter(|(_, fty)| self.is_owned(*fty)).count() == 1
+                                && self.structs[*sid].fields.iter().any(|(n, fty)| n == field_name && self.is_owned(*fty))
+                            {
+                                self.check_variable_move(*source)?;
+                                self.moved.insert(*source);
+                                Some((*source, *source_ty))
+                            } else {
+                                self.seek_scalar_offset(initializer.range.end);
+                                return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                            }
+                        } else {
+                            None
+                        };
                     // Binding an owned value moves it: the new slot owns what
                     // the old one did, and later reads of the source fail with
                     // E0102 (the typed route's rule).
@@ -240,7 +258,11 @@ impl<'a> Parser<'a> {
                     if !matches!(&value, Expr::DerefPtr(..)) {
                         self.check_borrowed_binding(ty)?;
                     }
-                    (Statement::Declare(slot, value), ty)
+                    let statement = match forfeit_source {
+                        Some((source, source_ty)) => Statement::DeclareForfeit(slot, value, source, source_ty),
+                        None => Statement::Declare(slot, value),
+                    };
+                    (statement, ty)
                 };
                 let ty = match (annotation, annotation_range) {
                     (Some(expected), Some(range)) if expected != ty => {
