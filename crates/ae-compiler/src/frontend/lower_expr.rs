@@ -2181,8 +2181,19 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.end);
                 return Err(self.fail(&format!("variant '{}::{}' needs {} payload value(s)", def.name, vname, fields.len())));
             };
-            let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
-            let (value, actual) = self.coerce_to_fn(value, actual, *field, &format!("payload {} of '{}::{}'", index + 1, def.name, vname))?;
+            // B2: an empty vector payload takes its element type from the
+            // variant's declared payload type.
+            let (raw, raw_ty) = if let ExpressionKind::Vector(elements) = &argument.kind
+                && elements.is_empty()
+                && let Type::Vector(_) = *field
+            {
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                (Expr::VecLit(Vec::new(), *field, line, column), *field)
+            } else {
+                self.lower_scalar_body_expression(argument, slots)?
+            };
+            let (value, actual) = self.coerce_to_fn(raw, raw_ty, *field, &format!("payload {} of '{}::{}'", index + 1, def.name, vname))?;
             if !self.matches_value_type(*field, actual, Some(&argument.range)) {
                 self.seek_scalar_offset(argument.range.end);
                 return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.ctx))));

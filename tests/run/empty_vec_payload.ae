@@ -1,0 +1,13 @@
+// B2: an empty vector enum payload takes the variant's declared element type.
+fn main() {
+    let words: Option[Vec[string]] = Option[Vec[string]]::Some(Vec[]);
+    let numbers: Option[Vec[i64]] = Option[Vec[i64]]::Some(Vec[]);
+    match words {
+        Option::Some(items) => { print(len(items)); }
+        Option::None => { print(-1); }
+    }
+    match numbers {
+        Option::Some(items) => { print(len(items)); }
+        Option::None => { print(-1); }
+    }
+}
