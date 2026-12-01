@@ -84,14 +84,14 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Rung landed (2026-12-01):** `iterator_surface.ae` pins advancement, the remaining count and `collect_remaining`; `vec_map`/`vec_filter`/`vec_take` add function-pointer adapters (`iter_adapters.ae`) and `iter_map`/`iter_filter`/`iter_take` are the generic element forms (`iter_generic_adapters.ae`). For-desugaring remains.
 
 ### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
-- **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]`, `Mutex[T]`); `shared` is process-lifetime; mutex is an OS handle.
+- **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]`, `Mutex[i64]`); other payloads still require the runtime widening. `shared` is process-lifetime; mutex is an OS handle.
 - **Target:** generic payloads for every `Chan[T]`/`Arc[T]`/`Mutex[T]` with `Send`/`Sync` bounds.
 - **Corpus:** `chan_` used in 3 files, `task_`/`scope_`/`pool_` in 4 files — small, migratable.
 - **Migration:** `ae fix --migrate` rewrites `chan_new` → `Chan[i64]::new` style once the type lands; the old builtins become deprecated for one edition.
 
 ### B8. P4.5 package manager: MVS solver + registry + offline
-- **Current:** path dependencies only; lock verifies SHA-256; the requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges; no registry transport.
-- **Target:** full MVS across registry versions, registry protocol v1, `--offline`, `ae vendor`.
+- **Current:** path dependencies and local-directory registries work end to end: `ae publish` writes `<name>-<version>.aepkg`, dependency tables accept `{ registry = "<dir>", version = "<range>" }`, the resolver selects the minimum satisfying version (MVS), and the lock pins the archive SHA-256. `ae vendor` copies path dependencies for a source drop. The requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges.
+- **Target:** HTTP registry protocol v1, multi-constraint diamond aggregation, `--offline` enforcement against missing cache archives.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
 
