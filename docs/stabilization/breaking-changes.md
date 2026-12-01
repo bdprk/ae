@@ -101,8 +101,9 @@ different workload. None of them changes an accepted program, a signature or a f
   `bytes_append`/`bytes_extend`/`bytes_slice`/`bytes_to_string`/`bytes_equals` plus the file
   side: `try_read_bytes` (`BytesRead::Ok(Bytes)`/`Err(string)`), `try_read_text` (validates
   UTF-8 and reports `TextRead::Err` on a binary file) and `try_write_bytes`. `try_read_file`
-  keeps its signature as the unchecked entry point and is not yet warned about; emitting that
-  deprecation is the only remainder, and it is a diagnostic, not a behaviour change.
+  keeps its signature as the unchecked entry point; a call site outside `std/` now reports
+  the W0101 deprecation warning (`spec/diagnostics.md`), which is a diagnostic, not a
+  behaviour change. D2 is closed.
 - **Why the promise is written this way.** The roadmap's D2 wording ("`String` guarantees
   UTF-8") would require a tagged string representation and would reject programs that
   store arbitrary bytes today. Splitting the *types* (D2's intent: binary and text stop

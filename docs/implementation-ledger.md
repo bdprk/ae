@@ -1943,3 +1943,15 @@ Fixtures `tests/run/enum_struct_payload.ae` (`7 tag blank moved`) and `tests/run
 mir, tree, default, release and interp. ADR-0255 and ADR-0256 record the decisions; ADR-0249 now
 reads Implemented on both halves.
 Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.
+Slice 207 (**`try_read_file` deprecation warning closes D2**). The last remainder of ADR-0249's
+file side was the nudge itself: `try_read_file` keeps its signature, but a call site lowered
+outside `std/` now prints W0101 on stderr (`use try_read_bytes for binary data or try_read_text
+for validated UTF-8`), pointing at `std/alloc/bytes.ae`. The exemption is path-shaped — the
+standard library wraps the unchecked builtin on purpose, so `std/std/fs.ae` and the bytes
+wrappers stay quiet and a user importing them sees no note. The warning rides the one shared
+lowering site (`lower_builtin.rs`), so every backend and the interpreter report it identically;
+it is text-mode only, like W0702, and never enters `check --json`. `spec/diagnostics.md` gains
+the warning-code table (W0101, W0702); `breaking-changes.md` §2.2 now reads D2 closed;
+ADR-0256 records the implementation note. Test `try_read_file_deprecation_warns_outside_std_only`
+pins the user-site note and the std exemption.
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.
