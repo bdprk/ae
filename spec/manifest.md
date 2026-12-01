@@ -6,10 +6,11 @@
 ## File shape
 
 `ae.toml` is a TOML document. The supported top-level tables are
-`[package]`, `[dependencies]` and `[target.<selector>]`. v1 reads those three
-and ignores other top-level tables (an unknown *dependency* key is an error;
-unknown keys inside `[package]` are ignored). A 1.x refinement will warn on
-unknown keys and fail on unknown tables so typos cannot silently do nothing.
+`[package]`, `[dependencies]`, `[dev-dependencies]` and
+`[target.<selector>]`. v1 reads those four and ignores other top-level tables
+(an unknown *dependency* key is an error; unknown keys inside `[package]` are
+ignored). A 1.x refinement will warn on unknown keys and fail on unknown tables
+so typos cannot silently do nothing.
 
 ```toml
 [package]
@@ -22,6 +23,9 @@ ae = "0.1"                # minimum toolchain version ("0.1" or "0.1.1")
 calc = { path = "../calc" }
 # A cached/registry dependency (v1 form; registry transport is S3 work):
 # util = { version = "0.3", archive = "util-0.3.0.aepkg" }
+
+[dev-dependencies]
+testkit = { path = "../testkit" }   # resolved by `ae test` only
 
 [target.cfg(windows)]
 [dependencies]
@@ -44,10 +48,39 @@ winhelper = { path = "../winhelper" }
   cached archive. `path` and `archive` together is an error.
 - `version` on a path dependency is a caret requirement (`0.3` admits `0.3.x`,
   not `0.4.0`); the locked/actual version must satisfy it.
-- Duplicate dependency aliases across `[dependencies]` and an active
-  `[target.cfg(...)]` table are an error unless byte-identical.
+- `[dev-dependencies]` entries follow the same shape and rules as
+  `[dependencies]`; they resolve only for `ae test` (see below).
+- Duplicate dependency aliases across `[dependencies]`, `[dev-dependencies]`
+  and an active `[target.cfg(...)]` table are an error unless byte-identical.
 - Two packages with the same name and different versions may not be linked
   into one program (path-graph v1 rule, M3.3.04).
+
+## `[dev-dependencies]`
+
+`[dev-dependencies]` is the test-only dependency table. It has the same entry
+shape and rules as `[dependencies]`: every entry is a table, an unknown key is
+an error, paths are relative, and `path` and `archive` are mutually exclusive.
+A non-table value reports `expected a [dev-dependencies] table`.
+
+The difference is *when* the entries resolve:
+
+- `ae test` resolves the **root package's** dev-dependencies, so `src/test.ae`
+  may `use "@alias"` them.
+- `ae build`, `ae run`, `ae check` and the emit commands ignore the table; a
+  dev-dependency is not a build dependency, and `src/main.ae` importing one
+  fails resolution.
+- A dependency's own `[dev-dependencies]` are never resolved — only the root's
+  are read, so a library's test-only helpers do not leak into a consumer's
+  graph.
+
+A dev-dependency alias that also appears in `[dependencies]` must be
+byte-identical; a conflicting one reports
+`multiple active declarations for dependency '<alias>'`, exactly like the
+`[target]` merge.
+
+Lockfile coverage is a later refinement: `ae update` locks the build graph
+only, and `ae test` resolves test-only path and registry dependencies on
+demand.
 
 ## Compatibility promise (1.0)
 
@@ -58,3 +91,6 @@ winhelper = { path = "../winhelper" }
   warnings and unknown tables into errors (forward compatibility with a typo
   guard). That tightening is not breaking: no valid 1.0 manifest changes
   meaning.
+- `[dev-dependencies]` was a reserved table in earlier 1.0 drafts. Reading it
+  is additive: build and run semantics are unchanged, and only `ae test`
+  gains the extra graph edges.
