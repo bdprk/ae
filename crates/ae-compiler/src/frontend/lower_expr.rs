@@ -396,8 +396,13 @@ impl<'a> Parser<'a> {
                             slot,
                         )));
                     }
-                    if self.partially_moved.contains(&slot) && self.is_owned(fty) {
-                        return Err(self.fail(&format!("cannot use field '{name}' because it was moved")));
+                    if self.partially_moved.contains(&slot) {
+                        if self.moved_fields.get(&slot).is_some_and(|fields| fields.contains(name)) {
+                            return Err(self.fail(&format!("cannot use field '{name}' because it was moved")));
+                        }
+                        if self.is_owned(fty) && !self.field_move_probe {
+                            return Err(self.fail(&format!("cannot read owned field '{name}' after a partial move; move it into a binding")));
+                        }
                     }
                     let (line, column) = self.position();
                     (Expr::Field(Box::new(Expr::Variable(slot, struct_ty, line, column)), name.clone(), fty), fty)

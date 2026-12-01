@@ -64,7 +64,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 ### B4. P3.3 ownership: partial moves and per-field drop flags
 - **Current:** a local struct's sole owned field can be moved out (`let s = p.field;`) when every other field is Copy and the struct has no Drop impl; disjoint Copy fields remain readable after the move. Other field/vector-element moves stay rejected and drop flags remain whole-value.
 - **Target:** partial move + per-field drop flags as specified in `docs/resource-model.md`.
-- **Decision (2026-12-01, ADR-0250):** field-granular move places with compile-time per-field drop manifests; rung 1 covers an owned field of a local struct on all three execution paths, rung 2 keeps disjoint Copy fields readable after the move, and rung 3 allows a struct with several owned fields to move one field while the remaining owned fields release normally at scope exit. Moving a second field out of the same partially moved struct, vector-element moves and borrowed receivers remain rejected.
+- **Decision (2026-12-01, ADR-0250):** field-granular move places with compile-time per-field drop manifests; rung 1 covers an owned field of a local struct on all three execution paths, rung 2 keeps disjoint Copy fields readable after the move, and rung 3 allows a struct with several owned fields to move one field while the remaining owned fields release normally at scope exit, and rung 4 allows moving further owned fields one at a time. Vector-element moves, nested paths, Drop-impl structs and borrowed receivers remain rejected.
 - **Corpus:** lifting the restriction only accepts more programs; no existing program changes behavior.
 - **Migration:** none; the old restriction stays a valid style.
 
