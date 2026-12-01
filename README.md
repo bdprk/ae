@@ -50,7 +50,7 @@ the user-visible breaking-change inventory is
   (`fn(..)` values crossing the C ABI), `ae build --shared` libraries callable
   from a C host, a Python `ctypes` strided-buffer bridge, and `ae bindgen` for a
   supported C header subset.
-- **Toolchain**: `check`/`build`/`run`/`test`/`fmt`/`vet`/`clean`/`bench`/`publish`/`doc`/`lsp`,
+- **Toolchain**: `check`/`build`/`run`/`test`/`fmt`/`vet`/`clean`/`bench`/`publish`/`vendor`/`doc`/`lsp`,
   `emit-*` inspection dumps (including `emit-ast`/`emit-tokens`), editions (`0.1`,
   `0.2`, `2026`), `ae fix --migrate`, local-registry `ae publish`/dependency consumption,
   `ae release manifest/verify`, a query-engine rehearsal (`ae cache query`) and conformance/parity gates in CI.
