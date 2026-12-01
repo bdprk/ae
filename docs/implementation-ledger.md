@@ -1740,3 +1740,11 @@ Slice 208 (**S3/B8 first rung: SemVer range parser**). `Requirement` now parses 
 (`0.3`/`^0.3`), tilde (`~0.3.1`), `>=`/`>`/`<`/`<=` and exact `=` ranges, with a focused unit
 test for each boundary. The path-dependency graph keeps rejecting versions outside the range;
 full MVS across registry candidates remains the next rung.
+
+Slice 209 (**S4.2/B6 first rung: advancing `Range` iterator surface**). `std/core/iter.ae`
+gains an inherent `impl Range` with `next_value(&mut self) -> Option[i64]` (advances
+`current`), `remaining(&self) -> i64`, and `collect_remaining(&mut self) -> Vec[i64]`, plus
+`range_next`/`range_collect` free functions. The by-value `Iterator::next` trait impl and
+`iterator_trait.ae` stay unchanged. `iterator_surface.ae` pins current value, advancement,
+remaining count and collection on legacy and `--pure`. For-desugaring and adapters remain the
+next rungs.

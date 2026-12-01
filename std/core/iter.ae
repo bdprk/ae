@@ -18,3 +18,52 @@ impl Iterator for Range {
         return Option[i64]::None;
     }
 }
+
+// The trait `next` takes its receiver by value, so it can report the current
+// value but cannot advance the range. This inherent surface is the first
+// advancing rung: `next_value` advances `current`, `remaining` reports the
+// count left, and `collect_remaining` drains the range into a vector.
+impl Range {
+    pub fn next_value(&mut self) -> Option[i64] {
+        let current = self.current;
+        let end = self.end;
+        if current < end {
+            self.current = current + 1;
+            return Option[i64]::Some(current);
+        }
+        return Option[i64]::None;
+    }
+
+    pub fn remaining(&self) -> i64 {
+        let current = self.current;
+        let end = self.end;
+        if current < end {
+            return end - current;
+        }
+        return 0;
+    }
+
+    pub fn collect_remaining(&mut self) -> Vec[i64] {
+        var values: Vec[i64] = vec[];
+        var done = false;
+        while !done {
+            match self.next_value() {
+                Option::Some(value) => {
+                    push(values, value);
+                }
+                Option::None => {
+                    done = true;
+                }
+            }
+        }
+        return values;
+    }
+}
+
+pub fn range_next(r: &mut Range) -> Option[i64] {
+    return r.next_value();
+}
+
+pub fn range_collect(r: &mut Range) -> Vec[i64] {
+    return r.collect_remaining();
+}
