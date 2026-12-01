@@ -10,7 +10,7 @@ Status: 1.0 surface as implemented 2026-12-01.
   `bytes_to_string` returns `ReadResult::Ok` only after whole-buffer UTF-8
   validation; invalid buffers return `ReadResult::Err("invalid UTF-8")`.
 - `std/std/fs.ae` exposes `read_bytes`, UTF-8-validating `read_to_string`, and
-  `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` / `Err(string)`.
+  `read_bytes_value` (and the whole-file `read`) returning `ByteReadResult::Ok(Bytes)` / `Err(string)`.
   Owned struct enum payloads are supported for this shape (ADR-0250's type
   lane), so the byte result needs no payload-specific enum.
 - `String` is accepted as the 1.0 spelling for the builtin `string`; `Bytes` is a std value type over `Vec[u8]`. A distinct validated `String` type remains a 1.x addition.

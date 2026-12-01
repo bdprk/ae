@@ -1,0 +1,13 @@
+// B5: fs::read returns the whole file as Bytes.
+use "../../std/std/fs.ae";
+
+fn main() {
+    let path = "ae_fs_read_alias.bin";
+    let _w = write_text(path, "xyz");
+    let got = read(path);
+    match got {
+        ByteReadResult::Ok(bytes) => { print(bytes.length()); }
+        ByteReadResult::Err(reason) => { print(reason); }
+    }
+    let _r = remove(path);
+}
