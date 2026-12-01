@@ -1094,6 +1094,8 @@ fn fingerprint_public_declarations(source: &str, declarations: &[Declaration]) -
         for attr in &decl.attributes {
             let tag: u8 = match attr {
                 DeclarationAttribute::Deprecated => 4,
+                DeclarationAttribute::Stable => 5,
+                DeclarationAttribute::Unstable => 6,
                 DeclarationAttribute::ReprC => 1,
                 DeclarationAttribute::NoMangle => 2,
                 DeclarationAttribute::DeriveCopy => 3,

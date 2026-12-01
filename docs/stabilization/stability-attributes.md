@@ -44,3 +44,15 @@ rather than a convention. `#[deprecated]` is the first half (warn without
 breaking); the stable/unstable tags plus the channel check are the second
 (deny without freezing). Both are append-only: adding a `#[stable]` tag later
 is a promise, removing one is a breaking change with an edition.
+
+
+## Implemented (2026-12-01, S1.D.2 first rung)
+
+- `#[stable]` is accepted on function declarations and declares the item
+  inside the 1.0 compatibility promise. It is currently declarative (no
+  codegen change).
+- `#[unstable]` is accepted and every call site prints one warning per name:
+  `ae: warning: '<name>' is unstable and outside the 1.0 compatibility promise`.
+  The warning does not change stdout or exit codes.
+- `tests/run/stability_attributes.ae` pins both attributes through the run
+  suite; the stderr warning is asserted by the execution test.

@@ -214,6 +214,12 @@ pub enum DeclarationAttribute {
     /// should warn. The note-free form keeps the surface small; editions and
     /// the migration tool carry the replacement guidance.
     Deprecated,
+    /// `#[stable]` (S1.D.2): explicitly inside the 1.0 compatibility promise.
+    /// Today it is declarative; the stability policy reads the same name.
+    Stable,
+    /// `#[unstable]` (S1.D.2): usable, but outside the compatibility promise.
+    /// Calls warn once per name per compilation.
+    Unstable,
 }
 
 /// Parse an optional declaration attribute and return the next token index.
@@ -240,6 +246,8 @@ pub fn parse_declaration_attribute(
         }
         "no_mangle" => DeclarationAttribute::NoMangle,
         "deprecated" => DeclarationAttribute::Deprecated,
+        "stable" => DeclarationAttribute::Stable,
+        "unstable" => DeclarationAttribute::Unstable,
         "derive" => {
             parser.take(Kind::LParen)?;
             let inner = parser.identifier()?;
@@ -249,7 +257,7 @@ pub fn parse_declaration_attribute(
             parser.take(Kind::RParen)?;
             DeclarationAttribute::DeriveCopy
         }
-        other => return Err(parser.error(&format!("unknown attribute '{other}'; supported attributes are '#[repr(C)]', '#[no_mangle]', and '#[derive(Copy)]'"))),
+        other => return Err(parser.error(&format!("unknown attribute '{other}'; supported attributes are '#[repr(C)]', '#[no_mangle]', '#[derive(Copy)]', '#[deprecated]', '#[stable]', and '#[unstable]'"))),
     };
     parser.take(Kind::RBracket)?;
     Ok((Some(attribute), parser.pos))

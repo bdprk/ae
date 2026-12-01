@@ -198,6 +198,7 @@ impl Parser<'_> {
             let no_mangle = attributes.contains(&DeclarationAttribute::NoMangle);
             let derive_copy = attributes.contains(&DeclarationAttribute::DeriveCopy);
             let deprecated = attributes.contains(&DeclarationAttribute::Deprecated);
+            let unstable = attributes.contains(&DeclarationAttribute::Unstable);
             if repr_c && *self.current() != Kind::Struct {
                 return Err(self.fail("'#[repr(C)]' applies to a struct declaration"));
             }
@@ -319,6 +320,7 @@ impl Parser<'_> {
             } else { self.take(Kind::Fn)?; false };
             let name = self.identifier()?;
             if deprecated { self.ctx.deprecated_fns.insert(name.clone()); }
+            if unstable { self.ctx.unstable_fns.insert(name.clone()); }
             if !seen.insert(name.clone()) { return Err(self.fail(&format!("duplicate function '{name}'"))); }
             if *self.current() == Kind::LBracket {
                 // A generic function has no signature of its own: only its

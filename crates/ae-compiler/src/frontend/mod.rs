@@ -78,6 +78,9 @@ pub struct CompileContext {
     /// warning to one line per name per compilation.
     deprecated_fns: HashSet<String>,
     warned_deprecated: HashSet<String>,
+    /// Names declared `#[unstable]` (S1.D.2); the warning is once per name.
+    unstable_fns: HashSet<String>,
+    warned_unstable: HashSet<String>,
     /// Grammar edition of the file currently being parsed. The loader sets
     /// this per package source root (roadmap D3); bare-file compilation and
     /// unit tests default to the legacy grammar.
@@ -103,6 +106,8 @@ impl CompileContext {
             package_imports: PackageImports::default(),
             deprecated_fns: HashSet::new(),
             warned_deprecated: HashSet::new(),
+            unstable_fns: HashSet::new(),
+            warned_unstable: HashSet::new(),
             current_edition: Edition::default(),
         };
         let i64_id = ctx.intern_vector_elem(Type::Int(IntTy::I64));
