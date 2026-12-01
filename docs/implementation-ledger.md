@@ -1853,6 +1853,18 @@ document the v1 local directory registry, and
 `local_registry_dependency_is_consumed_and_locked` covers publish → registry dependency →
 run → update → rerun.
 
+Slice 223 (**S4.2/B5: owned struct enum payloads and `Bytes` results**). A user enum
+declaration now accepts a direct owned struct payload (`enum ByteReadResult { Ok(Bytes),
+Err(string) }`). The legacy C layout pass emits a payload struct's typedef and
+release/forfeit helpers before the enum that stores it, while the pure-MIR backend's enum
+union/helpers and the interpreter's `Val::Enum` release already handled struct payloads;
+pattern bindings stay read-only struct views, so the matched enum keeps ownership. The
+payload gate still rejects anything that is not a complete declared type (the flat-payload
+rule). `std/alloc/bytes.ae` adds `bytes_from_i64_vec` (a `while` copy from the builtin's
+`Vec[i64]`), `std/std/fs.ae` adds `ByteReadResult`/`read_bytes_value`, and
+`enum_struct_payload.ae` / `fs_read_bytes_value.ae` pin construction, matching and a
+byte-exact read on legacy, `--pure` and `--interp`.
+
 Slice 227 (**S1.B/B4 rung 2: disjoint Copy fields after a field move**). `Statement::DeclareForfeit` now carries the moved field name and type and forfeits only that field in legacy C; the interpreter marks only the field `Val::Moved`, and movewalk no longer records a whole-source move, so the root release stays and is a no-op for the zeroed field. `partial_field_move.ae` now reads `m.id` after moving `m.name` and passes on legacy, `--pure` and `--interp`; the full workspace is 403/403.
 
 Slice 228 (**S4.2/B6 string adapters**). `iter_map_str`/`iter_filter_str` take `fn(&string) -> ...` and iterate `Vec[string]` element views; `iter_string_adapters.ae` pins map/filter on legacy, `--pure` and `--interp`.

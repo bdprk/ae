@@ -1,0 +1,19 @@
+// S4.2/B5: read_bytes_value returns the owned Bytes inside ByteReadResult.
+use "../../std/std/fs.ae";
+
+fn main() {
+    let path = "ae_read_bytes_value_test.txt";
+    let _w = write_text(path, "hello bytes");
+    let result = read_bytes_value(path, 6, 5);
+    match result {
+        ByteReadResult::Ok(data) => {
+            print(data.length());
+            print(data.byte_at(0));
+            print(data.as_text());
+        }
+        ByteReadResult::Err(reason) => {
+            print(reason);
+        }
+    }
+    let _r = remove(path);
+}

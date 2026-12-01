@@ -1,0 +1,17 @@
+// S4.2/B5: a user enum carrying a direct owned struct payload.
+struct Point { x: i64 }
+enum Boxed { Full(Point), Empty }
+
+fn main() {
+    let p = Point { x: 7 };
+    let boxed = Boxed::Full(p);
+    match boxed {
+        Boxed::Full(v) => { print(v.x); }
+        Boxed::Empty => { print(0); }
+    }
+    let empty = Boxed::Empty;
+    match empty {
+        Boxed::Full(v) => { print(v.x); }
+        Boxed::Empty => { print(99); }
+    }
+}
