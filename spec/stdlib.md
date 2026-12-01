@@ -54,9 +54,10 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 
 ## 4a. Implemented 1.0 surfaces (2026-12-01)
 
-- `std/alloc/bytes.ae` — `Bytes` byte buffer (`bytes_new`, `bytes_from_text`,
-  `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`,
-  `as_text`), backed by a native `Vec[u8]` since B5 rung 2.
+- `std/alloc/bytes.ae` — the nominal `Bytes` struct (`pub struct Bytes { data:
+  Vec[u8] }`) and its surface (`bytes_new`, `bytes_from_text`,
+  `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`,
+  `bytes_slice`, `bytes_as_text`, `bytes_is_utf8`, `bytes_to_string`).
 - `std/std/fs.ae` — `ByteReadResult` (`Ok(Bytes)` / `Err(string)`) and
   `read_bytes_value(path, offset, max_bytes)`, which converts the builtin
   `try_read_file_bytes` `BytesResult::Ok(Vec[i64])` payload into an owned

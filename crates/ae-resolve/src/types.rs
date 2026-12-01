@@ -234,14 +234,9 @@ impl SpellingParser<'_> {
         if name == "string" || name == "String" {
             return TypeSpelling::Primitive("string");
         }
-        // S4.2/B5: the compiler's `Bytes` type name is the `Vec[u8]` byte
-        // buffer; the dump spells the shape it denotes.
-        if name == "Bytes" {
-            return TypeSpelling::Composite {
-                family: "vec",
-                arguments: vec![TypeSpelling::Primitive("u8")],
-            };
-        }
+        // `Bytes` is an ordinary nominal struct declared by
+        // std/alloc/bytes.ae (D2/B5): the dump spells the name like any other
+        // user type so the struct identity stays visible.
         match name.as_str() {
             "atomic" | "mutex" | "Mutex" | "guard" | "chan" | "Chan" | "exec" | "task_scope" | "pool" => {
                 return TypeSpelling::Handle(match name.as_str() {
