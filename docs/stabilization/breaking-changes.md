@@ -106,6 +106,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** the concrete `Instant`/`Duration`/`ByteReader`/`BufReader` surface is the 1.0 API; a generic `std::io::Read` trait object and direct-builtin deprecation warnings move to 1.x.
 - **Corpus:** `tests/run/byte_streams.ae`, `timers_clock.ae`, `time_module_surface.ae`, `reader_cursor.ae`.
 - **Migration:** wrappers keep working; direct builtin use warns deprecated.
+- **1.0 surface complete (2026-12-01):** `Duration`/`Instant`/`ByteReader`/`BufReader` and the file cursor are implemented and pinned by fixtures on both compiled backends; the generic `std::io::Read` trait is explicitly a 1.x addition.
 
 ## 1.x entries (implementation-only or capability additions)
 
