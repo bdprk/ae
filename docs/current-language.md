@@ -1,4 +1,9 @@
-# ae Current Prototype Semantics (Unstable)
+# ae Current Prototype Semantics (historical)
+
+> Historical 0.x notes, retained for migration context. The 1.0 source of
+> truth is the [language specification](spec/README.md) and
+> [stability chapter](spec/stability.md); this file can lag newer surfaces and
+> must not be read as the 1.0 contract.
 
 This document describes only the subset already implemented and does not represent the final design of the language.
 

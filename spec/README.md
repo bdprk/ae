@@ -4,8 +4,9 @@ Status: S2 first draft, 2026-12-02. This is the book index for the `spec/`
 directory. The chapters describe the language that is implemented in the
 repository today, plus clearly labelled target sections where a chapter was
 written before its implementation. The normative fallback for any conflict is
-the source and the current-rule documents: `docs/current-language.md`,
+the source and the frozen-rule documents: `spec/stability.md`,
 `docs/resource-model.md`, `spec/semantics.md`, and the ADRs under `docs/adr/`.
+`docs/current-language.md` is historical 0.x context, not a 1.0 authority.
 
 The book is meant to be readable on its own, in this order. A chapter marked
 **draft** may still have wording gaps, but its coverage is deliberate.
