@@ -1,8 +1,37 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project has not cut a numbered release yet — everything below lives under **Unreleased** until the first tagged version. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.1` is an unreleased candidate section until its tag exists. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
+
+No changes since the `1.0.0-rc.1` candidate.
+
+## [1.0.0-rc.1] - UNRELEASED
+
+> Candidate notes, not a tag announcement. The `v1.0.0-rc.1` tag does not exist
+> and the six-week 1.0 observation window has not run.
+
+### Summary — 1.0 language, std, package and CLI surface
+
+- **Language:** core syntax and semantics, generics with trait bounds, traits
+  and static dispatch, move semantics and borrow checking, local partial moves
+  with per-field drop flags, `unsafe`/`extern "C"`/`#[repr(C)]` FFI, and the
+  `0.1`/`0.2`/`2026` editions with `ae fix --migrate`.
+- **Standard library:** layered `std/core`, `std/alloc` and hosted `std/std`;
+  `Vec[T]`/`Map[K, V]`/`Box[T]`/`Rc[T]`/`Chan[T]`/`Mutex[T]`, the `Bytes`
+  surface with validated `String`/`Bytes` conversion, text and formatting
+  helpers, files/paths/process/time/stdio, blocking TCP/UDP and HTTP/1.1, and
+  the concurrency surface.
+- **Package format:** `ae.toml` (edition, path/registry/dev/target
+  dependencies), content-addressed `ae.lock`, deterministic MVS resolution,
+  offline vendor trees, local-registry `ae publish`, and `ae release
+  manifest`/`verify` with SHA-256 fail-closed checks.
+- **CLI:** `check`, `build`, `run`, `test`, `fmt`, `vet`, `bench`, `clean`,
+  `publish`, `vendor`, `doc`, `lsp`, package commands, `fix --migrate`,
+  `cache`, `release` and `version` (including the stable `version --json`
+  object); exit codes and `check --json` diagnostics are part of the contract.
+- **Compatibility:** ADR-0248 defines what 1.0 freezes and what is explicitly
+  not breaking; the six-week observation window remains an open gate.
 
 ### Added — language
 

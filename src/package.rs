@@ -24,10 +24,21 @@ fn valid_name(name: &str) -> bool {
 
 const HELLO: &str = "fn main() {\n    print(\"Hello, ae!\");\n}\n";
 
+/// The numeric core of the compiler's release version. `CARGO_PKG_VERSION`
+/// may carry a pre-release suffix (`1.0.0-rc.1`); package manifests accept
+/// only three numeric components, so templates and minimum-version checks use
+/// the core.
+fn compiler_version_core() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+        .split(|character: char| character == '-' || character == '+')
+        .next()
+        .unwrap_or(env!("CARGO_PKG_VERSION"))
+}
+
 fn manifest_text(name: &str) -> String {
     format!(
         "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"{CURRENT_EDITION}\"\nae = \"{}\"\n",
-        env!("CARGO_PKG_VERSION"),
+        compiler_version_core(),
     )
 }
 
@@ -474,7 +485,7 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
     let minimum = Version::parse(floor, true).ok_or_else(|| {
         fail("package.ae must be a toolchain version such as 0.1 or 0.1.1")
     })?;
-    let current = Version::parse(env!("CARGO_PKG_VERSION"), false)
+    let current = Version::parse(compiler_version_core(), false)
         .ok_or_else(|| fail("invalid compiler release version"))?;
     if minimum > current {
         return Err(fail(&format!("package requires ae {floor} or later, installed version is {current}")));
