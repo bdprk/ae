@@ -1290,7 +1290,7 @@ fn ownership_join_field_move_and_overwrite_release_are_enforced() {
             "    print(q);\n",
             "    print(p.b);\n",
             "}\n"
-        ), "cannot move a field out of a struct"),
+        ), "cannot use field 'b' because it was moved"),
     ];
     for (source, message) in cases {
         let path = std::env::temp_dir().join(format!(
@@ -1852,9 +1852,8 @@ fn structs_construct_access_and_move() {
         "struct P { x: i64 } fn main() { let p = P{x: 1}; print(p.z); }",
         "struct P { x: i64 } fn main() { let p = P{x: 1, y: 2}; }",
         "struct P { x: i64 } fn main() { let p = P{y: 1}; }",
-        // Two owned fields keep the whole-struct rejection; only the
-        // single-owned-field rung of ADR-0250 is lifted.
-        "struct P { x: i64, s: string, t: string } fn main() { let p = P{x: 1, s: \"a\", t: \"b\"}; let q = p.s; }",
+        // A second move out of the same partially moved struct is rejected.
+        "struct P { x: i64, s: string, t: string } fn main() { let p = P{x: 1, s: \"a\", t: \"b\"}; let q = p.s; let r = p.s; }",
         "struct P { x: i64 } fn main() { var p = P{x: 1}; p.x = true; }",
         "struct P { x: i64, p: P } fn main() { let q = P{x: 1}; }",
         "struct P { x: i64 } fn main() { let P = 1; }",
@@ -10810,9 +10809,9 @@ fn string_vector_literals_copy_views_and_move_owned_strings() {
             "vector elements must all be string",
         ),
         (
-            "field moved out instead of copied",
-            r#"struct L { name: string, other: string } fn main() { let p = L { name: "a", other: "b" }; let s = p.name; print(s); }"#,
-            "cannot move a field out of a struct",
+            "moved field read after the move",
+            r#"struct L { name: string, other: string } fn main() { let p = L { name: "a", other: "b" }; let s = p.name; print(p.name); print(s); }"#,
+            "cannot use field 'name' because it was moved",
         ),
     ] {
         let path = std::env::temp_dir().join(format!(
