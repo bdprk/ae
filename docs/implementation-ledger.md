@@ -1783,6 +1783,15 @@ Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
 edition 2026` per affected source file. Bare-file compilation stays quiet (no package grammar
 context), so the existing corpus and unit tests are unaffected.
 
+Slice 215 (**S4.2/B5 native backing rung: `Bytes` over `Vec[u8]`**). `std/alloc/bytes.ae`
+now stores `Bytes` as `{ data: Vec[u8], text: string }` instead of wrapping a `string`:
+`bytes_from_text` converts the `bytes(text)` builtin into a native `Vec[u8]` with
+`push(v, byte as u8)`, `slice_bytes` copies the byte range into a fresh vector while keeping
+the text view in step, and the new `byte_at(&self, index) -> i64` returns one byte as an
+integer. `bytes_new`, `length`, `is_empty` and `as_text` keep their names and results;
+`bytes_string_split.ae` pins `byte_at(1) == 101` on legacy, `--pure` and `--interp`. The
+compile-time String/Bytes distinction remains the next B5 rung.
+
 Slice 216 (**S3/B8: local registry publish**). `ae publish [project] --registry <dir>`
 resolves the package through `package::manifest_path`/`entry_path`, reads `ae.toml` (name,
 version, edition), and packs `ae.toml` plus every `.ae` file under `src/` into the
