@@ -1,17 +1,17 @@
 # Standard-library API review (S4.3)
 
-> Status audit as of 2026-12-02 at revision `ff375ce1`. The stable surface is
-> deliberately small: **21 of 165 std files**. `stable 1.0` means the module is
-> inside the ADR-0248 compatibility promise; `unstable` means usable but able
-> to change before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
+> Status audit as of 2026-12-02. The stable surface is deliberately small:
+> **25 of 169 std files**. `stable 1.0` means the module is inside the
+> ADR-0248 compatibility promise; `unstable` means usable but able to change
+> before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
 
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (165 files: `alloc` 11, `core` 125, `net` 3, `std` 26; 7,564 lines; 647
-  public functions including inherent methods, 81 structs, 20 enums, 19
-  traits). `std/alloc/bridge.ae` has no ordinary public item; its two
+  (169 files: `alloc` 13, `core` 125, `net` 3, `std` 28; 7,800+ lines;
+  650+ public functions including inherent methods, 85 structs, 20 enums,
+  19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
 - Layering: `python scripts/std_layering.py` reports `std layering holds`.
 - Coverage: import graph plus fixture roots in `tests/run/*.ae` and
@@ -24,7 +24,7 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 21 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
+- **Status split:** 25 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
   `delete/deprecate`.
 - **No fixture coverage:** four modules, all dead duplicates of compiler
   prelude types: `std/core/option.ae`, `std/core/optional.ae`,
@@ -65,6 +65,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/alloc/bytes.ae` | `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_is_utf8`, `bytes_as_text`, `bytes_to_string` | stable 1.0 | B5. `Bytes` is a nominal `pub struct Bytes { data: Vec[u8] }`, distinct from both `String` and `Vec[u8]`; the `data` field is an implementation detail. |
 | `std/alloc/box.ae` | `Box[T]`, `box_new`, `box_get`, `box_slot`, `box_take`, `box_free` | unstable | Owned read-back is not implemented, `box_slot` exposes a raw pointer, and `Box` has no `Drop` release (scope exit leaks unless `box_free` is called). Promote after the deref-view and drop work. |
 | `std/alloc/rc.ae` | `Rc[T]`, `rc_new`, `rc_clone`, `rc_get`, `rc_count`, `rc_slot` | unstable | Last drop drops the pointee in place before freeing the slot; raw `rc_slot` is not a stable shape. |
+| `std/alloc/set.ae` | `Set[T]`, `SetElement`, `set_new`, `set_insert`, `set_contains`, `set_remove`, `set_len`, `set_is_empty`, `set_values` | stable 1.0 | S4.2. Maps only key on `string`; `SetElement` covers `string` and `i64`; mutation is value-threaded. |
+| `std/alloc/deque.ae` | `deque_new`, `deque_push_back`, `deque_push_front`, `deque_pop_back`, `deque_pop_front`, `deque_len`, `deque_is_empty` | stable 1.0 | S4.2. The deque value is a `Vec[T]`; mutation is value-threaded and pop discards the removed element. |
 | `std/alloc/map.ae` | `Counter` with `new/bump/add/count/total/top/words` | unstable | A word-frequency convenience, not a `Map[K,V]` API. Rename or move under a text/statistics module. |
 | `std/alloc/default.ae` | `Reset` trait | unstable | Trait belongs in `core`; incomplete (i64/bool/string only). |
 | `std/alloc/fmt.ae` | `Display` trait | unstable | Trait belongs in `std::fmt`; i64/bool only. |
@@ -77,7 +79,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
-| `std/core/iter.ae` | `Iterator`, `Range`, `next_value`, `remaining`, `collect_remaining`, `range_next`, `range_collect`, `vec_map`, `vec_filter`, `vec_take`, `iter_map`, `iter_filter`, `iter_take`, `iter_map_str`, `iter_filter_str` | stable 1.0 | B6. `Iterator::next` takes the receiver by value and cannot advance; the inherent `Range` surface plus `for` desugaring is the frozen 1.0 shape. Adapter traits/objects stay 1.x. |
+| `std/core/iter.ae` | `Iterator`, `Range`, `next_value`, `remaining`, `collect_remaining`, `range_next`, `range_collect`, `vec_map`, `vec_filter`, `vec_take`, `iter_map`, `iter_filter`, `iter_take`, `iter_map_str`, `iter_filter_str`, `Indexed`, `IndexedStr`, `iter_enumerate`, `iter_enumerate_str`, `iter_fold`, `iter_fold_str`, `iter_collect`, `iter_zip`, `iter_zip_str`, `iter_chain` | stable 1.0 | B6. `Iterator::next(&mut self) -> Option[i64]` is the advancing protocol; `for` over a concrete impl desugars to it, with the inherent `next_value` fallback kept. Adapter traits/objects stay 1.x. |
 | `std/core/time.ae` | `Duration`, `duration_from_secs`, `duration_from_millis`, `duration_as_secs`, `duration_subsec_nanos`, `duration_as_millis`, `duration_is_zero`, `duration_add`, `duration_sub` | stable 1.0 | B10. Checked integer arithmetic traps on overflow (see §4). |
 | `std/core/utf8.ae` | `is_utf8_continuation_byte`, `utf8_sequence_length`, `is_utf8`, `utf8_error_offset` | stable 1.0 | ADR-0244 validation contract; reused by `bytes_is_utf8`. |
 | `std/core/parse.ae` | `parse_float`, `parse_float_or` | stable 1.0 | README text helper; whole-string parse, error result. |
@@ -119,10 +121,12 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/std/io.ae` | `read_all`, `write_line`, `write_number`, `write_bool`, `lines_of`, `split_of`, `token_count` | stable 1.0 | P4.3 text I/O; `token_count` materializes the split despite its comment (SA-14). |
 | `std/std/io/reader.ae` | `ByteReader`, `reader_new`, `min_i64`, `reader_read`, `reader_read_line`, `reader_eof`, methods `read`, `read_line`, `eof`, `reader_read_all`, `buf_reader_new`, `buf_reader_read_all` | stable 1.0 | B10. Three surfaces (free functions, methods, `buf_reader_*` aliases) for one state machine; `min_i64` is an exported helper (SA-10). |
 | `std/std/io/file_reader.ae` | `FileByteReader`, `file_reader_new`, `file_reader_read`, `file_reader_try_read` | stable 1.0 | B10 file cursor; `file_reader_read` traps on I/O failure, `file_reader_try_read` is the recoverable form. |
-| `std/std/time.ae` | `Instant`, `now_seconds`, `now_millis`, `millis_per_second`, `epoch_millis`, `instant_now`, `elapsed_millis`, `elapsed_seconds`, `instant_elapsed_millis` | stable 1.0 | B10. `epoch_millis` duplicates `now_millis`, `instant_elapsed_millis` duplicates the method; `Instant` uses the wall clock (SA-9). |
+| `std/std/io/writer.ae` | `Write`, `Stdout`, `FileWriter`, `write_string`, `buf_writer_new`, `buf_writer_write`, `buf_writer_len`, `buf_writer_is_empty`, `buf_writer_flush` | stable 1.0 | S4.2 `Write` trait and file-backed `BufWriter`; there is no stderr primitive. |
+| `std/std/time.ae` | `Instant`, `SystemTime`, `now_seconds`, `now_millis`, `millis_per_second`, `epoch_millis`, `instant_now`, `elapsed_millis`, `elapsed_seconds`, `instant_elapsed_millis`, `system_time_now`, `system_time_unix_millis`, `system_time_unix_seconds`, `system_time_elapsed_millis` | stable 1.0 | B10. `epoch_millis` duplicates `now_millis`, `instant_elapsed_millis` duplicates the method; `Instant` uses the wall clock (SA-9). |
 | `std/std/sync/arc.ae` | `arc_new`, `arc_new_bool`, `arc_new_f64`, `arc_get_i64`, `arc_get_bool`, `arc_get_f64` | stable 1.0 | B7; scalar payloads only, process-lifetime shared boxes. |
 | `std/std/sync/chan.ae` | `chan_bool_new`, `chan_bool_send`, `chan_bool_recv`, `chan_f64_new`, `chan_f64_send`, `chan_f64_recv` | stable 1.0 | B7; f64 crosses as exact bits. |
 | `std/std/sync/mutex.ae` | `Mutex[T]`, `mutex_i64_new`, `mutex_bool_new`, `mutex_f64_new`, `mutex_i64_get`, `mutex_i64_set`, `mutex_bool_get`, `mutex_bool_set`, `mutex_f64_get`, `mutex_f64_set` | stable 1.0 | B7; scalar payloads only. |
+| `std/std/sync/once.ae` | `Once`, `once_new`, `once_call`, `once_is_done` | stable 1.0 | S4.2; one process-lifetime shared state word plus the OS mutex. |
 | `std/std/task/executor.ae` | `executor_new`, `executor_run` | stable 1.0 | Wraps the frozen `exec_*` scheduler primitive (`intrinsic-decisions.md`). |
 | `std/std/task/pool.ae` | `worker_pool_new`, `worker_pool_join` | stable 1.0 | Wraps the frozen `pool_*` scheduler primitive. |
 | `std/std/fmt.ae` | `hex_i64`, `hex_i64_upper`, `bin_i64`, `oct_i64`, `pad_left`, `pad_right`, `grouped_i64` | unstable | Duplicates `core/fmt.ae` with different negative-number semantics; `pad_left/_right` overshoot when `fill` is multi-byte. Merge (SA-7). |
