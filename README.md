@@ -11,7 +11,10 @@ budgets. A broad ecosystem is a long-term but secondary goal.
 Status: a working prototype with concurrency (OS threads, channels, atomic
 cells, a cooperative executor and a worker pool), not yet a complete
 memory-safe language (no formal safety proof). Exact rules and limits live in
-[Current Language Semantics](docs/current-language.md).
+[Current Language Semantics](docs/current-language.md). The 1.0 scope and
+compatibility promise are in [ADR-0248](docs/adr/0248-1.0-scope-and-compatibility.md);
+the user-visible breaking-change inventory is
+[docs/stabilization/breaking-changes.md](docs/stabilization/breaking-changes.md).
 
 ## What works
 
@@ -28,13 +31,27 @@ memory-safe language (no formal safety proof). Exact rules and limits live in
 - **Strings**: `split`/`join`/`lines`/`slice`/`find`/`trim`/`contains`/
   `starts_with`/`ends_with`/`count_lines_with`, plus zero-copy `slice_view` and the
   zero-allocation streaming cursor `tokenize`.
-- **Containers**: `vec[T]`, `map[string, i64]`, `vec[f64]`, `map[string, f64]`.
+- **Containers**: `vec[T]`, `map[string, i64]`, `vec[f64]`, `map[string, f64]`;
+  the 1.0 spellings `Vec[T]`/`Map[K, V]` are accepted in type positions.
 - **Concurrency**: `spawn`/`wait`, channels (bounded, rendezvous, `select`),
   `atomic` cells, shared boxes, mutexes with guards, `exec`/`task_spawn`/
   `task_yield`, scoped tasks and a worker pool.
 - **Files, process, system**: `read_file`/`write_file` and recoverable `try_*`
   variants, path algebra, directory traversal, file metadata, `run_command`,
   `args`, stdin, `cwd`, environment variables, wall-clock time.
+- **Networking**: native TCP (listen/accept/connect/send/recv, exact frames,
+  deadlines, non-blocking readiness loops — Linux `epoll` and Windows
+  `WSAEventSelect`-free `select` path — half-close, queued-byte query) and UDP
+  datagrams, all over loopback with dotted-quad or DNS-v4 hosts.
+- **C and Python interop**: `extern "C"` declarations, `#[no_mangle]` exports,
+  `#[repr(C)]` layouts with compile-time `c_size_of`/`c_offset_of`, callbacks
+  (`fn(..)` values crossing the C ABI), `ae build --shared` libraries callable
+  from a C host, a Python `ctypes` strided-buffer bridge, and `ae bindgen` for a
+  supported C header subset.
+- **Toolchain**: `check`/`build`/`run`/`test`/`fmt`/`doc`/`lsp`, `emit-*`
+  inspection dumps (including `emit-ast`/`emit-tokens`), editions (`0.1`,
+  `0.2`, `2026`), `ae fix --migrate`, `ae release manifest/verify`, a
+  query-engine rehearsal (`ae cache query`) and conformance/parity gates in CI.
 - **Standard library**: `std/core`, `std/alloc`, `std/compiler` and hosted
   `std/std` modules, including the `fs`/`path`/`time`/`process`/`io` surfaces and
   a UTF-8 validator (`is_utf8`, `utf8_error_offset`).
