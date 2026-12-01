@@ -3079,6 +3079,26 @@ fn invoke_call(
     locals: &mut HashMap<usize, Val>,
     caller_locals: &mut Option<&mut HashMap<usize, Val>>,
 ) -> Result<Val, Flow> {
+    // Bit-preserving float transport used by Chan[f64] (B7) is a pure
+    // primitive with no foreign body; the interpreter supplies it directly
+    // instead of rejecting the extern.
+    if let Some(name) = env.program.ctx.extern_name(fn_id) {
+        if let Some(Argument::Value(expression)) = args.first() {
+            match name.as_str() {
+                "ae_f64_bits" => {
+                    if let Val::Float(value) = eval_expr(env, expression, locals, caller_locals, true)? {
+                        return Ok(Val::Int(value.to_bits() as i64));
+                    }
+                }
+                "ae_bits_f64" => {
+                    if let Val::Int(value) = eval_expr(env, expression, locals, caller_locals, true)? {
+                        return Ok(Val::Float(f64::from_bits(value as u64)));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
     let callee = *env.fns.get(&fn_id).ok_or_else(|| {
         match env.program.ctx.extern_name(fn_id) {
             // A declared extern has no ae body to interpret (M2.12
