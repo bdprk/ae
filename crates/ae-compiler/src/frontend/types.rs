@@ -125,8 +125,8 @@ impl Parser<'_> {
                 self.take(Kind::LBracket)?;
                 let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
-                if elem != Type::Int(IntTy::I64) {
-                    return Err(self.fail("Chan[T] in this rung requires i64 (the runtime channel family)"));
+                if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool) {
+                    return Err(self.fail("Chan[T] requires i64 or bool in this rung"));
                 }
                 Ok(Type::Chan)
             }
