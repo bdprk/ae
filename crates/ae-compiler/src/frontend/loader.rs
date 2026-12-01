@@ -274,8 +274,21 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
             continue;
         }
         let frame = stack.pop().expect("stack is nonempty");
+        let package_edition = ctx.package_imports().edition_for(&frame.path);
         let edition = ctx.edition_for(&frame.path);
         ctx.set_current_edition(edition);
+        // D3: a 0.x package keeps the lowercase spellings but is told once
+        // per source file that the 1.0 spelling exists.
+        if package_edition == Some(Edition::Legacy) {
+            let lower = frame.tokens.iter().enumerate().find(|(index, token)| match &token.kind {
+                Kind::Ident(name) if name == "vec" => true,
+                Kind::Ident(name) if name == "map" => frame.tokens.get(index + 1).is_some_and(|next| next.kind == Kind::LBracket),
+                _ => false,
+            });
+            if lower.is_some() {
+                eprintln!("ae: warning: {}: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and edition 2026", frame.file);
+            }
+        }
         if edition.requires_canonical_containers() {
             // One grammar rule covers both type spellings and vector literals:
             // in edition 2026 the token `vec` (and `map[`) must be written in
