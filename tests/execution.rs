@@ -12695,3 +12695,34 @@ fn container_spellings_vec_and_map_are_accepted() {
         assert_eq!(stdout, "10\n2\n32\n", "({flags:?})");
     }
 }
+
+// S1.D.1: `#[deprecated]` marks a function declaration; a call emits one
+// warning per name per compilation on stderr and the program still runs.
+#[test]
+fn deprecated_functions_warn_once_at_the_call_site() {
+    let dir = unique_temp_dir("deprecated");
+    let source = dir.join("dep.ae");
+    fs::write(
+        &source,
+        "#[deprecated]\nfn old_api(x: i64) -> i64 {\n    return x + 1;\n}\nfn main() {\n    print(old_api(41));\n    print(old_api(1));\n}\n",
+    )
+    .unwrap();
+    for flags in [&[][..], &["--pure"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("run")
+            .args(flags)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"), "42\n2\n");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(stderr.matches("warning: 'old_api' is deprecated").count(), 1, "{stderr}");
+    }
+    // A deprecated declaration that is never called stays silent.
+    let uncalled = dir.join("uncalled.ae");
+    fs::write(&uncalled, "#[deprecated]\nfn unused() -> i64 {\n    return 1;\n}\nfn main() {\n    print(7);\n}\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&uncalled).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(String::from_utf8_lossy(&out.stderr).is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+}

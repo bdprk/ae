@@ -197,6 +197,7 @@ impl Parser<'_> {
             let repr_c = attributes.contains(&DeclarationAttribute::ReprC);
             let no_mangle = attributes.contains(&DeclarationAttribute::NoMangle);
             let derive_copy = attributes.contains(&DeclarationAttribute::DeriveCopy);
+            let deprecated = attributes.contains(&DeclarationAttribute::Deprecated);
             if repr_c && *self.current() != Kind::Struct {
                 return Err(self.fail("'#[repr(C)]' applies to a struct declaration"));
             }
@@ -205,6 +206,9 @@ impl Parser<'_> {
             }
             if derive_copy && !matches!(*self.current(), Kind::Struct | Kind::Enum) {
                 return Err(self.fail("'#[derive(Copy)]' applies to a struct or enum declaration"));
+            }
+            if deprecated && !matches!(*self.current(), Kind::Fn | Kind::Unsafe) {
+                return Err(self.fail("'#[deprecated]' applies to a function declaration"));
             }
             if *self.current() == Kind::Struct {
                 let parsed_fields = parsed_declaration.and_then(|item| match &item.kind {
@@ -314,6 +318,7 @@ impl Parser<'_> {
                 true
             } else { self.take(Kind::Fn)?; false };
             let name = self.identifier()?;
+            if deprecated { self.ctx.deprecated_fns.insert(name.clone()); }
             if !seen.insert(name.clone()) { return Err(self.fail(&format!("duplicate function '{name}'"))); }
             if *self.current() == Kind::LBracket {
                 // A generic function has no signature of its own: only its

@@ -1647,3 +1647,12 @@ role as a record rather than the builtin. The `typed_bindings` negative case for
 annotation moves from `Vec[i64]` to a genuinely unknown name. Still open for B1: canonical
 printing, edition gating (2026-only new spelling) and the `ae fix --migrate` rewrite (recorded
 in `docs/stabilization/breaking-changes.md`).
+
+Slice 195 (**S1.D.1 first half: `#[deprecated]` with one warning per call site**).
+The declaration attribute parser gains `#[deprecated]` (functions only). The compiler records
+deprecated names in `CompileContext` and the bare-call lowering prints
+`ae: warning: '<name>' is deprecated` once per name per compilation; stdout, exit codes and
+snapshots are unchanged, and an uncalled declaration is silent. Test
+`deprecated_functions_warn_once_at_the_call_site` pins both backends and the uncalled case.
+`docs/stabilization/stability-attributes.md` records the implemented half and the planned
+`#[stable]`/`#[unstable]`/`#![feature]` design (S1.D.2 still open).
