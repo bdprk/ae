@@ -1,0 +1,103 @@
+# ae Language Specification
+
+Status: S2 first draft, 2026-12-01. This is the book index for the `spec/`
+directory. The chapters describe the language that is implemented in the
+repository today, plus clearly labelled target sections where a chapter was
+written before its implementation. The normative fallback for any conflict is
+the source and the current-rule documents: `docs/current-language.md`,
+`docs/resource-model.md`, `spec/semantics.md`, and the ADRs under `docs/adr/`.
+
+The book is meant to be readable on its own, in this order. A chapter marked
+**draft** may still have wording gaps, but its coverage is deliberate.
+
+## Reading order
+
+### Part I: Core language
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 1 | [Grammar](grammar.md) | lexical tokens, EBNF for items/statements/expressions/patterns/types, Pratt precedence table, limits | first draft (S2) |
+| 2 | [Types](types.md) | primitive and composite types, structs/enums, methods, traits and generics overview | M1.1; implemented subset is narrowed by `semantics.md` and `grammar.md` |
+| 3 | [Expressions](expressions.md) | literal, operator, call, index, field, struct/enum/vector literal, borrow-argument and `?` semantics; evaluation order | first draft (S2) |
+| 4 | [Patterns](patterns.md) | enum matching, wildcards, nested patterns, exhaustiveness | implemented |
+| 5 | [Generics](generics.md) | monomorphized generic functions/structs/enums, `&T`, constraints | implemented |
+| 6 | [Closures](closures.md) | closure literals, capture modes, `fn(T) -> R`, `Fn`/`FnMut`/`FnOnce` storage | implemented |
+| 7 | [Methods and Traits](methods_and_traits.md) | inherent impls, receivers, traits and coherence | M1 target; implemented subset is in `docs/current-language.md` |
+| 8 | [Modules](modules.md) | `use`, visibility, interface summaries | implemented |
+| 9 | [Errors](errors.md) | result enums, fallible builtins, `?` values | implemented |
+| 10 | [Frozen Semantics](semantics.md) | versioned index of numeric, evaluation, drop, panic, UTF-8, C-ABI and conformance rules | frozen rules index |
+
+### Part II: Memory, safety, and undefined behavior
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 11 | [Memory Model](memory-model.md) | value classes, stack/heap, ownership and moves, drop order, atomics, channels, data-race definition | first draft (S2) |
+| 12 | [Destructors](destructors.md) | `drop(&mut self)`, drop glue, `ptr_drop_in_place`, drop flags | draft for the implemented `Drop` surface |
+| 13 | [Unsafe and FFI](unsafe.md) | raw pointers, `unsafe` blocks/functions, `extern "C"`, `#[repr(C)]` | implemented (M2.12) |
+| 14 | [Undefined Behavior](undefined-behavior.md) | complete UB list, safe guarantees vs unsafe obligations, traps vs UB, FFI constraints | first draft (S2) |
+
+### Part III: Concurrency
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 15 | [Concurrency](concurrency.md) | threads, atomic cells, shared boxes, mutexes, channels, tasks, clocks, network adapters | implemented; earlier non-goals are superseded by later sections in the same chapter |
+
+### Part IV: Standard library
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 16 | [Standard Library](stdlib.md) | layering, migration inventory, implemented 1.0 surfaces | target plus implemented-section appendix |
+| 17 | [Iterators](iterators.md) | `Iterator` trait, `Range`, vector adapters, `for` desugaring boundary | implemented subset; generic iterator objects are 1.x |
+| 18 | [Bytes](bytes.md) | `Bytes` value type, UTF-8 conversion, `String`/`Bytes` boundary | implemented subset; compiler-level split is future work |
+
+### Part V: Diagnostics
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 19 | [Diagnostics](diagnostics.md) | JSON diagnostic shape, byte ranges, recovery, code stability | implemented |
+| 20 | [Diagnostics Index](diagnostics-index.md) | Appendix A: every `E0xxx` code with its `ae explain` text and a test/example | generated 2026-12-01 |
+
+### Part VI: Tooling and packaging
+
+| # | Chapter | Covers | Status |
+|---|---|---|---|
+| 21 | [CLI](cli.md) | stable commands, `emit-*` surface, exit codes, stdout/stderr contract | 1.0 candidate |
+| 22 | [Manifest](manifest.md) | `ae.toml` v1 fields and rules | 1.0 candidate |
+| 23 | [Lockfile](lockfile.md) | `ae.lock` v1 format and update rules | 1.0 candidate |
+| 24 | [Packages](packages.md) | dependency resolution, registries, vendor and publish | implemented v1 local surface |
+
+## What is explicitly not implemented
+
+Do not infer these features from a chapter that describes a future target:
+
+- **Generic iterators / iterator objects.** `std/core/iter.ae` defines an
+  `Iterator` trait, a `Range` struct with `next_value`/`remaining`/
+  `collect_remaining`, and vector adapters (`iter_map`, `iter_filter`,
+  `iter_take`, string variants). There is no `dyn Iterator`, no trait-object
+  iterator, no desugaring of arbitrary user iterator structs in `for`, and no
+  `.iter()`/`.collect()` chain. `for` desugars only over `Range`, vectors,
+  arrays, slices, and token cursors.
+- **A compiler-level `String`/`Bytes` split.** `string` is the language's byte
+  container. `Bytes` is a standard-library value type over a native `Vec[u8]`
+  (`std/alloc/bytes.ae`); it is not a distinct compiler type, and there is no
+  separate `String` type. The compile-time distinction remains future work
+  (B5).
+- **Tuples, slices as general values, `const` items, module blocks, `where`
+  clauses, associated types, trait objects, default trait bodies.**
+- **`if`/`match`/`unsafe` as expressions, `?` in expression position, map
+  literals, map index reads, or implicit numeric conversions.**
+- **`i128`/`u128`.** `spec/types.md` lists them as long-term width names; the
+  current parser and code generator implement the scalar set in `grammar.md`
+  §3 (`i8`...`u64`, `isize`/`usize`, `f32`/`f64`, `bool`, `char`, `()`).
+
+## Conventions used by the chapters
+
+- Rule identifiers in this first draft are section numbers, not the final
+  stable rule ids of the S2 traceability plan; the `[area.rule.n]` ids and
+  `scripts/spec_coverage.py` remain S2 exit work.
+- `must`/`must not` mean the compiler enforces the rule (or is required to).
+  "undefined behavior" is defined in `undefined-behavior.md`.
+- Commands named as evidence (`ae emit-tokens`, `ae emit-ast`, `ae explain`)
+  are inspection tooling; `emit-*` is unstable, as recorded in `spec/cli.md`.
+- English is the documentation language; code identifiers and source spellings
+  keep their exact case.
