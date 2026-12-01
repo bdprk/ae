@@ -405,9 +405,9 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
             Statement::Return(expr, _) | Statement::Declare(_, expr) => walk_expr(expr, used, mutated),
             // ADR-0250: a field move reads (and invalidates) the source
             // binding, which is a mutation of the captured variable.
-            Statement::DeclareForfeit(_, expr, source, _, _, _) => {
+            Statement::DeclareFromField { value: expr, field_move, .. } => {
                 walk_expr(expr, used, mutated);
-                mutated.insert(*source);
+                mutated.insert(field_move.source);
             }
             Statement::Array(_, values, _) => for v in values { walk_expr(v, used, mutated); },
             Statement::Assign(id, expr, _) => { mutated.insert(*id); walk_expr(expr, used, mutated); }
