@@ -1,0 +1,261 @@
+# Standard-library API review (S4.3)
+
+> Status audit as of 2026-12-02 at revision `ff375ce1`. The stable surface is
+> deliberately small: **21 of 165 std files**. `stable 1.0` means the module is
+> inside the ADR-0248 compatibility promise; `unstable` means usable but able
+> to change before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
+> means the module should leave the tree before 1.0 or shortly after.
+
+## 1. Scope and method
+
+- Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
+  (165 files: `alloc` 11, `core` 125, `net` 3, `std` 26; 7,564 lines; 647
+  public functions including inherent methods, 81 structs, 20 enums, 19
+  traits). `std/alloc/bridge.ae` has no ordinary public item; its two
+  `pub extern "C"` allocator declarations are plumbing.
+- Layering: `python scripts/std_layering.py` reports `std layering holds`.
+- Coverage: import graph plus fixture roots in `tests/run/*.ae` and
+  `examples/*.ae`, followed transitively through std imports. Counts are
+  module-level imports, not per-function assertions.
+- Context: `spec/stdlib.md`, `docs/stabilization/breaking-changes.md`,
+  ADR-0248 (1.0 scope), ADR-0244 (String/Bytes), ADR-0245 (owned pointees),
+  `docs/stabilization/intrinsic-decisions.md`, and the S4 section of
+  `ae-1.0-roadmap.md`.
+
+## 2. Inventory summary
+
+- **Status split:** 21 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
+  `delete/deprecate`.
+- **No fixture coverage:** four modules, all dead duplicates of compiler
+  prelude types: `std/core/option.ae`, `std/core/optional.ae`,
+  `std/core/result.ae`, `std/core/result_combinators.ae`. Nothing imports
+  `optional.ae`/`result_combinators.ae`; `option.ae`/`result.ae` are imported
+  only by those two dead files.
+- **Coverage is shallow:** 104 of the 125 `core` modules are imported only by
+  `batch_core_*` smoke fixtures (a handful of asserts per four-module batch),
+  and 143 modules in total have exactly one importing fixture. Only the
+  stable modules have focused fixtures (`fs_module_surface.ae`,
+  `reader_cursor.ae`, `time_module_surface.ae`, `bytes_string_split.ae`,
+  `allocator_trait.ae`, `path_module_surface.ae`, `process_module_surface.ae`,
+  `chan_bool.ae`/`chan_f64.ae`, `mutex_generic.ae`, `arc_generic.ae`, ...).
+- **Duplicate/dead families:** the prelude `Option`/`Result` copies above;
+  `VecRecord`/`StringRecord` stubs in `std/alloc`; two LCGs
+  (`core/rand.ae`/`core/random.ae`); two env-key validators
+  (`std/std/env_utils.ae`/`env_var.ae`); three formatting surfaces
+  (`core/fmt.ae`, `std/std/fmt.ae`, `core/string_utils.ae`); two fake-I/O
+  models (`std/core/io_adapter.ae`, `std/std/test/fake_io.ae`); and path
+  primitives repeated in `std/core/path_parser.ae`, `std/core/path_utils.ae` and
+  `std/std/path.ae`.
+- **Annotation status:** no `#[stable]` annotations were added. The
+  self-hosted parser (`selfhost/parser.ae`, `p_attribute`) still rejects any
+  attribute other than `repr(C)`, `no_mangle` and `derive(Copy)`, while
+  `scripts/parser_parity.py` dumps every `std/**/*.ae` file. Adding an
+  attribute to even one std file breaks that gate until the self-hosted parser
+  learns the attribute. The recommendation is recorded as SA-1.
+
+## 3. Module status
+
+Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
+
+### 3.1 `std/alloc` (11 files)
+
+| Module | Public surface | Status | Notes |
+|---|---|---|---|
+| `std/alloc/allocator.ae` | `Allocator`, `SystemAllocator`, `system_allocator`, `allocator_alloc`, `allocator_free`, `allocator_allocate`, `allocator_deallocate` | stable 1.0 | B9. `align` is currently ignored (SA-5); raw `allocator_alloc/free` duplicate the generic trait entry points (SA-5). |
+| `std/alloc/bytes.ae` | `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_is_utf8`, `bytes_as_text`, `bytes_to_string` | stable 1.0 | B5. `Bytes` is the compiler alias for `Vec[u8]`; the nominal newtype stays 1.x and must not change the 1.0 identity (see §5). |
+| `std/alloc/box.ae` | `Box[T]`, `box_new`, `box_get`, `box_slot`, `box_take`, `box_free` | unstable | Owned read-back is not implemented, `box_slot` exposes a raw pointer, and `Box` has no `Drop` release (scope exit leaks unless `box_free` is called). Promote after the deref-view and drop work. |
+| `std/alloc/rc.ae` | `Rc[T]`, `rc_new`, `rc_clone`, `rc_get`, `rc_count`, `rc_slot` | unstable | Last drop frees the slot without dropping the pointee: owned `T` leaks (SA-6). Raw `rc_slot` is not a stable shape. |
+| `std/alloc/map.ae` | `Counter` with `new/bump/add/count/total/top/words` | unstable | A word-frequency convenience, not a `Map[K,V]` API. Rename or move under a text/statistics module. |
+| `std/alloc/default.ae` | `Reset` trait | unstable | Trait belongs in `core`; incomplete (i64/bool/string only). |
+| `std/alloc/fmt.ae` | `Display` trait | unstable | Trait belongs in `std::fmt`; i64/bool only. |
+| `std/alloc/heap.ae` | `AllocHeader`, `alloc_header_create`, `alloc_is_aligned`, `alloc_payload_size` | internal | Header arithmetic model; not a user allocation API. |
+| `std/alloc/bridge.ae` | `ae_std_alloc`, `ae_std_free` externs | internal | Runtime bridge shared by `box.ae`/`rc.ae`. |
+| `std/alloc/vec.ae` | `VecRecord[T]` with `new/length/is_empty/capacity` | delete/deprecate | A length/capacity record over builtin vectors; `capacity` is always 0 and nothing updates it. Misleading `Vec` name; replace with a real wrapper or delete (SA-3). |
+| `std/alloc/string.ae` | `StringRecord` with `new/length/is_empty/capacity` | delete/deprecate | Same stub as `VecRecord`; no string storage is owned (SA-3). |
+
+### 3.2 `std/core` (125 files)
+
+| Module | Public surface | Status | Notes |
+|---|---|---|---|
+| `std/core/iter.ae` | `Iterator`, `Range`, `next_value`, `remaining`, `collect_remaining`, `range_next`, `range_collect`, `vec_map`, `vec_filter`, `vec_take`, `iter_map`, `iter_filter`, `iter_take`, `iter_map_str`, `iter_filter_str` | stable 1.0 | B6. `Iterator::next` takes the receiver by value and cannot advance; the inherent `Range` surface plus `for` desugaring is the frozen 1.0 shape. Adapter traits/objects stay 1.x. |
+| `std/core/time.ae` | `Duration`, `duration_from_secs`, `duration_from_millis`, `duration_as_secs`, `duration_subsec_nanos`, `duration_as_millis`, `duration_is_zero`, `duration_add`, `duration_sub` | stable 1.0 | B10. Checked integer arithmetic traps on overflow (see §4). |
+| `std/core/utf8.ae` | `is_utf8_continuation_byte`, `utf8_sequence_length`, `is_utf8`, `utf8_error_offset` | stable 1.0 | ADR-0244 validation contract; reused by `bytes_is_utf8`. |
+| `std/core/parse.ae` | `parse_float`, `parse_float_or` | stable 1.0 | README text helper; whole-string parse, error result. |
+| `std/core/ini.ae` | `parse`, `lookup`, `int_or`, `bool_or`, `text_or` | stable 1.0 | README text helper; flat `section.key` map contract. |
+| `std/core/fmt.ae` | `align_right`, `align_left`, `zero_pad`, `two_digits`, `format_radix`, `format_hex`, `format_octal`, `format_binary`, `format_fixed`, `format_thousands`, `format_percent` | unstable | Conflicts with `std/std/fmt.ae` (negative radix: sign+magnitude here, two's complement there). Merge first (SA-7). |
+| `std/core/string_utils.ae` | `replace_all`, `repeat`, `pad_left`, `pad_right`, `count_occurrences` | unstable | `pad_left`/`pad_right` duplicate `std/std/fmt.ae` and measure `width` in repeats, not bytes. Merge. |
+| `std/core/csv.ae` | `split_line`, `format_field`, `join_line`, `split_records` | unstable | CSV is an official-extension candidate per roadmap S4.2, not 1.0 std. |
+| `std/core/json.ae` | `validate`, `escape`, `quote`, `field`, `object`, `array`, `number` | unstable | JSON writing/validation is an extension candidate; path queries remain the builtin `json_get` family. |
+| `std/core/regex.ae` | `is_match`, `find_match` | unstable | Regex is an official-extension candidate per roadmap S4.2. |
+| `std/core/rand.ae` | `rng_new`, `rng_next`, `rng_value`, `rng_bounded`, `rng_skip` | unstable | Utility PRNG, not cryptographic; keep this implementation, delete `std/core/random.ae`. |
+| `std/core/error.ae` | `Error` trait, `CustomError` | unstable | Stub: only `code()`, no `context()`/source chain; do not freeze (SA-15). |
+| `std/core/timefmt.ae` | `format_date`, `format_clock`, `format_datetime`, `format_iso`, `format_duration` | unstable | Calendar formatting helper built over `std/core/fmt.ae`; no 1.0 promise. |
+| `std/core/option.ae`, `std/core/optional.ae` | `Option[T]`, `option_map_or`, `option_is_some` | delete/deprecate | `Option` is a compiler prelude type; these files duplicate it. Both are unreachable from any fixture (SA-2). |
+| `std/core/result.ae`, `std/core/result_combinators.ae` | `Result[T,E]`, `result_is_ok`, `result_unwrap_or` | delete/deprecate | `Result` is a compiler prelude type; these files duplicate it and are dead (SA-2). |
+| `std/core/atomic.ae` | `AtomicI64`, `atomic_new`, `atomic_load_relaxed`, `atomic_store_relaxed`, `atomic_add_relaxed` | delete/deprecate | **Not atomic**: plain value struct operations. A public `AtomicI64` that silently is not thread-safe is a safety hazard; use the `atomic`/`cell_*` primitive (SA-4). |
+| `std/core/random.ae` | `LcgRng`, `lcg_new`, `lcg_next`, `lcg_val` | delete/deprecate | Duplicate LCG with different modulus from `std/core/rand.ae`; keep one (SA-4). |
+| `std/core/arena.ae`, `std/core/arena_budget.ae`, `std/core/arena_freelist.ae`, `std/core/arena_guard.ae`, `std/core/arena_layout.ae`, `std/core/arena_mark.ae`, `std/core/arena_recycle.ae`, `std/core/arena_slab.ae`, `std/core/alignment_mask.ae`, `std/core/bit_reader.ae`, `std/core/bloom.ae`, `std/core/buffer.ae`, `std/core/builder_cap.ae`, `std/core/bump_alloc.ae`, `std/core/byte_tag.ae`, `std/core/cow_state.ae`, `std/core/fixed_point.ae`, `std/core/io_adapter.ae`, `std/core/pool_alloc.ae`, `std/core/queue.ae`, `std/core/rc_header.ae`, `std/core/ref.ae`, `std/core/ring.ae`, `std/core/slot_map.ae`, `std/core/stack.ae`, `std/core/uninit_guard.ae` | Arena/allocator/layout state models; `std/core/io_adapter.ae` is a fake I/O completion model | internal | Prototype implementation helpers; none is a user-facing 1.0 API. Consolidate `std/core/io_adapter.ae` with `std/std/test/fake_io.ae` (SA-16). |
+| `std/core/base64.ae`, `std/core/checksum.ae`, `std/core/chunk_wire.ae`, `std/core/crc.ae`, `std/core/crc16.ae`, `std/core/crc8.ae`, `std/core/fnv1a.ae`, `std/core/hash_chain.ae`, `std/core/hash_combine.ae`, `std/core/hash_mask.ae`, `std/core/hash_tombstone.ae`, `std/core/hex.ae`, `std/core/hex_printer.ae`, `std/core/int_formatter.ae`, `std/core/leb128_decode.ae`, `std/core/load_factor.ae`, `std/core/murmur3.ae`, `std/core/probe.ae`, `std/core/radix.ae`, `std/core/varint.ae`, `std/core/varint_zigzag.ae` | Hash/checksum/encoding primitives | internal | Implementation details for hash tables, wire framing and printers; not part of the std promise. |
+| `std/core/ascii.ae`, `std/core/ascii_case.ae`, `std/core/ascii_table.ae`, `std/core/char_escape.ae`, `std/core/char_predicate.ae`, `std/core/cursor.ae`, `std/core/escape.ae`, `std/core/interval.ae`, `std/core/list.ae`, `std/core/search.ae`, `std/core/slice.ae`, `std/core/sliding_window.ae`, `std/core/sort.ae`, `std/core/strview.ae`, `std/core/tuple.ae` | Text/collection primitives (`std/core/search.ae`/`std/core/sort.ae` are fixed 8-element helpers) | internal | Prototype helpers; consolidate the three ASCII tables and the two sort/search helpers. |
+| `std/core/bitwise.ae`, `std/core/cell.ae`, `std/core/clone.ae`, `std/core/cmp.ae`, `std/core/convert.ae`, `std/core/hash.ae`, `std/core/num.ae`, `std/core/ops.ae`, `std/core/order.ae`, `std/core/sync.ae` | Language-trait prototypes (`BitAnd`, `Cell`, `Clone`, `PartialEq`, `IntoI64`, `Hash`, `SignedMagnitude`, `Plus`, `Ordering`, `Send`/`Sync`) | internal | The compiler's own trait set is authoritative; these files are a partial mirror, not a stable std surface. |
+| `std/core/backoff.ae`, `std/core/clock_ticks.ae`, `std/core/clz_ctz.ae`, `std/core/color.ae`, `std/core/counter.ae`, `std/core/endian.ae`, `std/core/endian_safe.ae`, `std/core/exponential_decay.ae`, `std/core/flags.ae`, `std/core/header.ae`, `std/core/ip.ae`, `std/core/log.ae`, `std/core/math.ae`, `std/core/maybe.ae`, `std/core/metric.ae`, `std/core/mime.ae`, `std/core/path_parser.ae`, `std/core/path_utils.ae`, `std/core/percentile.ae`, `std/core/priority.ae`, `std/core/saturating.ae`, `std/core/state.ae`, `std/core/status.ae`, `std/core/stream.ae`, `std/core/stream_chunk.ae`, `std/core/throttle.ae`, `std/core/uri.ae`, `std/core/uuid.ae`, `std/core/version.ae`, `std/core/wrapping_math.ae` | System/web/telemetry/arithmetic helpers | internal | Prototype helpers; `std/core/clock_ticks.ae` duplicates `Duration`, `endian*.ae`/`path_parser.ae`/`path_utils.ae` duplicate other modules' rules, `std/core/math.ae` duplicates builtins. |
+| `std/core/simd_compare.ae`, `std/core/simd_dot.ae`, `std/core/simd_lane.ae`, `std/core/simd_shuffle.ae` | Four-lane scalar SIMD state models | internal | Conceptual scalar models, not hardware SIMD; no stable contract. |
+
+### 3.3 `std/net` (3 files)
+
+| Module | Public surface | Status | Notes |
+|---|---|---|---|
+| `std/net/tcp.ae` | `TcpListener`, `TcpStream`, `tcp_bind`, `tcp_dial`, `tcp_accept_one`, `tcp_stream_of`; methods `port`, `wait_read`, `recv_queued`, `set_nonblocking`, `close`, `send`, `recv`, `recv_timeout`, `recv_exact`, `try_recv` | stable 1.0 | M4.4 native blocking TCP; every OS failure traps except the `*_timeout`/`try_recv` result forms. Constructors are free functions while operations are methods (naming note). |
+| `std/net/udp.ae` | `UdpSocket`, `udp_socket`; methods `port`, `send_to`, `recv`, `recv_timeout`, `close` | stable 1.0 | M4.4; same trap/result split as TCP. `close` reuses `tcp_close` by design. |
+| `std/net/http.ae` | `HttpResponse`, `HttpRequest`, `header`, `request_header`, `read_response`, `decode_chunked`, `request`, `get`, `post`, `read_request`, `respond`, `accept_request` | unstable | Roadmap S4.2 puts HTTP in official extension packages, not 1.0 std; README advertises it. Decide before freeze (SA-13). |
+
+### 3.4 `std/std` (26 files)
+
+| Module | Public surface | Status | Notes |
+|---|---|---|---|
+| `std/std/fs.ae` | `ByteReadResult`, `read_text`, `write_text`, `append_text`, `copy`, `rename`, `remove`, `mkdir`, `rmdir`, `list`, `info`, `exists`, `is_dir`, `child`, `name`, `parent`, `write_text_in`, `read_bytes`, `read_bytes_value`, `read_to_string`, `read` | stable 1.0 | B5/B10. Three byte-read spellings and two result families; pick one (SA-8). `io_error_kind_of` is imported but never called. |
+| `std/std/path.ae` | `is_absolute`, `last_separator`, `extension_offset`, `extension`, `without_extension`, `with_extension`, `components`, `stem`, `normalize` | stable 1.0 | P4.3; path algebra over byte strings. `is_absolute("C:foo")` is true although that is drive-relative (SA-17). |
+| `std/std/process.ae` | `argv`, `exit_with`, `launch`, `launch_plain` | stable 1.0 | P4.3; `exit_with` terminates without running destructors (documented). |
+| `std/std/io.ae` | `read_all`, `write_line`, `write_number`, `write_bool`, `lines_of`, `split_of`, `token_count` | stable 1.0 | P4.3 text I/O; `token_count` materializes the split despite its comment (SA-14). |
+| `std/std/io/reader.ae` | `ByteReader`, `reader_new`, `min_i64`, `reader_read`, `reader_read_line`, `reader_eof`, methods `read`, `read_line`, `eof`, `reader_read_all`, `buf_reader_new`, `buf_reader_read_all` | stable 1.0 | B10. Three surfaces (free functions, methods, `buf_reader_*` aliases) for one state machine; `min_i64` is an exported helper (SA-10). |
+| `std/std/io/file_reader.ae` | `FileByteReader`, `file_reader_new`, `file_reader_read`, `file_reader_try_read` | stable 1.0 | B10 file cursor; `file_reader_read` traps on I/O failure, `file_reader_try_read` is the recoverable form. |
+| `std/std/time.ae` | `Instant`, `now_seconds`, `now_millis`, `millis_per_second`, `epoch_millis`, `instant_now`, `elapsed_millis`, `elapsed_seconds`, `instant_elapsed_millis` | stable 1.0 | B10. `epoch_millis` duplicates `now_millis`, `instant_elapsed_millis` duplicates the method; `Instant` uses the wall clock (SA-9). |
+| `std/std/sync/arc.ae` | `arc_new`, `arc_new_bool`, `arc_new_f64`, `arc_get_i64`, `arc_get_bool`, `arc_get_f64` | stable 1.0 | B7; scalar payloads only, process-lifetime shared boxes. |
+| `std/std/sync/chan.ae` | `chan_bool_new`, `chan_bool_send`, `chan_bool_recv`, `chan_f64_new`, `chan_f64_send`, `chan_f64_recv` | stable 1.0 | B7; f64 crosses as exact bits. |
+| `std/std/sync/mutex.ae` | `Mutex[T]`, `mutex_i64_new`, `mutex_bool_new`, `mutex_f64_new`, `mutex_i64_get`, `mutex_i64_set`, `mutex_bool_get`, `mutex_bool_set`, `mutex_f64_get`, `mutex_f64_set` | stable 1.0 | B7; scalar payloads only. |
+| `std/std/task/executor.ae` | `executor_new`, `executor_run` | stable 1.0 | Wraps the frozen `exec_*` scheduler primitive (`intrinsic-decisions.md`). |
+| `std/std/task/pool.ae` | `worker_pool_new`, `worker_pool_join` | stable 1.0 | Wraps the frozen `pool_*` scheduler primitive. |
+| `std/std/fmt.ae` | `hex_i64`, `hex_i64_upper`, `bin_i64`, `oct_i64`, `pad_left`, `pad_right`, `grouped_i64` | unstable | Duplicates `core/fmt.ae` with different negative-number semantics; `pad_left/_right` overshoot when `fill` is multi-byte. Merge (SA-7). |
+| `std/std/io_error_kind.ae` | `IoErrorKind`, `io_error_kind_code`, `io_error_is_recoverable`, `io_error_kind_of` | unstable | Good classifier, but no stable API consumes it; wire into `fs` results first (SA-8). |
+| `std/std/sync/cancel.ae` | `cancel_new`, `cancel_trigger`, `cancel_complete`, `cancel_is_set` | unstable | Migration-era replacement for the removed `cancel_*` builtins; roadmap S4.4 targets `cancel_*` for deprecation. |
+| `std/std/task/timer.ae` | `Timer`, `timer_new`, `timer_ready`, `timer_cancel` | unstable | Migration-era replacement for the removed `timer_*` builtins; timers over caller-supplied clock values. |
+| `std/std/exit_code.ae` | `ExitStatus`, `exit_status_code`, `exit_status_is_success` | unstable | Standalone enum not tied to `process.launch`'s `CommandResult`; fold into process or drop. |
+| `std/std/io_mode.ae`, `std/std/io_seek.ae`, `std/std/pipe_state.ae`, `std/std/socket.ae` | `OpenOptions`, `SeekFrom`, `PipeChannelState`, `SocketAddrV4` helpers | internal | Prototype option/seek/pipe/socket value types with no hosted implementation behind them. |
+| `std/std/sync/bits.ae` | `f64_to_bits`, `bits_to_f64`, extern bit moves | internal | Transport used by `chan.ae`/`mutex.ae`; not a user-facing API. |
+| `std/std/test/fake_clock.ae`, `std/std/test/fake_io.ae` | `fake_clock_*`, `IoReq`, `BytePipe`, `CompletionSource`, `RetentionOracle` and helpers | internal | Test scaffolding. `std/std/test/fake_io.ae` duplicates `std/core/io_adapter.ae` (SA-16). |
+| `std/std/env_utils.ae`, `std/std/env_var.ae` | Env-key character/length validators | delete/deprecate | Duplicate validators and no `std::env` module; add `std/std/env.ae` over the `env` builtin, then delete both (SA-11). |
+
+## 4. Naming, borrow, error and panic notes for the stable modules
+
+### Naming
+
+- Stable functions are snake_case and public types PascalCase; no violations
+  were found in the stable set. Module files are lower_snake_case.
+- One concept, several spellings exists in the stable set and should be
+  resolved before the API is signed: `std::time.epoch_millis` vs `now_millis`,
+  `std::time.instant_elapsed_millis` vs `Instant::elapsed_millis`,
+  `std::fs.read` vs `read_bytes` vs `read_bytes_value`, and
+  `std::io.reader_*` vs `ByteReader::*` vs `buf_reader_*`.
+- Constructors are free functions (`tcp_bind`, `tcp_dial`, `udp_socket`,
+  `reader_new`, `file_reader_new`, `instant_now`) while operations are
+  methods. Keeping that split is acceptable, but it must be uniform: either
+  `TcpListener.bind` exists or free functions are documented as the canonical
+  form.
+- `std::io.reader.min_i64` is a public helper that belongs in a private
+  module; `std::fs.child` is a wrapper name for `path_join` and must stay
+  distinct from the string-vector `join`.
+
+### Borrowing and ownership
+
+- Stable read APIs borrow their inputs (`&string`, `&Bytes`); stable write and
+  conversion APIs return owned values (`ReadResult`, `WriteResult`, `Bytes`,
+  `string`). `bytes_from_text(text: string)` and `bytes_to_string(value: Bytes)`
+  consume their argument; `bytes_as_text(&Bytes)` and `bytes_slice(&Bytes, ...)`
+  borrow and copy.
+- `ByteReader::read(&mut self)`, `read_line(&mut self)` and `eof(&self)` keep
+  the advancing state behind an exclusive borrow; `FileByteReader` is the same
+  shape. `Instant` and `Duration` are Copy values; passing them by value is
+  intentional and costs no allocation.
+- `TcpListener`/`TcpStream`/`UdpSocket` own their OS handle and close it in
+  `Drop`; `close(&mut self)` zeroes the handle first, so an explicit close
+  followed by drop is a no-op. Copying a handle value would double-close, so
+  these types must stay non-Copy.
+- `std::process.launch` consumes the argument vector; `argv` returns an owned
+  vector. `std::fs` returns owned data and borrowed paths only.
+
+### Errors
+
+- Stable modules return the preset result families (`ReadResult`,
+  `WriteResult`, `StatusResult`, `DirResult`, `FileResult`, `BytesResult`,
+  `CommandResult`, `FloatResult`, `IntResult`), not `Result[T, E]`. The 1.0
+  promise must freeze those family names as the public aliases (F1);
+  unifying their internal representation is 1.x work and must not rename a
+  pattern.
+- `std::fs` has two byte-error families: the builtin `BytesResult` from
+  `read_bytes` and the std `ByteReadResult` from `read`/`read_bytes_value`.
+  One canonical family is needed (SA-8).
+- OS messages are user-visible: `std::fs` returns the runtime's text
+  unchanged (ADR-0244). `io_error_kind_of` is the intended classifier but is
+  not wired into any result (SA-8).
+- `std::process.launch` reports a non-zero child exit as `Ok(status)`; the
+  caller must inspect the status. `exit_with` is not an error path; it
+  terminates the process.
+
+### Panics and traps
+
+- `bytes_byte_at(value, index)` and `bytes_slice(value, start, end)` trap on
+  an out-of-bounds index (normal vector bounds checking). Document the valid
+  range; a `try_` form is not part of 1.0.
+- `allocator_alloc` aborts on allocation failure and currently ignores
+  `align`; `allocator_free` accepts null. See SA-5.
+- `Duration` arithmetic uses checked integer operations: `duration_add`,
+  `duration_sub` and `duration_as_millis` trap on i64 overflow. `Instant`
+  uses the wall clock, so `elapsed_millis` can be negative if the clock
+  moves backwards despite the comment (SA-9).
+- `std::net.tcp`/`udp` trap on OS failure; `recv_timeout`, `try_recv` and
+  `tcp_recv_timeout` are the recoverable forms. `tcp_accept_one` and
+  `tcp_dial` have no result form.
+- `FileByteReader.file_reader_read` traps on I/O failure and invalid counts;
+  `file_reader_try_read` is the recoverable form.
+- `std::fmt.pad_left/_right` and `core/string_utils.pad_left/_right` count
+  `width` in repetitions of `fill`, so a multi-byte fill overshoots the
+  requested byte width; only `core/fmt.align_*` pads with a single byte.
+  Both formatting modules are unstable until unified (SA-7).
+- `std::path` helpers assume UTF-8 strings and scan bytes; no trap on valid
+  UTF-8, but `is_absolute("C:foo")` misclassifies drive-relative paths
+  (SA-17).
+
+## 5. Follow-ups
+
+| Id | Priority | Owner | Action |
+|---|---|---|---|
+| SA-1 | P1 | S4.4 | Teach `selfhost/parser.ae` the `#[stable]`/`#[unstable]`/`#[deprecated]` attributes (the Rust frontend already parses them), then add `#[stable]` to the 21 stable modules and keep `scripts/parser_parity.py` green. |
+| SA-2 | P1 | S4.1 | Delete `std/core/option.ae`, `optional.ae`, `result.ae`, `result_combinators.ae`; `Option`/`Result` stay compiler prelude types. No fixture imports the dead pair. |
+| SA-3 | P1 | S4.1 | Remove or replace `VecRecord`/`StringRecord`; update `tests/run/alloc_records.ae`. |
+| SA-4 | P1 | S4.1 | Delete `std/core/atomic.ae` (not atomic), `std/core/random.ae` (duplicate LCG) and one of the two env-key validators. |
+| SA-5 | P1 | S4.5 | Make `allocator_alloc(size, align)` honor alignment or drop `align` from the 1.0 signature; add a fixture that allocates with align 16. |
+| SA-6 | P1 | S4.5 | Fix `Rc[T]` last drop to `ptr_drop_in_place` the pointee before freeing the slot, and give `Box[T]` a `Drop` release (or document manual `box_free`); add string/nested-vector drop fixtures. |
+| SA-7 | P1 | S4.3 | One `std::fmt`: merge `core/fmt.ae`, `std/std/fmt.ae` and `core/string_utils.ae`; one negative-radix rule; fix multi-byte fill width. |
+| SA-8 | P1 | S4.3 | One `std::fs` byte-read spelling and one result family; wire `io_error_kind_of`; document `read_to_string` as the UTF-8-checked form. |
+| SA-9 | P1 | S4.3 | `std::time`: use a monotonic source for `Instant` (or clamp elapsed to 0), delete `epoch_millis`/`instant_elapsed_millis`, document overflow traps. |
+| SA-10 | P1 | S4.4 | `std::io::reader`: make methods canonical, deprecate the `reader_*`/`buf_reader_*` free functions, and make `BufReader` a real type alias or drop the name. |
+| SA-11 | P1 | S4.2 | Add `std/std/env.ae` over the `env` builtin; fold key validation; delete `env_utils.ae`/`env_var.ae`. |
+| SA-12 | P1 | S4.5 | Replace the 104 `batch_core_*`-only smoke imports with per-module fixtures or delete the modules; the S4 gate requires every public module under `ae test`. |
+| SA-13 | P2 | S4.4 | Decide HTTP's home: official extension per roadmap S4.2 or std; update README (`std/std/net` is not implemented) and mark `http.ae` accordingly. |
+| SA-14 | P2 | S4.3 | `std::io.token_count`: implement a counting scan or correct the comment; it currently calls `split`. |
+| SA-15 | P2 | 1.x | Complete `std::error::Error` with `context()`/source or delete the stub; move `Reset`/`Display` to their proper layers. |
+| SA-16 | P2 | S4.1 | Keep one fake-I/O model: `std/core/io_adapter.ae` vs `std/std/test/fake_io.ae`. |
+| SA-17 | P2 | S4.5 | Fix `path.is_absolute` for drive-relative `C:foo` and the contradictory "extension including its dot" comment. |
+| SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
+
+## 6. Outside the 1.0 promise
+
+- `selfhost/compiler/**` (the self-hosting compiler records) and the
+  self-hosted parser are engineering validation, not user-visible std; the
+  roadmap's S4.1 move already took them out of `std/`.
+- `emit-*` inspection dumps are unstable debugging aids; their text is not a
+  compatibility surface (roadmap S3 4.3).
+- All `internal` modules above are implementation details. They may be
+  imported today, but no stability promise attaches to their names,
+  signatures or behavior; they may move, merge or disappear.
+- `unstable` modules are usable but may change before 1.0; in particular
+  `std/net/http.ae`, `std/core/{csv,json,regex}.ae`, `std/std/{fmt,io_error_kind}.ae`,
+  `std/std/sync/cancel.ae`, `std/std/task/timer.ae`, `std/std/exit_code.ae`
+  and the `Box`/`Rc` wrappers. Moving them to official extension packages
+  or completing their missing work is a 1.x path unless SA-5/SA-6/SA-7
+  promote them before the freeze.
+- The nominal `Bytes`/`String` newtypes remain 1.x work per ADR-0248/B5; the
+  1.0 promise is the `Bytes` = `Vec[u8]` alias and the checked text
+  conversion over it.
+- Test scaffolding (`std/std/test/fake_*`, `std/core/io_adapter.ae`) is not a
+  public testing framework in 1.0.
