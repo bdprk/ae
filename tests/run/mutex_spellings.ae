@@ -1,0 +1,7 @@
+// B7: Mutex[T] accepts the scalar payload spellings.
+fn main() {
+    let a: Mutex[i64] = mutex_new();
+    let b: Mutex[bool] = mutex_new();
+    let c: Mutex[f64] = mutex_new();
+    print(1);
+}

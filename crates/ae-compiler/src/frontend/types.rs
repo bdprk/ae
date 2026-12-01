@@ -143,8 +143,8 @@ impl Parser<'_> {
                 self.take(Kind::LBracket)?;
                 let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
-                if elem != Type::Int(IntTy::I64) {
-                    return Err(self.fail("Mutex[T] in this rung requires i64 (the runtime mutex family)"));
+                if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::Atomic) {
+                    return Err(self.fail("Mutex[T] requires a scalar/atomic element type in this rung"));
                 }
                 Ok(Type::Mutex)
             }
