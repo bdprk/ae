@@ -72,6 +72,15 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
   cursor.
 - `std/core/iter.ae` — the `Iterator` trait, `Range` struct and the advancing
   `Range` surface (`next_value`, `remaining`, `collect_remaining`).
+- `std/std/sync/chan.ae` — `Chan[bool]` and `Chan[f64]` wrappers over the i64
+  channel primitive. f64 payloads cross as exact IEEE-754 bit patterns through
+  `std/std/sync/bits.ae` (`f64_to_bits`/`bits_to_f64`), pinned by
+  `tests/run/chan_f64.ae`.
+- `std/std/sync/mutex.ae` — the typed `Mutex[T]` value+lock facade for `i64`,
+  `bool` and `f64`: one process-lifetime `shared[i64]` value box plus the OS
+  mutex handle, with `mutex_i64_new`/`mutex_bool_new`/`mutex_f64_new` and the
+  matching `_get`/`_set` free functions (f64 uses the exact bit transport),
+  pinned by `tests/run/mutex_generic.ae`.
 
 ## 5. Acceptance Criteria
 

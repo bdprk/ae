@@ -125,8 +125,10 @@ impl Parser<'_> {
                 self.take(Kind::LBracket)?;
                 let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
-                if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool) {
-                    return Err(self.fail("Chan[T] requires i64 or bool in this rung"));
+                // B7: f64 payloads ride the i64 channel as IEEE-754 bits
+                // (std/std/sync/bits.ae), so the spelling joins i64/bool.
+                if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64)) {
+                    return Err(self.fail("Chan[T] requires i64, bool, or f64 in this rung"));
                 }
                 Ok(Type::Chan)
             }
@@ -140,6 +142,23 @@ impl Parser<'_> {
                 Ok(Type::Shared(self.ctx.intern_shared(elem)))
             }
             "Mutex" => {
+                // A std import may define the typed `Mutex[T]` facade struct
+                // (std/std/sync/mutex.ae). When that declaration is in scope
+                // the spelling names the value+lock facade; without it the
+                // spelling stays the opaque runtime mutex handle.
+                if let Some(&gid) = self.generics.struct_names.get("Mutex") {
+                    if *self.current() != Kind::LBracket {
+                        return Err(self.fail("'Mutex' is a generic struct; write its type arguments, e.g. Mutex[i64]"));
+                    }
+                    let offset = self.tokens[self.pos].offset;
+                    self.pos += 1;
+                    let args = self.read_type_arguments(Self::named_type)?;
+                    self.take(Kind::RBracket)?;
+                    let sid = self.instantiate_struct(gid, args, offset)?;
+                    let def = &self.structs[sid];
+                    self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
+                    return Ok(Type::Struct(sid));
+                }
                 self.take(Kind::LBracket)?;
                 let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;

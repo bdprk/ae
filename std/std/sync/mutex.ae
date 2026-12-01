@@ -1,16 +1,63 @@
 // std/std/sync/mutex.ae
-// Typed mutex-handle constructors over the OS mutex primitive (B7/P2.6).
-// The type parameter names the intended protected value; the handle itself
-// remains the runtime's opaque mutex.
+// Typed `Mutex[T]` facade over the OS mutex + guard primitives (B7/P2.6).
+//
+// One facade value carries the protected scalar in a process-lifetime
+// `shared[i64]` box plus the mutex handle. Both members are copy-semantics
+// handles, so copying a `Mutex[T]` shares the same value and lock. The i64
+// payload stores as-is, bool as 0/1, and f64 as its exact IEEE-754 bits
+// (bits.ae), matching the scalar payloads the runtime supports without a
+// per-type runtime mutex.
 
-pub fn mutex_i64_new() -> Mutex[i64] {
-    return mutex_new();
+use "bits.ae";
+
+#[derive(Copy)]
+pub struct Mutex[T] {
+    value: shared[i64],
+    lock: mutex,
 }
 
-pub fn mutex_bool_new() -> Mutex[bool] {
-    return mutex_new();
+pub fn mutex_i64_new(value: i64) -> Mutex[i64] {
+    return Mutex[i64] { value: shared_new(value), lock: mutex_new() };
 }
 
-pub fn mutex_f64_new() -> Mutex[f64] {
-    return mutex_new();
+pub fn mutex_bool_new(value: bool) -> Mutex[bool] {
+    var raw = 0;
+    if value { raw = 1; }
+    return Mutex[bool] { value: shared_new(raw), lock: mutex_new() };
+}
+
+pub fn mutex_f64_new(value: f64) -> Mutex[f64] {
+    return Mutex[f64] { value: shared_new(f64_to_bits(value)), lock: mutex_new() };
+}
+
+pub fn mutex_i64_get(m: &Mutex[i64]) -> i64 {
+    let guard = mutex_lock(m.lock);
+    return shared_get(m.value);
+}
+
+pub fn mutex_i64_set(m: &Mutex[i64], value: i64) -> () {
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, value);
+}
+
+pub fn mutex_bool_get(m: &Mutex[bool]) -> bool {
+    let guard = mutex_lock(m.lock);
+    return shared_get(m.value) != 0;
+}
+
+pub fn mutex_bool_set(m: &Mutex[bool], value: bool) -> () {
+    var raw = 0;
+    if value { raw = 1; }
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, raw);
+}
+
+pub fn mutex_f64_get(m: &Mutex[f64]) -> f64 {
+    let guard = mutex_lock(m.lock);
+    return bits_to_f64(shared_get(m.value));
+}
+
+pub fn mutex_f64_set(m: &Mutex[f64], value: f64) -> () {
+    let guard = mutex_lock(m.lock);
+    shared_set(m.value, f64_to_bits(value));
 }

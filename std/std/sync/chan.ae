@@ -1,6 +1,10 @@
 // std/std/sync/chan.ae
 // Generic channel spellings over the i64 channel primitive (B7). Boolean
-// channels encode 0/1 in the runtime and require no heap allocation.
+// channels encode 0/1 in the runtime and require no heap allocation; f64
+// channels carry the exact IEEE-754 bit pattern through the same runtime
+// (bits.ae), so 1.5 round-trips bit-for-bit.
+
+use "bits.ae";
 
 pub fn chan_bool_new(capacity: i64) -> Chan[bool] {
     return chan_new(capacity);
@@ -14,4 +18,16 @@ pub fn chan_bool_send(channel: Chan[bool], value: bool) -> () {
 
 pub fn chan_bool_recv(channel: Chan[bool]) -> bool {
     return chan_recv(channel) != 0;
+}
+
+pub fn chan_f64_new(capacity: i64) -> Chan[f64] {
+    return chan_new(capacity);
+}
+
+pub fn chan_f64_send(channel: Chan[f64], value: f64) -> () {
+    let _sent = chan_send(channel, f64_to_bits(value));
+}
+
+pub fn chan_f64_recv(channel: Chan[f64]) -> f64 {
+    return bits_to_f64(chan_recv(channel));
 }

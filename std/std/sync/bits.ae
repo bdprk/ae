@@ -1,0 +1,23 @@
+// std/std/sync/bits.ae
+// Bit-preserving f64 transport for the generic sync surface (B7).
+//
+// `Chan[f64]` and `Mutex[f64]` ride the i64 runtime families, so a float
+// payload crosses as its exact IEEE-754 bit pattern. The two runtime helpers
+// memcpy between the representations; a numeric cast would round and lose
+// NaN payloads. Programs that call these helpers need the compiled backend
+// (the interpreter reports the extern as unsupported).
+
+pub extern "C" fn ae_f64_bits(value: f64) -> i64;
+pub extern "C" fn ae_bits_f64(bits: i64) -> f64;
+
+pub fn f64_to_bits(value: f64) -> i64 {
+    unsafe {
+        return ae_f64_bits(value);
+    }
+}
+
+pub fn bits_to_f64(bits: i64) -> f64 {
+    unsafe {
+        return ae_bits_f64(bits);
+    }
+}
