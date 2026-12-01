@@ -970,7 +970,7 @@ impl<'a> RegistryPass<'a> {
     fn locked_archive_path(&self, entry: &ArchiveLockEntry) -> PathBuf {
         match entry.archive_path.as_deref() {
             Some(raw) => resolve_recorded_path(&self.lock_base, raw),
-            None => super::cache_root()
+            None => crate::cache::cache_root()
                 .join("packages")
                 .join(format!("{}-{}.aepkg", entry.name, entry.version)),
         }
@@ -1426,13 +1426,13 @@ impl PathGraph {
                     .unwrap_or(Path::new("."));
                 let archive_path = match archive_override.as_deref().or(locked.archive_path.as_deref()) {
                     Some(raw) => resolve_recorded_path(lock_base, raw),
-                    None => super::cache_root()
+                    None => crate::cache::cache_root()
                         .join("packages")
                         .join(format!("{}-{}.aepkg", locked.name, locked.version)),
                 };
                 // Fail-closed SHA-256 verification BEFORE any extraction or compilation.
                 let verified_bytes = verify_cached_archive(&alias, &archive_path, &locked.sha256)?;
-                let extract_dir = super::cache_root()
+                let extract_dir = crate::cache::cache_root()
                     .join("extracted")
                     .join(format!("{}-{}-{}", locked.name, locked.version, locked.sha256));
                 if !extract_dir.join(MANIFEST).is_file() {
