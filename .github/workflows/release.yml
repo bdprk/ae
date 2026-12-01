@@ -1,12 +1,13 @@
 name: Release
 
 # v0.1.0 was published without assets, so trying AE meant building the
-# compiler first. This attaches a prebuilt `ae` binary to every `v*` tag.
-# Running the binary still needs a C11 toolchain (AE_CC selects it); the
-# release notes point that out.
+# compiler first. This attaches a prebuilt `ae` binary to every stable or RC
+# `v*` tag. Running the binary still needs a C11 toolchain (AE_CC selects it);
+# the release notes point that out. Beta tags are built by beta.yml instead,
+# so the two workflows never publish the same release twice.
 #
 # The suffix carries the executable extension where the platform has one,
-# so a download is named `ae-<tag>-windows-x86_64.exe` and not a
+# so a download is named `ae-<tag>-windows-x86_64.exe` and not an
 # extensionless file Windows refuses to run.
 
 on:
@@ -18,6 +19,9 @@ permissions:
 
 jobs:
   build:
+    # Beta tags are owned by beta.yml; RC tags are prereleases but still get
+    # the normal release assets here.
+    if: ${{ !contains(github.ref_name, '-beta') }}
     name: ${{ matrix.suffix }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -59,5 +63,6 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
           fail_on_unmatched_files: true

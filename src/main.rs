@@ -35,7 +35,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae remove <name>
        ae update [project]
        ae lsp
-       ae version";
+       ae version [--json]";
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
 /// everything else exits 1, so a script can tell "you called it wrong" from
@@ -372,6 +372,11 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if cmd == "version" {
+        if args.len() == 2 && args[1].to_str() == Some("--json") {
+            println!("{{\"name\":\"ae\",\"version\":\"{}\",\"target_os\":\"{}\",\"target_arch\":\"{}\"}}",
+                env!("CARGO_PKG_VERSION"), env::consts::OS, env::consts::ARCH);
+            return Ok(0);
+        }
         if args.len() != 1 { return Err(Failure::usage(USAGE)); }
         println!("ae {} ({}, {})", env!("CARGO_PKG_VERSION"),
             if cfg!(windows) { "windows" } else { "unix" },

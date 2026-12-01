@@ -1,0 +1,48 @@
+name: Nightly
+
+# ADR-0248 D4: nightly is built from main every day. It is a health signal,
+# not a release: unstable surface may change without notice. The full matrix
+# stays in test.yml; this workflow keeps one build, the unit-test smoke and a
+# binary round trip so a broken main is visible within a day.
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nightly:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo build and registry
+        uses: Swatinem/rust-cache@v2
+      - name: Check C compiler
+        run: gcc --version
+      - name: Build the compiler
+        run: cargo build --workspace --locked
+      - name: Unit-test smoke
+        run: cargo test --workspace --locked --lib
+      - name: Binary smoke
+        shell: bash
+        run: |
+          bin=target/debug/ae
+          if [ "$RUNNER_OS" = Windows ]; then bin=target/debug/ae.exe; fi
+          "$bin" version
+          "$bin" check examples/hello.ae
+          "$bin" run examples/hello.ae
