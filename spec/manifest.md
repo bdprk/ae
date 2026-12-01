@@ -128,6 +128,30 @@ its shape is still validated. Merging uses the byte-identical duplicate rule in
 §3 — two active declarations with different content are an error, never a
 silent override.
 
+## 5a. `[dev-dependencies]` (S3.2)
+
+Same entry shape and rules as `[dependencies]` (§3): every entry is a table
+with `path` / `version` / `archive`, an unknown key is an error, paths are
+relative, and `path`/`archive` are mutually exclusive. A non-table
+`[dev-dependencies]` reports `expected a [dev-dependencies] table`.
+
+The difference is *when* the entries resolve:
+
+- `ae test` pulls the **root package's** dev-dependencies into the graph, so
+  `src/test.ae` may `use "@alias"` them.
+- `ae build`, `ae run`, `ae check` and the emit commands do not: a dev-dep is
+  not a build dependency, and `src/main.ae` importing one fails resolution.
+- A dependency's own `[dev-dependencies]` are never resolved — only the root's
+  are read (the standard rule), so a library's test-only helpers do not leak
+  into a consumer's graph.
+
+A dev-dep alias that also appears in `[dependencies]` must be a byte-identical
+table; a conflicting one reports `multiple active declarations for dependency
+'<alias>'`, exactly like the `[target]` merge.
+
+Lockfile coverage of dev-dependencies is a later refinement: `ae update` locks
+the build graph, and `ae test` resolves dev-deps without verifying the lock.
+
 ## 6. Forward compatibility
 
 A v1 reader must accept a manifest written for a newer toolchain. Unknown
@@ -140,11 +164,11 @@ ae: <manifest>: warning: unknown manifest table [<table>] is ignored
 and for the tables this roadmap already names, the warning adds a hint:
 
 ```
-unknown manifest table [dev-dependencies] is ignored (not supported by this toolchain yet)
+unknown manifest table [features] is ignored (not supported by this toolchain yet)
 ```
 
-The hinted names are `dev-dependencies`, `features`, `profile`, `lib`, `bin` and
-`workspace`. They are warnings, not errors, precisely so a manifest can carry them
+The hinted names are `features`, `profile`, `lib`, `bin` and `workspace`
+(`dev-dependencies` is read since S3.2, §5a). They are warnings, not errors, precisely so a manifest can carry them
 before the toolchain implements them; when one of them is implemented, reading it
 must be additive — no existing manifest changes meaning.
 
@@ -154,9 +178,9 @@ graph than the author asked for.
 
 ## 7. What v1 does not have
 
-`[dev-dependencies]`, `[features]`, `[profile.*]`, `[lib]`, `[[bin]]` and
-`[workspace]` are reserved, not implemented. `ae new` / `ae init` write a
-`[package]` table with `name`, `version`, `edition` and `ae` only.
+`[features]`, `[profile.*]`, `[lib]`, `[[bin]]` and `[workspace]` are reserved,
+not implemented. `[dev-dependencies]` is implemented (§5a). `ae new` / `ae init`
+write a `[package]` table with `name`, `version`, `edition` and `ae` only.
 
 ## 8. Error surface
 

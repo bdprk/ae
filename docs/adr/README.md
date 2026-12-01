@@ -91,3 +91,4 @@ One file per decision, four-digit numbering. Use `docs/adr/TEMPLATE.md` for new 
 | [ADR-253](0253-string-from-bytes-and-bytes-type.md) | string_from_bytes closes the byte bridge; Bytes lands |
 | [ADR-255](0255-user-enum-struct-payloads.md) | A user enum variant may carry a struct payload |
 | [ADR-256](0256-bytes-file-entry-points.md) | Bytes gets its file entry points; the module moves to std/alloc |
+| [ADR-257](0257-dev-dependencies.md) | [dev-dependencies] resolves for ae test only |

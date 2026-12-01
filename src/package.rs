@@ -94,6 +94,12 @@ pub(super) struct PackageEntry {
 }
 
 pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
+    entry_path_with(input, false)
+}
+
+/// `dev` pulls the root package's `[dev-dependencies]` into the graph (S3.2);
+/// `ae test` passes true, every other command false.
+pub(super) fn entry_path_with(input: &Path, dev: bool) -> Result<PackageEntry, String> {
     let Some(manifest) = manifest_path(input) else {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
@@ -101,10 +107,12 @@ pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
     let lock_path = manifest.with_file_name("ae.lock");
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
+        include_dev: dev,
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
-    let lock = if package.dependencies.is_empty() && !has_lock {
+    let has_deps = !package.dependencies.is_empty() || (dev && !package.dev_dependencies.is_empty());
+    let lock = if !has_deps && !has_lock {
         None
     } else {
         graph.visit(&manifest)?;
@@ -223,6 +231,10 @@ struct Manifest {
     version: Version,
     edition: String,
     dependencies: toml::Table,
+    // S3.2: `[dev-dependencies]` resolves into the graph only for `ae test`
+    // (the root package's dev-deps; a dependency's own dev-deps are never
+    // pulled in). Same entry rules as `[dependencies]`.
+    dev_dependencies: toml::Table,
     digest: String,
     // Keys the parser accepted but does not use (S3.1): a manifest written for
     // a newer toolchain must still load, but a typo must not be silent. The
@@ -354,6 +366,11 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
         Some(toml::Value::Table(table)) => table,
         Some(_) => return Err(fail("expected a [dependencies] table")),
     };
+    let dev_dependencies = match document.remove("dev-dependencies") {
+        None => toml::Table::new(),
+        Some(toml::Value::Table(table)) => table,
+        Some(_) => return Err(fail("expected a [dev-dependencies] table")),
+    };
     if let Some(targets) = document.remove("target") {
         let targets = targets.as_table().ok_or_else(|| fail("expected a [target] table"))?;
         for (selector, value) in targets {
@@ -377,18 +394,18 @@ fn parse_manifest_str(manifest: &Path, source: &str) -> Result<Manifest, String>
         }
     }
     // Whatever is left at the top level is a table this toolchain does not
-    // read. The v1 shape names several of them (`[dev-dependencies]`,
-    // `[features]`, `[profile.*]`, `[lib]`, `[[bin]]`, `[workspace]`), so the
-    // warning says they are future work rather than misspellings.
+    // read. The v1 shape names several of them (`[features]`, `[profile.*]`,
+    // `[lib]`, `[[bin]]`, `[workspace]`), so the warning says they are future
+    // work rather than misspellings. `[dev-dependencies]` is read (S3.2).
     for key in document.keys().filter(|key| key.as_str() != "package") {
-        let hint = if matches!(key.as_str(), "dev-dependencies" | "features" | "profile" | "lib" | "bin" | "workspace") {
+        let hint = if matches!(key.as_str(), "features" | "profile" | "lib" | "bin" | "workspace") {
             " (not supported by this toolchain yet)"
         } else {
             ""
         };
         warnings.push(format!("unknown manifest table [{key}] is ignored{hint}"));
     }
-    Ok(Manifest { name, version, edition, dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()), warnings })
+    Ok(Manifest { name, version, edition, dependencies, dev_dependencies, digest: ae_compiler::sha256::hex(source.as_bytes()), warnings })
 }
 
 fn platform_matches(platform: &str) -> Option<bool> {
@@ -695,6 +712,10 @@ struct PathGraph {
     lock_archives: Option<Vec<ArchiveLockEntry>>,
     archive_lines: Vec<String>,
     extracted_roots: Vec<PathBuf>,
+    // S3.2: when set, the root manifest's `[dev-dependencies]` join the graph.
+    // Only the root's dev-deps are pulled in; a dependency's own dev-deps are
+    // never resolved (the standard rule), so this is checked at depth zero.
+    include_dev: bool,
 }
 
 impl PathGraph {
@@ -747,9 +768,25 @@ impl PathGraph {
             self.packages.insert(package.name.clone(), (package.version, path.clone()));
         }
         self.visiting.push(path.clone());
+        let is_root = self.visiting.len() == 1;
         let mut edges = Vec::new();
         let mut imports = std::collections::BTreeMap::new();
-        for (alias, dependency) in package.dependencies {
+        // The root's dev-dependencies join the graph for `ae test` (S3.2). A
+        // duplicate alias must be byte-identical, exactly like the [target]
+        // merge; a conflicting one is an error, never a silent override.
+        let mut combined = package.dependencies;
+        if is_root && self.include_dev {
+            for (alias, dependency) in package.dev_dependencies {
+                if let Some(previous) = combined.get(&alias) {
+                    if previous != &dependency {
+                        return Err(format!("{}: multiple active declarations for dependency '{alias}'", path.display()));
+                    }
+                } else {
+                    combined.insert(alias, dependency);
+                }
+            }
+        }
+        for (alias, dependency) in combined {
             let table = dependency.as_table().ok_or_else(|| {
                 format!("{}: dependency resolution for '{alias}' requires a nonempty path table", path.display())
             })?;

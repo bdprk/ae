@@ -1955,3 +1955,17 @@ the warning-code table (W0101, W0702); `breaking-changes.md` §2.2 now reads D2 
 ADR-0256 records the implementation note. Test `try_read_file_deprecation_warns_outside_std_only`
 pins the user-site note and the std exemption.
 Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.
+Slice 208 (**`[dev-dependencies]` resolves for `ae test` only**). The first reserved manifest table
+to be implemented (S3.2). `Manifest` gains `dev_dependencies`; `parse_manifest_str` extracts the
+table (a non-table reports `expected a [dev-dependencies] table`) and stops warning it as unknown.
+`PathGraph` gains `include_dev`, set through the new `entry_path_with(input, dev)`; `entry_path` is
+the dev=false wrapper. At depth zero only, the root's dev-deps merge into the dependency iteration
+with the byte-identical duplicate rule; a dependency's own dev-deps are never read. `ae test` passes
+dev=true, every other command false, so `src/test.ae` may `use "@alias"` a dev-dep while
+`src/main.ae` importing one fails resolution. The empty-graph short-circuit accounts for dev-deps.
+`ae update` locks the build graph; `ae test` resolves dev-deps without verifying the lock (pinning
+their digests is a later refinement). `spec/manifest.md` gains §5a and drops the table from §6/§7;
+ADR-0257 records the decision. Test `dev_dependencies_resolve_for_test_only` pins test resolution,
+build-without, and main-import rejection.
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green;
+`cargo test --test package_integrity_m3307` green.
