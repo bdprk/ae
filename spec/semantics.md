@@ -71,8 +71,9 @@
   `utf8_prefix`, `split`, `lines`, `trim`) validate UTF-8 and trap on a
   boundary split (`string index splits a UTF-8 character`, C005).
 - `std/core/utf8.ae` provides `is_utf8`/`utf8_error_offset` for callers that
-  need validation of untrusted bytes. The planned `Bytes`/`String` split
-  (roadmap D2, entry B5) makes validated text a type-level guarantee in 1.0.
+  need validation of untrusted bytes. The B5 split makes `Bytes` a distinct
+  compile-time type from `String`; a validated `String` newtype that guarantees
+  UTF-8 at the type level remains 1.x work.
 
 ## 7. C ABI surface
 
