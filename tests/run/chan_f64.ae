@@ -1,0 +1,13 @@
+// B7: Chan[f64] carries the exact IEEE-754 bit pattern over the i64 channel.
+use "../../std/std/sync/chan.ae";
+use "../../std/std/sync/bits.ae";
+
+fn main() {
+    let channel = chan_f64_new(1);
+    chan_f64_send(channel, 1.5);
+    print(chan_f64_recv(channel));
+    chan_f64_send(channel, 2.25);
+    print(chan_f64_recv(channel));
+    // 1.5 is 0x3FF8000000000000; the round-trip keeps every mantissa bit.
+    print(f64_to_bits(1.5));
+}

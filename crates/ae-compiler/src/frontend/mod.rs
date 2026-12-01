@@ -1004,7 +1004,9 @@ pub(super) fn is_copy_type(ty: Type, structs: &[StructDef], enums: &[EnumDef]) -
         Type::Ptr(_) | Type::PtrMut(_) => true,
         Type::StructRef(_) | Type::VectorRef(_) | Type::StrView => true,
         Type::Fn(_) => true,
-        Type::Atomic | Type::Shared(_) => true,
+        // Copy-semantics handles: copying shares the runtime object. `Mutex`
+        // matters for the typed facade struct in std/std/sync/mutex.ae.
+        Type::Atomic | Type::Shared(_) | Type::Mutex => true,
         Type::Struct(sid) => structs.get(sid).is_some_and(|defn| defn.is_copy),
         Type::Enum(_, eid) => enums.get(eid).is_some_and(|defn| defn.is_copy),
         _ => false,
