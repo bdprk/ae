@@ -246,10 +246,12 @@ impl SpellingParser<'_> {
                     _ => "pool",
                 });
             }
-            "shared" | "vec" | "map" => {
+            "shared" | "vec" | "Vec" | "map" | "Map" => {
+                // The 1.0 spellings `Vec[T]`/`Map[K,V]` are accepted as
+                // aliases of the lowercase families (S1.B/B1 first rung).
                 let family = match name.as_str() {
                     "shared" => "shared",
-                    "vec" => "vec",
+                    "vec" | "Vec" => "vec",
                     _ => "map",
                 };
                 let mut arguments = Vec::new();

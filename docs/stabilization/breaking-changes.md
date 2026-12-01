@@ -45,6 +45,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** `Vec[T]`/`Map[K,V]` (and `[T; N]`, `&[T]`) as the 1.0 spelling; lowercase forms remain only in `edition = "0.x"`.
 - **Corpus:** `vec[` appears 173 times in 58 files; `map[` appears 34 times in 17 files (tests/run + examples + std).
 - **Migration:** edition `2026` accepts only the new spelling; `ae fix --migrate` rewrites `vec[`→`Vec[`, `map[`→`Map[` and inserts the edition line. Old editions keep the lowercase spelling (deprecation warning), so the corpus can migrate in batches.
+- **Rung 1 landed (2026-12-01):** the compiler and resolver accept `Vec[T]` and `Map[K, V]` in type positions (parameters, borrows, local annotations) as aliases of the lowercase families; fixture `tests/run/container_spellings.ae` is byte-identical on both backends. Still open: canonical printing, edition gating (2026-only new spelling) and the `ae fix --migrate` rewrite.
 
 ### B2. P2.5 inference completeness
 - **Current:** a local without an annotation rejects an empty constructor (`M1.2.06`); return-only generics work only through a typed binding.

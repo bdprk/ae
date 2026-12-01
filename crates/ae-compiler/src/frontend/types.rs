@@ -103,7 +103,7 @@ impl Parser<'_> {
                 }
                 Ok(Type::Shared(self.ctx.intern_shared(elem)))
             }
-            "vec" => {
+            "vec" | "Vec" => {
                 // `vec` alone is the i64 vector; `vec[T]` names any
                 // supported element type (string or a Copy non-borrow type).
                 if *self.current() != Kind::LBracket {
@@ -113,7 +113,7 @@ impl Parser<'_> {
                 let elem_ty = self.parse_vector_element_type()?;
                 Ok(Type::Vector(self.ctx.intern_vector_elem(elem_ty)))
             }
-            "map" => {
+            "map" | "Map" => {
                 // The key is always a string; the value is a scalar or, since
                 // the container ladder's string rung, an owned string.
                 self.take(Kind::LBracket)?;
@@ -460,7 +460,7 @@ impl Parser<'_> {
                 [Token { kind: Kind::Ident(name), .. }] => {
                     let ty = self.subst.get(name).copied().or_else(|| match name.as_str() {
                         "string" => Some(Type::String),
-                        "vec" => Some(Type::Vector(PRELUDE_I64_VEC_ELEM_ID)),
+                        "vec" | "Vec" => Some(Type::Vector(PRELUDE_I64_VEC_ELEM_ID)),
                         _ => scalar_type(name),
                     })?;
                     matches!(ty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::Vector(_)).then_some(ty)
@@ -469,7 +469,7 @@ impl Parser<'_> {
                 [Token { kind: Kind::LParen, .. }, Token { kind: Kind::RParen, .. }] => Some(Type::Unit),
                 [Token { kind: Kind::Ident(name), .. }, Token { kind: Kind::LBracket, .. },
                  Token { kind: Kind::Ident(element), .. }, Token { kind: Kind::RBracket, .. }]
-                    if name == "vec" && !self.subst.contains_key(name) => match element.as_str() {
+                    if (name == "vec" || name == "Vec") && !self.subst.contains_key(name) => match element.as_str() {
                         "string" => Some(Type::Vector(PRELUDE_STR_VEC_ELEM_ID)),
                         "f64" => Some(Type::Vector(PRELUDE_F64_VEC_ELEM_ID)),
                         _ => None,
@@ -518,7 +518,7 @@ impl Parser<'_> {
                     }
                 }
                 arguments.push(self.shape_argument(piece_start, end - 1)?);
-                if name == "vec" && arguments.len() == 1 {
+                if (name == "vec" || name == "Vec") && arguments.len() == 1 {
                     return match arguments.as_slice() {
                         [ShapeArg::Value(Type::String)] => Some(ShapeArg::Value(Type::Vector(PRELUDE_STR_VEC_ELEM_ID))),
                         [ShapeArg::Value(Type::Float(FloatTy::F64))] => Some(ShapeArg::Value(Type::Vector(PRELUDE_F64_VEC_ELEM_ID))),
@@ -539,7 +539,7 @@ impl Parser<'_> {
         }
         match name {
             "string" => Some(ShapeArg::Value(Type::String)),
-            "vec" => Some(ShapeArg::Value(Type::Vector(PRELUDE_I64_VEC_ELEM_ID))),
+            "vec" | "Vec" => Some(ShapeArg::Value(Type::Vector(PRELUDE_I64_VEC_ELEM_ID))),
             _ => scalar_type(name)
                 .map(ShapeArg::Value)
                 .or_else(|| self.struct_names.get(name).copied().map(|sid| ShapeArg::Value(Type::Struct(sid))))
@@ -937,7 +937,7 @@ impl Parser<'_> {
                 self.pos += 1;
                 return Ok(Type::StrView);
             }
-            if matches!(self.current(), Kind::Ident(name) if name == "vec") {
+            if matches!(self.current(), Kind::Ident(name) if name == "vec" || name == "Vec") {
                 self.pos += 1;
                 if *self.current() == Kind::LBracket {
                     let elem_ty = self.parse_vector_element_type()?;
@@ -1003,7 +1003,7 @@ impl Parser<'_> {
                 // mutating forms cast), so the mut spelling is an alias for
                 // the read borrow — the map surface has no separate
                 // exclusive-borrow model.
-                if borrowed == "map" && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
                     self.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;
@@ -1054,7 +1054,7 @@ impl Parser<'_> {
                 // reads and mutates through the pointer the map calls consume
                 // directly, with the borrow's lifetime the call's — the same
                 // contract `&vec` gives vectors.
-                if borrowed == "map" && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
                     self.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;

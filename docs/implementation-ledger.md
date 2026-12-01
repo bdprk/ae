@@ -1634,3 +1634,16 @@ error hit the `else` arm and replaced it. The reference parses bodies after ever
 and stops at the first body error; the driver now keeps the first and skips later ones (a true
 declaration-level error still replaces it). Parser parity is back to 590 agreed / 0 diverged /
 4 rejected on legacy and `--pure`.
+
+Slice 194 (**S1.B/B1 rung 1: `Vec[T]`/`Map[K, V]` accepted in type positions**).
+The 1.0 container spellings are now aliases of the lowercase families across the compiler's type
+spelling parser (`types.rs` annotation/borrow/shape paths) and the resolver's family
+normalizer (`Vec`→`vec`, `Map`→`map`). Fixture `tests/run/container_spellings.ae` uses
+`&Vec[i64]`, a local `Vec[i64]` annotation, `Map[string, i64]` and map index writes; output
+`10/2/32` is byte-identical on legacy and `--pure`. The alias collided with the std
+capacity-record `pub struct Vec[T]` in `std/alloc/vec.ae` (`alloc_records.ae` failed the route):
+that record is not the language vector and is renamed `VecRecord[T]`, mirroring `String`'s
+role as a record rather than the builtin. The `typed_bindings` negative case for an unknown
+annotation moves from `Vec[i64]` to a genuinely unknown name. Still open for B1: canonical
+printing, edition gating (2026-only new spelling) and the `ae fix --migrate` rewrite (recorded
+in `docs/stabilization/breaking-changes.md`).

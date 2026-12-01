@@ -2523,7 +2523,7 @@ impl<'a> Parser<'a> {
         if spelling[open + 1..spelling.len() - 1].trim() != param { return None }
         let name = spelling[..open].trim().trim_start_matches('&');
         match name {
-            "vec" => match annotation {
+            "vec" | "Vec" => match annotation {
                 Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
                 _ => None,
             },

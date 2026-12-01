@@ -2,18 +2,18 @@
 // A capacity record over the language's vector surface.
 //
 // The language's builtin vectors (`vec[..]` literals, `push`, element
-// reads) are the storage; a `Vec[T]` value here records length and
+// reads) are the storage; a `VecRecord[T]` value here records length and
 // capacity so call sites can carry one in a struct. `length` (not `len`)
 // avoids the builtin name, which the language reserves for the free
 // function.
-pub struct Vec[T] {
+pub struct VecRecord[T] {
     n: i64,
     cap: i64,
 }
 
-impl Vec[T] {
-    pub fn new() -> Vec[T] {
-        return Vec[T] { n: 0, cap: 0 };
+impl VecRecord[T] {
+    pub fn new() -> VecRecord[T] {
+        return VecRecord[T] { n: 0, cap: 0 };
     }
 
     pub fn length(&self) -> i64 {
