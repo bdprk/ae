@@ -1,0 +1,28 @@
+// std/std/sync/arc.ae
+// Copy-semantics shared boxes behind the `Arc` name (B7). The compiler
+// intrinsics remain the minimal runtime primitive; these are the std wrapper
+// functions user code calls.
+
+pub fn arc_new(value: i64) -> shared[i64] {
+    return shared_new(value);
+}
+
+pub fn arc_new_bool(value: bool) -> shared[bool] {
+    return shared_new(value);
+}
+
+pub fn arc_new_f64(value: f64) -> shared[f64] {
+    return shared_new(value);
+}
+
+pub fn arc_get_i64(value: shared[i64]) -> i64 {
+    return shared_get(value);
+}
+
+pub fn arc_get_bool(value: shared[bool]) -> bool {
+    return shared_get(value);
+}
+
+pub fn arc_get_f64(value: shared[f64]) -> f64 {
+    return shared_get(value);
+}

@@ -1,7 +1,11 @@
 // B7: Arc[T] covers the copy-semantics scalar payloads.
+use "../../std/std/sync/arc.ae";
+
 fn main() {
-    let flag: Arc[bool] = shared_new(true);
-    let ratio: Arc[f64] = shared_new(1.5);
-    print(shared_get(flag));
-    print(shared_get(ratio));
+    let number: Arc[i64] = arc_new(5);
+    let flag: Arc[bool] = arc_new_bool(true);
+    let ratio: Arc[f64] = arc_new_f64(1.5);
+    print(arc_get_i64(number));
+    print(arc_get_bool(flag));
+    print(arc_get_f64(ratio));
 }
