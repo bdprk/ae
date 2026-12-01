@@ -8,13 +8,14 @@ keeping CPU, memory and disk footprint small. Safety and correctness are non-neg
 runtime cost, compile speed and binary size are optimized jointly against benchmark
 budgets. A broad ecosystem is a long-term but secondary goal.
 
-Status: 1.0 compatibility candidate (2026-12-01) with the language, std and
-local-registry surfaces implemented and pinned; the release train is the
-remaining stabilization gate. It is not yet a formally proven memory-safe
-language (no formal safety proof). Exact rules and limits live in
-[Current Language Semantics](docs/current-language.md). The 1.0 scope and
-compatibility promise are in [ADR-0248](docs/adr/0248-1.0-scope-and-compatibility.md);
-the user-visible breaking-change inventory is
+Status: **1.0.0-rc.1 compatibility candidate** (2026-12-02). The language,
+standard-library, package-format and CLI surfaces are implemented and pinned;
+the release train and its six-week observation window remain. It is not yet a
+formally proven memory-safe language (no formal safety proof). Exact rules live
+in the [language specification](spec/README.md); the promise is
+[spec/stability.md](spec/stability.md) and
+[ADR-0248](docs/adr/0248-1.0-scope-and-compatibility.md). The user-visible
+breaking-change inventory is
 [docs/stabilization/breaking-changes.md](docs/stabilization/breaking-changes.md).
 
 ## What works
@@ -119,9 +120,10 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 
 - No formal safety proof yet; the borrow checker is calibrated against the
   accepted corpus but a machine-checked model is future work.
-- No async networking/reactor yet (`std/std/net` is not implemented).
-- Traits are v1: static dispatch only — no method-call syntax, no `&T` trait
-  parameters, no dynamic dispatch.
+- No async networking/reactor yet; `std/net` is the blocking TCP/UDP surface.
+- Traits are static dispatch only: no `dyn Trait` objects, associated types,
+  default bodies or `where` clauses. Trait methods do support `self`, `&self`
+  and `&mut self` receivers.
 - `Set[T]` and the vector-backed `Deque[T]` helpers are value-threaded: a
   generic struct field cannot yet own `vec[T]`, and `Set` elements ride the
   string-keyed map (i64 and string codecs only). The io writer surface has no
