@@ -231,8 +231,16 @@ impl SpellingParser<'_> {
         if let Some(scalar) = ae_ty::Scalar::from_spelling(name.as_str()) {
             return TypeSpelling::Primitive(scalar.spelling());
         }
-        if name == "string" {
+        if name == "string" || name == "String" {
             return TypeSpelling::Primitive("string");
+        }
+        // S4.2/B5: the compiler's `Bytes` type name is the `Vec[u8]` byte
+        // buffer; the dump spells the shape it denotes.
+        if name == "Bytes" {
+            return TypeSpelling::Composite {
+                family: "vec",
+                arguments: vec![TypeSpelling::Primitive("u8")],
+            };
         }
         match name.as_str() {
             "atomic" | "mutex" | "Mutex" | "guard" | "chan" | "Chan" | "exec" | "task_scope" | "pool" => {

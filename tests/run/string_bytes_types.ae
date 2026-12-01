@@ -1,0 +1,20 @@
+// B5/D2: `String` is the text spelling and `Bytes` is the compiler's
+// byte-buffer type (`Vec[u8]`). The annotations are distinct at compile time;
+// text crosses to bytes and back through the UTF-8-checked conversion.
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let text: String = "héllo";
+    print(text);
+    print(len(text));
+
+    let buffer: Bytes = bytes_from_text(text);
+    print(bytes_length(&buffer));
+    print(bytes_byte_at(&buffer, 1));
+
+    let round_trip = bytes_to_string(buffer);
+    match round_trip {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+}
