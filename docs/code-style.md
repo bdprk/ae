@@ -6,7 +6,7 @@ and data structures that make invalid states hard to represent.
 
 ## Modules and files
 
-- One module owns one concept. Split a file when it grows beyond roughly 1,000
+- One module owns one concept. Existing monoliths (`src/main.rs`, `src/package.rs`, the frontend parser) are being split incrementally; do not add a new responsibility to them when a small module owns it cleanly. Split a file when it grows beyond roughly 1,000
   lines or when two unrelated responsibilities share it.
 - Prefer a directory module (`foo/mod.rs` + `foo/*.rs`) over a monolith.
 - The compiler pipeline is layered: `ae-syntax` (grammar) -> `ae-resolve`
