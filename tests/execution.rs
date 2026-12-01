@@ -8207,6 +8207,7 @@ fn local_registry_dependency_is_consumed_and_locked() {
 struct StaticRegistryServer {
     port: u16,
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    connections: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     handle: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -8219,10 +8220,13 @@ impl StaticRegistryServer {
         let root = root.to_owned();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let thread_stop = stop.clone();
+        let connections = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let thread_connections = connections.clone();
         let handle = std::thread::spawn(move || {
             while !thread_stop.load(std::sync::atomic::Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        thread_connections.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                         let mut request = Vec::new();
@@ -8266,11 +8270,15 @@ impl StaticRegistryServer {
                 }
             }
         });
-        Self { port, stop, handle: Some(handle) }
+        Self { port, stop, connections, handle: Some(handle) }
     }
 
     fn base_url(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
+    }
+
+    fn connection_count(&self) -> usize {
+        self.connections.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -8281,6 +8289,43 @@ impl Drop for StaticRegistryServer {
             let _ = handle.join();
         }
     }
+}
+
+#[test]
+fn offline_check_rejects_unlocked_http_registry_without_connecting() {
+    let dir = unique_temp_dir("offline_http_registry");
+    let registry = dir.join("registry");
+    fs::create_dir_all(&registry).unwrap();
+    let server = StaticRegistryServer::start(&registry);
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"), format!(
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlibpkg = {{ registry = '{}', version = '0.1' }}\n",
+        server.base_url()
+    )).unwrap();
+    fs::write(app.join("src/main.ae"), "use \"@libpkg\";\nfn main() { print(answer()); }\n").unwrap();
+    let cache = dir.join("cache");
+
+    let check = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .current_dir(&app)
+        .env("AE_CACHE", &cache)
+        .args(["check", "--offline"])
+        .output()
+        .unwrap();
+    assert!(!check.status.success(), "check --offline unexpectedly succeeded");
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(
+        stderr.contains(&format!(
+            "offline mode: registry '{}' is not cached; run ae update without --offline",
+            server.base_url()
+        )),
+        "missing offline diagnostic: {stderr}"
+    );
+    assert_eq!(server.connection_count(), 0, "offline check opened a registry connection");
+    assert!(!cache.join("extracted").exists(), "offline check extracted an archive");
+
+    drop(server);
+    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
@@ -8330,9 +8375,9 @@ fn http_registry_dependency_is_consumed() {
     assert!(!lock.lines().any(|line| line.starts_with("archive ") && line.contains(".aepkg")), "{lock}");
 
     // The HTTP pin is the checksum plus the cache; after the server is gone a
-    // locked run still rebuilds from the verified cache copy.
+    // locked run still rebuilds from the verified cache copy with --offline.
     drop(server);
-    let offline = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    let offline = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).args(["run", "--offline"]).output().unwrap();
     assert!(offline.status.success(), "{}", String::from_utf8_lossy(&offline.stderr));
     assert_eq!(String::from_utf8_lossy(&offline.stdout).replace("\r\n", "\n"), "42\n");
     fs::remove_dir_all(dir).unwrap();

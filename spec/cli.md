@@ -26,11 +26,25 @@ edition.
 | `ae lsp` | language server over stdin/stdout |
 | `ae version [--json]` | toolchain version, host and architecture; `--json` prints the stable object `{name, version, target_os, target_arch}` |
 
+## Offline resolution
+
+`--offline` is accepted by `check`, `build`, `run` and `test`. The command
+never opens a network connection in this mode:
+
+- an unlocked `http://` registry dependency fails with
+  `offline mode: registry '<url>' is not cached; run ae update without --offline`;
+- a locked build reads only the verified cache (the archive's SHA-256 is
+  checked before extraction), and a missing or tampered pinned archive fails
+  closed;
+- a local directory registry stays usable, because it is read from disk.
+
+`ae update` is the online command that populates the cache and the lock; run
+it once without `--offline`, then `--offline` builds are self-contained.
+
 ## Unstable commands
 
 `emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
-`emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`,
-`--offline` is accepted by `check`/`build`/`run`/`test`; a static `http://` index is contacted only for an unlocked resolve or `ae update`, while locked builds read the verified cache and a missing pinned archive fails closed.
+`emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`.
 
 `bindgen`, `release` and `explain` are tooling surfaces. They
 are versioned with the toolchain but are not covered by the 1.0 language
@@ -51,6 +65,6 @@ structured diagnostic array is the stdout payload.
 - Adding a command or a flag is not breaking. Removing/renaming a stable
   command, changing its exit-code meaning, or changing `fmt` output is a
   breaking change and requires an edition/release-train decision.
-- `--offline` is accepted by `check`/`build`/`run`/`test`; static HTTP registry
-  transport is part of S3 and is used only when a manifest names an `http://`
-  registry.
+- `--offline` is accepted by `check`/`build`/`run`/`test` and guarantees that
+  the command opens no network connection; static HTTP registry transport is
+  used only by an online unlocked resolve or `ae update`.
