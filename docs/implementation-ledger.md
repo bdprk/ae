@@ -1741,6 +1741,14 @@ Slice 208 (**S3/B8 first rung: SemVer range parser**). `Requirement` now parses 
 test for each boundary. The path-dependency graph keeps rejecting versions outside the range;
 full MVS across registry candidates remains the next rung.
 
+Slice 210 (**S3.3: `ae bench`**). `ae bench [project]` resolves its input like `ae check`
+(package directory, `ae.toml`, a single `.ae` file, or the nearest manifest), compiles and
+runs every `benches/*.ae` program (or the named file) through the normal run path, and prints
+`bench <path>: <millis> ms` per program from `std::time::Instant` wall-clock. A package with
+no benches prints `bench: no benches found` and exits 0; the command is part of the stable
+`spec/cli.md` table, and `bench_runs_package_benches_and_reports_timings` pins the success
+path.
+
 Slice 211 (**S1.D.2 first rung: `#[stable]` / `#[unstable]`**). The declaration attribute
 parser and AST dump accept both attributes; `#[unstable]` records the name and every call
 site warns once (`ae: warning: '<name>' is unstable and outside the 1.0 compatibility
