@@ -97,11 +97,11 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **1.0 surface complete (2026-12-01):** the canonical spellings are accepted with the existing i64/copy-handle runtime families; widening payloads to arbitrary owned types and `Send`/`Sync` enforcement are additive 1.x work.
 
 ### B8. P4.5 package manager: MVS solver + registry + offline
-- **Current:** path dependencies and local-directory registries work end to end: `ae publish` writes `<name>-<version>.aepkg`, dependency tables accept `{ registry = "<dir>", version = "<range>" }`, the resolver selects the minimum satisfying version (MVS), and the lock pins the archive SHA-256. `ae vendor` copies path dependencies for a source drop. The requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges.
+- **Current:** path dependencies, local-directory registries and plain `http://` sparse-index registries work end to end: `ae publish` writes `<name>-<version>.aepkg` plus `<name>.index`, dependency tables accept `{ registry = "<dir|http URL>", version = "<range>" }`, the resolver selects the minimum satisfying version (MVS), verifies SHA-256 after download, and pins it in the lock. `ae vendor` copies path and local-registry archives for a source drop. The requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges.
 - **Target:** local-directory registry resolution including diamond MVS is the 1.0 surface; HTTP registry transport, signing and git dependencies move to 1.x. `--offline` is accepted and v1 never opens a network connection; a missing pinned archive fails closed.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
-- **1.0 surface complete (2026-12-01):** local-directory registries, `ae publish`, diamond MVS, `ae vendor` and offline-style pinned archive resolution are implemented; HTTP transport/signing/git deps are 1.x.
+- **1.0 surface complete (2026-12-02):** local and plain-HTTP static registries, `ae publish` index writing, diamond MVS, `ae vendor` and pinned cache resolution are implemented; HTTPS/TLS, proxies, signing, yanking and git dependencies are 1.x.
 
 ### B9. P4.1 allocator trait (language-visible `Allocator`)
 - **Current:** `std/alloc/allocator.ae` declares the `Allocator` trait and ships `SystemAllocator` plus the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*` C bridge; `AE_ALLOC_LIMIT` is the CLI hook.
