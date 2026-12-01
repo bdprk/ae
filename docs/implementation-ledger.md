@@ -1712,8 +1712,8 @@ pins the non-negative/agreement relations on both backends. The remaining B10 su
 
 Slice 203 (**S4.2/B10: ByteReader method facade**). `std/std/io/reader.ae` now exposes
 `reader.read(n)`, `reader.read_line()` and `reader.eof()` as inherent methods over the same
-chunked state as the free functions, with the bodies kept behavior-identical. `buf_reader.ae`
-and its saved stdout pin refill + line splitting + EOF on both backends. The generic
+chunked state as the free functions, with the bodies kept behavior-identical. `buf_reader.ae` and `buf_reader_type.ae`
+pin refill + line splitting + EOF on both backends, the latter through the concrete `BufReader`. The generic
 `std::io::Read` trait object remains a 1.x extension; concrete readers are the 1.0 API.
 
 Slice 204 (**S1.B/B4 design: partial moves and per-field drop flags, ADR-0250**). The
