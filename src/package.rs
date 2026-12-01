@@ -108,20 +108,29 @@ pub(super) struct PackageEntry {
     pub lock: Option<PackageLock>,
 }
 
-pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
-    entry_path_inner(input, false, false)
+/// Options for package entry resolution. `offline` is the 1.0 `--offline`
+/// contract: resolution never opens a network connection, so an unlocked
+/// `http://` registry fails with an actionable diagnostic while a locked
+/// archive is read only from the verified cache. `dev` pulls the root
+/// package's `[dev-dependencies]` into the graph; only `ae test` sets it.
+#[derive(Clone, Copy, Default)]
+pub(super) struct EntryOptions {
+    pub offline: bool,
+    pub dev: bool,
 }
 
-/// `dev` pulls the root package's `[dev-dependencies]` into the graph; only
-/// `ae test` passes true. Every other command must see the build graph alone.
-pub(super) fn entry_path_with(input: &Path, dev: bool) -> Result<PackageEntry, String> {
-    entry_path_inner(input, false, dev)
+pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
+    entry_path_with(input, EntryOptions::default())
+}
+
+pub(super) fn entry_path_with(input: &Path, options: EntryOptions) -> Result<PackageEntry, String> {
+    entry_path_inner(input, false, options)
 }
 
 /// `refresh_registry` re-resolves `registry` dependencies from their
 /// directories instead of honoring an existing lock pin; `ae update` uses it,
 /// while check/run/build keep the locked archive path and checksum.
-fn entry_path_inner(input: &Path, refresh_registry: bool, dev: bool) -> Result<PackageEntry, String> {
+fn entry_path_inner(input: &Path, refresh_registry: bool, options: EntryOptions) -> Result<PackageEntry, String> {
     let Some(manifest) = manifest_path(input) else {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
@@ -132,11 +141,12 @@ fn entry_path_inner(input: &Path, refresh_registry: bool, dev: bool) -> Result<P
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
         refresh_registry,
-        include_dev: dev,
+        include_dev: options.dev,
+        offline: options.offline,
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
-    let has_deps = !package.dependencies.is_empty() || (dev && !package.dev_dependencies.is_empty());
+    let has_deps = !package.dependencies.is_empty() || (options.dev && !package.dev_dependencies.is_empty());
     if !has_deps && !has_lock {
         // No dependency graph to visit, but the root package still carries the
         // grammar edition the parser must use for its own sources.
@@ -257,7 +267,7 @@ impl PackageLock {
 }
 
 pub(super) fn update_lock(manifest: &Path) -> Result<(), String> {
-    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true, false)?;
+    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true, EntryOptions::default())?;
     let lock = match lock {
         Some(lock) => lock,
         None => {
@@ -976,6 +986,13 @@ impl RegistryLocation {
     }
 }
 
+/// The diagnostic for a registry fetch attempted under `--offline`: the
+/// contract is that the command never opens a socket; an online `ae update`
+/// populates the verified cache this command can then read.
+fn offline_registry_error(registry: &str) -> String {
+    format!("offline mode: registry '{registry}' is not cached; run ae update without --offline")
+}
+
 fn registry_location(manifest: &Path, registry: &str) -> Result<RegistryLocation, String> {
     if registry.starts_with("https://") {
         return Err(format!(
@@ -1097,8 +1114,8 @@ struct RegistrySelection {
 
 /// Downloads a selected static-index archive into the cache and verifies its
 /// SHA-256 before the bytes can be read or extracted. A verified cache hit is
-/// reused without another request.
-fn materialize_registry_archive(alias: &str, selection: &RegistrySelection) -> Result<(), String> {
+/// reused without another request; offline mode refuses the request instead.
+fn materialize_registry_archive(alias: &str, selection: &RegistrySelection, offline: bool) -> Result<(), String> {
     let RegistryArchive::Http { url, sha256 } = &selection.archive else {
         return Ok(());
     };
@@ -1107,6 +1124,9 @@ fn materialize_registry_archive(alias: &str, selection: &RegistrySelection) -> R
         if ae_compiler::sha256::hex(&bytes) == expected {
             return Ok(());
         }
+    }
+    if offline {
+        return Err(format!("package '{alias}' archive {url}: {}", offline_registry_error(url)));
     }
     let bytes = http::get(url)
         .map_err(|error| format!("package '{alias}' archive {url}: {error}"))?;
@@ -1163,6 +1183,8 @@ struct RegistryPass<'a> {
     refresh_registry: bool,
     /// `ae test` includes the root package's `[dev-dependencies]` in the plan.
     include_dev: bool,
+    /// `--offline`: no registry request may leave the process.
+    offline: bool,
     lock_base: PathBuf,
     /// alias -> every requirement collected by this pass
     requirements: std::collections::HashMap<String, Vec<RequirementRecord>>,
@@ -1179,6 +1201,7 @@ impl<'a> RegistryPass<'a> {
         lock_archives: &'a [ArchiveLockEntry],
         refresh_registry: bool,
         include_dev: bool,
+        offline: bool,
         lock_base: PathBuf,
         previous: &std::collections::HashMap<String, RegistrySelection>,
     ) -> Self {
@@ -1186,6 +1209,7 @@ impl<'a> RegistryPass<'a> {
             lock_archives,
             refresh_registry,
             include_dev,
+            offline,
             lock_base,
             requirements: std::collections::HashMap::new(),
             registries: std::collections::HashMap::new(),
@@ -1258,7 +1282,7 @@ impl<'a> RegistryPass<'a> {
         // A fresh static-index choice is downloaded and checksum-verified
         // before resolution reads its manifest. Lock pins and local directory
         // archives already exist on disk and fail closed when absent.
-        materialize_registry_archive(alias, selection)?;
+        materialize_registry_archive(alias, selection, self.offline)?;
         // Read/verify before canonicalizing so a missing archive reports the
         // same package/checksum diagnostics as the emission walk.
         let bytes = match expected_sha256 {
@@ -1333,6 +1357,12 @@ impl<'a> RegistryPass<'a> {
                     continue;
                 }
                 let location = registry_location(manifest, registry)?;
+                if self.offline && let RegistryLocation::Http(base) = &location {
+                    return Err(format!(
+                        "{}: dependency '{}': {}",
+                        manifest.display(), spec.alias, offline_registry_error(base)
+                    ));
+                }
                 let locations = self.registries.entry(spec.alias.clone()).or_default();
                 if !locations.contains(&location) {
                     locations.push(location.clone());
@@ -1340,7 +1370,7 @@ impl<'a> RegistryPass<'a> {
                 let selection = if let Some(selection) = self.working.get(&spec.alias) {
                     selection.clone()
                 } else {
-                    let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&location))?;
+                    let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&location), self.offline)?;
                     candidates.into_iter().find(|candidate| requirement.contains(candidate.version))
                         .ok_or_else(|| format!(
                             "{}: dependency '{}' requires version {requirement} but no matching {} was found",
@@ -1387,7 +1417,7 @@ impl<'a> RegistryPass<'a> {
                 continue;
             }
             let locations = self.registries.get(alias).cloned().unwrap_or_default();
-            let candidates = scan_registry_candidates(alias, &locations)?;
+            let candidates = scan_registry_candidates(alias, &locations, self.offline)?;
             let selected = candidates.iter().find(|candidate| {
                 requirements.iter().all(|record| record.requirement.contains(candidate.version))
             });
@@ -1466,15 +1496,20 @@ fn scan_http_candidates(alias: &str, base: &str) -> Result<Vec<RegistrySelection
 
 /// The distinct candidates every named registry location offers for `alias`,
 /// in version order (the first location wins when two registries carry the
-/// same version).
-fn scan_registry_candidates(alias: &str, registries: &[RegistryLocation]) -> Result<Vec<RegistrySelection>, String> {
+/// same version). Offline mode rejects an HTTP registry before any request.
+fn scan_registry_candidates(alias: &str, registries: &[RegistryLocation], offline: bool) -> Result<Vec<RegistrySelection>, String> {
     let mut candidates = Vec::new();
     for registry in registries {
         match registry {
             RegistryLocation::Directory(directory) => {
                 candidates.extend(scan_directory_candidates(alias, std::slice::from_ref(directory))?);
             }
-            RegistryLocation::Http(base) => candidates.extend(scan_http_candidates(alias, base)?),
+            RegistryLocation::Http(base) => {
+                if offline {
+                    return Err(offline_registry_error(base));
+                }
+                candidates.extend(scan_http_candidates(alias, base)?);
+            }
         }
     }
     candidates.sort_by(|a, b| a.version.cmp(&b.version).then_with(|| a.archive_path.cmp(&b.archive_path)));
@@ -1503,6 +1538,7 @@ fn resolve_registry_plan(
     lock_path: Option<&Path>,
     refresh_registry: bool,
     include_dev: bool,
+    offline: bool,
 ) -> Result<std::collections::HashMap<String, RegistrySelection>, String> {
     let lock_archives = match lock_path {
         Some(path) if path.try_exists().map_err(|error| format!("{}: {error}", path.display()))? => {
@@ -1524,7 +1560,7 @@ fn resolve_registry_plan(
         .to_path_buf();
     let mut selections = std::collections::HashMap::new();
     for _ in 0..64 {
-        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, include_dev, lock_base.clone(), &selections);
+        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, include_dev, offline, lock_base.clone(), &selections);
         pass.walk_path(root)?;
         let (next, changed) = pass.recompute(&selections)?;
         if !changed {
@@ -1573,6 +1609,8 @@ struct PathGraph {
     refresh_registry: bool,
     /// `ae test` includes the root package's `[dev-dependencies]` in the graph.
     include_dev: bool,
+    /// `--offline`: no registry request may leave the process.
+    offline: bool,
 }
 
 impl PathGraph {
@@ -1582,6 +1620,7 @@ impl PathGraph {
             self.lock_path.as_deref(),
             self.refresh_registry,
             self.include_dev,
+            self.offline,
         )?;
         self.visit_inner(manifest, false)
     }
@@ -1700,7 +1739,7 @@ impl PathGraph {
                                     path.display(), selection.version
                                 ));
                             }
-                            materialize_registry_archive(&alias, &selection)?;
+                            materialize_registry_archive(&alias, &selection, self.offline)?;
                             let archive_path = selection.archive_path;
                             let bytes = fs::read(&archive_path)
                                 .map_err(|error| format!("{}: {error}", archive_path.display()))?;

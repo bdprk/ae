@@ -361,9 +361,12 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
     }
     let mut args = args;
+    let offline = matches!(cmd.as_str(), "check" | "build" | "run" | "test")
+        && args.iter().any(|arg| arg.to_str() == Some("--offline"));
     if matches!(cmd.as_str(), "check" | "build" | "run" | "test") {
         args.retain(|arg| arg.to_str() != Some("--offline"));
     }
+    let entry_options = package::EntryOptions { offline, dev: false };
     if cmd == "lsp" {
         let stdin = std::io::stdin();
         let stdout = std::io::stdout();
@@ -601,7 +604,10 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             None => package::discover_manifest()?,
         };
         let is_package = package::manifest_path(&input).is_some();
-        let package::PackageEntry { mut path, imports, .. } = package::entry_path_with(&input, true)?;
+        let package::PackageEntry { mut path, imports, .. } = package::entry_path_with(
+            &input,
+            package::EntryOptions { offline: entry_options.offline, dev: true },
+        )?;
         if is_package {
             path.set_file_name("test.ae");
         }
@@ -645,7 +651,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         // Success prints `[]`; lexical recovery may return multiple errors.
         let started = Instant::now();
         #[allow(clippy::result_large_err)]
-        let report = match source.and_then(|path| package::entry_path(&path))
+        let report = match source.and_then(|path| package::entry_path_with(&path, entry_options))
             .map_err(frontend::FrontendError::Legacy)
             .and_then(|entry| frontend::check_path_diagnostic_with_imports(&entry.path, &entry.imports)) {
             Ok(()) => "[]".to_owned(),
@@ -674,7 +680,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     };
     if let Some(source) = render_check {
         #[allow(clippy::result_large_err)]
-        let outcome = source.and_then(|path| package::entry_path(&path))
+        let outcome = source.and_then(|path| package::entry_path_with(&path, entry_options))
             .map_err(frontend::FrontendError::Legacy)
             .and_then(|entry| frontend::check_path_diagnostic_with_imports(&entry.path, &entry.imports));
         match outcome {
@@ -889,7 +895,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     // existing scripts pass it.
     let interp_run = cmd == "run" && args.len() == 3 && args.last().and_then(|a| a.to_str()) == Some("--interp");
     if interp_run {
-        let package::PackageEntry { path: input, imports, .. } = package::entry_path(Path::new(&args[1]))?;
+        let package::PackageEntry { path: input, imports, .. } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
         let input = input.as_path();
         // The program's own command line: the source path stands in for the
         // executable name, so `args()` answers what the compiled program
@@ -923,7 +929,7 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast" | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
         _ => return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}"))),
     };
-    let package::PackageEntry { path: input, imports, lock } = package::entry_path(Path::new(&args[1]))?;
+    let package::PackageEntry { path: input, imports, lock } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
     let import_key = sha256::hex(format!("{imports:?}").as_bytes());
     run_source(&cmd, &input, output, &program_args, release, pure, shared, &import_key, &imports, lock.filter(|_| cmd == "build"))
         .map_err(Failure::from)
