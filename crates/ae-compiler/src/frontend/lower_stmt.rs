@@ -563,8 +563,17 @@ impl<'a> Parser<'a> {
                 // Assigning to an already-moved variable is a legal
                 // re-initialization, so the flag clears either way.
                 let moved_before = self.moved.contains(&slot);
-                let (rhs, rhs_ty) = self.lower_scalar_body_expression(value, slots)?;
-                let (rhs, rhs_ty) = self.coerce_to_fn(rhs, rhs_ty, ty, &format!("cannot assign to '{name}'"))?;
+                // B2: an empty vector literal assigned to a typed vector
+                // takes its element type from the target binding.
+                let (raw, raw_ty) = if let ae_syntax::expression::ExpressionKind::Vector(elements) = &value.kind
+                    && elements.is_empty()
+                    && let Type::Vector(_) = ty
+                {
+                    (Expr::VecLit(Vec::new(), ty, line, column), ty)
+                } else {
+                    self.lower_scalar_body_expression(value, slots)?
+                };
+                let (rhs, rhs_ty) = self.coerce_to_fn(raw, raw_ty, ty, &format!("cannot assign to '{name}'"))?;
                 // An owned right-hand side moves into the target: the source
                 // slot's Frees is trimmed, and assigning the target to itself
                 // fails as a same-statement move (the typed rule).
