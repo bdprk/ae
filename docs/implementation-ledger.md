@@ -1760,8 +1760,7 @@ path.
 Slice 211 (**S1.D.2 first rung: `#[stable]` / `#[unstable]`**). The declaration attribute
 parser and AST dump accept both attributes; `#[unstable]` records the name and every call
 site warns once (`ae: warning: '<name>' is unstable and outside the 1.0 compatibility
-promise`) without changing stdout or exit codes. `stability_attributes.ae` pins the accepted
-surface. Feature gates (`#![feature]`) remain the next S1.D.2 rung.
+promise`) without changing stdout or exit codes. `stable_and_unstable_attributes_are_accepted` pins the accepted surface and the warning. Feature gates (`#![feature]`) remain the next S1.D.2 rung.
 
 Slice 213 (**S1.B/B7 first rung: generic concurrency spellings**). The parser accepts
 `Chan[T]`, `Arc[T]` and `Mutex[T]` in type positions and maps them onto the existing runtime
