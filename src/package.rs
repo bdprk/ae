@@ -1676,9 +1676,10 @@ pub(super) fn vendor_package(input: &Path, out: &Path) -> Result<String, String>
                 .ok_or_else(|| format!("{}: registry dependency '{alias}' requires version", manifest.display()))?;
             let requirement = Requirement::parse(version)
                 .ok_or_else(|| format!("{}: dependency '{alias}' version '{version}' must be a major.minor version such as 0.3", manifest.display()))?;
-            let selected = registry_archive_for(alias, &root.join(registry), &requirement)?;
-            let Some((version, archive)) = selected else {
-                return Err(format!("{}: dependency '{alias}' has no registry archive satisfying {version} in {}", manifest.display(), root.join(registry).display()));
+            let registry_dir = registry_directory(&manifest, registry)?;
+            let candidates = scan_registry_candidates(alias, std::slice::from_ref(&registry_dir))?;
+            let Some((version, archive)) = candidates.into_iter().find(|(candidate, _)| requirement.contains(*candidate)) else {
+                return Err(format!("{}: dependency '{alias}' has no registry archive satisfying {version} in {}", manifest.display(), registry_dir.display()));
             };
             let destination = out.join(format!("{alias}-{}.{}.{}.aepkg", version.major, version.minor, version.patch));
             if destination.exists() {
@@ -1689,27 +1690,6 @@ pub(super) fn vendor_package(input: &Path, out: &Path) -> Result<String, String>
         }
     }
     Ok(format!("vendored {count} dependency(ies) into {}", out.display()))
-}
-
-fn registry_archive_for(alias: &str, directory: &Path, requirement: &Requirement) -> Result<Option<(Version, PathBuf)>, String> {
-    if !directory.is_dir() {
-        return Err(format!("{}: registry directory not found", directory.display()));
-    }
-    let prefix = format!("{alias}-");
-    let mut best: Option<(Version, PathBuf)> = None;
-    for entry in fs::read_dir(directory).map_err(|error| format!("{}: {error}", directory.display()))? {
-        let entry = entry.map_err(|error| format!("{}: {error}", directory.display()))?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let Some(rest) = name.strip_prefix(&prefix) else { continue; };
-        let Some(version_text) = rest.strip_suffix(".aepkg") else { continue; };
-        let Some(version) = Version::parse(version_text, false) else { continue; };
-        if !requirement.contains(version) { continue; }
-        if best.as_ref().is_none_or(|(current, _)| version < *current) {
-            best = Some((version, entry.path()));
-        }
-    }
-    Ok(best)
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
