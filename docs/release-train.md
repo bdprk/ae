@@ -57,9 +57,9 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
   no CLI command, exit-code or diagnostic-contract change.
 - Conformance cases are append-only: a changed observable outcome needs a new
   case id, never an edited old one.
-- `scripts/api_diff.py` must report zero removed or changed public std
-  signatures. **That script is a required gate tool and is not in the tree as
-  of this commit; it must land before the freeze can be measured.**
+- `scripts/api_diff.py --check` must report zero removed or changed public std
+  signatures against `docs/stabilization/std-api-1.0.txt`; `release_check.py`
+  runs it on every candidate.
 - The downstream corpus must be output-byte identical to the rc.1 baseline.
 - Any necessary breaking fix invalidates the window: cut `rc.2`, reset the
   six-week clock, and record the reason in the release notes.
@@ -91,5 +91,6 @@ can run today.
 
 The workspace reports `1.0.0-rc.1` and `docs/releases/1.0.0-rc.1.md` is checked
 in as **unreleased candidate notes**. The `v1.0.0-rc.1` tag does not exist. The
-0.9.x rehearsal, the six-week window, the API-diff tool and the remaining
-documentation gates are open, so a 1.0 tag would be premature.
+0.9.x rehearsal, the six-week observation window and the remaining
+documentation/signing gates are open; the API-diff tool and its baseline are in
+the tree and green. A 1.0 tag would be premature.
