@@ -151,83 +151,6 @@ impl ByteReader {
     }
 }
 
-// The B10 `BufReader` concrete type: the same chunked state as ByteReader,
-// under the name the stable std::io surface promises. The two types stay
-// separate so a caller can pick either without an alias mechanism.
-pub struct BufReader {
-    src: string,
-    src_pos: i64,
-    chunk: i64,
-    buf: string,
-    buf_pos: i64,
-    bcap: i64,
-}
-
-pub fn buf_reader_new(src: string, chunk_size: i64, buf_cap: i64) -> BufReader {
-    var chunk = chunk_size;
-    if chunk < 1 { chunk = 1; }
-    var bcap = buf_cap;
-    if bcap < 1 { bcap = 1; }
-    return BufReader { src: src, src_pos: 0, chunk: chunk, buf: "", buf_pos: 0, bcap: bcap };
-}
-
-impl BufReader {
-    pub fn read(&mut self, max_bytes: i64) -> string {
-        if max_bytes <= 0 { return ""; }
-        if self.buf_pos < len(self.buf) {
-            let take = min_i64(len(self.buf) - self.buf_pos, min_i64(max_bytes, self.chunk));
-            let out = "" + slice(self.buf, self.buf_pos, self.buf_pos + take);
-            self.buf_pos = self.buf_pos + take;
-            return out;
-        }
-        let rem = len(self.src) - self.src_pos;
-        if rem <= 0 { return ""; }
-        let take = min_i64(rem, min_i64(max_bytes, self.chunk));
-        let out = "" + slice(self.src, self.src_pos, self.src_pos + take);
-        self.src_pos = self.src_pos + take;
-        return out;
-    }
-
-    pub fn read_line(&mut self) -> string {
-        var parts = strvec_new();
-        while true {
-            if self.buf_pos >= len(self.buf) {
-                self.buf = "";
-                self.buf_pos = 0;
-                let rem = len(self.src) - self.src_pos;
-                if rem <= 0 { break; }
-                let n = min_i64(rem, min_i64(self.chunk, self.bcap));
-                self.buf = "" + slice(self.src, self.src_pos, self.src_pos + n);
-                self.src_pos = self.src_pos + n;
-            }
-            let window = "" + slice(self.buf, self.buf_pos, len(self.buf));
-            let at = find(window, "\n");
-            var found = false;
-            match at {
-                IntResult::Ok(i) => {
-                    push(parts, slice(window, 0, i));
-                    self.buf_pos = self.buf_pos + i + 1;
-                    found = true;
-                }
-                IntResult::Err(_) => {
-                    push(parts, window);
-                    self.buf_pos = len(self.buf);
-                }
-            }
-            if found { break; }
-        }
-        let joined = join(parts, "");
-        if ends_with(joined, "\r") {
-            return "" + slice(joined, 0, len(joined) - 1);
-        }
-        return joined;
-    }
-
-    pub fn eof(&self) -> bool {
-        return self.buf_pos >= len(self.buf) && self.src_pos >= len(self.src);
-    }
-}
-
 // Drain a reader to end-of-stream. Chunked reads keep memory bounded by the
 // reader's configured chunk; the result is the exact concatenation.
 pub fn reader_read_all(r: &mut ByteReader) -> string {
@@ -238,7 +161,14 @@ pub fn reader_read_all(r: &mut ByteReader) -> string {
     return join(parts, "");
 }
 
-pub fn buf_reader_read_all(r: &mut BufReader) -> string {
+// B10 compatibility: `BufReader` is the stable constructor name over the
+// single chunked `ByteReader` state machine. Keeping one representation
+// avoids a second copy of the read/read_line logic.
+pub fn buf_reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader {
+    return reader_new(src, chunk_size, buf_cap);
+}
+
+pub fn buf_reader_read_all(r: &mut ByteReader) -> string {
     var parts = strvec_new();
     while !r.eof() {
         push(parts, r.read(65536));
