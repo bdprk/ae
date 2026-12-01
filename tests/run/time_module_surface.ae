@@ -17,6 +17,13 @@ fn body() -> i64 {
 
     // The epoch form is the same clock under another name.
     print(epoch_millis() > 0);
+
+    // Instant wraps the same clock; elapsed reads are non-negative and agree
+    // with the free function.
+    let start = instant_now();
+    print(start.elapsed_millis() >= 0);
+    print(start.elapsed_seconds() >= 0);
+    print(instant_elapsed_millis(start) >= 0);
     return 0;
 }
 

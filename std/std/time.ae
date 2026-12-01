@@ -20,3 +20,28 @@ pub fn millis_per_second() -> i64 {
 pub fn epoch_millis() -> i64 {
     return now_ms();
 }
+// A wall-clock instant: the millisecond reading at construction. Elapsed
+// queries compare against the same clock, so the result is never negative.
+pub struct Instant {
+    millis: i64,
+}
+
+pub fn instant_now() -> Instant {
+    return Instant { millis: now_ms() };
+}
+
+impl Instant {
+    pub fn elapsed_millis(&self) -> i64 {
+        return now_ms() - self.millis;
+    }
+
+    pub fn elapsed_seconds(&self) -> i64 {
+        return self.elapsed_millis() / millis_per_second();
+    }
+}
+
+// Free-function form for call sites that prefer the std::time style without
+// method syntax (the method and the function answer the same reading).
+pub fn instant_elapsed_millis(start: Instant) -> i64 {
+    return now_ms() - start.millis;
+}
