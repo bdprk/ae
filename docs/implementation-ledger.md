@@ -1735,3 +1735,8 @@ adds the byte-buffer `Bytes` wrapper with construction, length, emptiness, slici
 `as_text`; `std/std/fs.ae` adds `read_bytes` and `read_to_string` (UTF-8 validation before the
 `ReadResult::Ok`). `bytes_string_split.ae` pins the surface on legacy, `--pure` and `--interp`.
 Native `Vec[u8]` storage and the compile-time String/Bytes distinction remain the next rung.
+
+Slice 208 (**S3/B8 first rung: SemVer range parser**). `Requirement` now parses caret
+(`0.3`/`^0.3`), tilde (`~0.3.1`), `>=`/`>`/`<`/`<=` and exact `=` ranges, with a focused unit
+test for each boundary. The path-dependency graph keeps rejecting versions outside the range;
+full MVS across registry candidates remains the next rung.
