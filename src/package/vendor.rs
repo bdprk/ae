@@ -1,4 +1,4 @@
-use super::{manifest_path, read_manifest, registry_directory, scan_registry_candidates, Requirement, MANIFEST};
+use super::{manifest_path, read_manifest, registry_directory, scan_directory_candidates, Requirement, MANIFEST};
 use std::{fs, path::Path};
 
 pub(crate) fn vendor_package(input: &Path, out: &Path) -> Result<String, String> {
@@ -27,18 +27,24 @@ pub(crate) fn vendor_package(input: &Path, out: &Path) -> Result<String, String>
         if let Some(registry) = table.get("registry").and_then(toml::Value::as_str) {
             let version = table.get("version").and_then(toml::Value::as_str)
                 .ok_or_else(|| format!("{}: registry dependency '{alias}' requires version", manifest.display()))?;
+            if registry.starts_with("http://") || registry.starts_with("https://") {
+                return Err(format!(
+                    "{}: dependency '{alias}' uses an HTTP registry; vendor needs a local registry directory or a pinned cache archive",
+                    manifest.display()
+                ));
+            }
             let requirement = Requirement::parse(version)
                 .ok_or_else(|| format!("{}: dependency '{alias}' version '{version}' must be a major.minor version such as 0.3", manifest.display()))?;
             let registry_dir = registry_directory(&manifest, registry)?;
-            let candidates = scan_registry_candidates(alias, std::slice::from_ref(&registry_dir))?;
-            let Some((version, archive)) = candidates.into_iter().find(|(candidate, _)| requirement.contains(*candidate)) else {
+            let candidates = scan_directory_candidates(alias, std::slice::from_ref(&registry_dir))?;
+            let Some(selection) = candidates.into_iter().find(|candidate| requirement.contains(candidate.version)) else {
                 return Err(format!("{}: dependency '{alias}' has no registry archive satisfying {version} in {}", manifest.display(), registry_dir.display()));
             };
-            let destination = out.join(format!("{alias}-{}.{}.{}.aepkg", version.major, version.minor, version.patch));
+            let destination = out.join(format!("{alias}-{}.{}.{}.aepkg", selection.version.major, selection.version.minor, selection.version.patch));
             if destination.exists() {
                 return Err(format!("{}: vendor destination already exists; remove it first", destination.display()));
             }
-            fs::copy(&archive, &destination).map_err(|error| format!("{} -> {}: {error}", archive.display(), destination.display()))?;
+            fs::copy(&selection.archive_path, &destination).map_err(|error| format!("{} -> {}: {error}", selection.archive_path.display(), destination.display()))?;
             count += 1;
         }
     }

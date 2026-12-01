@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod http;
 mod vendor;
 pub(crate) use vendor::vendor_package;
 
@@ -787,7 +788,39 @@ pub(super) fn publish_archive(manifest: &Path, registry: &Path) -> Result<String
         fs::remove_file(&destination).map_err(|error| format!("{}: {error}", destination.display()))?;
     }
     fs::rename(&staged, &destination).map_err(|error| format!("{}: {error}", destination.display()))?;
-    Ok(format!("published {}-{} -> {}", package.name, package.version, destination.display()))
+
+    // The sparse index is the HTTP transport's view of the same directory.
+    // Republishing a version replaces its line; versions always render sorted.
+    use std::fmt::Write as _;
+    let index_path = registry.join(format!("{}.index", package.name));
+    let mut index_entries = if index_path.is_file() {
+        let source = fs::read_to_string(&index_path)
+            .map_err(|error| format!("{}: {error}", index_path.display()))?;
+        parse_registry_index(&package.name, &index_path.display().to_string(), &source)?
+    } else {
+        Vec::new()
+    };
+    let sha256 = ae_compiler::sha256::hex(&archive);
+    let archive_file = format!("{}-{}.aepkg", package.name, package.version);
+    index_entries.retain(|entry| entry.version != package.version);
+    index_entries.push(RegistryIndexEntry { version: package.version, sha256, file: archive_file });
+    index_entries.sort_by_key(|entry| entry.version);
+    let mut index_text = String::new();
+    for entry in &index_entries {
+        writeln!(index_text, "{} {} {}", entry.version, entry.sha256, entry.file)
+            .map_err(|error| format!("failed to format registry index: {error}"))?;
+    }
+    let staging = super::TempDir::create(registry)?;
+    let staged_index = staging.0.join("index");
+    fs::write(&staged_index, &index_text).map_err(|error| format!("{}: {error}", staged_index.display()))?;
+    if index_path.is_file() {
+        fs::remove_file(&index_path).map_err(|error| format!("{}: {error}", index_path.display()))?;
+    }
+    fs::rename(&staged_index, &index_path).map_err(|error| format!("{}: {error}", index_path.display()))?;
+    Ok(format!(
+        "published {}-{} -> {} (index {})",
+        package.name, package.version, destination.display(), index_path.display()
+    ))
 }
 
 #[derive(Clone, Debug)]
@@ -887,12 +920,177 @@ fn registry_directory(manifest: &Path, registry: &str) -> Result<PathBuf, String
     directory.canonicalize().map_err(|error| format!("{}: {error}", directory.display()))
 }
 
+/// A registry source named by a dependency edge: a local directory carrying
+/// `<alias>-<version>.aepkg` files, or the base URL of a static HTTP index.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RegistryLocation {
+    Directory(PathBuf),
+    Http(String),
+}
+
+impl RegistryLocation {
+    fn missing_description(&self, alias: &str) -> String {
+        match self {
+            RegistryLocation::Directory(directory) => {
+                format!("{alias}-<version>.aepkg in {}", directory.display())
+            }
+            RegistryLocation::Http(base) => format!("a matching {alias} entry in {base}/{alias}.index"),
+        }
+    }
+}
+
+fn registry_location(manifest: &Path, registry: &str) -> Result<RegistryLocation, String> {
+    if registry.starts_with("https://") {
+        return Err(format!(
+            "{}: dependency registry '{registry}' uses https; the built-in transport supports plain http:// static registries",
+            manifest.display()
+        ));
+    }
+    if registry.starts_with("http://") {
+        let base = registry.trim_end_matches('/');
+        if base.len() <= "http://".len() {
+            return Err(format!(
+                "{}: dependency registry '{registry}' is missing a host",
+                manifest.display()
+            ));
+        }
+        return Ok(RegistryLocation::Http(base.to_owned()));
+    }
+    if registry.contains("://") {
+        return Err(format!(
+            "{}: dependency registry '{registry}' has an unsupported scheme; use a directory or http://host:port",
+            manifest.display()
+        ));
+    }
+    Ok(RegistryLocation::Directory(registry_directory(manifest, registry)?))
+}
+
+/// One line of a static `<alias>.index`: the version, the SHA-256 of its
+/// archive, and the archive file served relative to the index's base URL.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RegistryIndexEntry {
+    version: Version,
+    sha256: String,
+    file: String,
+}
+
+fn valid_registry_archive_file(file: &str) -> bool {
+    !file.is_empty()
+        && !file.starts_with('/')
+        && !file.contains('\\')
+        && !file.contains(':')
+        && file.split('/').all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && segment.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                })
+        })
+}
+
+fn default_archive_file(alias: &str, version: Version) -> String {
+    format!("{alias}-{version}.aepkg")
+}
+
+/// Parses a sparse index. Blank lines and `#` comments are ignored; a line is
+/// `<version> <sha256> [archive-file]`, and a missing file defaults to
+/// `<alias>-<version>.aepkg`. Entries are returned in version order.
+fn parse_registry_index(alias: &str, label: &str, source: &str) -> Result<Vec<RegistryIndexEntry>, String> {
+    let mut entries: Vec<RegistryIndexEntry> = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let line_number = index + 1;
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let version_text = parts.next().unwrap_or_default();
+        let sha256 = parts.next().ok_or_else(|| format!(
+            "{label}: line {line_number} of {alias}.index must be '<version> <sha256> [archive-file]'"
+        ))?;
+        let file = parts.next().map(str::to_owned);
+        if parts.next().is_some() {
+            return Err(format!(
+                "{label}: line {line_number} of {alias}.index has extra fields; expected '<version> <sha256> [archive-file]'"
+            ));
+        }
+        let version = Version::parse(version_text, false).ok_or_else(|| format!(
+            "{label}: line {line_number} of {alias}.index has invalid version '{version_text}'"
+        ))?;
+        if !is_valid_sha256_hex(sha256) {
+            return Err(format!(
+                "{label}: line {line_number} of {alias}.index has invalid sha256 '{sha256}'"
+            ));
+        }
+        let file = file.unwrap_or_else(|| default_archive_file(alias, version));
+        if !valid_registry_archive_file(&file) {
+            return Err(format!(
+                "{label}: line {line_number} of {alias}.index has unsafe archive file '{file}'"
+            ));
+        }
+        if entries.iter().any(|entry| entry.version == version) {
+            return Err(format!(
+                "{label}: {alias}.index has more than one entry for version {version}"
+            ));
+        }
+        entries.push(RegistryIndexEntry { version, sha256: sha256.to_ascii_lowercase(), file });
+    }
+    entries.sort_by_key(|entry| entry.version);
+    Ok(entries)
+}
+
+/// Where the archive for a selection comes from. A fresh static-index choice
+/// downloads on demand; a lock pin or a local directory reads what is already
+/// on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum RegistryArchive {
+    Local,
+    Http { url: String, sha256: String },
+}
+
 /// The registry version MVS picked for a dependency alias, together with the
 /// archive the emission walk will verify and extract.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct RegistrySelection {
     version: Version,
     archive_path: PathBuf,
+    archive: RegistryArchive,
+}
+
+/// Downloads a selected static-index archive into the cache and verifies its
+/// SHA-256 before the bytes can be read or extracted. A verified cache hit is
+/// reused without another request.
+fn materialize_registry_archive(alias: &str, selection: &RegistrySelection) -> Result<(), String> {
+    let RegistryArchive::Http { url, sha256 } = &selection.archive else {
+        return Ok(());
+    };
+    let expected = sha256.to_ascii_lowercase();
+    if let Ok(bytes) = fs::read(&selection.archive_path) {
+        if ae_compiler::sha256::hex(&bytes) == expected {
+            return Ok(());
+        }
+    }
+    let bytes = http::get(url)
+        .map_err(|error| format!("package '{alias}' archive {url}: {error}"))?;
+    let observed = ae_compiler::sha256::hex(&bytes);
+    if observed != expected {
+        return Err(format!(
+            "package '{alias}' archive {url} checksum mismatch: expected {expected}, observed {observed}"
+        ));
+    }
+    let parent = selection.archive_path.parent().filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(|error| format!("{}: {error}", parent.display()))?;
+    let staging = super::TempDir::create(parent)?;
+    let staged = staging.0.join("archive.aepkg");
+    fs::write(&staged, &bytes).map_err(|error| format!("{}: {error}", staged.display()))?;
+    if selection.archive_path.is_file() {
+        fs::remove_file(&selection.archive_path)
+            .map_err(|error| format!("{}: {error}", selection.archive_path.display()))?;
+    }
+    fs::rename(&staged, &selection.archive_path)
+        .map_err(|error| format!("{}: {error}", selection.archive_path.display()))
 }
 
 #[derive(Clone)]
@@ -929,8 +1127,8 @@ struct RegistryPass<'a> {
     lock_base: PathBuf,
     /// alias -> every requirement collected by this pass
     requirements: std::collections::HashMap<String, Vec<RequirementRecord>>,
-    /// alias -> registry directories named by an edge in this pass
-    registries: std::collections::HashMap<String, Vec<PathBuf>>,
+    /// alias -> registry locations named by an edge in this pass
+    registries: std::collections::HashMap<String, Vec<RegistryLocation>>,
     /// alias -> selection used while walking this pass (seeded from the previous pass)
     working: std::collections::HashMap<String, RegistrySelection>,
     visited: std::collections::HashSet<RegistryNode>,
@@ -1012,6 +1210,10 @@ impl<'a> RegistryPass<'a> {
         selection: &RegistrySelection,
         expected_sha256: Option<&str>,
     ) -> Result<(), String> {
+        // A fresh static-index choice is downloaded and checksum-verified
+        // before resolution reads its manifest. Lock pins and local directory
+        // archives already exist on disk and fail closed when absent.
+        materialize_registry_archive(alias, selection)?;
         // Read/verify before canonicalizing so a missing archive reports the
         // same package/checksum diagnostics as the emission walk.
         let bytes = match expected_sha256 {
@@ -1079,26 +1281,26 @@ impl<'a> RegistryPass<'a> {
                     let selection = RegistrySelection {
                         version: locked.version,
                         archive_path: self.locked_archive_path(locked),
+                        archive: RegistryArchive::Local,
                     };
                     self.working.insert(spec.alias.clone(), selection.clone());
                     self.walk_archive(&spec.alias, &selection, Some(locked.sha256.as_str()))?;
                     continue;
                 }
-                let registry_dir = registry_directory(manifest, registry)?;
-                let dirs = self.registries.entry(spec.alias.clone()).or_default();
-                if !dirs.contains(&registry_dir) {
-                    dirs.push(registry_dir.clone());
+                let location = registry_location(manifest, registry)?;
+                let locations = self.registries.entry(spec.alias.clone()).or_default();
+                if !locations.contains(&location) {
+                    locations.push(location.clone());
                 }
                 let selection = if let Some(selection) = self.working.get(&spec.alias) {
                     selection.clone()
                 } else {
-                    let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&registry_dir))?;
-                    let selected = candidates.into_iter().find(|(version, _)| requirement.contains(*version))
+                    let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&location))?;
+                    candidates.into_iter().find(|candidate| requirement.contains(candidate.version))
                         .ok_or_else(|| format!(
-                            "{}: dependency '{}' requires version {requirement} but no matching {}-<version>.aepkg was found",
-                            registry_dir.display(), spec.alias, spec.alias
-                        ))?;
-                    RegistrySelection { version: selected.0, archive_path: selected.1 }
+                            "{}: dependency '{}' requires version {requirement} but no matching {} was found",
+                            manifest.display(), spec.alias, location.missing_description(&spec.alias)
+                        ))?
                 };
                 self.working.insert(spec.alias.clone(), selection.clone());
                 self.walk_archive(&spec.alias, &selection, None)?;
@@ -1115,6 +1317,7 @@ impl<'a> RegistryPass<'a> {
             let selection = RegistrySelection {
                 version: locked.version,
                 archive_path: self.locked_archive_path(locked),
+                archive: RegistryArchive::Local,
             };
             self.walk_archive(&spec.alias, &selection, Some(locked.sha256.as_str()))?;
         }
@@ -1134,40 +1337,39 @@ impl<'a> RegistryPass<'a> {
                 next.insert(alias.clone(), RegistrySelection {
                     version: locked.version,
                     archive_path: self.locked_archive_path(locked),
+                    archive: RegistryArchive::Local,
                 });
                 continue;
             }
-            let dirs = self.registries.get(alias).cloned().unwrap_or_default();
-            let candidates = scan_registry_candidates(alias, &dirs)?;
-            let selected = candidates.iter().find(|(version, _)| {
-                requirements.iter().all(|record| record.requirement.contains(*version))
+            let locations = self.registries.get(alias).cloned().unwrap_or_default();
+            let candidates = scan_registry_candidates(alias, &locations)?;
+            let selected = candidates.iter().find(|candidate| {
+                requirements.iter().all(|record| record.requirement.contains(candidate.version))
             });
-            let Some((version, archive_path)) = selected else {
+            let Some(selection) = selected else {
                 let required = requirements.iter()
                     .map(|record| format!("{} (from {})", record.requirement, record.origin.display()))
                     .collect::<Vec<_>>().join(", ");
                 let considered = if candidates.is_empty() {
                     "<none>".to_owned()
                 } else {
-                    candidates.iter().map(|(version, _)| version.to_string()).collect::<Vec<_>>().join(", ")
+                    candidates.iter().map(|candidate| candidate.version.to_string()).collect::<Vec<_>>().join(", ")
                 };
                 return Err(format!(
                     "package '{alias}' has no version satisfying all requirements: {required}; candidate versions considered: {considered}"
                 ));
             };
-            next.insert(alias.clone(), RegistrySelection { version: *version, archive_path: archive_path.clone() });
+            next.insert(alias.clone(), selection.clone());
         }
         Ok((next.clone(), next != *previous))
     }
 }
 
 /// Scans every registry directory that declared `alias` for
-/// `<alias>-<version>.aepkg` files and returns the distinct candidates in
-/// version order (the first directory wins when two registries carry the same
-/// version).
-fn scan_registry_candidates(alias: &str, registries: &[PathBuf]) -> Result<Vec<(Version, PathBuf)>, String> {
+/// `<alias>-<version>.aepkg` files.
+fn scan_directory_candidates(alias: &str, registries: &[PathBuf]) -> Result<Vec<RegistrySelection>, String> {
     let prefix = format!("{alias}-");
-    let mut candidates: Vec<(Version, PathBuf)> = Vec::new();
+    let mut candidates: Vec<RegistrySelection> = Vec::new();
     for registry in registries {
         let entries = fs::read_dir(registry)
             .map_err(|error| format!("{}: {error}", registry.display()))?;
@@ -1182,11 +1384,56 @@ fn scan_registry_candidates(alias: &str, registries: &[PathBuf]) -> Result<Vec<(
             let Some(rest) = name.strip_prefix(&prefix) else { continue };
             let Some(version_text) = rest.strip_suffix(".aepkg") else { continue };
             let Some(version) = Version::parse(version_text, false) else { continue };
-            candidates.push((version, entry.path()));
+            candidates.push(RegistrySelection {
+                version,
+                archive_path: entry.path(),
+                archive: RegistryArchive::Local,
+            });
         }
     }
-    candidates.sort_by(|(a, a_path), (b, b_path)| a.cmp(b).then_with(|| a_path.cmp(b_path)));
-    candidates.dedup_by(|(a, _), (b, _)| a == b);
+    Ok(candidates)
+}
+
+fn registry_archive_url(base: &str, file: &str) -> String {
+    format!("{}/{}", base.trim_end_matches('/'), file)
+}
+
+/// Fetches `<base>/<alias>.index` and turns each line into a candidate whose
+/// archive will be downloaded into the package cache on selection.
+fn scan_http_candidates(alias: &str, base: &str) -> Result<Vec<RegistrySelection>, String> {
+    let index_url = format!("{}/{alias}.index", base.trim_end_matches('/'));
+    let body = http::get(&index_url)
+        .map_err(|error| format!("registry index {index_url}: {error}"))?;
+    let text = String::from_utf8(body)
+        .map_err(|_| format!("registry index {index_url} is not valid UTF-8"))?;
+    let entries = parse_registry_index(alias, &index_url, &text)?;
+    Ok(entries.into_iter().map(|entry| RegistrySelection {
+        version: entry.version,
+        archive_path: crate::cache::cache_root()
+            .join("packages")
+            .join(default_archive_file(alias, entry.version)),
+        archive: RegistryArchive::Http {
+            url: registry_archive_url(base, &entry.file),
+            sha256: entry.sha256,
+        },
+    }).collect())
+}
+
+/// The distinct candidates every named registry location offers for `alias`,
+/// in version order (the first location wins when two registries carry the
+/// same version).
+fn scan_registry_candidates(alias: &str, registries: &[RegistryLocation]) -> Result<Vec<RegistrySelection>, String> {
+    let mut candidates = Vec::new();
+    for registry in registries {
+        match registry {
+            RegistryLocation::Directory(directory) => {
+                candidates.extend(scan_directory_candidates(alias, std::slice::from_ref(directory))?);
+            }
+            RegistryLocation::Http(base) => candidates.extend(scan_http_candidates(alias, base)?),
+        }
+    }
+    candidates.sort_by(|a, b| a.version.cmp(&b.version).then_with(|| a.archive_path.cmp(&b.archive_path)));
+    candidates.dedup_by(|a, b| a.version == b.version);
     Ok(candidates)
 }
 
@@ -1399,21 +1646,33 @@ impl PathGraph {
                                     path.display(), selection.version
                                 ));
                             }
+                            materialize_registry_archive(&alias, &selection)?;
                             let archive_path = selection.archive_path;
                             let bytes = fs::read(&archive_path)
                                 .map_err(|error| format!("{}: {error}", archive_path.display()))?;
                             let sha256 = ae_compiler::sha256::hex(&bytes);
-                            let lock_base = self.lock_path.as_deref()
-                                .and_then(Path::parent)
-                                .filter(|p| !p.as_os_str().is_empty())
-                                .unwrap_or(Path::new("."));
-                            let recorded = lock_archive_path(lock_base, &archive_path);
-                            let raw_line = format!("archive {alias} {} {sha256} {recorded:?}", selection.version);
+                            // A static HTTP archive is pinned by its checksum and
+                            // name only; a machine-local cache path would make the
+                            // lock unportable. Local directories keep their path.
+                            let (archive_path, raw_line) = match &selection.archive {
+                                RegistryArchive::Http { .. } => (
+                                    None,
+                                    format!("archive {alias} {} {sha256}", selection.version),
+                                ),
+                                RegistryArchive::Local => {
+                                    let lock_base = self.lock_path.as_deref()
+                                        .and_then(Path::parent)
+                                        .filter(|p| !p.as_os_str().is_empty())
+                                        .unwrap_or(Path::new("."));
+                                    let recorded = lock_archive_path(lock_base, &archive_path);
+                                    (Some(recorded.clone()), format!("archive {alias} {} {sha256} {recorded:?}", selection.version))
+                                }
+                            };
                             ArchiveLockEntry {
                                 name: alias.clone(),
                                 version: selection.version,
                                 sha256,
-                                archive_path: Some(recorded),
+                                archive_path,
                                 raw_line,
                             }
                         }
