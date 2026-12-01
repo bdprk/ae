@@ -128,3 +128,23 @@ pub fn iter_take[T](values: &Vec[T], count: i64) -> Vec[T] {
     }
     return out;
 }
+
+// String-element adapters: the loop binds each element as a view, so the
+// callback takes `&string` and returns an owned string.
+pub fn iter_map_str(values: Vec[string], transform: fn(&string) -> string) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    for value in values {
+        push(out, transform(value));
+    }
+    return out;
+}
+
+pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    for value in values {
+        if keep(value) {
+            push(out, "" + value);
+        }
+    }
+    return out;
+}
