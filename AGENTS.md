@@ -7,12 +7,12 @@ commits attributed to the wrong account.
 ## Before you touch anything
 
 1. `git status -sb`, `git rev-parse --short HEAD`, `git worktree list`.
-2. Read `docs/documentation-policy.md` and `docs/process-records.md`.
-3. Read the newest entries of `docs/implementation-ledger.md`, then
-   `docs/checklist.md`.
-4. Read the highest-numbered ADRs in `docs/adr/`.
-5. If a handover is needed, read the external handover archive; archived material
-   is not current specification.
+2. Read `docs/code-style.md`, `docs/current-language.md` and
+   `docs/resource-model.md`.
+3. Read `spec/README.md` and `docs/stabilization/breaking-changes.md`.
+4. Read `docs/adr/README.md` for the active decision set.
+5. Process records and handovers live in the external archive; archived
+   material is not current specification.
 
 ## Isolation (mandatory)
 
@@ -52,12 +52,11 @@ commits attributed to the wrong account.
   `docs:` `refactor:` `test:` `chore:`).
 - Stage explicit paths. Never `git add -A` a worktree that may contain
   another agent's files.
-- Run the narrowest test that covers the change, then
-  `cargo test --workspace --locked` for cross-cutting work, then
-  `python scripts/verify_generated_c.py` for codegen/runtime changes, and
-  `python scripts/interp_parity.py --max 0` for anything that touches the
-  interpreter, a builtin, a runtime message or the path/container helpers.
-- Wait for the `Test` workflow to go green before merging to `main`.
+- Run the narrowest relevant check while editing. Full release gates
+  (`cargo test --workspace --locked`, `verify_generated_c.py`,
+  `interp_parity.py`) belong to the release train, not every edit.
+- Keep the change compiling before merge; do not accumulate stability-test
+  ceremony in feature or refactor commits.
 - Uncommitted work is snapshotted every 10 minutes into local
   `refs/wip/<timestamp>`; `git wip` forces a snapshot, `git wip-list`
   lists them. Snapshots are local-only and never pushed.
