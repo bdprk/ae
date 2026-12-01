@@ -13,6 +13,17 @@ fn repo_path(rel: &str) -> PathBuf {
 
 #[test]
 fn pure_mir_borrowck_agrees_on_the_accepted_run_corpus() {
+    // The corpus walk recurses through every accepted fixture; the default
+    // test-thread stack is smaller than the compiler's own recursion budget.
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run_corpus)
+        .expect("spawn corpus checker")
+        .join()
+        .expect("corpus checker panicked");
+}
+
+fn run_corpus() {
     let run_dir = repo_path("tests/run");
     let mut paths: Vec<PathBuf> = fs::read_dir(&run_dir)
         .expect("read tests/run")
