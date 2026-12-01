@@ -52,7 +52,7 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 4. `examples/` migrates per slice; the Go-comparison set (M1.13) runs only after the last alias is gone.
 5. Performance gate (M1.14): map/text/sum workloads after migration must be within 10% of the pre-freeze baseline (benchmark report per change batch).
 
-## 4a. Implemented 1.0 surfaces (2026-12-01)
+## 4a. Implemented 1.0 surfaces (2026-12-01, extended 2026-12-02)
 
 - `std/alloc/bytes.ae` — `Bytes` byte buffer (`bytes_new`, `bytes_from_text`,
   `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`,
@@ -81,6 +81,41 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
   mutex handle, with `mutex_i64_new`/`mutex_bool_new`/`mutex_f64_new` and the
   matching `_get`/`_set` free functions (f64 uses the exact bit transport),
   pinned by `tests/run/mutex_generic.ae`.
+- `std/alloc/set.ae` — `Set[T]` over the string-keyed map: `SetElement`
+  codecs for `string` and `i64`, `set_new`, `set_insert`, `set_contains`,
+  `set_remove`, `set_len`, `set_is_empty` and `set_values` (canonical key
+  strings in byte order). The map's only key type is `string`, so these are
+  the supported element forms; insert/remove are value-threaded
+  (`let next = set_insert(old, value); old = next;`), pinned by
+  `tests/run/set_surface.ae`.
+- `std/alloc/deque.ae` — the generic deque surface over the language vector:
+  `deque_new`, `deque_push_back`, `deque_push_front`, `deque_pop_back`,
+  `deque_pop_front`, `deque_len` and `deque_is_empty`. The deque value is a
+  `Vec[T]` because a generic struct field cannot yet own `vec[T]`; mutation is
+  value-threaded and the pops discard the removed element (like the `pop`
+  builtin), pinned by `tests/run/deque_surface.ae`.
+- `std/core/iter.ae` — extended adapters: `Indexed[T]`/`IndexedStr` with
+  `iter_enumerate[T]`/`iter_enumerate_str`, `iter_fold[T]`/`iter_fold_str`,
+  `iter_collect[T]`, `iter_zip[T]`/`iter_zip_str` and `iter_chain[T]`. The
+  generic element forms cover Copy elements; the `_str` forms cover
+  view-bound string elements, pinned by `tests/run/iter_extended.ae`.
+- `std/std/io/writer.ae` — the `Write` trait implemented by `Stdout` and the
+  appending `FileWriter`, plus `write_string` dispatch and the file-backed
+  `BufWriter` (`buf_writer_new`, `buf_writer_write`, `buf_writer_len`,
+  `buf_writer_is_empty`, `buf_writer_flush`). There is no stderr runtime
+  primitive, so no stderr sink is declared; pinned by `tests/run/io_writer.ae`.
+- `std/std/time.ae` — `SystemTime` (`system_time_now`,
+  `system_time_unix_millis`, `system_time_unix_seconds`,
+  `system_time_elapsed_millis`) over the wall clock, pinned by
+  `tests/run/system_time.ae`.
+- `std/std/sync/once.ae` — `Once` over one process-lifetime `shared[i64]`
+  state word plus the OS mutex (`once_new`, `once_call`, `once_is_done`);
+  pinned by `tests/run/sync_once.ae`.
+- `std/std/sync/rwlock.ae` — not implemented. The runtime exposes only an OS
+  mutex and process-lifetime shared/atomic cells; there is no reader count,
+  condition variable or wakeup primitive, and a spin-based reader-writer
+  protocol would not be a safe bounded-wait surface. `Mutex[T]` remains the
+  exclusive-lock surface for 1.0.
 
 ## 5. Acceptance Criteria
 

@@ -58,7 +58,10 @@ the user-visible breaking-change inventory is
   warn once without changing program output.
 - **Standard library**: `std/core`, `std/alloc` and hosted `std/std` modules,
   including the `fs`/`path`/`time`/`process`/`io` surfaces, `Bytes`, `Instant`,
-  the `Allocator` contract and a UTF-8 validator (`is_utf8`, `utf8_error_offset`);
+  `SystemTime`, `Set[T]`, the vector-backed `Deque[T]` helpers, the extended
+  iterator adapters (`iter_enumerate`/`iter_fold`/`iter_collect`/`iter_zip`/
+  `iter_chain`), the `Write`/`BufWriter` io surface, `Once`, the `Allocator`
+  contract and a UTF-8 validator (`is_utf8`, `utf8_error_offset`);
   the self-hosting compiler records live in `selfhost/compiler` (outside the public std tree).
 - **Text helpers**: `std/core/parse.ae` (`parse_float`/`parse_float_or`) and
   `std/core/fmt.ae` (alignment, zero padding, radix, fixed decimals, thousands
@@ -119,6 +122,13 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - No async networking/reactor yet (`std/std/net` is not implemented).
 - Traits are v1: static dispatch only — no method-call syntax, no `&T` trait
   parameters, no dynamic dispatch.
+- `Set[T]` and the vector-backed `Deque[T]` helpers are value-threaded: a
+  generic struct field cannot yet own `vec[T]`, and `Set` elements ride the
+  string-keyed map (i64 and string codecs only). The io writer surface has no
+  stderr sink because the runtime exposes no stderr primitive.
+- `std/std/sync` covers `Mutex[T]` and `Once`; there is no `RwLock` or
+  condition variable because the runtime exposes no reader-count/wakeup
+  primitive.
 - `f64` has no implicit conversions; `vec`/`map` are otherwise integer-oriented.
 - Module interface hashes do not yet participate in cache invalidation.
 - Performance is benchmarked, not claimed: `fib` pays for checked arithmetic

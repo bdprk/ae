@@ -1,0 +1,36 @@
+// std/std/sync/once.ae
+// A process-wide `Once` over the runtime's shared cell and OS mutex (B7/P2.6).
+//
+// `Once` is one `shared[i64]` state word plus one mutex, both copy-semantics
+// handles, so copying a `Once` shares the same state and lock. `once_call`
+// takes the lock, runs the initializer only while the state is 0, then marks
+// the state. A function value is the non-capturing `fn()` form the language
+// supports; an initializer that needs an environment must close over it
+// explicitly in its own code.
+//
+// Limitation: the state is a process-lifetime shared box (the runtime does
+// not free it), matching `shared`'s documented lifetime; the mutex is the OS
+// handle. This is safe because the guard is live for the whole check-run-set
+// sequence.
+
+#[derive(Copy)]
+pub struct Once {
+    done: shared[i64],
+    lock: mutex,
+}
+
+pub fn once_new() -> Once {
+    return Once { done: shared_new(0), lock: mutex_new() };
+}
+
+pub fn once_call(once: &Once, init: fn()) {
+    let guard = mutex_lock(once.lock);
+    if shared_get(once.done) == 0 {
+        init();
+        shared_set(once.done, 1);
+    }
+}
+
+pub fn once_is_done(once: &Once) -> bool {
+    return shared_get(once.done) != 0;
+}
