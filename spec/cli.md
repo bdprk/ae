@@ -13,7 +13,7 @@ edition.
 | `ae run [project] [-- <args>]` | build and run |
 | `ae test [project] [filter]` | run `src/test.ae` through the harness |
 | `ae bench [project]` | run `benches/*.ae` (or one file) and print per-file wall-clock |
-| `ae publish [project] --registry <dir>` | write `<name>-<version>.aepkg` to a local filesystem registry; dependency tables consume the directory with `registry = "<dir>"` + `version`, selecting the minimum matching version (local directories only in v1; no HTTP transport) |
+| `ae publish [project] --registry <dir>` | write `<name>-<version>.aepkg` to a local filesystem registry; dependency tables consume the directory with `registry = "<dir>"` + `version`, selecting the minimum version satisfying every requirement collected for the package (MVS; local directories only in v1, no HTTP transport) |
 | `ae vendor [project] [--dir <vendor>]` | copy local path dependencies into a vendor source drop |
 | `ae check [project]` | type-check only; `--json` / `--render` are diagnostic views |
 | `ae fmt [--check]` | format a file or a package tree |
