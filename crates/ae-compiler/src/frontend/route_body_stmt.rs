@@ -132,9 +132,10 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                         // generated function).
                         || matches!(&initializer.kind, ae_syntax::expression::ExpressionKind::Closure { body, .. }
                             if resolved.scalar_bodies.contains_key(&body.start))
-                        // A field read as the bound value: a scalar field is a
-                        // copy, an owned one is the typed route's "cannot move
-                        // a field out of a struct" rejection.
+                        // A field read as the bound value: a scalar field is
+                        // a copy; an owned field is either the ADR-0250
+                        // single-owned-field move or the existing whole-
+                        // struct rejection (both decided in the lowering).
                         || matches!(&initializer.kind, ae_syntax::expression::ExpressionKind::Field { .. })
                         // `let copy = owned;` moves an owned value (the
                         // lowering marks the source moved; the view-after-

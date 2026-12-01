@@ -1,0 +1,12 @@
+// ADR-0250 rung 1: a single-owned-field move is accepted once; moving the
+// same field again reads a binding the conservative whole-value invalidation
+// already marked moved, so it keeps the use-after-move rejection.
+struct Mixed { name: string, id: i64 }
+
+fn main() {
+    let m = Mixed { name: "x", id: 7 };
+    let a = m.name;
+    let b = m.name;
+    print(a);
+    print(b);
+}

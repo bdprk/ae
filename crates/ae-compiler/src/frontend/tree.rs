@@ -145,6 +145,11 @@ impl<'a> TreePrinter<'a> {
                 let value = self.expression_text(expr);
                 self.line(&format!("v{}: {} = {}", id, ty, value));
             }
+            Statement::DeclareForfeit(id, expr, source, source_ty) => {
+                let ty = expr_type_name(expr);
+                let value = self.expression_text(expr);
+                self.line(&format!("v{}: {} = {} (forfeit v{}: {})", id, ty, value, source, source_ty.name(self.ctx)));
+            }
             Statement::Array(id, values, elem_ty) => {
                 let items = self.expressions_text(values);
                 self.line(&format!("v{}: &[{}; {}] = [{}]", id, elem_ty.name(self.ctx), values.len(), items));
