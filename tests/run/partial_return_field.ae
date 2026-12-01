@@ -1,0 +1,24 @@
+// ADR-0250 return-position rung: `return p.name;` moves an owned field out
+// of a local struct and hands it to the caller. The returned bytes transfer;
+// the source's remaining owned field releases at return exactly once.
+struct Person {
+    name: string,
+    note: string,
+    id: i64,
+}
+
+fn take_name(p: Person) -> string {
+    return p.name;
+}
+
+fn local_name() -> string {
+    let p = Person { name: "grace", note: "kept", id: 9 };
+    print(p.id);
+    return p.name;
+}
+
+fn main() {
+    let p = Person { name: "ada", note: "released", id: 7 };
+    print(take_name(p));
+    print(local_name());
+}

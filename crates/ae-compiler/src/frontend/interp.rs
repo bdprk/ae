@@ -558,22 +558,15 @@ fn eval_stmts(
                 }
             }
             Statement::DeclareFromField { dest: id, value: expr, field_move } => {
-                let FieldMove { source, field, .. } = field_move;
                 // ADR-0250: the field read clones its value into the
-                // destination; only the moved field of the source struct is
+                // destination; only the moved leaf of the source struct is
                 // marked Moved, so disjoint Copy fields stay readable and the
                 // remaining fields release normally at scope exit.
                 match eval_expr(env, expr, locals, caller_locals, false) {
                     Ok(v) => {
                         locals.insert(*id, v);
-                        let updated = match locals.get_mut(source) {
-                            Some(Val::Struct(_, fields)) => {
-                                fields.insert(field.clone(), Val::Moved);
-                                true
-                            }
-                            _ => false,
-                        };
-                        if !updated { locals.insert(*source, Val::Moved); }
+                        let updated = field_place_put(locals, caller_locals, field_move.source, &field_move.path, Val::Moved);
+                        if !updated { locals.insert(field_move.source, Val::Moved); }
                     }
                     Err(f) => return f,
                 }
@@ -1300,6 +1293,19 @@ fn eval_stmts(
                     Ok(v) => v,
                     Err(f) => return f,
                 };
+                if let Err(f) = release_frees(env, locals, frees) { return f; }
+                return Flow::Return(res);
+            }
+            Statement::ReturnField { value: expr, field_move, frees } => {
+                // ADR-0250: copy the moved field into the return value, then
+                // mark only that leaf Moved so the source's release frees the
+                // remaining fields exactly once.
+                let res = match eval_expr(env, expr, locals, caller_locals, true) {
+                    Ok(v) => v,
+                    Err(f) => return f,
+                };
+                let updated = field_place_put(locals, caller_locals, field_move.source, &field_move.path, Val::Moved);
+                if !updated { locals.insert(field_move.source, Val::Moved); }
                 if let Err(f) = release_frees(env, locals, frees) { return f; }
                 return Flow::Return(res);
             }

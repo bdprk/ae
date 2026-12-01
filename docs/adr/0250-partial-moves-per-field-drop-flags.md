@@ -1,7 +1,7 @@
 # ADR-0250: Partial moves and per-field drop flags
 
-- Status: Implemented (Dual platform); narrow rung implemented
-- Date: 2026-12-01
+- Status: Implemented (Dual platform); field, vector-element, return-position and nested-path rungs implemented
+- Date: 2026-12-01 (extended 2026-12-02)
 - Associated Milestone: S1 (language stabilization), B4 / P3.3 (M2.2.04–05)
 
 ## Context
@@ -39,20 +39,32 @@ manifests. The model is:
 3. Scope exit releases the fields that remain initialized, in declaration
    order (the existing field drop order); a moved field is never released by
    its old slot. Whole-value release stays the fast path when no field moved.
-4. The first rung covers owned fields of local structs (including nested
-   paths). Vector-element partial moves and moving fields out of borrowed or
-   `&mut` receivers stay rejected (a borrow cannot transfer ownership).
-5. The interpreter must implement the same observable drop sequence; a
+4. The move place is a field path, not a single name: `let s = p.field;`,
+   `let s = a.b.field;` and the return-position forms `return p.field;` /
+   `return a.b.field;` are all legal for owned leaves. Every intermediate
+   step must be an owned inline struct with no Drop impl; a borrowed receiver
+   (`&Struct`/`&mut Struct`) stays rejected because a borrow cannot transfer
+   ownership. Vector-element partial moves follow the same place rule.
+5. A return-position move transfers the leaf to the caller. The lowering
+   materializes the leaf first, forfeits the source place, then runs the
+   return's releases; the source's release skips the forfeited leaf and frees
+   the remaining fields exactly once.
+6. The interpreter must implement the same observable drop sequence; a
    backend that cannot prove the manifest rejects the construct rather than
    emitting a guess.
 
 ## Evidence plan
 
-- New fixture: move one owned field, read a disjoint field, prove the moved
-  field's destructor does not run twice and the remaining fields release once
-  (`emit-tree`/`emit-mir` plus execution on legacy, `--pure`, `--interp`).
-- Negative fixtures: use after field move, moving from `&Struct`, moving a
-  field twice, and moving a field while a view of it is live.
+- New fixtures: `partial_field_move.ae`, `partial_multi_owned.ae`,
+  `partial_sequential_fields.ae`, `partial_return_field.ae`,
+  `partial_nested_field.ae` and `partial_vector_element.ae` move one owned
+  leaf, read disjoint fields, and prove the moved leaf's destructor does not
+  run twice while the remaining fields release once (`emit-tree`/`emit-mir`
+  plus execution on legacy, `--pure`, `--interp`).
+- Negative fixtures: use after field move, moving from `&Struct`
+  (`field_move_from_borrow.ae`), moving a field twice, moving a field while a
+  view of it is live, and moving a field out of a Drop impl
+  (`field_move_drop_struct.ae`).
 - Leak/allocation counts via `scripts/verify_generated_c.py --leak` stay at
   the baseline.
 
