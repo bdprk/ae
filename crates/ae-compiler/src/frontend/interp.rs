@@ -578,6 +578,35 @@ fn eval_stmts(
                     Err(f) => return f,
                 }
             }
+            Statement::DeclareFromElement { dest: id, element_move, .. } => {
+                let ElementMove { source, index, line, column, .. } = element_move;
+                // ADR-0250 vector rung: the element value moves into the
+                // destination and its slot is emptied; the vector keeps its
+                // length and every other element. A string slot becomes the
+                // empty string (the compiled backends zero the header), a
+                // generic slot becomes `Moved`, which traps on a later read.
+                let idx = match eval_expr(env, index, locals, caller_locals, false) {
+                    Ok(Val::Int(n)) => n,
+                    Ok(_) => return Flow::Trap("internal: vector index type".to_owned()),
+                    Err(f) => return f,
+                };
+                let moved = match locals.get_mut(source) {
+                    Some(Val::VecS(values)) => {
+                        if idx < 0 || (idx as usize) >= values.len() {
+                            return trap("array index out of bounds", *line, *column);
+                        }
+                        Val::Str(std::mem::take(&mut values[idx as usize]))
+                    }
+                    Some(Val::VecG(values)) => {
+                        if idx < 0 || (idx as usize) >= values.len() {
+                            return trap("array index out of bounds", *line, *column);
+                        }
+                        std::mem::replace(&mut values[idx as usize], Val::Moved)
+                    }
+                    _ => return Flow::Trap("internal: element move on a non-vector".to_owned()),
+                };
+                locals.insert(*id, moved);
+            }
             Statement::Assign(id, expr, release_old) => {
                 let v = match eval_expr(env, expr, locals, caller_locals, true) {
                     Ok(v) => v,

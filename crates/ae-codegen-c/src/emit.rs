@@ -773,6 +773,47 @@ fn emit_intrinsic(
             );
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
+        // ADR-0250 vector rung: move one owned element into the destination
+        // local and zero only that slot. A string element that is a view into
+        // the vector's arena is copied first (the vector still frees the
+        // arena); every other owned element moves as bytes.
+        "vec_take_elem" => {
+            if args.len() != 2 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "vec_take_elem needs a vector and an index".to_owned(),
+                });
+            }
+            let (ptr, elem) = vector_operand(body, &args[0], types, def_map)?;
+            let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let dest_ty = types.infer_place_ty(body, destination);
+            if dest_ty != Some(elem) {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: format!(
+                        "vec_take_elem destination {dest_ty:?} does not match element {elem:?}"
+                    ),
+                });
+            }
+            let dest_expr = emit_place(body, destination, types, dest_ty)?;
+            if elem == TyKind::String {
+                let _ = writeln!(
+                    out,
+                    "    ae_vec_take_str({ptr}, (int64_t)({index}), &{dest_expr}, (size_t){line}, (size_t){column});"
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "    ae_vec_take_elem({ptr}, (int64_t)({index}), &{dest_expr}, sizeof({dest_expr}), (size_t){line}, (size_t){column});"
+                );
+            }
+            if let Some(next_bb) = target {
+                let _ = writeln!(out, "    goto bb{};", next_bb.0);
+            } else {
+                out.push_str("    ae_trap(\"diverging call returned\");\n");
+            }
+            Ok(())
+        }
         "vec_index" => {
             if args.len() != 2 {
                 return Err(CodegenError::UnsupportedFeature {

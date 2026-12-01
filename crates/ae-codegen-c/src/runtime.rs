@@ -557,6 +557,30 @@ static inline ae_vec ae_vec_take(ae_vec *v) {
     v->drop = NULL;
     return value;
 }
+// ADR-0250 vector rung: move one string element out. An element that is a
+// borrowed view into the vector's arena cannot leave (the vector frees the
+// arena), so its bytes are copied into a fresh owned buffer; an owned slot
+// transfers directly. The source slot is cleared either way, so the vector's
+// release skips it.
+static inline void ae_vec_take_str(ae_vec *v, int64_t index, ae_str *out, size_t line, size_t column) {
+    ae_str *slot = (ae_str *)ae_vec_at(v, index, line, column);
+    if (slot->owned) {
+        *out = ae_str_take(slot);
+    } else {
+        *out = ae_str_alloc_copy(slot->ptr, slot->len);
+        slot->ptr = NULL;
+        slot->len = 0;
+        slot->owned = false;
+    }
+}
+// Move one non-string owned element as bytes: the destination takes the
+// value, the source slot is zeroed (the vector's drop hook then skips it).
+static inline void ae_vec_take_elem(ae_vec *v, int64_t index, void *out, size_t size, size_t line, size_t column) {
+    void *slot = ae_vec_at(v, index, line, column);
+    if (size != (size_t)v->elem_size) ae_fail_at("internal: vector element size mismatch", line, column);
+    memcpy(out, slot, size);
+    memset(slot, 0, size);
+}
 static inline int64_t ae_vec_len(const ae_vec *v) { return v->len; }
 static inline void ae_str_release_elem(void *p) { ae_str_release((ae_str *)p); }
 static inline void ae_vec_release_elem(void *p) { ae_vec_release((ae_vec *)p); }
