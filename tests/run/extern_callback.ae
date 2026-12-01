@@ -1,3 +1,4 @@
+// covers: R:unsafe.extern-c
 // tests/run/extern_callback.ae
 // M7.1.04: a non-capturing closure registers as a C callback, the C side
 // invokes it, and unregistering clears the slot. Only non-capturing closures

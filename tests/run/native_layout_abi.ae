@@ -1,3 +1,4 @@
+// covers: R:unsafe.repr-c, R:ub.ffi-abi-allocator-handles
 #[repr(C)]
 struct Mixed {
     flag: bool,

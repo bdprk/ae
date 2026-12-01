@@ -1,3 +1,4 @@
+// covers: R:patterns.propagation, R:errors.one-mechanism, R:errors.preset-enums
 fn read_text(flag: bool) -> ReadResult {
     if flag {
         return ReadResult::Ok("data");

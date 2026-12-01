@@ -1,3 +1,4 @@
+// covers: R:expressions.comparison-logic
 // std/core/bitwise.ae: the i64 traits call the real operators, and the
 // operators lower identically on every backend. Trait methods resolve inside
 // a generic body (the `bitwise_traits.ae` calling convention), so each is

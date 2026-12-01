@@ -1,3 +1,4 @@
+// covers: R:closures.direct-shape, R:closures.literal-capture-inference, R:closures.capture-modes-loans
 // ADR-0188: closure literals with capture inference.
 // A closure compiles to an ordinary function whose leading parameters are the
 // captures: read-only captures borrow (the closure is callable any number of

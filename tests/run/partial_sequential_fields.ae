@@ -1,3 +1,4 @@
+// covers: R:memory.moves, R:ub.safe-guarantees
 // B4 rung 4: move two owned fields out of the same struct, one at a time.
 struct Pair {
     first: string,

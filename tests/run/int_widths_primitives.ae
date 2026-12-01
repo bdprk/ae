@@ -1,3 +1,4 @@
+// covers: R:types.casts, R:expressions.casts
 fn add_i16(a: i16, b: i16) -> i16 { return a + b; }
 fn add_i32(a: i32, b: i32) -> i32 { return a + b; }
 fn add_isize(a: isize, b: isize) -> isize { return a + b; }

@@ -1,3 +1,4 @@
+// covers: R:generics.enum-payloads, R:patterns.enum-rules
 // Methods on generic enums (ADR-0196): an inherent impl on `Opt[T]` makes
 // each instantiation carry its own methods, resolved per argument list like
 // generic struct impls. Enum receivers are by value — one binding per call.

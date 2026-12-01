@@ -1,3 +1,4 @@
+// covers: R:expressions.indexing-field-access
 // P2.4: field stores through a nested receiver (`o.m.inner.n = 5`,
 // `o.m.inner.cells = vec[7, 8]`). The chain resolves from the root binding;
 // a `&mut` root writes through its pointer at every level, an owned aggregate

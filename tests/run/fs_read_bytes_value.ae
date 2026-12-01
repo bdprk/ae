@@ -1,3 +1,4 @@
+// covers: R:errors.fallible-builtins, R:bytes.fs-surface
 // S4.2/B5: read_bytes_value returns the owned Bytes inside ByteReadResult.
 use "../../std/alloc/bytes.ae";
 use "../../std/std/fs.ae";

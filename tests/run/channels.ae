@@ -1,3 +1,4 @@
+// covers: R:memory.concurrency-memory, R:concurrency.channels-cancellation
 // M4.3.01–M4.3.03, spec/concurrency.md §10: rendezvous (cap 0), bounded
 // buffer (cap 1), and draining buffered values after chan_close.
 fn main() {

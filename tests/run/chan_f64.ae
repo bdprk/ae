@@ -1,3 +1,4 @@
+// covers: R:stdlib.implemented-surfaces
 // B7: Chan[f64] carries the exact IEEE-754 bit pattern over the i64 channel.
 use "../../std/std/sync/chan.ae";
 use "../../std/std/sync/bits.ae";

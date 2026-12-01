@@ -1,3 +1,4 @@
+// covers: R:bytes.std-surface
 // B5: Bytes only becomes String text after whole-buffer UTF-8 validation.
 use "../../std/alloc/bytes.ae";
 

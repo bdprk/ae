@@ -1,3 +1,4 @@
+// covers: R:memory.release-drop, R:destructors.exactly-once-move
 use "../../std/alloc/vec.ae";
 use "../../std/alloc/string.ae";
 

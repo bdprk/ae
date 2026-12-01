@@ -89,7 +89,7 @@ Hex          = (* 1 to 6 ASCII hex digits *) ;
   NUL byte is rejected; `\u{...}` is not a string escape.
 - Character literals accept one Unicode scalar value, with the escapes listed
   above. `'\0'` and `'\u{4E2D}'` are valid; an empty or multi-character literal
-  is rejected.
+  is rejected. [R:grammar.lexical-literals]
 
 ### 1.4 Tokens and punctuation
 
@@ -185,7 +185,7 @@ Notes and restrictions that belong to the grammar boundary:
 - The parser does not accept: `const` items, `mod` blocks, nested items,
   tuples, `where` clauses, default trait method bodies, associated types, or
   generic trait declarations beyond the parameter list. `const` is a keyword
-  only for pointer types (`*const T`).
+  only for pointer types (`*const T`). [R:grammar.declarations]
 
 ## 3. Types
 
@@ -197,7 +197,7 @@ struct/enum/type-argument positions (value types).
 Type        = ValueType | PointerType ;                 (* return annotations *)
 FieldType   = ValueType | PointerType ;                 (* struct fields *)
 LetType     = ValueType ;                               (* let/var annotations *)
-ValueType   = ScalarType | "string" | "atomic"
+ValueType   = ScalarType | "string" | "String" | "Bytes" | "atomic"
             | "shared" "[" Type "]"
             | ( "vec" | "Vec" ) [ "[" Type "]" ]
             | ( "map" | "Map" ) "[" "string" "," MapValue "]"
@@ -246,7 +246,7 @@ Rules:
   `let`/`var` annotation is a named value type only (no borrow and no pointer);
   struct fields may be pointers (`next: *mut Node`) but no borrows; enum
   payloads are value types and cannot be pointers or borrows. `&mut` is limited
-  to user structs and slices.
+  to user structs and slices. [R:grammar.types-and-borrows]
 - A raw pointer carries no ownership and no lifetime; `*const T` and `*mut T`
   may appear in parameter and return annotations and in `extern "C"` signatures.
 - Array types exist only as parameter annotations (`&[T; N]`); an array value is
@@ -302,7 +302,7 @@ Notes:
 - `print` and `assert` are statement-only. `print` accepts scalars, strings,
   and string views; containers must be formatted element by element.
 - No free-standing block is a statement (`{ let x = 2; }` is rejected), no
-  labeled loops, no `while let`, no `do`/`loop`.
+  labeled loops, no `while let`, no `do`/`loop`. [R:grammar.statements]
 - Nesting limits: statements 64 deep. These are parser limits, not language
   promises.
 
@@ -402,7 +402,7 @@ Binding is loosest (1) to tightest (10), then postfix. All binary operators are
 left-associative: the parser gives the right operand a binding power one higher
 than the left (`(left, left + 1)`), so an equal-precedence operator stays in the
 outer loop. Unary operators parse their operand at power 10; a postfix chain
-binds tighter than any prefix.
+binds tighter than any prefix. [R:grammar.precedence]
 
 | Tier | Operators | Associativity | Operand rules |
 |---|---|---|---|
@@ -455,5 +455,7 @@ trait objects, default trait bodies, `if let`/`let else`/`while let`, match
 guards, or-patterns, range patterns, free-standing block expressions, `if`/
 `match` expressions, `?` in expression position, map literals, or map index
 reads. `i128`/`u128` remain aspirational in `spec/types.md` and are rejected by
-the current parser. Generic iterators and a compiler-level `String`/`Bytes`
-split are also not implemented; see `spec/iterators.md` and `spec/bytes.md`.
+the current parser. Generic iterators and a nominal compiler-level
+`String`/`Bytes` split are also not implemented; the `String` and `Bytes`
+spellings are compile-time aliases over `string` and `Vec[u8]` today, see
+`spec/iterators.md` and `spec/bytes.md`.

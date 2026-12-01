@@ -1,3 +1,4 @@
+// covers: R:concurrency.channels-cancellation
 // M4.3.06, spec/concurrency.md §10: chan_select chooses once when both arms
 // are ready, wakes when a spawned sender feeds the second arm, and
 // chan_try_send reports backpressure without blocking.

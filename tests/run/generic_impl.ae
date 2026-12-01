@@ -1,3 +1,4 @@
+// covers: R:generics.layout-and-checks, R:generics.parameter-rules
 struct Pair[K, V] { left: K, right: V }
 
 impl Pair[K, V] {

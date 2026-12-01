@@ -1,3 +1,4 @@
+// covers: R:concurrency.thread-captures
 // A spawned closure that reads a parent string captures it by reference: the
 // thread context carries a view of the slot after the moved captures, and the
 // join keeps the storage alive until the read completes (ADR-0241).

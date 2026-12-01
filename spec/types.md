@@ -35,9 +35,9 @@ ae's type system provides zero-cost abstractions, static memory safety, and expl
   integers and floats rounds toward the nearest representable value for
   int→float and traps for out-of-range or non-finite float→int. Integer and
   pointer casts are available only inside `unsafe`, with `usize` as the
-  pointer-sized integer.
+  pointer-sized integer. [R:types.casts]
 - `wrapping_*`, `checked_*` (returning `Option[T]`) and `saturating_*` methods
-  are the explicit opt-outs from trapping arithmetic.
+  are the explicit opt-outs from trapping arithmetic. [R:types.arithmetic]
 - `char` is a Unicode scalar value, not an integer: `char as u32` and
   `u32 as char` (validating the scalar value) are the conversions, and
   arithmetic is not defined on `char`.
@@ -49,12 +49,16 @@ ae's type system provides zero-cost abstractions, static memory safety, and expl
 - Fixed-size arrays: `[T; N]` (inline contiguous memory of constant size `N`)
 - Slices: `&[T]` (borrowed view of contiguous elements: pointer + length)
 - Strings:
-  - `str`: Dynamically sized borrowed UTF-8 string slice (`&str`).
-  - `String`: Owned, growable UTF-8 string buffer managed by the allocator.
+  - `string` / `String`: the text type: an owned, growable UTF-8 byte buffer
+    managed by the allocator (`String` is the 1.0 spelling; `string` remains
+    the runtime spelling).
+  - `Bytes`: the byte-buffer type name; it denotes `Vec[u8]` and is a
+    distinct compile-time type from `String`, so text and bytes cross only
+    through an explicit UTF-8-checked conversion (`spec/bytes.md`). [R:types.string-bytes]
 
 ### 2.3 References and Pointers
 - Shared reference: `&T` (read-only, aliasing allowed)
-- Mutable reference: `&mut T` (exclusive access, no aliasing)
+- Mutable reference: `&mut T` (exclusive access, no aliasing) [R:types.references]
 - Raw pointers: `*const T`, `*mut T` (usable only in `unsafe` blocks)
 
 ## 3. User-Defined Types
@@ -116,4 +120,4 @@ An implementation `impl Trait for Type` is valid if either `Trait` or `Type` is 
 - `Copy`: Types with bitwise duplicate semantics.
 - `Send`: Safe to transfer across task/thread boundaries.
 - `Sync`: Safe to share immutable references across task/thread boundaries.
-- `Drop`: Deterministic destructor hook executed on scope exit.
+- `Drop`: Deterministic destructor hook executed on scope exit. [R:types.methods-traits]

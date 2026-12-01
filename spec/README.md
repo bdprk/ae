@@ -1,6 +1,6 @@
 # ae Language Specification
 
-Status: S2 first draft, 2026-12-01. This is the book index for the `spec/`
+Status: S2 first draft, 2026-12-02. This is the book index for the `spec/`
 directory. The chapters describe the language that is implemented in the
 repository today, plus clearly labelled target sections where a chapter was
 written before its implementation. The normative fallback for any conflict is
@@ -91,11 +91,36 @@ Do not infer these features from a chapter that describes a future target:
   current parser and code generator implement the scalar set in `grammar.md`
   §3 (`i8`...`u64`, `isize`/`usize`, `f32`/`f64`, `bool`, `char`, `()`).
 
+## Rule ids and traceability
+
+Every normative statement (a rule, `must`, `shall`, or a defined rejection)
+carries a unique tag of the form `[R:<chapter>.<slug>]`. The tag names the
+chapter file and a short behavioral slug, for example
+`[R:patterns.<slug>]` or `[R:memory.<slug>]`. Duplicate ids are a
+build error. Descriptive text, examples, evidence tables, and historical notes
+are not tagged.
+
+A fixture pins the rules it exercises in its leading comment block:
+
+```ae
+// covers: R:patterns.exhaustive, R:patterns.bindings-borrow
+```
+
+`scripts/spec_coverage.py --check` enforces both directions: a tagged rule
+with no fixture fails, and a `covers:` tag that names no rule fails. Fixtures
+are collected from `tests/run`, `tests/ui`, `tests/types`, `tests/resolve`,
+`tests/hir`, `tests/ui-json`, and the recursive `tests/legacy` package
+corpus. The script also keeps the older `Cnnn` cross-reference honest: every
+baseline conformance case must still be named by a spec chapter, and no
+chapter may name a case outside the baseline.
+
+Current status (2026-12-02): 119 rules across all 24 chapters, pinned by 92
+fixtures, with zero unpaired rules and zero dangling cases. The
+`diagnostics-index.md` appendix carries one rule (code stability); its table
+entries are generated evidence, not separate rules.
+
 ## Conventions used by the chapters
 
-- Rule identifiers in this first draft are section numbers, not the final
-  stable rule ids of the S2 traceability plan; the `[area.rule.n]` ids and
-  `scripts/spec_coverage.py` remain S2 exit work.
 - `must`/`must not` mean the compiler enforces the rule (or is required to).
   "undefined behavior" is defined in `undefined-behavior.md`.
 - Commands named as evidence (`ae emit-tokens`, `ae emit-ast`, `ae explain`)

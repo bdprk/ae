@@ -1,3 +1,4 @@
+// covers: R:concurrency.clocks-network
 // ADR-0224 R2.2: the fake clock is ordinary ae source in std/test, not a
 // compiler builtin. Output is pinned against the former builtin implementation
 // (timers_clock.stdout); timers now take the current time as a plain value.

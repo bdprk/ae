@@ -1,3 +1,4 @@
+// covers: R:generics.constraints, R:methods.traits-coherence
 pub trait Sized {
     fn size(x: T) -> i64;
 }

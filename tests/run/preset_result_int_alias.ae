@@ -1,3 +1,4 @@
+// covers: R:errors.propagatable-shapes
 fn double(text: string) -> Result[i64, string] {
     let value = parse_int(text)?;
     return Result[i64, string]::Ok(value * 2);

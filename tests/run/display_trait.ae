@@ -1,3 +1,4 @@
+// covers: R:types.methods-traits, R:methods.traits-coherence
 use "../../std/alloc/fmt.ae";
 
 pub struct Point {

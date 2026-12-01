@@ -5,9 +5,9 @@ Status: The CLI builds packages with local path dependencies and consumes v1 loc
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Determinism Above Convenience**: the same `ae.lock` always produces the same build. Resolution is **Minimal Version Selection (MVS)** — no SAT solver, no version "solve": every dependency gets the minimum version that satisfies all declared requirements, and the lockfile records the result.
+1. **Determinism Above Convenience**: the same `ae.lock` always produces the same build. Resolution is **Minimal Version Selection (MVS)** — no SAT solver, no version "solve": every dependency gets the minimum version that satisfies all declared requirements, and the lockfile records the result. [R:packages.mvs-determinism]
 2. **One Tool, One Command Away**: everything lives in the single `ae` executable (`new`, `add`, `remove`, `update`, `publish`); a new user completes a CLI app with 2 dependencies in 5 minutes (M3.6 acceptance).
-3. **Content Is What Counts**: every registry artifact is addressed and verified by content hash; a mirror or registry serving different bytes for the same hash is a hard error.
+3. **Content Is What Counts**: every registry artifact is addressed and verified by content hash; a mirror or registry serving different bytes for the same hash is a hard error. [R:packages.content-addressed]
 4. **The Build Knows Its Inputs**: dependency sources (registry, git, path) feed the existing interface-summary/cache machinery (M3.5) — a package is a compilation unit with a manifest, not a parallel build system.
 
 ### Non-Goals (this cycle):
@@ -65,7 +65,7 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 - Requirements are aggregated by package name over the whole graph before a registry version is chosen: a diamond where one dependent asks `>=0.1` and another `>=0.1.1` resolves to `0.1.1` — neither edge's local minimum nor an error. Path dependencies stay pinned to the version in their manifest and do not participate in registry selection.
 - Unsatisfiable registry requirement sets are rejected with the package name, every collected requirement and its declaring manifest, and the candidate versions considered.
 - One name, one version: two manifests declaring the same package name at different versions are rejected, naming both manifests — a program cannot link two versions of one package, and the second copy would otherwise silently shadow the first. The same name at the same version reached through different paths is tolerated; each copy compiles from its own sources. A path package and a registry package with the same name are duplicate identities and are rejected even when their versions match.
-- Selection: for each package, take the **minimum version satisfying every requirement** that mentions it. The lockfile pins exactly these.
+- Selection: for each package, take the **minimum version satisfying every requirement** that mentions it. The lockfile pins exactly these. [R:packages.resolution]
 - `ae update` re-resolves and rewrites the lock (bumping within ranges); `ae add pkg@ver` adds the requirement and resolves in the same pass.
 
 ## 5. Registry

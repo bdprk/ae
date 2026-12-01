@@ -1,3 +1,4 @@
+// covers: R:modules.loading, R:modules.visibility, R:modules.interface-summary, R:manifest.tables, R:manifest.dependencies, R:lockfile.format, R:lockfile.determinism, R:lockfile.verification-compat, R:packages.mvs-determinism, R:packages.content-addressed, R:packages.resolution
 use "@calc";
 
 fn main() {

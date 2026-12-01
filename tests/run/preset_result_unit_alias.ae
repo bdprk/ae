@@ -1,3 +1,4 @@
+// covers: R:errors.propagation-boundary
 fn done(flag: bool) -> Result[(), string] {
     if flag {
         return Result[(), string]::Ok(());

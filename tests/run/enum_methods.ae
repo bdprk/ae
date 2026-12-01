@@ -1,3 +1,4 @@
+// covers: R:patterns.enum-rules, R:methods.inherent-impl
 enum Color { Red, Green, Blue, Custom(string) }
 
 impl Color {
