@@ -1,0 +1,15 @@
+// B2: an empty vector literal in a struct field takes the field's element type.
+struct Words {
+    items: Vec[string],
+}
+
+struct Numbers {
+    items: Vec[i64],
+}
+
+fn main() {
+    let w = Words { items: Vec[] };
+    let n = Numbers { items: Vec[] };
+    print(len(w.items));
+    print(len(n.items));
+}

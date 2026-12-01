@@ -342,7 +342,18 @@ impl<'a> Parser<'a> {
                 for field in fields {
                     let next = self.tokens.partition_point(|token| token.offset < field.name_range.end);
                     let (slot, expected) = self.constructor_field(sid, &field.name, &values, Some(self.tokens[next].offset))?;
-                    let (value, actual) = self.lower_scalar_body_expression(&field.value, slots)?;
+                    // B2: an empty vector literal in a struct field takes its
+                    // element type from the declared field type.
+                    let (value, actual) = if let ExpressionKind::Vector(elements) = &field.value.kind
+                        && elements.is_empty()
+                        && let Type::Vector(_) = expected
+                    {
+                        self.seek_scalar_offset(field.value.range.start);
+                        let (line, column) = self.position();
+                        (Expr::VecLit(Vec::new(), expected, line, column), expected)
+                    } else {
+                        self.lower_scalar_body_expression(&field.value, slots)?
+                    };
                     let (value, actual) = self.coerce_to_fn(value, actual, expected, &format!("field '{}'", field.name))?;
                     self.check_field_value_type(&field.name, expected, actual, Some(&field.value.range))?;
                     // An owned field value moves into the struct: the literal
