@@ -29,6 +29,18 @@ fn collect(root: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn pure_route_accepts_every_accepted_program() {
+    // The pure lowering recurses over nested expressions and generic bodies;
+    // a dedicated large stack keeps the whole accepted corpus a passing test
+    // instead of a harness stack overflow (the same guard the frontend uses).
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(pure_route_corpus)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn pure_route_corpus() {
     let mut paths = Vec::new();
     collect(&repo_path("examples"), &mut paths);
     collect(&repo_path("std"), &mut paths);
