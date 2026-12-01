@@ -256,3 +256,26 @@ fn c016_partial_field_moves_keep_disjoint_fields() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(normalized(&out.stdout), "alpha\nbeta\n3\n");
 }
+
+/// C017: `Bytes` is a nominal struct over `Vec[u8]`: a value does not
+/// interchange with `Vec[u8]` or `String`, and the checked conversion keeps
+/// the UTF-8 boundary.
+#[test]
+fn c017_bytes_is_nominal_and_utf8_checked() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (case, expected) in [
+        ("bytes_not_vec.ae", "the annotation says Vec[u8], but the initializer is Bytes"),
+        ("bytes_not_string.ae", "the annotation says string, but the initializer is Bytes"),
+    ] {
+        let path = root.join("tests").join("ui").join(case);
+        let out = run(&[std::ffi::OsStr::new("check"), path.as_os_str()]);
+        assert_eq!(out.status.code(), Some(1), "{case}: {}", normalized(&out.stderr));
+        let stderr = normalized(&out.stderr);
+        assert!(stderr.contains(expected), "{case}: expected '{expected}', got {stderr}");
+    }
+
+    let fixture = root.join("tests").join("run").join("bytes_nominal.ae");
+    let out = run(&[std::ffi::OsStr::new("run"), fixture.as_os_str()]);
+    assert_eq!(out.status.code(), Some(0), "{}", normalized(&out.stderr));
+    assert_eq!(normalized(&out.stdout), "true\n2\nhi\nfalse\ninvalid UTF-8\n");
+}

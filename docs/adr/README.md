@@ -12,6 +12,7 @@ The active decision set for the 1.0 language surface:
 | [0248](0248-1.0-scope-and-compatibility.md) | 1.0 scope and compatibility promise |
 | [0249](0249-closure-storage-fn-traits.md) | Closure storage and `Fn` traits |
 | [0250](0250-partial-moves-per-field-drop-flags.md) | Partial moves and per-field drop flags |
+| [0251](0251-nominal-bytes-newtype.md) | `Bytes` is a nominal struct over `Vec[u8]` |
 
 Older decision records are historical and archived outside the repository
 (`process-archive/history/adr-20261201/`). New decisions should be a small

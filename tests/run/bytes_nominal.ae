@@ -1,0 +1,22 @@
+// B5/D2: the nominal `Bytes` surface. Construction from text and from the
+// builtin `Vec[i64]` reader, the byte readers, the UTF-8-checked conversion
+// and an invalid buffer that must stay rejected.
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let empty = bytes_new();
+    print(bytes_is_empty(&empty));
+
+    let raw = vec[104, 105];
+    let from_raw = bytes_from_i64_vec(&raw);
+    print(bytes_length(&from_raw));
+    print(bytes_as_text(&from_raw));
+
+    let bad_raw = vec[255];
+    let bad = bytes_from_i64_vec(&bad_raw);
+    print(bytes_is_utf8(&bad));
+    match bytes_to_string(bad) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+}
