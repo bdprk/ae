@@ -1290,7 +1290,7 @@ fn ownership_join_field_move_and_overwrite_release_are_enforced() {
             "    print(q);\n",
             "    print(p.b);\n",
             "}\n"
-        ), "cannot use field 'b' because it was moved"),
+        ), "cannot read owned field 'b' after a partial move"),
     ];
     for (source, message) in cases {
         let path = std::env::temp_dir().join(format!(
