@@ -31,6 +31,7 @@ The rule for changes:
 | C011 | A shift count that is negative or at/past the width traps at its position | `c011_shift_count_out_of_range_traps` |
 | C012 | `as` truncates two's complement; a constant out of range is a compile diagnostic | `c012_integer_cast_truncates` |
 | C013 | Binary operands and call arguments evaluate left to right | `c013_evaluation_order_is_left_to_right` |
+| C014 | `?` propagation releases live locals exactly once before publishing the error | `c014_question_propagation_drops_locals_once` |
 
 Not yet frozen (tracked by their own milestones): the diagnostic *codes*
 (`E0xxx`) beyond the ones already asserted in `tests/ui`, the exact float
