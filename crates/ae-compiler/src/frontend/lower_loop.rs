@@ -185,9 +185,10 @@ impl<'a> Parser<'a> {
                 body: vec![Statement::Break],
             },
         ];
-        let mut loop_body = Vec::with_capacity(2);
-        loop_body.push(Statement::Declare(item_slot, call));
-        loop_body.push(Statement::Match(item_slot, option_ty, arms));
+        let loop_body = vec![
+            Statement::Declare(item_slot, call),
+            Statement::Match(item_slot, option_ty, arms),
+        ];
         result.push(Statement::While(Expr::BoolLit(true), loop_body));
         Ok(())
     }
