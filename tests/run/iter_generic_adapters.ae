@@ -1,0 +1,13 @@
+// B6: generic map/filter/take adapters instantiate per element type.
+use "../../std/core/iter.ae";
+
+fn double(x: i64) -> i64 { return x * 2; }
+fn even(x: i64) -> bool { return x % 2 == 0; }
+fn main() {
+    let doubled = iter_map[i64](Vec[1, 2, 3], double);
+    print(doubled[2]);
+    let evens = iter_filter[i64](Vec[1, 2, 3, 4], even);
+    print(len(evens));
+    let first = iter_take[i64](&doubled, 2);
+    print(len(first));
+}

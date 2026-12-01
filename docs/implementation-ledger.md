@@ -1757,6 +1757,10 @@ Slice 220 (**S4.2/B6 adapters**). `std/core/iter.ae` adds `vec_map`, `vec_filter
 `iter_adapters.ae` pins all three on legacy, `--pure` and `--interp`. For-desugaring and
 generic element adapters remain.
 
+Slice 222 (**S4.2/B6 generic adapters**). `iter_map[T]`, `iter_filter[T]` and
+`iter_take[T]` are generic function-pointer adapters; `iter_generic_adapters.ae` pins the i64
+instantiations on legacy, `--pure` and `--interp`. For-desugaring remains the last B6 rung.
+
 Slice 210 (**S3.3: `ae bench`**). `ae bench [project]` resolves its input like `ae check`
 (package directory, `ae.toml`, a single `.ae` file, or the nearest manifest), compiles and
 runs every `benches/*.ae` program (or the named file) through the normal run path, and prints
