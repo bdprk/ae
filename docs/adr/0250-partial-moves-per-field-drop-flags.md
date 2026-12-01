@@ -1,6 +1,6 @@
 # ADR-0250: Partial moves and per-field drop flags
 
-- Status: Accepted; narrow rung implemented
+- Status: Implemented (Dual platform); narrow rung implemented
 - Date: 2026-12-01
 - Associated Milestone: S1 (language stabilization), B4 / P3.3 (M2.2.04–05)
 
