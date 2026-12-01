@@ -10,6 +10,8 @@ const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree
        ae check --json [source.ae|project]
        ae check --render [source.ae|project]
        ae fmt [--check] <source.ae|directory>
+       ae clean
+       ae vet [source.ae|project]
        ae test [source.ae|project] [filter] [--interp]
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
@@ -840,9 +842,9 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 30] = [
+    const COMMANDS: [&str; 32] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-ast", "emit-tokens", "run", "build", "test",
-        "fmt", "cache", "new", "init", "update", "deps", "version", "doc", "explain",
+        "fmt", "cache", "clean", "vet", "new", "init", "update", "deps", "version", "doc", "explain",
         "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
@@ -919,6 +921,43 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(0);
     }
     if cmd == "cache" { return cache_command(args.get(1), args.get(2)).map_err(Failure::from); }
+    if cmd == "clean" {
+        if args.len() != 1 { return Err(Failure::usage("usage: ae clean")); }
+        return cache_command(Some(&OsString::from("clear")), None).map_err(Failure::from);
+    }
+    if cmd == "vet" {
+        if args.len() > 2 { return Err(Failure::usage("usage: ae vet [source.ae|project]")); }
+        let input = match args.get(1) {
+            Some(input) => PathBuf::from(input),
+            None => package::discover_manifest()?,
+        };
+        let entry = package::entry_path(&input)?;
+        let target = if input.is_dir() {
+            input.join("src")
+        } else if input.file_name().is_some_and(|name| name == "ae.toml") {
+            input.parent().unwrap_or(Path::new(".")).join("src")
+        } else {
+            input.clone()
+        };
+        let files = if target.is_dir() {
+            let mut files = Vec::new();
+            collect_ae_files(&target, &mut files)?;
+            files
+        } else {
+            vec![target]
+        };
+        let mut bad = 0usize;
+        for file in &files {
+            if fmt::fmt_check_path(file)? {
+                eprintln!("would reformat {}", file.display());
+                bad += 1;
+            }
+        }
+        if bad > 0 { return Ok(1); }
+        frontend::check_path_with_imports(&entry.path, &entry.imports)?;
+        println!("vet: ok ({} file(s))", files.len());
+        return Ok(0);
+    }
     if cmd == "fmt" {
         let mut check = false;
         let mut rest: Vec<&OsString> = Vec::new();
