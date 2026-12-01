@@ -1977,6 +1977,29 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                     _ => {}
                 }
             }
+            Statement::DeclareFromElement { dest: id, element_move, .. } => {
+                let ElementMove { source, index, elem_ty, line, column, .. } = element_move;
+                // ADR-0250 vector rung: copy the element into the new binding
+                // and zero only that slot. The vector's length and its other
+                // elements stay valid; its release skips the zeroed slot, so
+                // the moved bytes are freed exactly once by the destination.
+                out.push_str(&format!("    if (!v{source}.data) ae_fail(\"use of moved vector\", {line}, {column});\n"));
+                let i = emit_expr(index, out, next, false, ctx);
+                match elem_ty {
+                    Type::String => out.push_str(&format!(
+                        "    ae_string v{id} = ae_strvec_take(&v{source}, {}, {line}, {column});\n",
+                        i.text
+                    )),
+                    _ => {
+                        let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                        out.push_str(&format!(
+                            "    {c_elem} v{id};\n    ae_gvec_take_elem(&v{source}, {}, &v{id}, sizeof(v{id}), {line}, {column});\n",
+                            i.text
+                        ));
+                    }
+                }
+                null_moves(out, &i.moves, ctx);
+            }
             Statement::Array(id, values, elem_ty) => {
                 let items: Vec<_> = values.iter().map(|e| emit_expr(e, out, next, false, ctx).text).collect();
                 out.push_str(&format!("    {} v{id}[{}] = {{", c_output::c_type_field(*elem_ty, ctx), items.len()));

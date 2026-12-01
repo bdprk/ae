@@ -233,6 +233,16 @@ impl<'a> Parser<'a> {
                         } else {
                             None
                         };
+                    // ADR-0250 vector rung: `let dest = v[i]` moves one
+                    // owned element out of a local vector. The element read
+                    // lowered as a view above; the binding's type is the
+                    // owned element type and only that slot is forfeited.
+                    let element_move = if forfeit_source.is_none() {
+                        self.element_move_from_value(&value)?
+                    } else {
+                        None
+                    };
+                    let ty = element_move.as_ref().map(|moved| moved.elem_ty).unwrap_or(ty);
                     // Binding an owned value moves it: the new slot owns what
                     // the old one did, and later reads of the source fail with
                     // E0102 (the typed route's rule).
@@ -243,8 +253,14 @@ impl<'a> Parser<'a> {
                         }
                     // Views borrow their base: `let w = v[0];` registers the vector so a
                     // later `pop(v)`/`push(v, ..)` is rejected while `w` can
-                    // still be read (the typed block path's rule).
-                    self.record_borrow_bases(&value);
+                    // still be read (the typed block path's rule). An element
+                    // move registers no container borrow: the moved slot is
+                    // forfeited, not aliased, and further disjoint element
+                    // moves stay possible.
+                    match &element_move {
+                        Some(moved) => self.record_borrow_bases(&moved.index),
+                        None => self.record_borrow_bases(&value),
+                    }
                     self.check_view_binding(*mutable, ty)?;
                     // A view read through a raw pointer borrows a heap slot:
                     // using it directly (print, compare, a borrow argument)
@@ -262,13 +278,18 @@ impl<'a> Parser<'a> {
                     if !matches!(&value, Expr::DerefPtr(..)) {
                         self.check_borrowed_binding(ty)?;
                     }
-                    let statement = match forfeit_source {
-                        Some((source, field_name, field_ty)) => Statement::DeclareFromField {
+                    let statement = match (forfeit_source, element_move) {
+                        (Some((source, field_name, field_ty)), _) => Statement::DeclareFromField {
                             dest: slot,
                             value,
                             field_move: FieldMove { source, field: field_name, field_ty },
                         },
-                        None => Statement::Declare(slot, value),
+                        (None, Some(element_move)) => Statement::DeclareFromElement {
+                            dest: slot,
+                            value,
+                            element_move,
+                        },
+                        (None, None) => Statement::Declare(slot, value),
                     };
                     (statement, ty)
                 };
@@ -620,6 +641,9 @@ impl<'a> Parser<'a> {
                         self.error_at(target.range.start, &format!("cannot assign to '{name}' because it was moved in the same statement")).with_code("E0102"), slot)));
                 }
                 self.moved.remove(&slot);
+                // The fresh value owns all its places again: a reassigned
+                // vector/struct has no moved fields or elements left.
+                self.partial_moves.clear(slot);
                 let value = if let Some(op) = compound {
                     let lhs = Expr::Variable(slot, ty, line, column);
                     Expr::Binary(Box::new(lhs), op, Box::new(rhs), line, column, ty)
@@ -1114,6 +1138,80 @@ impl<'a> Parser<'a> {
         defn.fields.iter().position(|(n, _)| n == name)
             .map(|fidx| defn.fields[fidx].1)
             .ok_or_else(|| self.fail(&format!("struct '{}' has no field '{}'", defn.name, name)))
+    }
+
+    /// ADR-0250 vector rung: recognise `let dest = source[index]` where the
+    /// element is owned and the source is a local vector value (not a
+    /// `&vec` view and not a field of a borrowed receiver). Records the
+    /// partial element move on the source so a whole-vector move, a moved
+    /// slot's read, or a second dynamic move is rejected. Copy elements and
+    /// borrowed vectors return `None`, keeping the existing read/copy shape.
+    pub(super) fn element_move_from_value(&mut self, value: &Expr) -> Result<Option<ElementMove>, ae_span::Diagnostic> {
+        let (source, index, elem_ty, line, column, source_ty) = match value {
+            Expr::StrVecIndex(source, index, line, column, false) => {
+                (*source, index.as_ref(), Type::String, *line, *column, Type::Vector(self.ctx.intern_vector_elem(Type::String)))
+            }
+            Expr::VecIndex(source, index, line, column, false, elem_ty) if self.is_owned(*elem_ty) => {
+                (*source, index.as_ref(), *elem_ty, *line, *column, Type::Vector(self.ctx.intern_vector_elem(*elem_ty)))
+            }
+            _ => return Ok(None),
+        };
+        if self.moved.contains(&source) {
+            return Err(moved_value_hint(self.binding_label(
+                self.fail(&format!("cannot move an element of v{source} because the vector was moved")).with_code("E0102"), source)));
+        }
+        if self.partial_moves.is_partial(source) {
+            // A constant index can be proven disjoint from earlier constant
+            // moves; a dynamic index cannot, and a dynamic earlier move
+            // could have taken any slot.
+            match index {
+                Expr::Number(index) if self.partial_moves.element_moved(source, *index) => {
+                    return Err(self.fail("cannot move a vector element because it was already moved"));
+                }
+                Expr::Number(_) if self.partial_moves.dynamic_element_moved(source) => {
+                    return Err(self.fail("cannot move a vector element after a dynamic element move; the slot cannot be proven distinct"));
+                }
+                Expr::Number(_) => {}
+                _ => {
+                    return Err(self.fail("cannot move a vector element through a dynamic index after another element move; the slot cannot be proven distinct"));
+                }
+            }
+        }
+        if self.is_borrowed(source) {
+            return Err(self.fail("cannot move a vector element while the vector is borrowed"));
+        }
+        let constant_index = match index {
+            Expr::Number(index) => Some(*index),
+            _ => None,
+        };
+        self.partial_moves.record_element(source, constant_index);
+        Ok(Some(ElementMove {
+            source,
+            source_ty,
+            index: Box::new(index.clone()),
+            elem_ty,
+            line,
+            column,
+        }))
+    }
+
+    /// A read of `source[index]` after an element move: the moved constant
+    /// slot is a use after move; a dynamic read cannot be proven disjoint
+    /// from any moved slot. Other constant slots stay readable.
+    pub(super) fn check_partial_element_read(&self, source: usize, index: &Expr) -> Result<(), ae_span::Diagnostic> {
+        if !self.partial_moves.elements_moved(source) {
+            return Ok(());
+        }
+        match index {
+            Expr::Number(index) if self.partial_moves.element_moved(source, *index) => {
+                Err(self.fail("cannot use a vector element because it was moved"))
+            }
+            Expr::Number(_) if self.partial_moves.dynamic_element_moved(source) => {
+                Err(self.fail("cannot read a vector element after a dynamic element move; the slot cannot be proven distinct"))
+            }
+            Expr::Number(_) => Ok(()),
+            _ => Err(self.fail("cannot read a vector element through a dynamic index after an element move; the slot cannot be proven distinct")),
+        }
     }
 
 }
