@@ -292,20 +292,22 @@ impl TypeDisplay for Type {
             Type::String => "string".to_owned(),
             Type::StrView => "string view".to_owned(),
             // Generic containers (ADR-0235): one spelling from the interned
-            // element type, whatever it is.
-            Type::Vector(id) => format!("vec[{}]", ctx.vector_elem(id).name(ctx)),
-            Type::VectorRef(id) => format!("&vec[{}]", ctx.vector_elem(id).name(ctx)),
+            // element type, whatever it is. `Vec`/`Map` are the 1.0 canonical
+            // spellings (roadmap D3); the 0.x lowercase forms remain parseable
+            // in old editions but never appear in diagnostics.
+            Type::Vector(id) => format!("Vec[{}]", ctx.vector_elem(id).name(ctx)),
+            Type::VectorRef(id) => format!("&Vec[{}]", ctx.vector_elem(id).name(ctx)),
             Type::Slice(id) => format!("&[{}]", ctx.slice_elem(id).name(ctx)),
             Type::SliceMut(id) => format!("&mut [{}]", ctx.slice_elem(id).name(ctx)),
             Type::MapOf(id) => {
                 let (k, v) = ctx.map_types(id);
-                format!("map[{}, {}]", k.name(ctx), v.name(ctx))
+                format!("Map[{}, {}]", k.name(ctx), v.name(ctx))
             }
             // A read-only borrow of a map (ADR-0245): same layout, the `&`
             // keeps the header from copying or releasing.
             Type::MapRef(id) => {
                 let (k, v) = ctx.map_types(id);
-                format!("&map[{}, {}]", k.name(ctx), v.name(ctx))
+                format!("&Map[{}, {}]", k.name(ctx), v.name(ctx))
             }
             Type::ArrayOf(elem, n) => format!("&[{}; {n}]", ctx.array_elem(elem).name(ctx)),
             Type::Struct(id) => format!("struct #{}", id),
@@ -1526,21 +1528,21 @@ mod tests {
         let mut ctx = CompileContext::new();
         let int = ctx.intern_vector_elem(Type::Int(IntTy::I64));
         let number = Type::Vector(int);
-        assert_eq!(number.name(&ctx), "vec[i64]");
+        assert_eq!(number.name(&ctx), "Vec[i64]");
         assert_eq!(c_output::c_type_field(number, &ctx), "ae_gvec");
         assert!(number.owned(), "a vector owns its storage");
         let text = ctx.intern_vector_elem(Type::String);
-        assert_eq!(Type::Vector(text).name(&ctx), "vec[string]");
+        assert_eq!(Type::Vector(text).name(&ctx), "Vec[string]");
         assert_eq!(c_output::c_type_field(Type::Vector(text), &ctx), "ae_strvec");
         let float = ctx.intern_vector_elem(Type::Float(FloatTy::F64));
         assert_eq!(c_output::c_type_field(Type::Vector(float), &ctx), "ae_gvec");
         let view = Type::VectorRef(text);
-        assert_eq!(view.name(&ctx), "&vec[string]");
+        assert_eq!(view.name(&ctx), "&Vec[string]");
         assert_eq!(c_output::c_type_field(view, &ctx), "const ae_strvec *");
         assert!(!view.owned(), "a borrow owns nothing");
         let bool_id = ctx.intern_vector_elem(Type::Bool);
         let bool_vec = Type::Vector(bool_id);
-        assert_eq!(bool_vec.name(&ctx), "vec[bool]");
+        assert_eq!(bool_vec.name(&ctx), "Vec[bool]");
         assert_eq!(c_output::vector_family(&ctx, bool_id), "ae_gvec");
         assert_eq!(bool_vec.c_temp(&ctx), "ae_gvec ");
     }
@@ -1552,12 +1554,12 @@ mod tests {
         let mut ctx = CompileContext::new();
         let m_int_id = ctx.intern_map_types(Type::String, Type::Int(IntTy::I64));
         let m_int = Type::MapOf(m_int_id);
-        assert_eq!(m_int.name(&ctx), "map[string, i64]");
+        assert_eq!(m_int.name(&ctx), "Map[string, i64]");
         assert_eq!(c_output::map_family(&ctx, m_int_id), "ae_map");
         assert!(m_int.owned(), "a map owns its storage");
         let m_f64_id = ctx.intern_map_types(Type::String, Type::Float(FloatTy::F64));
         let m_f64 = Type::MapOf(m_f64_id);
-        assert_eq!(m_f64.name(&ctx), "map[string, f64]");
+        assert_eq!(m_f64.name(&ctx), "Map[string, f64]");
         assert_eq!(c_output::map_family(&ctx, m_f64_id), "ae_mapf");
         assert_eq!(ctx.find_map_types(Type::String, Type::Float(FloatTy::F64)), Some(m_f64_id));
 
