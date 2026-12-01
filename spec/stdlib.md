@@ -52,6 +52,23 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 4. `examples/` migrates per slice; the Go-comparison set (M1.13) runs only after the last alias is gone.
 5. Performance gate (M1.14): map/text/sum workloads after migration must be within 10% of the pre-freeze baseline (benchmark report per change batch).
 
+## 4a. Implemented 1.0 surfaces (2026-12-01)
+
+- `std/alloc/bytes.ae` — `Bytes` byte buffer (`bytes_new`, `bytes_from_text`,
+  `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`), backed by a
+  native `Vec[u8]` since B5 rung 2.
+- `std/alloc/allocator.ae` — the `Allocator` contract, `SystemAllocator` and
+  the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*`
+  runtime bridge.
+- `std/std/time.ae` — wall-clock `now_seconds`/`now_millis`, `Instant`
+  (`instant_now`, `elapsed_millis`, `elapsed_seconds`) and the
+  `Duration` value helpers; `std/core/time.ae` owns the `Duration` type.
+- `std/std/io/reader.ae` — the chunked `ByteReader` and concrete `BufReader`
+  with `read`/`read_line`/`eof`; `std/std/io/file_reader.ae` adds a file
+  cursor.
+- `std/core/iter.ae` — the `Iterator` trait, `Range` struct and the advancing
+  `Range` surface (`next_value`, `remaining`, `collect_remaining`).
+
 ## 5. Acceptance Criteria
 
 | From | Criterion |
