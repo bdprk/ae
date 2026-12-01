@@ -43,7 +43,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 ## 1.0-blocking entries (current → target → corpus → migration)
 
 ### B1. P2.4 container spelling: `vec[T]` → `Vec[T]`, `map[K,V]` → `Map[K,V]`
-- **Current:** lowercase container spellings are the only spelling; `Type::Vector`/`MapOf` are interned compiler types.
+- **Current:** the canonical `Vec[T]`/`Map[K, V]` spellings are accepted in every type position and `Vec[...]` literals; 0.x editions still accept the lowercase source spellings with a deprecation warning, and edition 2026 requires the canonical forms.
 - **Target:** `Vec[T]`/`Map[K,V]` (and `[T; N]`, `&[T]`) as the 1.0 spelling; lowercase forms remain only in `edition = "0.x"`.
 - **Corpus:** `vec[` appears 173 times in 58 files; `map[` appears 34 times in 17 files (tests/run + examples + std).
 - **Migration:** edition `2026` accepts only the new spelling; `ae fix --migrate` rewrites `vec[`→`Vec[`, `map[`→`Map[` and inserts the edition line. Old editions keep the lowercase spelling (deprecation warning), so the corpus can migrate in batches.
@@ -94,14 +94,14 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 
 ### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
 - **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64|bool|f64]` (std wrapper `std/std/sync/chan.ae`, fixtures `chan_bool.ae` and `chan_f64.ae`; f64 rides the exact IEEE-754 bit pattern through `std/std/sync/bits.ae`), `Arc[i64|bool|f64|atomic]` (std wrapper `std/std/sync/arc.ae`, fixture `arc_generic.ae`), `Mutex[i64|bool|f64|atomic]` with the typed value+lock facade in `std/std/sync/mutex.ae` (a `shared[i64]` value box plus the OS mutex handle; fixtures `mutex_wrappers.ae` and `mutex_generic.ae`)); other payloads still require the runtime widening. `shared` is process-lifetime; mutex is an OS handle.
-- **Target:** generic payloads for every `Chan[T]`/`Arc[T]`/`Mutex[T]` with `Send`/`Sync` bounds.
-- **Corpus:** `chan_` used in 3 files, `task_`/`scope_`/`pool_` in 4 files — small, migratable.
-- **Migration:** `ae fix --migrate` rewrites `chan_new` → `Chan[i64]::new` style once the type lands; the old builtins become deprecated for one edition.
+- **Target:** freeze the canonical scalar/handle families as the 1.0 surface: `Chan[i64|bool|f64]`, `Arc[i64|bool|f64|atomic]` and `Mutex[i64|bool|f64]`. Arbitrary owned payloads and explicit `Send`/`Sync` bounds are additive 1.x work; adding them later accepts more programs and does not change a 1.0 call site.
+- **Corpus:** `chan_` used in 3 files, `task_`/`scope_`/`pool_` in 4 files — small.
+- **Migration:** none for 1.0 source; the canonical spellings are already accepted. A future widening may add `Chan[T]` instantiations without deprecating the scalar forms.
 - **1.0 surface complete (2026-12-02):** the canonical spellings are accepted with the existing i64/copy-handle runtime families; `Chan[f64]` and the typed `Mutex[i64|bool|f64]` value+lock facade round-trip exact scalar values over the frozen primitives; widening payloads to arbitrary owned types and `Send`/`Sync` enforcement are additive 1.x work.
 
 ### B8. P4.5 package manager: MVS solver + registry + offline
 - **Current:** path dependencies, local-directory registries and plain `http://` sparse-index registries work end to end: `ae publish` writes `<name>-<version>.aepkg` plus `<name>.index`, dependency tables accept `{ registry = "<dir|http URL>", version = "<range>" }`, the resolver selects the minimum satisfying version (MVS), verifies SHA-256 after download, and pins it in the lock. `ae vendor` copies path and local-registry archives for a source drop. The requirement parser accepts caret, tilde, `>=`/`>`/`<`/`<=` and exact ranges.
-- **Target:** local-directory registry resolution including diamond MVS is the 1.0 surface; HTTP registry transport, signing and git dependencies move to 1.x. `--offline` is a hard no-network mode on `check`/`build`/`run`/`test`: an unlocked `http://` registry fails with `offline mode: registry '<url>' is not cached; run ae update without --offline`, a locked build reads only the SHA-256-verified cache, a missing or tampered pinned archive fails closed, and local directory registries remain usable.
+- **Target:** local-directory and plain-`http://` static registries, diamond MVS, `ae publish`, `ae vendor` and the exact offline contract are the 1.0 surface. `--offline` is a hard no-network mode on `check`/`build`/`run`/`test`: an unlocked `http://` registry fails with `offline mode: registry '<url>' is not cached; run ae update without --offline`, a locked build reads only the SHA-256-verified cache, a missing or tampered pinned archive fails closed, and local directory registries remain usable. HTTPS/TLS, proxies, signing, yanking and git dependencies are 1.x.
 - **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
 - **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
 - **Evidence (2026-12-02):** `tests/execution.rs::offline_check_rejects_unlocked_http_registry_without_connecting` uses a loopback HTTP fixture and asserts the offline diagnostic with zero accepted connections; `http_registry_dependency_is_consumed` runs a locked `--offline` build after its server is gone; `tests/package_integrity_m3307.rs` pins the missing/tampered pinned-archive failures.
