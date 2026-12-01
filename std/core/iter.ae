@@ -97,3 +97,34 @@ pub fn vec_take(values: &Vec[i64], count: i64) -> Vec[i64] {
     }
     return out;
 }
+
+// Generic element adapters: the function-pointer parameter makes them
+// monomorphic at each explicit instantiation.
+pub fn iter_map[T](values: Vec[T], transform: fn(T) -> T) -> Vec[T] {
+    var out: Vec[T] = Vec[];
+    for value in values {
+        push(out, transform(value));
+    }
+    return out;
+}
+
+pub fn iter_filter[T](values: Vec[T], keep: fn(T) -> bool) -> Vec[T] {
+    var out: Vec[T] = Vec[];
+    for value in values {
+        if keep(value) {
+            push(out, value);
+        }
+    }
+    return out;
+}
+
+pub fn iter_take[T](values: &Vec[T], count: i64) -> Vec[T] {
+    var out: Vec[T] = Vec[];
+    var taken = 0;
+    for value in values {
+        if taken >= count { break; }
+        push(out, value);
+        taken = taken + 1;
+    }
+    return out;
+}

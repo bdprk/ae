@@ -81,7 +81,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** `Iterator` trait + `for` desugaring to `Iterator::next`; adapters in `core::iter`.
 - **Corpus:** `for` statements are everywhere; desugaring must be behavior-identical.
 - **Migration:** none for source; `for` keeps its spelling.
-- **Rung landed (2026-12-01):** `iterator_surface.ae` pins advancement, the remaining count and `collect_remaining`; `vec_map`/`vec_filter`/`vec_take` add function-pointer adapters (`iter_adapters.ae`). For-desugaring and generic element adapters remain.
+- **Rung landed (2026-12-01):** `iterator_surface.ae` pins advancement, the remaining count and `collect_remaining`; `vec_map`/`vec_filter`/`vec_take` add function-pointer adapters (`iter_adapters.ae`) and `iter_map`/`iter_filter`/`iter_take` are the generic element forms (`iter_generic_adapters.ae`). For-desugaring remains.
 
 ### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
 - **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]`, `Mutex[T]`); `shared` is process-lifetime; mutex is an OS handle.
