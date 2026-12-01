@@ -71,7 +71,7 @@ impl Parser<'_> {
         if let Some(&concrete) = self.subst.get(&name) { return Ok(concrete); }
         if let Some(ty) = scalar_type(&name) { return Ok(ty); }
         match name.as_str() {
-            "string" => Ok(Type::String),
+            "string" | "String" => Ok(Type::String),
             // The copy-semantics cell handle (spec/concurrency.md §8): a
             // parameter typed `atomic` shares the caller's cell.
             "atomic" => Ok(Type::Atomic),

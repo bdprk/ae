@@ -6,7 +6,7 @@ fn main() {
     print(v.length());
     print(v.is_empty());
     print(v.capacity());
-    let s = String::new();
+    let s = StringRecord::new();
     print(s.length());
     print(s.is_empty());
 }
