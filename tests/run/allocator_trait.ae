@@ -1,0 +1,13 @@
+// B9: the Allocator contract's system call surface over the runtime bridge.
+use "../../std/alloc/allocator.ae";
+
+fn main() {
+    unsafe {
+        let block = allocator_alloc(32, 8);
+        *block = 11;
+        *block = block.deref() + 4;
+        print(block.deref());
+        allocator_free(block);
+    }
+    print("allocator ok");
+}
