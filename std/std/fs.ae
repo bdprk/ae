@@ -122,3 +122,16 @@ pub fn read_to_string(path: &string) -> ReadResult {
         }
     }
 }
+
+// The D2 `fs::read` spelling: the whole file as Bytes.
+pub fn read(path: &string) -> ByteReadResult {
+    let result = try_read_file_bytes(path, 0, 9223372036854775807);
+    match result {
+        BytesResult::Ok(data) => {
+            return ByteReadResult::Ok(bytes_from_i64_vec(&data));
+        }
+        BytesResult::Err(reason) => {
+            return ByteReadResult::Err("" + reason);
+        }
+    }
+}
