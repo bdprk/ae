@@ -408,9 +408,12 @@ impl Parser<'_> {
             }
         let fty = self.named_type()?;
         // Payloads may carry scalars, strings, vectors, function pointers,
-        // or previously declared enums (no struct or recursive enum layouts).
-        if !matches!(fty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..)) {
-            return Err(self.fail("enum variant payloads must be i64, bool, f64, string, vec, vec[string], enum, or a type parameter"));
+        // previously declared enums, and (S4.2/B5) a direct owned struct.
+        // Struct payloads stay flat: a payload names a complete type, not a
+        // recursive/generic layout, and declaration order makes self-containing
+        // cycles impossible.
+        if !matches!(fty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..) | Type::Struct(_)) {
+            return Err(self.fail("enum variant payloads must be i64, bool, f64, string, vec, vec[string], enum, struct, or a type parameter"));
         }
         Ok(Payload::Concrete(fty))
     }

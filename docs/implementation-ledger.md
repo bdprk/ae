@@ -1836,3 +1836,15 @@ dependencies instead of taking the old pin. `spec/packages.md` §2/§5 and `spec
 document the v1 local directory registry, and
 `local_registry_dependency_is_consumed_and_locked` covers publish → registry dependency →
 run → update → rerun.
+
+Slice 223 (**S4.2/B5: owned struct enum payloads and `Bytes` results**). A user enum
+declaration now accepts a direct owned struct payload (`enum ByteReadResult { Ok(Bytes),
+Err(string) }`). The legacy C layout pass emits a payload struct's typedef and
+release/forfeit helpers before the enum that stores it, while the pure-MIR backend's enum
+union/helpers and the interpreter's `Val::Enum` release already handled struct payloads;
+pattern bindings stay read-only struct views, so the matched enum keeps ownership. The
+payload gate still rejects anything that is not a complete declared type (the flat-payload
+rule). `std/alloc/bytes.ae` adds `bytes_from_i64_vec` (a `while` copy from the builtin's
+`Vec[i64]`), `std/std/fs.ae` adds `ByteReadResult`/`read_bytes_value`, and
+`enum_struct_payload.ae` / `fs_read_bytes_value.ae` pin construction, matching and a
+byte-exact read on legacy, `--pure` and `--interp`.
