@@ -1831,7 +1831,7 @@ fn for_in_iterates_vector_elements_by_value() {
     for source in [
         "fn main() { let v = vec[1]; for x in v { x = 2; } }",
         "fn main() { let v = vec[1]; for x in v { let w = v; } }",
-        "fn make(n: i64) -> vec { var v = vec[]; for i in 1..n + 1 { push(v, i); } return v; } fn main() { for x in make(3) { print(x); } }",
+        "fn make(n: i64) -> vec { var v = vec[]; for i in 1..n + 1 { push(v, i); } return v; } fn main() { var v = vec[1, 2]; for x in v[0] { print(x); } }",
         "fn main() { for x in 5 { print(x); } }",
         "fn f(v: &vec) -> i64 { var t = 0; for x in v { t = t + x; } return t; } fn main() { print(f(&vec[1])); }",
     ] {
@@ -12685,7 +12685,7 @@ fn capability_fixtures_match_across_backends() {
     fn lines(bytes: &[u8]) -> String {
         String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
     }
-    for name in ["iter_helpers", "method_fn_param", "borrow_args", "alloc_containers", "map_empty_len", "borrow_container_args", "container_spelling"] {
+    for name in ["iter_helpers", "method_fn_param", "borrow_args", "alloc_containers", "map_empty_len", "borrow_container_args", "container_spelling", "for_call_iterable"] {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests")
             .join("run")

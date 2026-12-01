@@ -1,0 +1,34 @@
+// tests/run/for_call_iterable.ae
+// A `for` loop iterates a call result: a value that is not a bare place is
+// materialized into a hidden local, the loop reads `len` and indexes through
+// that local, and the temporary is released once the loop ends (ADR-0250).
+// Before this slice only a variable, a field or a slice parameter could be
+// iterated, so `for k in keys(m)` needed a hand-written `let ks = ...` first.
+
+fn tens() -> vec[i64] {
+    return vec[10, 20, 30];
+}
+
+fn main() {
+    var counts = map_new();
+    counts["only"] = 1;
+    for k in keys(counts) {
+        print(k);
+    }
+
+    for x in tens() {
+        print(x);
+    }
+
+    var total = 0;
+    for x in tens() {
+        total = total + x;
+    }
+    print(total);
+
+    // The temporary is released at loop exit, so a second loop over a fresh
+    // call works and nothing is double-freed.
+    for i in vec[1, 1, 1] {
+        print(i);
+    }
+}

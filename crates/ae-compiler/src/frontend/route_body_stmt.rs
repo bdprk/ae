@@ -373,10 +373,14 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                 // diagnostic instead of denying the body.
                 && matches!(iterable.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))
                     | ae_syntax::expression::ExpressionKind::Call { .. }
+                    // A vector literal (`for x in vec[1, 2, 3]`) is a temporary
+                    // the lowering materializes like a call result.
+                    | ae_syntax::expression::ExpressionKind::Vector(_)
                     // A field iterable (`for x in self.parts`) routes: the
                     // lowering checks the shape (a vector field) itself.
                     | ae_syntax::expression::ExpressionKind::Field { .. })
                 && (matches!(iterable.kind, ae_syntax::expression::ExpressionKind::Call { .. }
+                    | ae_syntax::expression::ExpressionKind::Vector(_)
                     | ae_syntax::expression::ExpressionKind::Field { .. })
                     || resolved.scalar_reads.get(&iterable.range.start)
                         .is_some_and(|id| resolved.vector_definitions.contains(id) || resolved.token_cursor_definitions.contains(id))
