@@ -646,6 +646,20 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(statement.range.end);
                     return Err(self.fail("a closure cannot be returned: it has no storage, and its captures live in this frame"));
                 }
+                // B2: a returned empty vector literal takes its element type
+                // from the declared return type (`fn f() -> Vec[string] { return Vec[]; }`).
+                if let ae_syntax::expression::ExpressionKind::Vector(elements) = &value.kind
+                    && elements.is_empty()
+                    && let Type::Vector(_) = self.return_type
+                {
+                    self.seek_scalar_offset(value.range.start);
+                    let (line, column) = self.position();
+                    self.seek_scalar_offset(statement.range.end);
+                    return Ok(Statement::Return(
+                        Expr::VecLit(Vec::new(), self.return_type, line, column),
+                        self.live_owned(),
+                    ));
+                }
                 let (lowered, ty) = self.lower_scalar_body_expression(value, slots)?;
                 if let Some(impl_fn_id) = self.impl_fn_id
                     && let Some(info) = self.generics.impl_fns.get(&impl_fn_id).cloned()

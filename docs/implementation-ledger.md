@@ -1765,8 +1765,9 @@ next B7 rung.
 Slice 214 (**S1.B/B2 first rung: `Vec[]` argument inference**). An empty vector literal in
 argument position now takes its element type from the parameter (`take(Vec[])` for
 `Vec[string]`/`Vec[i64]`) instead of defaulting to i64 and failing the call check.
-`empty_vec_inference.ae` pins the accepted shape on legacy, `--pure` and `--interp`; nested
-inference and empty locals remain the next B2 rung.
+`empty_vec_inference.ae` and `empty_vec_return.ae` pin the accepted shapes on legacy,
+`--pure` and `--interp` (arguments and returns); nested inference and empty locals remain
+the next B2 rung.
 
 Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
 `ae.toml` declares edition 0.1/0.2 and whose source still uses `vec`/`map[...]` now prints one
