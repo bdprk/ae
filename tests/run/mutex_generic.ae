@@ -1,0 +1,29 @@
+// B7: the typed Mutex[T] facade keeps one scalar behind a value + lock handle.
+use "../../std/std/sync/mutex.ae";
+
+fn bump(m: &Mutex[i64], by: i64) -> i64 {
+    let next = mutex_i64_get(m) + by;
+    mutex_i64_set(m, next);
+    return next;
+}
+
+fn main() {
+    let counter = mutex_i64_new(1);
+    print(mutex_i64_get(&counter));
+    print(bump(&counter, 2));
+
+    let flag = mutex_bool_new(true);
+    print(mutex_bool_get(&flag));
+    mutex_bool_set(&flag, false);
+    print(mutex_bool_get(&flag));
+
+    let ratio = mutex_f64_new(1.5);
+    print(mutex_f64_get(&ratio));
+    mutex_f64_set(&ratio, 3.25);
+    print(mutex_f64_get(&ratio));
+
+    // A copy shares the value box and the lock.
+    let alias = counter;
+    mutex_i64_set(&alias, 41);
+    print(mutex_i64_get(&counter));
+}

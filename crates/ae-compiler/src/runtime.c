@@ -30,6 +30,19 @@
 // spec/unsafe.md 2.4 states the contract; the compiler cannot check it.
 #define AE_PTR_READ(place) (*(place))
 #define AE_PTR_WRITE(place, ...) (*(place) = (__VA_ARGS__))
+// ---- Generic sync bit transport (B7) ---------------------------------------
+// `Chan[f64]` and `Mutex[f64]` ride the i64 runtime families: these helpers
+// move the exact IEEE-754 bit pattern, where a numeric cast would round.
+static inline int64_t ae_f64_bits(double value) {
+    int64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+static inline double ae_bits_f64(int64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
 // ---- Output (ADR-55) --------------------------------------------------------
 // A console decodes the bytes it receives with its own output code page (936 on
 // a Chinese Windows), so raw UTF-8 showed up there as unrelated characters.

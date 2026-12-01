@@ -194,6 +194,19 @@ static inline double ae_f64_from_i64(int64_t value, size_t line, size_t column) 
     }
     return (double)value;
 }
+// B7: bit-preserving f64 <-> i64 transport for payloads that ride the i64
+// runtime families (`Chan[f64]`, `Mutex[f64]`). memcpy moves the exact
+// IEEE-754 bit pattern; a numeric cast would round and lose NaN payloads.
+static inline int64_t ae_f64_bits(double value) {
+    int64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+static inline double ae_bits_f64(int64_t bits) {
+    double value;
+    memcpy(&value, &bits, sizeof value);
+    return value;
+}
 static inline uint32_t ae_u32_to_char(uint32_t value, size_t line, size_t column) {
     // A char is a Unicode scalar value: surrogates and anything past U+10FFFF
     // are rejected rather than reinterpreted.
