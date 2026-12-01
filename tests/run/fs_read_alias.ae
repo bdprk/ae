@@ -1,4 +1,5 @@
 // B5: fs::read returns the whole file as Bytes.
+use "../../std/alloc/bytes.ae";
 use "../../std/std/fs.ae";
 
 fn main() {
@@ -6,7 +7,7 @@ fn main() {
     let _w = write_text(path, "xyz");
     let got = read(path);
     match got {
-        ByteReadResult::Ok(data) => { print(data.length()); }
+        ByteReadResult::Ok(data) => { print(bytes_length(&data)); }
         ByteReadResult::Err(reason) => { print(reason); }
     }
     let _r = remove(path);

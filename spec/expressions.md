@@ -316,8 +316,9 @@ A call argument may borrow a place instead of moving or copying it:
 
 The following are not implemented and must not be inferred from this chapter:
 generic iterator objects (`dyn Iterator`, user `Iterator` implementations as
-`for` sources), a compiler-level `String` type distinct from `string`, full
-`Bytes` as a compiler type, operator overloading, user-defined `Deref`/`Index`
+`for` sources), a nominal `String` type distinct from `string`, a nominal
+`Bytes` newtype (the compiler type name is an alias of `Vec[u8]`), operator
+overloading, user-defined `Deref`/`Index`
 traits, `if`/`match` expressions, `?` in expression position, and implicit
 numeric conversions. `std/core/iter.ae` has an `Iterator` trait and concrete
 `Range`/vector adapters, and `std/alloc/bytes.ae` has a `Bytes` value type over
