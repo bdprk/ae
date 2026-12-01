@@ -1,0 +1,14 @@
+// B7 first rung: the canonical generic concurrency spellings map onto the
+// existing i64/copy-handle runtime families.
+fn ping(c: Chan[i64]) -> i64 {
+    return 1;
+}
+
+fn main() {
+    let channel: Chan[i64] = chan_new(1);
+    print(ping(channel));
+    let arc: Arc[i64] = shared_new(5);
+    print(shared_get(arc));
+    let lock: Mutex[i64] = mutex_new();
+    print(1);
+}

@@ -1747,6 +1747,13 @@ site warns once (`ae: warning: '<name>' is unstable and outside the 1.0 compatib
 promise`) without changing stdout or exit codes. `stability_attributes.ae` pins the accepted
 surface. Feature gates (`#![feature]`) remain the next S1.D.2 rung.
 
+Slice 213 (**S1.B/B7 first rung: generic concurrency spellings**). The parser accepts
+`Chan[T]`, `Arc[T]` and `Mutex[T]` in type positions and maps them onto the existing runtime
+families: `Chan[i64]`, `Arc[i64|bool|f64|atomic]` (the `shared` copy handle) and `Mutex[T]`
+(the OS handle). `concurrency_spellings.ae` compiles and runs the three spellings on both
+compiled backends; widening the payload types and adding `Send`/`Sync` bounds remain the
+next B7 rung.
+
 Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
 `ae.toml` declares edition 0.1/0.2 and whose source still uses `vec`/`map[...]` now prints one
 `ae: warning: <file>: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and

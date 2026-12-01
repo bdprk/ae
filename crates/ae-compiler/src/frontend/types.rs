@@ -118,6 +118,30 @@ impl Parser<'_> {
                 let elem_ty = self.parse_vector_element_type()?;
                 Ok(Type::Vector(self.ctx.intern_vector_elem(elem_ty)))
             }
+            // B7 spellings: `Chan[T]`, `Arc[T]`, `Mutex[T]`. The runtime types
+            // are still the i64/copy-handle families; the generic spelling is
+            // accepted so user code can migrate before the runtime widens.
+            "Chan" => {
+                self.take(Kind::LBracket)?;
+                let _elem = self.named_type()?;
+                self.take(Kind::RBracket)?;
+                Ok(Type::Chan)
+            }
+            "Arc" => {
+                self.take(Kind::LBracket)?;
+                let elem = self.named_type()?;
+                self.take(Kind::RBracket)?;
+                if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::Atomic) {
+                    return Err(self.fail("Arc[T] in this rung requires a copy-semantics element type (i64, bool, f64, or atomic)"));
+                }
+                Ok(Type::Shared(self.ctx.intern_shared(elem)))
+            }
+            "Mutex" => {
+                self.take(Kind::LBracket)?;
+                let _elem = self.named_type()?;
+                self.take(Kind::RBracket)?;
+                Ok(Type::Mutex)
+            }
             "map" | "Map" => {
                 if name == "map" && self.ctx.current_edition().requires_canonical_containers() {
                     return Err(self.fail("the lowercase 'map' spelling is not available in edition 2026; write 'Map[K, V]' (run `ae fix --migrate` to rewrite old sources)"));
