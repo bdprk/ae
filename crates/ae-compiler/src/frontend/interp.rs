@@ -2625,8 +2625,14 @@ fn eval_expr(
                     Kind::Pipe => Ok(Val::Int(x | y)),
                     Kind::Caret => Ok(Val::Int(x ^ y)),
                     Kind::Amp => Ok(Val::Int(x & y)),
-                    Kind::Shl => Ok(Val::Int(x.wrapping_shl((y as u32) & 63))),
-                    Kind::Shr => Ok(Val::Int(x.wrapping_shr((y as u32) & 63))),
+                    Kind::Shl => {
+                        let s = y.valid_shift().ok_or_else(|| trap("shift count out of range", *line, *col))?;
+                        Ok(Val::Int(x.wrapping_shl(s)))
+                    }
+                    Kind::Shr => {
+                        let s = y.valid_shift().ok_or_else(|| trap("shift count out of range", *line, *col))?;
+                        Ok(Val::Int(x.wrapping_shr(s)))
+                    }
                     Kind::Percent => {
                         if y == 0 { return Err(trap("division by zero", *line, *col)); }
                         x.checked_rem(y).map(Val::Int).ok_or_else(|| trap("integer overflow", *line, *col))

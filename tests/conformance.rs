@@ -160,3 +160,43 @@ fn c010_drop_order_is_reverse_declaration() {
     assert_eq!(out.status.code(), Some(0));
     assert_eq!(normalized(&out.stdout), "0\n2\n1\n");
 }
+
+/// C011: a shift count at or past the bit width traps with its position; a
+/// negative count does too. (A masked shift was x86-only wrapping semantics.)
+#[test]
+fn c011_shift_count_out_of_range_traps() {
+    let dir = case_dir("c011");
+    let path = write_case(&dir, "c011.ae", "fn main() { var n = 1; var k = 64; print(n << k); }\n");
+    let out = run(&[std::ffi::OsStr::new("run"), path.as_os_str()]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(normalized(&out.stderr), "ae:1:44: shift count out of range\n");
+}
+
+/// C012: `as` between integer widths truncates two's complement; a constant
+/// operand outside the destination range is a compile-time diagnostic.
+#[test]
+fn c012_integer_cast_truncates() {
+    let dir = case_dir("c012");
+    let path = write_case(&dir, "c012.ae", "fn main() { var v = 300; print(v as u8); var w = -1; print(w as u8); }\n");
+    let out = run(&[std::ffi::OsStr::new("run"), path.as_os_str()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(normalized(&out.stdout), "44\n255\n");
+    let constant = write_case(&dir, "c012b.ae", "fn main() { print(300 as u8); }\n");
+    let rejected = run(&[std::ffi::OsStr::new("check"), constant.as_os_str()]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(normalized(&rejected.stderr).contains("out of range for 'u8'"), "{}", normalized(&rejected.stderr));
+}
+
+/// C013: binary operands and call arguments evaluate left to right.
+#[test]
+fn c013_evaluation_order_is_left_to_right() {
+    let dir = case_dir("c013");
+    let path = write_case(
+        &dir,
+        "c013.ae",
+        "fn side(v: i64) -> i64 { print(v); return v; }\nfn main() { let s = side(1) + side(2); print(s); }\n",
+    );
+    let out = run(&[std::ffi::OsStr::new("run"), path.as_os_str()]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(normalized(&out.stdout), "1\n2\n3\n");
+}

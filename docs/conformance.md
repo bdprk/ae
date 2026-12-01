@@ -28,6 +28,9 @@ The rule for changes:
 | C008 | Command-line misuse exits 2, distinct from a rejected program (exit 1) | `c008_usage_errors_exit_two` |
 | C009 | A non-exhaustive `match` is rejected naming the uncovered variant | `c009_match_exhaustiveness_diagnostic` |
 | C010 | Owned values are released in reverse declaration order at scope exit | `c010_drop_order_is_reverse_declaration` |
+| C011 | A shift count that is negative or at/past the width traps at its position | `c011_shift_count_out_of_range_traps` |
+| C012 | `as` truncates two's complement; a constant out of range is a compile diagnostic | `c012_integer_cast_truncates` |
+| C013 | Binary operands and call arguments evaluate left to right | `c013_evaluation_order_is_left_to_right` |
 
 Not yet frozen (tracked by their own milestones): the diagnostic *codes*
 (`E0xxx`) beyond the ones already asserted in `tests/ui`, the exact float

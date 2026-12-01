@@ -1591,3 +1591,15 @@ stays clean on the generated C. Fixture `tests/run/compound_call_string.ae` prin
 `hellohello!` / `24` on legacy, `--pure` and under sanitizers; test
 `compound_append_of_a_call_borrowing_the_target` pins it. Gates: execution 393/393, pure
 corpus 247/247, route ratchet 0/0.
+
+Slice 190 (**S1.C freeze work: shift semantics fixed, semantics index and conformance cases**).
+Writing the S1.C semantics index exposed a real spec deviation: the legacy C backend lowered
+`i64` shifts as `(uint64_t)a << (b & 63)`, so `1 << 64` silently returned 1 on x86 (masked
+count) instead of trapping as `spec/types.md` §2.1.1 requires; the pure backend and the
+interpreter already trapped, and the MIR constant folder and one interpreter path also masked.
+All four sites now agree: checked `ae_shl`/`ae_shr` for i64 in the legacy runtime, no folding
+of out-of-range constant shifts, and a trap from both interpreter paths (`shift count out of
+range`, positioned). C011 pins it. C012 pins `as` truncation (300 as u8 = 44, -1 as u8 = 255)
+and the constant-range diagnostic; C013 pins left-to-right evaluation. `spec/semantics.md`
+indexes the frozen rules (integers, floats, evaluation order, drop order, panic policy, UTF-8,
+C ABI) and maps them to the conformance cases; `docs/conformance.md` gains C011-C013.
