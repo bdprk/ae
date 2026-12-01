@@ -1,0 +1,40 @@
+// A struct field may hold a vector. `Buf` wraps one, and the whole
+// lifecycle rides the body route: a literal in the field, a bound vector
+// moved into it (ADR-0252), a `&self` method reading through the field, a
+// `&mut self` method pushing into it, a by-value parameter, a return, and a
+// temporary passed straight into a call. The element type is a real one
+// (`string`), so each release walks the field.
+struct Buf {
+    data: vec[string],
+}
+
+impl Buf {
+    fn size(&self) -> i64 {
+        return len(self.data);
+    }
+
+    fn append(&mut self, piece: string) -> () {
+        push(self.data, piece);
+    }
+}
+
+fn build() -> Buf {
+    let words = vec["a", "bb", "ccc"];
+    return Buf { data: words };
+}
+
+fn take(b: Buf) -> i64 {
+    return len(b.data);
+}
+
+fn main() {
+    var b = build();
+    print(b.size());
+    print(len(b.data));
+    b.append("dddd");
+    print(b.size());
+    print(b.data[3]);
+    var moved = Buf { data: vec["x", "y"] };
+    print(take(moved));
+    print(take(Buf { data: vec["z"] }));
+}

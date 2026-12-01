@@ -194,6 +194,32 @@ different workload. None of them changes an accepted program, a signature or a f
 - **Owner / slice.** line A, slice `S1.B-2` (spelling half; the `TypeSpelling`/`Type`
   unification is §2.5).
 
+### 2.7 ADR-0252 — a method without `->` returns unit; a struct field may hold a vector
+
+- **Current behaviour (before the slice).** An inherent impl method that wrote no return
+  type returned `i64`: `fn bump(&mut self) { self.n = self.n + 1; }` registered as
+  `fn(&mut T) -> i64`, so calling it as a statement (`s.bump();`) was rejected with
+  `a statement that only calls a function must end with '?' to propagate its result`,
+  while `-> ()` on the same method compiled. A free function already defaults to unit, so
+  the language had two defaults for one question.
+- **Target behaviour.** A method that writes no return type returns unit, the same rule as
+  a free function; `drop` keeps its special signature check and is unaffected. This is a
+  **source-breaking** change for a program that omitted `->` on a method and used its
+  result: that program must write the type it meant. No file in the corpus does (the only
+  arrow-less methods are the four `drop` impls), and the wrong default was also what made
+  statement-position method calls unusable.
+- **Second half, additive.** A struct field may hold a vector, and a bound vector moves
+  into it (`Buf { data: words }`): the construction's owned-field release already walks a
+  `vec` field, so the only missing piece was the body route's field-value gate. Returning,
+  passing and mutating such a struct all work; no existing program changes.
+- **Corpus impact.** 0 of 601 files break under the new method default; `tests/run/
+  method_unit_return.ae` pins the statement form and `tests/run/struct_vec_field.ae` pins
+  the container field.
+- **Migration.** `ae fix --migrate` will rewrite an arrow-less method that returns a value
+  by adding the `-> i64` it used to get implicitly.
+- **Owner / slice.** line A, slice `S1.B-3` (inference defaults) with the container field
+  on line D (`S4.2`).
+
 ---
 
 ## 3. `FREEZE` entries

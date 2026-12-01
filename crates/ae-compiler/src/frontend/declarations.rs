@@ -679,10 +679,12 @@ impl Parser<'_> {
             let ret = if *self.current() == Kind::Arrow {
                 self.pos += 1;
                 self.return_annotation()?
-            } else if method == "drop" {
-                Type::Unit
             } else {
-                Type::Int(IntTy::I64)
+                // A method that writes no return type returns unit, exactly as
+                // a free function does. The old i64 default made
+                // `fn bump(&mut self)` callable only as a value, so the plain
+                // statement `s.bump();` reported "must end with '?'" (ADR-0252).
+                Type::Unit
             };
             // A borrow may not be returned: the receiver's borrow ends with the
             // call, so anything it points at would be owned by the caller's
