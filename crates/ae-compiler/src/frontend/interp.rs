@@ -557,6 +557,19 @@ fn eval_stmts(
                     Err(f) => return f,
                 }
             }
+            Statement::DeclareForfeit(id, expr, source, _) => {
+                // ADR-0250 rung 1: the field read clones its value into the
+                // destination; the source binding is invalidated whole. The
+                // interpreter's release pass treats a Moved slot as empty, so
+                // the moved bytes are freed exactly once (by the destination).
+                match eval_expr(env, expr, locals, caller_locals, false) {
+                    Ok(v) => {
+                        locals.insert(*id, v);
+                        locals.insert(*source, Val::Moved);
+                    }
+                    Err(f) => return f,
+                }
+            }
             Statement::Assign(id, expr, release_old) => {
                 let v = match eval_expr(env, expr, locals, caller_locals, true) {
                     Ok(v) => v,

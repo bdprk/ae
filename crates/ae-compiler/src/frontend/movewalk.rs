@@ -259,6 +259,17 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
             if violation.is_none() { moved.revive(*id); }
             violation
         }
+        // ADR-0250 rung 1: the field read is a read of the source binding;
+        // the move forfeits the whole source slot (the conservative rung), so
+        // the drop pass elides its release. The destination is a fresh slot.
+        Statement::DeclareForfeit(id, expr, source, _) => {
+            let violation = walk_expr(expr, moved);
+            if violation.is_none() {
+                moved.mark(*source);
+                moved.revive(*id);
+            }
+            violation
+        }
         Statement::Assign(id, expr, _) => {
             // The right side evaluates first, then the slot is overwritten —
             // a re-assignment clears the slot's moved state. The right side
@@ -753,6 +764,20 @@ mod tests {
     fn owned_field_assignment_consumes_its_value() {
         let statement = Statement::FieldStore(1, vec![("value".to_owned(), Type::String)], Type::String, Expr::Variable(2, Type::String, 0, 0), Type::Struct(0));
         assert_eq!(statement_move_effects(&statement).moved, vec![2]);
+    }
+
+    #[test]
+    fn forfeit_declaration_consumes_the_source_root() {
+        // ADR-0250 rung 1: `let v3 = v2.name;` moves the field and forfeits
+        // the whole source binding, so the drop pass sees v2 moved.
+        let expr = Expr::Field(
+            Box::new(Expr::Variable(2, Type::Struct(0), 0, 0)),
+            "name".to_owned(),
+            Type::String,
+        );
+        let effects = statement_move_effects(&Statement::DeclareForfeit(3, expr, 2, Type::Struct(0)));
+        assert_eq!(effects.moved, vec![2]);
+        assert_eq!(effects.revived, vec![3]);
     }
 
     #[test]
