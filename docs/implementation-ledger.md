@@ -1752,6 +1752,11 @@ gains an inherent `impl Range` with `next_value(&mut self) -> Option[i64]` (adva
 remaining count and collection on legacy and `--pure`. For-desugaring and adapters remain the
 next rungs.
 
+Slice 220 (**S4.2/B6 adapters**). `std/core/iter.ae` adds `vec_map`, `vec_filter` and
+`vec_take` over `Vec[i64]` using function-pointer parameters, so no closure storage is needed;
+`iter_adapters.ae` pins all three on legacy, `--pure` and `--interp`. For-desugaring and
+generic element adapters remain.
+
 Slice 210 (**S3.3: `ae bench`**). `ae bench [project]` resolves its input like `ae check`
 (package directory, `ae.toml`, a single `.ae` file, or the nearest manifest), compiles and
 runs every `benches/*.ae` program (or the named file) through the normal run path, and prints

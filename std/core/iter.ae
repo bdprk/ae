@@ -67,3 +67,33 @@ pub fn range_next(r: &mut Range) -> Option[i64] {
 pub fn range_collect(r: &mut Range) -> Vec[i64] {
     return r.collect_remaining();
 }
+// Adapters over i64 vectors (B6): function-pointer forms, so they need no
+// closure storage and run identically on every backend.
+pub fn vec_map(values: Vec[i64], transform: fn(i64) -> i64) -> Vec[i64] {
+    var out = Vec[];
+    for value in values {
+        push(out, transform(value));
+    }
+    return out;
+}
+
+pub fn vec_filter(values: Vec[i64], keep: fn(i64) -> bool) -> Vec[i64] {
+    var out = Vec[];
+    for value in values {
+        if keep(value) {
+            push(out, value);
+        }
+    }
+    return out;
+}
+
+pub fn vec_take(values: &Vec[i64], count: i64) -> Vec[i64] {
+    var out = Vec[];
+    var taken = 0;
+    for value in values {
+        if taken >= count { break; }
+        push(out, value);
+        taken = taken + 1;
+    }
+    return out;
+}
