@@ -36,7 +36,7 @@ posix = "1.0"
 
 - `[package]` requires `name` (lowercase, `[a-z0-9_-]`, ≤64 bytes), `version` (three-number semver, no prerelease in this cycle), and the `ae` floor.
 - A path dependency table accepts `path` and an optional `version` range. Supported spellings: bare `0.3`/`^0.3` (caret: `0.3.0` through `0.3.9`, not `0.4.0`), `~0.3.1` (patch-level: `0.3.1` through `0.3.x`), `>=0.3`, `>0.3`, `<1.0`, `<=1.0`, and `=0.3.1`. Resolution rejects a dependency whose manifest version falls outside the range, naming the alias, the requirement and the version found; unknown dependency keys are rejected rather than ignored.
-- A registry dependency is `{ registry = "<dir>", version = "<range>" }`: `registry` names a v1 local registry directory (relative to the declaring manifest's directory, or absolute) and `version` is required. `registry` cannot be combined with `path` or `archive`. Resolution selects the minimum matching `<alias>-<version>.aepkg` and pins the archive path and SHA-256 in `ae.lock`. Git deps pin a `rev` (branch/tag names are rejected — the lockfile must be reproducible without consulting the remote's mutable state); path deps are for in-repo development and are **rejected in `publish`**.
+- A registry dependency is `{ registry = "<dir>", version = "<range>" }`: `registry` names a v1 local registry directory (relative to the declaring manifest's directory, or absolute) and `version` is required. `registry` cannot be combined with `path` or `archive`. Resolution collects every range for the alias across the dependency graph and selects the minimum `<alias>-<version>.aepkg` satisfying all of them (MVS), then pins the archive path and SHA-256 in `ae.lock`; an unsatisfiable set fails naming the package, each requirement and the candidate versions considered. Git deps pin a `rev` (branch/tag names are rejected — the lockfile must be reproducible without consulting the remote's mutable state); path deps are for in-repo development and are **rejected in `publish`**.
 - Platform-conditional dependencies select per target; the condition subset is `{windows, unix, x86_64, arm64}` until M7 needs more.
 
 Pass a package directory or its ae.toml path to check, run, build, emit-c, emit-tree, emit-cfg, or emit-mir. Omit the source argument to use the nearest ae.toml in the working directory or its parents. The entry is src/main.ae relative to the manifest. check --json and run --interp use the same entry. The ae field accepts a major.minor floor with optional patch. Local path dependencies can appear in a target table. The native toolchain selects tables for its own OS and architecture. Conflicting declarations for the same active alias are rejected. Build with local dependencies requires a current ae.lock.
@@ -62,13 +62,15 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 ## 4. Resolution (MVS)
 
 - Input: the root manifest plus, for each candidate version, its own requirements — transitively, cycle-checked (dependency cycles are rejected at resolution with the cycle path).
-- One name, one version: two manifests declaring the same package name at different versions are rejected, naming both manifests — a program cannot link two versions of one package, and the second copy would otherwise silently shadow the first. The same name at the same version reached through different paths is tolerated; each copy compiles from its own sources.
+- Requirements are aggregated by package name over the whole graph before a registry version is chosen: a diamond where one dependent asks `>=0.1` and another `>=0.1.1` resolves to `0.1.1` — neither edge's local minimum nor an error. Path dependencies stay pinned to the version in their manifest and do not participate in registry selection.
+- Unsatisfiable registry requirement sets are rejected with the package name, every collected requirement and its declaring manifest, and the candidate versions considered.
+- One name, one version: two manifests declaring the same package name at different versions are rejected, naming both manifests — a program cannot link two versions of one package, and the second copy would otherwise silently shadow the first. The same name at the same version reached through different paths is tolerated; each copy compiles from its own sources. A path package and a registry package with the same name are duplicate identities and are rejected even when their versions match.
 - Selection: for each package, take the **minimum version satisfying every requirement** that mentions it. The lockfile pins exactly these.
 - `ae update` re-resolves and rewrites the lock (bumping within ranges); `ae add pkg@ver` adds the requirement and resolves in the same pass.
 
 ## 5. Registry
 
-- **v1 local directory**: `ae publish [project] --registry <dir>` packs the package's ae files + manifest (no `target/`, no lock) into `<dir>/<name>-<version>.aepkg`; path deps and missing fields fail. A dependency table consumes the same directory with `{ registry = "<dir>", version = "<range>" }`. Resolution scans `<alias>-<version>.aepkg`, keeps the versions satisfying the range, selects the minimum matching version (MVS), and pins the archive path and SHA-256 in `ae.lock`; later builds verify the bytes before extraction.
+- **v1 local directory**: `ae publish [project] --registry <dir>` packs the package's ae files + manifest (no `target/`, no lock) into `<dir>/<name>-<version>.aepkg`; path deps and missing fields fail. A dependency table consumes the same directory with `{ registry = "<dir>", version = "<range>" }`. Resolution scans `<alias>-<version>.aepkg`, keeps the versions satisfying every requirement collected for that alias, selects the minimum matching version (MVS), and pins the archive path and SHA-256 in `ae.lock`; later builds verify the bytes before extraction.
 - **Future static index + object storage**: the index maps `name` → sorted list of `(version, requirements, content hash, storage key)`; artifacts are immutable blobs, and publishing appends to the index.
 - Signing and revocation policies land with the registry prototype (M3.6) and follow the plan's security posture; until signing exists, the content hash is the only trust anchor and the registry URL is pinned in the lockfile.
 
@@ -76,7 +78,7 @@ For local packages, ae update loads the application and writes ae.lock atomicall
 
 | Situation | Behavior |
 |---|---|
-| Unsatisfiable requirements | Rejected at resolution: the two requirements, the versions each admits, and the dependents that carry them |
+| Unsatisfiable requirements | Rejected at resolution naming the package, every collected requirement with its declaring manifest, and the candidate versions considered |
 | Dependency cycle | Rejected with the cycle path |
 | Hash mismatch | Rejected before compilation, naming the package and both hashes |
 | Missing lock entry for a manifest requirement | Rejected — run `ae update`; the build never silently resolves |

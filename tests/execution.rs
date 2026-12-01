@@ -8180,6 +8180,143 @@ fn local_registry_dependency_is_consumed_and_locked() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+fn publish_registry_test_package(
+    cli: &str,
+    root: &std::path::Path,
+    registry: &std::path::Path,
+    name: &str,
+    version: &str,
+    source: &str,
+) {
+    let package = root.join(format!("{name}-{version}-src"));
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::write(package.join("ae.toml"), format!(
+        "[package]\nname = '{name}'\nversion = '{version}'\nedition = '2026'\nae = '0.1'\n"
+    )).unwrap();
+    fs::write(package.join("src/lib.ae"), source).unwrap();
+    let output = Command::new(cli)
+        .arg("publish").arg(&package).arg("--registry").arg(registry)
+        .output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+}
+
+fn write_diamond_package(
+    dir: &std::path::Path,
+    name: &str,
+    registry: &std::path::Path,
+    range: &str,
+    function: &str,
+) {
+    fs::create_dir_all(dir.join("src")).unwrap();
+    fs::write(dir.join("ae.toml"), format!(
+        "[package]\nname = '{name}'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlib = {{ registry = '{}', version = '{range}' }}\n",
+        registry.display()
+    )).unwrap();
+    fs::write(dir.join("src/lib.ae"), format!(
+        "use \"@lib\";\npub fn {function}() -> i64 {{ return version_marker(); }}\n"
+    )).unwrap();
+}
+
+#[test]
+fn diamond_registry_dependencies_resolve_to_one_mvs_version() {
+    let dir = unique_temp_dir("diamond_registry_mvs");
+    let registry = dir.join("registry");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    for (version, marker) in [("0.1.0", 100), ("0.1.1", 101), ("0.2.0", 102)] {
+        publish_registry_test_package(cli, &dir, &registry, "lib", version,
+            &format!("pub fn version_marker() -> i64 {{ return {marker}; }}\n"));
+    }
+    let a = dir.join("a");
+    let b = dir.join("b");
+    write_diamond_package(&a, "a", &registry, ">=0.1", "from_a");
+    write_diamond_package(&b, "b", &registry, ">=0.1.1", "from_b");
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"),
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\na = { path = '../a' }\nb = { path = '../b' }\n").unwrap();
+    fs::write(app.join("src/main.ae"),
+        "use \"@a\";\nuse \"@b\";\nfn main() { print(from_a()); print(from_b()); }\n").unwrap();
+    let cache = dir.join("cache");
+    let run = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "101\n101\n");
+
+    // The lock records the one aggregated MVS choice, not either edge's floor.
+    let update = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("update").output().unwrap();
+    assert!(update.status.success(), "{}", String::from_utf8_lossy(&update.stderr));
+    let lock = fs::read_to_string(app.join("ae.lock")).unwrap();
+    assert!(lock.contains("archive lib 0.1.1"), "{lock}");
+    assert!(!lock.contains("archive lib 0.1.0"), "{lock}");
+    assert!(!lock.contains("archive lib 0.2.0"), "{lock}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn diamond_registry_dependencies_reject_unsatisfiable_mvs() {
+    let dir = unique_temp_dir("diamond_registry_unsat");
+    let registry = dir.join("registry");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    for (version, marker) in [("0.1.0", 100), ("0.1.1", 101), ("0.2.0", 102)] {
+        publish_registry_test_package(cli, &dir, &registry, "lib", version,
+            &format!("pub fn version_marker() -> i64 {{ return {marker}; }}\n"));
+    }
+    let a = dir.join("a");
+    let b = dir.join("b");
+    write_diamond_package(&a, "a", &registry, "<0.1.1", "from_a");
+    write_diamond_package(&b, "b", &registry, ">=0.1.1", "from_b");
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"),
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\na = { path = '../a' }\nb = { path = '../b' }\n").unwrap();
+    fs::write(app.join("src/main.ae"),
+        "use \"@a\";\nuse \"@b\";\nfn main() { print(from_a()); print(from_b()); }\n").unwrap();
+    let cache = dir.join("cache");
+    let run = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(!run.status.success(), "an unsatisfiable diamond must fail");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("package 'lib'"), "{stderr}");
+    assert!(stderr.contains("<0.1.1"), "{stderr}");
+    assert!(stderr.contains(">=0.1.1"), "{stderr}");
+    assert!(stderr.contains("candidate versions considered"), "{stderr}");
+    for candidate in ["0.1.0", "0.1.1", "0.2.0"] {
+        assert!(stderr.contains(candidate), "missing candidate {candidate}: {stderr}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn path_and_registry_package_with_same_name_are_a_duplicate_identity() {
+    let dir = unique_temp_dir("path_registry_duplicate_identity");
+    let registry = dir.join("registry");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    publish_registry_test_package(cli, &dir, &registry, "lib", "0.1.0",
+        "pub fn version_marker() -> i64 { return 100; }\n");
+    // The dependency alias is `libreg`, but the archive declares package `lib`;
+    // renaming the archive keeps the registry scan finding it under the alias.
+    fs::copy(registry.join("lib-0.1.0.aepkg"), registry.join("libreg-0.1.0.aepkg")).unwrap();
+
+    let path_lib = dir.join("lib");
+    fs::create_dir_all(path_lib.join("src")).unwrap();
+    fs::write(path_lib.join("ae.toml"),
+        "[package]\nname = 'lib'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(path_lib.join("src/lib.ae"),
+        "pub fn version_marker() -> i64 { return 7; }\n").unwrap();
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"), format!(
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlib = {{ path = '../lib' }}\nlibreg = {{ registry = '{}', version = '0.1' }}\n",
+        registry.display()
+    )).unwrap();
+    fs::write(app.join("src/main.ae"), "fn main() { print(1); }\n").unwrap();
+    let cache = dir.join("cache");
+    let run = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(!run.status.success(), "duplicate package identity must fail");
+    let stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(stderr.contains("duplicate identity"), "{stderr}");
+    assert!(stderr.contains("'lib'"), "{stderr}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn package_manifest_selects_entry_and_validates_metadata() {
     let dir = unique_temp_dir("package_manifest");
