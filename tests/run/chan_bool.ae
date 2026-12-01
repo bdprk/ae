@@ -1,0 +1,8 @@
+// B7: Chan[bool] wrapper over the runtime channel family.
+use "../../std/std/sync/chan.ae";
+
+fn main() {
+    let channel = chan_bool_new(1);
+    chan_bool_send(channel, true);
+    print(chan_bool_recv(channel));
+}

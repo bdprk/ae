@@ -1,0 +1,17 @@
+// std/std/sync/chan.ae
+// Generic channel spellings over the i64 channel primitive (B7). Boolean
+// channels encode 0/1 in the runtime and require no heap allocation.
+
+pub fn chan_bool_new(capacity: i64) -> Chan[bool] {
+    return chan_new(capacity);
+}
+
+pub fn chan_bool_send(channel: Chan[bool], value: bool) -> () {
+    var raw = 0;
+    if value { raw = 1; }
+    let _sent = chan_send(channel, raw);
+}
+
+pub fn chan_bool_recv(channel: Chan[bool]) -> bool {
+    return chan_recv(channel) != 0;
+}
