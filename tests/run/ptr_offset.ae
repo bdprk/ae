@@ -1,3 +1,4 @@
+// covers: R:unsafe.raw-pointers, R:ub.pointer-ub
 // ADR-0209 step A: pointer arithmetic over the allocator bridge — element
 // offsets ride C's own scaling, byte offsets go through char* and back, and
 // all three views of the same buffer disagree on nothing. The extern calls

@@ -1,3 +1,4 @@
+// covers: R:expressions.propagation
 fn check_option_some() -> bool {
     let opt = Option[i64]::Some(42);
     var ok = false;

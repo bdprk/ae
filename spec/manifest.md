@@ -9,7 +9,7 @@
 `[package]`, `[dependencies]` and `[target.<selector>]`. v1 reads those three
 and ignores other top-level tables (an unknown *dependency* key is an error;
 unknown keys inside `[package]` are ignored). A 1.x refinement will warn on
-unknown keys and fail on unknown tables so typos cannot silently do nothing.
+unknown keys and fail on unknown tables so typos cannot silently do nothing. [R:manifest.tables]
 
 ```toml
 [package]
@@ -38,7 +38,7 @@ winhelper = { path = "../winhelper" }
   `0.1` and `0.2` are the pre-1.0 editions; `2026` is the 1.0 edition (S1.D.3).
   Anything else fails with the supported list.
 - `package.ae` is the minimum toolchain version; a newer installed version is
-  accepted, an older one is an error naming both versions.
+  accepted, an older one is an error naming both versions. [R:manifest.package-fields]
 - A dependency entry may be `{ path = "..." }` (relative to the manifest's
   directory, `/` separators) or `{ version = "...", archive = "..." }` for a
   cached archive. `path` and `archive` together is an error.
@@ -47,7 +47,7 @@ winhelper = { path = "../winhelper" }
 - Duplicate dependency aliases across `[dependencies]` and an active
   `[target.cfg(...)]` table are an error unless byte-identical.
 - Two packages with the same name and different versions may not be linked
-  into one program (path-graph v1 rule, M3.3.04).
+  into one program (path-graph v1 rule, M3.3.04). [R:manifest.dependencies]
 
 ## Compatibility promise (1.0)
 

@@ -1,3 +1,4 @@
+// covers: R:grammar.types-and-borrows, R:methods.receiver-resolution
 // ADR-0184: structs can be borrowed read-only.
 // `&Rect` parameters and `&self` methods read through a pointer without
 // moving the receiver, and the caller keeps every right the borrow's end

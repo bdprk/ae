@@ -16,14 +16,14 @@ impl MyVec[T] {
 
 Rules:
 - Signature: `fn drop(&mut self)` with no additional parameters and unit return type `()`.
-- Visibility: A destructor cannot be marked `pub` and **cannot be called directly** via `x.drop()` or `Type::drop(&mut x)`. Only compiler-generated drop glue may invoke it.
+- Visibility: A destructor cannot be marked `pub` and **cannot be called directly** via `x.drop()` or `Type::drop(&mut x)`. Only compiler-generated drop glue may invoke it. [R:destructors.declaration]
 - Explicit early release in safe code is performed by moving the value into a consuming function (e.g., `drop(x)`).
 
 ## 2. Execution Semantics and Order
 
 1. **Exactly-Once Guarantee**: For every initialized value of a type with a destructor, `drop(&mut self)` runs **at most once** when the value reaches a normal destruction point (scope exit, early `return`, `?` error propagation, `break`, `continue`, or overwrite by assignment).
-2. **Move Transfers Obligation**: Moving a value transfers its cleanup obligation to the destination; the moved-from source does **not** run `drop`.
-3. **Field Drop Order**: `drop(&mut self)` runs **before** the compiler automatically drops the value's owned fields in declaration order. A destructor must not manually drop fields that the compiler will subsequently drop.
+2. **Move Transfers Obligation**: Moving a value transfers its cleanup obligation to the destination; the moved-from source does **not** run `drop`. [R:destructors.exactly-once-move]
+3. **Field Drop Order**: `drop(&mut self)` runs **before** the compiler automatically drops the value's owned fields in declaration order. A destructor must not manually drop fields that the compiler will subsequently drop. [R:destructors.field-order]
 4. **Generic Instantiation**: Drop glue for a generic type `Container[T]` resolves `T`'s drop behavior statically at monomorphization time.
 
 ## 3. In-Place Element Drop (`ptr_drop_in_place`)
@@ -32,7 +32,7 @@ Containers managing raw allocations (`*mut T`) require an `unsafe` primitive to 
 
 - `unsafe { ptr_drop_in_place(p: *mut T) }`: Runs `T`'s destructor (if any) and drops `T`'s owned fields in place.
 - Preconditions (caller-enforced): `p` must be non-null, properly aligned for `T`, and point to a valid, initialized `T` that is not aliased.
-- Calling `ptr_drop_in_place` on an uninitialized or already-dropped slot is undefined behavior.
+- Calling `ptr_drop_in_place` on an uninitialized or already-dropped slot is undefined behavior. [R:destructors.ptr-drop-preconditions]
 
 ## 4. Drop-Flag Representation
 
@@ -45,4 +45,4 @@ Because a moved-from zeroed slot is not necessarily a valid `&mut self` receiver
 
 - **Exclusive Access**: `drop(&mut self)` requires exclusive access; no outstanding borrows of the value may exist at the destruction point.
 - **No Reentrancy**: A value cannot be accessed or moved again once its destructor begins executing.
-- **Abort Policy**: Panic or trap inside a destructor terminates the process immediately. Stack unwinding and recovery from a destructor trap are not supported.
+- **Abort Policy**: Panic or trap inside a destructor terminates the process immediately. Stack unwinding and recovery from a destructor trap are not supported. [R:destructors.drop-flag-safety]

@@ -1,3 +1,4 @@
+// covers: R:concurrency.channels-cancellation
 // M4.3.05, spec/concurrency.md §11: cancellation is a channel that only ever
 // closes. A cancelled receiver must never consume, so the pending value
 // reaches the next receiver, and a closed arm wins the select even when it is

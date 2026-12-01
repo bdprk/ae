@@ -1,3 +1,4 @@
+// covers: R:expressions.indexing-field-access
 // ADR-0236 rung 3: `&v[start..end]` builds a sub-slice over a window of a
 // vector, an array or an existing slice parameter. The fat pointer keeps the
 // element size and starts at the offset, so len/index/for read the window

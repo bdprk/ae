@@ -24,11 +24,11 @@ edition.
 | `ae cache [stats\|clear]` | inspect or clear the cache |
 | `ae doc [--test]` | render or test doc comments |
 | `ae lsp` | language server over stdin/stdout |
-| `ae version` | toolchain version, host and architecture |
+| `ae version` | toolchain version, host and architecture | [R:cli.stable-commands]
 
 ## Unstable commands
 
-`emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`,
+`emit-c`, `emit-pure-c`, `emit-pure-mir`, `emit-tree`, `emit-cfg`, `emit-mir`, [R:cli.emit-unstable]
 `emit-resolve`, `emit-types`, `emit-hir`, `emit-ast`, `emit-tokens`,
 `--offline` is accepted by `check`/`build`/`run`/`test`; a static `http://` index is contacted only for an unlocked resolve or `ae update`, while locked builds read the verified cache and a missing pinned archive fails closed.
 
@@ -44,7 +44,7 @@ promise.
 
 Compilation diagnostics go to stderr in `ae: file:line:column: message` form;
 program stdout is forwarded unchanged. `check --json` is the exception: its
-structured diagnostic array is the stdout payload.
+structured diagnostic array is the stdout payload. [R:cli.exit-codes-streams]
 
 ## Stability rules
 

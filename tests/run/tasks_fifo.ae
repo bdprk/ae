@@ -1,3 +1,4 @@
+// covers: R:concurrency.tasks-pools
 fn main() {
     let ex = exec_new();
     task_spawn(ex, || -> i64 {

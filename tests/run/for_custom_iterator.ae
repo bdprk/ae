@@ -1,3 +1,4 @@
+// covers: R:iterators.for-desugar
 // B6: for-in desugars any struct with an inherent next_value(&mut self).
 struct Countdown {
     current: i64,

@@ -1,3 +1,4 @@
+// covers: R:bytes.string-text
 // B5: `String` is the 1.0 spelling for owned text values.
 fn main() {
     let text: String = "hello";

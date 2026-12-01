@@ -1,3 +1,4 @@
+// covers: R:types.string-bytes, R:bytes.bytes-alias, R:bytes.no-nominal
 // B5/D2: `String` is the text spelling and `Bytes` is the compiler's
 // byte-buffer type (`Vec[u8]`). The annotations are distinct at compile time;
 // text crosses to bytes and back through the UTF-8-checked conversion.

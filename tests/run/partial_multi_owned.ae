@@ -1,3 +1,4 @@
+// covers: R:memory.moves
 // B4 rung 3: a struct with several owned fields can move one field; the
 // remaining owned fields are released by the struct's own scope exit.
 struct Pair {

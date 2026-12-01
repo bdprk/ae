@@ -5,10 +5,10 @@ Status: describes the implemented language (2026-11-20). The surface, the runtim
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **Owned Data Crosses, Nothing Else**: a thread boundary accepts owned values only. Views (`StrView`), borrows (`VecRef`, `StrVecRef`, `VecFRef`, `StructRef`, `StructMut`), and raw pointers are rejected at the `spawn` call site with a positioned diagnostic — the same proof that a borrow never outlives its frame (`borrow_view_escape`) is what makes the boundary safe.
-2. **The Thread Owns Its Captures**: a spawned closure's value captures move at the `spawn` site, exactly like a plain call's move. After `spawn`, the outer variables are moved: reading or re-spawning them is the ordinary use-after-move rejection (E0102). There is no shared stack, no escaping borrow, no detach.
+1. **Owned Values Cross; Borrows Need a Join Proof**: a thread boundary accepts owned values and copy-semantics handles. A closure may capture a borrowable value (a string view, `&vec`, `&Struct`, or cursor) by reference only when the handle is provably joined before the borrowed region ends (ADR-0215); the borrowed variables freeze like views (no write, no move) while the thread is live. A borrow that cannot be proven joined, and a raw pointer, are rejected at the `spawn` call site with a positioned diagnostic — the same proof that a borrow never outlives its frame is what makes the boundary safe. [R:concurrency.thread-boundary]
+2. **The Thread Owns Its Captures**: a spawned closure's value captures move at the `spawn` site, exactly like a plain call's move. After `spawn`, the outer variables are moved: reading or re-spawning them is the ordinary use-after-move rejection (E0102). There is no shared stack, no escaping borrow, no detach. [R:concurrency.thread-captures]
 3. **One Result, One Join**: `wait(t)` blocks until the thread finishes and returns the spawned callable's return value as an owned value. `wait` consumes the handle (a second `wait` is use-after-move). The handle is an owned value like everything else; a dropped handle without `wait` leaks the thread's slot and shows up in a leak check. The name is `wait`, not `join`: `join` is the string-vector builtin's reserved name.
-4. **Failure Propagates Through the Join**: a failure inside the thread (`ae_fail`) records itself on that thread's handle and ends only that thread; the process ends when the failure is observed — at the `wait` of that handle, after the join completes, or at process exit if the handle is never waited. The stderr line (`ae:<line>:<column>: <message>`) and the exit status (1) are the same an immediate abort produced. There is no panic, no unwinding, no catch (ADR-0217).
+4. **Failure Propagates Through the Join**: a failure inside the thread (`ae_fail`) records itself on that thread's handle and ends only that thread; the process ends when the failure is observed — at the `wait` of that handle, after the join completes, or at process exit if the handle is never waited. The stderr line (`ae:<line>:<column>: <message>`) and the exit status (1) are the same an immediate abort produced. There is no panic, no unwinding, no catch (ADR-0217). [R:concurrency.thread-failure]
 
 ### Non-Goals (this version):
 - No scoped borrows (`thread::scope`), no `Send`/`Sync` marker traits, no mutex/atomics/`Arc`, no channels, no worker pools, no detached threads in safe code.
@@ -28,8 +28,7 @@ let value = join(t);                               // blocks; returns owned i64
 
 ## 3. Capture Transfer
 
-- The spawn-site classification reuses the closure's inferred captures: a **value capture** moves its outer variable into the thread (the closure is consumed by the spawn — calling it afterwards is use-after-move); a **borrow capture** (`string` view, `&vec`, `&Struct`, tokens cursor) is rejected:
-  `spawn moves its captures into the thread; 'name' is captured by reference and cannot cross`.
+- The spawn-site classification reuses the closure's inferred captures: a **value capture** moves its outer variable into the thread (the closure is consumed by the spawn — calling it afterwards is use-after-move); a **borrow capture** (`string` view, `&vec`, `&Struct`, tokens cursor) is accepted only when the handle is provably joined before the borrowed region ends (ADR-0215). The borrowed variables freeze like views (no write, no move) while the thread is live; an unjoined handle is rejected (`the handle is not joined before this function exits`).
 - Mutating a captured container or field stays rejected where the closure is written (the closure's own rule); spawn adds nothing permissive.
 - A capture of borrowable type that the body uses as owned (the owned probe's outcome) is a value capture and moves ✓. A pointer capture (`*const T`) in an `unsafe`-constructed closure carries the spec/unsafe.md 2.4 promise across the boundary; safe code cannot construct one.
 
@@ -47,14 +46,15 @@ let value = join(t);                               // blocks; returns owned i64
 
 ## 6. Diagnostics Summary
 
-Rejections are compile-time: borrow-capture crossing (§3), non-zero visible parameters (§1 non-goal), non-callable spawn argument, use-after-move of the handle or of moved captures (E0102). Human-readable messages are not stable identifiers; no dedicated E-codes beyond the existing move rules.
+Rejections are compile-time: an unjoined borrow capture (§3), non-zero visible parameters (§1 non-goal), non-callable spawn argument, use-after-move of the handle or of moved captures (E0102). Human-readable messages are not stable identifiers; no dedicated E-codes beyond the existing move rules.
 
 ## 7. Test Matrix
 
 | # | Case | Expected |
 |---|---|---|
 | T1 | Spawn a `||` closure with one owned string capture, join, print | Runs; the capture moved; `--leak` clean |
-| T2 | Spawn with a borrow capture (`slice_view` of an outer string) | Rejected (capture by reference) |
+| T2 | Spawn with a borrow capture of an outer string, then `wait` the handle | Runs; borrowed variables stay frozen until the join (`tests/run/spawn_borrow_string.ae`) |
+| T2b | Spawn with a borrow capture whose handle is never joined | Rejected (`the handle is not joined before this function exits`) |
 | T3 | Spawn a closure with a visible parameter | Rejected (zero-parameter rule) |
 | T4 | `spawn(non_callable)` | Rejected |
 | T5 | Read a value-captured variable after `spawn` | Rejected E0102 (use after move) |
@@ -76,7 +76,7 @@ Status: target for the atomics slice — this section governs the implementation
 2. **Copy, Never Borrow**: `atomic` (the type spelling) is a copy-semantics type like the scalars — it never moves, never borrows, and no operation takes it by reference. The borrow checker's move/borrow tracking does not apply to it.
 3. **Sequentially Consistent, Always**: every operation is C11 seq_cst (`v1` has no ordering parameter). A store in one thread followed by a load in another that observed it is the release/acquire handoff M4.1.04 requires; weaker orderings are future work and would need their own evidence.
 4. **i64 Cells Only (v1)**: `cell_new(v) -> atomic` seeds a cell; `cell_load(a) -> i64`, `cell_store(a, v)`, `cell_add(a, v) -> i64` (returns the previous value), and `cell_cas(a, expect, new) -> bool` are the whole surface. The names say `cell` because `std/core/atomic.ae` — the self-hosted M1.4 model of the future standard-library surface — already owns the `atomic_` prefix. All five are reserved names.
-5. **Spawn Captures Share**: the owned-only boundary admits `atomic` captures because copying the handle into the thread's context is the sharing. Two threads capturing one handle increment the same cell.
+5. **Spawn Captures Share**: the owned-only boundary admits `atomic` captures because copying the handle into the thread's context is the sharing. Two threads capturing one handle increment the same cell. [R:concurrency.atomic]
 
 ### 8.2 Test Matrix
 
@@ -107,7 +107,7 @@ Status: target for the atomics slice — this section governs the implementation
 
 1. **`mutex` is a copy-semantics handle to one process-lifetime OS mutex.** `mutex_new()` allocates and initializes an OS mutex (`CreateMutexA` on Windows, `pthread_mutex_t` on POSIX). Copying the handle (including into `spawn` closures) shares the same mutex.
 2. **`mutex_lock(m)` returns an owned `guard`.** A `guard` is non-copyable and unlocks the mutex automatically on every scope exit (normal exit, early `return`, `break`, `continue`) via the standard `Frees` release path. Guards cannot be captured by `spawn`.
-3. **`shared_set(s, v)` requires a live `guard` in scope.** Calling `shared_set` without a live, unmoved `guard` dominating the statement is rejected at compile time.
+3. **`shared_set(s, v)` requires a live `guard` in scope.** Calling `shared_set` without a live, unmoved `guard` dominating the statement is rejected at compile time. [R:concurrency.shared-mutex]
 
 | Case | Scenario | Expected |
 |---|---|---|
@@ -141,7 +141,7 @@ Cancellation has no dedicated primitive: a **cancellation channel** is an ordina
 2. **A closed arm wins the select.** When one arm is closed and the other merely holds a value (a buffered element, or a rendezvous sender parked with its slot), `chan_select` returns the closed arm. Among two closed arms the earlier one wins. This rule is what makes cancellation lossless.
 3. **A cancelled receiver consumes nothing.** `chan_select` itself never receives; the caller receives only after the select reports the data arm. A receiver that sees the cancel arm returns and leaves the value in place, so the next receiver gets it — no duplicate delivery, no lost wakeup.
 4. **A parked receiver is cancelled within the poll interval.** A receiver parked in `chan_select` re-checks both arms about every millisecond, so `chan_close(stop)` from another thread releases it shortly after. There is no separate waiter registry, so a waiter cannot outlive a cancellation in this implementation.
-5. **A parked rendezvous sender keeps its slot.** Cancelling every receiver leaves `chan_send` parked; the value moves only when a live receiver arrives, or the data channel closes and the sender returns `false`.
+5. **A parked rendezvous sender keeps its slot.** Cancelling every receiver leaves `chan_send` parked; the value moves only when a live receiver arrives, or the data channel closes and the sender returns `false`. [R:concurrency.channels-cancellation]
 
 | Case | Scenario | Expected |
 |---|---|---|
@@ -193,7 +193,7 @@ Cancellation has no dedicated primitive: a **cancellation channel** is an ordina
 ### 13.3 Multiworker Work-Stealing Pool (`pool`, M4.2.07, ADR-0220)
 
 1. **`pool_new(workers) -> pool`** creates a multi-worker stealing pool (`1 <= workers <= 16`). `pool_spawn(p, || -> i64 { ... })` enqueues tasks across worker queues; `pool_join(p) -> i64` runs workers with cross-queue stealing until all tasks finish and returns the exact count of completed tasks.
-2. **Exactly-once execution**: under multi-worker stealing contention, every spawned task runs exactly once (`tests/run/tasks_advanced.ae`).
+2. **Exactly-once execution**: under multi-worker stealing contention, every spawned task runs exactly once (`tests/run/tasks_advanced.ae`). [R:concurrency.tasks-pools]
 
 ## 14. Controlled Clocks and Timers (`clock`, `timer`, M3.2.05 / M4.2.06, ADR-0219)
 
@@ -213,7 +213,7 @@ Cancellation has no dedicated primitive: a **cancellation channel** is an ordina
 1. **`adapter` is a copy-semantics handle to a unified readiness/completion engine.** `adapter_new()` allocates an adapter; requests are submitted with `adapter_submit_read` / `adapter_submit_write`.
 2. **Readiness and completion states**: `adapter_step` yields `0` (Pending/WouldBlock), `1` (Completed), `2` (Cancelled), or `3` (Disconnected/EOF). `adapter_rearm` rearms interest after would-block.
 3. **Buffer preservation through cancellation**: cancelling an in-flight request via `adapter_cancel` marks it cancelled but preserves submitted buffer memory until late completion completes safely.
-4. **`stream` provides bounded bidirectional buffered transmission**: `stream_new(cap)` enforces a bounded byte window; `stream_send` returns bytes accepted (0 if full, applying backpressure); `stream_buffered` exposes pending byte count; `stream_close` signals EOF.
+4. **`stream` provides bounded bidirectional buffered transmission**: `stream_new(cap)` enforces a bounded byte window; `stream_send` returns bytes accepted (0 if full, applying backpressure); `stream_buffered` exposes pending byte count; `stream_close` signals EOF. [R:concurrency.clocks-network]
 
 | Case | Scenario | Expected |
 |---|---|---|

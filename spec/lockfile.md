@@ -29,7 +29,7 @@ source <sha256> "<relative path>"
 - `source <digest> "<path>"` pins every compiled source unit; the digest covers
   the unit's content and the frontend's interface summary.
 - Paths are written relative to the lockfile's directory with `/` separators
-  and are quoted. A non-UTF-8 path is rejected.
+  and are quoted. A non-UTF-8 path is rejected. [R:lockfile.format]
 
 ## Determinism
 
@@ -37,7 +37,7 @@ source <sha256> "<relative path>"
 - The same dependency graph produces byte-identical lockfiles regardless of
   manifest ordering or the working directory (tested).
 - Generation is atomic: a temporary file is written and renamed, and two
-  concurrent writers leave one usable entry (tested).
+  concurrent writers leave one usable entry (tested). [R:lockfile.determinism]
 
 ## Verification
 
@@ -51,4 +51,4 @@ lock is the only trusted input for offline builds (v1: path/cached archives).
   uses `ae-lock-v2`; readers accept v1 and upgrade in memory.
 - Adding a new line kind is a format change and needs the version bump; unknown
   line kinds are ignored by v1 readers (forward compatibility).
-- Reordering entries must not change the graph (canonical ordering above).
+- Reordering entries must not change the graph (canonical ordering above). [R:lockfile.verification-compat]

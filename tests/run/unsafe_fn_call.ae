@@ -1,3 +1,4 @@
+// covers: R:unsafe.blocks-functions
 // M2.12 slice 5 (spec/unsafe.md 3.1, U3's shape): an `unsafe fn` declares a
 // function whose call is the unchecked operation — its body parses like any
 // other function, and the call site requires `unsafe`. The four backends

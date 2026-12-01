@@ -6,7 +6,7 @@ Status: generated index, 2026-12-01. This appendix lists every `E0xxx` code that
 - the `explain()` catalog in `crates/ae-compiler/src/frontend/mod.rs` (24 codes), which also covers the lexer codes assigned in `crates/ae-syntax` and the operator codes assigned in `crates/ae-ty`;
 - `tests/ui-json/` and `tests/ui/` for an example or snapshot that pins each code.
 
-The `code` field of a `check --json` diagnostic is a stable identifier when assigned and `null` when the error is unclassified; the human-readable message is not a stable identifier. Run `ae explain <CODE>` to print the current explanation text. Codes are never reused for a different category: a new category gets a new number.
+The `code` field of a `check --json` diagnostic is a stable identifier when assigned and `null` when the error is unclassified; the human-readable message is not a stable identifier. Run `ae explain <CODE>` to print the current explanation text. Codes are never reused for a different category: a new category gets a new number. [R:diagnostics-index.code-stability]
 
 | Code | Family | Meaning (`ae explain`) | Emitted from | Example / test reference |
 |---|---|---|---|---|

@@ -1,3 +1,4 @@
+// covers: R:semantics.panic, R:concurrency.thread-failure, R:ub.definition-traps
 // M4.1.06, spec/concurrency.md §12: a child failure does not end the process
 // at the failure point. The sibling joined first runs to completion, and the
 // failure surfaces when the failed handle is waited; the status and stderr

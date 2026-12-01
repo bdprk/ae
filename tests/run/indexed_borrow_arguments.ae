@@ -1,3 +1,4 @@
+// covers: R:expressions.borrow-arguments
 // P2.4: `&vec[i]` borrows one element in place for a call.
 // Owned struct elements, Copy struct elements and nested vector elements all
 // pass to `&T`/`&vec` parameters; the borrow lasts only for the call, so the

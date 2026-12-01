@@ -5,8 +5,8 @@ Status: describes the implemented language (2026-11-15). The M1.11 target (`Resu
 ## 1. Design Rules
 
 ### Hard Rules:
-1. **One Error Mechanism**: fallibility is expressed as an enum value with a success/failure shape; there are no exceptions, no `panic`/`catch`, and no recoverable runtime errors (runtime failures terminate — see `docs/resource-model.md` §6).
-2. **Failure Does Not Terminate**: a fallible built-in returns its result enum with the error description in the `Err` payload; only the *infallible* twins (`read_file`/`write_file` vs `try_read_file`/`try_write_file`) terminate on failure.
+1. **One Error Mechanism**: fallibility is expressed as an enum value with a success/failure shape; there are no exceptions, no `panic`/`catch`, and no recoverable runtime errors (runtime failures terminate — see `docs/resource-model.md` §6). [R:errors.one-mechanism]
+2. **Failure Does Not Terminate**: a fallible built-in returns its result enum with the error description in the `Err` payload; only the *infallible* twins (`read_file`/`write_file` vs `try_read_file`/`try_write_file`) terminate on failure. [R:errors.fallible-builtins]
 3. **Error Text Is Descriptive, Not Stable**: failure payloads vary with the platform's `strerror` localization; programs must not match on exact error text.
 
 ### Non-Goals (this version):
@@ -15,7 +15,7 @@ Status: describes the implemented language (2026-11-15). The M1.11 target (`Resu
 
 ## 2. The Preset Result Enums
 
-Nine enums are public to all files (no import required), with fixed variant order, numbered 0–8:
+Nine enums are public to all files (no import required), with fixed variant order, numbered 0–8: [R:errors.preset-enums]
 
 | # | Enum | Ok payload | Err payload |
 |---|---|---|---|
@@ -52,7 +52,7 @@ Specifics pinned elsewhere in the docs: `env` distinguishes "exists but empty" (
 A custom enum participates in the error mechanism when it matches one of two shapes, with fixed variant names and order:
 
 - `{ Ok(...), Err(string) }` — the shape of all nine preset families, and of the prelude `Result[T, string]` instantiation.
-- `{ Some(T), None }` — the shape of the preset `Option[T]` (also public to all files without import).
+- `{ Some(T), None }` — the shape of the preset `Option[T]` (also public to all files without import). [R:errors.propagatable-shapes]
 
 The success payload may be any owned type (`string`, `vec`, struct, enum); the failure path releases it per the type's release routine when dropped. `Result[T, E]` itself is predefined (ADR-0233): `Result[i64, string]` propagates like any preset family. `ReadResult`, `IntResult`, `DirResult`, `StatusResult`, `BoolResult` and `FloatResult` are the `Result[string, string]`, `Result[i64, string]`, `Result[vec[string], string]`, `Result[(), string]`, `Result[bool, string]` and `Result[f64, string]` instantiations; `WriteResult` shares the `IntResult` instantiation. Either spelling names the same type, and a pattern may use either declaration name. A variant whose single payload is `()` writes the arm without bindings (`Result::Ok =>`); a `let` binding on `?` is rejected because there is no value to bind.
 
@@ -60,7 +60,7 @@ The two families whose success carries several values bind one read-only payload
 
 ## 5. Boundary Rules
 
-- One function propagates **one family**: `?` requires the enclosing function to return the **same** enum type it propagates; crossing families (e.g. `DirResult` from `try_list_dir` and `StatusResult` from `try_copy_file`) needs a `match` at the boundary.
+- One function propagates **one family**: `?` requires the enclosing function to return the **same** enum type it propagates; crossing families (e.g. `DirResult` from `try_list_dir` and `StatusResult` from `try_copy_file`) needs a `match` at the boundary. [R:errors.propagation-boundary]
 - `?` cannot appear in `main` (nothing above it to return to); `main` also cannot be generic.
 - A bare `call();` statement **must** end with `?` to discard a propagatable result — there is no syntax for silently discarding return values otherwise.
 

@@ -1,3 +1,4 @@
+// covers: R:grammar.lexical-literals, R:modules.loading, R:stdlib.implement-once
 // tests/run/string_utils.ae
 // replace_all / repeat / padding / occurrence counting over borrowed views.
 use "../../std/core/string_utils.ae";

@@ -1,3 +1,4 @@
+// covers: R:expressions.literals
 // P2.4 container rung: string vector literals (`vec["a", "b"]`).
 // A text literal is an owned string; a string view (a struct field read or a
 // `slice_view`) is copied into the vector, and an owned string variable moves

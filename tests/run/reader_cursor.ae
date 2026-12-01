@@ -1,3 +1,4 @@
+// covers: R:stdlib.implemented-surfaces
 use "../../std/std/io/file_reader.ae";
 
 fn main() {
