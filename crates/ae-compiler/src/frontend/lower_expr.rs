@@ -1093,6 +1093,10 @@ impl<'a> Parser<'a> {
                         };
                         if let Some((index_value, Type::Int(IntTy::I64))) = index_value {
                             self.seek_scalar_offset(base.range.end);
+                            // ADR-0250 vector rung: a moved element slot is a
+                            // use after move; a dynamic read cannot be proven
+                            // disjoint after any element move.
+                            self.check_partial_element_read(slot, &index_value)?;
                             let (line, column) = self.position();
                             lowered = Some(match ty {
                                 Type::ArrayOf(elem_id, len) => {
@@ -1188,6 +1192,7 @@ impl<'a> Parser<'a> {
                             self.seek_scalar_offset(index.range.end);
                             return Err(self.fail("vector index must be an integer"));
                         }
+                        self.check_partial_element_read(slot, &value)?;
                         let read_ty = vector_element_read_type(element, self.structs);
                         if element == Type::String {
                             // A borrowed string vector's element is a view; an
