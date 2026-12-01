@@ -191,6 +191,15 @@ fn main() {
 
 #[test]
 fn lowers_run_corpus_fixtures_to_valid_pure_mir() {
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(lowers_run_corpus_fixtures_to_valid_pure_mir_body)
+        .expect("spawn pure MIR corpus gate")
+        .join()
+        .expect("pure MIR corpus gate panicked");
+}
+
+fn lowers_run_corpus_fixtures_to_valid_pure_mir_body() {
     let run_dir = repo_path("tests/run");
     let mut paths: Vec<std::path::PathBuf> = fs::read_dir(&run_dir)
         .expect("read tests/run")
