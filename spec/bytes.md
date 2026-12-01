@@ -10,8 +10,8 @@ Status: 1.0 surface as implemented 2026-12-02.
 - `Bytes` is a nominal struct owned by `std/alloc/bytes.ae`:
   `pub struct Bytes { data: Vec[u8] }`. It is a distinct type from both
   `String` and a bare `Vec[u8]`; there is no implicit interchange in either
-  direction, so callers cross through the surface below. The `data` field is
-  an implementation detail, not part of the public contract.
+  direction, so callers cross through the surface below (C017). The `data`
+  field is an implementation detail, not part of the public contract.
 - `std/alloc/bytes.ae` provides the shared surface over that buffer:
   `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`,
   `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_as_text`,
