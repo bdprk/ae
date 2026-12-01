@@ -14,6 +14,7 @@ const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree
        ae vet [source.ae|project]
        ae bench [source.ae|project]
        ae publish [project] --registry <dir>
+       ae vendor [project] [--dir <vendor>]
        ae test [source.ae|project] [filter] [--interp]
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
@@ -891,9 +892,9 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 34] = [
+    const COMMANDS: [&str; 35] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-ast", "emit-tokens", "run", "build", "test",
-        "fmt", "cache", "clean", "vet", "bench", "publish", "new", "init", "update", "deps", "version", "doc", "explain",
+        "fmt", "cache", "clean", "vet", "bench", "publish", "vendor", "new", "init", "update", "deps", "version", "doc", "explain",
         "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
@@ -973,6 +974,26 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if cmd == "clean" {
         if args.len() != 1 { return Err(Failure::usage("usage: ae clean")); }
         return cache_command(Some(&OsString::from("clear")), None).map_err(Failure::from);
+    }
+    if cmd == "vendor" {
+        let mut project: Option<PathBuf> = None;
+        let mut directory = PathBuf::from("vendor");
+        let mut at = 1;
+        while at < args.len() {
+            if args[at].to_str() == Some("--dir") {
+                let Some(path) = args.get(at + 1) else { return Err(Failure::usage("vendor: --dir needs a path")); };
+                directory = PathBuf::from(path);
+                at += 2;
+            } else if project.is_none() {
+                project = Some(PathBuf::from(&args[at]));
+                at += 1;
+            } else {
+                return Err(Failure::usage("usage: ae vendor [project] [--dir <vendor>]"));
+            }
+        }
+        let input = match project { Some(project) => project, None => package::discover_manifest()? };
+        println!("{}", package::vendor_package(&input, &directory)?);
+        return Ok(0);
     }
     if cmd == "bench" {
         if args.len() > 2 { return Err(Failure::usage("usage: ae bench [source.ae|project]")); }
