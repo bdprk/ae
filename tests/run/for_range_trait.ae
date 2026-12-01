@@ -1,0 +1,33 @@
+// B6: `Range` implements the advancing `Iterator` trait. `for x in r`
+// desugars to `r.next(&mut r)`, and the inherent spelling sees the same
+// cursor: `remaining` reports what the loop consumed.
+use "../../std/core/iter.ae";
+
+fn main() {
+    var r = Range { current: 1, end: 4 };
+    var total = 0;
+    for x in r {
+        total = total + x;
+    }
+    print(total);
+    print(r.remaining());
+
+    // The trait method and the inherent wrapper advance one cursor.
+    let after = r.next();
+    match after {
+        Option::Some(value) => { print("unexpected " + to_string(value)); }
+        Option::None => { print("none"); }
+    }
+    var s = Range { current: 7, end: 9 };
+    let first = s.next();
+    match first {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    let second = s.next_value();
+    match second {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    print(s.remaining());
+}

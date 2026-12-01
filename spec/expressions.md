@@ -315,11 +315,12 @@ A call argument may borrow a place instead of moving or copying it:
 ## 14. Explicit non-features
 
 The following are not implemented and must not be inferred from this chapter:
-generic iterator objects (`dyn Iterator`, user `Iterator` implementations as
-`for` sources), a nominal `String` type distinct from `string`, operator
-overloading, user-defined `Deref`/`Index`
-traits, `if`/`match` expressions, `?` in expression position, and implicit
-numeric conversions. `std/core/iter.ae` has an `Iterator` trait and concrete
-`Range`/vector adapters, and `std/alloc/bytes.ae` defines `Bytes` as a nominal
-struct over `Vec[u8]`; those are standard-library values, not new expression
-semantics.
+generic iterator objects (`dyn Iterator`), a nominal `String` type distinct from
+`string`, operator overloading, user-defined `Deref`/`Index` traits,
+`if`/`match` expressions, `?` in expression position, and implicit numeric
+conversions. `std/core/iter.ae` has the `Iterator` trait
+(`next(&mut self) -> Option[i64]`), a concrete `Range` implementation and
+vector adapters; a concrete user struct implementing `Iterator` is a valid
+`for` source, and `std/alloc/bytes.ae` defines `Bytes` as a nominal struct over
+`Vec[u8]`. Those are standard-library and `for`-lowering values, not new
+expression semantics.
