@@ -273,3 +273,47 @@ fn path_traversal_inside_verified_archive_is_rejected() {
     assert!(!Path::new(&fixture.cache_dir.join("extracted/escaped.ae")).exists());
     assert!(!fixture.cache_dir.join("extracted").exists());
 }
+
+/// S3.2: `[dev-dependencies]` resolves into the graph for `ae test` only. The
+/// root's dev-dep is importable from test.ae; a normal build neither links it
+/// nor lets main.ae import it. A dependency's own dev-deps are never pulled in.
+#[test]
+fn dev_dependencies_resolve_for_test_only() {
+    let root = unique_temp_dir("devdep");
+    let pkg = root.join("pkg");
+    let helper = root.join("helper");
+    fs::create_dir_all(pkg.join("src")).unwrap();
+    fs::create_dir_all(helper.join("src")).unwrap();
+    fs::write(helper.join("ae.toml"),
+        "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nae = \"0.1\"\n").unwrap();
+    fs::write(helper.join("src/lib.ae"),
+        "pub fn helper_value() -> i64 { return 7; }\n").unwrap();
+    fs::write(pkg.join("ae.toml"),
+        "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nae = \"0.1\"\n\n[dev-dependencies]\nhelper = { path = \"../helper\" }\n").unwrap();
+    fs::write(pkg.join("src/main.ae"), "fn main() { print(1); }\n").unwrap();
+    fs::write(pkg.join("src/test.ae"),
+        "use \"@helper\";\n\nfn test_uses_dev_dep() -> i64 {\n    assert(helper_value() == 7);\n    return 0;\n}\n").unwrap();
+
+    let ae = env!("CARGO_BIN_EXE_ae");
+    let cache = root.join("cache");
+
+    // `ae test` sees the dev-dep and the test passes.
+    let tested = Command::new(ae).arg("test").arg(&pkg).env("AE_CACHE", &cache).output().unwrap();
+    assert!(tested.status.success(), "{}", String::from_utf8_lossy(&tested.stderr));
+    assert!(String::from_utf8_lossy(&tested.stdout).contains("ok: 1 passed"),
+        "{}", String::from_utf8_lossy(&tested.stdout));
+
+    // A normal build of main.ae succeeds without the dev-dep in the graph.
+    let built = Command::new(ae).arg("build").arg(pkg.join("src/main.ae"))
+        .arg("-o").arg(root.join("out.exe")).env("AE_CACHE", &cache).output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+
+    // main.ae cannot import the dev-dep: it is not a build dependency.
+    fs::write(pkg.join("src/main.ae"),
+        "use \"@helper\";\nfn main() { print(helper_value()); }\n").unwrap();
+    let rejected = Command::new(ae).arg("build").arg(pkg.join("src/main.ae"))
+        .arg("-o").arg(root.join("out2.exe")).env("AE_CACHE", &cache).output().unwrap();
+    assert!(!rejected.status.success(), "a dev-dep must not be importable from main.ae");
+
+    fs::remove_dir_all(&root).unwrap();
+}
