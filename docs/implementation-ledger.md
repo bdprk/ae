@@ -1969,3 +1969,15 @@ ADR-0257 records the decision. Test `dev_dependencies_resolve_for_test_only` pin
 build-without, and main-import rejection.
 Gates: `cargo test --test execution` green; `cargo test --test snapshots` green;
 `cargo test --test package_integrity_m3307` green.
+Slice 209 (**`spec/types.md` joins the rule/case matrix**). S2's exit gate pairs every tagged
+spec rule with a fixture that names it. `spec/types.md` was prose-only outside the one
+trapping-arithmetic line; three implemented rules now carry tags —
+`types.no-implicit-numeric-conversion` (the explicit `as` rule), `types.char-is-a-scalar`
+(`char as u32`, a scalar not an integer) — and the existing `types.trapping-arithmetic` tag keeps
+its `int_checked_wrapping_saturating.ae` pairing. The fixtures that already pin the behaviour gain
+the `covers:` headers: `int_widths_primitives.ae` for the cast rule and
+`f32_char_unit_ptr_usize.ae` for the char rule. `spec_coverage.py --check` now reads 11 rules /
+11 cases with no unpaired rule or case (it read 9/9 before). No compiler change; the fixtures'
+output is unchanged.
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green;
+`spec_coverage.py --check` green; `gen_checklist.py --check` green.
