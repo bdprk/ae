@@ -90,7 +90,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **1.0 surface complete (2026-12-01):** `for-in` over `Range`/user iterators and the i64/string adapter surface are implemented; `dyn Iterator` objects and adapter chaining are additive 1.x work.
 
 ### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
-- **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]`, `Mutex[i64]`); other payloads still require the runtime widening. `shared` is process-lifetime; mutex is an OS handle.
+- **Current:** the canonical spellings `Chan[T]`, `Arc[T]`, `Mutex[T]` are accepted and map onto the existing i64/copy-handle runtime families (`Chan[i64]`, `Arc[i64|bool|f64|atomic]` (fixture `arc_generic.ae`), `Mutex[i64]`); other payloads still require the runtime widening. `shared` is process-lifetime; mutex is an OS handle.
 - **Target:** generic payloads for every `Chan[T]`/`Arc[T]`/`Mutex[T]` with `Send`/`Sync` bounds.
 - **Corpus:** `chan_` used in 3 files, `task_`/`scope_`/`pool_` in 4 files — small, migratable.
 - **Migration:** `ae fix --migrate` rewrites `chan_new` → `Chan[i64]::new` style once the type lands; the old builtins become deprecated for one edition.
