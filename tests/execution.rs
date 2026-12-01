@@ -8179,6 +8179,142 @@ fn local_registry_dependency_is_consumed_and_locked() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// Serves a directory over a loopback socket for the static-registry test. It
+/// speaks just enough HTTP/1.1 for one `Connection: close` GET per connection.
+struct StaticRegistryServer {
+    port: u16,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl StaticRegistryServer {
+    fn start(root: &std::path::Path) -> Self {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let root = root.to_owned();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let thread_stop = stop.clone();
+        let handle = std::thread::spawn(move || {
+            while !thread_stop.load(std::sync::atomic::Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                        let mut request = Vec::new();
+                        let mut buffer = [0u8; 1024];
+                        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                            match stream.read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(read) => request.extend_from_slice(&buffer[..read]),
+                                Err(_) => break,
+                            }
+                        }
+                        let text = String::from_utf8_lossy(&request);
+                        let path = text.lines().next().and_then(|line| {
+                            let mut parts = line.split_whitespace();
+                            (parts.next() == Some("GET")).then(|| parts.next()).flatten()
+                        }).unwrap_or("/");
+                        let relative = path.trim_start_matches('/');
+                        let body = if relative.is_empty() || relative.contains("..") {
+                            None
+                        } else {
+                            fs::read(root.join(relative)).ok()
+                        };
+                        let response = match body {
+                            Some(body) => {
+                                let mut response = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                                    body.len()
+                                ).into_bytes();
+                                response.extend_from_slice(&body);
+                                response
+                            }
+                            None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                        };
+                        let _ = stream.write_all(&response);
+                        let _ = stream.flush();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        Self { port, stop, handle: Some(handle) }
+    }
+
+    fn base_url(&self) -> String {
+        format!("http://127.0.0.1:{}", self.port)
+    }
+}
+
+impl Drop for StaticRegistryServer {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[test]
+fn http_registry_dependency_is_consumed() {
+    let dir = unique_temp_dir("http_registry_dependency");
+    let registry = dir.join("registry");
+    let cli = env!("CARGO_BIN_EXE_ae");
+    // Publish out of order so the generated index must sort by version.
+    publish_registry_test_package(cli, &dir, &registry, "libpkg", "0.1.1",
+        "pub fn answer() -> i64 { return 99; }\n");
+    publish_registry_test_package(cli, &dir, &registry, "libpkg", "0.1.0",
+        "pub fn answer() -> i64 { return 42; }\n");
+    let archive = registry.join("libpkg-0.1.0.aepkg");
+    let sha = ae_compiler::sha256::hex(&fs::read(&archive).unwrap());
+    let index = fs::read_to_string(registry.join("libpkg.index")).unwrap();
+    let versions: Vec<&str> = index.lines().filter_map(|line| line.split_whitespace().next()).collect();
+    assert_eq!(versions, ["0.1.0", "0.1.1"], "{index}");
+    assert!(index.lines().any(|line| line == format!("0.1.0 {sha} libpkg-0.1.0.aepkg")), "{index}");
+
+    // The parser also accepts comments, blank lines and an omitted archive file
+    // (which defaults to libpkg-<version>.aepkg).
+    let newer_sha = ae_compiler::sha256::hex(&fs::read(registry.join("libpkg-0.1.1.aepkg")).unwrap());
+    fs::write(registry.join("libpkg.index"), format!(
+        "# static index: <version> <sha256> [archive-file]\n\n0.1.0 {sha} libpkg-0.1.0.aepkg\n0.1.1 {newer_sha}\n"
+    )).unwrap();
+
+    let server = StaticRegistryServer::start(&registry);
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"), format!(
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlibpkg = {{ registry = '{}', version = '0.1' }}\n",
+        server.base_url()
+    )).unwrap();
+    fs::write(app.join("src/main.ae"), "use \"@libpkg\";\nfn main() { print(answer()); }\n").unwrap();
+    let cache = dir.join("cache");
+    let run = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "42\n");
+    let cached = cache.join("packages").join("libpkg-0.1.0.aepkg");
+    assert_eq!(ae_compiler::sha256::hex(&fs::read(&cached).unwrap()), sha);
+    assert!(cache.join("extracted").join(format!("libpkg-0.1.0-{sha}")).join("src/lib.ae").is_file());
+
+    let update = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("update").output().unwrap();
+    assert!(update.status.success(), "{}", String::from_utf8_lossy(&update.stderr));
+    let lock = fs::read_to_string(app.join("ae.lock")).unwrap();
+    assert!(lock.contains(&format!("archive libpkg 0.1.0 {sha}")), "{lock}");
+    assert!(!lock.lines().any(|line| line.starts_with("archive ") && line.contains(".aepkg")), "{lock}");
+
+    // The HTTP pin is the checksum plus the cache; after the server is gone a
+    // locked run still rebuilds from the verified cache copy.
+    drop(server);
+    let offline = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(offline.status.success(), "{}", String::from_utf8_lossy(&offline.stderr));
+    assert_eq!(String::from_utf8_lossy(&offline.stdout).replace("\r\n", "\n"), "42\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn publish_registry_test_package(
     cli: &str,
     root: &std::path::Path,
