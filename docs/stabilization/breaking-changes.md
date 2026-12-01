@@ -1,0 +1,121 @@
+# Breaking-change inventory (S1.A.2)
+
+> Source: the 29 `[1.0-gap: …]` entries in `docs/implementation-ledger.md` and the
+> 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4). Last audited 2026-12-01,
+> Prototype **174/202**, Charter-1.0 **145/202**.
+
+## The judgment rule
+
+A change must land **before 1.0** if and only if doing it after 1.0 would force
+an existing user to change code: a syntax/spelling change, a type/ownership rule
+change, a std public-API change, an `ae.toml`/`ae.lock` format change, or a CLI
+contract change. Everything that only changes the implementation (backends,
+caches, evidence quality on a second platform) moves to 1.x — it cannot break a
+user program.
+
+## Summary
+
+| Item | Gap | Category | 1.0? | Why |
+|---|---|---|---|---|
+| M1.2.06 | P2.5 | type rules (inference completeness) | **yes** | relaxed inference changes the legal-program set |
+| M1.4.04 | P2.3 | type rules (closures are zero-storage) | 1.x | lifting "closures cannot be returned" only *adds* programs; no user code changes |
+| M2.2.04 | P3.3 | ownership (partial moves) | **yes** | lifting "fields never move" changes the model users code against |
+| M2.2.05 | P3.3 | ownership (drop flags) | **yes** | follows M2.2.04 |
+| M3.1.02 | P4.1 | implementation (allocator trait is C-only) | 1.x | the CLI-visible contract (`AE_ALLOC_LIMIT`) already exists |
+| M3.1.05 | P4.3 | std API / type (String vs Bytes) | **yes** | D2: 1.0 splits `Bytes` from `String` |
+| M3.1.07 | P4.4 | syntax/semantics (Iterator) | **yes** | `for` desugaring must freeze |
+| M3.2.01/02 | P4.3 | std API (byte streams/readers) | **yes** | reader API is std surface |
+| M3.2.03 | P4.3 | implementation + evidence | 1.x | whole-file API exists; partial writes are internal |
+| M3.2.05 | P4.3 | std API (clocks) | **yes** | `Instant`/clock API is std surface |
+| M3.3.04 | P4.5 | package resolution | **yes** | MVS solver output is user-visible |
+| M3.3.06 | P4.5 | package resolution (offline/vendor) | **yes** | CLI/build contract |
+| M4.1.03 | P5.1 | std API (Mutex/guard) | **yes** | lock API freezes |
+| M4.1.05 | P5.1 | std API (shared/Arc) | **yes** | Arc semantics freezes |
+| M4.2.01–07 | P5.2 | implementation + evidence | 1.x | task executor semantics are documented; changes stay internal |
+| M4.3.01–06 | P5.1 | type rules + API (Chan[T]) | **yes** | `chan` is `i64`-only today; genericizing is a type change |
+| M5.3.04 | P6.4 | implementation (cache granularity) | 1.x | no user-visible contract |
+
+Count: **16 must-fix before 1.0**, **13 move to 1.x** (29 total; M3.2.01/02
+counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
+
+## 1.0-blocking entries (current → target → corpus → migration)
+
+### B1. P2.4 container spelling: `vec[T]` → `Vec[T]`, `map[K,V]` → `Map[K,V]`
+- **Current:** lowercase container spellings are the only spelling; `Type::Vector`/`MapOf` are interned compiler types.
+- **Target:** `Vec[T]`/`Map[K,V]` (and `[T; N]`, `&[T]`) as the 1.0 spelling; lowercase forms remain only in `edition = "0.x"`.
+- **Corpus:** `vec[` appears 173 times in 58 files; `map[` appears 34 times in 17 files (tests/run + examples + std).
+- **Migration:** edition `2026` accepts only the new spelling; `ae fix --migrate` rewrites `vec[`→`Vec[`, `map[`→`Map[` and inserts the edition line. Old editions keep the lowercase spelling (deprecation warning), so the corpus can migrate in batches.
+
+### B2. P2.5 inference completeness
+- **Current:** a local without an annotation rejects an empty constructor (`M1.2.06`); return-only generics work only through a typed binding.
+- **Target:** bidirectional inference through nested expressions; the rejection becomes an annotation requirement.
+- **Corpus:** no existing accepted program changes; rejected programs may become accepted.
+- **Migration:** none needed (relaxation).
+
+### B3. P2.3 closures: storable/returnable `Fn` values
+- **Current:** closures are zero-storage; returning one is rejected; `fn(..)` values are only non-capturing.
+- **Target:** 1.0 must at least decide the storage rule. If closures stay unreturnable, the restriction is frozen and documented (then M1.4.04 moves to 1.x); if lifted, it is a type-rule change and must land before 1.0.
+- **Decision needed:** ADR "closure storage and Fn traits" before S1 exit.
+
+### B4. P3.3 ownership: partial moves and per-field drop flags
+- **Current:** fields can never be moved out (`cannot move a field out of a struct`); drop flags are whole-value.
+- **Target:** partial move + per-field drop flags as specified in `docs/resource-model.md`.
+- **Corpus:** lifting the restriction only accepts more programs; no existing program changes behavior.
+- **Migration:** none; the old restriction stays a valid style.
+
+### B5. P4.3 String/Bytes split (D2)
+- **Current:** `string` is a byte container with UTF-8 checked at character operations; `read_file` returns bytes in a `string`.
+- **Target:** `Bytes` (`Vec[u8]` newtype) for raw bytes; `String` guarantees UTF-8 at construction; `fs::read` → `Bytes`, `fs::read_to_string` → validated `String`.
+- **Corpus:** every `read_file`/`read_file_bytes` caller and every `string` literal is affected semantically but not syntactically (String remains `string`).
+- **Migration:** `ae fix --migrate` maps `read_file` → `read_file_bytes` where the value feeds byte operations; text paths keep `read_to_string`.
+
+### B6. P4.4 Iterator
+- **Current:** `for x in v` is a statement; no adapters.
+- **Target:** `Iterator` trait + `for` desugaring to `Iterator::next`; adapters in `core::iter`.
+- **Corpus:** `for` statements are everywhere; desugaring must be behavior-identical.
+- **Migration:** none for source; `for` keeps its spelling.
+
+### B7. P5.1 concurrency types: `Chan[T]`, `Arc[T]`, `Mutex[T]`
+- **Current:** channels carry `i64`; `shared` is process-lifetime and non-generic; mutex is an OS handle.
+- **Target:** generic `Chan[T]`, `Arc[T]`, `Mutex[T]` with `Send`/`Sync` bounds.
+- **Corpus:** `chan_` used in 3 files, `task_`/`scope_`/`pool_` in 4 files — small, migratable.
+- **Migration:** `ae fix --migrate` rewrites `chan_new` → `Chan[i64]::new` style once the type lands; the old builtins become deprecated for one edition.
+
+### B8. P4.5 package manager: MVS solver + registry + offline
+- **Current:** path dependencies only; lock verifies SHA-256; no registry.
+- **Target:** SemVer ranges, MVS, registry protocol v1, `--offline`, `ae vendor`.
+- **Corpus:** `tests/legacy/` packages and `tests/execution.rs` package fixtures.
+- **Migration:** lock format gains a `version = 1` header; old locks are read and upgraded in memory.
+
+### B9. P4.1 allocator trait (language-visible `Allocator`)
+- **Current:** `ae_allocator` is C-only; `AE_ALLOC_LIMIT` is the CLI hook.
+- **Target:** the trait is declared in `core::alloc`; the C interface stays the implementation.
+- **Corpus:** std only.
+- **Migration:** none (new API).
+
+### B10. P4.3 clocks/readers std API
+- **Current:** `clock_*` and `reader_*` are pruned C units with AE wrappers.
+- **Target:** `std::time::Instant`/`Duration` and `std::io::Read`/`BufReader` as the stable API; the C units become private.
+- **Corpus:** `tests/run/byte_streams.ae`, `timers_clock.ae`.
+- **Migration:** wrappers keep working; direct builtin use warns deprecated.
+
+## 1.x entries (implementation-only or capability additions)
+
+| Item | What stays out of 1.0 | Revisit |
+|---|---|---|
+| M1.4.04 | returning/storing closures | if B3 decides to lift storage |
+| M3.1.02 | allocator trait beyond the C boundary | with B9 |
+| M3.2.03 | partial-write evidence on every host | evidence sprint |
+| M4.2.01–07 | task-executor internals | keeps behavior, not API |
+| M5.3.04 | per-item incremental queries | P6.4 |
+| M4.4.03 | Windows IOCP | async submission rung |
+| M5.1/M5.2 | Cranelift/LLVM | backend replacement under differential gates |
+| M7.2.03–09 | stage-2/3 bootstrap | engineering validation |
+| M8.2.05 | three production deployments | after 1.0 |
+
+## Method note
+
+Corpus counts in this file are from `grep -r` over `tests/run`, `examples` and
+`std` at the audit revision; update them when the audit runs again. Every
+1.0-blocking entry needs an ADR and a conformance case before its slice lands
+(S1.D.5: conformance cases are append-only).
