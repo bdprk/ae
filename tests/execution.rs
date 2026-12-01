@@ -12872,3 +12872,30 @@ fn deprecated_functions_warn_once_at_the_call_site() {
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(String::from_utf8_lossy(&out.stderr).is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
+
+// S1.D.2: #[stable] is declarative; #[unstable] warns once per call-site name
+// through the frontend (the check command always takes that path, so the
+// assertion does not depend on the run-cache state).
+#[test]
+fn stable_and_unstable_attributes_are_accepted() {
+    let dir = unique_temp_dir("stability");
+    let source = dir.join("stability.ae");
+    fs::write(
+        &source,
+        "#[stable]
+fn stable_api() -> i64 { return 1; }
+#[unstable]
+fn experimental_api() -> i64 { return 2; }
+fn main() {
+    print(stable_api());
+    print(experimental_api());
+}
+",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ae")).arg("check").arg(&source).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(stderr.matches("warning: 'experimental_api' is unstable").count(), 1, "{stderr}");
+}
+

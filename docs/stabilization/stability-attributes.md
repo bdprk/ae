@@ -54,5 +54,5 @@ is a promise, removing one is a breaking change with an edition.
 - `#[unstable]` is accepted and every call site prints one warning per name:
   `ae: warning: '<name>' is unstable and outside the 1.0 compatibility promise`.
   The warning does not change stdout or exit codes.
-- `tests/run/stability_attributes.ae` pins both attributes through the run
-  suite; the stderr warning is asserted by the execution test.
+- `stable_and_unstable_attributes_are_accepted` in `tests/execution.rs` pins
+  both attributes and the once-per-name warning through `ae check`.
