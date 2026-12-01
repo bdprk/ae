@@ -1,0 +1,56 @@
+// A trait method borrows its receiver: `&mut self` writes through to the
+// caller's value, `&self` reads it, and a bounded generic body
+// (`source.next()` where `source: &mut T`, `T: Stepper`) dispatches through
+// the impl's mangled signature. A concrete value calls the same impl method
+// directly (ADR-0251): `t.peek()` is `Stepper#peek` without a generic in
+// sight. The driver drains the ticker 3..7, so the totals are 3 then 18 and
+// the final peek shows the mutation.
+trait Stepper {
+    fn next(&mut self) -> Option[i64];
+    fn peek(&self) -> i64;
+}
+
+struct Ticker {
+    at: i64,
+    end: i64,
+}
+
+impl Stepper for Ticker {
+    fn next(&mut self) -> Option[i64] {
+        let at = self.at;
+        let end = self.end;
+        if at >= end {
+            return Option[i64]::None;
+        }
+        let value = self.at;
+        self.at = at + 1;
+        return Option[i64]::Some(value);
+    }
+
+    fn peek(&self) -> i64 {
+        return self.at;
+    }
+}
+
+fn drain[T: Stepper](source: &mut T) -> i64 {
+    var total = 0;
+    while true {
+        let item = source.next();
+        match item {
+            Option::Some(value) => {
+                total = total + value;
+            }
+            Option::None => {
+                break;
+            }
+        }
+    }
+    return total;
+}
+
+fn main() {
+    var t = Ticker { at: 3, end: 7 };
+    print(t.peek());
+    print(drain(&mut t));
+    print(t.peek());
+}
