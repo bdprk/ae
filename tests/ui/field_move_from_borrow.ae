@@ -1,0 +1,14 @@
+// ADR-0250: a borrow cannot transfer ownership, so a field of a `&Struct`
+// receiver cannot move out into a return value or a binding.
+struct Named {
+    name: string,
+}
+
+fn take(n: &Named) -> string {
+    return n.name;
+}
+
+fn main() {
+    let n = Named { name: "x" };
+    print(take(&n));
+}

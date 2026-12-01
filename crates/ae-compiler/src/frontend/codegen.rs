@@ -1935,6 +1935,28 @@ pub(super) fn emit_value_before_cleanup(
     result
 }
 
+/// The C lvalue of a field move's source place (`v3.inner.name`).
+fn field_move_member(field_move: &FieldMove) -> String {
+    let path = field_move.path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".");
+    format!("v{}.{}", field_move.source, path)
+}
+
+/// Zero one moved member in place so its owner's release frees it no more.
+/// The member is a full C lvalue (`v3.inner.name`).
+pub(super) fn forfeit_member(out: &mut String, member: &str, ty: Type, ctx: &CodegenCtx<'_>) {
+    match ty {
+        Type::String => out.push_str(&format!("    ae_str_forfeit(&{member});\n")),
+        Type::Vector(elem_id) => out.push_str(&format!("    {}_forfeit(&{member});\n", c_output::vector_family(ctx, elem_id))),
+        Type::MapOf(map_id) => out.push_str(&format!("    {}_forfeit(&{member});\n", c_output::map_family(ctx, map_id))),
+        Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&{member});\n")),
+        Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_forfeit(&{member});\n")),
+        Type::Thread(_) => out.push_str(&format!("    {member} = NULL;\n")),
+        Type::Guard => out.push_str(&format!("    {member}.lock = NULL;\n")),
+        Type::TaskScope => out.push_str(&format!("    {member}.state = NULL;\n")),
+        _ => {}
+    }
+}
+
 pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut usize, ctx: &CodegenCtx<'_>) {
     for stmt in stmts {
         match stmt {
@@ -1945,6 +1967,23 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                 } else {
                     out.push_str(&format!("    return {result};\n"));
                 }
+            }
+            Statement::ReturnField { value: e, field_move, frees } => {
+                // ADR-0250: copy the moved field into the return temporary,
+                // forfeit the source place, then run the scope releases. The
+                // source's release skips the zeroed field, so the returned
+                // bytes are freed exactly once by the caller.
+                let t = emit_expr(e, out, next, true, ctx);
+                let id = *next; *next += 1;
+                out.push_str(&format!("    {}t{id} = {};\n", t.ty.c_temp(ctx), t.text));
+                forfeit_member(out, &field_move_member(field_move), field_move.field_ty(), ctx);
+                for &(fid, fty) in frees {
+                    if !t.moves.iter().any(|&(moved, _)| moved == fid) {
+                        release_var(out, fid, fty, ctx);
+                    }
+                }
+                null_moves(out, &t.moves, ctx);
+                out.push_str(&format!("    return t{id};\n"));
             }
             Statement::Declare(id, e) => {
                 // A closure binding names its generated function and stores
@@ -1959,9 +1998,8 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                 }
             }
             Statement::DeclareFromField { dest: id, value: e, field_move } => {
-                let FieldMove { source, field, field_ty, .. } = field_move;
                 // ADR-0250: copy the moved field header into the new slot,
-                // then forfeit only that field of the source struct. Copy
+                // then forfeit only that leaf of the source struct. Copy
                 // fields keep their values, so disjoint reads stay valid;
                 // the source's release handles the remaining fields.
                 let t = emit_expr(e, out, next, true, ctx);
@@ -1969,13 +2007,7 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                     out.push_str(&format!("    {}v{id} = {};\n", t.ty.c_temp(ctx), t.text));
                 }
                 null_moves(out, &t.moves, ctx);
-                match field_ty {
-                    Type::String => out.push_str(&format!("    ae_str_forfeit(&v{source}.{field});\n")),
-                    Type::Vector(id) => out.push_str(&format!("    {}_forfeit(&v{source}.{field});\n", c_output::vector_family(ctx, *id))),
-                    Type::MapOf(id) => out.push_str(&format!("    {}_forfeit(&v{source}.{field});\n", c_output::map_family(ctx, *id))),
-                    Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&v{source}.{field});\n")),
-                    _ => {}
-                }
+                forfeit_member(out, &field_move_member(field_move), field_move.field_ty(), ctx);
             }
             Statement::DeclareFromElement { dest: id, element_move, .. } => {
                 let ElementMove { source, index, elem_ty, line, column, .. } = element_move;

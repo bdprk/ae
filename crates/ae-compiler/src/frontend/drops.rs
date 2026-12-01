@@ -242,6 +242,9 @@ fn transfer_statement(statement: &Statement, state: &mut State) {
         // CFG lowering moves them into the block, so this arm covers the tree
         // shape only.
         Statement::Return(_, list) | Statement::Exit(_, list) => drop_list(list, state),
+        // A return-position field move carries the same releases as a plain
+        // return; the field forfeit itself happens in the statement.
+        Statement::ReturnField { frees, .. } => drop_list(frees, state),
         // Control statements never survive into a MIR block (the lowering
         // turns them into blocks and edges). The arms stay total: a nested
         // list is joined into the state the way its own blocks would be.
@@ -300,6 +303,11 @@ fn rewrite(statement: Statement, state: &mut State, stats: &mut DropStats, funct
             Some(Statement::Frees(kept))
         }
         Statement::Return(expr, list) => Some(Statement::Return(expr, rewrite_list(list, state, stats, function, block))),
+        Statement::ReturnField { value, field_move, frees } => Some(Statement::ReturnField {
+            value,
+            field_move,
+            frees: rewrite_list(frees, state, stats, function, block),
+        }),
         Statement::Exit(code, list) => Some(Statement::Exit(code, rewrite_list(list, state, stats, function, block))),
         // A `?`'s releases ride the error path, which exits the function, so
         // the state to read them with is the one after the value evaluated —

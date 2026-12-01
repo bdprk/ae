@@ -375,7 +375,7 @@ impl<'a> Parser<'a> {
             Statement::While(cond, body) => {
                 self.expr_has_unchecked_operation(cond) || self.block_has_unchecked_operation(body)
             }
-            Statement::Return(expr, _) => self.expr_has_unchecked_operation(expr),
+            Statement::Return(expr, _) | Statement::ReturnField { value: expr, .. } => self.expr_has_unchecked_operation(expr),
             Statement::Exit(expr, _) => self.expr_has_unchecked_operation(expr),
             Statement::Print(printed) => match printed {
                 Printed::Expr(e) => self.expr_has_unchecked_operation(e),

@@ -1330,7 +1330,7 @@ impl Parser<'_> {
     ) -> Result<Function, ae_span::Diagnostic> {
         self.take(Kind::LParen)?;
         // Variable ids restart per function, so move tracking must too.
-        self.names.clear(); self.binding_ranges.clear(); self.next_var = 0; self.moved.clear(); self.scopes.clear(); self.borrows.clear(); self.call_borrows.clear(); self.mut_borrows.clear(); self.fn_once_slots.clear();
+        self.names.clear(); self.binding_ranges.clear(); self.next_var = 0; self.moved.clear(); self.partial_moves = PartialMoves::default(); self.field_move_probe = false; self.scopes.clear(); self.borrows.clear(); self.call_borrows.clear(); self.mut_borrows.clear(); self.fn_once_slots.clear();
         let mut params = Vec::new();
         if *self.current() != Kind::RParen {
             loop {
