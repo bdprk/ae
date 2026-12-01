@@ -1,0 +1,9 @@
+// B2: an empty vector assigned to a typed binding takes the target element type.
+fn main() {
+    var words: Vec[string] = Vec["alpha"];
+    words = Vec[];
+    print(len(words));
+    var numbers: Vec[i64] = Vec[1, 2];
+    numbers = Vec[];
+    print(len(numbers));
+}
