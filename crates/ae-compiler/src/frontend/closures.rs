@@ -409,6 +409,12 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
                 walk_expr(expr, used, mutated);
                 mutated.insert(field_move.source);
             }
+            // ADR-0250 vector rung: the element move writes the source
+            // vector's slot, a mutation of the captured variable.
+            Statement::DeclareFromElement { value: expr, element_move, .. } => {
+                walk_expr(expr, used, mutated);
+                mutated.insert(element_move.source);
+            }
             Statement::Array(_, values, _) => for v in values { walk_expr(v, used, mutated); },
             Statement::Assign(id, expr, _) => { mutated.insert(*id); walk_expr(expr, used, mutated); }
             Statement::Store(id, _, index, value, _, _, _) => { mutated.insert(*id); walk_expr(index, used, mutated); walk_expr(value, used, mutated); }

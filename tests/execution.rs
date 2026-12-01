@@ -2471,7 +2471,7 @@ fn fused_split_and_lines_keep_their_edge_cases() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\n1\ngrown\n2\nb\n");
 }
 #[test]
-fn strvec_elements_are_borrow_only_and_push_pop_work() {
+fn strvec_elements_move_or_read_and_push_pop_work() {
     let source = "fn main() { var v = split(\"one,two\", \",\"); print(len(v)); push(v, \"three\"); print(len(v)); print(v[2]); pop(v); print(len(v)); v[0] = \"ONE\"; print(v[0]); print(contains(v[1], \"wo\")); }";
     let output = execute(source);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -2481,8 +2481,13 @@ fn strvec_elements_are_borrow_only_and_push_pop_work() {
     let joined = execute("fn main() { let v = split(\"a\", \",\"); let s = v[0] + \"!\"; print(s); print(v[0]); }");
     assert!(joined.status.success(), "{}", String::from_utf8_lossy(&joined.stderr));
     assert_eq!(String::from_utf8_lossy(&joined.stdout).replace("\r\n", "\n"), "a!\na\n");
+    // ADR-0250 vector rung: `let w = v[0]` moves the element out. A split
+    // vector keeps its bytes in an arena, so the move copies them into the
+    // destination first; the slot is cleared and the vector keeps its length.
+    let moved = execute("fn main() { var v = split(\"a\", \",\"); let w = v[0]; pop(v); print(len(w)); print(len(v)); }");
+    assert!(moved.status.success(), "{}", String::from_utf8_lossy(&moved.stderr));
+    assert_eq!(String::from_utf8_lossy(&moved.stdout).replace("\r\n", "\n"), "1\n0\n");
     for source in [
-        "fn main() { var v = split(\"a\", \",\"); let w = v[0]; pop(v); print(len(w)); }",
         "fn main() { let v = split(\"a\", \",\"); let w = v[0]; let x = v; }",
         "fn main() { let v = split(\"a\", \",\"); print(v); }",
         "fn split(s: string, x: string) -> i64 { return 1; } fn main() {}",
@@ -10617,8 +10622,10 @@ fn indexed_element_field_reads_match_across_backends() {
 
 /// ADR-0235 slice 4: `vec[vec]` is the first owned element type. The outer
 /// vector owns each inner header; `push`, `pop`, overwrite and scope exit
-/// release through the runtime's drop hook, element reads are views, and the
-/// compiled, MIR, tree and interpreter backends agree on every operation.
+/// release through the runtime's drop hook, element reads are views, and
+/// ADR-0250's vector rung moves one owned element into a binding (zeroing only
+/// that slot). The compiled, MIR, tree and interpreter backends agree on
+/// every operation.
 #[test]
 fn nested_vector_elements_drop_and_match_across_backends() {
     fn lines(bytes: &[u8]) -> String {
@@ -10647,6 +10654,13 @@ fn nested_vector_elements_drop_and_match_across_backends() {
         assert_eq!(lines(&output.stdout), expected, "mode {label} output differs");
     }
 
+    // ADR-0250 vector rung: binding an owned element moves it out; the outer
+    // vector keeps its length and the moved inner vector stays owned by the
+    // binding.
+    let moved = execute("fn main() { var rows = vec[vec[1]]; let row = rows[0]; print(len(row)); print(len(rows)); }");
+    assert!(moved.status.success(), "{}", String::from_utf8_lossy(&moved.stderr));
+    assert_eq!(String::from_utf8_lossy(&moved.stdout).replace("\r\n", "\n"), "1\n1\n");
+
     for (label, source, needle) in [
         (
             "moved inner vector",
@@ -10654,9 +10668,9 @@ fn nested_vector_elements_drop_and_match_across_backends() {
             "cannot use 'row' because it was moved",
         ),
         (
-            "borrowed element binding",
-            "fn main() { var rows = vec[vec[1]]; let row = rows[0]; print(len(row)); }",
-            "cannot store a borrowed vector in a variable",
+            "element moved twice",
+            "fn main() { var rows = vec[vec[1]]; let first = rows[0]; let second = rows[0]; print(len(first)); print(len(second)); }",
+            "was moved",
         ),
         (
             "mixed inner literals",
@@ -10688,9 +10702,9 @@ fn nested_vector_elements_drop_and_match_across_backends() {
 /// ADR-0235 slice 5: an owned struct element (`vec[Tagged]`) stores the
 /// struct by value and releases each element exactly once on pop, overwrite
 /// and scope exit through the drop hook. Element reads are `&Struct` views:
-/// fields read inline, a `for` variable forwards to `&Struct` parameters, and
-/// the element cannot be bound or moved out. The interpreter runs the same
-/// drops in the same order as the compiled backends.
+/// fields read inline, a `for` variable forwards to `&Struct` parameters;
+/// ADR-0250's vector rung moves one owned element into a binding. The
+/// interpreter runs the same drops in the same order as the compiled backends.
 #[test]
 fn owned_struct_vector_elements_drop_and_match_across_backends() {
     fn lines(bytes: &[u8]) -> String {
@@ -10719,6 +10733,12 @@ fn owned_struct_vector_elements_drop_and_match_across_backends() {
         assert_eq!(lines(&output.stdout), expected, "mode {label} output differs");
     }
 
+    // ADR-0250 vector rung: binding an owned struct element moves it out;
+    // the vector keeps its length and releases only its remaining elements.
+    let moved = execute("struct Tagged { name: string, n: i64 } fn main() { var items = vec[Tagged { name: \"a\", n: 1 }]; let t = items[0]; print(t.name); print(t.n); print(len(items)); }");
+    assert!(moved.status.success(), "{}", String::from_utf8_lossy(&moved.stderr));
+    assert_eq!(String::from_utf8_lossy(&moved.stdout).replace("\r\n", "\n"), "a\n1\n1\n");
+
     for (label, source, needle) in [
         (
             "element view pushed into its own vector",
@@ -10726,9 +10746,9 @@ fn owned_struct_vector_elements_drop_and_match_across_backends() {
             "vector elements must be",
         ),
         (
-            "borrowed element binding",
-            r#"struct Tagged { name: string, n: i64 } fn main() { var items = vec[Tagged { name: "a", n: 1 }]; let t = items[0]; print(t.n); }"#,
-            "cannot store a borrowed struct in a variable",
+            "element moved twice",
+            r#"struct Tagged { name: string, n: i64 } fn main() { var items = vec[Tagged { name: "a", n: 1 }]; let first = items[0]; let second = items[0]; print(first.n); print(second.n); }"#,
+            "was moved",
         ),
         (
             "field moved into the vector",

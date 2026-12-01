@@ -1,0 +1,10 @@
+// ADR-0250 vector rung: `let first = v[0]` moves one owned string element
+// out of a local vector. The vector keeps its length and its other elements;
+// only the moved slot is forfeited, so the bytes are released exactly once.
+fn main() {
+    var v = Vec["a", "b", "c"];
+    let first = v[0];
+    print(first);
+    print(v[1]);
+    print(len(v));
+}

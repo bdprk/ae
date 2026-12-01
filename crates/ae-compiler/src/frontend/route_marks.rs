@@ -383,7 +383,7 @@ impl<'a> Parser<'a> {
             },
             Statement::Assert(cond, ..) => self.expr_has_unchecked_operation(cond),
             Statement::Assign(_, expr, _) => self.expr_has_unchecked_operation(expr),
-            Statement::Declare(_, expr) | Statement::DeclareFromField { value: expr, .. } => self.expr_has_unchecked_operation(expr),
+            Statement::Declare(_, expr) | Statement::DeclareFromField { value: expr, .. } | Statement::DeclareFromElement { value: expr, .. } => self.expr_has_unchecked_operation(expr),
             Statement::For(_, _, body, ..) | Statement::ForTokens(_, _, body, ..) => {
                 self.block_has_unchecked_operation(body)
             }
