@@ -97,7 +97,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 
 ### B9. P4.1 allocator trait (language-visible `Allocator`)
 - **Current:** `std/alloc/allocator.ae` declares the `Allocator` trait and ships `SystemAllocator` plus the `allocator_alloc`/`allocator_free` call surface over the `ae_std_*` C bridge; `AE_ALLOC_LIMIT` is the CLI hook.
-- **Target:** trait-based dispatch for replacement allocators (the trait impl call path is still a compiler limitation).
+- **Target:** trait-based dispatch for replacement allocators; `allocator_allocate[T: Allocator]`/`allocator_deallocate[T: Allocator]` now exercise it, so a replacement implements only the trait.
 - **Corpus:** std only; `tests/run/allocator_trait.ae` pins the system path on both compiled backends.
 - **Migration:** none (new API).
 

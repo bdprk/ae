@@ -1725,8 +1725,8 @@ elements and borrowed receivers stay rejected. Implementation starts next.
 Slice 205 (**S4.2/B9: language-visible `Allocator` contract**). `std/alloc/allocator.ae`
 declares the `Allocator` trait, `SystemAllocator`, and the `allocator_alloc`/`allocator_free`
 call surface over the existing `ae_std_*` bridge. `allocator_trait.ae` allocates, writes,
-reads back and releases one block on both compiled backends; trait-based replacement dispatch
-remains the follow-up compiler rung.
+reads back and releases one block on both compiled backends; trait-based replacement dispatch now works through the generic
+`allocator_allocate[T: Allocator]`/`allocator_deallocate[T: Allocator]` entry points.
 
 Slice 206 (**S3.3 first rung: `ae clean`, `ae vet`, CLI contract**). The command set gains
 `ae clean` (cache clear) and `ae vet` (format check over the package tree followed by a full

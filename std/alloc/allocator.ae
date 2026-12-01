@@ -35,3 +35,30 @@ pub fn allocator_free(block: *mut i64) -> () {
         let _released = ae_std_free(block);
     }
 }
+
+impl Allocator for SystemAllocator {
+    fn allocate(alloc: SystemAllocator, size: i64, align: i64) -> *mut i64 {
+        let _tag = alloc.tag;
+        let _alignment = align;
+        unsafe {
+            return ae_std_alloc(size, 0, 0);
+        }
+    }
+
+    fn deallocate(alloc: SystemAllocator, block: *mut i64) -> () {
+        let _tag = alloc.tag;
+        unsafe {
+            let _released = ae_std_free(block);
+        }
+    }
+}
+
+// Generic entry points: dispatch through the trait bound, so a replacement
+// allocator only has to implement `Allocator`.
+pub fn allocator_allocate[T: Allocator](alloc: T, size: i64, align: i64) -> *mut i64 {
+    return allocate(alloc, size, align);
+}
+
+pub fn allocator_deallocate[T: Allocator](alloc: T, block: *mut i64) -> () {
+    deallocate(alloc, block);
+}
