@@ -1724,3 +1724,8 @@ declares the `Allocator` trait, `SystemAllocator`, and the `allocator_alloc`/`al
 call surface over the existing `ae_std_*` bridge. `allocator_trait.ae` allocates, writes,
 reads back and releases one block on both compiled backends; trait-based replacement dispatch
 remains the follow-up compiler rung.
+
+Slice 206 (**S3.3 first rung: `ae clean`, `ae vet`, CLI contract**). The command set gains
+`ae clean` (cache clear) and `ae vet` (format check over the package tree followed by a full
+frontend check), both wired into the stable-command allowlist. `spec/cli.md` records the
+stable verbs, the unstable `emit-*` surface, exit codes 0/1/2 and the stdout/stderr contract.
