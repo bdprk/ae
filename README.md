@@ -130,6 +130,7 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - [Current Language Semantics](docs/current-language.md) · [Resource Model](docs/resource-model.md)
 - [Language Specification](spec/README.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md)
 - [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md)
+- [Release Train](docs/release-train.md) · [1.0.0-rc.1 Candidate Notes](docs/releases/1.0.0-rc.1.md)
 
 ## License
 

@@ -1,0 +1,84 @@
+name: Beta
+
+# ADR-0248 D4: a beta is cut from main every six weeks and frozen for the
+# observation cycle. This workflow builds the same two release assets as
+# release.yml and attaches them to a GitHub pre-release; it never promotes a
+# stable release. Run it manually with the beta tag to create, or push an
+# existing `v*-beta*` tag. release.yml skips beta tags so the assets are not
+# published twice.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Beta tag to build and pre-release (for example v1.0.0-beta.1)"
+        required: true
+        type: string
+  push:
+    tags: ["v*-beta*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.suffix }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            suffix: windows-x86_64.exe
+          - os: ubuntu-latest
+            suffix: linux-x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check beta tag
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          case "$TAG" in
+            *-beta*) ;;
+            *) echo "beta workflow requires a tag containing -beta (got '$TAG')" >&2; exit 1 ;;
+          esac
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check C compiler
+        run: gcc --version
+
+      - name: Build the compiler
+        run: cargo build --workspace --locked --release
+
+      - name: Smoke test the binary
+        shell: bash
+        run: |
+          bin=target/release/ae
+          if [ "$RUNNER_OS" = Windows ]; then bin=target/release/ae.exe; fi
+          "$bin" check examples/hello.ae
+          "$bin" run examples/hello.ae
+
+      - name: Stage the release asset
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          bin=target/release/ae
+          if [ "$RUNNER_OS" = Windows ]; then bin=target/release/ae.exe; fi
+          mkdir -p dist
+          cp "$bin" "dist/ae-${TAG}-${{ matrix.suffix }}"
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: dist/*
+          fail_on_unmatched_files: true

@@ -24,7 +24,7 @@ edition.
 | `ae cache [stats\|clear]` | inspect or clear the cache |
 | `ae doc [--test]` | render or test doc comments |
 | `ae lsp` | language server over stdin/stdout |
-| `ae version` | toolchain version, host and architecture |
+| `ae version [--json]` | toolchain version, host and architecture; `--json` prints the stable object `{name, version, target_os, target_arch}` |
 
 ## Unstable commands
 
