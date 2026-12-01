@@ -28,6 +28,17 @@ fn fixtures(dir: &str) -> Vec<PathBuf> {
 
 #[test]
 fn pure_route_reports_the_language_diagnostic() {
+    // The negative-corpus walk recurses through every fixture; the default
+    // test-thread stack is smaller than the compiler's own recursion budget.
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(run_corpus)
+        .expect("spawn diagnostic checker")
+        .join()
+        .expect("diagnostic checker panicked");
+}
+
+fn run_corpus() {
     let mut rejected = 0usize;
     let mut failures = Vec::new();
     let mut corpora = 0usize;
