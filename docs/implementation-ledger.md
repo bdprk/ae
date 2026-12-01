@@ -1746,3 +1746,9 @@ parser and AST dump accept both attributes; `#[unstable]` records the name and e
 site warns once (`ae: warning: '<name>' is unstable and outside the 1.0 compatibility
 promise`) without changing stdout or exit codes. `stability_attributes.ae` pins the accepted
 surface. Feature gates (`#![feature]`) remain the next S1.D.2 rung.
+
+Slice 212 (**S1.B/B1 closing rung: 0.x deprecation warning**). A package whose
+`ae.toml` declares edition 0.1/0.2 and whose source still uses `vec`/`map[...]` now prints one
+`ae: warning: <file>: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and
+edition 2026` per affected source file. Bare-file compilation stays quiet (no package grammar
+context), so the existing corpus and unit tests are unaffected.
