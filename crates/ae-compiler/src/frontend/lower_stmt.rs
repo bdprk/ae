@@ -787,8 +787,12 @@ impl<'a> Parser<'a> {
             StatementKind::If { condition, then_body, else_body } => {
                 let value = self.lower_scalar_condition(condition, slots)?;
                 let before = self.moved.clone();
+                let partial_before = self.partially_moved.clone();
+                let fields_before = self.moved_fields.clone();
                 let yes = self.lower_scalar_statements(then_body, slots)?;
                 let after_yes = std::mem::replace(&mut self.moved, before);
+                let partial_yes = std::mem::replace(&mut self.partially_moved, partial_before);
+                let fields_yes = std::mem::replace(&mut self.moved_fields, fields_before);
                 let no = if let Some(branch) = else_body {
                     self.pos += 1;
                     match branch {
@@ -799,6 +803,10 @@ impl<'a> Parser<'a> {
                     Vec::new()
                 };
                 self.moved.extend(after_yes);
+                self.partially_moved.extend(partial_yes);
+                for (slot, fields) in fields_yes {
+                    self.moved_fields.entry(slot).or_default().extend(fields);
+                }
                 Statement::If(value, yes, no)
             }
             StatementKind::While { condition, body } => {
