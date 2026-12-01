@@ -12,6 +12,7 @@ const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree
        ae fmt [--check] <source.ae|directory>
        ae clean
        ae vet [source.ae|project]
+       ae bench [source.ae|project]
        ae test [source.ae|project] [filter] [--interp]
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
@@ -438,6 +439,53 @@ fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Failure> {
     Ok(())
 }
 
+/// `ae bench [source.ae|project]`: run every `benches/*.ae` program of a
+/// package (or the named file) through the normal compile-and-execute path,
+/// printing one `bench <path>: <millis> ms` line per program. A package with
+/// no benches is not an error: the command reports it and exits 0.
+fn bench_command(input: Option<&OsString>) -> Result<u8, String> {
+    let input = match input {
+        Some(input) => PathBuf::from(input),
+        None => package::discover_manifest()?,
+    };
+    let benchmarks = match package::manifest_path(&input) {
+        Some(manifest) => {
+            let root = manifest.parent()
+                .filter(|path| !path.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let directory = root.join("benches");
+            let mut files = Vec::new();
+            if directory.is_dir() {
+                collect_ae_files(&directory, &mut files).map_err(|failure| failure.message)?;
+                files.sort();
+            }
+            files
+        }
+        // A direct source file is its own benchmark.
+        None => vec![input.clone()],
+    };
+    // Resolve the package the same way `check` does even when there is
+    // nothing to run, so a broken manifest or lockfile is still reported.
+    let entry = package::entry_path(&input)?;
+    if benchmarks.is_empty() {
+        println!("bench: no benches found");
+        return Ok(0);
+    }
+    for benchmark in &benchmarks {
+        let started = Instant::now();
+        let c = frontend::compile_path_with_imports(benchmark, &entry.imports)?;
+        let dir = TempDir::create(&env::temp_dir())?;
+        let exe = build_c(&c, &dir.0, false, true, false, None)?;
+        let status = Command::new(&exe).status()
+            .map_err(|error| format!("cannot start benchmark {}: {error}", benchmark.display()))?;
+        println!("bench {}: {} ms", benchmark.display(), started.elapsed().as_millis());
+        if !status.success() {
+            return Err(format!("benchmark {} exited with {status}", benchmark.display()));
+        }
+    }
+    Ok(0)
+}
+
 fn cache_command(subcommand: Option<&OsString>, file: Option<&OsString>) -> Result<u8, String> {
     let entries = cache_root().join("entries");
     let frontend_entries = cache_root().join("frontend");
@@ -842,9 +890,9 @@ fn locate_message(input: &Path, message: &str) -> String {
 fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() { return Err(Failure::usage(USAGE)); }
     let cmd = args[0].to_str().ok_or(Failure::usage("command must be UTF-8"))?.to_owned();
-    const COMMANDS: [&str; 32] = [
+    const COMMANDS: [&str; 33] = [
         "check", "emit-c", "emit-pure-c", "emit-pure-mir", "emit-tree", "emit-cfg", "emit-mir", "emit-resolve", "emit-types", "emit-hir", "emit-ast", "emit-tokens", "run", "build", "test",
-        "fmt", "cache", "clean", "vet", "new", "init", "update", "deps", "version", "doc", "explain",
+        "fmt", "cache", "clean", "vet", "bench", "new", "init", "update", "deps", "version", "doc", "explain",
         "add", "remove", "lsp", "fix", "bindgen", "release",
     ];
     if !COMMANDS.contains(&cmd.as_str()) {
@@ -924,6 +972,10 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if cmd == "clean" {
         if args.len() != 1 { return Err(Failure::usage("usage: ae clean")); }
         return cache_command(Some(&OsString::from("clear")), None).map_err(Failure::from);
+    }
+    if cmd == "bench" {
+        if args.len() > 2 { return Err(Failure::usage("usage: ae bench [source.ae|project]")); }
+        return bench_command(args.get(1)).map_err(Failure::from);
     }
     if cmd == "vet" {
         if args.len() > 2 { return Err(Failure::usage("usage: ae vet [source.ae|project]")); }

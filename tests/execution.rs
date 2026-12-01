@@ -8059,6 +8059,29 @@ fn main() {
 }
 
 #[test]
+fn bench_runs_package_benches_and_reports_timings() {
+    let dir = unique_temp_dir("bench_command");
+    let package = dir.join("bench-pkg");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::create_dir_all(package.join("benches")).unwrap();
+    fs::write(package.join("ae.toml"),
+        "[package]\nname = 'bench-pkg'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(package.join("src/main.ae"), "fn main() { print(1); }\n").unwrap();
+    fs::write(package.join("benches/bench_sum.ae"),
+        "fn main() { var total = 0; for i in 0..1000 { total = total + i; } print(total); }\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("bench")
+        .arg(&package)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("bench "), "{stdout}");
+    assert!(stdout.contains(" ms"), "{stdout}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn package_manifest_selects_entry_and_validates_metadata() {
     let dir = unique_temp_dir("package_manifest");
     fs::create_dir(dir.join("src")).unwrap();
