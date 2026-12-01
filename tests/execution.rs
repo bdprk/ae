@@ -8082,6 +8082,31 @@ fn bench_runs_package_benches_and_reports_timings() {
 }
 
 #[test]
+fn publish_writes_a_local_registry_archive() {
+    let dir = unique_temp_dir("publish_registry");
+    let package = dir.join("published-tool");
+    fs::create_dir_all(package.join("src")).unwrap();
+    fs::write(package.join("ae.toml"),
+        "[package]\nname = 'published-tool'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(package.join("src/main.ae"), "fn main() { print(1); }\n").unwrap();
+    let registry = dir.join("registry");
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("publish")
+        .arg(&package)
+        .arg("--registry")
+        .arg(&registry)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("published published-tool-0.1.0"),
+        "{}", String::from_utf8_lossy(&output.stdout));
+    let archive = registry.join("published-tool-0.1.0.aepkg");
+    assert!(archive.is_file(), "missing {}", archive.display());
+    assert!(fs::metadata(&archive).unwrap().len() > 0, "empty {}", archive.display());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn package_manifest_selects_entry_and_validates_metadata() {
     let dir = unique_temp_dir("package_manifest");
     fs::create_dir(dir.join("src")).unwrap();
