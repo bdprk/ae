@@ -6,7 +6,7 @@ fn main() {
     let _w = write_text(path, "xyz");
     let got = read(path);
     match got {
-        ByteReadResult::Ok(bytes) => { print(bytes.length()); }
+        ByteReadResult::Ok(data) => { print(data.length()); }
         ByteReadResult::Err(reason) => { print(reason); }
     }
     let _r = remove(path);
