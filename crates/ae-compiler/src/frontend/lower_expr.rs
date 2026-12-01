@@ -734,6 +734,24 @@ impl<'a> Parser<'a> {
                                         }
                                         return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")));
                                     }
+                                    // A method spelled on a constrained parameter
+                                    // (`c.bump()` where `c` is `&mut T`, `T: Bump`)
+                                    // dispatches through the trait impl's mangled
+                                    // signature, exactly as the free-call form does
+                                    // (ADR-0251).
+                                    if let Some(signature) = self.try_resolve_trait_call(method_name, expression.range.start)? {
+                                        return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                                    }
+                                    // A method a trait impl provides is callable on
+                                    // the concrete value too: the impl's mangled
+                                    // signature is the callee (ADR-0251).
+                                    let concrete_receiver = match ty {
+                                        Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid),
+                                        other => other,
+                                    };
+                                    if let Some(signature) = self.concrete_trait_method(concrete_receiver, method_name) {
+                                        return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                                    }
                                     let type_name = match ty {
                                         Type::Enum(name, _) => name.to_owned(),
                                         _ => self.structs[sid].name.clone(),
