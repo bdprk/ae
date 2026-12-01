@@ -1,0 +1,10 @@
+// std/std/task/pool.ae
+// Work-stealing worker pool behind the std task surface (B7/P2.6).
+
+pub fn worker_pool_new(workers: i64) -> pool {
+    return pool_new(workers);
+}
+
+pub fn worker_pool_join(pool: pool) -> i64 {
+    return pool_join(pool);
+}

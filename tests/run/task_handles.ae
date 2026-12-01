@@ -1,0 +1,10 @@
+// B7/P2.6: std executor and worker-pool handles over the runtime primitives.
+use "../../std/std/task/executor.ae";
+use "../../std/std/task/pool.ae";
+
+fn main() {
+    let executor = executor_new();
+    print(executor_run(executor));
+    let workers = worker_pool_new(1);
+    print(worker_pool_join(workers));
+}
