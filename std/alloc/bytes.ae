@@ -4,6 +4,8 @@
 // re-validating the bytes, and slicing keeps both faces in step. The
 // compile-time String/Bytes distinction remains a later rung.
 
+use "../core/utf8.ae";
+
 pub struct Bytes {
     data: Vec[u8],
     text: string,
@@ -94,4 +96,18 @@ impl Bytes {
         // until its scope exit (the same rule as any struct field read).
         return "" + slice(self.text, 0, len(self.text));
     }
+}
+
+
+// The checked text conversion: `Bytes` is raw; `String` text is only
+// produced when the whole buffer is valid UTF-8.
+pub fn bytes_is_utf8(value: &Bytes) -> bool {
+    return is_utf8(value.text);
+}
+
+pub fn bytes_to_string(value: Bytes) -> ReadResult {
+    if is_utf8(value.text) {
+        return ReadResult::Ok("" + value.text);
+    }
+    return ReadResult::Err("invalid UTF-8");
 }

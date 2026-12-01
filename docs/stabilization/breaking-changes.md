@@ -69,7 +69,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Migration:** none; the old restriction stays a valid style.
 
 ### B5. P4.3 String/Bytes split (D2)
-- **Current:** `std/alloc/bytes.ae` provides `Bytes` over a native `Vec[u8]` (`bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`); `std/std/fs.ae` provides `read_bytes`, a UTF-8-validating `read_to_string`, and `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` (owned struct enum payloads are supported). `string` remains the byte container at runtime.
+- **Current:** `std/alloc/bytes.ae` provides `Bytes` over a native `Vec[u8]` (`bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `length`, `is_empty`, `byte_at`, `slice_bytes`, `as_text`); `std/std/fs.ae` provides `read_bytes`, a UTF-8-validating `read_to_string`, and `read_bytes_value` returning `ByteReadResult::Ok(Bytes)` (owned struct enum payloads are supported); `bytes_to_string`/`bytes_is_utf8` validate a buffer before producing text. `string` remains the byte container at runtime.
 - **Target:** native `Vec[u8]` backing for `Bytes` and compile-time UTF-8 distinction between `String` and `Bytes`.
 - **Corpus:** every `read_file`/`read_file_bytes` caller and every `string` literal is affected semantically but not syntactically (String remains `string`).
 - **Migration:** `ae fix --migrate` maps `read_file` → `read_file_bytes` where the value feeds byte operations; text paths keep `read_to_string`.
