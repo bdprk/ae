@@ -1886,3 +1886,19 @@ Fixture `tests/run/trait_receiver.ae` (`3 18 7`: a shared peek, a generic drain 
 records the decision; `breaking-changes.md` §2.3 loses the "a trait method cannot borrow its subject"
 limitation that kept `Iterator` out of `std/core/iter.ae`.
 Gates: `cargo test --test execution` green; `python scripts/gen_checklist.py --check` green.
+Slice 204 (**a method without `->` returns unit; a struct field may hold a vector**). An inherent
+impl method that wrote no return type registered as `-> i64` while a free function defaulted to
+unit, so the ordinary statement `s.bump();` reported `a statement that only calls a function must
+end with '?' to propagate its result` and only `-> ()` made it compile. `parse_impl_def` now defaults
+the missing arrow to `Type::Unit` for every method (`drop` keeps its signature check). The same
+slice admits a bound vector moved into a struct field: `route_body_expr`'s struct-literal arm
+accepts an ident the resolver marked `owned_vectors`, and the existing move path
+(`check_variable_move` + `moved`) transfers the value and trims the source's release, so a
+`Buf { data: words }` owns its elements exactly once and the generated `ae_tN_release` walks the
+field on every exit. Fixtures `tests/run/method_unit_return.ae` (`8 9 0 2 two`: statement calls
+through `&mut self`/`&self`, a `vec[string]` field grown by a method) and
+`tests/run/struct_vec_field.ae` (`3 3 4 dddd 2 1`: a moved vector field, a returned container, a
+temporary passed into a call) are registered in the capability list. ADR-0252 records both halves;
+`breaking-changes.md` §2.7 states the source break (`ae fix` will add the implicit `-> i64`) and the
+additive container field. This is the shape `Bytes` needs (ADR-0249).
+Gates: `cargo test --test execution` green; `cargo test --test snapshots` green.

@@ -50,6 +50,11 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                             if name != "self" && resolved.scalar_reads.get(&field.value.range.start)
                                 .is_some_and(|id| resolved.owned_text_bindings.contains(id)
                                     || resolved.owned_string_bindings.contains(id)
+                                    // A bound vector moves into a vector field
+                                    // (`Buf { data: d }`): the field owns the
+                                    // elements and the binding is dead after
+                                    // the move (ADR-0252).
+                                    || resolved.owned_vectors.contains(id)
                                     // An owned struct or enum value moves into
                                     // the field (`SocketAddrV4 { ip: ip, .. }`).
                                     || resolved.struct_definitions.contains(id)

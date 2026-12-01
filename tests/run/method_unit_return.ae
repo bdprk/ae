@@ -1,0 +1,47 @@
+// A method that writes no return type returns unit, exactly as a free
+// function does. Before ADR-0252 the implicit return was i64, so the plain
+// statement `s.bump();` was rejected with "a statement that only calls a
+// function must end with '?' to propagate its result". Each method below is
+// called as a statement and the field reads show the write landed.
+struct Tally {
+    n: i64,
+}
+
+impl Tally {
+    fn bump(&mut self) {
+        self.n = self.n + 1;
+    }
+
+    fn reset(&mut self) {
+        self.n = 0;
+    }
+
+    fn show(&self) {
+        print(self.n);
+    }
+}
+
+struct Shelf {
+    parts: vec[string],
+}
+
+impl Shelf {
+    fn add(&mut self, line: string) {
+        push(self.parts, line);
+    }
+}
+
+fn main() {
+    var c = Tally { n: 7 };
+    c.bump();
+    c.show();
+    c.bump();
+    c.show();
+    c.reset();
+    c.show();
+    var s = Shelf { parts: strvec_new() };
+    s.add("one");
+    s.add("two");
+    print(len(s.parts));
+    print(s.parts[1]);
+}
