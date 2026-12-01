@@ -54,7 +54,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** bidirectional inference through nested expressions; the rejection becomes an annotation requirement.
 - **Corpus:** no existing accepted program changes; rejected programs may become accepted.
 - **Migration:** none needed (relaxation).
-- **Rung landed (2026-12-01):** `empty_vec_inference.ae` pins argument inference, `empty_vec_return.ae` return inference and `empty_vec_assign.ae` assignment inference for `Vec[string]`/`Vec[i64]` on legacy, `--pure` and `--interp`.
+- **Rung landed (2026-12-01):** `empty_vec_inference.ae` pins argument inference, `empty_vec_return.ae` return inference `empty_vec_assign.ae` assignment inference and `empty_vec_field.ae` struct-field inference for `Vec[string]`/`Vec[i64]` on legacy, `--pure` and `--interp`.
 
 ### B3. P2.3 closures: storable/returnable `Fn` values
 - **Current:** closures passed to `F: Fn*` bounds, stored in generic structs, or returned as `-> impl Fn*` materialize anonymous closure-environment structs that own their captures; escaping frame borrows are rejected; `fn(..)` values are non-capturing.
