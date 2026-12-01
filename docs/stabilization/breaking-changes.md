@@ -63,6 +63,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 ### B4. P3.3 ownership: partial moves and per-field drop flags
 - **Current:** fields can never be moved out (`cannot move a field out of a struct`); drop flags are whole-value.
 - **Target:** partial move + per-field drop flags as specified in `docs/resource-model.md`.
+- **Decision (2026-12-01, ADR-0250):** field-granular move places with compile-time per-field drop manifests; first rung covers owned fields of local structs on all three execution paths, with vector-element moves and borrowed receivers still rejected.
 - **Corpus:** lifting the restriction only accepts more programs; no existing program changes behavior.
 - **Migration:** none; the old restriction stays a valid style.
 

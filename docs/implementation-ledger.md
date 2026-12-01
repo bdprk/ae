@@ -1712,3 +1712,9 @@ Slice 203 (**S4.2/B10: ByteReader method facade**). `std/std/io/reader.ae` now e
 chunked state as the free functions, with the bodies kept behavior-identical. `buf_reader.ae`
 and its saved stdout pin refill + line splitting + EOF on both backends. The generic
 `std::io::Read` trait object remains a 1.x extension; concrete readers are the 1.0 API.
+
+Slice 204 (**S1.B/B4 design: partial moves and per-field drop flags, ADR-0250**). The
+ADR fixes the place-based model and the implementation order: field-granular `(variable, path)`
+move state, compile-time per-field drop manifests, whole-value release as the fast path, and
+all three execution paths changed together. First rung: owned fields of local structs; vector
+elements and borrowed receivers stay rejected. Implementation starts next.
