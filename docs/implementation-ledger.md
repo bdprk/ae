@@ -1603,3 +1603,14 @@ range`, positioned). C011 pins it. C012 pins `as` truncation (300 as u8 = 44, -1
 and the constant-range diagnostic; C013 pins left-to-right evaluation. `spec/semantics.md`
 indexes the frozen rules (integers, floats, evaluation order, drop order, panic policy, UTF-8,
 C ABI) and maps them to the conformance cases; `docs/conformance.md` gains C011-C013.
+
+Slice 191 (**S1.D stability machinery: conformance append-only gate, edition 2026**).
+`scripts/check_conformance.py` parses the `docs/conformance.md` registry, the
+`tests/conformance.rs` test names and the checked-in `tests/conformance-baseline.txt`, and
+fails if a baseline id disappeared, a row names a missing test, a `cNNN_*` test is not
+registered, or a new case was not appended to the baseline. It runs in CI ("Conformance
+registry is append-only") with its own unit test under `scripts/test_check_conformance.py`.
+The package edition set now includes the 1.0 edition name `2026` (S1.D.3):
+`SUPPORTED_EDITIONS = 0.1 | 0.2 | 2026`, the scaffold writes `edition = "2026"`, and the
+edition-policy test consumes an edition-0.1 library from an edition-2026 package (deps output
+reports `edition 2026`). `spec/manifest.md` records the three editions.

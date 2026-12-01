@@ -15,7 +15,7 @@ unknown keys and fail on unknown tables so typos cannot silently do nothing.
 [package]
 name = "report"           # 1–64 chars: lowercase letters, digits, '-' or '_'
 version = "0.1.0"         # three components; the package's own version
-edition = "0.2"           # optional; "0.1" | "0.2" (default "0.1")
+edition = "2026"          # optional; "0.1" | "0.2" | "2026" (default "0.1")
 ae = "0.1"                # minimum toolchain version ("0.1" or "0.1.1")
 
 [dependencies]
@@ -35,7 +35,8 @@ winhelper = { path = "../winhelper" }
   name and rejects anything else).
 - `package.version` is required and must be `major.minor.patch`.
 - `package.edition` is optional and selects the syntax edition (M8.1.02):
-  `0.1` (old) or `0.2` (current). Anything else fails with the supported list.
+  `0.1` and `0.2` are the pre-1.0 editions; `2026` is the 1.0 edition (S1.D.3).
+  Anything else fails with the supported list.
 - `package.ae` is the minimum toolchain version; a newer installed version is
   accepted, an older one is an error naming both versions.
 - A dependency entry may be `{ path = "..." }` (relative to the manifest's

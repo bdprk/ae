@@ -1,0 +1,16 @@
+# Append-only conformance case ids (S1.D.5). Never remove or reuse an id: a
+# changed observable outcome needs a new case, and the old case keeps pinning
+# the old behavior for old editions.
+C001
+C002
+C003
+C004
+C005
+C006
+C007
+C008
+C009
+C010
+C011
+C012
+C013
