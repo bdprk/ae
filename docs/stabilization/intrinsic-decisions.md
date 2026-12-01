@@ -6,12 +6,12 @@
 
 | Intrinsic | Family | Current | Decision | Rationale / target |
 |---|---|---|---|---|
-| `shared_new`, `shared_get` | sync | migrate | **Migrate before 1.0** (with P5.1/B7) | `Arc[T]` in `std::sync` replaces them; the current handle never frees (F5), which 1.0 cannot promise. |
+| `shared_new`, `shared_get` | sync | keep | **Keep as runtime primitives** | `std/std/sync/arc.ae` is the user-facing `Arc` wrapper; the handle remains the minimal primitive. |
 | `mutex_new`, `mutex_lock` | sync | keep | **Freeze in 1.0** | OS mutex handle + guard is the minimal primitive; `std::sync::Mutex[T]` wraps it. |
 | `chan_new`, `chan_send`, `chan_try_send`, `chan_recv`, `chan_select` | chan | keep | **Freeze in 1.0, genericize to `Chan[T]`** (B7) | The primitives stay; the `i64` payload restriction is the type-level change that must land before 1.0. |
-| `exec_new`, `exec_run` | task | migrate | **Freeze in 1.0 as scheduler primitives** | No std replacement exists; the scheduler is part of the concurrency model users code against. `std::task` wraps them (1.x may hide them behind the wrapper, but the builtins stay). |
+| `exec_new`, `exec_run` | task | keep | **Freeze in 1.0 as scheduler primitives** | `std/std/task/executor.ae` wraps them; the primitives stay. |
 | `scope_new` | task | keep | **Freeze in 1.0** | Structured-scope primitive; `task::scope` wraps it. |
-| `pool_new`, `pool_join` | task | migrate | **Freeze in 1.0 as scheduler primitives** | Same as `exec_*`: worker-pool creation has no smaller primitive; the API is documented in `spec/concurrency.md`. |
+| `pool_new`, `pool_join` | task | keep | **Freeze in 1.0 as scheduler primitives** | `std/std/task/pool.ae` wraps them; the primitives stay. |
 
 ## Consequences
 
