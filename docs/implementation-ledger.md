@@ -1802,3 +1802,17 @@ republish) to `<registry>/<name>-<version>.aepkg`; success prints
 `published <name>-<version> -> <path>`. `--registry` is required, and HTTP transport is not
 implemented — v1 registries are local directories only. `spec/cli.md` lists the command as
 stable, and `publish_writes_a_local_registry_archive` pins the success path.
+
+Slice 219 (**S3/B8: local registry consumption**). A dependency table now accepts
+`registry = "<dir>"` alongside a required `version` range; `registry` combined with `path`
+or `archive` is rejected. `PathGraph::visit_inner` scans the directory for
+`<alias>-<version>.aepkg` files, selects the minimum version satisfying the requirement
+(MVS), computes the archive SHA-256 with `ae_compiler::sha256::hex`, and verifies and
+extracts it under the cache's `extracted/<name>-<version>-<sha>` directory before recursing
+into the extracted manifest. The existing `archive <name> <version> <sha256> "<path>"`
+lock line records the registry file path and checksum, so a second run reuses the pinned
+extraction and `ae build` re-verifies the bytes; `ae update` re-resolves registry
+dependencies instead of taking the old pin. `spec/packages.md` §2/§5 and `spec/cli.md`
+document the v1 local directory registry, and
+`local_registry_dependency_is_consumed_and_locked` covers publish → registry dependency →
+run → update → rerun.

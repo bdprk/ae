@@ -94,6 +94,13 @@ pub(super) struct PackageEntry {
 }
 
 pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
+    entry_path_inner(input, false)
+}
+
+/// `refresh_registry` re-resolves `registry` dependencies from their
+/// directories instead of honoring an existing lock pin; `ae update` uses it,
+/// while check/run/build keep the locked archive path and checksum.
+fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry, String> {
     let Some(manifest) = manifest_path(input) else {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
@@ -103,6 +110,7 @@ pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
     let lock_path = manifest.with_file_name("ae.lock");
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
+        refresh_registry,
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
@@ -135,26 +143,51 @@ pub(super) struct PackageLock {
     extracted_roots: Vec<PathBuf>,
 }
 
+/// Formats a source path relative to the lockfile's directory with `/`
+/// separators. A non-UTF-8 component or a path on another filesystem root is
+/// rejected, keeping the lock portable.
+fn lock_relative_path(base: &Path, path: &Path) -> Result<String, String> {
+    let from: Vec<_> = base.components().collect();
+    let to: Vec<_> = path.components().collect();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    if shared == 0 {
+        return Err(format!("cannot lock a file on another filesystem root: {}", path.display()));
+    }
+    let mut parts = vec![".."; from.len() - shared];
+    for component in &to[shared..] {
+        parts.push(component.as_os_str().to_str().ok_or_else(|| format!(
+            "cannot lock a non-UTF-8 path: {}", path.display()
+        ))?);
+    }
+    Ok(parts.join("/"))
+}
+
+/// Records a registry archive path relative to the lockfile when the two
+/// paths share a filesystem root, and as an absolute path otherwise; the
+/// lock reader accepts both spellings.
+fn lock_archive_path(base: &Path, path: &Path) -> String {
+    let from: Vec<_> = base.components().collect();
+    let to: Vec<_> = path.components().collect();
+    let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    if shared == 0 {
+        return path.display().to_string();
+    }
+    let mut parts: Vec<String> = vec!["..".to_owned(); from.len() - shared];
+    for component in &to[shared..] {
+        match component.as_os_str().to_str() {
+            Some(part) => parts.push(part.to_owned()),
+            None => return path.display().to_string(),
+        }
+    }
+    parts.join("/")
+}
+
 impl PackageLock {
     fn render(&self, units: &[ae_compiler::frontend::SourceUnit]) -> Result<String, String> {
         use std::fmt::Write;
         let base = self.path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let base = base.canonicalize().map_err(|error| format!("{}: {error}", base.display()))?;
-        let local = |path: &Path| -> Result<String, String> {
-            let from: Vec<_> = base.components().collect();
-            let to: Vec<_> = path.components().collect();
-            let shared = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
-            if shared == 0 {
-                return Err(format!("cannot lock a file on another filesystem root: {}", path.display()));
-            }
-            let mut parts = vec![".."; from.len() - shared];
-            for component in &to[shared..] {
-                parts.push(component.as_os_str().to_str().ok_or_else(|| format!(
-                    "cannot lock a non-UTF-8 path: {}", path.display()
-                ))?);
-            }
-            Ok(parts.join("/"))
-        };
+        let local = |path: &Path| lock_relative_path(&base, path);
 
         let mut text = String::from("ae-lock-v1\n");
         let mut archives = self.archive_lines.clone();
@@ -205,7 +238,7 @@ impl PackageLock {
 }
 
 pub(super) fn update_lock(manifest: &Path) -> Result<(), String> {
-    let PackageEntry { path, imports, lock } = entry_path(manifest)?;
+    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true)?;
     let lock = match lock {
         Some(lock) => lock,
         None => {
@@ -765,6 +798,61 @@ fn parse_lock_archives(lock_path: &Path) -> Result<Vec<ArchiveLockEntry>, String
     Ok(entries)
 }
 
+/// Resolves a dependency `registry` directory against the declaring
+/// manifest's directory: relative values name a directory beside the
+/// manifest, absolute values are used as given.
+fn registry_directory(manifest: &Path, registry: &str) -> Result<PathBuf, String> {
+    let registry = Path::new(registry);
+    let directory = if registry.is_absolute() {
+        registry.to_path_buf()
+    } else {
+        manifest.parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or(Path::new("."))
+            .join(registry)
+    };
+    directory.canonicalize().map_err(|error| format!("{}: {error}", directory.display()))
+}
+
+/// Scans a v1 local registry directory for `<alias>-<version>.aepkg` files
+/// and returns the minimum version satisfying `requirement` (MVS).
+fn select_registry_archive(
+    alias: &str,
+    requirement: &Requirement,
+    registry: &Path,
+) -> Result<(Version, PathBuf), String> {
+    let prefix = format!("{alias}-");
+    let entries = fs::read_dir(registry)
+        .map_err(|error| format!("{}: {error}", registry.display()))?;
+    let mut selected: Option<(Version, PathBuf)> = None;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("{}: {error}", registry.display()))?;
+        let file_type = entry.file_type().map_err(|error| format!("{}: {error}", entry.path().display()))?;
+        if !file_type.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let Some(rest) = name.strip_prefix(&prefix) else { continue };
+        let Some(version_text) = rest.strip_suffix(".aepkg") else { continue };
+        let Some(version) = Version::parse(version_text, false) else { continue };
+        if !requirement.contains(version) {
+            continue;
+        }
+        if selected.as_ref().map_or(true, |(best, _)| version < *best) {
+            selected = Some((version, entry.path()));
+        }
+    }
+    let Some((version, path)) = selected else {
+        return Err(format!(
+            "{}: dependency '{alias}' requires version {requirement} but no matching {alias}-<version>.aepkg was found",
+            registry.display()
+        ));
+    };
+    let path = path.canonicalize().map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok((version, path))
+}
+
 pub(super) fn describe_graph(root: &Path) -> Result<String, String> {
     let mut graph = PathGraph {
         lock_path: Some(root.with_file_name("ae.lock")),
@@ -786,6 +874,9 @@ struct PathGraph {
     lock_archives: Option<Vec<ArchiveLockEntry>>,
     archive_lines: Vec<String>,
     extracted_roots: Vec<PathBuf>,
+    /// `ae update` re-resolves `registry` dependencies instead of taking an
+    /// existing lock entry as the answer.
+    refresh_registry: bool,
 }
 
 impl PathGraph {
@@ -808,6 +899,22 @@ impl PathGraph {
                 lock_path.display()
             )
         })
+    }
+
+    /// Like `resolve_archive_entry`, but a missing lockfile or entry is not an
+    /// error: `registry` dependencies can resolve fresh from their directory on
+    /// a first run. An entry that does exist pins the version and checksum.
+    fn find_lock_archive(&mut self, alias: &str) -> Result<Option<ArchiveLockEntry>, String> {
+        let Some(lock_path) = self.lock_path.clone() else { return Ok(None) };
+        let exists = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
+        if !exists {
+            return Ok(None);
+        }
+        if self.lock_archives.is_none() {
+            self.lock_archives = Some(parse_lock_archives(&lock_path)?);
+        }
+        Ok(self.lock_archives.as_ref().expect("populated")
+            .iter().find(|entry| entry.name == alias).cloned())
     }
 
     fn visit_inner(&mut self, manifest: &Path, is_cached_archive: bool) -> Result<Version, String> {
@@ -848,6 +955,7 @@ impl PathGraph {
             })?;
             let mut relative = None;
             let mut archive_override = None;
+            let mut registry = None;
             let mut requirement = None;
             for (key, value) in table {
                 match key.as_str() {
@@ -855,6 +963,11 @@ impl PathGraph {
                     "archive" => {
                         archive_override = Some(value.as_str().ok_or_else(|| {
                             format!("{}: dependency '{alias}' archive must be a string", path.display())
+                        })?);
+                    }
+                    "registry" => {
+                        registry = Some(value.as_str().ok_or_else(|| {
+                            format!("{}: dependency '{alias}' registry must be a string", path.display())
                         })?);
                     }
                     "version" => {
@@ -867,16 +980,53 @@ impl PathGraph {
             if relative.is_some() && archive_override.is_some() {
                 return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'archive'", path.display()));
             }
-            if relative.is_none() && (requirement.is_some() || archive_override.is_some()) {
-                let locked = self.resolve_archive_entry(&alias)?;
-                if let Some(requirement) = &requirement
-                    && !requirement.contains(locked.version)
-                {
-                    return Err(format!(
-                        "{}: dependency '{alias}' requires version {requirement} but locked archive is {}",
-                        path.display(), locked.version
-                    ));
-                }
+            if relative.is_some() && registry.is_some() {
+                return Err(format!("{}: dependency '{alias}' cannot specify both 'path' and 'registry'", path.display()));
+            }
+            if archive_override.is_some() && registry.is_some() {
+                return Err(format!("{}: dependency '{alias}' cannot specify both 'archive' and 'registry'", path.display()));
+            }
+            if registry.is_some() && requirement.is_none() {
+                return Err(format!("{}: dependency '{alias}' with 'registry' requires a 'version'", path.display()));
+            }
+            if relative.is_none() && (requirement.is_some() || archive_override.is_some() || registry.is_some()) {
+                let locked = match registry {
+                    Some(registry) => match if self.refresh_registry { None } else { self.find_lock_archive(&alias)? } {
+                        Some(locked) => {
+                            if let Some(requirement) = &requirement
+                                && !requirement.contains(locked.version)
+                            {
+                                return Err(format!(
+                                    "{}: dependency '{alias}' requires version {requirement} but locked archive is {}",
+                                    path.display(), locked.version
+                                ));
+                            }
+                            locked
+                        }
+                        None => {
+                            let requirement = requirement.as_ref().expect("registry requires version");
+                            let registry_dir = registry_directory(&path, registry)?;
+                            let (version, archive_path) = select_registry_archive(&alias, requirement, &registry_dir)?;
+                            let bytes = fs::read(&archive_path)
+                                .map_err(|error| format!("{}: {error}", archive_path.display()))?;
+                            let sha256 = ae_compiler::sha256::hex(&bytes);
+                            let lock_base = self.lock_path.as_deref()
+                                .and_then(Path::parent)
+                                .filter(|p| !p.as_os_str().is_empty())
+                                .unwrap_or(Path::new("."));
+                            let recorded = lock_archive_path(lock_base, &archive_path);
+                            let raw_line = format!("archive {alias} {version} {sha256} {recorded:?}");
+                            ArchiveLockEntry {
+                                name: alias.clone(),
+                                version,
+                                sha256,
+                                archive_path: Some(recorded),
+                                raw_line,
+                            }
+                        }
+                    },
+                    None => self.resolve_archive_entry(&alias)?,
+                };
                 let lock_base = self.lock_path.as_deref()
                     .and_then(Path::parent)
                     .filter(|p| !p.as_os_str().is_empty())

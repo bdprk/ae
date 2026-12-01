@@ -8107,6 +8107,78 @@ fn publish_writes_a_local_registry_archive() {
 }
 
 #[test]
+fn local_registry_dependency_is_consumed_and_locked() {
+    let dir = unique_temp_dir("local_registry_dependency");
+    let registry = dir.join("registry");
+    let cli = env!("CARGO_BIN_EXE_ae");
+
+    let library = dir.join("libpkg-src");
+    fs::create_dir_all(library.join("src")).unwrap();
+    fs::write(library.join("ae.toml"),
+        "[package]\nname = 'libpkg'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(library.join("src/lib.ae"), "pub fn answer() -> i64 { return 42; }\n").unwrap();
+    let published = Command::new(cli)
+        .arg("publish").arg(&library).arg("--registry").arg(&registry)
+        .output().unwrap();
+    assert!(published.status.success(), "{}", String::from_utf8_lossy(&published.stderr));
+    let archive = registry.join("libpkg-0.1.0.aepkg");
+    assert!(archive.is_file(), "missing {}", archive.display());
+
+    // A second compatible version is present; MVS still selects the minimum.
+    let newer = dir.join("libpkg-src-0.1.1");
+    fs::create_dir_all(newer.join("src")).unwrap();
+    fs::write(newer.join("ae.toml"),
+        "[package]\nname = 'libpkg'\nversion = '0.1.1'\nedition = '2026'\nae = '0.1'\n").unwrap();
+    fs::write(newer.join("src/lib.ae"), "pub fn answer() -> i64 { return 99; }\n").unwrap();
+    let republished = Command::new(cli)
+        .arg("publish").arg(&newer).arg("--registry").arg(&registry)
+        .output().unwrap();
+    assert!(republished.status.success(), "{}", String::from_utf8_lossy(&republished.stderr));
+    assert!(registry.join("libpkg-0.1.1.aepkg").is_file());
+
+    let app = dir.join("app");
+    fs::create_dir_all(app.join("src")).unwrap();
+    fs::write(app.join("ae.toml"), format!(
+        "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2026'\nae = '0.1'\n\n[dependencies]\nlibpkg = {{ registry = '{}', version = '0.1' }}\n",
+        registry.display()
+    )).unwrap();
+    fs::write(app.join("src/main.ae"), "use \"@libpkg\";\nfn main() { print(answer()); }\n").unwrap();
+    let cache = dir.join("cache");
+
+    // A first run resolves the registry directory without a lock and extracts
+    // the archive under the cache.
+    let first = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert_eq!(String::from_utf8_lossy(&first.stdout).replace("\r\n", "\n"), "42\n");
+
+    // ae update pins the registry archive path and checksum in ae.lock.
+    let update = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("update").output().unwrap();
+    assert!(update.status.success(), "{}", String::from_utf8_lossy(&update.stderr));
+    let lock = fs::read_to_string(app.join("ae.lock")).unwrap();
+    let sha = ae_compiler::sha256::hex(&fs::read(&archive).unwrap());
+    assert!(lock.contains(&format!("archive libpkg 0.1.0 {sha}")), "{lock}");
+    assert!(lock.contains("libpkg-0.1.0.aepkg"), "{lock}");
+    assert!(!lock.contains("archive libpkg 0.1.1"), "{lock}");
+    let extracted = cache.join("extracted").join(format!("libpkg-0.1.0-{sha}"));
+    assert!(extracted.join("src/lib.ae").is_file(), "missing {}", extracted.display());
+
+    // A second run succeeds from the lock/cache path.
+    let second = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache).arg("run").output().unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert_eq!(String::from_utf8_lossy(&second.stdout).replace("\r\n", "\n"), "42\n");
+
+    // A locked build re-verifies the pinned archive before compiling.
+    let executable = app.join(if cfg!(windows) { "app.exe" } else { "app" });
+    let build = Command::new(cli).current_dir(&app).env("AE_CACHE", &cache)
+        .args(["build", "-o"]).arg(&executable).output().unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    let built = Command::new(&executable).output().unwrap();
+    assert!(built.status.success());
+    assert_eq!(String::from_utf8_lossy(&built.stdout).replace("\r\n", "\n"), "42\n");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn package_manifest_selects_entry_and_validates_metadata() {
     let dir = unique_temp_dir("package_manifest");
     fs::create_dir(dir.join("src")).unwrap();
