@@ -45,3 +45,31 @@ impl Instant {
 pub fn instant_elapsed_millis(start: Instant) -> i64 {
     return now_ms() - start.millis;
 }
+
+// A wall-clock timestamp: the millisecond reading at construction. The value
+// is the Unix-epoch reading the clock builtin returns, so ordering and
+// unix-millis conversion are direct; `system_time_elapsed_millis` clamps a
+// reversed pair to zero.
+pub struct SystemTime {
+    millis: i64,
+}
+
+pub fn system_time_now() -> SystemTime {
+    return SystemTime { millis: now_ms() };
+}
+
+pub fn system_time_unix_millis(time: &SystemTime) -> i64 {
+    return time.millis;
+}
+
+pub fn system_time_unix_seconds(time: &SystemTime) -> i64 {
+    return time.millis / millis_per_second();
+}
+
+pub fn system_time_elapsed_millis(from: &SystemTime, to: &SystemTime) -> i64 {
+    let elapsed = to.millis - from.millis;
+    if elapsed < 0 {
+        return 0;
+    }
+    return elapsed;
+}

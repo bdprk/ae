@@ -1,0 +1,12 @@
+// tests/run/system_time.ae
+// S4.2: the SystemTime surface over the wall-clock builtin.
+use "../../std/std/time.ae";
+
+fn main() {
+    let first = system_time_now();
+    let second = system_time_now();
+    print(system_time_unix_millis(&first) >= 0);
+    print(system_time_unix_seconds(&first) >= 0);
+    print(system_time_unix_millis(&second) >= system_time_unix_millis(&first));
+    print(system_time_elapsed_millis(&first, &second) >= 0);
+}
