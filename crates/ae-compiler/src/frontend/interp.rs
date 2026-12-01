@@ -557,7 +557,8 @@ fn eval_stmts(
                     Err(f) => return f,
                 }
             }
-            Statement::DeclareForfeit(id, expr, source, _, field, _) => {
+            Statement::DeclareFromField { dest: id, value: expr, field_move } => {
+                let FieldMove { source, field, .. } = field_move;
                 // ADR-0250 rung 1: the field read clones its value into the
                 // destination; only the moved field of the source struct is
                 // marked Moved, so disjoint Copy fields stay readable.

@@ -1958,7 +1958,8 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                     null_moves(out, &t.moves, ctx);
                 }
             }
-            Statement::DeclareForfeit(id, e, source, source_ty, field, field_ty) => {
+            Statement::DeclareFromField { dest: id, value: e, field_move } => {
+                let FieldMove { source, field, field_ty, .. } = field_move;
                 // ADR-0250 rung 1: copy the moved field header into the new
                 // slot, then forfeit only that field of the source struct.
                 // Copy fields keep their values, so disjoint reads stay
@@ -1975,7 +1976,6 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
                     Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&v{source}.{field});\n")),
                     _ => {}
                 }
-                let _ = source_ty;
             }
             Statement::Array(id, values, elem_ty) => {
                 let items: Vec<_> = values.iter().map(|e| emit_expr(e, out, next, false, ctx).text).collect();

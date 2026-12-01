@@ -795,12 +795,19 @@ fn map_family_name(kind: MapKind) -> &'static str {
 enum Argument { Value(Expr), Borrow(usize, bool), View(Expr), FnPtr(usize, usize) } // Borrow bool: pass &slot vs array (decays); View: read-only string borrow; FnPtr: internal function ID + its signature ID (ADR-0189)
 #[derive(Debug, Clone)]
 enum Printed { Expr(Expr), Text(String) }
-#[derive(Debug, Clone)]
 // `BindPayload` exists only in lowered statement lists (M2.3): the CFG's match
 // lowering materializes each arm's payload bindings as these statements at the
 // top of the arm's block, so the MIR backend can emit them from the block
 // graph. The parser never produces one; the tree form of a match keeps its
 // bindings on the `MatchArm`.
+#[derive(Debug, Clone)]
+struct FieldMove {
+    source: usize,
+    field: String,
+    field_ty: Type,
+}
+
+#[derive(Debug, Clone)]
 enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(usize, Vec<Expr>, Type), Assign(usize, Expr, bool), Store(usize, usize, Expr, Expr, usize, usize, Type), Sort(usize, bool, usize, usize), Reverse(usize, bool, usize, usize), VecSwap(usize, Type, Expr, Expr, usize, usize), VecInsert(usize, Expr, Expr, Type, usize, usize), VecRemoveAt(usize, Expr, Type, usize, usize), StrVecPush(usize, Expr, usize, usize, bool), StrVecPop(usize, usize, usize), StrVecStore(usize, Expr, Expr, usize, usize, bool), GVecPush(usize, Expr, Type, usize, usize), GVecPop(usize, Type, usize, usize), GVecStore(usize, Expr, Expr, Type, usize, usize), SliceStore(usize, Expr, Expr, Type, usize, usize), FieldStore(usize, Vec<(String, Type)>, Type, Expr, Type), Print(Printed), Assert(Expr, usize, usize), If(Expr, Vec<Statement>, Vec<Statement>), While(Expr, Vec<Statement>), For(usize, usize, Vec<Statement>, usize, usize, usize), ForTokens(usize, usize, Vec<Statement>, usize, usize, usize), ResetTokens(usize, usize), AdvanceTokens(usize, usize, usize, usize), Match(usize, Type, Vec<MatchArm>), BindPayload(usize, usize, Vec<(usize, usize)>, Type), TakePropagationPayload(usize, Type, Vec<Type>, Option<(usize, Type)>), MapPut(MapPlace, Expr, Expr, usize, usize), Propagate(Expr, Type, Vec<Type>, Option<(usize, Type)>, Vec<(usize, Type)>), Break, Continue(Option<usize>), Exit(Expr, Vec<(usize, Type)>), Frees(Vec<(usize, Type)>), Unsafe(Vec<Statement>), PtrStore(usize, Expr, usize, usize), AtomicStore(Box<Expr>, Box<Expr>), SharedSet(Box<Expr>, Box<Expr>, usize), ChanClose(Box<Expr>), TaskSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize), TaskYield, ScopeSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize), PoolSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize),
     // P2.4: vector operations on a struct's vector field (`r.cells`).
     // The statement carries the root slot, the field name and the root's
@@ -811,11 +818,10 @@ enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(u
     VecPopField(usize, Vec<(String, Type)>, Type, Type, usize, usize),
     VecStoreField(usize, Vec<(String, Type)>, Type, Expr, Expr, Type, bool, usize, usize),
     VecSortField(usize, Vec<(String, Type)>, Type, Type, bool, usize, usize),
-    // ADR-0250 first rung: `let dest = source.field` moves one owned field
-    // out of a local struct. The destination slot owns the bytes; the source
-    // slot is forfeited (its owned fields zeroed, nothing released) and is
-    // invalidated whole until per-field move state lands.
-    DeclareForfeit(usize, Expr, usize, Type, String, Type) }
+    // ADR-0250: `let dest = source.field` moves one owned field out of a
+    // local struct. `FieldMove` names the source place explicitly; the
+    // destination owns the bytes and only that field is forfeited.
+    DeclareFromField { dest: usize, value: Expr, field_move: FieldMove } }
 #[derive(Debug)]
 #[derive(Clone)]
 struct Function { id: usize, params: Vec<(usize, Type)>, body: Vec<Statement>, is_main: bool, returns: Type }

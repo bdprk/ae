@@ -263,7 +263,7 @@ pub(super) fn walk_statement(statement: &Statement, moved: &mut dyn MoveTracker)
         // the codegen forfeits only that field, so the source's whole release
         // stays and is a no-op for the zeroed field. Disjoint Copy fields
         // remain valid; the parser tracks the partial move separately.
-        Statement::DeclareForfeit(id, expr, _source, _, _, _) => {
+        Statement::DeclareFromField { dest: id, value: expr, .. } => {
             let violation = walk_expr(expr, moved);
             if violation.is_none() {
                 moved.revive(*id);
@@ -775,7 +775,7 @@ mod tests {
             "name".to_owned(),
             Type::String,
         );
-        let effects = statement_move_effects(&Statement::DeclareForfeit(3, expr, 2, Type::Struct(0), "f".to_owned(), Type::String));
+        let effects = statement_move_effects(&Statement::DeclareFromField { dest: 3, value: expr, field_move: FieldMove { source: 2, field: "f".to_owned(), field_ty: Type::String } });
         assert!(effects.moved.is_empty());
         assert_eq!(effects.revived, vec![3]);
     }
