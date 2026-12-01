@@ -132,3 +132,97 @@ pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[st
     }
     return out;
 }
+
+// One element paired with its position. `iter_enumerate` is generic over the
+// element type; the string convenience form below covers the view-bound
+// element family the generic body cannot copy into a struct field.
+pub struct Indexed[T] {
+    index: i64,
+    value: T,
+}
+
+pub fn iter_enumerate[T](values: Vec[T]) -> Vec[Indexed[T]] {
+    var out: Vec[Indexed[T]] = Vec[];
+    var index = 0;
+    for value in values {
+        push(out, Indexed[T] { index: index, value: value });
+        index = index + 1;
+    }
+    return out;
+}
+
+pub struct IndexedStr {
+    index: i64,
+    value: string,
+}
+
+pub fn iter_enumerate_str(values: Vec[string]) -> Vec[IndexedStr] {
+    var out: Vec[IndexedStr] = Vec[];
+    var index = 0;
+    for value in values {
+        push(out, IndexedStr { index: index, value: "" + value });
+        index = index + 1;
+    }
+    return out;
+}
+
+// Fold with an i64 accumulator over any element type. The string convenience
+// form passes the element as a view, matching iter_map_str.
+pub fn iter_fold[T](values: Vec[T], seed: i64, combine: fn(i64, T) -> i64) -> i64 {
+    var acc = seed;
+    for value in values {
+        acc = combine(acc, value);
+    }
+    return acc;
+}
+
+pub fn iter_fold_str(values: Vec[string], seed: i64, combine: fn(i64, &string) -> i64) -> i64 {
+    var acc = seed;
+    for value in values {
+        acc = combine(acc, value);
+    }
+    return acc;
+}
+
+// Vector-to-vector collect: the language's adapter surface is vector-to-vector,
+// so collecting an existing vector is the identity value. Range draining stays
+// `Range::collect_remaining`/`range_collect`.
+pub fn iter_collect[T](values: Vec[T]) -> Vec[T] {
+    return values;
+}
+
+// Pairwise combine over the common prefix of two vectors. The generic form
+// combines Copy elements; the string convenience form combines views.
+pub fn iter_zip[T](left: Vec[T], right: Vec[T], combine: fn(T, T) -> T) -> Vec[T] {
+    var out: Vec[T] = Vec[];
+    var index = 0;
+    for value in left {
+        if index >= len(right) { break; }
+        push(out, combine(value, right[index]));
+        index = index + 1;
+    }
+    return out;
+}
+
+pub fn iter_zip_str(left: Vec[string], right: Vec[string], combine: fn(&string, &string) -> string) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var index = 0;
+    for value in left {
+        if index >= len(right) { break; }
+        push(out, combine(value, right[index]));
+        index = index + 1;
+    }
+    return out;
+}
+
+// Concatenate two vectors into a fresh vector.
+pub fn iter_chain[T](left: Vec[T], right: Vec[T]) -> Vec[T] {
+    var out: Vec[T] = Vec[];
+    for value in left {
+        push(out, value);
+    }
+    for value in right {
+        push(out, value);
+    }
+    return out;
+}

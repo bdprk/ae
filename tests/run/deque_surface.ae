@@ -1,0 +1,40 @@
+// tests/run/deque_surface.ae
+// S4.2: the generic Deque[T] surface over the language vector: push at both
+// ends, pop at both ends, length and emptiness; i64 and string elements.
+use "../../std/alloc/deque.ae";
+
+fn main() {
+    var d: Vec[i64] = deque_new[i64]();
+    print(deque_is_empty[i64](&d));
+
+    let d1 = deque_push_back[i64](d, 2);
+    d = d1;
+    let d2 = deque_push_back[i64](d, 3);
+    d = d2;
+    let d3 = deque_push_front[i64](d, 1);
+    d = d3;
+
+    print(deque_len[i64](&d));
+    print(d[0]);
+    print(d[1]);
+    print(d[2]);
+
+    let d4 = deque_pop_front[i64](d);
+    d = d4;
+    let d5 = deque_pop_back[i64](d);
+    d = d5;
+    print(deque_len[i64](&d));
+    print(d[0]);
+
+    let d6 = deque_pop_back[i64](d);
+    d = d6;
+    print(deque_is_empty[i64](&d));
+
+    var words: Vec[string] = deque_new[string]();
+    let w1 = deque_push_front[string](words, "b");
+    words = w1;
+    let w2 = deque_push_front[string](words, "a");
+    words = w2;
+    print(words[0] + words[1]);
+    print(deque_len[string](&words));
+}
