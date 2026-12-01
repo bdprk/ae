@@ -100,6 +100,7 @@ counted together, M4.2.* seven items, M4.3.* six items, M5.3.04 one).
 - **Target:** trait-based dispatch for replacement allocators; `allocator_allocate[T: Allocator]`/`allocator_deallocate[T: Allocator]` now exercise it, so a replacement implements only the trait.
 - **Corpus:** std only; `tests/run/allocator_trait.ae` pins the system path on both compiled backends.
 - **Migration:** none (new API).
+- **1.0 surface complete (2026-12-01):** the trait, `SystemAllocator`, the system allocation functions and generic `allocator_allocate[T: Allocator]`/`allocator_deallocate[T: Allocator]` dispatch are implemented; replacement allocators only implement the trait.
 
 ### B10. P4.3 clocks/readers std API
 - **Current:** `std/core/time.ae` provides `Duration` (as `[derive(Copy)]` with `duration_as_millis`, `duration_is_zero`, `duration_add`/`duration_sub` normalizing nanos); `std/std/time.ae` provides wall-clock wrappers plus `Instant` (`instant_now`, `elapsed_millis`, `elapsed_seconds`); `std/std/io/reader.ae` provides the chunked `ByteReader` and the concrete `BufReader` type, both with method-shaped `read`/`read_line`/`eof`, and `file_reader.ae` a file cursor. The `clock_*`/`reader_*` C units remain private implementations.
