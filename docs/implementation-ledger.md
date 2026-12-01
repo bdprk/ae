@@ -1703,7 +1703,10 @@ closes as implemented (dual backend); `tests/run/first_class_closures.ae` is the
 
 Slice 202 (**S4.2/B10: `std::time::Instant`**). `std/std/time.ae` gains `Instant`,
 `instant_now()`, `elapsed_millis()`/`elapsed_seconds()` methods and the free
-`instant_elapsed_millis(start)`, all over the existing `now_ms` clock. `time_module_surface.ae`
+`instant_elapsed_millis(start)`, all over the existing `now_ms` clock. Slice 218 adds the
+`Duration` value helpers (`duration_as_millis`, `duration_is_zero`, normalized
+`duration_add`/`duration_sub`) and makes `Duration` `#[derive(Copy)]`; the duration fixture
+pins the arithmetic on both compiled backends. `time_module_surface.ae`
 pins the non-negative/agreement relations on both backends. The remaining B10 surface is the
 `std::io::Read`/`BufReader` trait layer and the direct-builtin deprecation warning.
 
