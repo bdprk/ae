@@ -1,0 +1,27 @@
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let here = "ae_bytes_files_test.bin";
+    let payload = bytes_from_string("hello bytes");
+    match try_write_bytes(here, &payload) {
+        WriteResult::Ok(_) => { print("wrote"); }
+        WriteResult::Err(_) => { print("write err"); }
+    }
+    match try_read_bytes(here) {
+        BytesRead::Ok(read) => {
+            print(bytes_len(&read));
+            print(bytes_equals(&read, &payload));
+            print(bytes_to_string(&read));
+        }
+        BytesRead::Err(_) => { print("read err"); }
+    }
+    match try_read_text(here) {
+        TextRead::Ok(text) => { print(len(text)); print(text); }
+        TextRead::Err(_) => { print("text err"); }
+    }
+    match try_read_bytes("ae_no_such_bytes_file.bin") {
+        BytesRead::Ok(_) => { print("unexpected"); }
+        BytesRead::Err(reason) => { print(len(reason) > 0); }
+    }
+    let _gone = try_remove_file(here);
+}

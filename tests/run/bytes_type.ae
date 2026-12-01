@@ -1,0 +1,31 @@
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    var b = bytes_new();
+    print(bytes_len(&b));
+    print(bytes_is_empty(&b));
+    bytes_append(&mut b, 104 as u8);
+    bytes_append(&mut b, 105 as u8);
+    print(bytes_len(&b));
+    print(bytes_to_string(&b));
+    let text = "hello";
+    let from_text = bytes_from_string(text);
+    print(bytes_len(&from_text));
+    print(bytes_to_string(&from_text));
+    var all = bytes_new();
+    bytes_extend(&mut all, &b);
+    bytes_extend(&mut all, &from_text);
+    print(bytes_len(&all));
+    print(bytes_to_string(&all));
+    let head = bytes_slice(&all, 0, 3);
+    print(bytes_to_string(&head));
+    let tail = bytes_slice(&all, 3, bytes_len(&all));
+    print(bytes_to_string(&tail));
+    let hi = bytes_from_string("hi");
+    print(bytes_equals(&b, &hi));
+    print(bytes_equals(&b, &from_text));
+    print(bytes_get(&all, 0) as i64);
+    let numbers = vec[65, 66, 67];
+    let from_numbers = bytes_from_vec(numbers);
+    print(bytes_to_string(&from_numbers));
+}

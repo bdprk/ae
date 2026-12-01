@@ -2023,6 +2023,7 @@ impl<'a> PureMirBuilder<'a> {
                 ("write_file", vec![p_op, t_op])
             }
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
+            Expr::StringFromBytes(e, ..) => ("string_from_bytes", vec![self.lower_operand(e)]),
             // Native TCP intrinsics: handles and limits are scalars, strings
             // are read (the runtime copies what it sends / dials).
             Expr::TcpListen(port, ..) => ("tcp_listen", vec![self.lower_operand(port)]),

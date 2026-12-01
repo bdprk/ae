@@ -1,0 +1,152 @@
+// std/alloc/bytes.ae
+// A nominal byte buffer for binary data (ADR-0249). `Bytes` owns a
+// `vec[u8]`: the language's `string` stays the text and byte container it
+// always was, and `Bytes` is what byte I/O produces and what a program hands
+// back when it means "these are bytes, not text".
+//
+// The free functions are the whole surface; a method cannot be named `len` or
+// `push` (reserved), and the module keeps one spelling per operation.
+// `bytes_to_string` rebuilds the string those bytes spell (the runtime traps
+// only on a caller buffer that is out of range, never on the bytes
+// themselves), so a round trip through `Bytes` is byte-exact.
+
+use "../core/utf8.ae";
+
+pub struct Bytes {
+    data: vec[u8],
+}
+
+// The read results are nominal enums: a generic type argument names a
+// primitive shape, and a struct payload is spelled by its own enum (ADR-0255).
+// Ok carries the bytes, Err the OS reason.
+pub enum BytesRead {
+    Ok(Bytes),
+    Err(string),
+}
+
+pub enum TextRead {
+    Ok(string),
+    Err(string),
+}
+
+// An empty buffer.
+pub fn bytes_new() -> Bytes {
+    let data: vec[u8] = vec[];
+    return Bytes { data: data };
+}
+
+// The bytes of a string, one element per byte. A `string` holds the same
+// bytes it always did (ADR-0249 clause 2), so this is a copy, not a decode.
+pub fn bytes_from_string(text: string) -> Bytes {
+    var out = bytes_new();
+    let raw = bytes(text);
+    for i in 0..len(raw) {
+        bytes_append(&mut out, raw[i] as u8);
+    }
+    return out;
+}
+
+// The bytes of a `vec[i64]` source such as `read_file_bytes`'s result. A value
+// outside 0..=255 is not a byte, so it traps at the caller's line.
+pub fn bytes_from_vec(values: vec[i64]) -> Bytes {
+    var out = bytes_new();
+    for i in 0..len(values) {
+        bytes_append(&mut out, values[i] as u8);
+    }
+    return out;
+}
+
+pub fn bytes_len(b: &Bytes) -> i64 {
+    return len(b.data);
+}
+
+pub fn bytes_is_empty(b: &Bytes) -> bool {
+    return len(b.data) == 0;
+}
+
+// The byte at `index`; an out-of-range index traps like vector indexing.
+pub fn bytes_get(b: &Bytes, index: i64) -> u8 {
+    return b.data[index];
+}
+
+pub fn bytes_append(b: &mut Bytes, byte: u8) {
+    push(b.data, byte);
+}
+
+// Append every byte of `other`; the argument keeps its buffer.
+pub fn bytes_extend(b: &mut Bytes, other: &Bytes) {
+    for i in 0..len(other.data) {
+        push(b.data, other.data[i]);
+    }
+}
+
+// A copy of `[start, end)`. A negative start, an end past the length or an
+// inverted range yields an empty buffer, so a boundary probe never reads
+// outside the source.
+pub fn bytes_slice(b: &Bytes, start: i64, end: i64) -> Bytes {
+    if start < 0 || end > len(b.data) || start > end {
+        return bytes_new();
+    }
+    var out = bytes_new();
+    for i in start..end {
+        push(out.data, b.data[i]);
+    }
+    return out;
+}
+
+// The string those bytes spell. The runtime builds it byte for byte.
+pub fn bytes_to_string(b: &Bytes) -> string {
+    return string_from_bytes(b.data);
+}
+
+// Byte-wise equality; the element types differ (u8), so compare the values.
+pub fn bytes_equals(a: &Bytes, b: &Bytes) -> bool {
+    if len(a.data) != len(b.data) {
+        return false;
+    }
+    for i in 0..len(a.data) {
+        if a.data[i] != b.data[i] {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ---- File entry points (ADR-0254) -------------------------------------------
+// The read side is the reason `Bytes` exists: `try_read_file` hands back a
+// `string` whose bytes were never validated, and `try_read_bytes` names that
+// shape instead. `try_read_text` is the validating counterpart: a file that is
+// not valid UTF-8 is an error, not a string nobody can split safely.
+
+pub fn try_read_bytes(path: &string) -> BytesRead {
+    let file = try_read_file(path);
+    match file {
+        ReadResult::Ok(text) => {
+            return BytesRead::Ok(bytes_from_string(text + ""));
+        }
+        ReadResult::Err(reason) => {
+            return BytesRead::Err(reason + "");
+        }
+    }
+}
+
+pub fn try_read_text(path: &string) -> TextRead {
+    let file = try_read_file(path);
+    match file {
+        ReadResult::Ok(text) => {
+            if is_utf8(text) {
+                return TextRead::Ok(text + "");
+            }
+            return TextRead::Err("file is not valid UTF-8");
+        }
+        ReadResult::Err(reason) => {
+            return TextRead::Err(reason + "");
+        }
+    }
+}
+
+// Writing is byte-exact on the compiled path (`bytes_to_string` rebuilds the
+// same bytes), so the write side stays the builtin with a checked wrapper.
+pub fn try_write_bytes(path: &string, data: &Bytes) -> WriteResult {
+    return try_write_file(path, bytes_to_string(data));
+}

@@ -17,7 +17,7 @@ pub(super) fn string_result_builtin(name: &str) -> bool {
 /// handles), so the body needs no borrow-argument machinery for them. Every
 /// other reserved name keeps its typed body until its surface is reviewed.
 pub(super) const RESOLVED_BUILTINS: &[&str] = &[
-    "len", "to_string", "to_f64", "to_i64", "trim", "slice", "slice_view", "split",
+    "len", "string_from_bytes", "to_string", "to_f64", "to_i64", "trim", "slice", "slice_view", "split",
     "contains", "starts_with", "ends_with", "join", "parse_int", "parse_f64", "find",
     "map_new", "f64map_new", "strmap_new", "map_get", "map_has", "map_remove", "map_inc", "keys", "map_values",
     "cell_new", "cell_load", "cell_add", "cell_cas",

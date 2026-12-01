@@ -85,7 +85,10 @@ different workload. None of them changes an accepted program, a signature or a f
 - **Current behaviour.** `string` is an owned UTF-8-*checked-at-the-edges* byte container:
   `len` counts bytes, `slice`/`slice_view`/`utf8_len`/`utf8_prefix`/`split`/`lines`/`trim`
   refuse to split a character, and `try_read_file` returns the bytes it read without
-  validating them (ADR-0244). Binary data therefore travels in `string`.
+  validating them (ADR-0244). Binary data therefore travels in `string`. The nominal
+  `Bytes { data: vec[u8] }` now exists in `std/bytes.ae` with the byte bridge in both
+  directions (`bytes(s)` and `string_from_bytes(v)`, ADR-0253), so binary no longer has to
+  travel in a `string`.
 - **Target behaviour.** 1.0 introduces a nominal `Bytes` (an owned byte buffer with
   `len`/`get`/`slice`/`to_string` and a checked `from_string`) and a validating text entry
   point. `string` keeps today's meaning — a byte container whose character-level
@@ -93,13 +96,20 @@ different workload. None of them changes an accepted program, a signature or a f
   a `string` stays legal in 1.x. New code that wants "text or error" uses the checked
   constructor; new code that wants bytes uses `Bytes`. `try_read_file` keeps its signature
   (deprecated in favour of `try_read_bytes` returning `Bytes`).
+- **Where the `Bytes` half stands.** Implemented. `std/alloc/bytes.ae` carries
+  `bytes_new`/`bytes_from_string`/`bytes_from_vec`/`bytes_len`/`bytes_is_empty`/`bytes_get`/
+  `bytes_append`/`bytes_extend`/`bytes_slice`/`bytes_to_string`/`bytes_equals` plus the file
+  side: `try_read_bytes` (`BytesRead::Ok(Bytes)`/`Err(string)`), `try_read_text` (validates
+  UTF-8 and reports `TextRead::Err` on a binary file) and `try_write_bytes`. `try_read_file`
+  keeps its signature as the unchecked entry point and is not yet warned about; emitting that
+  deprecation is the only remainder, and it is a diagnostic, not a behaviour change.
 - **Why the promise is written this way.** The roadmap's D2 wording ("`String` guarantees
   UTF-8") would require a tagged string representation and would reject programs that
   store arbitrary bytes today. Splitting the *types* (D2's intent: binary and text stop
   sharing one type) does not require retagging `string`, and the split is what 1.0 needs;
   tightening `string` itself would be a second, larger break with no user-facing benefit.
   ADR-0248 records this refinement of D2.
-- **Corpus impact.** 0 files today; the new type is additive. The `std/bytes.ae` module and
+- **Corpus impact.** 0 files today; the new type is additive. The `std/alloc/bytes.ae` module and
   `try_read_bytes` add surface, they do not move it.
 - **Migration.** None for existing code. New code chooses `Bytes` or `string`. If a future
   edition retags `string`, that edition carries the migration.

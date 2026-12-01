@@ -960,6 +960,11 @@ fn emit_intrinsic(
                 }),
             }
         }
+        "string_from_bytes" => {
+            let value = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_str_from_bytes({value}, (size_t){line}, (size_t){column})"))
+        }
         // Native TCP (M4.4 first rung): the pure runtime carries the same
         // socket layer as the legacy one. String operands are read; an owned
         // temporary releases after the call copied what it needed.

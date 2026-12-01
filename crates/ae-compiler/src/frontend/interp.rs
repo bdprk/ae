@@ -1713,6 +1713,41 @@ fn eval_expr(
         }
         // `bytes(s)` copies the string's bytes into an i64 vector: the same
         // values the runtime's ae_bytes fills.
+        Expr::StringFromBytes(inner, ..) => {
+            let value = eval_expr(env, inner, locals, caller_locals, false)?;
+            let items: Vec<i64> = match value {
+                Val::VecI(values) => values,
+                // A `vec[u8]` holds narrow scalars, so the generic vector
+                // carries one `Val` per byte; every integer width reads as
+                // its value.
+                Val::VecG(values) => values
+                    .into_iter()
+                    .map(|item| match item {
+                        Val::Int(n) => Ok(n),
+                        Val::I8(n) => Ok(n as i64),
+                        Val::I16(n) => Ok(n as i64),
+                        Val::I32(n) => Ok(n as i64),
+                        Val::Isize(n) => Ok(n as i64),
+                        Val::U8(n) => Ok(n as i64),
+                        Val::U16(n) => Ok(n as i64),
+                        Val::U32(n) => Ok(n as i64),
+                        Val::U64(n) => Ok(n as i64),
+                        Val::Usize(n) => Ok(n as i64),
+                        Val::Char(c) => Ok(c as i64),
+                        _ => Err(Flow::Trap("string_from_bytes: element is not an integer".to_owned())),
+                    })
+                    .collect::<Result<Vec<i64>, Flow>>()?,
+                _ => return Err(Flow::Trap("internal: string_from_bytes operand".to_owned())),
+            };
+            let mut raw = Vec::with_capacity(items.len());
+            for item in items {
+                if !(0..=255).contains(&item) {
+                    return Err(Flow::Trap("string_from_bytes: byte value out of range".to_owned()));
+                }
+                raw.push(item as u8);
+            }
+            Ok(Val::Str(String::from_utf8_lossy(&raw).to_string()))
+        }
         Expr::Bytes(inner, ..) => {
             let text = match eval_expr(env, inner, locals, caller_locals, false)? {
                 Val::Str(s) => s,

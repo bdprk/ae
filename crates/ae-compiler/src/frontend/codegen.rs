@@ -939,6 +939,14 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             out.push_str(&format!("    int64_t t{id} = ae_net_tcp_recv_queued({}, {line}, {col});\n", h.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::StringFromBytes(e, line, col) => {
+            let t = emit_expr(e, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_string_from_bytes({}, {line}, {col});
+", t.text));
+            if t.owned { drop_owned_temp(out, &t, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::Bytes(e, line, col) => {
             let t = emit_expr(e, out, next, false, ctx);
             let id = *next; *next += 1;
