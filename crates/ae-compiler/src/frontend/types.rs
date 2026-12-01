@@ -72,13 +72,9 @@ impl Parser<'_> {
         if let Some(ty) = scalar_type(&name) { return Ok(ty); }
         match name.as_str() {
             "string" | "String" => Ok(Type::String),
-            // S4.2/B5: `Bytes` is the compiler's byte-buffer type name. It
-            // denotes `Vec[u8]` — the native byte-buffer shape — and is a
-            // distinct compile-time type from `String`. This is a type alias,
-            // not a nominal newtype: the vector representation and every
-            // vector operation apply unchanged; promoting it to a nominal type
-            // with its own layout stays 1.x work.
-            "Bytes" => Ok(Type::Vector(self.ctx.intern_vector_elem(Type::Int(IntTy::U8)))),
+            // `Bytes` is not a compiler type name: std/alloc/bytes.ae owns it
+            // as a nominal `pub struct Bytes { data: Vec[u8] }`, so the normal
+            // struct lookup gives it its own identity (D2/B5).
             // The copy-semantics cell handle (spec/concurrency.md §8): a
             // parameter typed `atomic` shares the caller's cell.
             "atomic" => Ok(Type::Atomic),
@@ -1011,12 +1007,6 @@ impl Parser<'_> {
                     return Ok(Type::VectorRef(self.ctx.intern_vector_elem(elem_ty)));
                 }
                 return Ok(Type::VectorRef(self.ctx.intern_vector_elem(Type::Int(IntTy::I64))));
-            }
-            // S4.2/B5: `&Bytes` is the read-only borrow of the byte buffer:
-            // the same `&Vec[u8]` shape the vector family already carries.
-            if matches!(self.current(), Kind::Ident(name) if name == "Bytes") {
-                self.pos += 1;
-                return Ok(Type::VectorRef(self.ctx.intern_vector_elem(Type::Int(IntTy::U8))));
             }
             // `&mut Type` (ADR-0185) is the exclusive mutable borrow of a
             // user struct: the callee may write fields through the pointer,

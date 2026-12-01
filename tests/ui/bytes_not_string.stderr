@@ -1,0 +1,1 @@
+ae: $DIR/bytes_not_string.ae:6:15: the annotation says string, but the initializer is Bytes

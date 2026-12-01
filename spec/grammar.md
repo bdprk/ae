@@ -455,5 +455,6 @@ trait objects, default trait bodies, `if let`/`let else`/`while let`, match
 guards, or-patterns, range patterns, free-standing block expressions, `if`/
 `match` expressions, `?` in expression position, map literals, or map index
 reads. `i128`/`u128` remain aspirational in `spec/types.md` and are rejected by
-the current parser. Generic iterators and a compiler-level `String`/`Bytes`
-split are also not implemented; see `spec/iterators.md` and `spec/bytes.md`.
+the current parser. Generic iterators and a nominal `String` type are also not
+implemented; `Bytes` is a nominal standard-library struct over `Vec[u8]`, not a
+compiler type name (see `spec/iterators.md` and `spec/bytes.md`).

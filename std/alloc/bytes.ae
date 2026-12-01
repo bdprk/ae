@@ -1,62 +1,60 @@
 // std/alloc/bytes.ae
-// Byte-buffer surface (D2 / B5). `Bytes` is a compiler-recognized type name:
-// it denotes `Vec[u8]`, the native byte-buffer shape, and is a distinct
-// compile-time type from `String` (text). This module owns the constructors,
-// the byte readers/slicers and the UTF-8-checked text conversion over that
-// buffer. The type is an alias, so every vector operation applies unchanged.
+// Byte-buffer surface (D2 / B5). `Bytes` is a nominal newtype over `Vec[u8]`:
+// the native byte-buffer shape, distinct from `String` (text) and from a bare
+// `Vec[u8]`. This module owns the constructors, the byte readers/slicers and
+// the UTF-8-checked text conversion over that buffer.
 
 use "../core/utf8.ae";
 
-fn native_from_text(text: &string) -> Vec[u8] {
-    let raw = bytes(text);
-    var out: Vec[u8] = Vec[];
-    var i = 0;
-    while i < len(raw) {
-        push(out, raw[i] as u8);
-        i = i + 1;
-    }
-    return out;
+pub struct Bytes {
+    data: Vec[u8],
 }
 
 pub fn bytes_new() -> Bytes {
-    var out: Bytes = Vec[];
-    return out;
+    return Bytes { data: Vec[] };
 }
 
 pub fn bytes_from_text(text: string) -> Bytes {
-    return native_from_text(text);
+    var out = Bytes { data: Vec[] };
+    let raw = bytes(text);
+    var i = 0;
+    while i < len(raw) {
+        push(out.data, raw[i] as u8);
+        i = i + 1;
+    }
+    return out;
 }
 
 // S4.2/B5: the builtin byte readers return `Vec[i64]`; this converts one into
 // the native `Vec[u8]` backing a `Bytes` without a `for` desugar (the route
 // keeps loop bodies in their `while` shape).
 pub fn bytes_from_i64_vec(data: &Vec[i64]) -> Bytes {
-    var out: Bytes = Vec[];
+    var out = Bytes { data: Vec[] };
     var i = 0;
     while i < len(data) {
-        push(out, data[i] as u8);
+        push(out.data, data[i] as u8);
         i = i + 1;
     }
     return out;
 }
 
 pub fn bytes_length(value: &Bytes) -> i64 {
-    return len(value);
+    return len(value.data);
 }
 
 pub fn bytes_is_empty(value: &Bytes) -> bool {
-    return len(value) == 0;
+    return len(value.data) == 0;
 }
 
 pub fn bytes_byte_at(value: &Bytes, index: i64) -> i64 {
-    return value[index] as i64;
+    return value.data[index] as i64;
 }
 
 pub fn bytes_slice(value: &Bytes, start: i64, end: i64) -> Bytes {
-    var out: Bytes = Vec[];
+    var out = Bytes { data: Vec[] };
     var i = start;
     while i < end {
-        push(out, value[i]);
+        push(out.data, value.data[i]);
         i = i + 1;
     }
     return out;
@@ -66,14 +64,14 @@ pub fn bytes_slice(value: &Bytes, start: i64, end: i64) -> Bytes {
 // valid sequence inside `[at, size)`. Mirrors `std/core/utf8.ae`'s validator
 // over the byte buffer, so `bytes_is_utf8` and `bytes_to_string` agree.
 fn bytes_utf8_valid_width(value: &Bytes, at: i64, size: i64) -> i64 {
-    let lead = value[at] as i64;
+    let lead = value.data[at] as i64;
     let width = utf8_sequence_length(lead);
     if width == 0 || at + width > size {
         return 0;
     }
     var step = 1;
     while step < width {
-        if !is_utf8_continuation_byte(value[at + step] as i64) {
+        if !is_utf8_continuation_byte(value.data[at + step] as i64) {
             return 0;
         }
         step = step + 1;
@@ -83,19 +81,19 @@ fn bytes_utf8_valid_width(value: &Bytes, at: i64, size: i64) -> i64 {
     if width == 2 && lead < 194 {
         return 0;
     }
-    if width == 3 && lead == 224 && (value[at + 1] as i64) < 160 {
+    if width == 3 && lead == 224 && (value.data[at + 1] as i64) < 160 {
         return 0;
     }
-    if width == 3 && lead == 237 && (value[at + 1] as i64) > 159 {
+    if width == 3 && lead == 237 && (value.data[at + 1] as i64) > 159 {
         return 0;
     }
-    if width == 4 && lead == 240 && (value[at + 1] as i64) < 144 {
+    if width == 4 && lead == 240 && (value.data[at + 1] as i64) < 144 {
         return 0;
     }
     if width == 4 && lead > 244 {
         return 0;
     }
-    if width == 4 && lead == 244 && (value[at + 1] as i64) > 143 {
+    if width == 4 && lead == 244 && (value.data[at + 1] as i64) > 143 {
         return 0;
     }
     return width;
@@ -103,7 +101,7 @@ fn bytes_utf8_valid_width(value: &Bytes, at: i64, size: i64) -> i64 {
 
 pub fn bytes_is_utf8(value: &Bytes) -> bool {
     var at = 0;
-    let size = len(value);
+    let size = len(value.data);
     while at < size {
         let width = bytes_utf8_valid_width(value, at, size);
         if width == 0 {
@@ -119,17 +117,17 @@ pub fn bytes_is_utf8(value: &Bytes) -> bool {
 fn bytes_utf8_decode(value: &Bytes) -> string {
     var out = "";
     var at = 0;
-    let size = len(value);
+    let size = len(value.data);
     while at < size {
-        let lead = value[at] as i64;
+        let lead = value.data[at] as i64;
         let width = utf8_sequence_length(lead);
         var code = lead;
         if width == 2 {
-            code = ((lead & 31) << 6) | ((value[at + 1] as i64) & 63);
+            code = ((lead &31) << 6) | ((value.data[at + 1] as i64) &63);
         } else if width == 3 {
-            code = ((lead & 15) << 12) | (((value[at + 1] as i64) & 63) << 6) | ((value[at + 2] as i64) & 63);
+            code = ((lead &15) << 12) | (((value.data[at + 1] as i64) &63) << 6) | ((value.data[at + 2] as i64) &63);
         } else if width == 4 {
-            code = ((lead & 7) << 18) | (((value[at + 1] as i64) & 63) << 12) | (((value[at + 2] as i64) & 63) << 6) | ((value[at + 3] as i64) & 63);
+            code = ((lead &7) << 18) | (((value.data[at + 1] as i64) &63) << 12) | (((value.data[at + 2] as i64) &63) << 6) | ((value.data[at + 3] as i64) &63);
         }
         // `slice` copies the accumulator: `out + ...` would move it while the
         // assignment target still names it.
@@ -148,8 +146,8 @@ pub fn bytes_as_text(value: &Bytes) -> string {
     }
     var out = "";
     var i = 0;
-    while i < len(value) {
-        out = "" + slice(out, 0, len(out)) + to_string(value[i] as u32 as char);
+    while i < len(value.data) {
+        out = "" + slice(out, 0, len(out)) + to_string(value.data[i] as u32 as char);
         i = i + 1;
     }
     return out;

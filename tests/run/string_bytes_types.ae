@@ -1,6 +1,6 @@
-// B5/D2: `String` is the text spelling and `Bytes` is the compiler's
-// byte-buffer type (`Vec[u8]`). The annotations are distinct at compile time;
-// text crosses to bytes and back through the UTF-8-checked conversion.
+// B5/D2: `String` is the text spelling and `Bytes` is the nominal struct
+// over `Vec[u8]`. The annotations are distinct at compile time; text crosses
+// to bytes and back through the UTF-8-checked conversion.
 use "../../std/alloc/bytes.ae";
 
 fn main() {

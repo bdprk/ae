@@ -1,0 +1,8 @@
+// B5/D2: `Bytes` and `String` are distinct: text only crosses the boundary
+// through `bytes_to_string`, which validates UTF-8 first.
+use "../../std/alloc/bytes.ae";
+
+fn main() {
+    let text: String = bytes_from_text("x");
+    print(text);
+}

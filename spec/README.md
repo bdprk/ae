@@ -48,7 +48,7 @@ The book is meant to be readable on its own, in this order. A chapter marked
 |---|---|---|---|
 | 16 | [Standard Library](stdlib.md) | layering, migration inventory, implemented 1.0 surfaces | target plus implemented-section appendix |
 | 17 | [Iterators](iterators.md) | `Iterator` trait, `Range`, vector adapters, `for` desugaring boundary | implemented subset; generic iterator objects are 1.x |
-| 18 | [Bytes](bytes.md) | `Bytes` value type, UTF-8 conversion, `String`/`Bytes` boundary | implemented subset; compiler alias landed, nominal types are 1.x |
+| 18 | [Bytes](bytes.md) | `Bytes` value type, UTF-8 conversion, `String`/`Bytes` boundary | implemented; nominal `Bytes` struct landed, validated `String` newtype is 1.x |
 
 ### Part V: Diagnostics
 
@@ -77,12 +77,11 @@ Do not infer these features from a chapter that describes a future target:
   iterator, no desugaring of arbitrary user iterator structs in `for`, and no
   `.iter()`/`.collect()` chain. `for` desugars only over `Range`, vectors,
   arrays, slices, and token cursors.
-- **A nominal compiler-level `String`/`Bytes` split.** `string` is the
-  language's byte container. `String` is its text spelling, and `Bytes` is the
-  compiler's byte-buffer type name denoting a native `Vec[u8]`
-  (`std/alloc/bytes.ae`); the two are distinct compile-time types. A nominal
-  `Bytes` newtype and a validated `String` newtype with separate layouts remain
-  future work (B5).
+- **A nominal compiler-level `String` type.** `string` is the language's byte
+  container and `String` is its text spelling. `Bytes` is a nominal struct in
+  `std/alloc/bytes.ae` over `Vec[u8]`; it is distinct from `String` and from
+  `Vec[u8]`, but it is a standard-library type, not a compiler built-in. A
+  validated `String` newtype with its own layout remains future work (B5).
 - **Tuples, slices as general values, `const` items, module blocks, `where`
   clauses, associated types, trait objects, default trait bodies.**
 - **`if`/`match`/`unsafe` as expressions, `?` in expression position, map

@@ -1,0 +1,1 @@
+ae: $DIR/bytes_not_vec.ae:7:14: the annotation says Vec[u8], but the initializer is Bytes
