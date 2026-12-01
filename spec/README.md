@@ -70,13 +70,14 @@ The book is meant to be readable on its own, in this order. A chapter marked
 
 Do not infer these features from a chapter that describes a future target:
 
-- **Generic iterators / iterator objects.** `std/core/iter.ae` defines an
-  `Iterator` trait, a `Range` struct with `next_value`/`remaining`/
-  `collect_remaining`, and vector adapters (`iter_map`, `iter_filter`,
-  `iter_take`, string variants). There is no `dyn Iterator`, no trait-object
-  iterator, no desugaring of arbitrary user iterator structs in `for`, and no
-  `.iter()`/`.collect()` chain. `for` desugars only over `Range`, vectors,
-  arrays, slices, and token cursors.
+- **Generic iterators / iterator objects.** `std/core/iter.ae` defines the
+  `Iterator` trait (`next(&mut self) -> Option[i64]`), a `Range` implementation,
+  the inherent `next_value`/`remaining`/`collect_remaining` surface, and vector
+  adapters (`iter_map`, `iter_filter`, `iter_take`, string variants). A concrete
+  user struct implementing `Iterator` is a valid `for` source, including a
+  `&mut T` parameter in a bounded generic body; there is no `dyn Iterator`, no
+  trait-object iterator, and no `.iter()`/`.collect()` chain. `for` also
+  desugars over vectors, arrays, slices, and token cursors.
 - **A nominal compiler-level `String`/`Bytes` split.** `string` is the
   language's byte container. `String` is its text spelling, and `Bytes` is the
   compiler's byte-buffer type name denoting a native `Vec[u8]`

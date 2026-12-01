@@ -1148,6 +1148,21 @@ impl Parser<'_> {
     // the enclosing generic's constrained parameters. The dispatch type is
     // the parameter's substituted type, fixed when the generic was
     // instantiated, so the impl lookup cannot be ambiguous at runtime.
+    // A trait impl's method signature, looked up by the trait's declared
+    // name. `for` uses this to find `Iterator::next` without mistaking a
+    // same-named method of another trait for the iterator protocol.
+    pub(super) fn trait_impl_method(&self, trait_name: &str, ty: Type, method: &str) -> Option<Signature> {
+        let type_name = match ty {
+            Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid).name(self.ctx),
+            _ => ty.name(self.ctx),
+        };
+        let &tid = self.generics.trait_names.get(trait_name)?;
+        let def = self.generics.traits.get(tid)?;
+        if !def.methods.iter().any(|m| m.name == method) { return None; }
+        if !self.generics.impls.contains(&(tid, type_name.clone())) { return None; }
+        self.functions.get(&format!("{trait_name}#{method}#{type_name}")).cloned()
+    }
+
     // A trait impl's methods are not in the type's inherent namespace, but a
     // concrete value can still call one: the mangled `Trait#method#Type`
     // signature is registered exactly like an inherent method's (ADR-0251).
