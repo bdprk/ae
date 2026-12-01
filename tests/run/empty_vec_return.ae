@@ -1,0 +1,8 @@
+// B2: a returned empty vector takes its element type from the return type.
+fn empty_strings() -> Vec[string] { return Vec[]; }
+fn empty_ints() -> Vec[i64] { return Vec[]; }
+
+fn main() {
+    print(len(empty_strings()));
+    print(len(empty_ints()));
+}
