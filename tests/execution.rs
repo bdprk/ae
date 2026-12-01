@@ -1137,6 +1137,24 @@ fn cache_and_version_commands_work() {
     assert!(!unknown.status.success());
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn version_json_reports_stable_fields() {
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["version", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(output.stderr.is_empty());
+    let expected = format!(
+        "{{\"name\":\"ae\",\"version\":\"{}\",\"target_os\":\"{}\",\"target_arch\":\"{}\"}}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), expected);
+}
+
 #[test]
 fn for_loops_iterate_ranges_with_break_and_continue() {
     // continue must still advance the counter; break exits early.
