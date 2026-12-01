@@ -1,13 +1,18 @@
-// B9: the Allocator contract's system call surface over the runtime bridge.
+// B9: the Allocator trait through generic dispatch and the system surface.
 use "../../std/alloc/allocator.ae";
 
 fn main() {
+    let alloc = system_allocator();
     unsafe {
-        let block = allocator_alloc(32, 8);
+        let block = allocator_allocate(alloc, 32, 8);
         *block = 11;
         *block = block.deref() + 4;
         print(block.deref());
-        allocator_free(block);
+        allocator_deallocate(alloc, block);
+        let block2 = allocator_alloc(16, 8);
+        *block2 = 7;
+        print(block2.deref());
+        allocator_free(block2);
     }
     print("allocator ok");
 }
