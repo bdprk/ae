@@ -1960,10 +1960,10 @@ pub(super) fn emit_statements(stmts: &[Statement], out: &mut String, next: &mut 
             }
             Statement::DeclareFromField { dest: id, value: e, field_move } => {
                 let FieldMove { source, field, field_ty, .. } = field_move;
-                // ADR-0250 rung 1: copy the moved field header into the new
-                // slot, then forfeit only that field of the source struct.
-                // Copy fields keep their values, so disjoint reads stay
-                // valid; the source's whole release is elided by movewalk.
+                // ADR-0250: copy the moved field header into the new slot,
+                // then forfeit only that field of the source struct. Copy
+                // fields keep their values, so disjoint reads stay valid;
+                // the source's release handles the remaining fields.
                 let t = emit_expr(e, out, next, true, ctx);
                 if t.ty != Type::Unit {
                     out.push_str(&format!("    {}v{id} = {};\n", t.ty.c_temp(ctx), t.text));
