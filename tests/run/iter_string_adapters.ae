@@ -1,0 +1,14 @@
+// B6: string-element iterator adapters.
+use "../../std/core/iter.ae";
+
+fn shout(s: &string) -> string { return "" + s + "!"; }
+fn long(s: &string) -> bool { return len(s) > 1; }
+
+fn main() {
+    let shouted = iter_map_str(Vec["a", "bb"], shout);
+    print(shouted[0]);
+    print(shouted[1]);
+    let longs = iter_filter_str(Vec["a", "bb", "c"], long);
+    print(len(longs));
+    print(longs[0]);
+}
