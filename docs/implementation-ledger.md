@@ -1740,3 +1740,11 @@ Slice 208 (**S3/B8 first rung: SemVer range parser**). `Requirement` now parses 
 (`0.3`/`^0.3`), tilde (`~0.3.1`), `>=`/`>`/`<`/`<=` and exact `=` ranges, with a focused unit
 test for each boundary. The path-dependency graph keeps rejecting versions outside the range;
 full MVS across registry candidates remains the next rung.
+
+Slice 210 (**S3.3: `ae bench`**). `ae bench [project]` resolves its input like `ae check`
+(package directory, `ae.toml`, a single `.ae` file, or the nearest manifest), compiles and
+runs every `benches/*.ae` program (or the named file) through the normal run path, and prints
+`bench <path>: <millis> ms` per program from `std::time::Instant` wall-clock. A package with
+no benches prints `bench: no benches found` and exits 0; the command is part of the stable
+`spec/cli.md` table, and `bench_runs_package_benches_and_reports_timings` pins the success
+path.
