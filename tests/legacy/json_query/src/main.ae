@@ -1,0 +1,43 @@
+// JSON path queries over a fixed document: typed extraction, container
+// length, membership, and the missing/wrong-type boundaries.
+fn document() -> string {
+    return "{\"service\":{\"name\":\"gateway\",\"port\":8443,\"enabled\":true},\"routes\":[\"/health\",\"/api\",\"/metrics\"],\"limits\":{\"rps\":120,\"burst\":40}}";
+}
+
+fn main() {
+    let doc = document();
+    match json_get(doc, "service.name") {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print("missing member"); }
+    }
+    match json_int(doc, "service.port") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print("not an integer"); }
+    }
+    match json_bool(doc, "service.enabled") {
+        BoolResult::Ok(value) => { print(value); }
+        BoolResult::Err(reason) => { print("not a boolean"); }
+    }
+    match json_len(doc, "routes") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print("cannot count"); }
+    }
+    match json_get(doc, "routes[1]") {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print("missing element"); }
+    }
+    match json_int(doc, "limits.burst") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print("not an integer"); }
+    }
+    print(json_has(doc, "limits.burst"));
+    print(json_has(doc, "limits.timeout"));
+    match json_int(doc, "routes") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(reason) => { print("wrong type"); }
+    }
+    match json_get(doc, "service.missing") {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print("missing member"); }
+    }
+}

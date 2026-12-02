@@ -4,8 +4,9 @@
 Each package with an `expected.txt` is built and run through the public CLI;
 stdout must match the recorded bytes after CRLF normalization. Packages
 without `expected.txt` are libraries and are only built through the package
-that consumes them. The corpus is intentionally small and old-edition; it is
-the migration/downstream smoke the six-week observation window repeats.
+that consumes them. The corpus pins both the pre-1.0 packages and the
+edition-2026 packages (canonical `Vec[T]`/`Map[K, V]` spellings); it is the
+migration/downstream smoke the six-week observation window repeats.
 
 Usage:
   python scripts/downstream_corpus.py [--ae <path>]

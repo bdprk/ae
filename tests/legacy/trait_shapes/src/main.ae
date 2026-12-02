@@ -1,0 +1,64 @@
+// A user trait with shared and exclusive receivers, implemented for one
+// struct whose state includes a canonical `Map[string, i64]`, and consumed
+// by bounded generic functions.
+trait Tally {
+    fn add(&mut self, delta: i64) -> i64;
+    fn value(&self) -> i64;
+    fn count(&self, label: string) -> i64;
+    fn describe(&self) -> string;
+}
+
+struct Bucket {
+    total: i64,
+    hits: i64,
+    labels: Map[string, i64],
+}
+
+impl Tally for Bucket {
+    fn add(&mut self, delta: i64) -> i64 {
+        self.total = self.total + delta;
+        self.hits = self.hits + 1;
+        return map_inc(self.labels, "all", delta);
+    }
+
+    fn value(&self) -> i64 {
+        return self.total;
+    }
+
+    fn count(&self, label: string) -> i64 {
+        let got = map_get(self.labels, label);
+        match got {
+            IntResult::Ok(n) => { return n; }
+            IntResult::Err(reason) => { return 0; }
+        }
+    }
+
+    fn describe(&self) -> string {
+        return "total=" + to_string(self.total) + " hits=" + to_string(self.hits);
+    }
+}
+
+fn bump_twice[T: Tally](counter: &mut T, delta: i64) -> i64 {
+    let first = counter.add(delta);
+    let second = counter.add(delta);
+    return second - first;
+}
+
+fn read_value[T: Tally](counter: &T) -> i64 {
+    return counter.value();
+}
+
+fn main() {
+    var bucket = Bucket { total: 0, hits: 0, labels: map_new() };
+    print(bucket.value());
+    print(bucket.add(5));
+    print(bump_twice(&mut bucket, 3));
+    print(read_value(&bucket));
+    print(bucket.hits);
+    print(bucket.describe());
+    print(bucket.count("all"));
+    print(bucket.count("missing"));
+    let last = bucket.add(2);
+    print(last);
+    print(bucket.count("all"));
+}

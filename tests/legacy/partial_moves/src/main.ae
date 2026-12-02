@@ -1,0 +1,23 @@
+// Partial moves: one owned field leaves the struct, a disjoint Copy field
+// is read, and the remaining owned field can still be moved out afterwards.
+struct Parcel {
+    label: string,
+    note: string,
+    id: i64,
+}
+
+fn main() {
+    let parcel = Parcel { label: "alpha", note: "beta", id: 7 };
+    let label = parcel.label;
+    print(label);
+    print(parcel.id);
+    let note = parcel.note;
+    print(note);
+    print(len(note));
+
+    let moving = Parcel { label: "first", note: "second", id: 9 };
+    let moved_note = moving.note;
+    print(moved_note);
+    print(moving.id);
+    print(moving.id + 1);
+}

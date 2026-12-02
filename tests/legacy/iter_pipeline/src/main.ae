@@ -1,0 +1,39 @@
+// The 1.0 iterator adapters: map, filter and take over an owned Vec, plus
+// the i64 convenience wrappers and a non-capturing closure callback.
+use "../../../../std/core/iter.ae";
+
+fn double(value: i64) -> i64 {
+    return value * 2;
+}
+
+fn above_six(value: i64) -> bool {
+    return value > 6;
+}
+
+fn main() {
+    let source: Vec[i64] = Vec[1, 2, 3, 4, 5, 6];
+    print(len(source));
+    let doubled = iter_map[i64](source, double);
+    print(len(doubled));
+    let big = iter_filter[i64](doubled, above_six);
+    print(len(big));
+    let head = iter_take[i64](&big, 2);
+    print(len(head));
+    for value in head {
+        print(value);
+    }
+
+    let tripled = vec_map(Vec[1, 2, 3], | value: i64 | -> i64 {
+        return value * 3;
+    });
+    for value in tripled {
+        print(value);
+    }
+    let odd = vec_filter(Vec[1, 2, 3, 4, 5], | value: i64 | -> bool {
+        return value % 2 == 1;
+    });
+    print(len(odd));
+    let first_two = vec_take(&odd, 2);
+    print(len(first_two));
+    print(first_two[0] + first_two[1]);
+}
