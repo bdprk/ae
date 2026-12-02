@@ -111,7 +111,7 @@ fn legacy_run(bin: &str, source: &Path, sandbox: &Path, case: &Case) -> Result<O
 }
 
 #[test]
-#[ignore = "compiles 49 examples through both backends; run by the CI examples step"]
+#[ignore = "compiles 52 examples through both backends; run by the CI examples step"]
 fn pure_mir_c11_examples_match_the_legacy_backend() {
     std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
