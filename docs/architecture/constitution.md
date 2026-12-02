@@ -95,10 +95,10 @@ All compiler, package, and query state flows through explicit values.
    `scripts/arch_lint.py` enforces a zero-growth allowlist (currently empty).
 2. **Explicit contexts:** Pass state via owned or borrowed context structs
    (`CompileContext`, `PackageEntry`, `PathGraph`).
-3. **God-struct decomposition (`Parser` split roadmap):**
-   `crates/ae-compiler/src/frontend/mod.rs` currently bundles ~45 fields into a
-   single `Parser<'a>` struct. It must be decomposed along ownership boundaries
-   into focused state structs:
+3. **God-struct decomposition (`Parser` state structs):**
+   `Parser<'a>` in `crates/ae-compiler/src/frontend/mod.rs` is decomposed
+   along ownership boundaries into 6 focused domain state structs defined in
+   `crates/ae-compiler/src/frontend/parser_state.rs`:
    - `TokenCursor<'a>`: `file`, `source`, `tokens`, `shared_source`, `pos`
      (lexical stream and source spans).
    - `BindingScope`: `names`, `binding_ranges`, `capture_origins`,

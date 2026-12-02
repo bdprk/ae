@@ -63,10 +63,9 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
 # No hand-written `.rs` file may exceed `MAX_FILE_LINES`.
 LINE_BUDGET_RATCHET: Dict[str, int] = {}
 
-# Zero-growth ratchet for `mod.rs` thinness (`MAX_MOD_RS_LINES = 250`).
-MOD_RS_RATCHET: Dict[str, int] = {
-    "crates/ae-compiler/src/lsp/mod.rs": 392,
-}
+# Zero-ratchet `mod.rs` thinness (`MAX_MOD_RS_LINES = 250`): all `mod.rs` files
+# are at or below 250 lines.
+MOD_RS_RATCHET: Dict[str, int] = {}
 
 # Explicit zero-growth allowlist for forbidden global-state patterns.
 # Maps (posix_rel_path, pattern_name) -> max_occurrences.

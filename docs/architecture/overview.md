@@ -75,10 +75,13 @@ and each one keeps its narrowest test green:
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
 | `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`; `mod.rs` 1,280 lines (parser + entry points) |
 
-All remaining >1,000-line monolith splits landed in Wave 2 (zero remaining
->1,000-line hand-written `.rs` files; `LINE_BUDGET_RATCHET` is empty):
+All remaining >1,000-line monolith splits and Wave 3 structural cleanups are
+complete (zero remaining >1,000-line hand-written `.rs` files, zero `mod.rs`
+files >250 lines; both `LINE_BUDGET_RATCHET` and `MOD_RS_RATCHET` are empty):
 
-- `frontend/mod.rs` -> `frontend/{mod,driver,tests,explain_tests}.rs` (**done**)
+- `frontend/mod.rs` -> `frontend/{mod,driver,tests,explain_tests,parser_state}.rs` (**done**; `Parser<'a>` decomposed into 6 domain state structs)
+- `lsp/mod.rs` -> `lsp/{mod,features,helpers,transport,...}.rs` (**done**; `lsp/mod.rs` at 21 lines)
+- `ae-syntax/src/expression.rs` -> `expression/{mod,ast,parser,tests}.rs` (**done**)
 - `frontend/lower_expr.rs` -> `lower_expr/{mod,scalar,calls,methods,args,literals,generics}.rs` (**done**)
 - `frontend/lower_stmt.rs` -> `lower_stmt/{mod,binding,assign,control,partial_moves}.rs` (**done**)
 - `frontend/types.rs` -> `types/{mod,named,defs,params,generics}.rs` (**done**)
