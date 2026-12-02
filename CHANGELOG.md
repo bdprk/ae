@@ -1,10 +1,29 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.1` is the current release candidate. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.2` is the current release candidate. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
 
-No changes since the `1.0.0-rc.1` release candidate.
+No changes since the `1.0.0-rc.2` release candidate.
+
+## [1.0.0-rc.2] - 2026-12-02
+
+> Release candidate. The six-week 1.0 observation window continues from
+> `v1.0.0-rc.1`; this is a non-breaking bug-fix candidate.
+
+### Fixed
+
+- **2026-edition packages can import the standard library on a cold build.**
+  Package edition resolution now uses the canonical import path, so an import
+  written as `src/../../../../std/core/utf8.ae` no longer inherits the 2026
+  package edition and rejects the std module's lowercase internal spellings.
+  Regression test `edition_for_ignores_lexical_dotdot_paths`; the downstream
+  corpus exercises the cold-build path (`tests/legacy/bytes_roundtrip`,
+  `iter_pipeline`).
+- **A downstream corpus gate** (`scripts/downstream_corpus.py`) runs the 20
+  pinned packages in `tests/legacy` (19 runnable, one library-only) through the
+  public CLI and compares stdout with the recorded baseline; it is part of
+  `release_check.py` and nightly CI.
 
 ## [1.0.0-rc.1] - 2026-12-02
 
