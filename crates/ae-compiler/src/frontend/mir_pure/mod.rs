@@ -17,7 +17,13 @@ use ae_mir::{Body, format_body, validate};
 
 use self::builder::PureMirBuilder;
 pub(super) use self::builder::lower_program_to_pure_mir;
-use super::{PackageImports, loader};
+use super::{PackageImports, SourceUnit, loader};
+
+/// Compiled pure-MIR bodies together with the source units read to build them.
+pub struct TrackedPureMir {
+    pub bodies: Vec<Body>,
+    pub units: Vec<SourceUnit>,
+}
 
 /// Lowers every function in the AE program at `path` into validated `ae_mir::Body` graphs.
 pub fn lower_path_to_pure_mir(path: &Path) -> Result<Vec<Body>, String> {
@@ -36,7 +42,24 @@ pub fn compile_path_pure_mir_bodies_with_imports(
     imports: &PackageImports,
 ) -> Result<Vec<Body>, String> {
     let mut bodies = lower_path_with_imports(path, imports)?;
-    for body in &mut bodies {
+    optimize_and_check_bodies(&mut bodies)?;
+    Ok(bodies)
+}
+
+/// [`compile_path_pure_mir_bodies_with_imports`] returning the loaded source
+/// units alongside the compiled bodies for lockfile and frontend-cache checks.
+pub fn compile_path_pure_mir_tracked_with_imports(
+    path: &Path,
+    imports: &PackageImports,
+) -> Result<TrackedPureMir, String> {
+    let (program, units) = loader::load_with_units_and_imports(path, imports).map_err(String::from)?;
+    let mut bodies = lower_program_to_pure_mir(&program)?;
+    optimize_and_check_bodies(&mut bodies)?;
+    Ok(TrackedPureMir { bodies, units })
+}
+
+fn optimize_and_check_bodies(bodies: &mut [Body]) -> Result<(), String> {
+    for body in bodies {
         ae_mir::opt::optimize_body(body);
         if let Err(errors) = validate(body) {
             let formatted = errors
@@ -55,7 +78,7 @@ pub fn compile_path_pure_mir_bodies_with_imports(
             return Err(format!("MIR borrow check failed for `{}`: {formatted}", body.name));
         }
     }
-    Ok(bodies)
+    Ok(())
 }
 
 /// Compiles the AE program at `path` end-to-end through pure MIR optimization,

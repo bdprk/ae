@@ -166,10 +166,16 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
     // previous build, the frontend work is skipped entirely. `emit-c` and
     // `check` always run the frontend, because their output *is* the
     // frontend's answer.
-    // The frontend cache stores the legacy backend's C, so a pure build never
-    // reads or writes it.
-    let cacheable = matches!(cmd, "build" | "run") && !pure;
-    let c = match if cacheable { frontend_cache::lookup(&cache_root(), input, import_key) } else { None } {
+    let cacheable = matches!(cmd, "build" | "run");
+    let backend_name = match backend {
+        Backend::Legacy => "legacy",
+        Backend::Pure => "pure",
+    };
+    let c = match if cacheable {
+        frontend_cache::lookup(&cache_root(), backend_name, input, import_key)
+    } else {
+        None
+    } {
         Some(hit) => {
             if let Some(lock) = &lock { lock.verify(&hit.units)?; }
             if timings_enabled() {
@@ -186,11 +192,25 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
                 target: ae_compiler::ae_layout::TargetSpec::host(),
                 emit_main_wrapper: true,
             };
-            let bodies = ae_compiler::compile_path_pure_mir_bodies_with_imports(input, imports)?;
-            let c = ae_compiler::ae_codegen_c::emit_module_c(&bodies, &config)
+            let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(input, imports)?;
+            if let Some(lock) = &lock { lock.verify(&tracked.units)?; }
+            let c = ae_compiler::ae_codegen_c::emit_module_c(&tracked.bodies, &config)
                 .map_err(|e| format!("{e}"))?;
+            let key = frontend_cache::store_units(
+                &cache_root(),
+                backend_name,
+                input,
+                import_key,
+                &tracked.units,
+                &c,
+            );
             if timings_enabled() {
                 eprintln!("ae backend: pure MIR -> C11");
+                if cacheable {
+                    eprintln!("ae frontend-cache: miss (key {})", key.unwrap_or_else(|| "not stored".into()));
+                } else {
+                    eprintln!("ae frontend-cache: bypassed (this command always compiles)");
+                }
                 eprintln!("ae timing: frontend_and_codegen_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
             }
             c
@@ -199,7 +219,7 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
             let tracked = frontend::compile_path_tracked_with_imports(input, imports)?;
             if let Some(lock) = &lock { lock.verify(&tracked.units)?; }
             let c = format!("{}{}", tracked.runtime, tracked.user);
-            let key = frontend_cache::store_c(&cache_root(), input, import_key, &tracked, &c);
+            let key = frontend_cache::store_c(&cache_root(), backend_name, input, import_key, &tracked, &c);
             if timings_enabled() {
                 if cacheable {
                     eprintln!("ae frontend-cache: miss (key {})", key.unwrap_or_else(|| "not stored".into()));
