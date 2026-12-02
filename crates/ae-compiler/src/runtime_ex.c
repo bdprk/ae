@@ -2880,3 +2880,33 @@ static int64_t *ae_std_free(int64_t *block) {
     ae_free(block);
     return block;
 }
+
+// Aligned variant for the language-visible Allocator surface (SA-5). The base
+// pointer sits in a header before the aligned block, so the matching free is
+// portable and never crosses the plain `ae_std_free` path.
+static int64_t *ae_std_alloc_aligned(int64_t size, int64_t align, int64_t line, int64_t column) {
+    if (size < 0) ae_fail("out of memory", (size_t)line, (size_t)column);
+    size_t alignment = align < 1 ? 1u : (size_t)align;
+    if (alignment < sizeof(void *)) alignment = sizeof(void *);
+    size_t power = 1u;
+    while (power < alignment) {
+        if (power > (SIZE_MAX >> 1u)) ae_fail("invalid alignment", (size_t)line, (size_t)column);
+        power <<= 1u;
+    }
+    alignment = power;
+    if ((uint64_t)size > (uint64_t)SIZE_MAX - (uint64_t)alignment - sizeof(void *) - 1u) {
+        ae_fail("out of memory", (size_t)line, (size_t)column);
+    }
+    size_t total = (size_t)size + 1u + alignment + sizeof(void *);
+    void *base = malloc(total);
+    if (!base) ae_fail("out of memory", (size_t)line, (size_t)column);
+    uintptr_t raw = (uintptr_t)base + sizeof(void *);
+    uintptr_t aligned = (raw + (alignment - 1u)) & ~(uintptr_t)(alignment - 1u);
+    ((void **)aligned)[-1] = base;
+    return (int64_t *)aligned;
+}
+static int64_t *ae_std_free_aligned(int64_t *block) {
+    const uintptr_t address = (uintptr_t)block;
+    if (block) free(((void **)block)[-1]);
+    return (int64_t *)address;
+}

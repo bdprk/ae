@@ -9,8 +9,9 @@ fn path_byte_is_separator(b: i64) -> bool {
     return b == 47 || b == 92;
 }
 
-/// An absolute path starts at a separator, or at a drive letter (`C:`);
-/// drive-relative forms such as `C:foo` are misclassified (SA-17).
+/// An absolute path starts at a separator, at a drive letter followed by a
+/// separator (`C:\` or `C:/`), or at a UNC prefix. Drive-relative forms such
+/// as `C:foo` are not absolute.
 pub fn is_absolute(path: &string) -> bool {
     let size = len(path);
     if size == 0 {
@@ -20,7 +21,9 @@ pub fn is_absolute(path: &string) -> bool {
     if path_byte_is_separator(raw[0]) {
         return true;
     }
-    return size >= 2 && raw[1] == 58;
+    let first = raw[0];
+    let is_letter = (first >= 65 && first <= 90) || (first >= 97 && first <= 122);
+    return size >= 3 && is_letter && raw[1] == 58 && path_byte_is_separator(raw[2]);
 }
 
 /// The byte offset of the last separator, or -1. `path_name`/`path_parent` use
