@@ -114,11 +114,31 @@ The nine preset result enums (`ReadResult` … `FloatResult`) and the shape-comp
 - `std/std/sync/once.ae` — `Once` over one process-lifetime `shared[i64]`
   state word plus the OS mutex (`once_new`, `once_call`, `once_is_done`);
   pinned by `tests/run/sync_once.ae`.
+- `std/std/env.ae` — `env_get` (the `env` builtin's `ReadResult` passed
+  through unchanged), `env_or` (the value, or the fallback when the builtin
+  reports an error; an existing-but-empty variable still yields `""`), and
+  the process-wide context wrappers `program_args` (the `args` builtin;
+  `std::process.argv` is the same builtin under the process module),
+  `current_dir` (the `cwd` builtin) and `change_dir` (the `set_cwd` builtin).
+  The builtin spellings `env`, `args`, `cwd` and `set_cwd` are reserved, so
+  the hosted names differ. There is no `env_set`: the runtime has no setter
+  (docs/current-language.md), so the module deliberately has none. Error text
+  is the builtin's, not a module-level rewrite; the interpreter currently
+  spells a missing variable differently from the compiled runtime, and the
+  wrapper passes each backend's text through. Pinned by
+  `tests/run/env_module_surface.ae`.
+- `std/std/thread.ae` — not implemented. `spawn` returns a compiler-internal
+  `Thread#N` handle type with no source spelling, and a function-value
+  parameter cannot accept a capturing closure, so a library wrapper cannot
+  declare either the handle it would return or the callable it would accept
+  without compiler changes. The `spawn`/`wait` builtins remain the surface.
 - `std/std/sync/rwlock.ae` — not implemented. The runtime exposes only an OS
-  mutex and process-lifetime shared/atomic cells; there is no reader count,
-  condition variable or wakeup primitive, and a spin-based reader-writer
-  protocol would not be a safe bounded-wait surface. `Mutex[T]` remains the
-  exclusive-lock surface for 1.0.
+  mutex (blocking lock/unlock, no try-lock or timed lock), process-lifetime
+  shared/atomic cells and the channel primitive; there is no reader count,
+  condition variable, semaphore or wakeup broadcast. A spin-based
+  reader/writer protocol over `cell_cas` would not be a bounded-wait surface,
+  and an exclusive `Mutex[T]` would fake reader-writer semantics. `Mutex[T]`
+  remains the exclusive-lock surface for 1.0.
 
 ## 5. Acceptance Criteria
 

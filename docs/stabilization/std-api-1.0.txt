@@ -64,6 +64,11 @@ fn std/net/udp.ae::pub fn recv(&self, limit: i64) -> string
 fn std/net/udp.ae::pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult
 fn std/net/udp.ae::pub fn send_to(&self, host: &string, port: i64, text: &string) -> i64
 fn std/net/udp.ae::pub fn udp_socket(port: i64) -> UdpSocket
+fn std/std/env.ae::pub fn change_dir(path: &string) -> StatusResult
+fn std/std/env.ae::pub fn current_dir() -> ReadResult
+fn std/std/env.ae::pub fn env_get(name: &string) -> ReadResult
+fn std/std/env.ae::pub fn env_or(name: &string, fallback: &string) -> string
+fn std/std/env.ae::pub fn program_args() -> vec[string]
 fn std/std/fs.ae::pub fn append_text(path: &string, text: &string) -> WriteResult
 fn std/std/fs.ae::pub fn child(dir: &string, name: &string) -> string
 fn std/std/fs.ae::pub fn copy(from: &string, to: &string) -> StatusResult

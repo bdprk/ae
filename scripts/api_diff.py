@@ -39,6 +39,7 @@ STABLE_MODULES = [
     "std/core/ini.ae",
     "std/net/tcp.ae",
     "std/net/udp.ae",
+    "std/std/env.ae",
     "std/std/fs.ae",
     "std/std/path.ae",
     "std/std/process.ae",

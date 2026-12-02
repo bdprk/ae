@@ -1,7 +1,7 @@
 # Standard-library API review (S4.3)
 
 > Status audit as of 2026-12-02. The stable surface is deliberately small:
-> **25 of 169 std files**. `stable 1.0` means the module is inside the
+> **26 of 170 std files**. `stable 1.0` means the module is inside the
 > ADR-0248 compatibility promise; `unstable` means usable but able to change
 > before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
@@ -9,7 +9,7 @@
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (169 files: `alloc` 13, `core` 125, `net` 3, `std` 28; 7,800+ lines;
+  (170 files: `alloc` 13, `core` 125, `net` 3, `std` 29; 7,800+ lines;
   650+ public functions including inherent methods, 85 structs, 20 enums,
   19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
@@ -24,7 +24,7 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 25 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
+- **Status split:** 26 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
   `delete/deprecate`.
 - **No fixture coverage:** four modules, all dead duplicates of compiler
   prelude types: `std/core/option.ae`, `std/core/optional.ae`,
@@ -37,7 +37,8 @@
   stable modules have focused fixtures (`fs_module_surface.ae`,
   `reader_cursor.ae`, `time_module_surface.ae`, `bytes_string_split.ae`,
   `allocator_trait.ae`, `path_module_surface.ae`, `process_module_surface.ae`,
-  `chan_bool.ae`/`chan_f64.ae`, `mutex_generic.ae`, `arc_generic.ae`, ...).
+  `env_module_surface.ae`, `chan_bool.ae`/`chan_f64.ae`, `mutex_generic.ae`,
+  `arc_generic.ae`, ...).
 - **Duplicate/dead families:** the prelude `Option`/`Result` copies above;
   `VecRecord`/`StringRecord` stubs in `std/alloc`; two LCGs
   (`core/rand.ae`/`core/random.ae`); two env-key validators
@@ -111,13 +112,14 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/net/udp.ae` | `UdpSocket`, `udp_socket`; methods `port`, `send_to`, `recv`, `recv_timeout`, `close` | stable 1.0 | M4.4; same trap/result split as TCP. `close` reuses `tcp_close` by design. |
 | `std/net/http.ae` | `HttpResponse`, `HttpRequest`, `header`, `request_header`, `read_response`, `decode_chunked`, `request`, `get`, `post`, `read_request`, `respond`, `accept_request` | unstable | Roadmap S4.2 puts HTTP in official extension packages, not 1.0 std; README advertises it. Decide before freeze (SA-13). |
 
-### 3.4 `std/std` (26 files)
+### 3.4 `std/std` (29 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
 | `std/std/fs.ae` | `ByteReadResult`, `read_text`, `write_text`, `append_text`, `copy`, `rename`, `remove`, `mkdir`, `rmdir`, `list`, `info`, `exists`, `is_dir`, `child`, `name`, `parent`, `write_text_in`, `read_bytes`, `read_bytes_value`, `read_to_string`, `read` | stable 1.0 | B5/B10. Three byte-read spellings and two result families; pick one (SA-8). `io_error_kind_of` is imported but never called. |
 | `std/std/path.ae` | `is_absolute`, `last_separator`, `extension_offset`, `extension`, `without_extension`, `with_extension`, `components`, `stem`, `normalize` | stable 1.0 | P4.3; path algebra over byte strings. `is_absolute("C:foo")` is true although that is drive-relative (SA-17). |
 | `std/std/process.ae` | `argv`, `exit_with`, `launch`, `launch_plain` | stable 1.0 | P4.3; `exit_with` terminates without running destructors (documented). |
+| `std/std/env.ae` | `env_get`, `env_or`, `program_args`, `current_dir`, `change_dir` | stable 1.0 | S4.2/SA-11; thin pass-throughs over `env`/`args`/`cwd`/`set_cwd`. The builtin spellings are reserved, hence the hosted names. No `env_set` (the runtime has no setter); `program_args` and `process.argv` are two spellings of the same `args` builtin (1.x consolidation). The interpreter spells a missing-variable error differently; the wrapper passes the backend's text through. |
 | `std/std/io.ae` | `read_all`, `write_line`, `write_number`, `write_bool`, `lines_of`, `split_of`, `token_count` | stable 1.0 | P4.3 text I/O; `token_count` materializes the split despite its comment (SA-14). |
 | `std/std/io/reader.ae` | `ByteReader`, `reader_new`, `min_i64`, `reader_read`, `reader_read_line`, `reader_eof`, methods `read`, `read_line`, `eof`, `reader_read_all`, `buf_reader_new`, `buf_reader_read_all` | stable 1.0 | B10. Three surfaces (free functions, methods, `buf_reader_*` aliases) for one state machine; `min_i64` is an exported helper (SA-10). |
 | `std/std/io/file_reader.ae` | `FileByteReader`, `file_reader_new`, `file_reader_read`, `file_reader_try_read` | stable 1.0 | B10 file cursor; `file_reader_read` traps on I/O failure, `file_reader_try_read` is the recoverable form. |
@@ -137,7 +139,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/std/io_mode.ae`, `std/std/io_seek.ae`, `std/std/pipe_state.ae`, `std/std/socket.ae` | `OpenOptions`, `SeekFrom`, `PipeChannelState`, `SocketAddrV4` helpers | internal | Prototype option/seek/pipe/socket value types with no hosted implementation behind them. |
 | `std/std/sync/bits.ae` | `f64_to_bits`, `bits_to_f64`, extern bit moves | internal | Transport used by `chan.ae`/`mutex.ae`; not a user-facing API. |
 | `std/std/test/fake_clock.ae`, `std/std/test/fake_io.ae` | `fake_clock_*`, `IoReq`, `BytePipe`, `CompletionSource`, `RetentionOracle` and helpers | internal | Test scaffolding. `std/std/test/fake_io.ae` duplicates `std/core/io_adapter.ae` (SA-16). |
-| `std/std/env_utils.ae`, `std/std/env_var.ae` | Env-key character/length validators | delete/deprecate | Duplicate validators and no `std::env` module; add `std/std/env.ae` over the `env` builtin, then delete both (SA-11). |
+| `std/std/env_utils.ae`, `std/std/env_var.ae` | Env-key character/length validators | delete/deprecate | `std/std/env.ae` now owns the hosted environment surface; these duplicate validators remain unused by it and should be deleted or folded into it (SA-11). |
 
 ## 4. Naming, borrow, error and panic notes for the stable modules
 
@@ -148,8 +150,10 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 - One concept, several spellings exists in the stable set and should be
   resolved before the API is signed: `std::time.epoch_millis` vs `now_millis`,
   `std::time.instant_elapsed_millis` vs `Instant::elapsed_millis`,
-  `std::fs.read` vs `read_bytes` vs `read_bytes_value`, and
-  `std::io.reader_*` vs `ByteReader::*` vs `buf_reader_*`.
+  `std::fs.read` vs `read_bytes` vs `read_bytes_value`,
+  `std::io.reader_*` vs `ByteReader::*` vs `buf_reader_*`, and
+  `std::process.argv` vs `std::env.program_args` (both wrap the `args`
+  builtin).
 - Constructors are free functions (`tcp_bind`, `tcp_dial`, `udp_socket`,
   `reader_new`, `file_reader_new`, `instant_now`) while operations are
   methods. Keeping that split is acceptable, but it must be uniform: either
@@ -191,6 +195,11 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 - OS messages are user-visible: `std::fs` returns the runtime's text
   unchanged (ADR-0244). `io_error_kind_of` is the intended classifier but is
   not wired into any result (SA-8).
+- `std::env.env_get` returns the `env` builtin's `ReadResult` unchanged:
+  missing and empty-name errors keep the runtime's text, and an existing but
+  empty variable is `Ok("")`. The interpreter currently spells the
+  missing-variable error differently; this is an existing interpreter
+  divergence, not a wrapper rewrite.
 - `std::process.launch` reports a non-zero child exit as `Ok(status)`; the
   caller must inspect the status. `exit_with` is not an error path; it
   terminates the process.
@@ -233,7 +242,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-8 | P1 | S4.3 | One `std::fs` byte-read spelling and one result family; wire `io_error_kind_of`; document `read_to_string` as the UTF-8-checked form. |
 | SA-9 | P1 | S4.3 | `std::time`: use a monotonic source for `Instant` (or clamp elapsed to 0), delete `epoch_millis`/`instant_elapsed_millis`, document overflow traps. |
 | SA-10 | P1 | S4.4 | `std::io::reader`: make methods canonical, deprecate the `reader_*`/`buf_reader_*` free functions, and make `BufReader` a real type alias or drop the name. |
-| SA-11 | P1 | S4.2 | Add `std/std/env.ae` over the `env` builtin; fold key validation; delete `env_utils.ae`/`env_var.ae`. |
+| SA-11 | P1 | S4.2 | `std/std/env.ae` now owns the hosted environment surface; delete `env_utils.ae`/`env_var.ae` or fold their validators into it, and pick one spelling for `process.argv` vs `env.program_args`. |
 | SA-12 | P1 | S4.5 | Replace the 104 `batch_core_*`-only smoke imports with per-module fixtures or delete the modules; the S4 gate requires every public module under `ae test`. |
 | SA-13 | P2 | S4.4 | Decide HTTP's home: official extension per roadmap S4.2 or std; update README (`std/std/net` is not implemented) and mark `http.ae` accordingly. |
 | SA-14 | P2 | S4.3 | `std::io.token_count`: implement a counting scan or correct the comment; it currently calls `split`. |
