@@ -1,0 +1,72 @@
+// tests/run/encoding_modules.ae
+// Focused coverage for std/core/base64.ae, std/core/fnv1a.ae, and std/core/crc.ae (SA-12).
+use "../../std/core/base64.ae";
+use "../../std/core/fnv1a.ae";
+use "../../std/core/crc.ae";
+
+fn main() {
+    // base64_encoded_len vectors
+    let l0 = base64_encoded_len(0);
+    let l1 = base64_encoded_len(1);
+    let l2 = base64_encoded_len(2);
+    let l3 = base64_encoded_len(3);
+    let l4 = base64_encoded_len(4);
+    let l10 = base64_encoded_len(10);
+    assert(l0 == 0 && l1 == 4 && l2 == 4 && l3 == 4 && l4 == 8 && l10 == 16);
+    print(l0);
+    print(l1);
+    print(l3);
+    print(l4);
+    print(l10);
+
+    // base64_is_valid_char boundary vectors
+    print(base64_is_valid_char(65));  // 'A'
+    print(base64_is_valid_char(90));  // 'Z'
+    print(base64_is_valid_char(97));  // 'a'
+    print(base64_is_valid_char(122)); // 'z'
+    print(base64_is_valid_char(48));  // '0'
+    print(base64_is_valid_char(57));  // '9'
+    print(base64_is_valid_char(43));  // '+'
+    print(base64_is_valid_char(47));  // '/'
+    print(base64_is_valid_char(61));  // '='
+    print(base64_is_valid_char(32));  // ' ' (invalid)
+    print(base64_is_valid_char(45));  // '-' (invalid)
+    print(base64_is_valid_char(64));  // '@' (invalid)
+    print(base64_is_valid_char(91));  // '[' (invalid)
+    print(base64_is_valid_char(95));  // '_' (invalid)
+
+    // fnv1a deterministic hash vectors
+    let h0 = fnv1a_init();
+    let h1 = fnv1a_feed_byte(h0, 97);  // 'a'
+    let h2 = fnv1a_feed_byte(h1, 98);  // 'b'
+    let h3 = fnv1a_feed_byte(h2, 99);  // 'c'
+    let h_zero = fnv1a_feed_byte(h0, 0);
+    let h_ff = fnv1a_feed_byte(h0, 255);
+    assert(h0 == 2166136261);
+    assert(h1 != h2 && h2 != h3);
+    assert(h_zero != h_ff);
+    print(h0);
+    print(h1);
+    print(h2);
+    print(h3);
+    print(h_zero);
+    print(h_ff);
+
+    // crc32 deterministic checksum vectors
+    let c0 = crc32_update_byte(0, 65);   // 'A'
+    let c1 = crc32_update_byte(c0, 66);  // 'B'
+    let c2 = crc32_update_byte(c1, 67);  // 'C'
+    let c_zero = crc32_update_byte(0, 0);
+    let c_ff = crc32_update_byte(0, 255);
+    let comb1 = crc32_combine(c0, c2);
+    let comb2 = crc32_combine(c2, c0);
+    assert(c0 > 0 && c1 > 0 && c2 > 0);
+    assert(comb1 != comb2);
+    print(c0);
+    print(c1);
+    print(c2);
+    print(c_zero);
+    print(c_ff);
+    print(comb1);
+    print(comb2);
+}
