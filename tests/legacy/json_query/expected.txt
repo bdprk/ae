@@ -1,0 +1,10 @@
+gateway
+8443
+true
+3
+/api
+40
+true
+false
+wrong type
+missing member
