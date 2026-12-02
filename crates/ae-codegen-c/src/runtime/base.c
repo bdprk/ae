@@ -167,7 +167,9 @@ static inline int64_t ae_callback_probe(int64_t (*callback)(int64_t), int64_t va
 // function pointer, invoke calls it, unregister clears it. Only `fn(..)`
 // values reach these functions, and only non-capturing closures convert to
 // `fn(..)`, so the callee can never hold an environment past the call.
+// unit: ae_callback_slot
 static int64_t (*ae_callback_slot)(int64_t) = NULL;
+// unit: -
 static inline int64_t ae_callback_register(int64_t (*callback)(int64_t)) {
     ae_callback_slot = callback;
     return 0;

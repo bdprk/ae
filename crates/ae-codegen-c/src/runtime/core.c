@@ -4,9 +4,10 @@ typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;
 // how the test suite reaches the out-of-memory path on purpose. It is a
 // diagnostic, not a policy knob: the default is unlimited. The read is lazy and
 // guarded by an exchange so concurrent first allocations cannot race getenv.
+// unit: ae_alloc_try
 static _Atomic uint64_t ae_alloc_budget_g = UINT64_MAX;
 static _Atomic uint64_t ae_alloc_total_g = 0;
-static _Atomic bool ae_alloc_ready_g = false;
+static _Atomic int ae_alloc_ready_g = 0;
 static void ae_alloc_env(void) {
     const char *limit = getenv("AE_ALLOC_LIMIT");
     if (!limit || !*limit) return;
@@ -15,11 +16,24 @@ static void ae_alloc_env(void) {
     if (end == limit || *end) return;
     atomic_store(&ae_alloc_budget_g, (uint64_t)value);
 }
+// unit: -
 static inline void *ae_alloc_try(size_t size) {
-    if (!atomic_exchange(&ae_alloc_ready_g, true)) ae_alloc_env();
-    if ((uint64_t)size > atomic_load(&ae_alloc_budget_g)) return NULL;
+    if (atomic_load_explicit(&ae_alloc_ready_g, memory_order_acquire) != 2) {
+        int expected = 0;
+        if (atomic_compare_exchange_strong(&ae_alloc_ready_g, &expected, 1)) {
+            ae_alloc_env();
+            atomic_store_explicit(&ae_alloc_ready_g, 2, memory_order_release);
+        } else {
+            while (atomic_load_explicit(&ae_alloc_ready_g, memory_order_acquire) != 2) {}
+        }
+    }
+    const uint64_t budget = atomic_load_explicit(&ae_alloc_budget_g, memory_order_relaxed);
+    if (budget == UINT64_MAX) {
+        return malloc(size);
+    }
+    if ((uint64_t)size > budget) return NULL;
     uint64_t previous = atomic_fetch_add(&ae_alloc_total_g, (uint64_t)size);
-    if (previous > atomic_load(&ae_alloc_budget_g) - (uint64_t)size) {
+    if (previous > budget - (uint64_t)size) {
         atomic_fetch_sub(&ae_alloc_total_g, (uint64_t)size);
         return NULL;
     }
@@ -120,14 +134,30 @@ static inline ae_str ae_str_slice(ae_str value, int64_t start, int64_t end, size
     ae_str_check_bounds(value, start, end, line, column);
     return ae_str_alloc_copy(value.ptr + start, end - start);
 }
+static inline size_t ae_u64_to_buf(uint64_t value, char out[24]) {
+    char tmp[24];
+    size_t n = 0;
+    do {
+        tmp[n++] = (char)('0' + (value % 10u));
+        value /= 10u;
+    } while (value != 0);
+    for (size_t i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    return n;
+}
+static inline size_t ae_i64_to_buf(int64_t value, char out[24]) {
+    if (value >= 0) return ae_u64_to_buf((uint64_t)value, out);
+    out[0] = '-';
+    const uint64_t mag = (uint64_t)(-(value + 1)) + 1u;
+    return 1u + ae_u64_to_buf(mag, out + 1);
+}
 static inline ae_str ae_str_from_i64(int64_t value) {
     char buffer[24];
-    const int length = snprintf(buffer, sizeof buffer, "%" PRId64, value);
+    const size_t length = ae_i64_to_buf(value, buffer);
     return ae_str_alloc_copy(buffer, (int64_t)length);
 }
 static inline ae_str ae_str_from_u64(uint64_t value) {
     char buffer[24];
-    const int length = snprintf(buffer, sizeof buffer, "%" PRIu64, value);
+    const size_t length = ae_u64_to_buf(value, buffer);
     return ae_str_alloc_copy(buffer, (int64_t)length);
 }
 static inline ae_str ae_str_from_char(uint32_t value) {
@@ -668,8 +698,10 @@ static inline double ae_f64_max(double a, double b) {
 // returns a small status struct so the emitter can build the language's
 // ReadResult/WriteResult enums; the trapping forms reuse the same helpers and
 // call ae_fail_at with their own position.
+// unit: ae_argc_g ae_argv_g
 static int64_t ae_argc_g = 0;
 static char **ae_argv_g = NULL;
+// unit: -
 static inline ae_vec ae_args_value(void) {
     ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
 #ifdef _WIN32
@@ -1781,8 +1813,7 @@ static inline ae_vec ae_maps_values(const ae_maps *m) {
 // ---- Native TCP (M4.4 first rung) -------------------------------------------
 // The same blocking IPv4 TCP layer as the legacy runtime: loopback listeners,
 // ephemeral ports, dotted-quad / "localhost" hosts, and ws2_32 loaded by name
-// on Windows so the link line stays platform-neutral. Strings arrive as
-// ae_str; a receive returns a fresh owned buffer.
+// unit: ae_net_tcp_socket ae_net_tcp_addr ae_net_tcp_lib ae_net_tcp_started
 #ifdef _WIN32
 extern __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
 extern __declspec(dllimport) void *GetProcAddress(void *module, const char *name);
@@ -1829,6 +1860,7 @@ typedef int ae_net_tcp_socket;
 #define AE_NET_TCP_BAD (-1)
 typedef struct sockaddr_in ae_net_tcp_addr;
 #endif
+// unit: -
 static _Noreturn void ae_net_tcp_fail(const char *what, long code, size_t line, size_t column) {
     char message[160];
     const int length = snprintf(message, sizeof message, "%s failed (status %ld)", what, code);
@@ -3383,14 +3415,16 @@ static inline ae_command_result ae_run_command_value(ae_str program, ae_vec *arg
 // Cooperative task executor (spec/concurrency.md, ADR-0218): tasks are
 // stackful coroutines. Win32 uses fibers; POSIX uses C11 threads with a
 // turnstile so exactly one task runs at a time until it yields.
+#ifndef _WIN32
+#include <threads.h>
+#endif
+// unit: ae_exec ae_task_node ae_exec_state ae_task_sched_fiber ae_task_in_task ae_task_current
 #ifdef _WIN32
 extern void *ConvertThreadToFiber(void *param);
 extern void *CreateFiber(size_t stack, void (*start)(void *), void *param);
 extern void SwitchToFiber(void *fiber);
 extern void DeleteFiber(void *fiber);
 extern int ConvertFiberToThread(void);
-#else
-#include <threads.h>
 #endif
 typedef void (*ae_task_entry_fn)(void *);
 typedef struct { void *state; } ae_exec;
@@ -3419,6 +3453,7 @@ static _Thread_local int ae_task_in_task = 0;
 #else
 static _Thread_local ae_task_node *ae_task_current = NULL;
 #endif
+// unit: -
 #ifdef _WIN32
 static void ae_task_trampoline(void *param) {
     ae_task_node *node = (ae_task_node *)param;
@@ -3563,12 +3598,19 @@ static inline int64_t ae_exec_run(ae_exec ex) {
 // out. A child failure is recorded on its handle instead of ending the
 // process; the first join that observes it reports and exits, matching an
 // immediate abort at the observation point.
-typedef void (*ae_thread_entry_fn)(void *);
+// unit: ae_thread_spawn_ctx ae_thread_join ae_thread_handle ae_thread_check_latch ae_thread_hook_installed
+#define AE_HAS_THREADS 1
+#ifdef _WIN32
+extern void ExitThread(unsigned long exit_code);
+#else
+#include <threads.h>
+#endif
 typedef struct { int failed; const char *message; size_t line; size_t column; } ae_thread_failure;
-typedef struct { ae_thread_entry_fn fn; void *ctx; ae_thread_failure *failure; } ae_thread_job;
-typedef struct { void *native; void *ctx; } ae_thread_slot;
 static _Thread_local ae_thread_failure *ae_thread_current_failure = NULL;
 static ae_thread_failure ae_thread_latched = { 0, NULL, 0, 0 };
+typedef void (*ae_thread_entry_fn)(void *);
+typedef struct { ae_thread_entry_fn fn; void *ctx; ae_thread_failure *failure; } ae_thread_job;
+typedef struct { void *native; void *ctx; } ae_thread_slot;
 static int ae_thread_hook_installed = 0;
 #ifdef _WIN32
 typedef struct { void *native; ae_thread_failure failure; } ae_thread_handle;
@@ -3576,7 +3618,6 @@ struct _SECURITY_ATTRIBUTES;
 extern void *CreateThread(struct _SECURITY_ATTRIBUTES *attributes, size_t stack, unsigned long (*start)(void *), void *parameter, unsigned long flags, unsigned long *id);
 extern unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds);
 extern int CloseHandle(void *handle);
-extern void ExitThread(unsigned long exit_code);
 static unsigned long ae_thread_body(void *raw) {
     ae_thread_job *job = (ae_thread_job *)raw;
     ae_thread_current_failure = job->failure;
@@ -3604,6 +3645,7 @@ static void ae_thread_report_failure(const ae_thread_failure *failure) {
 static void ae_thread_check_latch(void) {
     if (ae_thread_latched.failed) ae_thread_report_failure(&ae_thread_latched);
 }
+// unit: -
 static inline ae_thread_slot *ae_thread_spawn_ctx(ae_thread_entry_fn entry, void *ctx) {
     ae_thread_handle *handle = (ae_thread_handle *)malloc(sizeof(ae_thread_handle));
     if (!handle) return NULL;
@@ -3672,6 +3714,7 @@ static inline ae_thread_slot *ae_thread_take(ae_thread_slot **slot) {
     return value;
 }
 static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
+#ifdef AE_HAS_THREADS
     if (ae_thread_current_failure) {
         ae_thread_current_failure->failed = 1;
         ae_thread_current_failure->message = msg;
@@ -3684,6 +3727,7 @@ static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
         thrd_exit(1);
 #endif
     }
+#endif
     fprintf(stderr, "ae:%zu:%zu: %s\n", line, column, msg);
     fflush(stdout);
     exit(1);
@@ -3702,6 +3746,7 @@ static inline ae_shared ae_shared_new(const void *value, size_t size) {
 
 // Mutexes and guards: one process-lifetime OS mutex behind a copy-semantics
 // handle; mutex_lock returns an owned guard whose release unlocks it.
+// unit: ae_mutex ae_guard ae_mutex_new ae_mutex_lock ae_mutex_unlock
 #ifdef _WIN32
 struct _SECURITY_ATTRIBUTES;
 extern void *CreateMutexA(struct _SECURITY_ATTRIBUTES *attributes, int initial_owner, const char *name);
@@ -3747,6 +3792,7 @@ static inline void ae_mutex_unlock(ae_guard *g) {
     }
 }
 #endif
+// unit: -
 static inline ae_guard ae_guard_take(ae_guard *g) {
     ae_guard value = *g;
     g->lock = NULL;
@@ -3756,6 +3802,7 @@ static inline ae_guard ae_guard_take(ae_guard *g) {
 // Channels (spec/concurrency.md §10): copy-semantics handle to a
 // process-lifetime bounded or rendezvous (cap == 0) i64 channel. Blocking
 // send/recv, draining after close, and blocked senders woken with false.
+// unit: ae_chan ae_chan_state
 #ifdef _WIN32
 struct _RTL_SRWLOCK;
 struct _RTL_CONDITION_VARIABLE;
@@ -3789,6 +3836,7 @@ typedef struct {
     int closed;
 } ae_chan_state;
 typedef struct { ae_chan_state *state; } ae_chan;
+// unit: -
 static inline ae_chan ae_chan_new(int64_t cap) {
     if (cap < 0) ae_trap("chan_new capacity must be non-negative");
     ae_chan_state *s = (ae_chan_state *)calloc(1, sizeof(ae_chan_state));
@@ -3958,6 +4006,7 @@ static inline ae_task_scope ae_task_scope_take(ae_task_scope *sc) {
 // Multi-worker work-stealing pool: spawn enqueues a task, join starts the
 // workers (up to 16), lets them drain and steal, then returns the completed
 // count. The pool handle itself is process-lifetime.
+// unit: ae_pool ae_pool_new ae_pool_spawn ae_pool_join
 typedef struct ae_pool_task {
     ae_task_entry_fn entry;
     void *ctx;
@@ -3979,6 +4028,7 @@ typedef struct {
     ae_pool_state *pool;
     int64_t id;
 } ae_pool_worker_arg;
+// unit: -
 static inline void ae_pool_lock(atomic_flag *flag) {
     while (atomic_flag_test_and_set_explicit(flag, memory_order_acquire)) {}
 }

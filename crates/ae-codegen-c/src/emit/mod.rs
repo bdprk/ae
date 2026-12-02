@@ -53,31 +53,34 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     let types = ModuleTypes::collect(bodies);
     let (fn_names, def_map) = build_fn_name_map(bodies);
 
-    let mut out = String::new();
-    emit_preamble(&mut out);
+    let mut program = String::new();
     // Ownership helpers name the user drop functions, so the function name
     // map is built first; forward declarations for the bodies still follow
     // the typedefs.
-    types.emit_typedefs(&mut out, &def_map)?;
+    types.emit_typedefs(&mut program, &def_map)?;
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
-        emit_fn_decl(&mut out, body, c_name, &types);
-        out.push_str(";\n");
+        emit_fn_decl(&mut program, body, c_name, &types);
+        program.push_str(";\n");
     }
     if !bodies.is_empty() {
-        out.push('\n');
+        program.push('\n');
     }
     // Spawn entry trampolines call the lifted functions, so they follow the
     // forward declarations and precede the definitions.
-    types.emit_task_entries(&mut out, &def_map)?;
+    types.emit_task_entries(&mut program, &def_map)?;
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
-        emit_fn_body(&mut out, body, c_name, &types, &def_map)?;
+        emit_fn_body(&mut program, body, c_name, &types, &def_map)?;
     }
 
     if config.emit_main_wrapper {
-        emit_main_wrapper(&mut out, bodies, &fn_names, config)?;
+        emit_main_wrapper(&mut program, bodies, &fn_names, config)?;
     }
+
+    let mut out = String::new();
+    emit_preamble(&mut out, &program);
+    out.push_str(&program);
 
     Ok(out)
 }
