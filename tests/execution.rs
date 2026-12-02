@@ -13230,7 +13230,19 @@ fn compound_append_of_a_call_borrowing_the_target() {
 fn crater_corpus_packages_rebuild_to_their_saved_baselines() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("legacy");
     let cli = env!("CARGO_BIN_EXE_ae");
-    for package in ["text_stats", "json_reader", "csv_rows", "math_kit", "state_machine"] {
+    for package in [
+        "text_stats",
+        "json_reader",
+        "csv_rows",
+        "math_kit",
+        "state_machine",
+        "word_count",
+        "struct_table",
+        "enum_calc",
+        "option_chain",
+        "map_counter",
+        "string_ops",
+    ] {
         let dir = root.join(package);
         let expected = fs::read_to_string(dir.join("expected.txt"))
             .unwrap_or_else(|e| panic!("{package}: missing expected.txt: {e}"))
