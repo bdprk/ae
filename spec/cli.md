@@ -1,6 +1,6 @@
 # CLI contract (S3.3)
 
-Status: **1.0 candidate**. The stable verbs below are part of the compatibility
+Status: **1.0**. The stable verbs below are part of the compatibility
 promise; `emit-*` is explicitly unstable and may change shape without an
 edition.
 

@@ -62,11 +62,11 @@ The book is meant to be readable on its own, in this order. A chapter marked
 
 | # | Chapter | Covers | Status |
 |---|---|---|---|
-| 21 | [CLI](cli.md) | stable commands, `emit-*` surface, exit codes, stdout/stderr contract | 1.0 candidate |
-| 22 | [Manifest](manifest.md) | `ae.toml` v1 fields and rules | 1.0 candidate |
-| 23 | [Lockfile](lockfile.md) | `ae.lock` v1 format and update rules | 1.0 candidate |
+| 21 | [CLI](cli.md) | stable commands, `emit-*` surface, exit codes, stdout/stderr contract | 1.0 |
+| 22 | [Manifest](manifest.md) | `ae.toml` v1 fields and rules | 1.0 |
+| 23 | [Lockfile](lockfile.md) | `ae.lock` v1 format and update rules | 1.0 |
 | 24 | [Packages](packages.md) | dependency resolution, registries, vendor and publish | implemented v1 local surface |
-| 25 | [Stability](stability.md) | the 1.0 compatibility promise, frozen language rules, change control | 1.0 candidate |
+| 25 | [Stability](stability.md) | the 1.0 compatibility promise, frozen language rules, change control | 1.0 |
 
 ## What is explicitly not implemented
 

@@ -414,8 +414,8 @@ These are additive 1.x work and are not migration failures:
 - a separately named validated-string type beyond `String`/`Bytes`;
 - HTTPS/TLS, proxies, signing, yanking and git registries.
 
-The 1.0 tag also depends on the release-train gates (the 0.9.x rehearsal, the
-six-week observation window and the tag-time checks) described in
-[release-train.md](release-train.md) and the candidate notes in
-[releases/1.0.0-rc.1.md](releases/1.0.0-rc.1.md). This guide describes the
-candidate surface; it does not claim those gates have passed.
+The 1.0 release gates (the 0.9.x rehearsal, the API-diff, conformance and
+downstream checks, and the tag-time release check) are described in
+[release-train.md](release-train.md). The maintainer waived the six-week
+observation window and tagged `v1.0.0` on 2026-12-02; this guide describes the
+released 1.0 surface.

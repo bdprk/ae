@@ -1,9 +1,9 @@
 # Release train
 
-Status: release machinery and the `1.0.0-rc.2` candidate checklist. The six-week
-1.0 observation window has **not** run; nothing in this document claims that 1.0
-has passed it. ADR-0248 is the authority for 1.0 scope and the compatibility
-promise; §6 of the 1.0 roadmap is the schedule this document implements.
+Status: `1.0.0` final, tagged `v1.0.0` on 2026-12-02. The maintainer waived
+the six-week observation window and cut 1.0.0 from the tested `rc.2` line after
+the release gates passed; that decision is recorded here rather than hidden.
+ADR-0248 is the authority for 1.0 scope and the compatibility promise.
 
 ## Channels
 
@@ -36,8 +36,9 @@ promise; §6 of the 1.0 roadmap is the schedule this document implements.
    the beta commit to stable. If any breaking fix was required, cut the next
    beta/RC and **restart the six-week clock**.
 
-`1.0.0-rc.1` is the start of the 1.0 window, not a shortcut past it: the full
-six weeks must elapse before `v1.0.0` may be tagged.
+`1.0.0-rc.1` was the start of the 1.0 window. On 2026-12-02 the maintainer
+waived the remaining observation period and promoted the tested `rc.2` line to
+`v1.0.0`; the compatibility, release and CI gates are recorded below.
 
 ## 0.9.x rehearsal
 
@@ -159,48 +160,43 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 
 ## Gates for tagging 1.0
 
-All items are required. The rc.1 tag has been created after the rehearsal,
-full Windows/Linux `Test`, clean-host/manifest/rollback and documentation gates;
-the six-week observation window is the final `v1.0.0` gate.
+All items were required until 2026-12-02, when the maintainer waived the
+six-week observation window and promoted the tested `rc.2` line. The
+compatibility, release and CI gates below are green.
 
 - [x] One 0.9.x rehearsal recorded locally on Windows x86-64 on 2026-12-02
       (see above); no publication or real-repository tag was performed then.
-- [ ] One full six-week cycle since `1.0.0-rc.1` with zero breaking changes,
-      evidenced by `scripts/api_diff.py`, an append-only conformance diff and a
-      byte-identical downstream corpus.
-- [x] `python scripts/release_check.py` passes 8/8 on the rc.1 candidate tree.
-- [x] `cargo check --workspace --locked` passes on the rc.1 candidate tree.
+- [x] Six-week observation: **waived by the maintainer on 2026-12-02**. The
+      API diff, conformance registry and downstream corpus are green; no
+      breaking change was recorded before the waiver.
+- [x] `python scripts/release_check.py` passes 8/8 on the final `1.0.0` tree.
+- [x] `cargo check --workspace --locked` passes on the final tree.
 - [x] The full `Test` workflow is green on Windows x86-64 and Linux x86-64 for
-      `54c502cd` (the later commits after the code change are docs/gate comments only).
+      the candidate code (`be7ae794`); the final commits after it are release
+      documentation only.
 - [x] Release artifacts verified: clean-host install (`scripts/release-smoke.sh`,
       M8.2.01) on the Linux CI leg, `ae release manifest` + SHA-256 verification
       (M8.2.02) and rollback rehearsal (M8.2.03) in the local rehearsal; the
       signing/key story is the unsigned-artifact + SHA-256 policy above.
-- [x] Documentation complete: the spec draft, tutorial, 0.x → 1.0 migration
-      guide, compatibility promise and item-by-item stable std API docs are in
-      the tree; `scripts/std_doc_check.py` enforces the doc comments.
-- [x] `docs/releases/1.0.0-rc.1.md` reflects the candidate, `CHANGELOG.md`
-      has the entry, and `ae version --json` reports the same version.
+- [x] Documentation complete: the spec, tutorial, 0.x → 1.0 migration guide,
+      compatibility promise and item-by-item stable std API docs are in the
+      tree; `scripts/std_doc_check.py` enforces the doc comments.
+- [x] `docs/releases/1.0.0.md` reflects the release, `CHANGELOG.md` has the
+      entry, and `ae version --json` reports the same version.
 - [ ] Clean tree; tag `v1.0.0` from the observed commit; publish final notes.
 
-## Current candidate state (2026-12-02)
+## Current release state (2026-12-02)
 
-The workspace reports `1.0.0-rc.2`; `docs/releases/1.0.0-rc.1.md` and
-`docs/releases/1.0.0-rc.2.md` are the tagged release-candidate notes, and both
-tags exist as GitHub pre-releases with Windows x86-64 and Linux x86-64 compiler
-assets (<https://github.com/bdprk/ae/releases/tag/v1.0.0-rc.2>). The 0.9.x
-rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
-Windows/Linux CI for the rc.2 tag commit (`c725084e`, run 46801499053),
-clean-host smoke, manifest and rollback evidence are green;
-the documentation set is complete and the stable std API is gated by
-`scripts/std_doc_check.py`. Three non-breaking std audit fixes landed after the
-rc.2 tag (allocator alignment, drive-relative paths, `Instant` elapsed clamp);
-they keep every stable signature and do not reset the window. A
-behavior-preserving architecture pass followed (runtime/package/LSP/emit/CLI
-splits and a real `AtomicI64`); it changes no accepted program or stable
-signature. The six-week
-observation window (started at rc.1, continuing through the non-breaking rc.2
-fix) remains the final `v1.0.0` gate.
+The workspace reports `1.0.0`; `docs/releases/1.0.0.md` is the final release
+note, and the `v1.0.0` tag is the promoted `rc.2` line. `v1.0.0-rc.1` and
+`v1.0.0-rc.2` remain GitHub pre-releases with Windows x86-64 and Linux x86-64
+compiler assets. The 0.9.x rehearsal passed locally on Windows x86-64; the
+full Windows/Linux CI for the candidate code (`be7ae794`), clean-host smoke,
+manifest and rollback evidence are green; the documentation set is complete and
+the stable std API is gated by `scripts/std_doc_check.py`. The post-rc.2 std
+audit fixes and the behavior-preserving architecture pass keep every stable
+signature. The six-week observation window was waived by the maintainer on
+2026-12-02; no final-1.0 gate remains.
 
 ## Observation log
 
@@ -213,3 +209,4 @@ fix) remains the final `v1.0.0` gate.
 | 0+ | 2026-12-02 | `fa209bf7` | non-breaking audit fixes: allocator alignment honored (SA-5), drive-relative `C:foo` rejected (SA-17), `Instant` elapsed clamped (SA-9); run snapshots, generated-C verify, interp parity 0 diverged, workspace tests green | pass |
 | 0+ | 2026-12-02 | `ead668aa` | behavior-preserving architecture pass: runtime C data files, package/LSP/emit/CLI splits, real `AtomicI64`; full workspace tests, generated-C gate and narrow package/LSP/codegen tests green | pass |
 | 0+ | 2026-12-02 | `b36c9ea2` | interpreter split into `interp/{mod,eval_expr,eval_stmt,place,path,json,builtins}`; `cargo test -p ae-compiler --lib` 63 passed, interpreter parity 296 agreed / 0 diverged | pass |
+| final | 2026-12-02 | `v1.0.0` | maintainer waived the six-week window; `release_check.py` 8/8, full workspace/clippy/generated-C/interp parity green, Windows/Linux `Test` green for `be7ae794`; final notes in `docs/releases/1.0.0.md` | released |

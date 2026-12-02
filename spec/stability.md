@@ -1,6 +1,6 @@
 # Stability and the 1.0 compatibility promise
 
-Status: 1.0 candidate (2026-12-02). ADR-0248 is the normative scope decision;
+Status: 1.0.0 released (2026-12-02). ADR-0248 is the normative scope decision;
 `docs/stabilization/breaking-changes.md` is the working inventory behind it.
 
 ## 1. What 1.0 promises
@@ -164,6 +164,7 @@ breaking change.
 
 A breaking change requires a new edition plus a migration path and a new
 conformance case id; a conformance case may never be edited to accept a
-different observable outcome. The release train, the six-week observation
-window, API-diff gate and downstream corpus are described in
-`docs/release-train.md`. The 1.0 tag is only created after those gates pass.
+different observable outcome. The release train, the observation window
+(waived by the maintainer for 1.0.0), API-diff gate and downstream corpus are
+described in `docs/release-train.md`. The 1.0 tag was created after the release
+gates passed.
