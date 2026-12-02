@@ -1,0 +1,94 @@
+// Real-world nominal Bytes and UTF-8 boundary inspector using
+// std/alloc/bytes.ae and std/core/fmt.ae. Builds Bytes buffers from UTF-8 text
+// and raw byte vectors, checks UTF-8 validity, slices along code-point
+// boundaries, and formats a deterministic inspection report.
+
+use "../std/alloc/bytes.ae";
+use "../std/core/fmt.ae";
+
+fn format_hex_dump(buf: &Bytes) -> string {
+    var out = "";
+    var i = 0;
+    let n = bytes_length(buf);
+    while i < n {
+        if i > 0 { out += " "; }
+        let b = bytes_byte_at(buf, i);
+        let hex = format_hex(b);
+        if len(hex) < 2 { out += "0"; }
+        out += hex;
+        i += 1;
+    }
+    return out;
+}
+
+fn count_code_points(buf: &Bytes) -> i64 {
+    var count = 0;
+    var i = 0;
+    let n = bytes_length(buf);
+    while i < n {
+        let b = bytes_byte_at(buf, i);
+        if !is_utf8_continuation_byte(b) {
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+fn bool_label(flag: bool) -> string {
+    if flag { return "true"; }
+    return "false";
+}
+
+fn inspect_buffer(label: &string, buf: &Bytes) -> i64 {
+    let n = bytes_length(buf);
+    let empty = bytes_is_empty(buf);
+    let valid = bytes_is_utf8(buf);
+    print("Buffer: " + label);
+    print("  bytes:      " + to_string(n) + " (empty=" + bool_label(empty) + ")");
+    print("  valid_utf8: " + bool_label(valid));
+    if valid {
+        print("  codepoints: " + to_string(count_code_points(buf)));
+        print("  text:       " + bytes_as_text(buf));
+    } else {
+        print("  hex:        " + format_hex_dump(buf));
+    }
+    return 0;
+}
+
+fn main() {
+    let empty_buf = bytes_new();
+    let _e = inspect_buffer("empty", &empty_buf);
+
+    let sample = bytes_from_text("AE-1.0: café 🚀");
+    let _s = inspect_buffer("sample", &sample);
+
+    // Slice "café" (starts at byte 8, 'c'=1, 'a'=1, 'f'=1, 'é'=2 -> 5 bytes: [8, 13))
+    let word_slice = bytes_slice(&sample, 8, 13);
+    let _w = inspect_buffer("slice_cafe", &word_slice);
+
+    // Slice mid-character on 'é' ([8, 12)) to demonstrate invalid UTF-8 detection
+    let broken_slice = bytes_slice(&sample, 8, 12);
+    let _b = inspect_buffer("slice_mid_char", &broken_slice);
+
+    // Construct an explicit invalid UTF-8 sequence from raw bytes: 'A', 0xFF, 'Z'
+    var raw: Vec[i64] = Vec[];
+    push(raw, 65);
+    push(raw, 255);
+    push(raw, 90);
+    let invalid_buf = bytes_from_i64_vec(&raw);
+    let _inv = inspect_buffer("raw_invalid", &invalid_buf);
+
+    // Checked conversion consumes the Bytes value and returns ReadResult
+    let ok_res = bytes_to_string(word_slice);
+    match ok_res {
+        ReadResult::Ok(text) => { print("bytes_to_string(slice_cafe): Ok(" + text + ")"); }
+        ReadResult::Err(err) => { print("bytes_to_string(slice_cafe): Err(" + err + ")"); }
+    }
+
+    let err_res = bytes_to_string(invalid_buf);
+    match err_res {
+        ReadResult::Ok(text) => { print("bytes_to_string(raw_invalid): Ok(" + text + ")"); }
+        ReadResult::Err(err) => { print("bytes_to_string(raw_invalid): Err(" + err + ")"); }
+    }
+}

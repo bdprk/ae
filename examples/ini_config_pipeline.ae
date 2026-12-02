@@ -1,0 +1,106 @@
+// Real-world INI configuration pipeline using std/core/ini.ae and
+// std/core/json.ae. Parses a sectioned INI document with comments, top-level
+// keys, and defaults via typed accessors, then builds and validates a JSON
+// summary document and verifies it with JSON path-query builtins.
+
+use "../std/core/ini.ae";
+use "../std/core/json.ae";
+
+fn bool_json(flag: bool) -> string {
+    if flag { return "true"; }
+    return "false";
+}
+
+fn main() {
+    let raw_ini = "# Service runtime configuration\n"
+    + "env = production\n"
+    + "; Bind settings\n"
+    + "[server]\n"
+    + "host = 127.0.0.1\n"
+    + "port = 8443\n"
+    + "tls = yes\n"
+    + "banner = \"AE\" Gateway #v1\n"
+    + "\n"
+    + "[database]\n"
+    + "pool_size = 16\n"
+    + "timeout_ms = invalid_int\n"
+    + "\n"
+    + "[features]\n"
+    + "metrics = 1\n"
+    + "tracing = false\n";
+
+    let cfg: Map[string, string] = parse(raw_ini);
+
+    let env_name = text_or(&cfg, "", "env", "development");
+    let host = text_or(&cfg, "server", "host", "0.0.0.0");
+    let port = int_or(&cfg, "server", "port", 8080);
+    let tls_enabled = bool_or(&cfg, "server", "tls", false);
+    let banner = text_or(&cfg, "server", "banner", "default");
+    let workers = int_or(&cfg, "server", "workers", 4);
+
+    let pool_size = int_or(&cfg, "database", "pool_size", 8);
+    let timeout_ms = int_or(&cfg, "database", "timeout_ms", 2500);
+    let metrics = bool_or(&cfg, "features", "metrics", false);
+    let tracing = bool_or(&cfg, "features", "tracing", true);
+
+    var server_fields: Vec[string] = Vec[];
+    push(server_fields, field("host", quote(host)));
+    push(server_fields, field("port", to_string(port)));
+    push(server_fields, field("tls", bool_json(tls_enabled)));
+    push(server_fields, field("workers", to_string(workers)));
+    push(server_fields, field("banner", quote(banner)));
+    let server_obj = object(&server_fields);
+
+    var db_fields: Vec[string] = Vec[];
+    push(db_fields, field("pool_size", to_string(pool_size)));
+    push(db_fields, field("timeout_ms", to_string(timeout_ms)));
+    let db_obj = object(&db_fields);
+
+    var flags: Vec[string] = Vec[];
+    if metrics { push(flags, quote("metrics")); }
+    if tracing { push(flags, quote("tracing")); }
+    if tls_enabled { push(flags, quote("tls")); }
+    let flags_arr = array(&flags);
+
+    var root_fields: Vec[string] = Vec[];
+    push(root_fields, field("env", quote(env_name)));
+    push(root_fields, field("server", server_obj));
+    push(root_fields, field("database", db_obj));
+    push(root_fields, field("enabled_flags", flags_arr));
+    push(root_fields, field("load_factor", number(0.75)));
+    let summary_json = object(&root_fields);
+
+    let valid = validate(summary_json);
+    match valid {
+        IntResult::Ok(byte_len) => {
+            print("Validated JSON bytes: " + to_string(byte_len));
+        }
+        IntResult::Err(reason) => {
+            print("Validation error: " + reason);
+            exit(1);
+        }
+    }
+
+    print("JSON: " + slice(summary_json, 0, len(summary_json)));
+
+    let got_host = json_get(summary_json, "server.host");
+    match got_host {
+        ReadResult::Ok(v) => { print("Query server.host: " + v); }
+        ReadResult::Err(e) => { print("Query error: " + e); }
+    }
+    let got_port = json_int(summary_json, "server.port");
+    match got_port {
+        IntResult::Ok(p) => { print("Query server.port: " + to_string(p)); }
+        IntResult::Err(e) => { print("Query error: " + e); }
+    }
+    let got_tls = json_bool(summary_json, "server.tls");
+    match got_tls {
+        BoolResult::Ok(b) => { print("Query server.tls: " + bool_json(b)); }
+        BoolResult::Err(e) => { print("Query error: " + e); }
+    }
+    let got_flags = json_len(summary_json, "enabled_flags");
+    match got_flags {
+        IntResult::Ok(n) => { print("Query enabled_flags count: " + to_string(n)); }
+        IntResult::Err(e) => { print("Query error: " + e); }
+    }
+}
