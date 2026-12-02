@@ -140,7 +140,7 @@ impl<'a> Parser<'a> {
                                     expressions.fn_value_bindings.insert(id);
                                 }
                                 ExpressionKind::Field { base, name: field_name }
-                                    if field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                    if field_owner_struct(base, expressions, self.tables.struct_names, self.tables.structs)
                                         .and_then(|sid| field_ty_in(sid, field_name, self.tables.structs))
                                         .is_some_and(|ty| matches!(ty, Type::Fn(_))) =>
                                 {
@@ -357,10 +357,10 @@ impl<'a> Parser<'a> {
                             // fields are chain-only receivers (binding one as
                             // a value would move out of the borrowed struct).
                             if let ae_syntax::expression::ExpressionKind::Field { base, name } = &expression.kind {
-                                let field_shape = field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                let field_shape = field_owner_struct(base, expressions, self.tables.struct_names, self.tables.structs)
                                     .and_then(|sid| field_ty_in(sid, name, self.tables.structs))
                                     .map(ShapeArg::Value)
-                                    .or_else(|| resolved_field_shape(base, name, &expressions, self.tables.struct_names, self.tables.structs, self.tables.generics))
+                                    .or_else(|| resolved_field_shape(base, name, expressions, self.tables.struct_names, self.tables.structs, self.tables.generics))
                                     // A parameter or local of struct type answers
                                     // its declaration's field table through the
                                     // name slot (a `&Box[T]` receiver's handle
@@ -479,7 +479,7 @@ impl<'a> Parser<'a> {
                                 // (from a spelling, a literal or a call return).
                                 let owned_base = root_def.is_some_and(|def| expressions.struct_definition_names.contains_key(&def));
                                 if (mutable_base || owned_base)
-                                    && let Some(sid) = field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                    && let Some(sid) = field_owner_struct(base, expressions, self.tables.struct_names, self.tables.structs)
                                         && let Some(field_ty) = field_ty_in(sid, name, self.tables.structs) {
                                             if scalar_type(field_ty) {
                                                 expressions.struct_field_writes.insert(target.range.start);

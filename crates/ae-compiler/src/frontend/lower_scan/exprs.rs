@@ -82,7 +82,7 @@ impl<'a> Parser<'a> {
                     // parameter slots, so the collection pass is permissive for
                     // an ident-rooted chain (a `&Pair` closure parameter's
                     // field read, an `&[i64; N]` parameter's index).
-                    !scalar_body_statement(statement, &expressions, &|_, _| true, &|_, _| true)
+                    !scalar_body_statement(statement, expressions, &|_, _| true, &|_, _| true)
                 });
                 if !body.has_binding_conflict && failing.is_none() {
                     expressions.scalar_bodies.insert(body.start, body.statements.clone());
@@ -91,7 +91,7 @@ impl<'a> Parser<'a> {
                         eprintln!("route reason closure {}: binding conflict", self.cursor.file);
                     }
                 } else if let Some(statement) = failing.and_then(|index| body.statements.get(index)) {
-                    self.report_route_reason("closure", statement, &|s| !scalar_body_statement(s, &expressions, &|_, _| true, &|_, _| false));
+                    self.report_route_reason("closure", statement, &|s| !scalar_body_statement(s, expressions, &|_, _| true, &|_, _| false));
                 }
             }
             for function in module.functions {
@@ -147,12 +147,12 @@ impl<'a> Parser<'a> {
                     }
                 };
                 let failing = body.iter().position(|statement| {
-                    !scalar_body_statement(statement, &expressions, &|_, _| true, &supports_field)
+                    !scalar_body_statement(statement, expressions, &|_, _| true, &supports_field)
                 });
                 if failing.is_none() {
                     expressions.scalar_bodies.insert(range.start, body.into());
                 } else if let Some(statement) = failing.and_then(|index| body.get(index)) {
-                    self.report_route_reason("function", statement, &|s| !scalar_body_statement(s, &expressions, &|_, _| true, &supports_field));
+                    self.report_route_reason("function", statement, &|s| !scalar_body_statement(s, expressions, &|_, _| true, &supports_field));
                 }
             }
     }

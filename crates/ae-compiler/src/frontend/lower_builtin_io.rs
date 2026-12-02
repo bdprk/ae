@@ -535,7 +535,7 @@ impl<'a> Parser<'a> {
                             self.seek_scalar_offset(argument.range.end);
                             return Err(self.fail(&format!("{name} expects an f64 argument; convert integers explicitly with to_f64")));
                         }
-                        values.push(Box::new(value));
+                        values.push(value);
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::MathCall(index as u8, values, line, column), Type::Float(FloatTy::F64)))
