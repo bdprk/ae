@@ -7,21 +7,33 @@ use ae_layout::{
 };
 use ae_ty::{FloatTy, IntTy, TyKind, TypeInterner};
 
-const ALL_TARGETS: [TargetSpec; 3] = [
+const ALL_TARGETS: [TargetSpec; 5] = [
     TargetSpec::X86_64WindowsMsvc,
     TargetSpec::X86_64LinuxGnu,
     TargetSpec::Aarch64LinuxGnu,
+    TargetSpec::Aarch64AppleDarwin,
+    TargetSpec::Wasm32Unknown,
 ];
 
 #[test]
 fn target_spec_properties() {
-    for target in ALL_TARGETS {
+    for target in [
+        TargetSpec::X86_64WindowsMsvc,
+        TargetSpec::X86_64LinuxGnu,
+        TargetSpec::Aarch64LinuxGnu,
+        TargetSpec::Aarch64AppleDarwin,
+    ] {
         assert_eq!(target.pointer_size(), 8);
         assert_eq!(target.pointer_align(), 8);
     }
+    assert_eq!(TargetSpec::Wasm32Unknown.pointer_size(), 4);
+    assert_eq!(TargetSpec::Wasm32Unknown.pointer_align(), 4);
+
     assert_eq!(TargetSpec::X86_64WindowsMsvc.c_long_size(), 4);
     assert_eq!(TargetSpec::X86_64LinuxGnu.c_long_size(), 8);
     assert_eq!(TargetSpec::Aarch64LinuxGnu.c_long_size(), 8);
+    assert_eq!(TargetSpec::Aarch64AppleDarwin.c_long_size(), 8);
+    assert_eq!(TargetSpec::Wasm32Unknown.c_long_size(), 4);
 
     let host = TargetSpec::host();
     assert!(ALL_TARGETS.contains(&host));
@@ -35,52 +47,65 @@ fn scalar_and_pointer_layouts_across_all_targets() {
     let arr_u8_id = interner.intern_array_elem(TyKind::Int(IntTy::U8));
     let arr_i32_id = interner.intern_array_elem(TyKind::Int(IntTy::I32));
 
-    let expected_cases = [
+    let fixed_cases = [
         (TyKind::Int(IntTy::I8), Layout { size: 1, align: 1 }),
         (TyKind::Int(IntTy::I16), Layout { size: 2, align: 2 }),
         (TyKind::Int(IntTy::I32), Layout { size: 4, align: 4 }),
         (TyKind::Int(IntTy::I64), Layout { size: 8, align: 8 }),
-        (TyKind::Int(IntTy::Isize), Layout { size: 8, align: 8 }),
         (TyKind::Int(IntTy::U8), Layout { size: 1, align: 1 }),
         (TyKind::Int(IntTy::U16), Layout { size: 2, align: 2 }),
         (TyKind::Int(IntTy::U32), Layout { size: 4, align: 4 }),
         (TyKind::Int(IntTy::U64), Layout { size: 8, align: 8 }),
-        (TyKind::Int(IntTy::Usize), Layout { size: 8, align: 8 }),
         (TyKind::Float(FloatTy::F32), Layout { size: 4, align: 4 }),
         (TyKind::Float(FloatTy::F64), Layout { size: 8, align: 8 }),
         (TyKind::Bool, Layout { size: 1, align: 1 }),
         (TyKind::Char, Layout { size: 4, align: 4 }),
         (TyKind::Unit, Layout { size: 0, align: 1 }),
-        (TyKind::Ptr(ptr_id), Layout { size: 8, align: 8 }),
-        (TyKind::PtrMut(ptr_id), Layout { size: 8, align: 8 }),
-        (TyKind::StructRef(0), Layout { size: 8, align: 8 }),
-        (TyKind::StructMut(0), Layout { size: 8, align: 8 }),
-        (TyKind::VectorRef(0), Layout { size: 8, align: 8 }),
-        (TyKind::Thread(0), Layout { size: 8, align: 8 }),
-        (TyKind::Fn(0), Layout { size: 8, align: 8 }),
-        (TyKind::Slice(slice_id), Layout { size: 16, align: 8 }),
-        (TyKind::SliceMut(slice_id), Layout { size: 16, align: 8 }),
         (TyKind::ArrayOf(arr_u8_id, 0), Layout { size: 0, align: 1 }),
         (TyKind::ArrayOf(arr_u8_id, 7), Layout { size: 7, align: 1 }),
         (TyKind::ArrayOf(arr_i32_id, 5), Layout { size: 20, align: 4 }),
     ];
 
     for target in ALL_TARGETS {
-        for (ty, expected) in expected_cases {
-            let actual = layout_of(&ty, &interner, target).expect("scalar/array/ptr layout");
+        let ptr_layout = Layout {
+            size: target.pointer_size(),
+            align: target.pointer_align(),
+        };
+        let slice_layout = Layout {
+            size: target.pointer_size() * 2,
+            align: target.pointer_align(),
+        };
+
+        for (ty, expected) in fixed_cases {
+            let actual = layout_of(&ty, &interner, target).expect("scalar/array layout");
             assert_eq!(actual, expected, "mismatch for {ty:?} on {target:?}");
         }
 
+        for ty in [
+            TyKind::Int(IntTy::Isize),
+            TyKind::Int(IntTy::Usize),
+            TyKind::Ptr(ptr_id),
+            TyKind::PtrMut(ptr_id),
+            TyKind::StructRef(0),
+            TyKind::StructMut(0),
+            TyKind::VectorRef(0),
+            TyKind::MapRef(0),
+            TyKind::Thread(0),
+            TyKind::Fn(0),
+        ] {
+            let actual = layout_of(&ty, &interner, target).expect("pointer-sized layout");
+            assert_eq!(actual, ptr_layout, "mismatch for {ty:?} on {target:?}");
+        }
+
+        for ty in [TyKind::Slice(slice_id), TyKind::SliceMut(slice_id)] {
+            let actual = layout_of(&ty, &interner, target).expect("slice layout");
+            assert_eq!(actual, slice_layout, "mismatch for {ty:?} on {target:?}");
+        }
+
         let fat = fat_pointer_layout(target);
-        assert_eq!(fat.layout, Layout { size: 16, align: 8 });
-        assert_eq!(fat.field_offsets, vec![0, 8]);
-        assert_eq!(
-            fat.field_layouts,
-            vec![
-                Layout { size: 8, align: 8 },
-                Layout { size: 8, align: 8 },
-            ]
-        );
+        assert_eq!(fat.layout, slice_layout);
+        assert_eq!(fat.field_offsets, vec![0, target.pointer_size()]);
+        assert_eq!(fat.field_layouts, vec![ptr_layout, ptr_layout]);
     }
 
     assert!(Layout::ZERO.is_zst());

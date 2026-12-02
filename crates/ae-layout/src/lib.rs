@@ -1,7 +1,7 @@
 //! Standalone target ABI and data layout computation for AE (`P6.1 / M5.1.01`).
 //!
 //! Computes deterministic sizes, alignments, and field offsets for AE types
-//! across supported 64-bit targets without depending on the compiler crate.
+//! across supported targets without depending on the compiler crate.
 
 use std::cmp::Reverse;
 use std::fmt;
@@ -14,6 +14,8 @@ pub enum TargetSpec {
     X86_64WindowsMsvc,
     X86_64LinuxGnu,
     Aarch64LinuxGnu,
+    Aarch64AppleDarwin,
+    Wasm32Unknown,
 }
 
 impl TargetSpec {
@@ -22,7 +24,9 @@ impl TargetSpec {
         match self {
             TargetSpec::X86_64WindowsMsvc
             | TargetSpec::X86_64LinuxGnu
-            | TargetSpec::Aarch64LinuxGnu => 8,
+            | TargetSpec::Aarch64LinuxGnu
+            | TargetSpec::Aarch64AppleDarwin => 8,
+            TargetSpec::Wasm32Unknown => 4,
         }
     }
 
@@ -31,15 +35,19 @@ impl TargetSpec {
         match self {
             TargetSpec::X86_64WindowsMsvc
             | TargetSpec::X86_64LinuxGnu
-            | TargetSpec::Aarch64LinuxGnu => 8,
+            | TargetSpec::Aarch64LinuxGnu
+            | TargetSpec::Aarch64AppleDarwin => 8,
+            TargetSpec::Wasm32Unknown => 4,
         }
     }
 
-    /// Returns the size of C `long` in bytes on this target (LLP64 vs LP64).
+    /// Returns the size of C `long` in bytes on this target (LLP64/ILP32 vs LP64).
     pub const fn c_long_size(self) -> u64 {
         match self {
-            TargetSpec::X86_64WindowsMsvc => 4,
-            TargetSpec::X86_64LinuxGnu | TargetSpec::Aarch64LinuxGnu => 8,
+            TargetSpec::X86_64WindowsMsvc | TargetSpec::Wasm32Unknown => 4,
+            TargetSpec::X86_64LinuxGnu
+            | TargetSpec::Aarch64LinuxGnu
+            | TargetSpec::Aarch64AppleDarwin => 8,
         }
     }
 
@@ -57,14 +65,26 @@ impl TargetSpec {
         {
             TargetSpec::Aarch64LinuxGnu
         }
+        #[cfg(all(target_arch = "aarch64", target_os = "macos"))]
+        {
+            TargetSpec::Aarch64AppleDarwin
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            TargetSpec::Wasm32Unknown
+        }
         #[cfg(not(any(
             all(target_arch = "x86_64", target_os = "windows"),
             all(target_arch = "x86_64", target_os = "linux"),
             all(target_arch = "aarch64", target_os = "linux"),
+            all(target_arch = "aarch64", target_os = "macos"),
+            target_arch = "wasm32",
         )))]
         {
             if cfg!(target_os = "windows") {
                 TargetSpec::X86_64WindowsMsvc
+            } else if cfg!(target_os = "macos") {
+                TargetSpec::Aarch64AppleDarwin
             } else {
                 TargetSpec::X86_64LinuxGnu
             }
