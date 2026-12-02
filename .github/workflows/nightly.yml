@@ -40,6 +40,12 @@ jobs:
         run: cargo test --workspace --locked --lib
       - name: Downstream legacy corpus
         run: python scripts/downstream_corpus.py
+      - name: Release observation gates
+        run: |
+          python scripts/check_conformance.py
+          python scripts/spec_coverage.py --check
+          python scripts/api_diff.py --check
+          python scripts/std_doc_check.py
       - name: Binary smoke
         shell: bash
         run: |
