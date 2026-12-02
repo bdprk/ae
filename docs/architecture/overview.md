@@ -1,0 +1,89 @@
+# Architecture overview
+
+Status: the 1.0 architecture and the standing structure rules for 1.x. The
+compatibility promise is in [spec/stability.md](../../spec/stability.md); this
+document is about how the implementation is shaped, not what it promises.
+
+## The shape
+
+AE is a pipeline of small, explicit transformations. Each stage owns one
+question and hands a typed value to the next stage:
+
+```text
+source text
+  -> ae-syntax        grammar, tokens, declarations, AST
+  -> ae-hir           the resolved, edition-normalized surface
+  -> ae-resolve       names, imports, package editions
+  -> ae-ty            type identities, interning, unification
+  -> ae-compiler      lowering: typed tree -> MIR / pure MIR
+  -> ae-mir           borrow checking, validation, evaluation
+  -> ae-codegen-c     C11 emission and the runtime
+  -> src              CLI, package manager, cache, release tooling
+```
+
+`ae-query` is the incremental query layer; `ae-layout` owns C layout facts;
+`ae-span` owns source ranges; `ae-lsp` is the editor protocol adapter. A lower
+layer never imports a higher one. The dependency direction is part of the
+architecture, not a suggestion.
+
+## Module rules
+
+1. **One concept, one module.** A file answers one question. When a second
+   unrelated responsibility appears, create a directory module and move it.
+2. **Small files.** A hand-written Rust file stays under roughly 1,000 lines.
+   Generated tables and C runtime text are the exceptions, and they live in
+   data files, not in a Rust string literal.
+3. **Directory modules over monoliths.** `foo/mod.rs` composes `foo/*.rs`;
+   `mod.rs` contains wiring and the public surface, not algorithms.
+4. **Explicit data flow.** State is passed as a value or owned by an explicit
+   context (`CompileContext`, `PackageEntry`, `PathGraph`). No new
+   `thread_local!` registry, no hidden global mutable state.
+5. **No hidden work.** Lowering and codegen do not invent branches, releases or
+   allocations that are not visible in the typed tree or MIR. An allocating std
+   API names its allocator (or uses `SystemAllocator` explicitly).
+6. **Errors are values.** Recoverable failures are `Result` with context. A trap
+   is a broken language contract and is documented as such. `unwrap` on user
+   input is a bug.
+7. **One canonical spelling.** Editions carry migrations. Diagnostics, dumps
+   and the formatter print the canonical form only.
+8. **No dead surface.** A module is `stable`, `unstable` or `internal` and the
+   status is in `docs/stabilization/std-api-review.md`. A stub that is not on a
+   named 1.x path is deleted, not left as a trap.
+
+## The 1.0/1.x boundary
+
+The 1.0 promise is the stable surface. Architecture work that keeps every
+accepted program and every stable signature byte-identical is allowed during
+the observation window. Backend replacement, self-hosting, benchmarks and
+production deployments are 1.x; they do not block the 1.0 tag.
+
+## Current monoliths and the refactor order
+
+The following splits are the standing 1.x cleanup. They are behavior-preserving
+and each one keeps its narrowest test green:
+
+| Current | Target | Why |
+|---|---|---|
+| `src/package.rs` | `src/package/{mod,manifest,lock,registry,graph,project}.rs` | manifest/lock/registry/graph are four concepts |
+| `src/main.rs` | `src/cli/{mod,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface |
+| `crates/ae-compiler/src/lsp.rs` | `crates/ae-compiler/src/lsp/{mod,diagnostics,hover,definition,rename,completion}.rs` | one editor feature per module |
+| `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file |
+| `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate |
+| `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string |
+| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,pipeline,builtins}.rs` | context, orchestration and builtins are separate |
+
+Do not start a new monolith while a split is pending. If a change would grow a
+file past the limit, put the new logic in the module that owns the concept and
+make the old file delegate.
+
+## The review checklist
+
+Before a structural change lands:
+
+- The concept has a name, and the name is in the module path.
+- The new module has one reason to change.
+- The old duplicated path is gone; no compatibility shim was added without a
+  named 1.x removal.
+- `cargo check --workspace --locked` is clean.
+- The narrowest fixture or integration test that covers the behavior is green.
+- The change does not add a public item to the stable surface.
