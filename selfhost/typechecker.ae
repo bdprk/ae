@@ -1,0 +1,1675 @@
+// selfhost/typechecker.ae
+// The AE typechecker stage (M7.2.04): a self-contained lexical scanner,
+// signature collector, and bidirectional/local expression typechecker written
+// in edition-2026 AE (`Vec[T]`, `Map[K, V]`).
+//
+// Two passes:
+//   1. Scan top-level declarations (`fn`, `struct`, `enum`, `trait`, `impl`)
+//      and record function parameter/return signatures.
+//   2. Walk each function body, checking `let`/`var` annotations and inferred
+//      bindings, literal types, binary arithmetic (`+ - * / %`), comparisons
+//      (`== != < <= > >=`), boolean logic (`&& ||`), `if`/`while` conditions,
+//      `return` types, and call arity/argument types.
+//
+// Usage:
+//   ae run selfhost/typechecker.ae -- <file.ae>   # typecheck a file
+//   ae run selfhost/typechecker.ae                # run built-in smoke suite
+
+// ------------------------------------------------------------------ token kinds
+
+fn tk_eof() -> i64 { return 0; }
+fn tk_ident() -> i64 { return 1; }
+fn tk_int() -> i64 { return 2; }
+fn tk_float() -> i64 { return 3; }
+fn tk_text() -> i64 { return 4; }
+fn tk_char() -> i64 { return 5; }
+fn tk_kw_fn() -> i64 { return 6; }
+fn tk_kw_struct() -> i64 { return 7; }
+fn tk_kw_enum() -> i64 { return 8; }
+fn tk_kw_trait() -> i64 { return 9; }
+fn tk_kw_impl() -> i64 { return 10; }
+fn tk_kw_use() -> i64 { return 11; }
+fn tk_kw_let() -> i64 { return 12; }
+fn tk_kw_var() -> i64 { return 13; }
+fn tk_kw_mut() -> i64 { return 14; }
+fn tk_kw_for() -> i64 { return 15; }
+fn tk_kw_in() -> i64 { return 16; }
+fn tk_kw_match() -> i64 { return 17; }
+fn tk_kw_pub() -> i64 { return 18; }
+fn tk_kw_extern() -> i64 { return 19; }
+fn tk_kw_unsafe() -> i64 { return 20; }
+fn tk_kw_as() -> i64 { return 21; }
+fn tk_kw_if() -> i64 { return 22; }
+fn tk_kw_else() -> i64 { return 23; }
+fn tk_kw_while() -> i64 { return 24; }
+fn tk_kw_return() -> i64 { return 25; }
+fn tk_kw_true() -> i64 { return 26; }
+fn tk_kw_false() -> i64 { return 27; }
+fn tk_kw_other() -> i64 { return 28; }
+fn tk_lparen() -> i64 { return 29; }
+fn tk_rparen() -> i64 { return 30; }
+fn tk_lbrace() -> i64 { return 31; }
+fn tk_rbrace() -> i64 { return 32; }
+fn tk_lbracket() -> i64 { return 33; }
+fn tk_rbracket() -> i64 { return 34; }
+fn tk_comma() -> i64 { return 35; }
+fn tk_colon() -> i64 { return 36; }
+fn tk_semi() -> i64 { return 37; }
+fn tk_eq() -> i64 { return 38; }
+fn tk_dot() -> i64 { return 39; }
+fn tk_coloncolon() -> i64 { return 40; }
+fn tk_arrow() -> i64 { return 41; }
+fn tk_fatarrow() -> i64 { return 42; }
+fn tk_pipe() -> i64 { return 43; }
+fn tk_plus() -> i64 { return 44; }
+fn tk_minus() -> i64 { return 45; }
+fn tk_star() -> i64 { return 46; }
+fn tk_slash() -> i64 { return 47; }
+fn tk_percent() -> i64 { return 48; }
+fn tk_bang() -> i64 { return 49; }
+fn tk_amp() -> i64 { return 50; }
+fn tk_eqeq() -> i64 { return 51; }
+fn tk_neq() -> i64 { return 52; }
+fn tk_lt() -> i64 { return 53; }
+fn tk_le() -> i64 { return 54; }
+fn tk_gt() -> i64 { return 55; }
+fn tk_ge() -> i64 { return 56; }
+fn tk_andand() -> i64 { return 57; }
+fn tk_oror() -> i64 { return 58; }
+fn tk_dotdot() -> i64 { return 59; }
+fn tk_assign_op() -> i64 { return 60; }
+fn tk_punct() -> i64 { return 61; }
+
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit(b);
+}
+
+fn is_space(b: i64) -> bool {
+    if b == 32 || b == 9 || b == 13 || b == 11 || b == 12 { return true; }
+    return false;
+}
+
+fn classify_keyword(name: &string) -> i64 {
+    if name == "fn" { return tk_kw_fn(); }
+    if name == "struct" { return tk_kw_struct(); }
+    if name == "enum" { return tk_kw_enum(); }
+    if name == "trait" { return tk_kw_trait(); }
+    if name == "impl" { return tk_kw_impl(); }
+    if name == "use" { return tk_kw_use(); }
+    if name == "let" { return tk_kw_let(); }
+    if name == "var" { return tk_kw_var(); }
+    if name == "mut" { return tk_kw_mut(); }
+    if name == "for" { return tk_kw_for(); }
+    if name == "in" { return tk_kw_in(); }
+    if name == "match" { return tk_kw_match(); }
+    if name == "pub" { return tk_kw_pub(); }
+    if name == "extern" { return tk_kw_extern(); }
+    if name == "unsafe" { return tk_kw_unsafe(); }
+    if name == "as" { return tk_kw_as(); }
+    if name == "if" { return tk_kw_if(); }
+    if name == "else" { return tk_kw_else(); }
+    if name == "while" { return tk_kw_while(); }
+    if name == "return" { return tk_kw_return(); }
+    if name == "true" { return tk_kw_true(); }
+    if name == "false" { return tk_kw_false(); }
+    if name == "break" || name == "continue" || name == "const" || name == "type" || name == "where" || name == "self" || name == "Self" {
+        return tk_kw_other();
+    }
+    return tk_ident();
+}
+
+// ------------------------------------------------------------------ tokenizer
+
+// Flat token stream: 5 i64 values per token: (kind, start, end, line, col).
+fn tok_kind(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5]; }
+fn tok_start(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 1]; }
+fn tok_end(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 2]; }
+fn tok_line(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 3]; }
+fn tok_col(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 4]; }
+fn tok_count(tk: &Vec[i64]) -> i64 { return len(tk) / 5; }
+
+fn tok_text(source: &string, tk: &Vec[i64], idx: i64) -> string {
+    return slice(source, tok_start(tk, idx), tok_end(tk, idx));
+}
+
+fn scan_tokens(source: &string) -> Vec[i64] {
+    var out: Vec[i64] = Vec[];
+    let raw = bytes(source);
+    let n = len(raw);
+    var i = 0;
+    var line = 1;
+    var col = 1;
+    while i < n {
+        let b = raw[i];
+        if b == 10 {
+            i += 1;
+            line += 1;
+            col = 1;
+            continue;
+        }
+        if is_space(b) {
+            i += 1;
+            col += 1;
+            continue;
+        }
+        if b == 47 && i + 1 < n && raw[i + 1] == 47 {
+            i += 2;
+            col += 2;
+            while i < n && raw[i] != 10 {
+                i += 1;
+                col += 1;
+            }
+            continue;
+        }
+        let start = i;
+        let tline = line;
+        let tcol = col;
+        if b == 34 {
+            i += 1;
+            col += 1;
+            while i < n && raw[i] != 34 {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                } else {
+                    if raw[i] == 10 {
+                        line += 1;
+                        col = 1;
+                    } else {
+                        col += 1;
+                    }
+                    i += 1;
+                }
+            }
+            if i < n {
+                i += 1;
+                col += 1;
+            }
+            push(out, tk_text());
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        if b == 39 {
+            i += 1;
+            col += 1;
+            while i < n && raw[i] != 39 {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                } else {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            if i < n {
+                i += 1;
+                col += 1;
+            }
+            push(out, tk_char());
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        if is_ident_start(b) {
+            i += 1;
+            col += 1;
+            while i < n && is_ident_cont(raw[i]) {
+                i += 1;
+                col += 1;
+            }
+            let word = slice(source, start, i);
+            let k = classify_keyword(word);
+            push(out, k);
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        if is_digit(b) {
+            var is_float = false;
+            i += 1;
+            col += 1;
+            while i < n && (is_digit(raw[i]) || is_ident_start(raw[i])) {
+                if raw[i] == 101 || raw[i] == 69 {
+                    is_float = true;
+                    i += 1;
+                    col += 1;
+                    if i < n && (raw[i] == 43 || raw[i] == 45) {
+                        i += 1;
+                        col += 1;
+                    }
+                    continue;
+                }
+                i += 1;
+                col += 1;
+            }
+            if i + 1 < n && raw[i] == 46 && is_digit(raw[i + 1]) {
+                is_float = true;
+                i += 1;
+                col += 1;
+                while i < n && (is_digit(raw[i]) || is_ident_start(raw[i])) {
+                    if raw[i] == 101 || raw[i] == 69 {
+                        i += 1;
+                        col += 1;
+                        if i < n && (raw[i] == 43 || raw[i] == 45) {
+                            i += 1;
+                            col += 1;
+                        }
+                        continue;
+                    }
+                    i += 1;
+                    col += 1;
+                }
+            }
+            if is_float {
+                push(out, tk_float());
+            } else {
+                push(out, tk_int());
+            }
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        if i + 1 < n {
+            let b2 = raw[i + 1];
+            var two_k = -1;
+            if b == 58 && b2 == 58 { two_k = tk_coloncolon(); }
+            if b == 45 && b2 == 62 { two_k = tk_arrow(); }
+            if b == 61 && b2 == 62 { two_k = tk_fatarrow(); }
+            if b == 61 && b2 == 61 { two_k = tk_eqeq(); }
+            if b == 33 && b2 == 61 { two_k = tk_neq(); }
+            if b == 60 && b2 == 61 { two_k = tk_le(); }
+            if b == 62 && b2 == 61 { two_k = tk_ge(); }
+            if b == 38 && b2 == 38 { two_k = tk_andand(); }
+            if b == 124 && b2 == 124 { two_k = tk_oror(); }
+            if b == 46 && b2 == 46 { two_k = tk_dotdot(); }
+            if (b == 43 || b == 45 || b == 42 || b == 47 || b == 37) && b2 == 61 {
+                two_k = tk_assign_op();
+            }
+            if (b == 60 && b2 == 60) || (b == 62 && b2 == 62) {
+                two_k = tk_punct();
+            }
+            if two_k >= 0 {
+                push(out, two_k);
+                push(out, start);
+                push(out, i + 2);
+                push(out, tline);
+                push(out, tcol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+        }
+        var sk = tk_punct();
+        if b == 40 { sk = tk_lparen(); }
+        if b == 41 { sk = tk_rparen(); }
+        if b == 123 { sk = tk_lbrace(); }
+        if b == 125 { sk = tk_rbrace(); }
+        if b == 91 { sk = tk_lbracket(); }
+        if b == 93 { sk = tk_rbracket(); }
+        if b == 44 { sk = tk_comma(); }
+        if b == 58 { sk = tk_colon(); }
+        if b == 59 { sk = tk_semi(); }
+        if b == 61 { sk = tk_eq(); }
+        if b == 46 { sk = tk_dot(); }
+        if b == 124 { sk = tk_pipe(); }
+        if b == 43 { sk = tk_plus(); }
+        if b == 45 { sk = tk_minus(); }
+        if b == 42 { sk = tk_star(); }
+        if b == 47 { sk = tk_slash(); }
+        if b == 37 { sk = tk_percent(); }
+        if b == 33 { sk = tk_bang(); }
+        if b == 38 { sk = tk_amp(); }
+        if b == 60 { sk = tk_lt(); }
+        if b == 62 { sk = tk_gt(); }
+        push(out, sk);
+        push(out, start);
+        push(out, i + 1);
+        push(out, tline);
+        push(out, tcol);
+        i += 1;
+        col += 1;
+    }
+    push(out, tk_eof());
+    push(out, n);
+    push(out, n);
+    push(out, line);
+    push(out, col);
+    return out;
+}
+
+// ------------------------------------------------------------------ type helpers
+
+fn is_numeric_type(ty: &string) -> bool {
+    if ty == "i64" || ty == "f64" { return true; }
+    if ty == "i8" || ty == "i16" || ty == "i32" || ty == "i128" || ty == "isize" { return true; }
+    if ty == "u8" || ty == "u16" || ty == "u32" || ty == "u64" || ty == "u128" || ty == "usize" { return true; }
+    if ty == "f32" { return true; }
+    return false;
+}
+
+fn is_float_type(ty: &string) -> bool {
+    return ty == "f64" || ty == "f32";
+}
+
+fn is_vec_type(ty: &string) -> bool {
+    return starts_with(ty, "vec[") || starts_with(ty, "Vec[");
+}
+
+fn vec_elem_type(ty: &string) -> string {
+    if starts_with(ty, "vec[") && ends_with(ty, "]") {
+        return slice(ty, 4, len(ty) - 1);
+    }
+    if starts_with(ty, "Vec[") && ends_with(ty, "]") {
+        return slice(ty, 4, len(ty) - 1);
+    }
+    return "unknown";
+}
+
+fn types_compatible(expected: &string, got: &string) -> bool {
+    if expected == got { return true; }
+    if starts_with(expected, "&[") && ends_with(expected, "]") && starts_with(got, "&vec[") && ends_with(got, "]") {
+        let exp_elem = slice(expected, 2, len(expected) - 1);
+        let got_elem = slice(got, 5, len(got) - 1);
+        return exp_elem == got_elem;
+    }
+    return false;
+}
+
+fn is_f64_math_unary(name: &string) -> bool {
+    if name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" || name == "round" { return true; }
+    if name == "exp" || name == "log" || name == "sin" || name == "cos" { return true; }
+    return false;
+}
+
+fn is_f64_math_binary(name: &string) -> bool {
+    return name == "pow" || name == "atan2" || name == "min" || name == "max";
+}
+
+fn is_known_type_name(known_types: &Vec[string], name: &string) -> bool {
+    if is_numeric_type(name) || name == "bool" || name == "string" || name == "char" || name == "void" {
+        return true;
+    }
+    var i = 0;
+    let n = len(known_types);
+    while i < n {
+        if known_types[i] == name { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+fn lookup_local(sym_names: &Vec[string], sym_types: &Vec[string], name: &string) -> string {
+    var i = len(sym_names) - 1;
+    while i >= 0 {
+        if sym_names[i] == name {
+            return slice(sym_types[i], 0, len(sym_types[i]));
+        }
+        i -= 1;
+    }
+    return "";
+}
+
+fn find_fn_index(fn_names: &Vec[string], name: &string) -> i64 {
+    var i = 0;
+    let n = len(fn_names);
+    while i < n {
+        if fn_names[i] == name { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn format_diag_line(tk: &Vec[i64], pos: i64, msg: &string) -> string {
+    let total = tok_count(tk);
+    var idx = pos;
+    if idx >= total { idx = total - 1; }
+    if idx < 0 { idx = 0; }
+    let line = tok_line(tk, idx);
+    let col = tok_col(tk, idx);
+    return "  " + to_string(line) + ":" + to_string(col) + ": " + msg + "\n";
+}
+
+fn clone_str_vec(src: &Vec[string]) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var i = 0;
+    let n = len(src);
+    while i < n {
+        push(out, slice(src[i], 0, len(src[i])));
+        i += 1;
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------ token navigation & type parsing
+
+struct TypeParse {
+    ty: string,
+    next: i64,
+}
+
+fn skip_balanced(tk: &Vec[i64], pos: i64, open_k: i64, close_k: i64) -> i64 {
+    let total = tok_count(tk);
+    var p = pos;
+    if p >= total || tok_kind(tk, p) != open_k { return p; }
+    var depth = 0;
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_eof() { return p; }
+        if k == open_k { depth += 1; }
+        if k == close_k {
+            depth -= 1;
+            p += 1;
+            if depth == 0 { return p; }
+            continue;
+        }
+        p += 1;
+    }
+    return p;
+}
+
+fn parse_type_expr(source: &string, tk: &Vec[i64], pos: i64) -> TypeParse {
+    let total = tok_count(tk);
+    var p = pos;
+    var prefix = "";
+    if p < total && tok_kind(tk, p) == tk_amp() {
+        prefix = "&";
+        p += 1;
+        if p < total && tok_kind(tk, p) == tk_kw_mut() {
+            prefix = "&mut ";
+            p += 1;
+        }
+    } else if p < total && tok_kind(tk, p) == tk_star() {
+        prefix = "*";
+        p += 1;
+        if p < total && tok_kind(tk, p) == tk_kw_mut() {
+            prefix = "*mut ";
+            p += 1;
+        }
+    }
+    if p < total && tok_kind(tk, p) == tk_lbracket() {
+        let after = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+        let inner = slice(source, tok_start(tk, p), tok_end(tk, after - 1));
+        return TypeParse { ty: slice(prefix, 0, len(prefix)) + inner, next: after };
+    }
+    if p >= total {
+        return TypeParse { ty: "unknown", next: p };
+    }
+    var base = tok_text(source, tk, p);
+    p += 1;
+    while p + 1 < total && tok_kind(tk, p) == tk_coloncolon() {
+        base += "::" + tok_text(source, tk, p + 1);
+        p += 2;
+    }
+    if p < total && tok_kind(tk, p) == tk_lbracket() {
+        let after = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+        let start_b = tok_start(tk, p);
+        let end_b = tok_end(tk, after - 1);
+        base += slice(source, start_b, end_b);
+        p = after;
+    }
+    return TypeParse { ty: prefix + base, next: p };
+}
+
+// ------------------------------------------------------------------ expression typechecker
+
+struct ExprRes {
+    ty: string,
+    next: i64,
+    diags: string,
+}
+
+fn check_call_args(
+    source: &string, tk: &Vec[i64], pos: i64, callee: &string, call_pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var p = pos + 1;
+    var arg_types: Vec[string] = Vec[];
+    var arg_positions: Vec[i64] = Vec[];
+    var diags = "";
+    while p < total && tok_kind(tk, p) != tk_rparen() && tok_kind(tk, p) != tk_eof() {
+        push(arg_positions, p);
+        let arg = check_expr(
+            source, tk, p,
+            fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+            known_types, sym_names, sym_types
+        );
+        push(arg_types, slice(arg.ty, 0, len(arg.ty)));
+        diags += slice(arg.diags, 0, len(arg.diags));
+        p = arg.next;
+        if p < total && tok_kind(tk, p) == tk_comma() {
+            p += 1;
+        } else if p < total && tok_kind(tk, p) != tk_rparen() {
+            break;
+        }
+    }
+    if p < total && tok_kind(tk, p) == tk_rparen() { p += 1; }
+
+    let argc = len(arg_types);
+
+    if callee == "print" || callee == "println" || callee == "eprint" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to '" + callee + "' expected 1 argument, got " + to_string(argc));
+        }
+        return ExprRes { ty: "void", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "assert" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'assert' expected 1 argument, got " + to_string(argc));
+        } else if arg_types[0] != "unknown" && arg_types[0] != "bool" {
+            diags += format_diag_line(tk, arg_positions[0], "argument 1 of 'assert' expected 'bool', got '" + arg_types[0] + "'");
+        }
+        return ExprRes { ty: "void", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "exit" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'exit' expected 1 argument, got " + to_string(argc));
+        } else if arg_types[0] != "unknown" && arg_types[0] != "i64" {
+            diags += format_diag_line(tk, arg_positions[0], "argument 1 of 'exit' expected 'i64', got '" + arg_types[0] + "'");
+        }
+        return ExprRes { ty: "void", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "len" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'len' expected 1 argument, got " + to_string(argc));
+        }
+        return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "push" {
+        if argc != 2 {
+            diags += format_diag_line(tk, call_pos, "call to 'push' expected 2 arguments, got " + to_string(argc));
+        }
+        return ExprRes { ty: "void", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "pop" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'pop' expected 1 argument, got " + to_string(argc));
+        }
+        return ExprRes { ty: "unknown", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "to_f64" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'to_f64' expected 1 argument, got " + to_string(argc));
+        } else if arg_types[0] != "unknown" && arg_types[0] != "i64" {
+            diags += format_diag_line(tk, arg_positions[0], "argument 1 of 'to_f64' expected 'i64', got '" + arg_types[0] + "'");
+        }
+        return ExprRes { ty: "f64", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "to_i64" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'to_i64' expected 1 argument, got " + to_string(argc));
+        } else if arg_types[0] != "unknown" && arg_types[0] != "f64" {
+            diags += format_diag_line(tk, arg_positions[0], "argument 1 of 'to_i64' expected 'f64', got '" + arg_types[0] + "'");
+        }
+        return ExprRes { ty: "IntResult", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "to_string" {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to 'to_string' expected 1 argument, got " + to_string(argc));
+        }
+        return ExprRes { ty: "string", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if callee == "bytes" { return ExprRes { ty: "vec[i64]", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "slice" || callee == "trim" || callee == "read_file" { return ExprRes { ty: "string", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "contains" || callee == "starts_with" || callee == "ends_with" { return ExprRes { ty: "bool", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "find" { return ExprRes { ty: "IntResult", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "try_read_file" { return ExprRes { ty: "ReadResult", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "write_file" { return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "args" { return ExprRes { ty: "vec[string]", next: p, diags: slice(diags, 0, len(diags)) }; }
+
+    if is_f64_math_unary(callee) {
+        if argc != 1 {
+            diags += format_diag_line(tk, call_pos, "call to '" + callee + "' expected 1 argument, got " + to_string(argc));
+        } else if arg_types[0] != "unknown" && arg_types[0] != "f64" {
+            diags += format_diag_line(tk, arg_positions[0], "argument 1 of '" + callee + "' expected 'f64', got '" + arg_types[0] + "'");
+        }
+        return ExprRes { ty: "f64", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+    if is_f64_math_binary(callee) {
+        if argc != 2 {
+            diags += format_diag_line(tk, call_pos, "call to '" + callee + "' expected 2 arguments, got " + to_string(argc));
+        } else {
+            if arg_types[0] != "unknown" && arg_types[0] != "f64" {
+                diags += format_diag_line(tk, arg_positions[0], "argument 1 of '" + callee + "' expected 'f64', got '" + arg_types[0] + "'");
+            }
+            if arg_types[1] != "unknown" && arg_types[1] != "f64" {
+                diags += format_diag_line(tk, arg_positions[1], "argument 2 of '" + callee + "' expected 'f64', got '" + arg_types[1] + "'");
+            }
+        }
+        return ExprRes { ty: "f64", next: p, diags: slice(diags, 0, len(diags)) };
+    }
+
+    let fn_idx = find_fn_index(fn_names, callee);
+    if fn_idx >= 0 {
+        let expected = fn_param_counts[fn_idx];
+        let p_start = fn_param_starts[fn_idx];
+        if argc != expected {
+            diags += format_diag_line(tk, call_pos, "call to '" + callee + "' expected " + to_string(expected) + " argument(s), got " + to_string(argc));
+        }
+        var limit = argc;
+        if expected < limit { limit = expected; }
+        var ai = 0;
+        while ai < limit {
+            let aty = slice(arg_types[ai], 0, len(arg_types[ai]));
+            let pty = slice(fn_param_types[p_start + ai], 0, len(fn_param_types[p_start + ai]));
+            if aty != "unknown" && pty != "unknown" && !types_compatible(pty, aty) {
+                diags += format_diag_line(tk, arg_positions[ai], "argument " + to_string(ai + 1) + " of '" + callee + "' expected '" + pty + "', got '" + aty + "'");
+            }
+            ai += 1;
+        }
+        return ExprRes { ty: slice(fn_ret_types[fn_idx], 0, len(fn_ret_types[fn_idx])), next: p, diags: slice(diags, 0, len(diags)) };
+    }
+
+    return ExprRes { ty: "unknown", next: p, diags: diags };
+}
+
+fn check_primary(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    if pos >= total { return ExprRes { ty: "unknown", next: pos, diags: "" }; }
+    let k = tok_kind(tk, pos);
+
+    if k == tk_int() { return ExprRes { ty: "i64", next: pos + 1, diags: "" }; }
+    if k == tk_float() { return ExprRes { ty: "f64", next: pos + 1, diags: "" }; }
+    if k == tk_kw_true() || k == tk_kw_false() { return ExprRes { ty: "bool", next: pos + 1, diags: "" }; }
+    if k == tk_text() { return ExprRes { ty: "string", next: pos + 1, diags: "" }; }
+    if k == tk_char() { return ExprRes { ty: "char", next: pos + 1, diags: "" }; }
+
+    if k == tk_lparen() {
+        let inner = check_expr(
+            source, tk, pos + 1,
+            fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+            known_types, sym_names, sym_types
+        );
+        var np = inner.next;
+        if np < total && tok_kind(tk, np) == tk_rparen() { np += 1; }
+        return ExprRes { ty: slice(inner.ty, 0, len(inner.ty)), next: np, diags: slice(inner.diags, 0, len(inner.diags)) };
+    }
+
+    if k == tk_pipe() {
+        var p = pos + 1;
+        while p < total && tok_kind(tk, p) != tk_pipe() && tok_kind(tk, p) != tk_eof() {
+            p += 1;
+        }
+        if p < total && tok_kind(tk, p) == tk_pipe() { p += 1; }
+        if p < total && tok_kind(tk, p) == tk_arrow() {
+            let rtp = parse_type_expr(source, tk, p + 1);
+            p = rtp.next;
+        }
+        if p < total && tok_kind(tk, p) == tk_lbrace() {
+            p = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+        }
+        return ExprRes { ty: "unknown", next: p, diags: "" };
+    }
+
+    if k == tk_ident() {
+        let name = tok_text(source, tk, pos);
+        var p = pos + 1;
+
+        if (name == "vec" || name == "Vec") && p < total && tok_kind(tk, p) == tk_lbracket() {
+            p += 1;
+            var elem_ty = "empty";
+            var diags = "";
+            while p < total && tok_kind(tk, p) != tk_rbracket() && tok_kind(tk, p) != tk_eof() {
+                let elem = check_expr(
+                    source, tk, p,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                    known_types, sym_names, sym_types
+                );
+                if elem_ty == "empty" { elem_ty = slice(elem.ty, 0, len(elem.ty)); }
+                diags += slice(elem.diags, 0, len(elem.diags));
+                p = elem.next;
+                if p < total && tok_kind(tk, p) == tk_comma() { p += 1; }
+                else { break; }
+            }
+            if p < total && tok_kind(tk, p) == tk_rbracket() { p += 1; }
+            return ExprRes { ty: "vec[" + elem_ty + "]", next: p, diags: diags };
+        }
+
+        if p < total && tok_kind(tk, p) == tk_coloncolon() {
+            var qname = slice(name, 0, len(name));
+            while p + 1 < total && tok_kind(tk, p) == tk_coloncolon() {
+                qname += "::" + tok_text(source, tk, p + 1);
+                p += 2;
+            }
+            if p < total && tok_kind(tk, p) == tk_lparen() {
+                let res = check_call_args(
+                    source, tk, p, qname, pos,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                    known_types, sym_names, sym_types
+                );
+                if is_known_type_name(known_types, name) {
+                    return ExprRes { ty: slice(name, 0, len(name)), next: res.next, diags: slice(res.diags, 0, len(res.diags)) };
+                }
+                return res;
+            }
+            return ExprRes { ty: slice(name, 0, len(name)), next: p, diags: "" };
+        }
+
+        if is_known_type_name(known_types, name) && p < total && tok_kind(tk, p) == tk_lbrace() {
+            p += 1;
+            var diags = "";
+            while p < total && tok_kind(tk, p) != tk_rbrace() && tok_kind(tk, p) != tk_eof() {
+                if tok_kind(tk, p) == tk_ident() && p + 1 < total && tok_kind(tk, p + 1) == tk_colon() {
+                    let fval = check_expr(
+                        source, tk, p + 2,
+                        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                        known_types, sym_names, sym_types
+                    );
+                    diags += slice(fval.diags, 0, len(fval.diags));
+                    p = fval.next;
+                } else {
+                    p += 1;
+                }
+                if p < total && tok_kind(tk, p) == tk_comma() { p += 1; }
+            }
+            if p < total && tok_kind(tk, p) == tk_rbrace() { p += 1; }
+            return ExprRes { ty: slice(name, 0, len(name)), next: p, diags: diags };
+        }
+
+        if p < total && tok_kind(tk, p) == tk_lparen() {
+            return check_call_args(
+                source, tk, p, name, pos,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+        }
+
+        let local_ty = lookup_local(sym_names, sym_types, name);
+        if local_ty != "" {
+            return ExprRes { ty: local_ty, next: p, diags: "" };
+        }
+        return ExprRes { ty: "unknown", next: p, diags: "" };
+    }
+
+    return ExprRes { ty: "unknown", next: pos + 1, diags: "" };
+}
+
+fn check_postfix(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_primary(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_dot() && p + 1 < total && tok_kind(tk, p + 1) == tk_ident() {
+            let mname = tok_text(source, tk, p + 1);
+            p += 2;
+            if p < total && tok_kind(tk, p) == tk_lparen() {
+                let call = check_call_args(
+                    source, tk, p, mname, p,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                    known_types, sym_names, sym_types
+                );
+                diags += slice(call.diags, 0, len(call.diags));
+                p = call.next;
+                cur_ty = "unknown";
+            } else {
+                cur_ty = "unknown";
+            }
+            continue;
+        }
+        if k == tk_lbracket() {
+            let idx = check_expr(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            diags += slice(idx.diags, 0, len(idx.diags));
+            p = idx.next;
+            if p < total && tok_kind(tk, p) == tk_rbracket() { p += 1; }
+            if is_vec_type(cur_ty) {
+                cur_ty = vec_elem_type(cur_ty);
+            } else {
+                cur_ty = "unknown";
+            }
+            continue;
+        }
+        break;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
+}
+
+fn check_unary(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    if pos < total {
+        let k = tok_kind(tk, pos);
+        if k == tk_minus() {
+            let op_pos = pos;
+            let inner = check_unary(
+                source, tk, pos + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            var diags = slice(inner.diags, 0, len(inner.diags));
+            let next_p = inner.next;
+            let inner_ty = slice(inner.ty, 0, len(inner.ty));
+            if inner_ty != "unknown" && !is_numeric_type(inner_ty) {
+                diags += format_diag_line(tk, op_pos, "unary '-' requires numeric operand, got '" + slice(inner_ty, 0, len(inner_ty)) + "'");
+                return ExprRes { ty: "unknown", next: next_p, diags: slice(diags, 0, len(diags)) };
+            }
+            return ExprRes { ty: inner_ty, next: next_p, diags: diags };
+        }
+        if k == tk_bang() {
+            let op_pos = pos;
+            let inner = check_unary(
+                source, tk, pos + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            var diags = slice(inner.diags, 0, len(inner.diags));
+            let next_p = inner.next;
+            let inner_ty = slice(inner.ty, 0, len(inner.ty));
+            if inner_ty != "unknown" && inner_ty != "bool" {
+                diags += format_diag_line(tk, op_pos, "unary '!' requires 'bool', got '" + inner_ty + "'");
+            }
+            return ExprRes { ty: "bool", next: next_p, diags: diags };
+        }
+        if k == tk_amp() {
+            var p = pos + 1;
+            var prefix = "&";
+            if p < total && tok_kind(tk, p) == tk_kw_mut() {
+                p += 1;
+                prefix = "&mut ";
+            }
+            let inner = check_unary(
+                source, tk, p,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            let next_p = inner.next;
+            let inner_ty = slice(inner.ty, 0, len(inner.ty));
+            let d = slice(inner.diags, 0, len(inner.diags));
+            if inner_ty == "unknown" {
+                return ExprRes { ty: "unknown", next: next_p, diags: slice(d, 0, len(d)) };
+            }
+            return ExprRes { ty: prefix + inner_ty, next: next_p, diags: d };
+        }
+        if k == tk_star() {
+            let inner = check_unary(
+                source, tk, pos + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            return ExprRes { ty: "unknown", next: inner.next, diags: slice(inner.diags, 0, len(inner.diags)) };
+        }
+    }
+    return check_postfix(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+}
+
+fn check_cast(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_unary(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    while p < total && tok_kind(tk, p) == tk_kw_as() {
+        let tp = parse_type_expr(source, tk, p + 1);
+        cur_ty = slice(tp.ty, 0, len(tp.ty));
+        p = tp.next;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: slice(res.diags, 0, len(res.diags)) };
+}
+
+fn check_arith_binop(tk: &Vec[i64], op_pos: i64, op_k: i64, lhs: &string, rhs: &string, diags_in: &string) -> ExprRes {
+    var diags = slice(diags_in, 0, len(diags_in));
+    if lhs == "unknown" || rhs == "unknown" {
+        return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    if op_k == tk_plus() && lhs == "string" && rhs == "string" {
+        return ExprRes { ty: "string", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    if (lhs == "i64" && rhs == "f64") || (lhs == "f64" && rhs == "i64") {
+        diags += format_diag_line(tk, op_pos, "mixed i64/f64 arithmetic is not allowed");
+        return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    if lhs != rhs {
+        diags += format_diag_line(tk, op_pos, "type mismatch in arithmetic: '" + lhs + "' and '" + rhs + "'");
+        return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    if !is_numeric_type(lhs) {
+        diags += format_diag_line(tk, op_pos, "arithmetic is not supported on '" + lhs + "'");
+        return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    if op_k == tk_percent() && is_float_type(lhs) {
+        diags += format_diag_line(tk, op_pos, "'%' is not supported on '" + lhs + "'");
+        return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
+    }
+    return ExprRes { ty: slice(lhs, 0, len(lhs)), next: 0, diags: diags };
+}
+
+fn check_mul(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_cast(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_star() || k == tk_slash() || k == tk_percent() {
+            let op_pos = p;
+            let rhs = check_cast(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            diags += slice(rhs.diags, 0, len(rhs.diags));
+            let combined = check_arith_binop(tk, op_pos, k, cur_ty, rhs.ty, diags);
+            cur_ty = slice(combined.ty, 0, len(combined.ty));
+            diags = slice(combined.diags, 0, len(combined.diags));
+            p = rhs.next;
+            continue;
+        }
+        break;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
+}
+
+fn check_add(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_mul(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_plus() || k == tk_minus() {
+            let op_pos = p;
+            let rhs = check_mul(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            diags += slice(rhs.diags, 0, len(rhs.diags));
+            let combined = check_arith_binop(tk, op_pos, k, cur_ty, rhs.ty, diags);
+            cur_ty = slice(combined.ty, 0, len(combined.ty));
+            diags = slice(combined.diags, 0, len(combined.diags));
+            p = rhs.next;
+            continue;
+        }
+        break;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
+}
+
+fn check_cmp(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_add(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    let lhs_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    if p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_eqeq() || k == tk_neq() || k == tk_lt() || k == tk_le() || k == tk_gt() || k == tk_ge() {
+            let op_pos = p;
+            let rhs = check_add(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, sym_names, sym_types
+            );
+            diags += slice(rhs.diags, 0, len(rhs.diags));
+            let rhs_ty = slice(rhs.ty, 0, len(rhs.ty));
+            if lhs_ty != "unknown" && rhs_ty != "unknown" {
+                if k == tk_eqeq() || k == tk_neq() {
+                    if lhs_ty != rhs_ty {
+                        diags += format_diag_line(tk, op_pos, "equality requires matching types, got '" + slice(lhs_ty, 0, len(lhs_ty)) + "' and '" + rhs_ty + "'");
+                    }
+                } else {
+                    if !is_numeric_type(lhs_ty) || lhs_ty != rhs_ty {
+                        diags += format_diag_line(tk, op_pos, "comparison requires matching numeric operands, got '" + slice(lhs_ty, 0, len(lhs_ty)) + "' and '" + rhs_ty + "'");
+                    }
+                }
+            }
+            return ExprRes { ty: "bool", next: rhs.next, diags: slice(diags, 0, len(diags)) };
+        }
+    }
+    return ExprRes { ty: slice(lhs_ty, 0, len(lhs_ty)), next: p, diags: diags };
+}
+
+fn check_and(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_cmp(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    while p < total && tok_kind(tk, p) == tk_andand() {
+        let op_pos = p;
+        let rhs = check_cmp(
+            source, tk, p + 1,
+            fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+            known_types, sym_names, sym_types
+        );
+        diags += slice(rhs.diags, 0, len(rhs.diags));
+        if cur_ty != "unknown" && cur_ty != "bool" {
+            diags += format_diag_line(tk, op_pos, "logical '&&' requires 'bool', got '" + slice(cur_ty, 0, len(cur_ty)) + "'");
+        }
+        if rhs.ty != "unknown" && rhs.ty != "bool" {
+            diags += format_diag_line(tk, op_pos, "logical '&&' requires 'bool', got '" + slice(rhs.ty, 0, len(rhs.ty)) + "'");
+        }
+        cur_ty = "bool";
+        p = rhs.next;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
+}
+
+fn check_expr(
+    source: &string, tk: &Vec[i64], pos: i64,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string],
+    known_types: &Vec[string], sym_names: &Vec[string], sym_types: &Vec[string]
+) -> ExprRes {
+    let total = tok_count(tk);
+    var res = check_and(
+        source, tk, pos,
+        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+        known_types, sym_names, sym_types
+    );
+    var p = res.next;
+    var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
+    while p < total && tok_kind(tk, p) == tk_oror() {
+        let op_pos = p;
+        let rhs = check_and(
+            source, tk, p + 1,
+            fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+            known_types, sym_names, sym_types
+        );
+        diags += slice(rhs.diags, 0, len(rhs.diags));
+        if cur_ty != "unknown" && cur_ty != "bool" {
+            diags += format_diag_line(tk, op_pos, "logical '||' requires 'bool', got '" + slice(cur_ty, 0, len(cur_ty)) + "'");
+        }
+        if rhs.ty != "unknown" && rhs.ty != "bool" {
+            diags += format_diag_line(tk, op_pos, "logical '||' requires 'bool', got '" + slice(rhs.ty, 0, len(rhs.ty)) + "'");
+        }
+        cur_ty = "bool";
+        p = rhs.next;
+    }
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
+}
+
+// ------------------------------------------------------------------ statement checker
+
+fn check_block(
+    source: &string, tk: &Vec[i64], start: i64, end_pos: i64, cur_ret: &string,
+    fn_names: &Vec[string], fn_param_starts: &Vec[i64], fn_param_counts: &Vec[i64],
+    fn_param_types: &Vec[string], fn_ret_types: &Vec[string], known_types: &Vec[string],
+    parent_names: &Vec[string], parent_types: &Vec[string]
+) -> string {
+    var sym_names = clone_str_vec(parent_names);
+    var sym_types = clone_str_vec(parent_types);
+    var diags = "";
+    var p = start;
+    while p < end_pos {
+        let k = tok_kind(tk, p);
+        if k == tk_eof() || k == tk_rbrace() { break; }
+        if k == tk_semi() {
+            p += 1;
+            continue;
+        }
+
+        if k == tk_kw_unsafe() && p + 1 < end_pos && tok_kind(tk, p + 1) == tk_lbrace() {
+            let after = skip_balanced(tk, p + 1, tk_lbrace(), tk_rbrace());
+            diags += check_block(
+                source, tk, p + 2, after - 1, cur_ret,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                &sym_names, &sym_types
+            );
+            p = after;
+            continue;
+        }
+        if k == tk_lbrace() {
+            let after = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+            diags += check_block(
+                source, tk, p + 1, after - 1, cur_ret,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                &sym_names, &sym_types
+            );
+            p = after;
+            continue;
+        }
+
+        if k == tk_kw_let() || k == tk_kw_var() {
+            let decl_pos = p;
+            p += 1;
+            if p < end_pos && tok_kind(tk, p) == tk_kw_mut() { p += 1; }
+            var vname = "";
+            if p < end_pos && tok_kind(tk, p) == tk_ident() {
+                vname = tok_text(source, tk, p);
+                p += 1;
+            }
+            var ann_ty = "";
+            if p < end_pos && tok_kind(tk, p) == tk_colon() {
+                let tp = parse_type_expr(source, tk, p + 1);
+                ann_ty = slice(tp.ty, 0, len(tp.ty));
+                p = tp.next;
+            }
+            var rhs_ty = "unknown";
+            if p < end_pos && tok_kind(tk, p) == tk_eq() {
+                let rhs = check_expr(
+                    source, tk, p + 1,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                    known_types, &sym_names, &sym_types
+                );
+                diags += slice(rhs.diags, 0, len(rhs.diags));
+                rhs_ty = slice(rhs.ty, 0, len(rhs.ty));
+                p = rhs.next;
+            }
+            if p < end_pos && tok_kind(tk, p) == tk_semi() { p += 1; }
+
+            var final_ty = slice(rhs_ty, 0, len(rhs_ty));
+            if ann_ty != "" {
+                final_ty = slice(ann_ty, 0, len(ann_ty));
+                let empty_vec_ok = rhs_ty == "vec[empty]" && is_vec_type(ann_ty);
+                if rhs_ty != "unknown" && !empty_vec_ok && rhs_ty != ann_ty {
+                    diags += format_diag_line(tk, decl_pos, "type mismatch in binding '" + slice(vname, 0, len(vname)) + "': expected '" + ann_ty + "', got '" + rhs_ty + "'");
+                }
+            }
+            if vname != "" {
+                push(sym_names, vname);
+                push(sym_types, final_ty);
+            }
+            continue;
+        }
+
+        if k == tk_kw_if() {
+            let cond_pos = p + 1;
+            let cond = check_expr(
+                source, tk, cond_pos,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(cond.diags, 0, len(cond.diags));
+            if cond.ty != "unknown" && cond.ty != "bool" {
+                diags += format_diag_line(tk, cond_pos, "if condition must be 'bool', got '" + slice(cond.ty, 0, len(cond.ty)) + "'");
+            }
+            p = cond.next;
+            if p < end_pos && tok_kind(tk, p) == tk_lbrace() {
+                let after = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+                diags += check_block(
+                    source, tk, p + 1, after - 1, cur_ret,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                    &sym_names, &sym_types
+                );
+                p = after;
+            }
+            if p < end_pos && tok_kind(tk, p) == tk_kw_else() {
+                p += 1;
+                if p < end_pos && tok_kind(tk, p) == tk_lbrace() {
+                    let after_e = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+                    diags += check_block(
+                        source, tk, p + 1, after_e - 1, cur_ret,
+                        fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                        &sym_names, &sym_types
+                    );
+                    p = after_e;
+                }
+            }
+            continue;
+        }
+
+        if k == tk_kw_while() {
+            let cond_pos = p + 1;
+            let cond = check_expr(
+                source, tk, cond_pos,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(cond.diags, 0, len(cond.diags));
+            if cond.ty != "unknown" && cond.ty != "bool" {
+                diags += format_diag_line(tk, cond_pos, "while condition must be 'bool', got '" + slice(cond.ty, 0, len(cond.ty)) + "'");
+            }
+            p = cond.next;
+            if p < end_pos && tok_kind(tk, p) == tk_lbrace() {
+                let after = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+                diags += check_block(
+                    source, tk, p + 1, after - 1, cur_ret,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                    &sym_names, &sym_types
+                );
+                p = after;
+            }
+            continue;
+        }
+
+        if k == tk_kw_for() {
+            p += 1;
+            var loop_var = "";
+            if p < end_pos && tok_kind(tk, p) == tk_ident() {
+                loop_var = tok_text(source, tk, p);
+                p += 1;
+            }
+            if p < end_pos && tok_kind(tk, p) == tk_kw_in() { p += 1; }
+            let iter_expr = check_expr(
+                source, tk, p,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(iter_expr.diags, 0, len(iter_expr.diags));
+            p = iter_expr.next;
+            var loop_ty = "i64";
+            if p < end_pos && tok_kind(tk, p) == tk_dotdot() {
+                let end_expr = check_expr(
+                    source, tk, p + 1,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                    known_types, &sym_names, &sym_types
+                );
+                diags += slice(end_expr.diags, 0, len(end_expr.diags));
+                p = end_expr.next;
+            } else if is_vec_type(iter_expr.ty) {
+                loop_ty = vec_elem_type(iter_expr.ty);
+            }
+            if p < end_pos && tok_kind(tk, p) == tk_lbrace() {
+                let after = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+                var loop_names = clone_str_vec(&sym_names);
+                var loop_types = clone_str_vec(&sym_types);
+                if loop_var != "" {
+                    push(loop_names, loop_var);
+                    push(loop_types, loop_ty);
+                }
+                diags += check_block(
+                    source, tk, p + 1, after - 1, cur_ret,
+                    fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types, known_types,
+                    &loop_names, &loop_types
+                );
+                p = after;
+            }
+            continue;
+        }
+
+        if k == tk_kw_match() {
+            let subj = check_expr(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(subj.diags, 0, len(subj.diags));
+            p = subj.next;
+            if p < end_pos && tok_kind(tk, p) == tk_lbrace() {
+                p = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+            }
+            continue;
+        }
+
+        if k == tk_kw_return() {
+            let ret_pos = p;
+            p += 1;
+            if p < end_pos && tok_kind(tk, p) == tk_semi() {
+                if cur_ret != "void" {
+                    diags += format_diag_line(tk, ret_pos, "missing return value: expected '" + cur_ret + "'");
+                }
+                p += 1;
+                continue;
+            }
+            let val = check_expr(
+                source, tk, p,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(val.diags, 0, len(val.diags));
+            p = val.next;
+            if p < end_pos && tok_kind(tk, p) == tk_semi() { p += 1; }
+            if val.ty != "unknown" && val.ty != cur_ret {
+                diags += format_diag_line(tk, ret_pos, "return type mismatch: expected '" + cur_ret + "', got '" + slice(val.ty, 0, len(val.ty)) + "'");
+            }
+            continue;
+        }
+
+        let lhs_pos = p;
+        let lhs = check_expr(
+            source, tk, p,
+            fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+            known_types, &sym_names, &sym_types
+        );
+        diags += slice(lhs.diags, 0, len(lhs.diags));
+        p = lhs.next;
+        if p < end_pos && (tok_kind(tk, p) == tk_eq() || tok_kind(tk, p) == tk_assign_op()) {
+            let op_pos = p;
+            let rhs = check_expr(
+                source, tk, p + 1,
+                fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
+                known_types, &sym_names, &sym_types
+            );
+            diags += slice(rhs.diags, 0, len(rhs.diags));
+            p = rhs.next;
+            if lhs.ty != "unknown" && rhs.ty != "unknown" && lhs.ty != rhs.ty {
+                diags += format_diag_line(tk, op_pos, "assignment type mismatch: cannot assign '" + slice(rhs.ty, 0, len(rhs.ty)) + "' to '" + slice(lhs.ty, 0, len(lhs.ty)) + "'");
+            }
+        }
+        if p < end_pos && tok_kind(tk, p) == tk_semi() {
+            p += 1;
+        } else if p == lhs_pos {
+            p += 1;
+        }
+    }
+    return diags;
+}
+
+// ------------------------------------------------------------------ driver
+
+struct TcOutput {
+    text: string,
+    has_errors: bool,
+}
+
+fn typecheck_module(label: &string, source: &string) -> TcOutput {
+    let tk = scan_tokens(source);
+    let total = tok_count(&tk);
+
+    var fn_names: Vec[string] = Vec[];
+    var fn_param_starts: Vec[i64] = Vec[];
+    var fn_param_counts: Vec[i64] = Vec[];
+    var fn_param_names: Vec[string] = Vec[];
+    var fn_param_types: Vec[string] = Vec[];
+    var fn_ret_types: Vec[string] = Vec[];
+    var fn_body_starts: Vec[i64] = Vec[];
+    var fn_body_ends: Vec[i64] = Vec[];
+    var known_types: Vec[string] = Vec[];
+
+    var p = 0;
+    while p < total {
+        let k = tok_kind(&tk, p);
+        if k == tk_eof() { break; }
+
+        if k == tk_kw_use() {
+            while p < total && tok_kind(&tk, p) != tk_semi() && tok_kind(&tk, p) != tk_eof() {
+                p += 1;
+            }
+            if p < total && tok_kind(&tk, p) == tk_semi() { p += 1; }
+            continue;
+        }
+
+        if k == tk_kw_pub() || k == tk_kw_extern() || k == tk_kw_unsafe() {
+            p += 1;
+            continue;
+        }
+
+        if k == tk_kw_impl() {
+            p += 1;
+            while p < total && tok_kind(&tk, p) != tk_lbrace() && tok_kind(&tk, p) != tk_eof() {
+                p += 1;
+            }
+            if p < total && tok_kind(&tk, p) == tk_lbrace() {
+                p += 1;
+            }
+            continue;
+        }
+
+        if k == tk_kw_struct() || k == tk_kw_enum() || k == tk_kw_trait() {
+            if (k == tk_kw_struct() || k == tk_kw_enum()) && p + 1 < total && tok_kind(&tk, p + 1) == tk_ident() {
+                push(known_types, tok_text(source, &tk, p + 1));
+            }
+            p += 1;
+            while p < total && tok_kind(&tk, p) != tk_lbrace() && tok_kind(&tk, p) != tk_semi() && tok_kind(&tk, p) != tk_eof() {
+                p += 1;
+            }
+            if p < total && tok_kind(&tk, p) == tk_lbrace() {
+                p = skip_balanced(&tk, p, tk_lbrace(), tk_rbrace());
+            } else if p < total && tok_kind(&tk, p) == tk_semi() {
+                p += 1;
+            }
+            continue;
+        }
+
+        if k == tk_kw_fn() && p + 1 < total && tok_kind(&tk, p + 1) == tk_ident() {
+            let fn_name = tok_text(source, &tk, p + 1);
+            p += 2;
+            if p < total && tok_kind(&tk, p) == tk_lbracket() {
+                p = skip_balanced(&tk, p, tk_lbracket(), tk_rbracket());
+            }
+            let p_start = len(fn_param_names);
+            var p_count = 0;
+            if p < total && tok_kind(&tk, p) == tk_lparen() {
+                p += 1;
+                while p < total && tok_kind(&tk, p) != tk_rparen() && tok_kind(&tk, p) != tk_eof() {
+                    if tok_kind(&tk, p) == tk_comma() {
+                        p += 1;
+                        continue;
+                    }
+                    if tok_kind(&tk, p) == tk_amp() {
+                        p += 1;
+                        if p < total && tok_kind(&tk, p) == tk_kw_mut() { p += 1; }
+                        if p < total && tok_kind(&tk, p) == tk_kw_other() { p += 1; }
+                        continue;
+                    }
+                    if tok_kind(&tk, p) == tk_ident() {
+                        let pname = tok_text(source, &tk, p);
+                        p += 1;
+                        var ptype = "unknown";
+                        if p < total && tok_kind(&tk, p) == tk_colon() {
+                            let tp = parse_type_expr(source, &tk, p + 1);
+                            ptype = slice(tp.ty, 0, len(tp.ty));
+                            p = tp.next;
+                        }
+                        push(fn_param_names, pname);
+                        push(fn_param_types, ptype);
+                        p_count += 1;
+                    } else {
+                        p += 1;
+                    }
+                }
+                if p < total && tok_kind(&tk, p) == tk_rparen() { p += 1; }
+            }
+            var ret_ty = "void";
+            if p < total && tok_kind(&tk, p) == tk_arrow() {
+                let rtp = parse_type_expr(source, &tk, p + 1);
+                ret_ty = slice(rtp.ty, 0, len(rtp.ty));
+                p = rtp.next;
+            }
+            var body_start = p;
+            var body_end = p;
+            if p < total && tok_kind(&tk, p) == tk_lbrace() {
+                body_start = p + 1;
+                let after = skip_balanced(&tk, p, tk_lbrace(), tk_rbrace());
+                body_end = after - 1;
+                p = after;
+            } else if p < total && tok_kind(&tk, p) == tk_semi() {
+                p += 1;
+            }
+            push(fn_names, fn_name);
+            push(fn_param_starts, p_start);
+            push(fn_param_counts, p_count);
+            push(fn_ret_types, ret_ty);
+            push(fn_body_starts, body_start);
+            push(fn_body_ends, body_end);
+            continue;
+        }
+
+        p += 1;
+    }
+
+    var diags = "";
+    let fn_count = len(fn_names);
+    var fi = 0;
+    while fi < fn_count {
+        let cur_ret = slice(fn_ret_types[fi], 0, len(fn_ret_types[fi]));
+        let p_start = fn_param_starts[fi];
+        let p_count = fn_param_counts[fi];
+        var init_names: Vec[string] = Vec[];
+        var init_types: Vec[string] = Vec[];
+        var pi = 0;
+        while pi < p_count {
+            push(init_names, slice(fn_param_names[p_start + pi], 0, len(fn_param_names[p_start + pi])));
+            push(init_types, slice(fn_param_types[p_start + pi], 0, len(fn_param_types[p_start + pi])));
+            pi += 1;
+        }
+        let b_start = fn_body_starts[fi];
+        let b_end = fn_body_ends[fi];
+        if b_end > b_start {
+            diags += check_block(
+                source, &tk, b_start, b_end, cur_ret,
+                &fn_names, &fn_param_starts, &fn_param_counts, &fn_param_types, &fn_ret_types, &known_types,
+                &init_names, &init_types
+            );
+        }
+        fi += 1;
+    }
+
+    var out = "typecheck " + label + "\n";
+    out += "functions:\n";
+    if fn_count == 0 {
+        out += "  none\n";
+    } else {
+        var si = 0;
+        while si < fn_count {
+            var sig = "fn " + fn_names[si] + "(";
+            let ps = fn_param_starts[si];
+            let pc = fn_param_counts[si];
+            var pi = 0;
+            while pi < pc {
+                if pi > 0 { sig += ", "; }
+                sig += fn_param_names[ps + pi] + ": " + fn_param_types[ps + pi];
+                pi += 1;
+            }
+            sig += ") -> " + fn_ret_types[si];
+            out += "  " + sig + "\n";
+            si += 1;
+        }
+    }
+    out += "diagnostics:\n";
+    let has_err = len(diags) > 0;
+    if !has_err {
+        out += "  none";
+    } else {
+        out += slice(diags, 0, len(diags) - 1);
+    }
+    return TcOutput { text: out, has_errors: has_err };
+}
+
+// ------------------------------------------------------------------ self-test
+
+fn run_smoke_suite() {
+    let valid_src = "fn add(x: i64, y: i64) -> i64 {\n    let sum: i64 = x + y;\n    var ok = sum > 0 && true;\n    if ok {\n        let msg = \"pos\";\n        print(msg);\n    }\n    while false {\n        print(1);\n    }\n    return sum;\n}\nfn scale(v: f64) -> f64 {\n    return v * 2.0;\n}\nfn main() {\n    let r = add(1, 2);\n    print(r);\n    print(scale(1.5));\n}\n";
+    let valid_res = typecheck_module("smoke_valid.ae", valid_src);
+    assert(!valid_res.has_errors);
+    assert(contains(valid_res.text, "fn add(x: i64, y: i64) -> i64"));
+    assert(contains(valid_res.text, "fn scale(v: f64) -> f64"));
+    assert(contains(valid_res.text, "fn main() -> void"));
+    assert(contains(valid_res.text, "diagnostics:\n  none"));
+
+    let bad_src = "fn add(x: i64, y: i64) -> i64 {\n    return true;\n}\nfn main() {\n    let a: i64 = 1.5;\n    let b = 1 + 2.0;\n    if 42 {\n        print(a);\n    }\n    while \"no\" {\n        print(b);\n    }\n    print(add(1));\n    print(add(1, false));\n}\n";
+    let bad_res = typecheck_module("smoke_diag.ae", bad_src);
+    assert(bad_res.has_errors);
+    assert(contains(bad_res.text, "return type mismatch"));
+    assert(contains(bad_res.text, "type mismatch in binding 'a'"));
+    assert(contains(bad_res.text, "mixed i64/f64 arithmetic is not allowed"));
+    assert(contains(bad_res.text, "if condition must be 'bool'"));
+    assert(contains(bad_res.text, "while condition must be 'bool'"));
+    assert(contains(bad_res.text, "expected 2 argument(s), got 1"));
+    assert(contains(bad_res.text, "argument 2 of 'add' expected 'i64', got 'bool'"));
+
+    print("selfhost/typechecker.ae smoke: 2/2 passed");
+    print(valid_res.text);
+    print(bad_res.text);
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        run_smoke_suite();
+        return;
+    }
+    let path = slice(parts[1], 0, len(parts[1]));
+    let opened = try_read_file(path);
+    var text = "";
+    match opened {
+        ReadResult::Ok(body) => { text = slice(body, 0, len(body)); }
+        ReadResult::Err(reason) => {
+            print(slice(reason, 0, len(reason)));
+            exit(1);
+        }
+    }
+    let res = typecheck_module(path, text);
+    print(res.text);
+    if res.has_errors {
+        exit(1);
+    }
+}
