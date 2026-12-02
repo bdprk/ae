@@ -1,0 +1,886 @@
+// selfhost/resolver.ae
+// The AE name-resolution pass (M7.2.03 foundation): a self-contained lexical
+// and top-level name resolver written in edition-2026 AE (`Vec[T]`, `Map[K, V]`).
+//
+// Two stages:
+//   1. A byte-level tokenizer over `bytes(source)` that records token kinds,
+//      byte spans, and 1-based line:column coordinates.
+//   2. A two-pass resolver:
+//        - Pass 1 scans top-level declarations (`fn`, `struct`, `enum`, `trait`)
+//          and detects duplicate top-level item names.
+//        - Pass 2 walks function parameter lists and `{ ... }` lexical scopes
+//          (`let`, `var`, `for`, `match` arm bindings), detecting duplicate local
+//          bindings in the same scope and unknown identifier references.
+//
+// Usage:
+//   ae run selfhost/resolver.ae -- <file.ae>   # resolve a file and dump symbols
+//   ae run selfhost/resolver.ae                # run built-in self-test suite
+
+// ------------------------------------------------------------------ token kinds
+
+fn tk_eof() -> i64 { return 0; }
+fn tk_ident() -> i64 { return 1; }
+fn tk_number() -> i64 { return 2; }
+fn tk_text() -> i64 { return 3; }
+fn tk_char() -> i64 { return 4; }
+fn tk_kw_fn() -> i64 { return 5; }
+fn tk_kw_struct() -> i64 { return 6; }
+fn tk_kw_enum() -> i64 { return 7; }
+fn tk_kw_trait() -> i64 { return 8; }
+fn tk_kw_impl() -> i64 { return 9; }
+fn tk_kw_use() -> i64 { return 10; }
+fn tk_kw_let() -> i64 { return 11; }
+fn tk_kw_var() -> i64 { return 12; }
+fn tk_kw_mut() -> i64 { return 13; }
+fn tk_kw_for() -> i64 { return 14; }
+fn tk_kw_in() -> i64 { return 15; }
+fn tk_kw_match() -> i64 { return 16; }
+fn tk_kw_pub() -> i64 { return 17; }
+fn tk_kw_extern() -> i64 { return 18; }
+fn tk_kw_unsafe() -> i64 { return 19; }
+fn tk_kw_as() -> i64 { return 20; }
+fn tk_kw_other() -> i64 { return 21; }
+fn tk_lparen() -> i64 { return 22; }
+fn tk_rparen() -> i64 { return 23; }
+fn tk_lbrace() -> i64 { return 24; }
+fn tk_rbrace() -> i64 { return 25; }
+fn tk_lbracket() -> i64 { return 26; }
+fn tk_rbracket() -> i64 { return 27; }
+fn tk_comma() -> i64 { return 28; }
+fn tk_colon() -> i64 { return 29; }
+fn tk_semi() -> i64 { return 30; }
+fn tk_eq() -> i64 { return 31; }
+fn tk_dot() -> i64 { return 32; }
+fn tk_coloncolon() -> i64 { return 33; }
+fn tk_arrow() -> i64 { return 34; }
+fn tk_fatarrow() -> i64 { return 35; }
+fn tk_pipe() -> i64 { return 36; }
+fn tk_punct() -> i64 { return 37; }
+
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit(b);
+}
+
+fn is_space(b: i64) -> bool {
+    if b == 32 || b == 9 || b == 13 || b == 11 || b == 12 { return true; }
+    return false;
+}
+
+fn classify_keyword(name: &string) -> i64 {
+    if name == "fn" { return tk_kw_fn(); }
+    if name == "struct" { return tk_kw_struct(); }
+    if name == "enum" { return tk_kw_enum(); }
+    if name == "trait" { return tk_kw_trait(); }
+    if name == "impl" { return tk_kw_impl(); }
+    if name == "use" { return tk_kw_use(); }
+    if name == "let" { return tk_kw_let(); }
+    if name == "var" { return tk_kw_var(); }
+    if name == "mut" { return tk_kw_mut(); }
+    if name == "for" { return tk_kw_for(); }
+    if name == "in" { return tk_kw_in(); }
+    if name == "match" { return tk_kw_match(); }
+    if name == "pub" { return tk_kw_pub(); }
+    if name == "extern" { return tk_kw_extern(); }
+    if name == "unsafe" { return tk_kw_unsafe(); }
+    if name == "as" { return tk_kw_as(); }
+    if name == "if" || name == "else" || name == "while" || name == "return" { return tk_kw_other(); }
+    if name == "break" || name == "continue" || name == "assert" || name == "print" { return tk_kw_other(); }
+    if name == "true" || name == "false" || name == "const" || name == "type" { return tk_kw_other(); }
+    if name == "where" || name == "self" || name == "Self" { return tk_kw_other(); }
+    return tk_ident();
+}
+
+// ------------------------------------------------------------------ tokenizer
+
+// Flat token stream: 5 i64 values per token: (kind, start, end, line, col).
+fn tok_kind(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5]; }
+fn tok_start(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 1]; }
+fn tok_end(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 2]; }
+fn tok_line(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 3]; }
+fn tok_col(tk: &Vec[i64], idx: i64) -> i64 { return tk[idx * 5 + 4]; }
+fn tok_count(tk: &Vec[i64]) -> i64 { return len(tk) / 5; }
+
+fn tok_text(source: &string, tk: &Vec[i64], idx: i64) -> string {
+    return slice(source, tok_start(tk, idx), tok_end(tk, idx));
+}
+
+fn scan_tokens(source: &string) -> Vec[i64] {
+    var out: Vec[i64] = Vec[];
+    let raw = bytes(source);
+    let n = len(raw);
+    var i = 0;
+    var line = 1;
+    var col = 1;
+    while i < n {
+        let b = raw[i];
+        if b == 10 {
+            i += 1;
+            line += 1;
+            col = 1;
+            continue;
+        }
+        if is_space(b) {
+            i += 1;
+            col += 1;
+            continue;
+        }
+        // Line comment: // ...
+        if b == 47 && i + 1 < n && raw[i + 1] == 47 {
+            i += 2;
+            col += 2;
+            while i < n && raw[i] != 10 {
+                i += 1;
+                col += 1;
+            }
+            continue;
+        }
+        let start = i;
+        let tline = line;
+        let tcol = col;
+        // String literal
+        if b == 34 {
+            i += 1;
+            col += 1;
+            while i < n && raw[i] != 34 {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                } else {
+                    if raw[i] == 10 {
+                        line += 1;
+                        col = 1;
+                    } else {
+                        col += 1;
+                    }
+                    i += 1;
+                }
+            }
+            if i < n {
+                i += 1;
+                col += 1;
+            }
+            push(out, tk_text());
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        // Char literal
+        if b == 39 {
+            i += 1;
+            col += 1;
+            while i < n && raw[i] != 39 {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                } else {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            if i < n {
+                i += 1;
+                col += 1;
+            }
+            push(out, tk_char());
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        // Identifier or keyword
+        if is_ident_start(b) {
+            i += 1;
+            col += 1;
+            while i < n && is_ident_cont(raw[i]) {
+                i += 1;
+                col += 1;
+            }
+            let word = slice(source, start, i);
+            let k = classify_keyword(word);
+            push(out, k);
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        // Number literal
+        if is_digit(b) {
+            i += 1;
+            col += 1;
+            while i < n && (is_digit(raw[i]) || is_ident_start(raw[i])) {
+                i += 1;
+                col += 1;
+            }
+            if i + 1 < n && raw[i] == 46 && is_digit(raw[i + 1]) {
+                i += 1;
+                col += 1;
+                while i < n && (is_digit(raw[i]) || is_ident_start(raw[i])) {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            push(out, tk_number());
+            push(out, start);
+            push(out, i);
+            push(out, tline);
+            push(out, tcol);
+            continue;
+        }
+        // Two-character tokens
+        if i + 1 < n {
+            let b2 = raw[i + 1];
+            if b == 58 && b2 == 58 {
+                push(out, tk_coloncolon());
+                push(out, start);
+                push(out, i + 2);
+                push(out, tline);
+                push(out, tcol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+            if b == 45 && b2 == 62 {
+                push(out, tk_arrow());
+                push(out, start);
+                push(out, i + 2);
+                push(out, tline);
+                push(out, tcol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+            if b == 61 && b2 == 62 {
+                push(out, tk_fatarrow());
+                push(out, start);
+                push(out, i + 2);
+                push(out, tline);
+                push(out, tcol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+            if (b == 61 && b2 == 61) || (b == 33 && b2 == 61) || (b == 60 && b2 == 61) || (b == 62 && b2 == 61) || (b == 38 && b2 == 38) || (b == 124 && b2 == 124) || (b == 46 && b2 == 46) || (b == 43 && b2 == 61) || (b == 45 && b2 == 61) || (b == 42 && b2 == 61) || (b == 47 && b2 == 61) || (b == 37 && b2 == 61) || (b == 60 && b2 == 60) || (b == 62 && b2 == 62) {
+                push(out, tk_punct());
+                push(out, start);
+                push(out, i + 2);
+                push(out, tline);
+                push(out, tcol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+        }
+        // Single-character tokens
+        var sk = tk_punct();
+        if b == 40 { sk = tk_lparen(); }
+        if b == 41 { sk = tk_rparen(); }
+        if b == 123 { sk = tk_lbrace(); }
+        if b == 125 { sk = tk_rbrace(); }
+        if b == 91 { sk = tk_lbracket(); }
+        if b == 93 { sk = tk_rbracket(); }
+        if b == 44 { sk = tk_comma(); }
+        if b == 58 { sk = tk_colon(); }
+        if b == 59 { sk = tk_semi(); }
+        if b == 61 { sk = tk_eq(); }
+        if b == 46 { sk = tk_dot(); }
+        if b == 124 { sk = tk_pipe(); }
+        push(out, sk);
+        push(out, start);
+        push(out, i + 1);
+        push(out, tline);
+        push(out, tcol);
+        i += 1;
+        col += 1;
+    }
+    push(out, tk_eof());
+    push(out, n);
+    push(out, n);
+    push(out, line);
+    push(out, col);
+    return out;
+}
+
+// ------------------------------------------------------------------ builtins
+
+fn is_builtin_name(name: &string) -> bool {
+    // Primitive and standard library types
+    if name == "i8" || name == "i16" || name == "i32" || name == "i64" || name == "i128" { return true; }
+    if name == "u8" || name == "u16" || name == "u32" || name == "u64" || name == "u128" { return true; }
+    if name == "isize" || name == "usize" || name == "f32" || name == "f64" { return true; }
+    if name == "bool" || name == "char" || name == "string" || name == "str" { return true; }
+    if name == "vec" || name == "Vec" || name == "map" || name == "Map" { return true; }
+    if name == "Option" || name == "Result" || name == "IntResult" || name == "ReadResult" || name == "DirResult" { return true; }
+    if name == "Range" || name == "Iterator" || name == "Some" || name == "None" || name == "Ok" || name == "Err" { return true; }
+    // Built-in functions
+    if name == "print" || name == "println" || name == "eprint" || name == "assert" || name == "exit" { return true; }
+    if name == "len" || name == "push" || name == "pop" || name == "bytes" || name == "slice" || name == "slice_view" { return true; }
+    if name == "find" || name == "contains" || name == "starts_with" || name == "ends_with" || name == "trim" || name == "split" || name == "lines" { return true; }
+    if name == "to_string" || name == "to_i64" || name == "to_f64" || name == "parse_i64" || name == "parse_f64" { return true; }
+    if name == "read_file" || name == "try_read_file" || name == "write_file" || name == "try_list_dir" { return true; }
+    if name == "path_exists" || name == "path_is_dir" || name == "args" { return true; }
+    if name == "map_new" || name == "map_get" || name == "map_set" || name == "map_has" || name == "map_remove" || name == "map_keys" { return true; }
+    if name == "deque_new" || name == "utf8_len" || name == "utf8_prefix" { return true; }
+    if name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" || name == "round" { return true; }
+    if name == "exp" || name == "log" || name == "sin" || name == "cos" || name == "pow" || name == "atan2" || name == "min" || name == "max" { return true; }
+    return false;
+}
+
+// ------------------------------------------------------------------ scope helpers
+
+fn has_local_at_depth(names: &Vec[string], depths: &Vec[i64], name: &string, depth: i64) -> bool {
+    var i = len(names) - 1;
+    while i >= 0 {
+        if depths[i] == depth && names[i] == name {
+            return true;
+        }
+        i -= 1;
+    }
+    return false;
+}
+
+fn is_local_visible(names: &Vec[string], name: &string) -> bool {
+    var i = len(names) - 1;
+    while i >= 0 {
+        if names[i] == name {
+            return true;
+        }
+        i -= 1;
+    }
+    return false;
+}
+
+fn is_top_level_known(top_names: &Vec[string], name: &string) -> bool {
+    var i = 0;
+    let n = len(top_names);
+    while i < n {
+        if top_names[i] == name {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+// Skip a type expression starting at `pos`, stopping before `=`, `;`, `,`, `)`, `{`, `=>`.
+fn skip_type_expr(tk: &Vec[i64], pos: i64) -> i64 {
+    let total = tok_count(tk);
+    var p = pos;
+    var bracket_depth = 0;
+    var paren_depth = 0;
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_eof() { return p; }
+        if k == tk_lbracket() {
+            bracket_depth += 1;
+            p += 1;
+            continue;
+        }
+        if k == tk_rbracket() {
+            if bracket_depth == 0 { return p; }
+            bracket_depth -= 1;
+            p += 1;
+            continue;
+        }
+        if k == tk_lparen() {
+            paren_depth += 1;
+            p += 1;
+            continue;
+        }
+        if k == tk_rparen() {
+            if paren_depth == 0 { return p; }
+            paren_depth -= 1;
+            p += 1;
+            continue;
+        }
+        if bracket_depth == 0 && paren_depth == 0 {
+            if k == tk_eq() || k == tk_semi() || k == tk_comma() || k == tk_lbrace() || k == tk_fatarrow() {
+                return p;
+            }
+        }
+        p += 1;
+    }
+    return p;
+}
+
+// Skip matching `{ ... }` starting at `{`, returning index after `}`.
+fn skip_brace_block(tk: &Vec[i64], pos: i64) -> i64 {
+    let total = tok_count(tk);
+    if pos >= total || tok_kind(tk, pos) != tk_lbrace() { return pos; }
+    var p = pos + 1;
+    var depth = 1;
+    while p < total && depth > 0 {
+        let k = tok_kind(tk, p);
+        if k == tk_eof() { return p; }
+        if k == tk_lbrace() { depth += 1; }
+        if k == tk_rbrace() { depth -= 1; }
+        p += 1;
+    }
+    return p;
+}
+
+// Check if `=>` appears before `{`, `;`, or `}` at the same paren depth (match arm pattern).
+fn is_match_arm_ahead(tk: &Vec[i64], pos: i64) -> bool {
+    let total = tok_count(tk);
+    var p = pos;
+    var paren = 0;
+    while p < total {
+        let k = tok_kind(tk, p);
+        if k == tk_eof() || k == tk_semi() || k == tk_lbrace() || k == tk_rbrace() {
+            return false;
+        }
+        if k == tk_lparen() { paren += 1; }
+        if k == tk_rparen() {
+            if paren == 0 { return false; }
+            paren -= 1;
+        }
+        if k == tk_fatarrow() && paren == 0 {
+            return true;
+        }
+        p += 1;
+    }
+    return false;
+}
+
+// ------------------------------------------------------------------ resolver
+
+fn resolve_module(label: &string, source: &string) -> string {
+    let tk = scan_tokens(source);
+    let total = tok_count(&tk);
+
+    var top_names: Vec[string] = Vec[];
+    var top_kinds: Vec[string] = Vec[];
+    var top_lines: Vec[i64] = Vec[];
+    var top_cols: Vec[i64] = Vec[];
+    var top_map: Map[string, i64] = map_new();
+
+    var diags: Vec[string] = Vec[];
+    var local_sections: Vec[string] = Vec[];
+
+    // Pass 1: Scan top-level declarations (`fn`, `struct`, `enum`, `trait`) and `impl` methods.
+    var p = 0;
+    var depth = 0;
+    var in_impl = false;
+    while p < total {
+        let k = tok_kind(&tk, p);
+        if k == tk_eof() { break; }
+        if depth == 0 && k == tk_kw_impl() {
+            in_impl = true;
+            p += 1;
+            continue;
+        }
+        if k == tk_lbrace() {
+            depth += 1;
+            p += 1;
+            continue;
+        }
+        if k == tk_rbrace() {
+            if depth > 0 { depth -= 1; }
+            if depth == 0 { in_impl = false; }
+            p += 1;
+            continue;
+        }
+        if (depth == 0 && (k == tk_kw_fn() || k == tk_kw_struct() || k == tk_kw_enum() || k == tk_kw_trait())) || (depth == 1 && in_impl && k == tk_kw_fn()) {
+            if p + 1 < total && tok_kind(&tk, p + 1) == tk_ident() {
+                let item_name = tok_text(source, &tk, p + 1);
+                let iline = tok_line(&tk, p + 1);
+                let icol = tok_col(&tk, p + 1);
+                var kind_str = "function";
+                if k == tk_kw_struct() { kind_str = "struct"; }
+                if k == tk_kw_enum() { kind_str = "enum"; }
+                if k == tk_kw_trait() { kind_str = "trait"; }
+
+                let item_id = len(top_names);
+                let lookup_name = slice(item_name, 0, len(item_name));
+                let map_key = slice(item_name, 0, len(item_name));
+                let diag_name = slice(item_name, 0, len(item_name));
+                push(top_names, item_name);
+                push(top_kinds, kind_str);
+                push(top_lines, iline);
+                push(top_cols, icol);
+
+                if depth == 0 {
+                    match map_get(top_map, lookup_name) {
+                        IntResult::Ok(prev_id) => {
+                            let d = to_string(iline) + ":" + to_string(icol) + ": duplicate top-level name '" + diag_name + "'";
+                            push(diags, d);
+                        }
+                        IntResult::Err(_) => {
+                            top_map[map_key] = item_id;
+                        }
+                    }
+                }
+            }
+        }
+        p += 1;
+    }
+
+    // Pass 2: Resolve function-local scopes and identifier references.
+    p = 0;
+    depth = 0;
+    var fn_index = 0;
+    while p < total {
+        let k = tok_kind(&tk, p);
+        if k == tk_eof() { break; }
+        if k == tk_lbrace() {
+            depth += 1;
+            p += 1;
+            continue;
+        }
+        if k == tk_rbrace() {
+            if depth > 0 { depth -= 1; }
+            p += 1;
+            continue;
+        }
+        if depth <= 1 && k == tk_kw_fn() && p + 1 < total && tok_kind(&tk, p + 1) == tk_ident() {
+            let fn_name = tok_text(source, &tk, p + 1);
+            let fn_id = fn_index;
+            fn_index += 1;
+
+            var q = p + 2;
+            // Skip optional generic parameter list `[T, ...]`
+            if q < total && tok_kind(&tk, q) == tk_lbracket() {
+                var gb = 1;
+                q += 1;
+                while q < total && gb > 0 {
+                    if tok_kind(&tk, q) == tk_lbracket() { gb += 1; }
+                    if tok_kind(&tk, q) == tk_rbracket() { gb -= 1; }
+                    q += 1;
+                }
+            }
+
+            // Scope stack for this function
+            var sym_names: Vec[string] = Vec[];
+            var sym_kinds: Vec[string] = Vec[];
+            var sym_depths: Vec[i64] = Vec[];
+            var fn_locals: Vec[string] = Vec[];
+
+            // Parse parameter list `(...)`
+            if q < total && tok_kind(&tk, q) == tk_lparen() {
+                q += 1;
+                while q < total && tok_kind(&tk, q) != tk_rparen() && tok_kind(&tk, q) != tk_eof() {
+                    let pk = tok_kind(&tk, q);
+                    if pk == tk_kw_mut() {
+                        q += 1;
+                        continue;
+                    }
+                    if pk == tk_ident() {
+                        let pname = tok_text(source, &tk, q);
+                        let pline = tok_line(&tk, q);
+                        let pcol = tok_col(&tk, q);
+                        if has_local_at_depth(&sym_names, &sym_depths, pname, 0) {
+                            push(diags, to_string(pline) + ":" + to_string(pcol) + ": duplicate parameter '" + pname + "'");
+                        } else {
+                            let lid = len(fn_locals);
+                            push(sym_names, slice(pname, 0, len(pname)));
+                            push(sym_kinds, "param");
+                            push(sym_depths, 0);
+                            push(fn_locals, "#" + to_string(lid) + " param " + pname + " @" + to_string(pline) + ":" + to_string(pcol) + " depth=0");
+                        }
+                        q += 1;
+                        if q < total && tok_kind(&tk, q) == tk_colon() {
+                            q = skip_type_expr(&tk, q + 1);
+                        }
+                        if q < total && tok_kind(&tk, q) == tk_comma() {
+                            q += 1;
+                        }
+                        continue;
+                    }
+                    if pk == tk_kw_other() && tok_text(source, &tk, q) == "self" {
+                        let pline = tok_line(&tk, q);
+                        let pcol = tok_col(&tk, q);
+                        let lid = len(fn_locals);
+                        push(sym_names, "self");
+                        push(sym_kinds, "param");
+                        push(sym_depths, 0);
+                        push(fn_locals, "#" + to_string(lid) + " param self @" + to_string(pline) + ":" + to_string(pcol) + " depth=0");
+                        q += 1;
+                        if q < total && tok_kind(&tk, q) == tk_comma() { q += 1; }
+                        continue;
+                    }
+                    q += 1;
+                }
+                if q < total && tok_kind(&tk, q) == tk_rparen() { q += 1; }
+            }
+
+            // Skip optional return type `-> Type`
+            if q < total && tok_kind(&tk, q) == tk_arrow() {
+                q = skip_type_expr(&tk, q + 1);
+            }
+
+            // Function body `{ ... }` (extern fn declarations end with `;`)
+            if q < total && tok_kind(&tk, q) == tk_lbrace() {
+                var body_depth = 1;
+                q += 1;
+                var pending_for_var = "";
+                var pending_for_line = 0;
+                var pending_for_col = 0;
+                var pending_arm_vars: Vec[string] = Vec[];
+                var pending_arm_lines: Vec[i64] = Vec[];
+                var pending_arm_cols: Vec[i64] = Vec[];
+
+                while q < total && body_depth > 0 {
+                    let bk = tok_kind(&tk, q);
+                    if bk == tk_eof() { break; }
+
+                    if bk == tk_lbrace() {
+                        body_depth += 1;
+                        if len(pending_for_var) > 0 {
+                            let lid = len(fn_locals);
+                            push(sym_names, slice(pending_for_var, 0, len(pending_for_var)));
+                            push(sym_kinds, "for");
+                            push(sym_depths, body_depth);
+                            push(fn_locals, "#" + to_string(lid) + " for " + pending_for_var + " @" + to_string(pending_for_line) + ":" + to_string(pending_for_col) + " depth=" + to_string(body_depth));
+                            pending_for_var = "";
+                        }
+                        if len(pending_arm_vars) > 0 {
+                            var ai = 0;
+                            while ai < len(pending_arm_vars) {
+                                let av = slice(pending_arm_vars[ai], 0, len(pending_arm_vars[ai]));
+                                let lid = len(fn_locals);
+                                push(sym_names, slice(av, 0, len(av)));
+                                push(sym_kinds, "arm");
+                                push(sym_depths, body_depth);
+                                push(fn_locals, "#" + to_string(lid) + " arm " + av + " @" + to_string(pending_arm_lines[ai]) + ":" + to_string(pending_arm_cols[ai]) + " depth=" + to_string(body_depth));
+                                ai += 1;
+                            }
+                            pending_arm_vars = Vec[];
+                            pending_arm_lines = Vec[];
+                            pending_arm_cols = Vec[];
+                        }
+                        q += 1;
+                        continue;
+                    }
+
+                    if bk == tk_rbrace() {
+                        // Pop locals belonging to `body_depth`
+                        while len(sym_depths) > 0 && sym_depths[len(sym_depths) - 1] == body_depth {
+                            pop(sym_names);
+                            pop(sym_kinds);
+                            pop(sym_depths);
+                        }
+                        body_depth -= 1;
+                        q += 1;
+                        continue;
+                    }
+
+                    // `let [mut] name [: Type] = ...` or `var name [: Type] = ...`
+                    if bk == tk_kw_let() || bk == tk_kw_var() {
+                        var bind_kind = "let";
+                        if bk == tk_kw_var() { bind_kind = "var"; }
+                        var bq = q + 1;
+                        if bq < total && tok_kind(&tk, bq) == tk_kw_mut() { bq += 1; }
+                        if bq < total && tok_kind(&tk, bq) == tk_ident() {
+                            let bname = tok_text(source, &tk, bq);
+                            let bline = tok_line(&tk, bq);
+                            let bcol = tok_col(&tk, bq);
+                            if has_local_at_depth(&sym_names, &sym_depths, bname, body_depth) {
+                                push(diags, to_string(bline) + ":" + to_string(bcol) + ": duplicate local '" + bname + "'");
+                            } else {
+                                let lid = len(fn_locals);
+                                push(sym_names, slice(bname, 0, len(bname)));
+                                push(sym_kinds, slice(bind_kind, 0, len(bind_kind)));
+                                push(sym_depths, body_depth);
+                                push(fn_locals, "#" + to_string(lid) + " " + bind_kind + " " + bname + " @" + to_string(bline) + ":" + to_string(bcol) + " depth=" + to_string(body_depth));
+                            }
+                            bq += 1;
+                            if bq < total && tok_kind(&tk, bq) == tk_colon() {
+                                bq = skip_type_expr(&tk, bq + 1);
+                            }
+                            q = bq;
+                            continue;
+                        }
+                    }
+
+                    // `for ident in expr { ... }`
+                    if bk == tk_kw_for() && q + 1 < total && tok_kind(&tk, q + 1) == tk_ident() {
+                        pending_for_var = tok_text(source, &tk, q + 1);
+                        pending_for_line = tok_line(&tk, q + 1);
+                        pending_for_col = tok_col(&tk, q + 1);
+                        q += 2;
+                        if q < total && tok_kind(&tk, q) == tk_kw_in() { q += 1; }
+                        continue;
+                    }
+
+                    // `as Type`
+                    if bk == tk_kw_as() {
+                        q = skip_type_expr(&tk, q + 1);
+                        continue;
+                    }
+
+                    // Closure `|x: i64, ...| [-> T] { ... }`
+                    if bk == tk_pipe() {
+                        var cq = q + 1;
+                        while cq < total && tok_kind(&tk, cq) != tk_pipe() && tok_kind(&tk, cq) != tk_semi() && tok_kind(&tk, cq) != tk_eof() {
+                            if tok_kind(&tk, cq) == tk_ident() {
+                                let cname = tok_text(source, &tk, cq);
+                                push(pending_arm_vars, cname);
+                                push(pending_arm_lines, tok_line(&tk, cq));
+                                push(pending_arm_cols, tok_col(&tk, cq));
+                                cq += 1;
+                                if cq < total && tok_kind(&tk, cq) == tk_colon() {
+                                    cq = skip_type_expr(&tk, cq + 1);
+                                }
+                            } else {
+                                cq += 1;
+                            }
+                        }
+                        if cq < total && tok_kind(&tk, cq) == tk_pipe() { cq += 1; }
+                        if cq < total && tok_kind(&tk, cq) == tk_arrow() {
+                            cq = skip_type_expr(&tk, cq + 1);
+                        }
+                        q = cq;
+                        continue;
+                    }
+
+                    // Match arm pattern before `=>`
+                    if bk == tk_ident() && is_match_arm_ahead(&tk, q) {
+                        var mq = q;
+                        while mq < total && tok_kind(&tk, mq) != tk_fatarrow() {
+                            if tok_kind(&tk, mq) == tk_ident() {
+                                let mword = tok_text(source, &tk, mq);
+                                let next_k = tok_kind(&tk, mq + 1);
+                                // Variant/enum head before `::` or `(` is not a binding; inner ident is.
+                                if next_k != tk_coloncolon() && next_k != tk_lparen() && !is_builtin_name(mword) && !is_top_level_known(&top_names, mword) {
+                                    push(pending_arm_vars, mword);
+                                    push(pending_arm_lines, tok_line(&tk, mq));
+                                    push(pending_arm_cols, tok_col(&tk, mq));
+                                }
+                            }
+                            mq += 1;
+                        }
+                        if mq < total && tok_kind(&tk, mq) == tk_fatarrow() { mq += 1; }
+                        q = mq;
+                        continue;
+                    }
+
+                    // Identifier reference check
+                    if bk == tk_ident() {
+                        let ref_name = tok_text(source, &tk, q);
+                        let rline = tok_line(&tk, q);
+                        let rcol = tok_col(&tk, q);
+                        var is_member_or_path = false;
+                        if q > 0 {
+                            let prev_k = tok_kind(&tk, q - 1);
+                            if prev_k == tk_dot() || prev_k == tk_coloncolon() {
+                                is_member_or_path = true;
+                            }
+                        }
+                        var is_field_label = false;
+                        if q + 1 < total && tok_kind(&tk, q + 1) == tk_colon() {
+                            is_field_label = true;
+                        }
+                        if !is_member_or_path && !is_field_label {
+                            if !is_local_visible(&sym_names, ref_name) && !is_top_level_known(&top_names, ref_name) && !is_builtin_name(ref_name) {
+                                push(diags, to_string(rline) + ":" + to_string(rcol) + ": unknown identifier '" + ref_name + "'");
+                            }
+                        }
+                    }
+                    q += 1;
+                }
+            }
+
+            // Format this function's local symbol table section
+            var sec = "locals in #" + to_string(fn_id) + " " + fn_name + ":\n";
+            if len(fn_locals) == 0 {
+                sec += "  none";
+            } else {
+                var li = 0;
+                while li < len(fn_locals) {
+                    if li > 0 { sec += "\n"; }
+                    sec += "  " + fn_locals[li];
+                    li += 1;
+                }
+            }
+            push(local_sections, sec);
+            p = q;
+            continue;
+        }
+        p += 1;
+    }
+
+    // Build deterministic output
+    var out = "resolve " + label + "\n";
+    out += "items:\n";
+    if len(top_names) == 0 {
+        out += "  none\n";
+    } else {
+        var ti = 0;
+        while ti < len(top_names) {
+            out += "  #" + to_string(ti) + " " + top_kinds[ti] + " " + top_names[ti] + " @" + to_string(top_lines[ti]) + ":" + to_string(top_cols[ti]) + "\n";
+            ti += 1;
+        }
+    }
+    var si = 0;
+    while si < len(local_sections) {
+        out += local_sections[si] + "\n";
+        si += 1;
+    }
+    out += "diagnostics:\n";
+    if len(diags) == 0 {
+        out += "  none";
+    } else {
+        var di = 0;
+        while di < len(diags) {
+            if di > 0 { out += "\n"; }
+            out += "  " + diags[di];
+            di += 1;
+        }
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------ self-test
+
+fn run_smoke_suite() {
+    let valid_src = "struct Pair { a: i64, b: i64 }\nfn add(x: i64, y: i64) -> i64 {\n    var sum = x + y;\n    if sum > 0 {\n        let tag = \"pos\";\n        print(tag);\n    }\n    let tag = \"done\";\n    return sum;\n}\nfn main() { print(add(1, 2)); }\n";
+    let valid_out = resolve_module("smoke_valid.ae", valid_src);
+    assert(contains(valid_out, "#0 struct Pair @1:8"));
+    assert(contains(valid_out, "#1 function add @2:4"));
+    assert(contains(valid_out, "#2 function main @11:4"));
+    assert(contains(valid_out, "diagnostics:\n  none"));
+
+    let bad_src = "fn dup() -> i64 { return 1; }\nfn dup() -> i64 { return 2; }\nfn main() {\n    let x = 1;\n    let x = 2;\n    print(missing);\n}\n";
+    let bad_out = resolve_module("smoke_diag.ae", bad_src);
+    assert(contains(bad_out, "duplicate top-level name 'dup'"));
+    assert(contains(bad_out, "duplicate local 'x'"));
+    assert(contains(bad_out, "unknown identifier 'missing'"));
+
+    print("selfhost/resolver.ae smoke: 2/2 passed");
+    print(valid_out);
+    print(bad_out);
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        run_smoke_suite();
+        return;
+    }
+    let path = slice(parts[1], 0, len(parts[1]));
+    let opened = try_read_file(path);
+    var text = "";
+    match opened {
+        ReadResult::Ok(body) => { text = slice(body, 0, len(body)); }
+        ReadResult::Err(reason) => {
+            print(slice(reason, 0, len(reason)));
+            exit(1);
+        }
+    }
+    let dump = resolve_module(path, text);
+    print(dump);
+}
