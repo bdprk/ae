@@ -4,7 +4,25 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ## [Unreleased]
 
-No changes since the `1.0.0-rc.2` release candidate.
+### Fixed
+
+- `Allocator::allocate` and `allocator_alloc` honor the requested alignment;
+  `allocator_free` uses the matching aligned release. `tests/run/allocator_trait.ae`
+  exercises align 64.
+- `path.is_absolute` requires a drive letter followed by a separator, so
+  drive-relative `C:foo` is no longer accepted as absolute.
+- `Instant::elapsed_millis` and `instant_elapsed_millis` clamp a backwards
+  wall-clock move to zero.
+- `std/core/atomic.ae` now wraps the runtime atomic cell handle, so
+  `AtomicI64` is actually atomic (the module remains a stability-reviewed
+  duplicate of the builtin surface).
+
+### Changed (internal)
+
+- Behavior-preserving architecture pass: the pure C runtime moved to
+  `runtime/*.c`, and the package, LSP, emit/intrinsic, CLI-helper and
+  interpreter monoliths were split into directory modules. No accepted program,
+  stable signature, diagnostic or exit code changes.
 
 ## [1.0.0-rc.2] - 2026-12-02
 
