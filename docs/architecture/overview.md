@@ -82,8 +82,10 @@ typed-tree lowerer and its MIR/codegen peers:
 - `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
 - `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
   scalar dispatcher is 126 lines, method-call 337, bracketed 67, atom 126;
-  `lower_value_arguments_with` is still ~460 lines)
-- `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs`
+  `lower_value_arguments_with` is 264 and calls `lower_borrowed_argument`)
+- `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs` (partial: the large
+  `emit_expr` arms are named helpers; `emit_expr` is 1,368 lines of remaining
+  dispatch, `emit_statements` ~565)
 - `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
 - `frontend/declarations.rs` -> `declarations/{types,items}.rs`
 - `mir.rs` -> `mir/{expr,stmt}.rs`
