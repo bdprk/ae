@@ -152,22 +152,25 @@ pub fn oct_i64(value: i64, width: i64) -> string {
     return out;
 }
 
-// Pad on the left with `fill` until the text reaches `width`. A text already
-// at least that wide is returned unchanged.
+// Pad on the left with `fill` until the text reaches `width` bytes (stopping
+// before overshooting `width` when `fill` is multi-byte). A text already at
+// least that wide is returned unchanged.
 pub fn pad_left(text: &string, width: i64, fill: &string) -> string {
     if len(fill) == 0 || len(text) >= width {
         // A borrowed parameter is a view, not an owned string: copy it so the
         // caller gets the owned result the signature promises.
         return slice(text, 0, len(text));
     }
-    return fmt_repeat(fill, width - len(text)) + text;
+    let repeats = (width - len(text)) / len(fill);
+    return fmt_repeat(fill, repeats) + text;
 }
 
 pub fn pad_right(text: &string, width: i64, fill: &string) -> string {
     if len(fill) == 0 || len(text) >= width {
         return slice(text, 0, len(text));
     }
-    return text + fmt_repeat(fill, width - len(text));
+    let repeats = (width - len(text)) / len(fill);
+    return text + fmt_repeat(fill, repeats);
 }
 
 // Decimal with `_` grouping every three digits ("1_234_567"). The sign stays
