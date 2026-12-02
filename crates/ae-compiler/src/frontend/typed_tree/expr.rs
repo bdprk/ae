@@ -1,0 +1,212 @@
+use crate::frontend::*;
+
+#[derive(Debug, Clone)]
+pub(in crate::frontend) enum Expr { Number(i64), FloatLit(f64), ToF64(Box<Expr>, usize, usize), ToI64(Box<Expr>, Type, usize, usize), FloatToString(Box<Expr>, usize, usize), BoolLit(bool), StrLit(String, usize, usize), Variable(usize, Type, usize, usize), Call(usize, Vec<Argument>, Type), Index(usize, usize, Box<Expr>, usize, usize, Type), VecLit(Vec<Expr>, Type, usize, usize), VecIndex(usize, Box<Expr>, usize, usize, bool, Type), Len(Box<Expr>, usize, usize), ReadFile(Box<Expr>, usize, usize), ReadFileBytes(Box<Expr>, Box<Expr>, Box<Expr>, Type, usize, usize), WriteFile(Box<Expr>, Box<Expr>, usize, usize), Bytes(Box<Expr>, usize, usize), Contains(Box<Expr>, Box<Expr>, usize, usize), Slice(Box<Expr>, Box<Expr>, Box<Expr>, usize, usize), Split(Box<Expr>, Box<Expr>, usize, usize), Args(usize, usize), Join(usize, Box<Expr>, bool, usize, usize), StrVecIndex(usize, Box<Expr>, usize, usize, bool), SliceView(usize, Option<String>, Box<Expr>, Box<Expr>, usize, usize),
+    // Lazy token cursor: (base variable, base field, separator, line, column).
+    Tokens(usize, Option<String>, Box<Expr>, usize, usize), Lines(Box<Expr>, usize, usize), CountLinesWith(Box<Expr>, Box<Expr>, usize, usize), StructLit(usize, Vec<Expr>), EnumLit(&'static str, usize, usize, Vec<Expr>), TryReadFile(Box<Expr>, Type, usize, usize), TryListDir(Box<Expr>, Type, usize, usize), PathExists(Box<Expr>, usize, usize), PathIsDir(Box<Expr>, usize, usize), TryWriteFile(Box<Expr>, Box<Expr>, Type, usize, usize), ParseInt(Box<Expr>, Type, usize, usize), ParseF64(Box<Expr>, usize, usize), ToString(Box<Expr>, usize, usize), PathJoin(Box<Expr>, Box<Expr>, usize, usize), PathName(Box<Expr>, usize, usize), PathParent(Box<Expr>, usize, usize), TryFileInfo(Box<Expr>, Type, usize, usize), TryCopyFile(Box<Expr>, Box<Expr>, Type, usize, usize), TryRenamePath(Box<Expr>, Box<Expr>, Type, usize, usize), TryRemoveFile(Box<Expr>, Type, usize, usize), TryRemoveDir(Box<Expr>, Type, usize, usize), TryCreateDir(Box<Expr>, Type, usize, usize), SetCwd(Box<Expr>, Type, usize, usize), MapNew(usize, usize, MapKind), MapGet(MapPlace, Box<Expr>, Type, usize, usize), MapHas(MapPlace, Box<Expr>, usize, usize), MapRemove(MapPlace, Box<Expr>, usize, usize), MapInc(MapPlace, Box<Expr>, Box<Expr>, usize, usize), MapKeys(MapPlace, usize, usize), MapValues(MapPlace, usize, usize), TcpListen(Box<Expr>, usize, usize), TcpAccept(Box<Expr>, usize, usize), TcpConnect(Box<Expr>, Box<Expr>, usize, usize), TcpSend(Box<Expr>, Box<Expr>, usize, usize), TcpRecv(Box<Expr>, Box<Expr>, usize, usize), TcpRecvExact(Box<Expr>, Box<Expr>, usize, usize), TcpRecvTimeout(Box<Expr>, Box<Expr>, Box<Expr>, Type, usize, usize), TcpSetNonblocking(Box<Expr>, Box<Expr>, usize, usize), TcpWaitRead(Box<Expr>, Box<Expr>, usize, usize), TcpTryRecv(Box<Expr>, Box<Expr>, Type, usize, usize), TcpAcceptTimeout(Box<Expr>, Box<Expr>, Type, usize, usize), TcpShutdownWrite(Box<Expr>, usize, usize), UdpBind(Box<Expr>, usize, usize), UdpPort(Box<Expr>, usize, usize), UdpSendTo(Box<Expr>, Box<Expr>, Box<Expr>, Box<Expr>, usize, usize), UdpRecvFrom(Box<Expr>, Box<Expr>, usize, usize), UdpRecvTimeout(Box<Expr>, Box<Expr>, Box<Expr>, Type, usize, usize), TcpClose(Box<Expr>, usize, usize), TcpPort(Box<Expr>, usize, usize), TcpRecvQueued(Box<Expr>, usize, usize), Utf8Len(Box<Expr>, usize, usize), Utf8Prefix(Box<Expr>, Box<Expr>, usize, usize), Trim(Box<Expr>, usize, usize), StartsWith(Box<Expr>, Box<Expr>), EndsWith(Box<Expr>, Box<Expr>),
+    TryAppendFile(Box<Expr>, Box<Expr>, Type, usize, usize), Env(Box<Expr>, Type, usize, usize), JsonGet(Box<Expr>, Box<Expr>, Type, usize, usize), JsonInt(Box<Expr>, Box<Expr>, Type, usize, usize), JsonBool(Box<Expr>, Box<Expr>, Type, usize, usize), JsonLen(Box<Expr>, Box<Expr>, Type, usize, usize), JsonHas(Box<Expr>, Box<Expr>, usize, usize), Find(Box<Expr>, Box<Expr>, Type, usize, usize), ReadStdin(Type, usize, usize), Cwd(Type, usize, usize), StrVecNew(usize, usize), F64VecNew(usize, usize), RunCommand(Box<Expr>, usize, Type, usize, usize), NowMs, NowS, Field(Box<Expr>, String, Type), StrEq(Box<Expr>, Box<Expr>, bool), Neg(Box<Expr>, usize, usize), Not(Box<Expr>),
+    // Math builtin (ADR-60): index into MATH_FNS, arguments, source position.
+    MathCall(u8, Vec<Box<Expr>>, usize, usize), Binary(Box<Expr>, Kind, Box<Expr>, usize, usize, Type),
+    // A closure literal names its generated function and stores nothing
+    // (ADR-0188): the declaration emits no C, and the call site reads the
+    // captures at the moment of the call. Passed as a function value, the
+    // emitted pointer is the literal's function id (ADR-0189).
+    ClosureLit(usize), FnCall(usize, Vec<Argument>, Type, usize),
+    // ADR-0214 / spec/concurrency.md: spawn moves its capture slots (the
+    // leading expressions, in capture order) into a heap context the thread
+    // consumes, and wait blocks on the handle and hands back the spawned
+    // callable's owned return. The callable is a closure literal or a
+    // zero-parameter function value; the return type rides the variant so
+    // wait's result is typed without a second lookup.
+    Spawn(Vec<Expr>, Box<Expr>, usize, usize, usize), Wait(Box<Expr>, Type, usize, usize),
+    // spec/concurrency.md §8: copy-semantics handles over one process-
+    // lifetime i64 cell. Every operation is C11 seq_cst; the store is a
+    // statement, the rest are expressions. The handle never moves.
+    AtomicNew(Box<Expr>), AtomicLoad(Box<Expr>), AtomicAdd(Box<Expr>, Box<Expr>), AtomicCas(Box<Expr>, Box<Expr>, Box<Expr>),
+    SharedNew(Box<Expr>, usize), SharedGet(Box<Expr>, usize),
+    MutexNew, MutexLock(Box<Expr>),
+    ChanNew(Box<Expr>), ChanSend(Box<Expr>, Box<Expr>), ChanTrySend(Box<Expr>, Box<Expr>), ChanRecv(Box<Expr>), ChanSelect(Box<Expr>, Box<Expr>),
+    // M4.2 / ADR-0218: single-worker deterministic FIFO task executor.
+    ExecNew, ExecRun(Box<Expr>),
+    // M4.2.04 / M4.2.07 / ADR-0220: task scope and work-stealing pool. The
+    // cancel token moved to std/sync (ADR-0224 R2.4).
+    ScopeNew,
+    PoolNew(Box<Expr>), PoolJoin(Box<Expr>),
+    // M3.2.01 / M3.2.02 / ADR-0221: scripted byte streams and buffered readers.
+    // A raw pointer (M2.12 slice 2/3): `&expr as *const T` and
+    // `&mut expr as *mut T` take the address of a local; the bool records
+    // mutability. `p.deref()` reads through it, inside `unsafe` only.
+    #[allow(dead_code)]
+    BorrowAs(Box<Expr>, bool, usize, usize), #[allow(dead_code)] DerefPtr(Box<Expr>, usize, usize), #[allow(dead_code)] PtrOffset(Box<Expr>, Box<Expr>, bool, usize, usize), #[allow(dead_code)] PtrCast(Box<Expr>, bool, usize, usize, usize), #[allow(dead_code)] PtrDropInPlace(Box<Expr>, Type, usize, usize), #[allow(dead_code)] PtrWrite(Box<Expr>, Box<Expr>, Type, usize, usize), #[allow(dead_code)] PtrNull(usize, usize, usize), PtrIsNull(Box<Expr>), ScalarCast(Box<Expr>, Type, Type, usize, usize), CharLit(char), Unit, IntMethod(IntMethodKind, Box<Expr>, Option<Box<Expr>>, Type, usize, usize), FnRef(usize, usize), FnExprCall(Box<Expr>, Vec<Argument>, Type, usize),
+    // P2.4: an element read through a non-slot receiver (`r.cells[0]`, a
+    // struct's vector field): the base expression is the vector lvalue, the
+    // index is a value, and the element type names the storage element. The
+    // result is a value for Copy elements and a view for owned ones.
+    VecIndexOf(Box<Expr>, Box<Expr>, usize, usize, Type),
+    // ADR-0236: a slice value built at a call site from a vector, an array
+    // or another slice (the source kind picks the C construction), an
+    // element read through a slice parameter, and a sub-range of any of the
+    // three (`&v[start..end]`, rung 3: start/end are i64 expressions).
+    SliceOf(usize, Type, Type, usize, usize), SliceIndex(usize, Box<Expr>, usize, usize, Type),
+    SliceRange(usize, Type, Type, Box<Expr>, Box<Expr>, usize, usize) }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::frontend) enum IntMethodKind {
+    WrappingAdd,
+    WrappingSub,
+    WrappingMul,
+    WrappingNeg,
+    SaturatingAdd,
+    SaturatingSub,
+    SaturatingMul,
+    CheckedAdd,
+    CheckedSub,
+    CheckedMul,
+    CheckedDiv,
+    CheckedRem,
+    CheckedNeg,
+}
+
+impl IntMethodKind {
+    pub(in crate::frontend) fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "wrapping_add" => Some(Self::WrappingAdd),
+            "wrapping_sub" => Some(Self::WrappingSub),
+            "wrapping_mul" => Some(Self::WrappingMul),
+            "wrapping_neg" => Some(Self::WrappingNeg),
+            "saturating_add" => Some(Self::SaturatingAdd),
+            "saturating_sub" => Some(Self::SaturatingSub),
+            "saturating_mul" => Some(Self::SaturatingMul),
+            "checked_add" => Some(Self::CheckedAdd),
+            "checked_sub" => Some(Self::CheckedSub),
+            "checked_mul" => Some(Self::CheckedMul),
+            "checked_div" => Some(Self::CheckedDiv),
+            "checked_rem" => Some(Self::CheckedRem),
+            "checked_neg" => Some(Self::CheckedNeg),
+            _ => None,
+        }
+    }
+
+    pub(in crate::frontend) fn mir_name(self) -> &'static str {
+        match self {
+            Self::WrappingAdd => "wrapping_add",
+            Self::WrappingSub => "wrapping_sub",
+            Self::WrappingMul => "wrapping_mul",
+            Self::WrappingNeg => "wrapping_neg",
+            Self::SaturatingAdd => "saturating_add",
+            Self::SaturatingSub => "saturating_sub",
+            Self::SaturatingMul => "saturating_mul",
+            Self::CheckedAdd => "checked_add",
+            Self::CheckedSub => "checked_sub",
+            Self::CheckedMul => "checked_mul",
+            Self::CheckedDiv => "checked_div",
+            Self::CheckedRem => "checked_rem",
+            Self::CheckedNeg => "checked_neg",
+        }
+    }
+
+    pub(in crate::frontend) fn is_unary(self) -> bool {
+        matches!(self, Self::WrappingNeg | Self::CheckedNeg)
+    }
+
+    pub(in crate::frontend) fn is_checked(self) -> bool {
+        matches!(
+            self,
+            Self::CheckedAdd | Self::CheckedSub | Self::CheckedMul | Self::CheckedDiv | Self::CheckedRem | Self::CheckedNeg
+        )
+    }
+}
+// Which value type a map holds: the builtins dispatch on it (ADR-65).
+// `Str` values are owned strings: the runtime copies a value on write and
+// copies it out on read (the result enum owns that copy), so no map-held
+// string is ever aliased into program storage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::frontend) enum MapKind { Int, Float, Str }
+impl MapKind {
+    /// The AE spelling the dumps print (`v1[i64]`, `v1[string]`, ...).
+    pub(in crate::frontend) fn label(self) -> &'static str {
+        match self {
+            MapKind::Int => "i64",
+            MapKind::Float => "f64",
+            MapKind::Str => "string",
+        }
+    }
+}
+// A map reachable without a move: a variable slot, a field of one, or a
+// borrow-typed local (ADR-0245: `let view = raw.deref();` on a heap slot —
+// the local's C form is the `const ae_map *` pointer, so the map calls take
+// it bare instead of by address).
+#[derive(Debug, Clone)]
+pub(in crate::frontend) enum MapPlace { Var(usize, MapKind), Field(usize, String, MapKind), FieldPtr(usize, String, MapKind), VarBorrow(usize, MapKind), Pointer(Box<Expr>, MapKind) }
+impl MapPlace {
+    pub(in crate::frontend) fn text(&self) -> String {
+        match self {
+            MapPlace::Var(id, _) | MapPlace::VarBorrow(id, _) => format!("v{id}"),
+            MapPlace::Field(id, name, _) => format!("v{id}.{name}"),
+            // A `&mut self` receiver is the C pointer: field access goes
+            // through `->`.
+            MapPlace::FieldPtr(id, name, _) => format!("v{id}->{name}"),
+            // The pointer form renders through the emitter (its C text is a
+            // materialized temp); the call sites branch before calling this.
+            MapPlace::Pointer(..) => String::new(),
+        }
+    }
+    /// Whether the C call sites take the place's address: value places do,
+    /// a borrow-typed local already is the pointer.
+    pub(in crate::frontend) fn by_ref(&self) -> bool {
+        !matches!(self, MapPlace::VarBorrow(..))
+    }
+    pub(in crate::frontend) fn slot(&self) -> usize {
+        match self {
+            MapPlace::Var(id, _) | MapPlace::Field(id, _, _) | MapPlace::FieldPtr(id, _, _) | MapPlace::VarBorrow(id, _) => *id,
+            MapPlace::Pointer(..) => usize::MAX,
+        }
+    }
+    pub(in crate::frontend) fn f64_value(&self) -> bool {
+        matches!(self, MapPlace::Var(_, MapKind::Float) | MapPlace::Field(_, _, MapKind::Float) | MapPlace::FieldPtr(_, _, MapKind::Float) | MapPlace::VarBorrow(_, MapKind::Float) | MapPlace::Pointer(_, MapKind::Float))
+    }
+    /// The stored value kind; the C call sites select their family from it.
+    pub(in crate::frontend) fn kind(&self) -> MapKind {
+        match self {
+            MapPlace::Var(_, kind) | MapPlace::Field(_, _, kind) | MapPlace::FieldPtr(_, _, kind) | MapPlace::VarBorrow(_, kind) | MapPlace::Pointer(_, kind) => *kind,
+        }
+    }
+    /// Whether the map holds string values (the `ae_maps` family).
+    pub(in crate::frontend) fn str_value(&self) -> bool { self.kind() == MapKind::Str }
+    /// The C family that carries this map kind: `ae_map` (i64),
+    /// `ae_mapf` (f64) or `ae_maps` (string).
+    pub(in crate::frontend) fn family(&self) -> &'static str { map_family_name(self.kind()) }
+}
+pub(in crate::frontend) fn map_kind_of(ty: Type, ctx: &CompileContext) -> MapKind {
+    // A borrowed map (MapRef) names the same interned pair as its owner.
+    if let Type::MapOf(id) | Type::MapRef(id) = ty {
+        return map_kind_from_type(ctx.map_types(id).1);
+    }
+    MapKind::Int
+}
+pub(in crate::frontend) fn map_kind_from_type(value: Type) -> MapKind {
+    match value {
+        Type::Float(FloatTy::F64) => MapKind::Float,
+        Type::String => MapKind::Str,
+        _ => MapKind::Int,
+    }
+}
+pub(in crate::frontend) fn map_element_ty(kind: MapKind) -> Type {
+    match kind {
+        MapKind::Int => Type::Int(IntTy::I64),
+        MapKind::Float => Type::Float(FloatTy::F64),
+        MapKind::Str => Type::String,
+    }
+}
+pub(in crate::frontend) fn map_family_name(kind: MapKind) -> &'static str {
+    match kind {
+        MapKind::Int => "ae_map",
+        MapKind::Float => "ae_mapf",
+        MapKind::Str => "ae_maps",
+    }
+}
+#[derive(Debug, Clone)]
+pub(in crate::frontend) enum Argument { Value(Expr), Borrow(usize, bool), View(Expr), FnPtr(usize, usize) } // Borrow bool: pass &slot vs array (decays); View: read-only string borrow; FnPtr: internal function ID + its signature ID (ADR-0189)
+#[derive(Debug, Clone)]
+pub(in crate::frontend) enum Printed { Expr(Expr), Text(String) }
+// `BindPayload` exists only in lowered statement lists (M2.3): the CFG's match
