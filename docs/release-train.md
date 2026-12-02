@@ -1,6 +1,6 @@
 # Release train
 
-Status: release machinery and the `1.0.0-rc.1` candidate checklist. The six-week
+Status: release machinery and the `1.0.0-rc.2` candidate checklist. The six-week
 1.0 observation window has **not** run; nothing in this document claims that 1.0
 has passed it. ADR-0248 is the authority for 1.0 scope and the compatibility
 promise; §6 of the 1.0 roadmap is the schedule this document implements.
@@ -151,7 +151,9 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 - `scripts/std_doc_check.py` must report every public item in the stable std
   modules documented; `release_check.py` runs it on every candidate.
 - The downstream corpus (`scripts/downstream_corpus.py`) must stay
-  output-byte identical to the rc.1 baseline (currently 6/6 runnable packages).
+  output-byte identical to its recorded baseline (currently 19/19 runnable
+  packages; the original six rc.1 packages are unchanged and 13 packages were
+  added during the rc.2 cycle).
 - Any necessary breaking fix invalidates the window: cut `rc.2`, reset the
   six-week clock, and record the reason in the release notes.
 

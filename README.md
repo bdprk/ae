@@ -147,7 +147,7 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md)
 - [Language Specification](spec/README.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md)
 - [Tutorial](docs/tutorial.md) · [0.x → 1.0 Migration Guide](docs/migration-0.x-to-1.0.md) · [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md)
-- [Release Train](docs/release-train.md) · [1.0.0-rc.1 Candidate Notes](docs/releases/1.0.0-rc.1.md)
+- [Release Train](docs/release-train.md) · [1.0.0-rc.2 Candidate Notes](docs/releases/1.0.0-rc.2.md) · [rc.1 Notes](docs/releases/1.0.0-rc.1.md)
 
 ## License
 
