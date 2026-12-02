@@ -72,9 +72,21 @@ and each one keeps its narrowest test green:
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
 | `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,pipeline,builtins}.rs` | context, orchestration and builtins are separate | pending |
 
-The first pass landed on 2026-12-02: runtime, package, LSP, emit and the CLI
-helpers are split and their narrow tests are green. The interpreter and the
-frontend context are the next two slices.
+The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
+helpers and the interpreter are split and their narrow tests are green. The
+remaining large files are the typed-tree lowerer and its MIR/codegen peers:
+
+- `frontend/mod.rs` -> `context.rs`, `tree.rs`, `parser.rs`, `prelude.rs`
+- `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs`
+- `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs`
+- `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
+- `frontend/declarations.rs` -> `declarations/{types,items}.rs`
+- `mir.rs` -> `mir/{expr,stmt}.rs`
+- `resolve.rs` -> `resolve/{names,types}.rs`
+- `borrowck.rs` -> `borrowck/{cfg,loans}.rs`
+
+These are behavior-preserving moves, one concept per module; the same review
+checklist below applies.
 
 Do not start a new monolith while a split is pending. If a change would grow a
 file past the limit, put the new logic in the module that owns the concept and
