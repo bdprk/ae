@@ -6,3 +6,8 @@ tests/hir/*.ae text eol=lf
 
 # Shell scripts run on Linux hosts and must keep LF endings.
 *.sh text eol=lf
+
+# The pure C runtime is embedded with include_str!, so its bytes must not
+# depend on the checkout. Rust normalizes source CRLF to LF; keep these data
+# files LF on every host.
+crates/ae-codegen-c/src/runtime/*.c text eol=lf
