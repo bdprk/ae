@@ -1,0 +1,39 @@
+// The nominal Bytes surface: construct from text and raw bytes, read the
+// buffer, validate UTF-8, and cross back to String through the checked
+// conversion.
+use "../../../../std/alloc/bytes.ae";
+
+fn main() {
+    let text = bytes_from_text("ae bytes ✓");
+    print(bytes_length(&text));
+    print(bytes_is_empty(&text));
+    print(bytes_byte_at(&text, 0));
+    print(bytes_byte_at(&text, 1));
+    print(bytes_is_utf8(&text));
+    match bytes_to_string(text) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+
+    let ascii_bytes: Vec[i64] = Vec[97, 101];
+    let ascii = bytes_from_i64_vec(&ascii_bytes);
+    print(bytes_length(&ascii));
+    match bytes_to_string(ascii) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+
+    let full = bytes_from_text("abcdef");
+    let part = bytes_slice(&full, 1, 3);
+    print(bytes_length(&part));
+    print(bytes_as_text(&part));
+
+    let invalid_bytes: Vec[i64] = Vec[255, 254];
+    let invalid = bytes_from_i64_vec(&invalid_bytes);
+    print(bytes_length(&invalid));
+    print(bytes_is_utf8(&invalid));
+    match bytes_to_string(invalid) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+}

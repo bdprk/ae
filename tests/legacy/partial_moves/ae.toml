@@ -1,0 +1,5 @@
+[package]
+name = "partial_moves"
+version = "0.1.0"
+edition = "2026"
+ae = "0.1"
