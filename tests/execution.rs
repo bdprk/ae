@@ -13242,6 +13242,13 @@ fn crater_corpus_packages_rebuild_to_their_saved_baselines() {
         "option_chain",
         "map_counter",
         "string_ops",
+        "primes",
+        "iter_pipeline",
+        "bytes_roundtrip",
+        "partial_moves",
+        "trait_shapes",
+        "time_report",
+        "json_query",
     ] {
         let dir = root.join(package);
         let expected = fs::read_to_string(dir.join("expected.txt"))
