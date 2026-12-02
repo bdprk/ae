@@ -75,13 +75,13 @@ and each one keeps its narrowest test green:
 The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
 helpers, the interpreter and the frontend context/prelude/typed tree are split
 and their narrow tests are green. The scalar expression match was decomposed
-into named helpers (call/index/specialization/field/struct) and the method-call
-dispatch is its own helper. The remaining large files are the typed-tree
-lowerer and its MIR/codegen peers:
+into named helpers (call/index/specialization/field/struct/bracketed) and the
+method-call dispatch is its own helper. The remaining large files are the
+typed-tree lowerer and its MIR/codegen peers:
 
 - `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
 - `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
-  scalar dispatcher is 288 lines, method-call resolution 337;
+  scalar dispatcher is 233 lines, method-call resolution 337, bracketed call 55;
   `lower_value_arguments_with` is still ~460 lines)
 - `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs`
 - `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
