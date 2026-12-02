@@ -14,6 +14,7 @@
 // parameters do not reach a generic struct field, so a caller writes
 // `let next = set_insert(old, value); old = next;`.
 
+/// The element codec a type needs to join a `Set`: one canonical string key.
 pub trait SetElement {
     fn set_key(value: T) -> string;
 }
@@ -30,15 +31,18 @@ impl SetElement for i64 {
     }
 }
 
+/// A generic set over the string-keyed map surface; mutation is
+/// value-threaded, so insert/remove return the updated set.
 pub struct Set[T] {
     items: map[string, i64],
 }
 
+/// An empty set.
 pub fn set_new[T]() -> Set[T] {
     return Set[T] { items: map_new() };
 }
 
-// Insert one element; the updated set is the return value.
+/// Insert one element; the updated set is the return value.
 pub fn set_insert[T: SetElement](s: Set[T], value: T) -> Set[T] {
     let key = set_key(value);
     var out = s;
@@ -46,11 +50,12 @@ pub fn set_insert[T: SetElement](s: Set[T], value: T) -> Set[T] {
     return out;
 }
 
+/// Whether `value` is in the set.
 pub fn set_contains[T: SetElement](s: &Set[T], value: T) -> bool {
     return map_has(s.items, set_key(value));
 }
 
-// Remove one element; the updated set is the return value.
+/// Remove one element; the updated set is the return value.
 pub fn set_remove[T: SetElement](s: Set[T], value: T) -> Set[T] {
     let key = set_key(value);
     var out = s;
@@ -58,15 +63,17 @@ pub fn set_remove[T: SetElement](s: Set[T], value: T) -> Set[T] {
     return out;
 }
 
+/// The number of elements in the set.
 pub fn set_len[T](s: &Set[T]) -> i64 {
     return len(s.items);
 }
 
+/// Whether the set holds no elements.
 pub fn set_is_empty[T](s: &Set[T]) -> bool {
     return len(s.items) == 0;
 }
 
-// The elements as their canonical key strings, in byte order.
+/// The elements as their canonical key strings, in map (byte) order.
 pub fn set_values[T](s: &Set[T]) -> Vec[string] {
     return keys(s.items);
 }

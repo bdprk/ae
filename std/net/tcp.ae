@@ -7,27 +7,33 @@
 // port 0 asks the OS for an ephemeral port. A stream's Drop closes the handle
 // once; an explicit close zeroes it first, so the drop's close is a no-op.
 
+/// A bound loopback TCP listener; the OS handle is closed on drop.
 pub struct TcpListener {
     handle: i64,
 }
 
 impl TcpListener {
+    /// The local port the listener is bound to (the ephemeral port when bound
+    /// with 0).
     pub fn port(&self) -> i64 {
         return tcp_port(self.handle);
     }
-    // Readiness: true when a connection is waiting in the backlog.
+    /// Whether a connection is waiting in the backlog; waits up to `ms`
+    /// milliseconds.
     pub fn wait_read(&self, ms: i64) -> bool {
         return tcp_wait_read(self.handle, ms);
     }
-    // Bytes already readable in this socket's receive queue (FIONREAD).
-    // A slow-reader backpressure loop can ask how much is queued before it
-    // drains; the answer returns to zero once the queue is drained.
+    /// Bytes already readable in this socket's receive queue (FIONREAD).
+    /// A slow-reader backpressure loop can ask how much is queued before it
+    /// drains; the answer returns to zero once the queue is drained.
     pub fn recv_queued(&self) -> i64 {
         return tcp_recv_queued(self.handle);
     }
+    /// Set or clear nonblocking mode on the listening socket.
     pub fn set_nonblocking(&self, on: bool) -> () {
         let _ = tcp_set_nonblocking(self.handle, on);
     }
+    /// Close the handle now; a later drop is a no-op.
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);
         self.handle = 0;
@@ -43,39 +49,49 @@ impl Drop for TcpListener {
     }
 }
 
+/// Bind a loopback listener on `port` (0 asks the OS for an ephemeral port);
+/// traps on failure.
 pub fn tcp_bind(port: i64) -> TcpListener {
     return TcpListener { handle: tcp_listen(port) };
 }
 
+/// A connected TCP stream; the OS handle is closed on drop.
 pub struct TcpStream {
     handle: i64,
 }
 
 impl TcpStream {
+    /// Send `text` and return the number of bytes written; traps on failure.
     pub fn send(&self, text: &string) -> i64 {
         return tcp_send(self.handle, text);
     }
+    /// Receive up to `limit` bytes, blocking; traps on failure.
     pub fn recv(&self, limit: i64) -> string {
         return tcp_recv(self.handle, limit);
     }
+    /// Receive up to `limit` bytes, waiting at most `ms` milliseconds; the
+    /// recoverable result form.
     pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
         return tcp_recv_timeout(self.handle, limit, ms);
     }
-    // Read exactly `want` bytes, looping over partial reads; an orderly close
-    // before that many bytes arrive returns what arrived.
+    /// Read exactly `want` bytes, looping over partial reads; an orderly close
+    /// before that many bytes arrive returns what arrived.
     pub fn recv_exact(&self, want: i64) -> string {
         return tcp_recv_exact(self.handle, want);
     }
-    // Nonblocking receive: Ok(data) (empty at EOF) or Err("would block").
+    /// Nonblocking receive: Ok(data) (empty at EOF) or Err("would block").
     pub fn try_recv(&self, limit: i64) -> ReadResult {
         return tcp_try_recv(self.handle, limit);
     }
+    /// Whether the stream is readable; waits up to `ms` milliseconds.
     pub fn wait_read(&self, ms: i64) -> bool {
         return tcp_wait_read(self.handle, ms);
     }
+    /// Set or clear nonblocking mode on the stream.
     pub fn set_nonblocking(&self, on: bool) -> () {
         let _ = tcp_set_nonblocking(self.handle, on);
     }
+    /// Close the handle now; a later drop is a no-op.
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);
         self.handle = 0;
@@ -91,17 +107,18 @@ impl Drop for TcpStream {
     }
 }
 
-// Adopt a handle from `tcp_accept`/`tcp_accept_timeout` as a stream value.
+/// Adopt a handle from `tcp_accept`/`tcp_accept_timeout` as a stream value.
 pub fn tcp_stream_of(handle: i64) -> TcpStream {
     return TcpStream { handle: handle };
 }
 
-// Wait for one inbound connection on the listening socket.
+/// Wait for one inbound connection on the listening socket; traps on failure.
 pub fn tcp_accept_one(listener: &TcpListener) -> TcpStream {
     return TcpStream { handle: tcp_accept(listener.handle) };
 }
 
-// Open a connection to a dotted-quad IPv4 host (or "localhost").
+/// Open a connection to a dotted-quad IPv4 host (or "localhost"); traps on
+/// failure.
 pub fn tcp_dial(host: &string, port: i64) -> TcpStream {
     return TcpStream { handle: tcp_connect(host, port) };
 }

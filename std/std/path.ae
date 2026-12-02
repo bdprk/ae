@@ -9,7 +9,8 @@ fn path_byte_is_separator(b: i64) -> bool {
     return b == 47 || b == 92;
 }
 
-// An absolute path starts at a separator, or at a drive letter (`C:`).
+/// An absolute path starts at a separator, or at a drive letter (`C:`);
+/// drive-relative forms such as `C:foo` are misclassified (SA-17).
 pub fn is_absolute(path: &string) -> bool {
     let size = len(path);
     if size == 0 {
@@ -22,8 +23,8 @@ pub fn is_absolute(path: &string) -> bool {
     return size >= 2 && raw[1] == 58;
 }
 
-// The byte offset of the last separator, or -1. `path_name`/`path_parent` use
-// the same rule in the runtime; this exposes it for the helpers below.
+/// The byte offset of the last separator, or -1. `path_name`/`path_parent` use
+/// the same rule in the runtime; this exposes it for the helpers below.
 pub fn last_separator(path: &string) -> i64 {
     let raw = bytes(path);
     var at = len(path) - 1;
@@ -36,8 +37,8 @@ pub fn last_separator(path: &string) -> i64 {
     return -1;
 }
 
-// The offset of the final extension dot in the last component, or -1. A dot at
-// the start of a component (".gitignore") is a name, not an extension.
+/// The offset of the final extension dot in the last component, or -1. A dot
+/// at the start of a component (".gitignore") is a name, not an extension.
 pub fn extension_offset(path: &string) -> i64 {
     let raw = bytes(path);
     let size = len(path);
@@ -60,8 +61,8 @@ pub fn extension_offset(path: &string) -> i64 {
     return -1;
 }
 
-// The extension including its dot ("txt" without the dot, like the paths the
-// language already uses: an absent extension is the empty string).
+/// The final extension without its dot ("txt"), or the empty string when the
+/// path has none.
 pub fn extension(path: &string) -> string {
     let dot = extension_offset(path);
     if dot < 0 {
@@ -70,7 +71,7 @@ pub fn extension(path: &string) -> string {
     return slice(path, dot + 1, len(path));
 }
 
-// The path without its final extension; the whole path when there is none.
+/// The path without its final extension; the whole path when there is none.
 pub fn without_extension(path: &string) -> string {
     let dot = extension_offset(path);
     if dot < 0 {
@@ -79,7 +80,7 @@ pub fn without_extension(path: &string) -> string {
     return slice(path, 0, dot);
 }
 
-// Replace (or add) the final extension. An empty `ext` removes it.
+/// Replace (or add) the final extension. An empty `ext` removes it.
 pub fn with_extension(path: &string, ext: &string) -> string {
     // The base is rebuilt per branch: the move in the first branch would
     // otherwise poison the merge point (a documented conservative rule).
@@ -89,9 +90,9 @@ pub fn with_extension(path: &string, ext: &string) -> string {
     return without_extension(path) + "." + ext;
 }
 
-// Split into components, dropping empty segments so repeated or trailing
-// separators do not produce empty names. An absolute path keeps a leading "/"
-// component so joining the pieces cannot silently lose it.
+/// Split into components, dropping empty segments so repeated or trailing
+/// separators do not produce empty names. An absolute path keeps a leading "/"
+/// component so joining the pieces cannot silently lose it.
 pub fn components(path: &string) -> vec[string] {
     var parts = strvec_new();
     let raw = bytes(path);
@@ -113,8 +114,9 @@ pub fn components(path: &string) -> vec[string] {
     }
     return parts;
 }
-// The final component without its extension ("a/b.txt" -> "b"); a name with no
-// dot is its own stem, and a leading dot (".gitignore") is part of the name.
+/// The final component without its extension ("a/b.txt" -> "b"); a name with
+/// no dot is its own stem, and a leading dot (".gitignore") is part of the
+/// name.
 pub fn stem(path: &string) -> string {
     // The dot is found on the whole path (a dot in a parent directory does not
     // count, because `extension_offset` stops at a separator), then the name
@@ -131,9 +133,10 @@ pub fn stem(path: &string) -> string {
     return slice(path, start, dot);
 }
 
-// Collapse "." and ".." segments and repeated separators. The result uses "/"
-// on every platform (Windows accepts it), keeps a leading separator or drive
-// prefix, and never resolves ".." past a root: a drive letter counts as one.
+/// Collapse "." and ".." segments and repeated separators. The result uses
+/// "/" on every platform (Windows accepts it), keeps a leading separator or
+/// drive prefix, and never resolves ".." past a root: a drive letter counts as
+/// one.
 pub fn normalize(path: &string) -> string {
     if len(path) == 0 {
         return "";

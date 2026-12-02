@@ -9,7 +9,7 @@
 // map holds the whole file. A duplicate key keeps the last value. Inline
 // comments are not stripped — a '#' inside a value belongs to the value.
 
-// Parse a document into a flat map. Keys are "section.key" or "key".
+/// Parse a document into a flat map. Keys are "section.key" or "key".
 pub fn parse(text: &string) -> map[string, string] {
     let rows = lines(text);
     var out = strmap_new();
@@ -47,14 +47,14 @@ pub fn parse(text: &string) -> map[string, string] {
     return out;
 }
 
-// Look a value up; the section may be empty for a top-level key.
+/// Look a value up; the section may be empty for a top-level key.
 pub fn lookup(config: &map[string, string], section: &string, key: &string) -> ReadResult {
     var full = slice(key, 0, len(key));
     if len(section) > 0 { full = section + "." + key; }
     return map_get(config, full);
 }
 
-// The value as an integer, or `fallback` when it is absent or not a number.
+/// The value as an integer, or `fallback` when it is absent or not a number.
 pub fn int_or(config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64 {
     let got = lookup(config, section, key);
     match got {
@@ -69,8 +69,8 @@ pub fn int_or(config: &map[string, string], section: &string, key: &string, fall
     }
 }
 
-// The value as a boolean ("true"/"false", "yes"/"no", "1"/"0"), or the
-// fallback when it is absent or unrecognized.
+/// The value as a boolean ("true"/"false", "yes"/"no", "1"/"0"), or the
+/// fallback when it is absent or unrecognized.
 pub fn bool_or(config: &map[string, string], section: &string, key: &string, fallback: bool) -> bool {
     let got = lookup(config, section, key);
     match got {
@@ -83,7 +83,7 @@ pub fn bool_or(config: &map[string, string], section: &string, key: &string, fal
     }
 }
 
-// The value as text, or `fallback` when the key is absent.
+/// The value as text, or `fallback` when the key is absent.
 pub fn text_or(config: &map[string, string], section: &string, key: &string, fallback: &string) -> string {
     let got = lookup(config, section, key);
     match got {
