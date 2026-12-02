@@ -1,0 +1,41 @@
+// An expression enum with i64 and string payloads; both matches are
+// exhaustive, and arithmetic happens in the eval arms. The bare lowercase
+// `vec` annotation is the old spelling the migration rewrites.
+enum Expr {
+    Num(i64),
+    Add(i64, i64),
+    Scale(i64, i64),
+    Label(string),
+}
+
+fn eval(expr: Expr) -> i64 {
+    match expr {
+        Expr::Num(n) => { return n; }
+        Expr::Add(a, b) => { return a + b; }
+        Expr::Scale(a, k) => { return a * k; }
+        Expr::Label(text) => { return len(text); }
+    }
+}
+
+fn kind(expr: Expr) -> string {
+    match expr {
+        Expr::Num(_) => { return "num"; }
+        Expr::Add(_, _) => { return "add"; }
+        Expr::Scale(_, _) => { return "scale"; }
+        Expr::Label(_) => { return "label"; }
+    }
+}
+
+fn main() {
+    print(eval(Expr::Num(7)));
+    print(eval(Expr::Add(20, 22)));
+    print(eval(Expr::Scale(6, 7)));
+    print(eval(Expr::Label("ae")));
+    let values: vec = vec[1, 2, 3];
+    var total = 0;
+    for value in values {
+        total += value;
+    }
+    print(total);
+    print(kind(Expr::Scale(1, 1)));
+}
