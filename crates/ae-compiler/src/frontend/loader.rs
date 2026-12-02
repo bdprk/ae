@@ -31,9 +31,12 @@ impl PackageImports {
     /// The edition of the package whose source root contains `path`; the
     /// longest matching root wins so nested package directories behave.
     pub fn edition_for(&self, path: &Path) -> Option<Edition> {
+        // Only the canonical path decides: an import written as
+        // `src/../../../../std/...` lexically starts with the package root but
+        // is not inside it, and must keep the imported module's own edition.
         let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
         self.editions.iter()
-            .filter(|(root, _)| canonical.starts_with(root) || path.starts_with(root))
+            .filter(|(root, _)| canonical.starts_with(root))
             .max_by_key(|(root, _)| root.components().count())
             .map(|(_, edition)| *edition)
     }
@@ -678,4 +681,32 @@ pub fn describe_path(entry: &Path) -> Result<String, String> {
     all.sort();
     lines.push(format!("fingerprint {}", crate::sha256::hex(all.join("\n").as_bytes())[..16].to_owned()));
     Ok(lines.join("\n") + "\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An import written with `..` may lexically start with the package root
+    /// while resolving outside it (the std library is imported this way from a
+    /// test package). Only the canonical path may choose the edition.
+    #[test]
+    fn edition_for_ignores_lexical_dotdot_paths() {
+        let base = std::env::temp_dir().join(format!("ae-edition-for-{}", std::process::id()));
+        let package_src = base.join("package").join("src");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&package_src).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let imported = outside.join("module.ae");
+        std::fs::write(&imported, "").unwrap();
+        let mut imports = PackageImports::new();
+        imports.insert_package(package_src.clone(), Default::default(), Edition::E2026);
+
+        let lexical = package_src.join("../../outside/module.ae");
+        assert_eq!(imports.edition_for(&lexical), None);
+        assert_eq!(imports.edition_for(&imported), None);
+        assert_eq!(imports.edition_for(&package_src.join("main.ae")), Some(Edition::E2026));
+
+        let _ = std::fs::remove_dir_all(base);
+    }
 }
