@@ -21,7 +21,7 @@ import re
 import sys
 from typing import Dict, List, Set, Tuple
 
-MAX_FILE_LINES = 820
+MAX_FILE_LINES = 750
 MAX_MOD_RS_LINES = 250
 MAX_MAIN_RS_LINES = 100
 
