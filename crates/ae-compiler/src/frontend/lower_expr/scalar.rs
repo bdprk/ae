@@ -34,7 +34,7 @@ impl<'a> Parser<'a> {
                     && let Some(&(slot, ty)) = slots.get(&def)
                 {
                     self.seek_scalar_offset(expression.range.start);
-                    if self.moved.contains(&slot) {
+                    if self.legacy_borrow.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                             slot,
@@ -43,29 +43,29 @@ impl<'a> Parser<'a> {
                     let (line, column) = self.position();
                     (Expr::Variable(slot, ty, line, column), ty)
                 } else {
-                    if !self.names.contains_key(name) {
-                        if self.generics.fn_names.contains_key(name) {
+                    if !self.bindings.names.contains_key(name) {
+                        if self.tables.generics.fn_names.contains_key(name) {
                             return Err(self.error_at(expression.range.start, &format!("generic function '{name}' cannot be used as a function value")));
                         }
-                        if let Some(function) = self.functions.get(name).cloned() {
-                            if !function.public && function.file != self.file {
+                        if let Some(function) = self.tables.functions.get(name).cloned() {
+                            if !function.public && function.file != self.cursor.file {
                                 return Err(self.error_at(expression.range.start, &format!("function '{name}' is private to {}", function.file)));
                             }
-                            if function.extern_c || self.ctx.is_unsafe_fn(function.id) {
+                            if function.extern_c || self.tables.ctx.is_unsafe_fn(function.id) {
                                 return Err(self.error_at(expression.range.start, &format!("function '{name}' cannot be passed as a safe function value")));
                             }
                             if matches!(function.ret, Type::StructRef(_) | Type::StructMut(_)) {
                                 return Err(self.error_at(expression.range.start, "a function value cannot return a borrow"));
                             }
-                            let sig = self.ctx.intern_fn_sig(function.params, function.ret);
+                            let sig = self.tables.ctx.intern_fn_sig(function.params, function.ret);
                             return Ok((Expr::FnRef(function.id, sig), Type::Fn(sig)));
                         }
                     }
                     if def.is_none() {
-                        if self.generics.names.contains_key(name) {
+                        if self.tables.generics.names.contains_key(name) {
                             return Err(self.error_at(expression.range.start, &format!("'{name}' is a generic enum; write '{name}[string]::Variant'")));
                         }
-                        if self.struct_names.contains_key(name) {
+                        if self.tables.struct_names.contains_key(name) {
                             self.seek_scalar_offset(expression.range.end);
                             return Err(self.fail(&format!("'{name}' is a struct name; construct it with '{name} {{ ... }}'")));
                         }
@@ -87,7 +87,7 @@ impl<'a> Parser<'a> {
                     self.resolved_expressions().scalar_reads.get(&binding_range.start),
                     slots, binding_range.start, binding)?;
                 self.seek_scalar_offset(binding_range.start);
-                if self.moved.contains(&slot) {
+                if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot use '{binding}' because it was moved")).with_code("E0102"), slot,
                     )));
@@ -109,14 +109,14 @@ impl<'a> Parser<'a> {
                 let (operand, base_type) = self.lower_scalar_body_expression(base, slots)?;
                 if !matches!(base_type, Type::Ptr(_) | Type::PtrMut(_) | Type::Int(IntTy::Usize)) {
                     self.seek_scalar_offset(expression.range.start);
-                    return Err(self.fail(&format!("'as' retags a raw pointer, and {} is not a pointer", base_type.name(self.ctx))));
+                    return Err(self.fail(&format!("'as' retags a raw pointer, and {} is not a pointer", base_type.name(self.tables.ctx))));
                 }
-                if base_type == Type::Int(IntTy::Usize) && self.unsafe_depth == 0 {
+                if base_type == Type::Int(IntTy::Usize) && self.guards.unsafe_depth == 0 {
                     return Err(self.error_at(expression.range.start, "integer-to-pointer cast requires 'unsafe'").with_code("E0701"));
                 }
-                let name = self.source.get(pointee.clone())
+                let name = self.cursor.source.get(pointee.clone())
                     .ok_or_else(|| self.error_at(pointee.start, "cannot read the pointer's pointee type"))?;
-                let pointee_type = self.subst.get(name).copied()
+                let pointee_type = self.sig.subst.get(name).copied()
                     .or_else(|| super::types::scalar_type(name))
                     // `string` is a promised layout (ADR-0245): a heap slot may
                     // hold one, with the slot-level ownership contract of
@@ -132,10 +132,10 @@ impl<'a> Parser<'a> {
                         let inner = name.strip_prefix("vec[")?.strip_suffix(']')?.trim();
                         let elem = super::types::scalar_type(inner)
                             .or_else(|| (inner == "string").then_some(Type::String))
-                            .or_else(|| self.struct_names.get(inner).and_then(|&sid| {
-                                self.structs[sid].repr_c.then_some(Type::Struct(sid))
+                            .or_else(|| self.tables.struct_names.get(inner).and_then(|&sid| {
+                                self.tables.structs[sid].repr_c.then_some(Type::Struct(sid))
                             }))?;
-                        Some(Type::Vector(self.ctx.intern_vector_elem(elem)))
+                        Some(Type::Vector(self.tables.ctx.intern_vector_elem(elem)))
                     })
                     .or_else(|| {
                         let inner = name.strip_prefix("map[")?.strip_suffix(']')?.trim();
@@ -143,36 +143,36 @@ impl<'a> Parser<'a> {
                         let key = super::types::scalar_type(key_s.trim())
                             .or_else(|| (key_s.trim() == "string").then_some(Type::String))?;
                         let value = super::types::scalar_type(value_s.trim())?;
-                        Some(Type::MapOf(self.ctx.intern_map_types(key, value)))
+                        Some(Type::MapOf(self.tables.ctx.intern_map_types(key, value)))
                     })
                     // spec/unsafe.md 2.1 promises a retag to any T with a
                     // known layout: a `#[repr(C)]` struct qualifies (its
                     // fields are scalars or other repr(C) structs, so a read
                     // cannot duplicate an owned value). A tracked layout
                     // stays out — its bytes cannot gain a second owner.
-                    .or_else(|| self.struct_names.get(name).and_then(|&sid| {
-                        self.structs[sid].repr_c.then_some(Type::Struct(sid))
+                    .or_else(|| self.tables.struct_names.get(name).and_then(|&sid| {
+                        self.tables.structs[sid].repr_c.then_some(Type::Struct(sid))
                     }))
                     .ok_or_else(|| self.error_at(pointee.start, "a pointer cast retags to a scalar pointee here"))?;
-                let end = self.tokens.partition_point(|token| token.offset < expression.range.end);
-                let token = self.tokens.get(end).ok_or_else(|| self.fail("expected the end of the pointer cast"))?;
-                let id = self.ctx.intern_pointee(pointee_type);
+                let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+                let token = self.cursor.tokens.get(end).ok_or_else(|| self.fail("expected the end of the pointer cast"))?;
+                let id = self.tables.ctx.intern_pointee(pointee_type);
                 let ty = if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) };
                 (Expr::PtrCast(Box::new(operand), *mutable, id, token.line, token.column), ty)
             }
             ExpressionKind::ScalarCast { base, target } => {
                 self.seek_scalar_offset(expression.range.start);
                 let (operand, from) = self.lower_scalar_body_expression(base, slots)?;
-                let name = self.source.get(target.clone())
+                let name = self.cursor.source.get(target.clone())
                     .ok_or_else(|| self.error_at(target.start, "cannot read the cast's target type"))?;
-                let to = self.subst.get(name).copied().or_else(|| super::types::scalar_type(name))
+                let to = self.sig.subst.get(name).copied().or_else(|| super::types::scalar_type(name))
                     .ok_or_else(|| self.error_at(target.start, &format!("'{name}' is not a scalar type")))?;
                 if matches!(from, Type::Ptr(_) | Type::PtrMut(_)) && to == Type::Int(IntTy::Usize) {
-                    if self.unsafe_depth == 0 {
+                    if self.guards.unsafe_depth == 0 {
                         return Err(self.error_at(expression.range.start, "pointer-to-integer cast requires 'unsafe'").with_code("E0701"));
                     }
-                    let end = self.tokens.partition_point(|token| token.offset < expression.range.end);
-                    let token = self.tokens.get(end).ok_or_else(|| self.fail("expected the end of the cast"))?;
+                    let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+                    let token = self.cursor.tokens.get(end).ok_or_else(|| self.fail("expected the end of the cast"))?;
                     return Ok((Expr::ScalarCast(Box::new(operand), from, to, token.line, token.column), to));
                 }
                 let valid = match (from.scalar(), to.scalar()) {
@@ -181,7 +181,7 @@ impl<'a> Parser<'a> {
                 };
                 if !valid {
                     self.seek_scalar_offset(target.start);
-                    return Err(self.fail(&format!("conversion from {} to {name} is not allowed", from.name(self.ctx))));
+                    return Err(self.fail(&format!("conversion from {} to {name} is not allowed", from.name(self.tables.ctx))));
                 }
                 if let Type::Int(target_int) = to
                     && let Some(value) = constant_int_literal(&operand)
@@ -197,8 +197,8 @@ impl<'a> Parser<'a> {
                 if from == to {
                     return Ok((operand, to));
                 }
-                let end = self.tokens.partition_point(|token| token.offset < expression.range.end);
-                let token = self.tokens.get(end).ok_or_else(|| self.fail("expected the end of the cast"))?;
+                let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+                let token = self.cursor.tokens.get(end).ok_or_else(|| self.fail("expected the end of the cast"))?;
                 (Expr::ScalarCast(Box::new(operand), from, to, token.line, token.column), to)
             }
             ExpressionKind::Struct { .. } => self.lower_scalar_struct(expression, slots)?,
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                 if *operator == Kind::Plus && matches!(lhs.1, Type::String | Type::StrView)
                     && let Expr::Variable(id, Type::String, ..) = &lhs.0 {
                         self.check_variable_move(*id)?;
-                        self.moved.insert(*id);
+                        self.legacy_borrow.moved.insert(*id);
                     }
                 self.seek_scalar_offset(left.range.end);
                 let position = self.position();
@@ -234,7 +234,7 @@ impl<'a> Parser<'a> {
                 if concat
                     && let Expr::Variable(id, Type::String, ..) = &rhs.0 {
                         self.check_variable_move(*id)?;
-                        self.moved.insert(*id);
+                        self.legacy_borrow.moved.insert(*id);
                     }
                 let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
                 self.lower_infix(lhs, operator.clone(), rhs, position, fact)?
@@ -271,13 +271,13 @@ impl<'a> Parser<'a> {
                     if self.is_owned(ty)
                         && let Expr::Variable(source, ..) = &value {
                             self.check_variable_move(*source)?;
-                            self.moved.insert(*source);
+                            self.legacy_borrow.moved.insert(*source);
                         }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
                     values.push(value);
                 }
                 let elem = element_type.unwrap_or(Type::Int(IntTy::I64));
-                let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
+                let ty = Type::Vector(self.tables.ctx.intern_vector_elem(elem));
                 (Expr::VecLit(values, ty, line, column), ty)
             }
             _ => return Err(self.error_at(expression.range.start, "this expression is not supported by the body route")),
@@ -312,15 +312,15 @@ impl<'a> Parser<'a> {
             let (line, column) = self.position();
             let id = match base_ty {
                 Type::Vector(id) | Type::VectorRef(id) => id,
-                other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
+                other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.tables.ctx)))),
             };
-            let element = self.ctx.vector_elem(id);
+            let element = self.tables.ctx.vector_elem(id);
             let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
             if index_ty != Type::Int(IntTy::I64) {
                 self.seek_scalar_offset(index.range.end);
                 return Err(self.fail("vector index must be an integer"));
             }
-            let read_ty = vector_element_read_type(element, self.structs);
+            let read_ty = vector_element_read_type(element, self.tables.structs);
             return Ok((Expr::VecIndexOf(Box::new(base_expr), Box::new(value), line, column, element), read_ty));
         }
         let index_name = match &base.kind {
@@ -334,22 +334,22 @@ impl<'a> Parser<'a> {
         let (line, column) = self.position();
         match ty {
             Type::ArrayOf(elem_id, len) => {
-                let elem_ty = self.ctx.array_elem(elem_id);
+                let elem_ty = self.tables.ctx.array_elem(elem_id);
                 let value = self.lower_scalar_array_index(index, slots)?;
                 (Expr::Index(slot, len, Box::new(value), line, column, elem_ty), elem_ty)
             }
             Type::Slice(id) | Type::SliceMut(id) => {
-                let element = self.ctx.slice_elem(id);
+                let element = self.tables.ctx.slice_elem(id);
                 let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
                 if index_ty != Type::Int(IntTy::I64) {
                     self.seek_scalar_offset(index.range.end);
                     return Err(self.fail("vector index must be an integer"));
                 }
-                let read_ty = vector_element_read_type(element, self.structs);
+                let read_ty = vector_element_read_type(element, self.tables.structs);
                 (Expr::SliceIndex(slot, Box::new(value), line, column, element), read_ty)
             }
             Type::Vector(id) | Type::VectorRef(id) => {
-                let element = self.ctx.vector_elem(id);
+                let element = self.tables.ctx.vector_elem(id);
                 let borrowed = matches!(ty, Type::VectorRef(_));
                 let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
                 if index_ty != Type::Int(IntTy::I64) {
@@ -357,7 +357,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail("vector index must be an integer"));
                 }
                 self.check_partial_element_read(slot, &value)?;
-                let read_ty = vector_element_read_type(element, self.structs);
+                let read_ty = vector_element_read_type(element, self.tables.structs);
                 if element == Type::String {
                     // A borrowed string vector's element is a view; an
                     // owned one hands the element's view too.
@@ -366,7 +366,7 @@ impl<'a> Parser<'a> {
                     (Expr::VecIndex(slot, Box::new(value), line, column, borrowed, element), read_ty)
                 }
             }
-            other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
+            other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.tables.ctx)))),
         }
         })
     }
@@ -415,25 +415,25 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
                     }
                     other => {
-                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.tables.ctx))));
                     }
                 };
                 let fty = self.field_ty_checked(sid, name)?;
                 path.push((name.clone(), fty));
                 current = fty;
             }
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
                     slot,
                 )));
             }
-            if self.partial_moves.is_partial(slot) {
-                if self.partial_moves.path_conflicts(slot, &path) {
+            if self.legacy_borrow.partial_moves.is_partial(slot) {
+                if self.legacy_borrow.partial_moves.path_conflicts(slot, &path) {
                     let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
                     return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")));
                 }
-                if self.is_owned(current) && !self.field_move_probe {
+                if self.is_owned(current) && !self.legacy_borrow.field_move_probe {
                     let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
                     return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")));
                 }
@@ -460,7 +460,7 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
                     }
                     other => {
-                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.tables.ctx))));
                     }
                 };
                 let fty = self.field_ty_checked(sid, name)?;

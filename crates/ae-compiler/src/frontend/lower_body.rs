@@ -32,16 +32,16 @@ impl<'a> Parser<'a> {
         // Every clause is named so `AE_ROUTE_REASONS=1` can say which one kept the
         // body off the route: the guard is the one rejection path with no
         // statement to point at.
-        let subst_supported = self.subst.values().copied().all(|ty| {
+        let subst_supported = self.sig.subst.values().copied().all(|ty| {
             scalar_type(ty) || matches!(ty, Type::String | Type::Enum(..) | Type::Vector(_) | Type::Fn(_))
-                || owned_plain_struct(ty, self.structs)
-                || owned_field_struct(ty, self.structs)
+                || owned_plain_struct(ty, self.tables.structs)
+                || owned_field_struct(ty, self.tables.structs)
                 // A drop-carrying struct with plain fields as a substitution:
                 // the instantiated body owns and releases it.
-                || plain_drop_struct(ty, self.structs)
-                || matches!(ty, Type::Struct(sid) if self.generics.closure_envs.contains_key(&sid))
+                || plain_drop_struct(ty, self.tables.structs)
+                || matches!(ty, Type::Struct(sid) if self.tables.generics.closure_envs.contains_key(&sid))
         });
-        let receiver_supported = !self.receiver.is_some_and(|ty| !matches!(ty, Type::Struct(_) | Type::StructRef(_) | Type::StructMut(_) | Type::Enum(..)));
+        let receiver_supported = !self.sig.receiver.is_some_and(|ty| !matches!(ty, Type::Struct(_) | Type::StructRef(_) | Type::StructMut(_) | Type::Enum(..)));
         // A receiver-less impl body (an associated function, or a trait impl's
         // concrete method) routes like any function: a body that spells `Self`
         // in a way the marking pass cannot classify falls back at the scan.
@@ -49,16 +49,16 @@ impl<'a> Parser<'a> {
         // A raw pointer is a copy-semantics value: returning one moves no
         // ownership and releases nothing, so any pointee routes (`*mut Node`
         // out of a builder, for instance).
-        let return_supported = scalar_type(self.return_type) || matches!(self.return_type, Type::Enum(..) | Type::String | Type::Fn(_) | Type::Ptr(_) | Type::PtrMut(_))
-            || matches!(self.return_type, Type::Vector(_) | Type::MapOf(_))
-            || matches!(self.return_type, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool)
-            || (matches!(self.return_type, Type::Struct(_))
-                && (self.receiver == Some(self.return_type)
-                    || owned_plain_struct(self.return_type, self.structs)
-                    || owned_field_struct(self.return_type, self.structs)
-                    || plain_drop_struct(self.return_type, self.structs)
-                    || matches!(self.return_type, Type::Struct(sid) if self.generics.closure_envs.contains_key(&sid))));
-        let slots_supported = self.names.iter().all(|(name, &(_, _, ty))| {
+        let return_supported = scalar_type(self.sig.return_type) || matches!(self.sig.return_type, Type::Enum(..) | Type::String | Type::Fn(_) | Type::Ptr(_) | Type::PtrMut(_))
+            || matches!(self.sig.return_type, Type::Vector(_) | Type::MapOf(_))
+            || matches!(self.sig.return_type, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool)
+            || (matches!(self.sig.return_type, Type::Struct(_))
+                && (self.sig.receiver == Some(self.sig.return_type)
+                    || owned_plain_struct(self.sig.return_type, self.tables.structs)
+                    || owned_field_struct(self.sig.return_type, self.tables.structs)
+                    || plain_drop_struct(self.sig.return_type, self.tables.structs)
+                    || matches!(self.sig.return_type, Type::Struct(sid) if self.tables.generics.closure_envs.contains_key(&sid))));
+        let slots_supported = self.bindings.names.iter().all(|(name, &(_, _, ty))| {
             // A value capture moves into the closure's slot; the body's
             // own Frees releases it after the call (the FnOnce shape),
             // and a string vector's Frees releases its elements in the
@@ -97,18 +97,18 @@ impl<'a> Parser<'a> {
                 // carries nothing a release routine walks, so the callee
                 // needs no exit drop: reads (and moving it back out) are
                 // the whole surface.
-                || owned_plain_struct(ty, self.structs)
+                || owned_plain_struct(ty, self.tables.structs)
                 // A capture of a struct with owned fields is bound by value
                 // in the closure's generated function; the caller's move
                 // rules already made that capture a value.
-                || owned_field_struct(ty, self.structs)
+                || owned_field_struct(ty, self.tables.structs)
                 // A drop-carrying struct with plain fields: the exit Frees
                 // runs its generated release, which calls the user's drop.
-                || plain_drop_struct(ty, self.structs)
-                || matches!(ty, Type::Struct(sid) if self.generics.closure_envs.contains_key(&sid))
-                || (name == "self" && self.receiver == Some(ty) && matches!(ty, Type::Struct(_) | Type::StructMut(_) | Type::Enum(..)));
+                || plain_drop_struct(ty, self.tables.structs)
+                || matches!(ty, Type::Struct(sid) if self.tables.generics.closure_envs.contains_key(&sid))
+                || (name == "self" && self.sig.receiver == Some(ty) && matches!(ty, Type::Struct(_) | Type::StructMut(_) | Type::Enum(..)));
             if !ok && std::env::var_os("AE_ROUTE_REASONS").is_some() {
-                eprintln!("route reason blocked function: guard slot '{name}' of type {}", ty.name(self.ctx));
+                eprintln!("route reason blocked function: guard slot '{name}' of type {}", ty.name(self.tables.ctx));
             }
             ok
         });
@@ -121,15 +121,15 @@ impl<'a> Parser<'a> {
                 if !return_supported { failed.push("return type"); }
                 if !slots_supported { failed.push("slot"); }
                 eprintln!("route reason blocked function at {}: guard ({})",
-                    self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0), failed.join(", "));
+                    self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0), failed.join(", "));
             }
             return None;
         }
-        let resolved_cell = Rc::clone(&self.resolved_expressions);
+        let resolved_cell = Rc::clone(&self.bindings.resolved_expressions);
         let resolved = resolved_cell.get_or_init(|| self.build_resolved_expressions());
-        let Some(body) = resolved.scalar_bodies.get(&self.tokens[self.pos].offset).cloned() else {
+        let Some(body) = resolved.scalar_bodies.get(&self.cursor.tokens[self.cursor.pos].offset).cloned() else {
             if std::env::var_os("AE_ROUTE_REASONS").is_some() {
-                eprintln!("route blocked function at {}: not collected", self.tokens.get(self.pos).map(|t| t.offset).unwrap_or(0));
+                eprintln!("route blocked function at {}: not collected", self.cursor.tokens.get(self.cursor.pos).map(|t| t.offset).unwrap_or(0));
             }
             return None
         };
@@ -140,25 +140,25 @@ impl<'a> Parser<'a> {
                 if let ae_syntax::statement::StatementKind::Binding { name, initializer, .. } = &statement.kind {
                     if let ae_syntax::expression::ExpressionKind::Struct { target, .. } = &initializer.kind {
                         if let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(struct_name)) = &target.kind
-                            && let Some(&sid) = self.struct_names.get(struct_name) {
+                            && let Some(&sid) = self.tables.struct_names.get(struct_name) {
                                 local_structs.insert(name.clone(), Type::Struct(sid));
                             }
                         // A generic struct literal names its instance's type.
                         if let ae_syntax::expression::ExpressionKind::Specialization { base: inner, arguments } = &target.kind
                             && let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(struct_name)) = &inner.kind
-                                && let Some(&gid) = self.generics.struct_names.get(struct_name) {
+                                && let Some(&gid) = self.tables.generics.struct_names.get(struct_name) {
                                     let args = self.shared_specialization_types(arguments).or_else(|| {
-                                        let saved = self.pos;
+                                        let saved = self.cursor.pos;
                                         let mut parsed = Vec::with_capacity(arguments.len());
                                         for arg in arguments {
                                             self.seek_scalar_offset(arg.start);
                                             let Ok(ty) = self.named_type() else {
-                                                self.pos = saved;
+                                                self.cursor.pos = saved;
                                                 return None;
                                             };
                                             parsed.push(ty);
                                         }
-                                        self.pos = saved;
+                                        self.cursor.pos = saved;
                                         Some(parsed)
                                     });
                                     if let Some(args) = args
@@ -168,7 +168,7 @@ impl<'a> Parser<'a> {
                                 }
                     }
                     if let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(other)) = &initializer.kind
-                        && let Some(&ty) = local_structs.get(other).or_else(|| self.names.get(other).map(|(_, _, ty)| ty))
+                        && let Some(&ty) = local_structs.get(other).or_else(|| self.bindings.names.get(other).map(|(_, _, ty)| ty))
                     {
                         local_structs.insert(name.clone(), ty);
                     }
@@ -191,26 +191,26 @@ impl<'a> Parser<'a> {
                                 ae_syntax::expression::ExpressionKind::Specialization { base: inner, arguments } => {
                                     if let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(struct_name)) = &inner.kind
                                         && let Some(args) = self.shared_specialization_types(arguments) {
-                                            if let Some(&gid) = self.generics.struct_names.get(struct_name) {
+                                            if let Some(&gid) = self.tables.generics.struct_names.get(struct_name) {
                                                 if let Ok(sid) = self.instantiate_struct(gid, args, base.range.start) {
                                                     local_structs.insert(name.clone(), Type::Struct(sid));
                                                 }
-                                            } else if let Some(&gid) = self.generics.names.get(struct_name)
+                                            } else if let Some(&gid) = self.tables.generics.names.get(struct_name)
                                                 && let Ok(eid) = self.instantiate_enum(gid, args, base.range.start) {
-                                                    let display = self.enums[eid].name;
+                                                    let display = self.tables.enums[eid].name;
                                                     local_structs.insert(name.clone(), Type::Enum(display, eid));
                                                 }
                                         }
                                 }
                                 ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(struct_name)) => {
                                     if struct_name == "Self" {
-                                        if let Some(impl_ty) = self.impl_self {
+                                        if let Some(impl_ty) = self.sig.impl_self {
                                             local_structs.insert(name.clone(), impl_ty);
                                         }
-                                    } else if let Some(&sid) = self.struct_names.get(struct_name) {
+                                    } else if let Some(&sid) = self.tables.struct_names.get(struct_name) {
                                         local_structs.insert(name.clone(), Type::Struct(sid));
-                                    } else if let Some(&eid) = self.enum_names.get(struct_name) {
-                                        local_structs.insert(name.clone(), Type::Enum(self.enums[eid].name, eid));
+                                    } else if let Some(&eid) = self.tables.enum_names.get(struct_name) {
+                                        local_structs.insert(name.clone(), Type::Enum(self.tables.enums[eid].name, eid));
                                     }
                                 }
                                 _ => {}
@@ -230,19 +230,19 @@ impl<'a> Parser<'a> {
                                 }
                                 ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(type_name)) => {
                                     if type_name == "Self" {
-                                        if let Some(impl_ty) = self.impl_self {
+                                        if let Some(impl_ty) = self.sig.impl_self {
                                             local_structs.insert(name.clone(), impl_ty);
                                         }
-                                    } else if let Some(&sid) = self.struct_names.get(type_name) {
+                                    } else if let Some(&sid) = self.tables.struct_names.get(type_name) {
                                         local_structs.insert(name.clone(), Type::Struct(sid));
-                                    } else if let Some(&gid) = self.generics.names.get(type_name) {
+                                    } else if let Some(&gid) = self.tables.generics.names.get(type_name) {
                                         if let Some(args) = arguments
                                             && let Ok(eid) = self.instantiate_enum(gid, args, node.range.start) {
-                                                let display = self.enums[eid].name;
+                                                let display = self.tables.enums[eid].name;
                                                 local_structs.insert(name.clone(), Type::Enum(display, eid));
                                             }
-                                    } else if let Some(&eid) = self.enum_names.get(type_name) {
-                                        local_structs.insert(name.clone(), Type::Enum(self.enums[eid].name, eid));
+                                    } else if let Some(&eid) = self.tables.enum_names.get(type_name) {
+                                        local_structs.insert(name.clone(), Type::Enum(self.tables.enums[eid].name, eid));
                                     }
                                     break;
                                 }
@@ -297,7 +297,7 @@ impl<'a> Parser<'a> {
                             method_calls.insert(callee.range.start, ok);
                             return;
                         }
-                        let ty = self.names.get(receiver).map(|&(_, _, ty)| ty)
+                        let ty = self.bindings.names.get(receiver).map(|&(_, _, ty)| ty)
                             .or_else(|| local_structs.get(receiver).copied());
                         let Some(ty) = ty else { return };
                         let ok = if matches!(ty, Type::Ptr(_) | Type::PtrMut(_)) {
@@ -331,21 +331,21 @@ impl<'a> Parser<'a> {
             // A generic function: the spelled form (`identity[i64](41)`)
             // instantiates through the bracketed arm, and a bare call reaches
             // the lowering's own "write its type arguments" diagnostic.
-            if self.generics.fn_names.contains_key(name) {
+            if self.tables.generics.fn_names.contains_key(name) {
                 return true;
             }
             // A trait method of one of this function's constrained type
             // parameters: the instance's substitution picks the impl, so the
             // call lowers as a plain (monomorphized) call.
-            if self.trait_bounds.values().flatten().any(|&tid| {
-                self.generics.traits.get(tid).is_some_and(|defn| defn.methods.iter().any(|method| method.name == name))
+            if self.sig.trait_bounds.values().flatten().any(|&tid| {
+                self.tables.generics.traits.get(tid).is_some_and(|defn| defn.methods.iter().any(|method| method.name == name))
             }) {
                 return true;
             }
-            !RESERVED.contains(&name) && self.functions.get(name).is_some_and(|signature| {
+            !RESERVED.contains(&name) && self.tables.functions.get(name).is_some_and(|signature| {
                 // File-local resolution leaves imports open. The compiler's
                 // registry already contains the signatures of loaded modules.
-                let visible = if signature.file == self.file {
+                let visible = if signature.file == self.cursor.file {
                     resolved.direct_calls.contains(&offset)
                 } else {
                     // A private import is admitted too: the lowering reports
@@ -357,7 +357,7 @@ impl<'a> Parser<'a> {
                     // operation: the scan admits the shape and the lowering
                     // enforces the `unsafe` block (so the pinned E0701 travels
                     // the same path).
-                    && (scalar_type(signature.ret) || owned_plain_struct(signature.ret, self.structs)
+                    && (scalar_type(signature.ret) || owned_plain_struct(signature.ret, self.tables.structs)
                         || matches!(signature.ret, Type::String | Type::Enum(..) | Type::Vector(_) | Type::MapOf(_) | Type::Fn(_))
                         || matches!(signature.ret, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool)
                         // A raw pointer of any pointee (`extern "C" fn
@@ -366,9 +366,9 @@ impl<'a> Parser<'a> {
                         // copy-semantics handle the pointer ops consume, the
                         // same shape the slot guard admits.
                         || matches!(signature.ret, Type::Ptr(_) | Type::PtrMut(_))
-                        || owned_field_struct(signature.ret, self.structs)
-                        || plain_drop_struct(signature.ret, self.structs)
-                        || matches!(signature.ret, Type::Struct(sid) if self.generics.closure_envs.contains_key(&sid)))
+                        || owned_field_struct(signature.ret, self.tables.structs)
+                        || plain_drop_struct(signature.ret, self.tables.structs)
+                        || matches!(signature.ret, Type::Struct(sid) if self.tables.generics.closure_envs.contains_key(&sid)))
                     && signature.params.iter().copied().all(|ty| {
                         // Owned-aggregate parameters join the route: the call
                         // moves the argument, tracked in `moved`, and the
@@ -410,8 +410,8 @@ impl<'a> Parser<'a> {
         // Slots first: the field gate below answers by slot type, not by the
         // impl receiver.
         let mut slots = HashMap::new();
-        for &(slot, _, ty) in self.names.values() {
-            let start = self.binding_ranges.get(&slot).map(|range| range.start)
+        for &(slot, _, ty) in self.bindings.names.values() {
+            let start = self.bindings.binding_ranges.get(&slot).map(|range| range.start)
                 .or_else(|| capture_starts.iter().find_map(|&(capture, start)| (capture == slot).then_some(start)));
             // These two lookups used to `?` out silently: a body whose slots
             // cannot be mapped fell back with no explanation at all. Name the
@@ -419,14 +419,14 @@ impl<'a> Parser<'a> {
             let Some(start) = start else {
                 if std::env::var_os("AE_ROUTE_REASONS").is_some() {
                     eprintln!("route reason blocked function at {}: slot {slot} ({}) has no binding range",
-                        self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0), ty.name(self.ctx));
+                        self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0), ty.name(self.tables.ctx));
                 }
                 return None;
             };
             let Some(&def) = resolved.scalar_definitions.get(&start) else {
                 if std::env::var_os("AE_ROUTE_REASONS").is_some() {
                     eprintln!("route reason blocked function at {}: slot {slot} ({}) start {start} is not an indexed binding",
-                        self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0), ty.name(self.ctx));
+                        self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0), ty.name(self.tables.ctx));
                 }
                 return None;
             };
@@ -447,7 +447,7 @@ impl<'a> Parser<'a> {
             // receiver is an enum (by-value dispatch or a generic instance).
             if role == ae_resolve::Role::Borrow {
                 return matches!(&expression.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name)) if name == "self")
-                    && (matches!(self.receiver, Some(Type::Enum(..))) || matches!(self.impl_self, Some(Type::Enum(..))));
+                    && (matches!(self.sig.receiver, Some(Type::Enum(..))) || matches!(self.sig.impl_self, Some(Type::Enum(..))));
             }
             // A method-call callee: the precomputed verdict admits the
             // inherent cases; a struct/enum receiver is admitted permissively
@@ -472,7 +472,7 @@ impl<'a> Parser<'a> {
                 // A body local that the precompute typed (a struct literal or
                 // constructor call) answers here even though the lowering has
                 // not declared it yet.
-                let ty = self.names.get(receiver).map(|&(_, _, ty)| ty)
+                let ty = self.bindings.names.get(receiver).map(|&(_, _, ty)| ty)
                     .or_else(|| local_structs.get(receiver).copied());
                 if ty.is_none()
                     && (resolved.scalar_reads.get(&base.range.start)
@@ -521,7 +521,7 @@ impl<'a> Parser<'a> {
                     ae_resolve::Role::Read => resolved.generic_call_bindings.contains(def)
                         || matches!(&root.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))
                             if local_structs.get(name).is_some_and(|&ty| !field_chain_is_bare(expression)
-                                && receiver_field_type(expression, ty, self.structs, self.ctx)
+                                && receiver_field_type(expression, ty, self.tables.structs, self.tables.ctx)
                                     .is_some_and(|field| scalar_type(field)
                                         // A string field reads as a borrowed
                                         // view (print, a borrow argument, a
@@ -553,7 +553,7 @@ impl<'a> Parser<'a> {
                 // codegen releases the old value and consumes the new one);
                 // reads stay scalar-only here and reach the scan through the
                 // view and read marks.
-                receiver_field_type(expression, ty, self.structs, self.ctx)
+                receiver_field_type(expression, ty, self.tables.structs, self.tables.ctx)
                     .is_some_and(|field| scalar_type(field)
                         // A raw pointer field reads as its address (a copyable
                         // value with no release surface).
@@ -576,7 +576,7 @@ impl<'a> Parser<'a> {
         // Parameters owned by this body, minus capture slots (the closure
         // lowering already accounts for those): `live_owned` releases them at
         // every return unless the body moved one out.
-        self.owned_params = self.names.values()
+        self.bindings.owned_params = self.bindings.names.values()
             .filter(|&&(slot, _, ty)| self.is_owned(ty) && !capture_starts.iter().any(|&(capture, _)| capture == slot))
             .map(|&(slot, _, ty)| (slot, ty))
             .collect();
@@ -586,11 +586,11 @@ impl<'a> Parser<'a> {
             // The body was collected, so the scan admitted it; this statement
             // fails the lowering's own gates (callee signatures, slot types).
             self.report_route_reason("blocked", statement, &|s| !scalar_body_statement(s, resolved, &supports_call, &supports_field));
-            self.owned_params.clear();
+            self.bindings.owned_params.clear();
             return None;
         }
         let lowered = self.lower_scalar_statements(&body, &mut slots);
-        self.owned_params.clear();
+        self.bindings.owned_params.clear();
         Some(lowered)
     }
 
@@ -613,13 +613,13 @@ impl<'a> Parser<'a> {
             ExpressionKind::Atom(Kind::Char(_)) => Some(Type::Char),
             ExpressionKind::Struct { target, .. } => match &target.kind {
                 ExpressionKind::Atom(Kind::Ident(struct_name)) if struct_name != "Self" =>
-                    self.struct_names.get(struct_name).map(|&sid| Type::Struct(sid)),
+                    self.tables.struct_names.get(struct_name).map(|&sid| Type::Struct(sid)),
                 ExpressionKind::Atom(Kind::Ident(_)) =>
-                    self.impl_self.filter(|ty| matches!(ty, Type::Struct(_))),
+                    self.sig.impl_self.filter(|ty| matches!(ty, Type::Struct(_))),
                 _ => None,
             },
             ExpressionKind::Atom(Kind::Ident(name)) if name != "self" =>
-                local_structs.get(name).copied().or_else(|| self.names.get(name).map(|&(_, _, ty)| ty)),
+                local_structs.get(name).copied().or_else(|| self.bindings.names.get(name).map(|&(_, _, ty)| ty)),
             _ => None,
         }
     }
@@ -645,9 +645,9 @@ impl<'a> Parser<'a> {
             return None;
         }
         Some(if is_vector {
-            Type::Vector(self.ctx.intern_vector_elem(element))
+            Type::Vector(self.tables.ctx.intern_vector_elem(element))
         } else {
-            Type::ArrayOf(self.ctx.intern_array_elem(element), elements.len())
+            Type::ArrayOf(self.tables.ctx.intern_array_elem(element), elements.len())
         })
     }
 
@@ -658,17 +658,17 @@ impl<'a> Parser<'a> {
     ) -> Result<Vec<Statement>, ae_span::Diagnostic> {
         use ae_syntax::statement::StatementKind;
         self.take(Kind::LBrace)?;
-        if self.block_depth >= 64 { return Err(self.fail("block nesting limit exceeded (64)")); }
-        self.block_depth += 1;
-        self.scopes.push(Vec::new());
+        if self.guards.block_depth >= 64 { return Err(self.fail("block nesting limit exceeded (64)")); }
+        self.guards.block_depth += 1;
+        self.bindings.scopes.push(Vec::new());
         let mut statements = Vec::with_capacity(body.len());
         let lowered: Result<(), ae_span::Diagnostic> = (|| {
             for statement in body {
                 // A call argument's borrow covered only the statement that
                 // made the call; the next statement may borrow or write the
                 // binding again (the typed route's block loop does the same).
-                self.call_borrows.clear();
-                self.mut_borrows.clear();
+                self.legacy_borrow.call_borrows.clear();
+                self.legacy_borrow.mut_borrows.clear();
                 if matches!(statement.kind, StatementKind::ForRange { .. }) {
                     self.lower_scalar_range(statement, slots, &mut statements)?;
                 } else if matches!(statement.kind, StatementKind::ForIn { .. }) {
@@ -694,18 +694,18 @@ impl<'a> Parser<'a> {
             }
             Ok(())
         })();
-        let scope = self.scopes.pop().unwrap();
-        self.block_depth -= 1;
+        let scope = self.bindings.scopes.pop().unwrap();
+        self.guards.block_depth -= 1;
         lowered?;
         self.take(Kind::RBrace)?;
         for statement in body {
             if let StatementKind::Binding { name, name_range, .. } = &statement.kind {
-                self.names.remove(name);
+                self.bindings.names.remove(name);
                 if let Some(&def) = self.resolved_expressions().scalar_definitions.get(&name_range.start) { slots.remove(&def); }
             }
         }
-        let depth = self.scopes.len();
-        self.borrows.retain(|&(_, borrow_depth, _)| borrow_depth <= depth);
+        let depth = self.bindings.scopes.len();
+        self.legacy_borrow.borrows.retain(|&(_, borrow_depth, _)| borrow_depth <= depth);
         // Owned values declared in this block are released at its end,
         // mirroring the typed route's block exit.
         let owned: Vec<(usize, Type)> = scope.iter().rev().filter(|(_, ty)| self.is_owned(*ty)).copied().collect();
@@ -714,7 +714,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn seek_scalar_offset(&mut self, offset: usize) {
-        self.pos = self.tokens.partition_point(|token| token.offset < offset);
+        self.cursor.pos = self.cursor.tokens.partition_point(|token| token.offset < offset);
     }
 
     fn collect_pattern_local_structs(
@@ -725,8 +725,8 @@ impl<'a> Parser<'a> {
         let ae_syntax::pattern::PatternKind::Variant { enum_name, variant, payload: Some(subpatterns), .. } = &pattern.kind else {
             return;
         };
-        let Some(&eid) = self.enum_names.get(enum_name.as_str()) else { return };
-        let Some((_, types)) = self.enums[eid].variants.iter().find(|(name, _)| name == variant) else { return };
+        let Some(&eid) = self.tables.enum_names.get(enum_name.as_str()) else { return };
+        let Some((_, types)) = self.tables.enums[eid].variants.iter().find(|(name, _)| name == variant) else { return };
         for (subpat, ty) in subpatterns.iter().zip(types.iter()) {
             match &subpat.kind {
                 ae_syntax::pattern::PatternKind::Binding(name)

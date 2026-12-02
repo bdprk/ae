@@ -19,7 +19,7 @@ impl Parser<'_> {
                 if *parser.current() != Kind::Comma {
                     return false;
                 }
-                parser.pos += 1;
+                parser.cursor.pos += 1;
                 true
             },
         )
@@ -27,14 +27,14 @@ impl Parser<'_> {
 
     pub(in crate::frontend) fn named_type(&mut self) -> Result<Type, ae_span::Diagnostic> {
         if *self.current() == Kind::LParen {
-            self.pos += 1;
+            self.cursor.pos += 1;
             self.take(Kind::RParen)?;
             return Ok(Type::Unit);
         }
         // `fn(T, U) -> R` (or `fn(T, U)` defaulting to `()`): a storable
         // function pointer value.
         if *self.current() == Kind::Fn {
-            self.pos += 1;
+            self.cursor.pos += 1;
             let sig = self.parse_callable_sig()?;
             return Ok(Type::Fn(sig));
         }
@@ -42,7 +42,7 @@ impl Parser<'_> {
         // Inside a generic instantiation a type parameter stands for the
         // argument the call site supplied; nothing must reach code generation
         // with a parameter still in it.
-        if let Some(&concrete) = self.subst.get(&name) { return Ok(concrete); }
+        if let Some(&concrete) = self.sig.subst.get(&name) { return Ok(concrete); }
         if let Some(ty) = scalar_type(&name) { return Ok(ty); }
         match name.as_str() {
             "string" | "String" => Ok(Type::String),
@@ -69,7 +69,7 @@ impl Parser<'_> {
                 if *self.current() != Kind::LBracket {
                     return Err(self.fail("'shared' requires a type argument, e.g. shared[i64]"));
                 }
-                self.pos += 1;
+                self.cursor.pos += 1;
                 let elem = self.named_type()?;
                 self.take(Kind::RBracket)?;
                 if matches!(elem, Type::Shared(_)) {
@@ -78,22 +78,22 @@ impl Parser<'_> {
                 if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::Atomic) {
                     return Err(self.fail("shared[T] in v1 requires a copy-semantics element type (i64, bool, f64, or atomic)"));
                 }
-                Ok(Type::Shared(self.ctx.intern_shared(elem)))
+                Ok(Type::Shared(self.tables.ctx.intern_shared(elem)))
             }
             "vec" | "Vec" => {
                 // Roadmap D3: the 1.0 edition accepts only `Vec[T]`; 0.x
                 // packages keep the lowercase spelling during migration.
-                if name == "vec" && self.ctx.current_edition().requires_canonical_containers() {
+                if name == "vec" && self.tables.ctx.current_edition().requires_canonical_containers() {
                     return Err(self.fail("the lowercase 'vec' spelling is not available in edition 2026; write 'Vec[T]' (run `ae fix --migrate` to rewrite old sources)"));
                 }
                 // `vec` alone is the i64 vector; `vec[T]` names any
                 // supported element type (string or a Copy non-borrow type).
                 if *self.current() != Kind::LBracket {
-                    let elem = self.ctx.intern_vector_elem(Type::Int(IntTy::I64));
+                    let elem = self.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64));
                     return Ok(Type::Vector(elem));
                 }
                 let elem_ty = self.parse_vector_element_type()?;
-                Ok(Type::Vector(self.ctx.intern_vector_elem(elem_ty)))
+                Ok(Type::Vector(self.tables.ctx.intern_vector_elem(elem_ty)))
             }
             // B7 spellings: `Chan[T]`, `Arc[T]`, `Mutex[T]`. The runtime types
             // are still the i64/copy-handle families; the generic spelling is
@@ -116,23 +116,23 @@ impl Parser<'_> {
                 if !matches!(elem, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::Atomic) {
                     return Err(self.fail("Arc[T] in this rung requires a copy-semantics element type (i64, bool, f64, or atomic)"));
                 }
-                Ok(Type::Shared(self.ctx.intern_shared(elem)))
+                Ok(Type::Shared(self.tables.ctx.intern_shared(elem)))
             }
             "Mutex" => {
                 // A std import may define the typed `Mutex[T]` facade struct
                 // (std/std/sync/mutex.ae). When that declaration is in scope
                 // the spelling names the value+lock facade; without it the
                 // spelling stays the opaque runtime mutex handle.
-                if let Some(&gid) = self.generics.struct_names.get("Mutex") {
+                if let Some(&gid) = self.tables.generics.struct_names.get("Mutex") {
                     if *self.current() != Kind::LBracket {
                         return Err(self.fail("'Mutex' is a generic struct; write its type arguments, e.g. Mutex[i64]"));
                     }
-                    let offset = self.tokens[self.pos].offset;
-                    self.pos += 1;
+                    let offset = self.cursor.tokens[self.cursor.pos].offset;
+                    self.cursor.pos += 1;
                     let args = self.read_type_arguments(Self::named_type)?;
                     self.take(Kind::RBracket)?;
                     let sid = self.instantiate_struct(gid, args, offset)?;
-                    let def = &self.structs[sid];
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                     return Ok(Type::Struct(sid));
                 }
@@ -145,7 +145,7 @@ impl Parser<'_> {
                 Ok(Type::Mutex)
             }
             "map" | "Map" => {
-                if name == "map" && self.ctx.current_edition().requires_canonical_containers() {
+                if name == "map" && self.tables.ctx.current_edition().requires_canonical_containers() {
                     return Err(self.fail("the lowercase 'map' spelling is not available in edition 2026; write 'Map[K, V]' (run `ae fix --migrate` to rewrite old sources)"));
                 }
                 // The key is always a string; the value is a scalar or, since
@@ -161,51 +161,51 @@ impl Parser<'_> {
                     "string" => Type::String,
                     _ => return Err(self.fail("map values must be i64, f64 or string")),
                 };
-                Ok(Type::MapOf(self.ctx.intern_map_types(Type::String, val_ty)))
+                Ok(Type::MapOf(self.tables.ctx.intern_map_types(Type::String, val_ty)))
             }
             other => {
-                if let Some(&gid) = self.generics.names.get(other) {
+                if let Some(&gid) = self.tables.generics.names.get(other) {
                     if *self.current() != Kind::LBracket {
                         return Err(self.fail(&format!("'{other}' is a generic enum; write its type arguments, e.g. {other}[string]")));
                     }
-                    let offset = self.tokens[self.pos].offset;
-                    self.pos += 1;
+                    let offset = self.cursor.tokens[self.cursor.pos].offset;
+                    self.cursor.pos += 1;
                     let args = self.read_type_arguments(Self::type_argument)?;
                     self.take(Kind::RBracket)?;
                     let eid = self.instantiate_enum(gid, args, offset)?;
-                    let def = &self.enums[eid];
+                    let def = &self.tables.enums[eid];
                     self.require_public("enum", def.name, &def.file.clone(), def.public)?;
                     return Ok(Type::Enum(def.name, eid));
                 }
-                if let Some(&gid) = self.generics.struct_names.get(other) {
+                if let Some(&gid) = self.tables.generics.struct_names.get(other) {
                     if *self.current() != Kind::LBracket {
                         return Err(self.fail(&format!("'{other}' is a generic struct; write its type arguments, e.g. {other}[string]")));
                     }
-                    let offset = self.tokens[self.pos].offset;
-                    self.pos += 1;
+                    let offset = self.cursor.tokens[self.cursor.pos].offset;
+                    self.cursor.pos += 1;
                     let args = self.read_type_arguments(Self::named_type)?;
                     self.take(Kind::RBracket)?;
                     let sid = self.instantiate_struct(gid, args, offset)?;
-                    let def = &self.structs[sid];
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                     return Ok(Type::Struct(sid));
                 }
                 if other == "Self" {
                     // `Self` (ADR-0186) stands for the type the enclosing impl
                     // block targets; outside one, there is nothing to stand for.
-                    return self.impl_self.ok_or_else(|| {
+                    return self.sig.impl_self.ok_or_else(|| {
                         self.fail("'Self' is only available inside an impl block")
                     });
                 }
-                match self.struct_names.get(other) {
+                match self.tables.struct_names.get(other) {
                     Some(&id) => {
-                        let def = &self.structs[id];
+                        let def = &self.tables.structs[id];
                         self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                         Ok(Type::Struct(id))
                     }
-                    None => match self.enum_names.get(other) {
+                    None => match self.tables.enum_names.get(other) {
                         Some(&id) => {
-                            let (name, file, public) = (self.enums[id].name, self.enums[id].file.clone(), self.enums[id].public);
+                            let (name, file, public) = (self.tables.enums[id].name, self.tables.enums[id].file.clone(), self.tables.enums[id].public);
                             self.require_public("enum", name, &file, public)?;
                             Ok(Type::Enum(name, id))
                         }

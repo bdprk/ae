@@ -27,10 +27,10 @@ impl<'a> Parser<'a> {
     /// declared names instead of the internal `struct #N` rendering.
     pub(in crate::frontend) fn type_spelling(&self, ty: Type) -> String {
         match ty {
-            Type::Struct(id) => self.structs[id].name.to_owned(),
-            Type::StructRef(id) => format!("&{}", self.structs[id].name),
-            Type::StructMut(id) => format!("&mut {}", self.structs[id].name),
-            other => other.name(self.ctx),
+            Type::Struct(id) => self.tables.structs[id].name.to_owned(),
+            Type::StructRef(id) => format!("&{}", self.tables.structs[id].name),
+            Type::StructMut(id) => format!("&mut {}", self.tables.structs[id].name),
+            other => other.name(self.tables.ctx),
         }
     }
     pub(super) fn lower_slice_bound(
@@ -38,8 +38,8 @@ impl<'a> Parser<'a> {
         range: std::ops::Range<usize>,
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Expr, ae_span::Diagnostic> {
-        let start = self.tokens.partition_point(|token| token.offset < range.start);
-        let Ok((expression, _)) = ae_syntax::expression::parse_expression_tokens(&self.file, self.source, &self.tokens, start, false) else {
+        let start = self.cursor.tokens.partition_point(|token| token.offset < range.start);
+        let Ok((expression, _)) = ae_syntax::expression::parse_expression_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, start, false) else {
             return Err(self.error_at(range.start, "invalid slice range bound"));
         };
         self.seek_scalar_offset(range.start);
@@ -67,13 +67,13 @@ impl<'a> Parser<'a> {
                 Type::Struct(sid) | Type::StructMut(sid) | Type::StructRef(sid) => sid,
                 _ => return None,
             };
-            ty = field_ty_in(sid, field, self.structs)?;
+            ty = field_ty_in(sid, field, self.tables.structs)?;
         }
         if has_index {
             ty = match ty {
-                Type::Vector(id) | Type::VectorRef(id) => self.ctx.vector_elem(id),
-                Type::Slice(id) | Type::SliceMut(id) => self.ctx.slice_elem(id),
-                Type::ArrayOf(id, _) => self.ctx.array_elem(id),
+                Type::Vector(id) | Type::VectorRef(id) => self.tables.ctx.vector_elem(id),
+                Type::Slice(id) | Type::SliceMut(id) => self.tables.ctx.slice_elem(id),
+                Type::ArrayOf(id, _) => self.tables.ctx.array_elem(id),
                 _ => return None,
             };
         }

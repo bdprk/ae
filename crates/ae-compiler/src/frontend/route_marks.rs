@@ -407,7 +407,7 @@ impl<'a> Parser<'a> {
                 // a call through a `fn(T) -> R` pointer whose id comes from
                 // the closure-signature interner, a different id space, and
                 // closures are never unsafe — no registry check there.
-                if self.ctx.is_unsafe_fn(*id) || self.ctx.is_extern_fn(*id) {
+                if self.tables.ctx.is_unsafe_fn(*id) || self.tables.ctx.is_extern_fn(*id) {
                     return true;
                 }
                 args.iter().any(|arg| match arg {

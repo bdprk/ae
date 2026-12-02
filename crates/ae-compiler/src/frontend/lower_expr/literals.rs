@@ -19,7 +19,7 @@ impl<'a> Parser<'a> {
                 if name == "Self" {
                     // `Self { .. }` inside a concrete impl body builds
                     // the impl target's struct layout.
-                    match self.impl_self {
+                    match self.sig.impl_self {
                         Some(Type::Struct(sid)) => sid,
                         _ => return Err(self.fail("'Self' does not name a struct here; write the struct's name")),
                     }
@@ -28,11 +28,11 @@ impl<'a> Parser<'a> {
                     // name the registry does not hold (a mutant, or a
                     // name bound only as a value): the typed route
                     // reads it as a variable, so report the same.
-                    match self.struct_names.get(name) {
+                    match self.tables.struct_names.get(name) {
                         Some(&sid) => sid,
-                        None if self.generics.struct_names.contains_key(name) => {
-                            let gid = self.generics.struct_names[name];
-                            let gdef = self.generics.struct_defs[gid].clone();
+                        None if self.tables.generics.struct_names.contains_key(name) => {
+                            let gid = self.tables.generics.struct_names[name];
+                            let gdef = self.tables.generics.struct_defs[gid].clone();
                             let mut field_vals: Vec<Option<(Expr, Type)>> = vec![None; gdef.fields.len()];
                             let mut inferred: Vec<Option<Type>> = vec![None; gdef.params.len()];
                             let mut has_closure = false;
@@ -53,7 +53,7 @@ impl<'a> Parser<'a> {
                                     let (slit, env_info) = self.materialize_closure_struct_lit(cid, None, field.value.range.start)?;
                                     val = slit;
                                     actual = Type::Struct(env_info.env_sid);
-                                } else if matches!(actual, Type::Struct(env_sid) if self.generics.closure_envs.contains_key(&env_sid)) {
+                                } else if matches!(actual, Type::Struct(env_sid) if self.tables.generics.closure_envs.contains_key(&env_sid)) {
                                     has_closure = true;
                                 }
                                 if let Payload::Param(tp_idx) = gdef.fields[pos].1
@@ -69,16 +69,16 @@ impl<'a> Parser<'a> {
                             let args: Vec<Type> = inferred.into_iter().collect::<Option<Vec<_>>>()
                                 .ok_or_else(|| self.error_at(target.range.start, &format!("cannot infer type arguments for generic struct '{name}'")))?;
                             let sid = self.instantiate_struct(gid, args, target.range.start)?;
-                            let mut values: Vec<Option<Expr>> = vec![None; self.structs[sid].fields.len()];
+                            let mut values: Vec<Option<Expr>> = vec![None; self.tables.structs[sid].fields.len()];
                             for (pos, entry) in field_vals.into_iter().enumerate() {
                                 if let Some((val, actual)) = entry {
-                                    let expected = self.structs[sid].fields[pos].1;
-                                    self.check_field_value_type(&self.structs[sid].fields[pos].0.clone(), expected, actual, None)?;
+                                    let expected = self.tables.structs[sid].fields[pos].1;
+                                    self.check_field_value_type(&self.tables.structs[sid].fields[pos].0.clone(), expected, actual, None)?;
                                     if self.is_owned(actual)
                                         && let Expr::Variable(slot, ..) = &val
                                     {
                                         self.check_variable_move(*slot)?;
-                                        self.moved.insert(*slot);
+                                        self.legacy_borrow.moved.insert(*slot);
                                     }
                                     values[pos] = Some(val);
                                 }
@@ -101,7 +101,7 @@ impl<'a> Parser<'a> {
                 } else {
                     // The typed route instantiates a generic struct
                     // literal on first sight; do the same here.
-                    let &gid = self.generics.struct_names.get(name)
+                    let &gid = self.tables.generics.struct_names.get(name)
                         .ok_or_else(|| self.fail(&format!("'{name}' is not a generic struct")))?;
                     // A struct literal may name structs (even nested
                     // generic instances) as type arguments, which the
@@ -123,14 +123,14 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.error_at(target.range.start, "this construction form is not supported by the body route")),
         };
-        if self.structs[sid].file != self.file && !self.structs[sid].public {
-            let (name, file) = (self.structs[sid].name.clone(), self.structs[sid].file.clone());
+        if self.tables.structs[sid].file != self.cursor.file && !self.tables.structs[sid].public {
+            let (name, file) = (self.tables.structs[sid].name.clone(), self.tables.structs[sid].file.clone());
             return Err(self.error_at(target.range.start, &format!("struct '{name}' is private to {file} (mark it 'pub' to export it)")));
         }
-        let mut values: Vec<Option<Expr>> = (0..self.structs[sid].fields.len()).map(|_| None).collect();
+        let mut values: Vec<Option<Expr>> = (0..self.tables.structs[sid].fields.len()).map(|_| None).collect();
         for field in fields {
-            let next = self.tokens.partition_point(|token| token.offset < field.name_range.end);
-            let (slot, expected) = self.constructor_field(sid, &field.name, &values, Some(self.tokens[next].offset))?;
+            let next = self.cursor.tokens.partition_point(|token| token.offset < field.name_range.end);
+            let (slot, expected) = self.constructor_field(sid, &field.name, &values, Some(self.cursor.tokens[next].offset))?;
             // B2: an empty vector literal in a struct field takes its
             // element type from the declared field type.
             let (value, actual) = if let ExpressionKind::Vector(elements) = &field.value.kind
@@ -152,7 +152,7 @@ impl<'a> Parser<'a> {
                 && let Expr::Variable(slot, ..) = &value {
                     self.seek_scalar_offset(field.value.range.end);
                     self.check_variable_move(*slot)?;
-                    self.moved.insert(*slot);
+                    self.legacy_borrow.moved.insert(*slot);
                 }
             values[slot] = Some(value);
         }
@@ -182,12 +182,12 @@ impl<'a> Parser<'a> {
         let eid = match &base.kind {
             ExpressionKind::Atom(Kind::Ident(enum_name)) => {
                 if enum_name == "Self" {
-                    match self.impl_self {
+                    match self.sig.impl_self {
                         Some(Type::Enum(_, eid)) => eid,
                         _ => return Ok(None),
                     }
                 } else {
-                    match self.enum_names.get(enum_name) {
+                    match self.tables.enum_names.get(enum_name) {
                         Some(&eid) => eid,
                         None => return Ok(None),
                     }
@@ -205,7 +205,7 @@ impl<'a> Parser<'a> {
                 if let Some(eid) = self.cached_enum_specialization(name, arguments) {
                     eid
                 } else {
-                    let Some(&gid) = self.generics.names.get(name) else {
+                    let Some(&gid) = self.tables.generics.names.get(name) else {
                         return Ok(None);
                     };
                     let args = if let Some(shapes) = self.loose_shape_arguments(arguments) {
@@ -232,7 +232,7 @@ impl<'a> Parser<'a> {
             }
             _ => return Ok(None),
         };
-        let def = self.enums[eid].clone();
+        let def = self.tables.enums[eid].clone();
         let Some((vidx, fields)) = def.variant_payload(vname) else {
             return Ok(None);
         };
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
             let (value, actual) = self.coerce_to_fn(raw, raw_ty, *field, &format!("payload {} of '{}::{}'", index + 1, def.name, vname))?;
             if !self.matches_value_type(*field, actual, Some(&argument.range)) {
                 self.seek_scalar_offset(argument.range.end);
-                return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.ctx))));
+                return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.tables.ctx))));
             }
             // An owned field cannot be moved out of its struct into a
             // payload: the struct owns its fields as a whole, and the payload
@@ -284,7 +284,7 @@ impl<'a> Parser<'a> {
             if self.is_owned(actual)
                 && let Expr::Variable(slot, ..) = &value {
                     self.check_variable_move(*slot)?;
-                    self.moved.insert(*slot);
+                    self.legacy_borrow.moved.insert(*slot);
                 }
             values.push(value);
         }
@@ -318,7 +318,7 @@ pub(in crate::frontend) fn resolve_field_chain(
                 node = base;
             }
             ExpressionKind::Atom(Kind::Ident(root)) => {
-                let &(slot, _, root_ty) = parser.names.get(root).ok_or_else(|| {
+                let &(slot, _, root_ty) = parser.bindings.names.get(root).ok_or_else(|| {
                     parser.error_at(node.range.start, &format!("unknown variable '{root}'")).with_code("E0101")
                 })?;
                 fields.reverse();
@@ -329,12 +329,12 @@ pub(in crate::frontend) fn resolve_field_chain(
                         Type::Struct(sid) | Type::StructMut(sid) | Type::StructRef(sid) => sid,
                         other => {
                             return Err(parser.error_at(range.start, &format!(
-                                "only a struct has fields, found {}", other.name(parser.ctx),
+                                "only a struct has fields, found {}", other.name(parser.tables.ctx),
                             )));
                         }
                     };
-                    let fty = field_ty_in(sid, &name, parser.structs).ok_or_else(|| {
-                        parser.error_at(range.start, &format!("struct '{}' has no field '{name}'", parser.structs[sid].name))
+                    let fty = field_ty_in(sid, &name, parser.tables.structs).ok_or_else(|| {
+                        parser.error_at(range.start, &format!("struct '{}' has no field '{name}'", parser.tables.structs[sid].name))
                     })?;
                     path.push((name, fty));
                     current = fty;

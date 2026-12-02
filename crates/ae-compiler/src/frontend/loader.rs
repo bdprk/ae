@@ -126,9 +126,9 @@ struct RecoveryState {
 }
 impl RecoveryState {
     fn capture(parser: &Parser<'_>) -> Self {
-        Self { functions: parser.functions.clone(), structs: parser.structs.clone(),
-            struct_names: parser.struct_names.clone(), enums: parser.enums.clone(),
-            enum_names: parser.enum_names.clone(), generics: parser.generics.clone(), ctx: parser.ctx.clone(), ids: parser.id_order.clone() }
+        Self { functions: parser.tables.functions.clone(), structs: parser.tables.structs.clone(),
+            struct_names: parser.tables.struct_names.clone(), enums: parser.tables.enums.clone(),
+            enum_names: parser.tables.enum_names.clone(), generics: parser.tables.generics.clone(), ctx: parser.tables.ctx.clone(), ids: parser.tables.id_order.clone() }
     }
 
     fn check_bodies(&self, file: &str, source: &str, tokens: Rc<Vec<Token>>) -> Vec<ae_span::Diagnostic> {
@@ -157,7 +157,7 @@ impl RecoveryState {
                         let (mut functions, mut structs, mut struct_names, mut enums, mut enum_names, mut generics, mut ctx) =
                             (self.functions.clone(), self.structs.clone(), self.struct_names.clone(), self.enums.clone(), self.enum_names.clone(), self.generics.clone(), self.ctx.clone());
                         let mut parser = make_parser(file, source, Rc::clone(&replay_tokens), &mut functions, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx);
-                        parser.pos = index + 2;
+                        parser.cursor.pos = index + 2;
                         let diagnostic = match parser.function_rest(depth == 0 && name == "main", id) {
                             Ok(_) => break,
                             Err(diagnostic) => diagnostic,

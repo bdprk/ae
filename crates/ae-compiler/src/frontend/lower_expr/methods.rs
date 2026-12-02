@@ -21,10 +21,10 @@ impl<'a> Parser<'a> {
         // of the receiver slot with a mutable borrow in the same
         // statement is the typed route's rejection.
         if let ExpressionKind::Atom(Kind::Ident(receiver_name)) = &base.kind
-            && let Some(&(receiver_slot, _, receiver_ty)) = self.names.get(receiver_name) {
+            && let Some(&(receiver_slot, _, receiver_ty)) = self.bindings.names.get(receiver_name) {
             for argument in arguments {
                 if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
-                    && self.names.get(name).is_some_and(|&(argument_slot, ..)| argument_slot == receiver_slot)
+                    && self.bindings.names.get(name).is_some_and(|&(argument_slot, ..)| argument_slot == receiver_slot)
                     && (*mutable || matches!(receiver_ty, Type::StructMut(_))) {
                         let message = if *mutable {
                             format!("cannot borrow '{name}' mutably while it is borrowed in this statement")
@@ -37,7 +37,7 @@ impl<'a> Parser<'a> {
         }
         if let Some(int_method) = IntMethodKind::from_name(method_name) {
             let (receiver_expr, receiver_ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
-                let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
+                let &(slot, _, ty) = self.bindings.names.get(receiver).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
                 })?;
                 self.seek_scalar_offset(base.range.start);
@@ -49,7 +49,7 @@ impl<'a> Parser<'a> {
             };
             let Type::Int(width) = receiver_ty else {
                 self.seek_scalar_offset(callee.range.end);
-                return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.ctx))));
+                return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.tables.ctx))));
             };
             if int_method == IntMethodKind::CheckedNeg && !width.signed() {
                 self.seek_scalar_offset(callee.range.end);
@@ -80,7 +80,7 @@ impl<'a> Parser<'a> {
             let (line, column) = self.position();
             let result_ty = if int_method.is_checked() {
                 let eid = self.instantiate_enum(0, vec![Type::Int(width)], callee.range.end)?;
-                Type::Enum(self.enums[eid].name, eid)
+                Type::Enum(self.tables.enums[eid].name, eid)
             } else {
                 Type::Int(width)
             };
@@ -118,15 +118,15 @@ impl<'a> Parser<'a> {
         {
             let (operand, ty) = self.lower_scalar_body_expression(base, slots)?;
             if let Type::Ptr(id) | Type::PtrMut(id) = ty {
-                let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
-                let method_offset = self.tokens[method].offset;
+                let method = self.cursor.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
+                let method_offset = self.cursor.tokens[method].offset;
                 self.check_pointer_deref(method_offset)?;
                 self.seek_scalar_offset(expression.range.end);
                 let (line, column) = self.position();
                 // An owned pointee reads as a view (ADR-0245
                 // stage 2): the header must not gain a second
                 // owner through a value copy.
-                let pointee = self.ctx.ptr_pointee(id);
+                let pointee = self.tables.ctx.ptr_pointee(id);
                 let ty = match pointee {
                     Type::String => Type::StrView,
                     Type::Vector(id) => Type::VectorRef(id),
@@ -157,13 +157,13 @@ impl<'a> Parser<'a> {
         // calls `resolve_inherent_method` answers, so this path
         // and the gate agree.
         if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind
-            && let Some(&(slot, _, ty)) = self.names.get(receiver)
+            && let Some(&(slot, _, ty)) = self.bindings.names.get(receiver)
                 && !matches!(ty, Type::Ptr(_) | Type::PtrMut(_)) {
                     if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, ty) {
                         return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots).map(Some);
                     }
                     if let Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) = ty
-                        && let Some((_, fty)) = self.structs[sid].fields.iter().find(|(f, _)| f == method_name).cloned()
+                        && let Some((_, fty)) = self.tables.structs[sid].fields.iter().find(|(f, _)| f == method_name).cloned()
                     {
                         if matches!(fty, Type::Fn(_)) {
                             let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
@@ -173,7 +173,7 @@ impl<'a> Parser<'a> {
                                 return Ok(Some((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret)));
                             }
                         } else if let Type::Struct(env_sid) = fty
-                            && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
+                            && let Some(env) = self.tables.generics.closure_envs.get(&env_sid).cloned()
                         {
                             let (callee_expr, _) = self.lower_scalar_body_expression(callee, slots)?;
                             let (mut args, ret) = self.lower_fn_sig_call_args(method_name, env.sig, expression, arguments, slots)?;
@@ -200,17 +200,17 @@ impl<'a> Parser<'a> {
                     };
                     if let Some((sid, is_enum)) = sid {
                         let origin = if is_enum {
-                            self.generics.enum_origin.get(&sid).cloned()
+                            self.tables.generics.enum_origin.get(&sid).cloned()
                         } else {
-                            self.generics.struct_origin.get(&sid).cloned()
+                            self.tables.generics.struct_origin.get(&sid).cloned()
                         };
                         if let Some((gid, origin_args)) = origin {
                             let template = if is_enum {
-                                self.generics.defs[gid].name.clone()
+                                self.tables.generics.defs[gid].name.clone()
                             } else {
-                                self.generics.struct_defs[gid].name.clone()
+                                self.tables.generics.struct_defs[gid].name.clone()
                             };
-                            let Some(gimpl) = self.generics.generic_impls.get(&template).cloned() else {
+                            let Some(gimpl) = self.tables.generics.generic_impls.get(&template).cloned() else {
                                 return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'")));
                             };
                             let mut names: Vec<String> = gimpl.methods.iter().map(|m| m.name.clone()).collect();
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                             };
                             if mdef.receiver.is_some() {
                                 let (id, params, ret) = self.instantiate_impl_method(&template, method_name, sid, gid, &origin_args, expression.range.start)?;
-                                let signature = Signature { id, params, ret, file: self.file.clone(), public: true, extern_c: false };
+                                let signature = Signature { id, params, ret, file: self.cursor.file.clone(), public: true, extern_c: false };
                                 return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots).map(Some);
                             }
                             return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")));
@@ -245,18 +245,18 @@ impl<'a> Parser<'a> {
                         }
                         let type_name = match ty {
                             Type::Enum(name, _) => name.to_owned(),
-                            _ => self.structs[sid].name.clone(),
+                            _ => self.tables.structs[sid].name.clone(),
                         };
                         // The table knows the method but its entry
                         // declares no receiver: a value call is the
                         // typed route's associated-function error,
                         // not a missing method.
-                        if self.generics.inherent.get(&format!("{type_name}#{method_name}"))
+                        if self.tables.generics.inherent.get(&format!("{type_name}#{method_name}"))
                             .is_some_and(|definition| definition.receiver.is_none())
                         {
                             return Err(self.error_at(callee.range.end, &format!("'{type_name}::{method_name}' is an associated function, so it takes no receiver; call it as '{type_name}::{method_name}(...)'")));
                         }
-                        let mut names: Vec<String> = self.generics.inherent.keys()
+                        let mut names: Vec<String> = self.tables.generics.inherent.keys()
                             .filter(|key| key.starts_with(&format!("{type_name}#")))
                             .filter_map(|key| key.split('#').nth(1).map(|name| name.to_owned()))
                             .collect();
@@ -266,14 +266,14 @@ impl<'a> Parser<'a> {
                         }
                         return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no method '{method_name}'; it has {}", names.join(", "))));
                     }
-                    return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
+                    return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.tables.ctx))));
                 }
         // The receiver's slot comes from `names`: a pointer binding
         // the resolver could not spell yet (the result of
         // `buf.offset(1)`, say) still has an authoritative slot by
         // the time this statement lowers.
         let (operand, ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
-            let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
+            let &(slot, _, ty) = self.bindings.names.get(receiver).ok_or_else(|| {
                 self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
             })?;
             self.seek_scalar_offset(base.range.start);
@@ -283,17 +283,17 @@ impl<'a> Parser<'a> {
             self.lower_scalar_body_expression(base, slots)?
         };
         let (Type::Ptr(id) | Type::PtrMut(id)) = ty else {
-            return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
+            return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.tables.ctx))));
         };
-        let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
-        let method_offset = self.tokens[method].offset;
+        let method = self.cursor.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
+        let method_offset = self.cursor.tokens[method].offset;
         // `offset(n)` / `byte_offset(n)` (ADR-0209 step A): the
         // address moves by n elements or n bytes, the result is
         // the same pointer type. The gate's marks admitted only
         // these three names, so anything else is `deref`'s
         // diagnostic below.
         if method_name == "offset" || method_name == "byte_offset" {
-            if self.unsafe_depth == 0 {
+            if self.guards.unsafe_depth == 0 {
                 return Err(self.error_at(method_offset, "pointer arithmetic requires 'unsafe'"));
             }
             let [count] = arguments.as_slice() else {
@@ -330,7 +330,7 @@ impl<'a> Parser<'a> {
         self.check_pointer_deref(method_offset)?;
         self.seek_scalar_offset(expression.range.end);
         let (line, column) = self.position();
-        let pointee = self.ctx.ptr_pointee(id);
+        let pointee = self.tables.ctx.ptr_pointee(id);
         let ty = match pointee {
             Type::String => Type::StrView,
             Type::Vector(id) => Type::VectorRef(id),
@@ -399,14 +399,14 @@ impl<'a> Parser<'a> {
     pub(super) fn chain_return_type(&self, base: &ae_syntax::expression::Expression) -> Option<Type> {
         use ae_syntax::expression::ExpressionKind;
         match &base.kind {
-            ExpressionKind::Atom(Kind::Ident(name)) => self.names.get(name).map(|&(_, _, ty)| ty),
+            ExpressionKind::Atom(Kind::Ident(name)) => self.bindings.names.get(name).map(|&(_, _, ty)| ty),
             ExpressionKind::Call { callee, arguments } => match &callee.kind {
                 ExpressionKind::Qualified { base: target, name: method } => {
                     let type_name = match &target.kind {
                         ExpressionKind::Atom(Kind::Ident(name)) => {
                             if name == "Self" {
-                                match self.impl_self {
-                                    Some(Type::Struct(sid)) => self.structs[sid].name.clone(),
+                                match self.sig.impl_self {
+                                    Some(Type::Struct(sid)) => self.tables.structs[sid].name.clone(),
                                     Some(Type::Enum(name, _)) => name.to_owned(),
                                     _ => return None,
                                 }
@@ -417,7 +417,7 @@ impl<'a> Parser<'a> {
                         _ => return None,
                     };
                     let key = format!("{type_name}#{method}");
-                    let def = self.generics.inherent.get(&key)?;
+                    let def = self.tables.generics.inherent.get(&key)?;
                     if def.receiver.is_some() || arguments.len() != def.signature.params.len() {
                         return None;
                     }
@@ -437,7 +437,7 @@ impl<'a> Parser<'a> {
                 // A direct call root (`make().area()`): the function's
                 // declared return types the chain.
                 ExpressionKind::Atom(Kind::Ident(name)) => {
-                    let signature = self.functions.get(name)?;
+                    let signature = self.tables.functions.get(name)?;
                     (arguments.len() == signature.params.len()).then_some(signature.ret)
                 }
                 _ => None,
@@ -459,14 +459,14 @@ impl<'a> Parser<'a> {
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         match name {
             "ptr_write" => {
-                if arguments.len() != 2 || self.unsafe_depth == 0 {
+                if arguments.len() != 2 || self.guards.unsafe_depth == 0 {
                     return Ok(None);
                 }
                 let (pointer, pointer_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                 let Type::PtrMut(pointee_id) = pointer_ty else {
                     return Ok(None);
                 };
-                let pointee = self.ctx.ptr_pointee(pointee_id);
+                let pointee = self.tables.ctx.ptr_pointee(pointee_id);
                 let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                 if value_ty != pointee {
                     return Ok(None);
@@ -474,21 +474,21 @@ impl<'a> Parser<'a> {
                 if self.is_owned(value_ty)
                     && let Expr::Variable(slot, ..) = &value {
                         self.check_variable_move(*slot)?;
-                        self.moved.insert(*slot);
+                        self.legacy_borrow.moved.insert(*slot);
                     }
                 self.seek_scalar_offset(expression.range.end);
                 let (line, column) = self.position();
                 Ok(Some((Expr::PtrWrite(Box::new(pointer), Box::new(value), pointee, line, column), Type::Int(IntTy::I64))))
             }
             "ptr_drop_in_place" => {
-                if arguments.len() != 1 || self.unsafe_depth == 0 {
+                if arguments.len() != 1 || self.guards.unsafe_depth == 0 {
                     return Ok(None);
                 }
                 let (pointer, pointer_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                 let Type::PtrMut(pointee_id) = pointer_ty else {
                     return Ok(None);
                 };
-                let pointee = self.ctx.ptr_pointee(pointee_id);
+                let pointee = self.tables.ctx.ptr_pointee(pointee_id);
                 self.seek_scalar_offset(expression.range.end);
                 let (line, column) = self.position();
                 Ok(Some((Expr::PtrDropInPlace(Box::new(pointer), pointee, line, column), Type::Int(IntTy::I64))))
@@ -503,7 +503,7 @@ impl<'a> Parser<'a> {
                 }
                 self.seek_scalar_offset(expression.range.end);
                 let (line, column) = self.position();
-                let ty = Type::Vector(self.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
+                let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
                 Ok(Some((Expr::Bytes(Box::new(value), line, column), ty)))
             }
             _ => Ok(None),
@@ -542,7 +542,7 @@ impl<'a> Parser<'a> {
                 return Err(self.fail("tokenize expects a string variable or a string field of a struct variable (the cursor borrows its base)"));
             }
         };
-        if self.moved.contains(&vid) {
+        if self.legacy_borrow.moved.contains(&vid) {
             self.seek_scalar_offset(arguments[0].range.start);
             return Err(moved_value_hint(self.binding_label(
                 self.fail("cannot tokenize a moved string").with_code("E0102"), vid,
@@ -554,9 +554,9 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         self.seek_scalar_offset(expression.range.end);
-        let depth = self.scopes.len();
-        if !self.borrows.iter().any(|&(id, _, _)| id == vid) {
-            self.borrows.push((vid, depth, BorrowKind::View));
+        let depth = self.bindings.scopes.len();
+        if !self.legacy_borrow.borrows.iter().any(|&(id, _, _)| id == vid) {
+            self.legacy_borrow.borrows.push((vid, depth, BorrowKind::View));
         }
         Ok(Some((Expr::Tokens(vid, field, Box::new(sep), line, col), Type::Tokens)))
     }

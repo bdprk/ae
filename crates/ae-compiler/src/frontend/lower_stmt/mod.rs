@@ -74,7 +74,7 @@ impl<'a> Parser<'a> {
                 ) {
                     self.seek_scalar_offset(argument.range.end);
                     return Err(self
-                        .fail(&format!("cannot print a value of type {}", ty.name(self.ctx)))
+                        .fail(&format!("cannot print a value of type {}", ty.name(self.tables.ctx)))
                         .with_code("E0206"));
                 }
                 Statement::Print(Printed::Expr(value))
@@ -137,8 +137,8 @@ impl<'a> Parser<'a> {
                 // calls are valid bare statements; all others must end with '?'.
                 let (expr, ty) = self.lower_scalar_body_expression(value, slots)?;
                 if ty == Type::Unit {
-                    let slot = self.next_var;
-                    self.next_var += 1;
+                    let slot = self.bindings.next_var;
+                    self.bindings.next_var += 1;
                     Statement::Declare(slot, expr)
                 } else {
                     return Err(self.fail(
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
             }
             StatementKind::Break | StatementKind::Continue => {
                 let is_break = matches!(statement.kind, StatementKind::Break);
-                if self.loop_depth == 0 {
+                if self.guards.loop_depth == 0 {
                     self.seek_scalar_offset(statement.range.start);
                     let keyword = if is_break { "break" } else { "continue" };
                     return Err(self.fail(&format!("'{keyword}' outside of a loop")));
@@ -174,7 +174,7 @@ impl<'a> Parser<'a> {
                 if is_break {
                     Statement::Break
                 } else {
-                    Statement::Continue(self.loop_labels.last().copied().flatten())
+                    Statement::Continue(self.guards.loop_labels.last().copied().flatten())
                 }
             }
             _ => {

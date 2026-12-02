@@ -15,30 +15,30 @@ impl<'a> Parser<'a> {
         if RESERVED.contains(&binding.as_str()) {
             return Err(self.fail(&format!("'{binding}' is a built-in name and cannot be a loop variable")));
         }
-        if self.names.contains_key(binding) {
+        if self.bindings.names.contains_key(binding) {
             return Err(self.duplicate_binding_error(binding));
         }
         let start = self.lower_scalar_range_bound(start, slots)?;
         let end = self.lower_scalar_range_bound(end, slots)?;
-        if self.loop_depth >= 64 {
+        if self.guards.loop_depth >= 64 {
             return Err(self.fail("loop nesting limit exceeded (64)"));
         }
         let (line, column) = self.position();
-        let end_slot = self.next_var;
+        let end_slot = self.bindings.next_var;
         let slot = end_slot + 1;
-        self.next_var += 2;
-        let label = self.next_label;
-        self.next_label += 1;
+        self.bindings.next_var += 2;
+        let label = self.guards.next_label;
+        self.guards.next_label += 1;
         let def = self.resolved_definition(
             self.resolved_expressions().scalar_definitions.get(&binding_range.start),
             binding_range.start, binding)?;
         slots.insert(def, (slot, Type::Int(IntTy::I64)));
-        self.names.insert(binding.clone(), (slot, false, Type::Int(IntTy::I64)));
-        let base = self.scopes.len();
-        let moved_before = self.moved.clone();
+        self.bindings.names.insert(binding.clone(), (slot, false, Type::Int(IntTy::I64)));
+        let base = self.bindings.scopes.len();
+        let moved_before = self.legacy_borrow.moved.clone();
         let body = self.lower_scalar_loop_body(body, slots, Some(label));
         slots.remove(&def);
-        self.names.remove(binding);
+        self.bindings.names.remove(binding);
         let body = body?;
         // The body runs again: a value moved out of an outer variable must be
         // re-initialized before the body ends (the typed route's ADR-20 rule,
@@ -63,7 +63,7 @@ impl<'a> Parser<'a> {
         if RESERVED.contains(&binding.as_str()) {
             return Err(self.fail(&format!("'{binding}' is a built-in name and cannot be a loop variable")));
         }
-        if self.names.contains_key(binding) {
+        if self.bindings.names.contains_key(binding) {
             return Err(self.duplicate_binding_error(binding));
         }
         let (iterable_value, ty) = self.lower_scalar_body_expression(iterable, slots)?;
@@ -158,7 +158,7 @@ impl<'a> Parser<'a> {
             return Err(self.fail(&format!("'{method_label}' must return Option[i64]")));
         };
         let item_ty = Type::Int(IntTy::I64);
-        let option_ok = self.enums.get(eid).is_some_and(|def| {
+        let option_ok = self.tables.enums.get(eid).is_some_and(|def| {
             def.variants.len() == 2
                 && def.variants[0].0 == "Some"
                 && matches!(def.variants[0].1.as_slice(), [Type::Int(IntTy::I64)])
@@ -168,47 +168,47 @@ impl<'a> Parser<'a> {
         if !option_ok {
             return Err(self.fail(&format!("'{method_label}' must return Option[i64]")));
         }
-        if self.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
+        if self.guards.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
         // A mutable bare variable is the iterator itself; anything else
         // moves into a compiler-generated mutable slot.
         let source_slot = match &iterable {
             Expr::Variable(id, ty, _, _) if *ty == range_ty
-                && self.names.values().any(|&(slot, mutable, _)| slot == *id && mutable) => Some(*id),
+                && self.bindings.names.values().any(|&(slot, mutable, _)| slot == *id && mutable) => Some(*id),
             _ => None,
         };
         let range_slot = match source_slot {
             Some(id) => id,
             None => {
-                let slot = self.next_var;
-                self.next_var += 1;
+                let slot = self.bindings.next_var;
+                self.bindings.next_var += 1;
                 let moved_source = match &iterable {
                     Expr::Variable(id, ty, ..) if self.is_owned(*ty) => Some(*id),
                     _ => None,
                 };
                 result.push(Statement::Declare(slot, iterable));
-                if let Some(id) = moved_source { self.moved.insert(id); }
+                if let Some(id) = moved_source { self.legacy_borrow.moved.insert(id); }
                 slot
             }
         };
-        let item_slot = self.next_var; self.next_var += 1;
-        let var = self.next_var; self.next_var += 1;
-        self.loop_depth += 1;
-        let base = self.scopes.len();
-        let moved_before = self.moved.clone();
-        self.scopes.push(vec![(item_slot, option_ty), (var, item_ty)]);
-        self.loop_scopes.push(self.scopes.len());
-        self.loop_labels.push(None);
-        self.names.insert(var_name.to_owned(), (var, false, item_ty));
+        let item_slot = self.bindings.next_var; self.bindings.next_var += 1;
+        let var = self.bindings.next_var; self.bindings.next_var += 1;
+        self.guards.loop_depth += 1;
+        let base = self.bindings.scopes.len();
+        let moved_before = self.legacy_borrow.moved.clone();
+        self.bindings.scopes.push(vec![(item_slot, option_ty), (var, item_ty)]);
+        self.guards.loop_scopes.push(self.bindings.scopes.len());
+        self.guards.loop_labels.push(None);
+        self.bindings.names.insert(var_name.to_owned(), (var, false, item_ty));
         if let Some(id) = source_slot {
-            self.borrows.push((id, self.scopes.len(), BorrowKind::Container));
+            self.legacy_borrow.borrows.push((id, self.bindings.scopes.len(), BorrowKind::Container));
         }
         let body = lower_body(self, var, item_ty);
-        self.loop_labels.pop();
-        self.loop_scopes.pop();
-        self.scopes.pop().unwrap();
-        self.loop_depth -= 1;
-        self.names.remove(var_name);
-        if let Some(id) = source_slot { self.borrows.retain(|&(bid, _, _)| bid != id); }
+        self.guards.loop_labels.pop();
+        self.guards.loop_scopes.pop();
+        self.bindings.scopes.pop().unwrap();
+        self.guards.loop_depth -= 1;
+        self.bindings.names.remove(var_name);
+        if let Some(id) = source_slot { self.legacy_borrow.borrows.retain(|&(bid, _, _)| bid != id); }
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
         let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty);
@@ -249,23 +249,23 @@ impl<'a> Parser<'a> {
             Expr::Variable(id, Type::Tokens, _, _) => *id,
             _ => return Err(self.fail("for-in over a token cursor needs a bare cursor variable: bind it first, e.g. let toks = tokens(text, \" \");")),
         };
-        if self.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
+        if self.guards.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
         let (line, col) = self.position();
-        let var = self.next_var; self.next_var += 1;
-        let label = self.next_label; self.next_label += 1;
-        self.loop_depth += 1;
-        let base = self.scopes.len();
-        let moved_before = self.moved.clone();
-        self.scopes.push(vec![(var, Type::StrView)]);
-        self.loop_scopes.push(self.scopes.len());
-        self.loop_labels.push(Some(label));
-        self.names.insert(var_name.to_owned(), (var, false, Type::StrView));
+        let var = self.bindings.next_var; self.bindings.next_var += 1;
+        let label = self.guards.next_label; self.guards.next_label += 1;
+        self.guards.loop_depth += 1;
+        let base = self.bindings.scopes.len();
+        let moved_before = self.legacy_borrow.moved.clone();
+        self.bindings.scopes.push(vec![(var, Type::StrView)]);
+        self.guards.loop_scopes.push(self.bindings.scopes.len());
+        self.guards.loop_labels.push(Some(label));
+        self.bindings.names.insert(var_name.to_owned(), (var, false, Type::StrView));
         let body = lower_body(self, var, Type::StrView);
-        self.loop_labels.pop();
-        self.loop_scopes.pop();
-        self.scopes.pop().unwrap();
-        self.loop_depth -= 1;
-        self.names.remove(var_name);
+        self.guards.loop_labels.pop();
+        self.guards.loop_scopes.pop();
+        self.bindings.scopes.pop().unwrap();
+        self.guards.loop_depth -= 1;
+        self.bindings.names.remove(var_name);
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
         result.push(Statement::ForTokens(cursor, var, body, label, line, col));
@@ -284,25 +284,25 @@ impl<'a> Parser<'a> {
         // element access going through the pointer.
         let (v_id, elem_ty, by_ref, storage_elem, array_len, field) = match (&first, first_ty) {
             (Expr::Variable(id, Type::Vector(vid), _, _), Type::Vector(tid)) if *vid == tid => {
-                let elem = self.ctx.vector_elem(tid);
+                let elem = self.tables.ctx.vector_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (*id, loop_elem, false, elem, None, None)
             }
             (Expr::Variable(id, Type::VectorRef(vid), _, _), Type::VectorRef(tid)) if *vid == tid => {
-                let elem = self.ctx.vector_elem(tid);
+                let elem = self.tables.ctx.vector_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (*id, loop_elem, elem == Type::String, elem, None, None)
             }
             // `for x in slice` iterates a `&[T]` parameter (ADR-0236).
             (Expr::Variable(id, Type::Slice(vid), _, _), Type::Slice(tid)) if *vid == tid => {
-                let elem = self.ctx.slice_elem(tid);
+                let elem = self.tables.ctx.slice_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (*id, loop_elem, false, elem, None, None)
             }
             // The same loop reads a mutable slice (`&mut [T]`, rung 4); the
             // loop variable is a copy/view, so iteration itself never writes.
             (Expr::Variable(id, Type::SliceMut(vid), _, _), Type::SliceMut(tid)) if *vid == tid => {
-                let elem = self.ctx.slice_elem(tid);
+                let elem = self.tables.ctx.slice_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (*id, loop_elem, false, elem, None, None)
             }
@@ -311,7 +311,7 @@ impl<'a> Parser<'a> {
             (Expr::Variable(id, Type::ArrayOf(aid, alen), _, _), Type::ArrayOf(tid, tlen))
                 if *aid == tid && *alen == tlen =>
             {
-                let elem = self.ctx.array_elem(tid);
+                let elem = self.tables.ctx.array_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (*id, loop_elem, false, elem, Some(*alen), None)
             }
@@ -325,37 +325,37 @@ impl<'a> Parser<'a> {
                     Expr::Variable(id, ..) => *id,
                     _ => return Err(self.fail("for-in over a field needs a variable-rooted field (bind the base first)")),
                 };
-                let elem = self.ctx.vector_elem(tid);
+                let elem = self.tables.ctx.vector_elem(tid);
                 let loop_elem = self.loop_element_binding(elem);
                 (root, loop_elem, false, elem, None, Some((base.clone(), fname.clone(), *fty)))
             }
             _ => return Err(self.fail("for-in needs a bare vec, slice or array variable or an int range (start..end)")),
         };
-        if self.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
+        if self.guards.loop_depth >= 64 { return Err(self.fail("loop nesting limit exceeded (64)")); }
         let (line, col) = self.position();
-        let end_var = self.next_var; self.next_var += 1;
-        let counter = self.next_var; self.next_var += 1;
-        let var = self.next_var; self.next_var += 1;
-        let label = self.next_label; self.next_label += 1;
-        self.loop_depth += 1;
-        let base = self.scopes.len();
-        let moved_before = self.moved.clone();
-        self.scopes.push(vec![(var, elem_ty), (counter, Type::Int(IntTy::I64)), (end_var, Type::Int(IntTy::I64))]);
-        self.loop_scopes.push(self.scopes.len());
-        self.loop_labels.push(Some(label));
-        self.names.insert(var_name.to_owned(), (var, false, elem_ty));
+        let end_var = self.bindings.next_var; self.bindings.next_var += 1;
+        let counter = self.bindings.next_var; self.bindings.next_var += 1;
+        let var = self.bindings.next_var; self.bindings.next_var += 1;
+        let label = self.guards.next_label; self.guards.next_label += 1;
+        self.guards.loop_depth += 1;
+        let base = self.bindings.scopes.len();
+        let moved_before = self.legacy_borrow.moved.clone();
+        self.bindings.scopes.push(vec![(var, elem_ty), (counter, Type::Int(IntTy::I64)), (end_var, Type::Int(IntTy::I64))]);
+        self.guards.loop_scopes.push(self.bindings.scopes.len());
+        self.guards.loop_labels.push(Some(label));
+        self.bindings.names.insert(var_name.to_owned(), (var, false, elem_ty));
         // The container is borrowed for the whole loop.
-        let container_depth = self.scopes.len();
-        self.borrows.push((v_id, container_depth, BorrowKind::Container));
+        let container_depth = self.bindings.scopes.len();
+        self.legacy_borrow.borrows.push((v_id, container_depth, BorrowKind::Container));
         let body = lower_body(self, var, elem_ty);
-        self.loop_labels.pop();
-        self.loop_scopes.pop();
-        self.scopes.pop().unwrap();
-        self.loop_depth -= 1;
-        self.names.remove(var_name);
-        self.borrows.retain(|&(id, _, _)| id != v_id);
+        self.guards.loop_labels.pop();
+        self.guards.loop_scopes.pop();
+        self.bindings.scopes.pop().unwrap();
+        self.guards.loop_depth -= 1;
+        self.bindings.names.remove(var_name);
+        self.legacy_borrow.borrows.retain(|&(id, _, _)| id != v_id);
         let mut body = body?;
-        if self.moved.contains(&v_id) { return Err(self.fail("cannot move the vector being iterated (a move of it happens in this loop)")); }
+        if self.legacy_borrow.moved.contains(&v_id) { return Err(self.fail("cannot move the vector being iterated (a move of it happens in this loop)")); }
         self.close_loop_moves(base, moved_before, loop_offset)?;
         // Per-iteration element binding, then the user's body.
         let element = match elem_ty {
@@ -424,14 +424,14 @@ impl<'a> Parser<'a> {
         slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
         label: Option<usize>,
     ) -> Result<Vec<Statement>, ae_span::Diagnostic> {
-        self.loop_depth += 1;
-        self.loop_labels.push(label);
-        let base = self.scopes.len();
-        self.loop_scopes.push(base);
+        self.guards.loop_depth += 1;
+        self.guards.loop_labels.push(label);
+        let base = self.bindings.scopes.len();
+        self.guards.loop_scopes.push(base);
         let result = self.lower_scalar_statements(body, slots);
-        self.loop_scopes.pop();
-        self.loop_labels.pop();
-        self.loop_depth -= 1;
+        self.guards.loop_scopes.pop();
+        self.guards.loop_labels.pop();
+        self.guards.loop_depth -= 1;
         result
     }
 
@@ -466,12 +466,12 @@ impl<'a> Parser<'a> {
     // the next iteration would read a moved-from handle. Without a fixed point
     // over the body (ADR-20) the move is rejected instead of guessed at.
     pub(super) fn close_loop_moves(&mut self, base: usize, before: std::collections::HashSet<usize>, offset: usize) -> Result<(), ae_span::Diagnostic> {
-        let after = std::mem::replace(&mut self.moved, before.clone());
-        let outer: Vec<usize> = self.scopes[..base.min(self.scopes.len())].iter().flatten().map(|&(id, _)| id).collect();
+        let after = std::mem::replace(&mut self.legacy_borrow.moved, before.clone());
+        let outer: Vec<usize> = self.bindings.scopes[..base.min(self.bindings.scopes.len())].iter().flatten().map(|&(id, _)| id).collect();
         for id in &after {
             // Values already moved before the loop are not this body's doing.
             if before.contains(id) || !outer.contains(id) { continue; }
-            let name = self.names.iter().find(|(_, (vid, _, _))| vid == id).map(|(n, _)| n.clone()).unwrap_or_else(|| "?".to_owned());
+            let name = self.bindings.names.iter().find(|(_, (vid, _, _))| vid == id).map(|(n, _)| n.clone()).unwrap_or_else(|| "?".to_owned());
             return Err(self.error_at(offset, &format!("cannot move '{name}' inside a loop body: the next iteration would read it after the move (re-initialize it before the body ends)")));
         }
         // Moves of loop-local values die with the body; nothing to merge.
@@ -480,8 +480,8 @@ impl<'a> Parser<'a> {
 
     // break/continue leave the loop body: only owned values declared inside it die.
     pub(super) fn loop_local_owned(&self) -> Vec<(usize, Type)> {
-        let base = *self.loop_scopes.last().unwrap_or(&0);
-        self.scopes[base.min(self.scopes.len())..].iter().rev().flat_map(|s| s.iter().rev()).filter(|(_, ty)| self.is_owned(*ty)).map(|&(id, ty)| (id, ty)).collect()
+        let base = *self.guards.loop_scopes.last().unwrap_or(&0);
+        self.bindings.scopes[base.min(self.bindings.scopes.len())..].iter().rev().flat_map(|s| s.iter().rev()).filter(|(_, ty)| self.is_owned(*ty)).map(|&(id, ty)| (id, ty)).collect()
     }
 
 }
@@ -494,7 +494,7 @@ impl Parser<'_> {
         match elem {
             Type::String => Type::StrView,
             Type::Vector(inner) => Type::VectorRef(inner),
-            Type::Struct(sid) if !self.structs[sid].is_copy => Type::StructRef(sid),
+            Type::Struct(sid) if !self.tables.structs[sid].is_copy => Type::StructRef(sid),
             other => other,
         }
     }
