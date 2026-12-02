@@ -4,20 +4,20 @@ use super::parser::SharedExpressionEffects;
 
 impl<'a> Parser<'a> {
     pub(super) fn lower_resolved_local(&mut self, name: &str, offset: usize) -> Option<(Expr, Type)> {
-        let (id, _, ty) = *self.names.get(name)?;
+        let (id, _, ty) = *self.bindings.names.get(name)?;
         // An instantiated template parses in a sub-parser whose `subst` is
         // non-empty; that is not a reason to refuse the shared rules. The
         // binding-range identity check below is what proves the offset and
         // the slot name the same local, so the substitution is irrelevant.
-        if self.moved.contains(&id) || self.shadow_ok {
+        if self.legacy_borrow.moved.contains(&id) || self.bindings.shadow_ok {
             return None;
         }
         let definition = self.resolved_expressions().local_bindings.get(&offset)?;
         // Match the resolver's source definition to the active compiler slot.
-        if self.binding_ranges.get(&id)? != definition {
+        if self.bindings.binding_ranges.get(&id)? != definition {
             return None;
         }
-        let token = self.tokens.get(self.tokens.partition_point(|token| token.offset < offset))?;
+        let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < offset))?;
         Some((Expr::Variable(id, ty, token.line, token.column), ty))
     }
 
@@ -90,7 +90,7 @@ impl<'a> Parser<'a> {
             Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
             _ => return None,
         };
-        let (_, ty) = self.structs.get(sid)?.fields.iter().find(|(field, _)| field == name)?;
+        let (_, ty) = self.tables.structs.get(sid)?.fields.iter().find(|(field, _)| field == name)?;
         Some((Expr::Field(Box::new(value), name.clone(), *ty), *ty))
     }
 
@@ -124,20 +124,20 @@ impl<'a> Parser<'a> {
         let ExpressionKind::Qualified { base, name: variant } = &target.kind else {
             return None;
         };
-        let member = self.tokens.partition_point(|token| token.offset < target.range.end).checked_sub(1)?;
-        let offset = self.tokens[member].offset;
+        let member = self.cursor.tokens.partition_point(|token| token.offset < target.range.end).checked_sub(1)?;
+        let offset = self.cursor.tokens[member].offset;
         if !self.resolved_expressions().enum_variants.contains(&offset) {
             return None;
         }
         let eid = match &base.kind {
-            ExpressionKind::Atom(Kind::Ident(name)) => *self.enum_names.get(name)?,
+            ExpressionKind::Atom(Kind::Ident(name)) => *self.tables.enum_names.get(name)?,
             ExpressionKind::Specialization { base, arguments } => {
                 let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else { return None };
                 self.cached_enum_specialization(name, arguments)?
             }
             _ => return None,
         };
-        let def = self.enums.get(eid)?;
+        let def = self.tables.enums.get(eid)?;
         self.require_public("enum", def.name, &def.file, def.public).ok()?;
         let (variant_id, payload) = def.variant_payload(variant)?;
         let (enum_name, payload) = (def.name, payload.to_vec());
@@ -200,11 +200,11 @@ impl<'a> Parser<'a> {
             ExpressionKind::Unit => Some((Expr::Unit, Type::Unit)),
             ExpressionKind::Atom(Kind::Text(value)) => {
                 let offset = expression.range.start;
-                let token = self.tokens.get(self.tokens.partition_point(|token| token.offset < offset))?;
+                let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < offset))?;
                 Some((Expr::StrLit(value.clone(), token.line, token.column), Type::String))
             }
             ExpressionKind::Atom(Kind::Ident(name)) => {
-                let (_, _, ty) = self.names.get(name)?;
+                let (_, _, ty) = self.bindings.names.get(name)?;
                 if !matches!(ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Unit | Type::Closure(_) | Type::Ptr(_) | Type::PtrMut(_)) {
                     return None;
                 }
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                 if effects.moves.contains(&slot) {
                     return None;
                 }
-                let bracket = self.tokens.get(self.tokens.partition_point(|token| token.offset < base.range.end))?;
+                let bracket = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < base.range.end))?;
                 if bracket.kind != Kind::LBracket {
                     return None;
                 }
@@ -231,11 +231,11 @@ impl<'a> Parser<'a> {
                 let index = Box::new(index);
                 match ty {
                     Type::ArrayOf(elem_id, len) => {
-                        let elem_ty = self.ctx.array_elem(elem_id);
+                        let elem_ty = self.tables.ctx.array_elem(elem_id);
                         Some((Expr::Index(slot, len, index, line, column, elem_ty), elem_ty))
                     }
                     Type::Vector(id) | Type::VectorRef(id) => {
-                        let element = self.ctx.vector_elem(id);
+                        let element = self.tables.ctx.vector_elem(id);
                         if element == Type::String {
                             return None;
                         }
@@ -243,7 +243,7 @@ impl<'a> Parser<'a> {
                         if let Type::Vector(inner) = element {
                             Some((Expr::VecIndex(slot, index, line, column, borrowed, element), Type::VectorRef(inner)))
                         } else if let Type::Struct(sid) = element
-                            && !self.structs[sid].is_copy {
+                            && !self.tables.structs[sid].is_copy {
                             Some((Expr::VecIndex(slot, index, line, column, borrowed, element), Type::StructRef(sid)))
                         } else {
                             Some((Expr::VecIndex(slot, index, line, column, borrowed, element), element))
@@ -259,7 +259,7 @@ impl<'a> Parser<'a> {
                     return None;
                 }
                 let sid = match &target.kind {
-                    ExpressionKind::Atom(Kind::Ident(name)) => *self.struct_names.get(name)?,
+                    ExpressionKind::Atom(Kind::Ident(name)) => *self.tables.struct_names.get(name)?,
                     ExpressionKind::Specialization { base, arguments } => {
                         let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else { return None };
                         self.cached_struct_specialization(name, arguments)?
@@ -269,7 +269,7 @@ impl<'a> Parser<'a> {
                 self.lower_shared_struct_fields(sid, fields, remaining, nodes_left, effects)
             }
             ExpressionKind::Vector(elements) => {
-                let token = self.tokens.get(self.tokens.partition_point(|token| token.offset < expression.range.start))?;
+                let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < expression.range.start))?;
                 let (line, column) = (token.line, token.column);
                 let mut elem_ty = None;
                 let mut values = Vec::new();
@@ -285,20 +285,20 @@ impl<'a> Parser<'a> {
                     values.push(value);
                 }
                 let elem = elem_ty.unwrap_or(Type::Int(IntTy::I64));
-                let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
+                let ty = Type::Vector(self.tables.ctx.intern_vector_elem(elem));
                 Some((Expr::VecLit(values, ty, line, column), ty))
             }
             ExpressionKind::AddressCast { binding, binding_range, mutable, pointee } => {
                 remaining.checked_sub(1)?;
                 *nodes_left = nodes_left.checked_sub(1)?;
                 let (operand, ty) = self.lower_resolved_local(binding, binding_range.start)?;
-                let name = self.source.get(pointee.clone())?;
-                if super::types::scalar_type(name)? != ty || (*mutable && !self.names.get(binding)?.1) {
+                let name = self.cursor.source.get(pointee.clone())?;
+                if super::types::scalar_type(name)? != ty || (*mutable && !self.bindings.names.get(binding)?.1) {
                     return None;
                 }
-                let start = self.tokens.partition_point(|token| token.offset < expression.range.start);
-                let token = self.tokens.get(start)?;
-                let id = self.ctx.intern_pointee(ty);
+                let start = self.cursor.tokens.partition_point(|token| token.offset < expression.range.start);
+                let token = self.cursor.tokens.get(start)?;
+                let id = self.tables.ctx.intern_pointee(ty);
                 let ty = if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) };
                 Some((Expr::BorrowAs(Box::new(operand), *mutable, token.line, token.column), ty))
             }
@@ -307,11 +307,11 @@ impl<'a> Parser<'a> {
                 if !matches!(base_type, Type::Ptr(_) | Type::PtrMut(_)) {
                     return None;
                 }
-                let name = self.source.get(pointee.clone())?;
-                let pointee = self.subst.get(name).copied().or_else(|| super::types::scalar_type(name))?;
-                let end = self.tokens.partition_point(|token| token.offset < expression.range.end);
-                let token = self.tokens.get(end)?;
-                let id = self.ctx.intern_pointee(pointee);
+                let name = self.cursor.source.get(pointee.clone())?;
+                let pointee = self.sig.subst.get(name).copied().or_else(|| super::types::scalar_type(name))?;
+                let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+                let token = self.cursor.tokens.get(end)?;
+                let id = self.tables.ctx.intern_pointee(pointee);
                 let ty = if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) };
                 Some((Expr::PtrCast(Box::new(operand), *mutable, id, token.line, token.column), ty))
             }
@@ -322,8 +322,8 @@ impl<'a> Parser<'a> {
             ExpressionKind::Call { callee, arguments } => {
                 if matches!(callee.kind, ExpressionKind::Qualified { .. }) {
                     if let Some(last) = arguments.last() {
-                        let next = self.tokens.partition_point(|token| token.offset < last.range.end);
-                        if self.tokens.get(next)?.kind != Kind::RParen {
+                        let next = self.cursor.tokens.partition_point(|token| token.offset < last.range.end);
+                        if self.cursor.tokens.get(next)?.kind != Kind::RParen {
                             return None;
                         }
                     }
@@ -336,14 +336,14 @@ impl<'a> Parser<'a> {
                 let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
                     return None;
                 };
-                if self.names.contains_key(name) || RESERVED.contains(&name.as_str()) {
+                if self.bindings.names.contains_key(name) || RESERVED.contains(&name.as_str()) {
                     return None;
                 }
                 let resolved = self.resolved_expressions();
                 let offset = base.range.start;
                 let (id, params, ret) = if let Some(types) = types {
                     let (definition, (id, params, ret)) = self.cached_function_specialization(name, types)?;
-                    let visible = if definition.file == self.file {
+                    let visible = if definition.file == self.cursor.file {
                         resolved.direct_calls.contains(&offset)
                     } else {
                         definition.file != PRELUDE && definition.public && resolved.unresolved_calls.contains(&offset)
@@ -353,13 +353,13 @@ impl<'a> Parser<'a> {
                     }
                     (*id, params, *ret)
                 } else {
-                    let signature = self.functions.get(name)?;
-                    if signature.file != self.file || signature.extern_c || !resolved.direct_calls.contains(&offset) {
+                    let signature = self.tables.functions.get(name)?;
+                    if signature.file != self.cursor.file || signature.extern_c || !resolved.direct_calls.contains(&offset) {
                         return None;
                     }
                     (signature.id, &signature.params, signature.ret)
                 };
-                if self.ctx.is_unsafe_fn(id) || arguments.len() != params.len() || arguments.len() > 64
+                if self.tables.ctx.is_unsafe_fn(id) || arguments.len() != params.len() || arguments.len() > 64
                     || !params.iter().all(|ty| {
                         matches!(ty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::Unit | Type::String | Type::StrView
                             | Type::Vector(_) | Type::VectorRef(_) | Type::ArrayOf(..) | Type::Struct(_) | Type::Enum(..) | Type::StructRef(_) | Type::StructMut(_))
@@ -373,13 +373,13 @@ impl<'a> Parser<'a> {
                 Some((Expr::Call(id, args, ret), ret))
             }
             ExpressionKind::Prefix { operator, operand } => {
-                let token = self.tokens.get(self.tokens.partition_point(|token| token.offset < expression.range.start))?;
+                let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < expression.range.start))?;
                 let position = (token.line, token.column);
                 let operand = self.lower_shared_expression(operand, remaining, nodes_left, effects)?;
                 self.lower_prefix(operator.clone(), operand, position, None).ok()
             }
             ExpressionKind::Binary { left, operator, right } => {
-                let token = self.tokens.get(self.tokens.partition_point(|token| token.offset < left.range.end))?;
+                let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < left.range.end))?;
                 if &token.kind != operator {
                     return None;
                 }
@@ -405,7 +405,7 @@ impl<'a> Parser<'a> {
         nodes_left: &mut usize,
         effects: &mut SharedExpressionEffects,
     ) -> Option<(Expr, Type)> {
-        let def = self.structs.get(sid)?;
+        let def = self.tables.structs.get(sid)?;
         self.require_public("struct", &def.name, &def.file, def.public).ok()?;
         if fields.len() != def.fields.len() {
             return None;
@@ -462,7 +462,7 @@ impl<'a> Parser<'a> {
                 if let CallBorrow::Struct { .. } = borrow {
                     if !*mutable {
                         if effects.mut_borrows.contains(&slot)
-                            || self.mut_borrows.iter().any(|&(borrowed, _)| borrowed == slot)
+                            || self.legacy_borrow.mut_borrows.iter().any(|&(borrowed, _)| borrowed == slot)
                         {
                             return None;
                         }
@@ -470,7 +470,7 @@ impl<'a> Parser<'a> {
                             effects.call_borrows.push(slot);
                         }
                     } else {
-                        if !self.names.get(name)?.1 || effects.call_borrows.contains(&slot)
+                        if !self.bindings.names.get(name)?.1 || effects.call_borrows.contains(&slot)
                             || effects.mut_borrows.contains(&slot)
                         {
                             return None;
@@ -501,10 +501,10 @@ impl<'a> Parser<'a> {
 
 
     pub(super) fn commit_shared_effects(&mut self, effects: SharedExpressionEffects) {
-        self.call_borrows.extend(effects.call_borrows.into_iter().map(|slot| (slot, self.scopes.len())));
-        self.mut_borrows.extend(effects.mut_borrows.into_iter().map(|slot| (slot, self.scopes.len())));
-        self.deferred_write_conflicts.extend(effects.conflicts);
-        self.moved.extend(effects.moves);
+        self.legacy_borrow.call_borrows.extend(effects.call_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
+        self.legacy_borrow.mut_borrows.extend(effects.mut_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
+        self.legacy_borrow.deferred_write_conflicts.extend(effects.conflicts);
+        self.legacy_borrow.moved.extend(effects.moves);
     }
 
     pub(super) fn shared_expression_start(kind: &Kind) -> bool {
@@ -517,15 +517,15 @@ impl<'a> Parser<'a> {
         if !Self::shared_expression_start(self.current()) {
             return None;
         }
-        let offset = self.tokens.get(self.pos)?.offset;
+        let offset = self.cursor.tokens.get(self.cursor.pos)?.offset;
         let root = self.resolved_expressions().values.get(&offset).cloned()?;
         let expression = match (boundary.as_ref(), &root.kind) {
             (Some(Kind::Question), ae_syntax::expression::ExpressionKind::Propagate(operand)) => operand.as_ref(),
             (Some(Kind::Question), _) => return None,
             _ => root.as_ref(),
         };
-        let end = self.tokens.partition_point(|token| token.offset < expression.range.end);
-        let next = &self.tokens.get(end)?.kind;
+        let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+        let next = &self.cursor.tokens.get(end)?.kind;
         // Leave the delimiter for the surrounding typed statement.
         // A propagation request lowers only the operand before '?'.
         let complete = match boundary.as_ref() {
@@ -536,8 +536,8 @@ impl<'a> Parser<'a> {
             return None;
         }
         let (depth, budget) = if boundary.is_none() {
-            (128usize.checked_sub(self.expression_depth)?.min(64),
-             128usize.checked_sub(self.expression_nodes)?)
+            (128usize.checked_sub(self.guards.expression_depth)?.min(64),
+             128usize.checked_sub(self.guards.expression_nodes)?)
         } else {
             (64, 128)
         };
@@ -545,7 +545,7 @@ impl<'a> Parser<'a> {
         let mut effects = SharedExpressionEffects::default();
         let value = match &expression.kind {
             ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))
-                if self.names.contains_key(name) =>
+                if self.bindings.names.contains_key(name) =>
             {
                 nodes_left = nodes_left.checked_sub(1)?;
                 let value = self.lower_resolved_local(name, expression.range.start)?;
@@ -556,13 +556,13 @@ impl<'a> Parser<'a> {
                 // typed parse reads them.
                 if moving && self.is_owned(*ty) {
                     let id = *id;
-                    let start = self.pos;
-                    self.pos = end;
+                    let start = self.cursor.pos;
+                    self.cursor.pos = end;
                     if self.check_variable_move(id).is_err() {
-                        self.pos = start;
+                        self.cursor.pos = start;
                         return None;
                     }
-                    self.moved.insert(id);
+                    self.legacy_borrow.moved.insert(id);
                 }
                 value
             }
@@ -570,9 +570,9 @@ impl<'a> Parser<'a> {
         };
         self.commit_shared_effects(effects);
         if boundary.is_none() {
-            self.expression_nodes += budget - nodes_left;
+            self.guards.expression_nodes += budget - nodes_left;
         }
-        self.pos = end;
+        self.cursor.pos = end;
         Some(value)
     }
 

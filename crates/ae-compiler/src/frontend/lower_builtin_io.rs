@@ -64,13 +64,13 @@ impl<'a> Parser<'a> {
                     let (arguments_value, arguments_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     let vector = match (&arguments_value, arguments_ty) {
                         (Expr::Variable(id, Type::Vector(vid), ..), Type::Vector(tid))
-                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => *id,
+                            if *vid == tid && self.tables.ctx.vector_elem(tid) == Type::String => *id,
                         _ => {
                             self.seek_scalar_offset(arguments[1].range.end);
                             return Err(self.fail("run_command expects a bare vec[string] variable for its arguments"));
                         }
                     };
-                    if self.moved.contains(&vector) {
+                    if self.legacy_borrow.moved.contains(&vector) {
                         return Err(self.binding_label(self.fail("cannot use a moved vector in run_command").with_code("E0102"), vector));
                     }
                     self.seek_scalar_offset(expression.range.end);
@@ -80,10 +80,10 @@ impl<'a> Parser<'a> {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     self.seek_scalar_offset(expression.range.end);
                     Ok(if name == "f64vec_new" {
-                        let ty = Type::Vector(self.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
+                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
                         (Expr::F64VecNew(line, column), ty)
                     } else {
-                        let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
+                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                         (Expr::StrVecNew(line, column), ty)
                     })
                 }
@@ -95,7 +95,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("lines expects a string or string view"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
+                    let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                     Ok((Expr::Lines(Box::new(text), line, column), ty))
                 }
                 "join" => {
@@ -105,15 +105,15 @@ impl<'a> Parser<'a> {
                     let (parts, parts_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     let (vid, by_ref) = match (&parts, parts_ty) {
                         (Expr::Variable(id, Type::Vector(vid), ..), Type::Vector(tid))
-                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => (*id, false),
+                            if *vid == tid && self.tables.ctx.vector_elem(tid) == Type::String => (*id, false),
                         (Expr::Variable(id, Type::VectorRef(vid), ..), Type::VectorRef(tid))
-                            if *vid == tid && self.ctx.vector_elem(tid) == Type::String => (*id, true),
+                            if *vid == tid && self.tables.ctx.vector_elem(tid) == Type::String => (*id, true),
                         _ => {
                             self.seek_scalar_offset(arguments[0].range.end);
                             return Err(self.fail("join expects a bare vec[string] variable or a &vec[string] parameter"));
                         }
                     };
-                    if self.moved.contains(&vid) {
+                    if self.legacy_borrow.moved.contains(&vid) {
                         return Err(self.binding_label(self.fail("cannot use a moved vector in join").with_code("E0102"), vid));
                     }
                     let (sep, sep_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
@@ -145,7 +145,7 @@ impl<'a> Parser<'a> {
                             return Err(self.fail("slice_view expects a string variable or a string field of a struct variable (views borrow their base)"));
                         }
                     };
-                    if self.moved.contains(&vid) {
+                    if self.legacy_borrow.moved.contains(&vid) {
                         return Err(self.binding_label(self.fail("cannot use a moved string in slice_view").with_code("E0102"), vid));
                     }
                     let (start, start_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
@@ -158,9 +158,9 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(arguments[2].range.end);
                         return Err(self.fail("slice_view end must be i64"));
                     }
-                    let depth = self.scopes.len();
-                    if !self.borrows.iter().any(|&(id, _, _)| id == vid) {
-                        self.borrows.push((vid, depth, BorrowKind::View));
+                    let depth = self.bindings.scopes.len();
+                    if !self.legacy_borrow.borrows.iter().any(|&(id, _, _)| id == vid) {
+                        self.legacy_borrow.borrows.push((vid, depth, BorrowKind::View));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::SliceView(vid, field, Box::new(start), Box::new(end), line, column), Type::StrView))
@@ -520,7 +520,7 @@ impl<'a> Parser<'a> {
                     };
                     if arguments.len() < arity {
                         self.seek_scalar_offset(expression.range.end);
-                        self.pos = self.pos.saturating_sub(1);
+                        self.cursor.pos = self.cursor.pos.saturating_sub(1);
                         return Err(self.fail(&format!("{name} expects {arity} f64 argument(s)")));
                     }
                     if arguments.len() > arity {

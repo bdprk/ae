@@ -12,7 +12,7 @@ impl<'a> Parser<'a> {
         value: &ae_syntax::expression::Expression,
         slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
-        if self.in_main {
+        if self.sig.in_main {
             if matches!(&value.kind, ae_syntax::expression::ExpressionKind::Unit) {
                 self.seek_scalar_offset(statement.range.end);
                 let frees = self.live_owned();
@@ -22,8 +22,8 @@ impl<'a> Parser<'a> {
             return Err(self.fail("return is not supported in main"));
         }
         if matches!(&value.kind, ae_syntax::expression::ExpressionKind::Closure { .. })
-            && !matches!(self.return_type, Type::Fn(_))
-            && self.impl_fn_id.is_none()
+            && !matches!(self.sig.return_type, Type::Fn(_))
+            && self.sig.impl_fn_id.is_none()
         {
             self.seek_scalar_offset(statement.range.end);
             return Err(self.fail(
@@ -34,23 +34,23 @@ impl<'a> Parser<'a> {
         // from the declared return type (`fn f() -> Vec[string] { return Vec[]; }`).
         if let ae_syntax::expression::ExpressionKind::Vector(elements) = &value.kind
             && elements.is_empty()
-            && let Type::Vector(_) = self.return_type
+            && let Type::Vector(_) = self.sig.return_type
         {
             self.seek_scalar_offset(value.range.start);
             let (line, column) = self.position();
             self.seek_scalar_offset(statement.range.end);
             return Ok(Statement::Return(
-                Expr::VecLit(Vec::new(), self.return_type, line, column),
+                Expr::VecLit(Vec::new(), self.sig.return_type, line, column),
                 self.live_owned(),
             ));
         }
-        let previous_probe = self.field_move_probe;
-        self.field_move_probe = true;
+        let previous_probe = self.legacy_borrow.field_move_probe;
+        self.legacy_borrow.field_move_probe = true;
         let lowered = self.lower_scalar_body_expression(value, slots);
-        self.field_move_probe = previous_probe;
+        self.legacy_borrow.field_move_probe = previous_probe;
         let (lowered, ty) = lowered?;
-        if let Some(impl_fn_id) = self.impl_fn_id
-            && let Some(info) = self.generics.impl_fns.get(&impl_fn_id).cloned()
+        if let Some(impl_fn_id) = self.sig.impl_fn_id
+            && let Some(info) = self.tables.generics.impl_fns.get(&impl_fn_id).cloned()
         {
             if let Some(cid) = match (&lowered, ty) {
                 (Expr::ClosureLit(cid), _) => Some(*cid),
@@ -79,9 +79,9 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let fn_ty = Type::Fn(actual_sig);
-                self.structs[info.env_sid].fields = vec![("f".to_owned(), fn_ty)];
-                self.structs[info.env_sid].is_copy = true;
-                let (params_sig, ret_sig) = self.ctx.fn_sig(info.sig);
+                self.tables.structs[info.env_sid].fields = vec![("f".to_owned(), fn_ty)];
+                self.tables.structs[info.env_sid].is_copy = true;
+                let (params_sig, ret_sig) = self.tables.ctx.fn_sig(info.sig);
                 let env_param_ty = match info.kind {
                     CallableKind::Fn => Type::StructRef(info.env_sid),
                     CallableKind::FnMut => Type::StructMut(info.env_sid),
@@ -101,7 +101,7 @@ impl<'a> Parser<'a> {
                 );
                 let call_expr =
                     Expr::FnExprCall(Box::new(callee_field), wargs, ret_sig, actual_sig);
-                self.pending.push(Function {
+                self.tables.pending.push(Function {
                     id: info.wrapper_fn_id,
                     params: wparams,
                     returns: ret_sig,
@@ -116,7 +116,7 @@ impl<'a> Parser<'a> {
             }
         }
         let (lowered, ty) =
-            self.coerce_to_fn(lowered, ty, self.return_type, "cannot return closure")?;
+            self.coerce_to_fn(lowered, ty, self.sig.return_type, "cannot return closure")?;
         // Returning an owned value moves it out of the body: the
         // caller owns it, so the drops pass must trim this slot's
         // Frees and later reads are rejected (E0102). This covers
@@ -133,7 +133,7 @@ impl<'a> Parser<'a> {
             match Self::field_move_place(&lowered) {
                 Some((source, source_ty, path)) => {
                     self.validate_field_move(source, source_ty, &path, value.range.start)?;
-                    self.partial_moves.record_path(source, &path);
+                    self.legacy_borrow.partial_moves.record_path(source, &path);
                     Some(FieldMove { source, path })
                 }
                 None => {
@@ -151,7 +151,7 @@ impl<'a> Parser<'a> {
         {
             self.seek_scalar_offset(value.range.end);
             self.check_variable_move(*slot)?;
-            self.moved.insert(*slot);
+            self.legacy_borrow.moved.insert(*slot);
         }
         self.seek_scalar_offset(statement.range.end);
         self.check_return_type(ty, Some(&value.range))?;
@@ -174,13 +174,13 @@ impl<'a> Parser<'a> {
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::statement::ElseBranch;
         let value = self.lower_scalar_condition(condition, slots)?;
-        let before = self.moved.clone();
-        let partial_before = self.partial_moves.clone();
+        let before = self.legacy_borrow.moved.clone();
+        let partial_before = self.legacy_borrow.partial_moves.clone();
         let yes = self.lower_scalar_statements(then_body, slots)?;
-        let after_yes = std::mem::replace(&mut self.moved, before);
-        let partial_yes = std::mem::replace(&mut self.partial_moves, partial_before);
+        let after_yes = std::mem::replace(&mut self.legacy_borrow.moved, before);
+        let partial_yes = std::mem::replace(&mut self.legacy_borrow.partial_moves, partial_before);
         let no = if let Some(branch) = else_body {
-            self.pos += 1;
+            self.cursor.pos += 1;
             match branch {
                 ElseBranch::Block(body) => self.lower_scalar_statements(body, slots)?,
                 ElseBranch::If(statement) => vec![self.lower_scalar_statement(statement, slots)?],
@@ -188,8 +188,8 @@ impl<'a> Parser<'a> {
         } else {
             Vec::new()
         };
-        self.moved.extend(after_yes);
-        self.partial_moves.merge(partial_yes);
+        self.legacy_borrow.moved.extend(after_yes);
+        self.legacy_borrow.partial_moves.merge(partial_yes);
         Ok(Statement::If(value, yes, no))
     }
 
@@ -201,11 +201,11 @@ impl<'a> Parser<'a> {
         slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         let condition = self.lower_scalar_condition(condition, slots)?;
-        if self.loop_depth >= 64 {
+        if self.guards.loop_depth >= 64 {
             return Err(self.fail("loop nesting limit exceeded (64)"));
         }
-        let base = self.scopes.len();
-        let moved_before = self.moved.clone();
+        let base = self.bindings.scopes.len();
+        let moved_before = self.legacy_borrow.moved.clone();
         let loop_body = self.lower_scalar_loop_body(body, slots, None)?;
         self.close_loop_moves(base, moved_before, statement.range.start)?;
         Ok(Statement::While(condition, loop_body))
@@ -221,12 +221,12 @@ impl<'a> Parser<'a> {
         // the typed route's depth tracking and the W0702 note for
         // blocks with no unchecked operation.
         self.seek_scalar_offset(statement.range.start);
-        self.pos += 1;
-        let block_line = self.tokens[self.pos].line;
-        let block_column = self.tokens[self.pos].column;
-        self.unsafe_depth += 1;
+        self.cursor.pos += 1;
+        let block_line = self.cursor.tokens[self.cursor.pos].line;
+        let block_column = self.cursor.tokens[self.cursor.pos].column;
+        self.guards.unsafe_depth += 1;
         let inner = self.lower_scalar_statements(body, slots);
-        self.unsafe_depth -= 1;
+        self.guards.unsafe_depth -= 1;
         let inner = inner?;
         if !self.block_has_unchecked_operation(&inner) {
             eprintln!(
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
                 ));
             };
             for ((name, _), &def) in names.iter().zip(&definitions) {
-                let (slot, _, ty) = parser.names[name];
+                let (slot, _, ty) = parser.bindings.names[name];
                 slots.insert(def, (slot, ty));
             }
             let body = parser.lower_scalar_statements(&arm.body, slots);
@@ -309,15 +309,15 @@ impl<'a> Parser<'a> {
                 subject.range.start,
                 &format!(
                     "match needs an enum value as its subject, found {}",
-                    ty.name(self.ctx)
+                    ty.name(self.tables.ctx)
                 ),
             ));
         }
         self.seek_scalar_offset(subject.range.start);
         let (line, column) = self.position();
-        let slot = self.next_var;
-        self.next_var += 1;
-        self.scopes
+        let slot = self.bindings.next_var;
+        self.bindings.next_var += 1;
+        self.bindings.scopes
             .last_mut()
             .expect("a body has a block scope")
             .push((slot, ty));

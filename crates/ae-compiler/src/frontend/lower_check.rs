@@ -32,14 +32,14 @@ impl<'a> Parser<'a> {
         let Some(Type::PtrMut(id)) = ty else {
             return Err(self.fail(&format!("'*{name}' requires a *mut pointer variable")));
         };
-        if self.unsafe_depth == 0 {
+        if self.guards.unsafe_depth == 0 {
             return Err(self.error_at(line, "writing through a raw pointer requires 'unsafe'").with_code("E0700"));
         }
-        Ok(self.ctx.ptr_pointee(id))
+        Ok(self.tables.ctx.ptr_pointee(id))
     }
 
     pub(super) fn check_pointer_deref(&self, offset: usize) -> Result<(), ae_span::Diagnostic> {
-        if self.unsafe_depth == 0 {
+        if self.guards.unsafe_depth == 0 {
             return Err(self.error_at(offset, "dereferencing a raw pointer requires 'unsafe'").with_code("E0700"));
         }
         Ok(())
@@ -47,7 +47,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn check_pointer_store_value(&self, actual: Type, pointee: Type) -> Result<(), ae_span::Diagnostic> {
         if actual != pointee {
-            return Err(self.fail(&format!("cannot write a {} value through *mut {}", actual.name(self.ctx), pointee.name(self.ctx))));
+            return Err(self.fail(&format!("cannot write a {} value through *mut {}", actual.name(self.tables.ctx), pointee.name(self.tables.ctx))));
         }
         if self.is_owned(pointee) {
             return Err(self.fail("writing an owned value through a pointer is not supported yet; the pointer would take over its release"));
@@ -68,7 +68,7 @@ impl<'a> Parser<'a> {
         {
             return Ok(());
         }
-        Err(self.fail(&format!("compound assignment is not supported for type '{}'", target.name(self.ctx))))
+        Err(self.fail(&format!("compound assignment is not supported for type '{}'", target.name(self.tables.ctx))))
     }
 
     pub(super) fn matches_value_type(&self, expected: Type, actual: Type, range: Option<&std::ops::Range<usize>>) -> bool {
@@ -76,10 +76,10 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn check_return_type(&self, value: Type, range: Option<&std::ops::Range<usize>>) -> Result<(), ae_span::Diagnostic> {
-        if self.matches_value_type(self.return_type, value, range) {
+        if self.matches_value_type(self.sig.return_type, value, range) {
             return Ok(());
         }
-        Err(self.fail(&format!("return type must be {}", self.return_type.name(self.ctx))).with_code("E0204"))
+        Err(self.fail(&format!("return type must be {}", self.sig.return_type.name(self.tables.ctx))).with_code("E0204"))
     }
 
     pub(super) fn check_value_argument_type(
@@ -96,7 +96,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, expected.name(self.ctx))))
+        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, expected.name(self.tables.ctx))))
     }
 
     pub(super) fn check_field_value_type(
@@ -112,7 +112,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("field '{name}' must be {}", expected.name(self.ctx))))
+        Err(self.fail(&format!("field '{name}' must be {}", expected.name(self.tables.ctx))))
     }
 
     pub(super) fn check_assignment_type(
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
         if self.matches_value_type(target, value, range) {
             return Ok(());
         }
-        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", value.name(self.ctx), target.name(self.ctx))))
+        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", value.name(self.tables.ctx), target.name(self.tables.ctx))))
     }
 
 }

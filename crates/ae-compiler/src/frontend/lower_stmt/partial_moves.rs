@@ -9,7 +9,7 @@ impl<'a> Parser<'a> {
         sid: usize,
         name: &str,
     ) -> Result<Type, ae_span::Diagnostic> {
-        let defn = &self.structs[sid];
+        let defn = &self.tables.structs[sid];
         defn.fields
             .iter()
             .position(|(n, _)| n == name)
@@ -65,7 +65,7 @@ impl<'a> Parser<'a> {
                 ));
             }
         };
-        if self.structs[root_sid].drop_fn.is_some() {
+        if self.tables.structs[root_sid].drop_fn.is_some() {
             return Err(self.error_at(offset, "cannot move a field out of a struct with a Drop impl"));
         }
         for (index, (_, fty)) in path.iter().enumerate() {
@@ -79,7 +79,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             match fty {
-                Type::Struct(sid) if self.structs[*sid].drop_fn.is_none() => {}
+                Type::Struct(sid) if self.tables.structs[*sid].drop_fn.is_none() => {}
                 Type::Struct(_) => {
                     return Err(
                         self.error_at(offset, "cannot move a field out of a struct with a Drop impl")
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        if self.moved.contains(&source) {
+        if self.legacy_borrow.moved.contains(&source) {
             return Err(moved_value_hint(self.binding_label(
                 self.error_at(
                     offset,
@@ -109,18 +109,18 @@ impl<'a> Parser<'a> {
                 source,
             )));
         }
-        if self.partial_moves.path_conflicts(source, path) {
+        if self.legacy_borrow.partial_moves.path_conflicts(source, path) {
             let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or("field");
             return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")));
         }
-        if !self.partial_moves.is_partial(source) {
+        if !self.legacy_borrow.partial_moves.is_partial(source) {
             self.check_variable_move(source)?;
         }
         Ok(())
     }
 
     fn binding_name(&self, slot: usize) -> String {
-        self.names
+        self.bindings.names
             .iter()
             .find(|(_, (bound, _, _))| *bound == slot)
             .map(|(name, _)| name.clone())
@@ -144,7 +144,7 @@ impl<'a> Parser<'a> {
                 Type::String,
                 *line,
                 *column,
-                Type::Vector(self.ctx.intern_vector_elem(Type::String)),
+                Type::Vector(self.tables.ctx.intern_vector_elem(Type::String)),
             ),
             Expr::VecIndex(source, index, line, column, false, elem_ty)
                 if self.is_owned(*elem_ty) =>
@@ -155,12 +155,12 @@ impl<'a> Parser<'a> {
                     *elem_ty,
                     *line,
                     *column,
-                    Type::Vector(self.ctx.intern_vector_elem(*elem_ty)),
+                    Type::Vector(self.tables.ctx.intern_vector_elem(*elem_ty)),
                 )
             }
             _ => return Ok(None),
         };
-        if self.moved.contains(&source) {
+        if self.legacy_borrow.moved.contains(&source) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!(
                     "cannot move an element of v{source} because the vector was moved"
@@ -169,15 +169,15 @@ impl<'a> Parser<'a> {
                 source,
             )));
         }
-        if self.partial_moves.is_partial(source) {
+        if self.legacy_borrow.partial_moves.is_partial(source) {
             // A constant index can be proven disjoint from earlier constant
             // moves; a dynamic index cannot, and a dynamic earlier move
             // could have taken any slot.
             match index {
-                Expr::Number(index) if self.partial_moves.element_moved(source, *index) => {
+                Expr::Number(index) if self.legacy_borrow.partial_moves.element_moved(source, *index) => {
                     return Err(self.fail("cannot move a vector element because it was already moved"));
                 }
-                Expr::Number(_) if self.partial_moves.dynamic_element_moved(source) => {
+                Expr::Number(_) if self.legacy_borrow.partial_moves.dynamic_element_moved(source) => {
                     return Err(self.fail(
                         "cannot move a vector element after a dynamic element move; the slot cannot be proven distinct",
                     ));
@@ -197,7 +197,7 @@ impl<'a> Parser<'a> {
             Expr::Number(index) => Some(*index),
             _ => None,
         };
-        self.partial_moves.record_element(source, constant_index);
+        self.legacy_borrow.partial_moves.record_element(source, constant_index);
         Ok(Some(ElementMove {
             source,
             source_ty,
@@ -216,14 +216,14 @@ impl<'a> Parser<'a> {
         source: usize,
         index: &Expr,
     ) -> Result<(), ae_span::Diagnostic> {
-        if !self.partial_moves.elements_moved(source) {
+        if !self.legacy_borrow.partial_moves.elements_moved(source) {
             return Ok(());
         }
         match index {
-            Expr::Number(index) if self.partial_moves.element_moved(source, *index) => {
+            Expr::Number(index) if self.legacy_borrow.partial_moves.element_moved(source, *index) => {
                 Err(self.fail("cannot use a vector element because it was moved"))
             }
-            Expr::Number(_) if self.partial_moves.dynamic_element_moved(source) => Err(self.fail(
+            Expr::Number(_) if self.legacy_borrow.partial_moves.dynamic_element_moved(source) => Err(self.fail(
                 "cannot read a vector element after a dynamic element move; the slot cannot be proven distinct",
             )),
             Expr::Number(_) => Ok(()),

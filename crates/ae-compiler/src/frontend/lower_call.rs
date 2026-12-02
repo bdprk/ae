@@ -21,11 +21,11 @@ impl<'a> Parser<'a> {
         };
         self.seek_scalar_offset(call.range.start);
         let (line, col) = self.position();
-        let at = self.tokens[self.pos].offset;
-        self.pos += 2; // the name and '('
+        let at = self.cursor.tokens[self.cursor.pos].offset;
+        self.cursor.pos += 2; // the name and '('
         let Some(first) = arguments.first() else {
             self.seek_scalar_offset(call.range.end);
-            self.pos = self.pos.saturating_sub(1);
+            self.cursor.pos = self.cursor.pos.saturating_sub(1);
             return Err(self.fail("expected expression").with_code("E0011"));
         };
         self.seek_scalar_offset(first.range.start);
@@ -38,7 +38,7 @@ impl<'a> Parser<'a> {
         };
         if ex_ty != expected_ty {
             let art = if name == "task_spawn" { "an" } else { "a" };
-            return Err(self.fail(&format!("{name} expects {art} {} handle as its first argument", expected_ty.name(self.ctx))));
+            return Err(self.fail(&format!("{name} expects {art} {} handle as its first argument", expected_ty.name(self.tables.ctx))));
         }
         self.take(Kind::Comma)?;
         let (callable, callable_ty) = self.spawn_callable_with(arguments.get(1), slots)?;
@@ -47,7 +47,7 @@ impl<'a> Parser<'a> {
         let mut capture_slots = Vec::new();
         let cid = match (&callable, callable_ty) {
             (Expr::ClosureLit(cid), Type::Closure(_)) | (Expr::Variable(_, Type::Closure(cid), ..), _) => {
-                let def = self.generics.closures[*cid].clone();
+                let def = self.tables.generics.closures[*cid].clone();
                 if !def.params.is_empty() {
                     return Err(self.fail("the spawned task closure must take no parameters"));
                 }
@@ -61,17 +61,17 @@ impl<'a> Parser<'a> {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("task_spawn moves its captures into the task; this capture's storage cannot cross"));
                     }
-                    if self.moved.contains(outer_id) {
+                    if self.legacy_borrow.moved.contains(outer_id) {
                         return Err(moved_value_hint(self.error_at(at, "cannot spawn a task that captures a moved variable").with_code("E0102")));
                     }
                     if self.is_borrowed(*outer_id) {
                         return Err(self.fail("cannot spawn a task while one of the closure's captured variables is borrowed"));
                     }
-                    if self.is_owned(*ty) { self.moved.insert(*outer_id); }
+                    if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
                     capture_slots.push(Expr::Variable(*outer_id, *ty, 0, 0));
                 }
-                self.ctx.record_spawned(crate::frontend::closures::SpawnedThread::Closure {
-                    fn_id: self.ctx.closure_fn_id(*cid),
+                self.tables.ctx.record_spawned(crate::frontend::closures::SpawnedThread::Closure {
+                    fn_id: self.tables.ctx.closure_fn_id(*cid),
                     captures: def.value_captures.iter().map(|(_, ty)| *ty).collect(),
                     borrows: Vec::new(),
                     ret: def.ret,
@@ -104,6 +104,7 @@ impl<'a> Parser<'a> {
         use ae_syntax::expression::ExpressionKind;
         match &expression.kind {
             ExpressionKind::Atom(Kind::Ident(name)) => self
+                .bindings
                 .names
                 .get(name)
                 .map(|&(_, _, ty)| ty)
@@ -122,29 +123,29 @@ impl<'a> Parser<'a> {
                     Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
                     _ => return None,
                 };
-                field_ty_in(sid, name, self.structs)
+                field_ty_in(sid, name, self.tables.structs)
             }
             ExpressionKind::PointerCast { base, mutable, pointee } => {
                 // The address stays; the pointee spelling names the new view.
                 if !matches!(self.chain_call_type(base, local_structs)?, Type::Ptr(_) | Type::PtrMut(_)) {
                     return None;
                 }
-                let name = self.source.get(pointee.clone())?;
-                let pointee = self.subst.get(name).copied().or_else(|| super::types::scalar_type(name))?;
-                let id = self.ctx.intern_pointee(pointee);
+                let name = self.cursor.source.get(pointee.clone())?;
+                let pointee = self.sig.subst.get(name).copied().or_else(|| super::types::scalar_type(name))?;
+                let id = self.tables.ctx.intern_pointee(pointee);
                 Some(if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
             }
             ExpressionKind::AddressCast { binding, mutable, pointee, .. } => {
                 // `&value as *const i64`: the operand's scalar type is the
                 // pointee spelling, and the binding becomes a pointer local.
-                let ty = self.names.get(binding).map(|&(_, _, ty)| ty)
+                let ty = self.bindings.names.get(binding).map(|&(_, _, ty)| ty)
                     .or_else(|| local_structs.get(binding).copied())?;
-                let name = self.source.get(pointee.clone())?;
+                let name = self.cursor.source.get(pointee.clone())?;
                 let pointee = super::types::scalar_type(name)?;
                 if pointee != ty {
                     return None;
                 }
-                let id = self.ctx.intern_pointee(pointee);
+                let id = self.tables.ctx.intern_pointee(pointee);
                 Some(if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
             }
             ExpressionKind::Call { callee, arguments } => match &callee.kind {
@@ -155,7 +156,7 @@ impl<'a> Parser<'a> {
                         // pointer type, `deref` answers with the pointee.
                         return match (name.as_str(), arguments.len()) {
                             ("offset" | "byte_offset", 1) => Some(ty),
-                            ("deref", 0) => Some(self.ctx.ptr_pointee(id)),
+                            ("deref", 0) => Some(self.tables.ctx.ptr_pointee(id)),
                             _ => None,
                         };
                     }
@@ -163,10 +164,10 @@ impl<'a> Parser<'a> {
                     (arguments.len() + 1 == signature.params.len()).then_some(signature.ret)
                 }
                 ExpressionKind::Atom(Kind::Ident(name)) if !RESERVED.contains(&name.as_str()) => {
-                    if let Some(&gid) = self.generics.fn_names.get(name.as_str()) {
+                    if let Some(&gid) = self.tables.generics.fn_names.get(name.as_str()) {
                         return self.inferred_generic_return_type(gid, arguments, local_structs);
                     }
-                    let signature = self.functions.get(name)?;
+                    let signature = self.tables.functions.get(name)?;
                     (arguments.len() == signature.params.len()).then_some(signature.ret)
                 }
                 _ => None,
@@ -187,7 +188,7 @@ impl<'a> Parser<'a> {
         local_structs: &HashMap<String, Type>,
     ) -> Option<Type> {
         use ae_syntax::expression::ExpressionKind;
-        let def = &self.generics.fn_defs[gid];
+        let def = &self.tables.generics.fn_defs[gid];
         let returns_raw = def.source.get(def.returns.clone()?)?.trim().to_string();
         let (target_param, ret_is_vec) = if def.params.contains(&returns_raw) {
             (returns_raw, false)
@@ -217,7 +218,7 @@ impl<'a> Parser<'a> {
                 let ty = match &argument.kind {
                     ExpressionKind::Struct { target, .. } => match &target.kind {
                         ExpressionKind::Atom(Kind::Ident(struct_name)) => {
-                            self.struct_names.get(struct_name).map(|&sid| Type::Struct(sid))
+                            self.tables.struct_names.get(struct_name).map(|&sid| Type::Struct(sid))
                         }
                         _ => None,
                     },
@@ -236,16 +237,16 @@ impl<'a> Parser<'a> {
                     }
                     let base_ty = match &argument.kind {
                         ExpressionKind::BorrowArgument { name, fields, .. } if fields.is_empty() => {
-                            self.names.get(name).map(|&(_, _, ty)| ty).or_else(|| local_structs.get(name).copied())
+                            self.bindings.names.get(name).map(|&(_, _, ty)| ty).or_else(|| local_structs.get(name).copied())
                         }
                         _ if !raw.starts_with("&mut ") => self.chain_call_type(argument, local_structs),
                         _ => None,
                     };
                     let Some(base_ty) = base_ty else { continue };
                     match base_ty {
-                        Type::Vector(id) | Type::VectorRef(id) => self.ctx.vector_elem(id),
-                        Type::ArrayOf(id, _) => self.ctx.array_elem(id),
-                        Type::Slice(id) | Type::SliceMut(id) => self.ctx.slice_elem(id),
+                        Type::Vector(id) | Type::VectorRef(id) => self.tables.ctx.vector_elem(id),
+                        Type::ArrayOf(id, _) => self.tables.ctx.array_elem(id),
+                        Type::Slice(id) | Type::SliceMut(id) => self.tables.ctx.slice_elem(id),
                         _ => continue,
                     }
                 } else {
@@ -256,7 +257,7 @@ impl<'a> Parser<'a> {
                         ExpressionKind::BorrowArgument { name, fields, index, .. }
                             if fields.is_empty() && index.is_none() =>
                         {
-                            self.names.get(name).map(|&(_, _, ty)| ty).or_else(|| local_structs.get(name).copied())
+                            self.bindings.names.get(name).map(|&(_, _, ty)| ty).or_else(|| local_structs.get(name).copied())
                         }
                         _ if !raw.starts_with("&mut ") => self.chain_call_type(argument, local_structs),
                         _ => None,
@@ -278,12 +279,12 @@ impl<'a> Parser<'a> {
                 let Some(Type::Vector(id)) = self.chain_call_type(argument, local_structs) else {
                     continue;
                 };
-                self.ctx.vector_elem(id)
+                self.tables.ctx.vector_elem(id)
             } else {
                 continue;
             };
             let result_ty = if ret_is_vec {
-                Type::Vector(self.ctx.intern_vector_elem(inferred_ty))
+                Type::Vector(self.tables.ctx.intern_vector_elem(inferred_ty))
             } else {
                 inferred_ty
             };
@@ -320,7 +321,7 @@ impl<'a> Parser<'a> {
         let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
         let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
         self.seek_scalar_offset(expression.range.end);
-        if (wants_mut || wants_ref) && self.moved.contains(&slot) {
+        if (wants_mut || wants_ref) && self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot borrow the receiver of '{method_name}' because it was moved")).with_code("E0102"), slot)));
         }
         if wants_mut {
@@ -329,7 +330,7 @@ impl<'a> Parser<'a> {
             if matches!(base_ty, Type::StructRef(_)) {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")));
             }
-            let mutable = self.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(_, (_, mutable, _))| *mutable).unwrap_or(false);
+            let mutable = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(_, (_, mutable, _))| *mutable).unwrap_or(false);
             if !mutable {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
@@ -337,20 +338,20 @@ impl<'a> Parser<'a> {
                 if !self.only_view_borrows_active(slot) {
                     return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")));
                 }
-                let receiver_name = self.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
+                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
                 // The typed route records the conflict at the last token
                 // before the statement's end (the call's closing paren).
-                let conflict_at = self.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
-                let conflict_at = self.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
-                self.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "mutate", None));
+                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
+                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
+                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "mutate", None));
             }
-            self.mut_borrows.push((slot, self.scopes.len()));
+            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref {
-            if self.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
+            if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
                 return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")));
             }
             if !self.is_borrowed(slot) {
-                self.call_borrows.push((slot, self.scopes.len()));
+                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
             }
         } else {
             // A by-value receiver moves: the typed postfix path's rules.
@@ -358,15 +359,15 @@ impl<'a> Parser<'a> {
                 return Err(self.fail(&format!("cannot move the receiver of '{method_name}' while it is borrowed")));
             }
             if self.is_borrowed(slot) {
-                let receiver_name = self.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
-                let conflict_at = self.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
-                let conflict_at = self.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
-                self.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "move", None));
+                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
+                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
+                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
+                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "move", None));
             }
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot use a moved value as the receiver of '{method_name}'")).with_code("E0102"), slot)));
             }
-            self.moved.insert(slot);
+            self.legacy_borrow.moved.insert(slot);
         }
         let mut args = if wants_mut || wants_ref {
             vec![Argument::Borrow(slot, matches!(base_ty, Type::Struct(_)))]
@@ -389,7 +390,7 @@ impl<'a> Parser<'a> {
             self.check_value_argument_type(method_name, index, expected, actual, Some(&argument.range))?;
             if self.is_owned(actual)
                 && let Expr::Variable(source, ..) = &value {
-                    self.moved.insert(*source);
+                    self.legacy_borrow.moved.insert(*source);
                 }
             args.push(Argument::Value(value));
         }
@@ -430,7 +431,7 @@ impl<'a> Parser<'a> {
             return Err(self.fail("a statement that only calls a function must end with '?' to propagate its result"));
         }
         let (statement, _) = self.propagate_statement(value, ty, None)?;
-        self.pos += 1;
+        self.cursor.pos += 1;
         self.take(Kind::Semi)?;
         Ok(statement)
     }
@@ -457,7 +458,7 @@ impl<'a> Parser<'a> {
             // take it from there.
             let atom = matches!(&inner.kind, ExpressionKind::Atom(_));
             let named_callable = match &inner.kind {
-                ExpressionKind::Atom(Kind::Ident(name)) => matches!(self.names.get(name), Some(&(_, _, Type::Closure(_) | Type::Fn(_)))),
+                ExpressionKind::Atom(Kind::Ident(name)) => matches!(self.bindings.names.get(name), Some(&(_, _, Type::Closure(_) | Type::Fn(_)))),
                 _ => false,
             };
             if atom || named_callable {
@@ -468,25 +469,25 @@ impl<'a> Parser<'a> {
             }
         }
         if let Some(header) = self.shared_closure_header() {
-            let end = self.tokens.partition_point(|token| token.offset < header.range.end);
-            if self.tokens.get(end).is_some_and(|token| token.kind == Kind::RParen)
-                && self.expression_depth < 128
+            let end = self.cursor.tokens.partition_point(|token| token.offset < header.range.end);
+            if self.cursor.tokens.get(end).is_some_and(|token| token.kind == Kind::RParen)
+                && self.guards.expression_depth < 128
             {
-                if self.expression_depth == 0 {
-                    self.expression_nodes = 0;
+                if self.guards.expression_depth == 0 {
+                    self.guards.expression_nodes = 0;
                 }
-                self.expression_depth += 1;
-                self.expression_nodes += 1;
-                let result = if self.expression_nodes > 128 {
+                self.guards.expression_depth += 1;
+                self.guards.expression_nodes += 1;
+                let result = if self.guards.expression_nodes > 128 {
                     Err(self.fail("expression complexity limit exceeded (128)"))
                 } else {
                     self.closure_literal()
                 };
-                self.expression_depth -= 1;
+                self.guards.expression_depth -= 1;
                 return result;
             }
         }
-        self.seek_scalar_offset(self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0));
+        self.seek_scalar_offset(self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0));
         Err(self.fail("a spawn callable must be a closure literal or a closure/function-value name").with_code("E0011"))
     }
 

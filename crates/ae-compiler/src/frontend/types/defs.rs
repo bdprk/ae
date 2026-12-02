@@ -18,7 +18,7 @@ impl Parser<'_> {
         slots: &[Option<Expr>],
         diagnostic_pos: Option<usize>,
     ) -> Result<(usize, Type), ae_span::Diagnostic> {
-        let def = &self.structs[sid];
+        let def = &self.tables.structs[sid];
         let diagnostic = |message: String| match diagnostic_pos {
             Some(offset) => self.error_at(offset, &message),
             None => self.fail(&message),
@@ -37,7 +37,7 @@ impl Parser<'_> {
         offset: usize,
         slots: Vec<Option<Expr>>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
-        let def = &self.structs[sid];
+        let def = &self.tables.structs[sid];
         let values = slots.into_iter().enumerate().map(|(i, slot)| {
             slot.ok_or_else(|| self.error_at(offset, &format!("missing field '{}' in '{}' construction", def.fields[i].0, def.name)))
         }).collect::<Result<_, _>>()?;
@@ -52,11 +52,11 @@ impl Parser<'_> {
         is_copy: bool,
         parsed_variants: Option<&[ae_syntax::declaration::EnumVariant]>,
     ) -> Result<(), ae_span::Diagnostic> {
-        self.pos += 1;
+        self.cursor.pos += 1;
         let name = self.identifier()?;
         if RESERVED.contains(&name.as_str()) { return Err(self.fail(&format!("'{}' is a built-in name and cannot be an enum", name))); }
-        if self.struct_names.contains_key(&name) || self.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already a struct", name))); }
-        if self.enum_names.contains_key(&name) || self.generics.names.contains_key(&name) { return Err(self.fail(&format!("duplicate enum '{}'", name))); }
+        if self.tables.struct_names.contains_key(&name) || self.tables.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already a struct", name))); }
+        if self.tables.enum_names.contains_key(&name) || self.tables.generics.names.contains_key(&name) { return Err(self.fail(&format!("duplicate enum '{}'", name))); }
         let params = self.type_params()?;
         self.take(Kind::LBrace)?;
         let mut variants: Vec<(String, Vec<Payload>)> = Vec::new();
@@ -64,8 +64,8 @@ impl Parser<'_> {
         while *self.current() != Kind::RBrace {
             let parsed_variant = parsed_variants.and_then(|items| items.get(variants.len()));
             let vname = match parsed_variant {
-                Some(variant) if variant.range.start == self.tokens[self.pos].offset => {
-                    self.pos += 1;
+                Some(variant) if variant.range.start == self.cursor.tokens[self.cursor.pos].offset => {
+                    self.cursor.pos += 1;
                     variant.name.clone()
                 }
                 _ => self.identifier()?,
@@ -73,30 +73,30 @@ impl Parser<'_> {
             if !seen.insert(vname.clone()) { return Err(self.fail(&format!("duplicate variant '{}' in enum '{}'", vname, name))); }
             let mut fields = Vec::new();
             if *self.current() == Kind::LParen {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 if *self.current() != Kind::RParen {
                     loop {
                         if fields.len() >= 16 { return Err(self.fail("variant payload limit exceeded (16)")); }
                         let fty = self.variant_payload(&params)?;
                         fields.push(fty);
                         if *self.current() != Kind::Comma { break; }
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                     }
                 }
                 self.take(Kind::RParen)?;
             }
             variants.push((vname, fields));
-            if *self.current() == Kind::Comma { self.pos += 1; }
+            if *self.current() == Kind::Comma { self.cursor.pos += 1; }
         }
         self.take(Kind::RBrace)?;
         if variants.is_empty() { return Err(self.fail(&format!("enum '{}' needs at least one variant", name))); }
         if variants.len() > 256 { return Err(self.fail("enum variant limit exceeded (256)")); }
         if params.is_empty() {
-            let id = self.enums.len();
+            let id = self.tables.enums.len();
             // Type names are interned once per declaration so Type stays Copy and
             // diagnostics can print the declared name.
             let interned: &'static str = Box::leak(name.clone().into_boxed_str());
-            self.enum_names.insert(name.clone(), id);
+            self.tables.enum_names.insert(name.clone(), id);
             let concrete: Vec<(String, Vec<Type>)> = variants.into_iter().map(|(vname, fields)| (vname, fields.into_iter().map(|p| match p {
                 Payload::Concrete(ty) => ty,
                 Payload::Param(_) | Payload::Nested(_) | Payload::PointerParam { .. } => unreachable!("a non-generic enum has no type parameters"),
@@ -104,20 +104,20 @@ impl Parser<'_> {
             if is_copy {
                 for (vname, fields) in &concrete {
                     for &ty in fields {
-                        if !is_copy_type(ty, self.structs, self.enums) {
+                        if !is_copy_type(ty, self.tables.structs, self.tables.enums) {
                             return Err(self.fail(&format!(
                                 "cannot derive Copy for enum '{}': variant '{}' payload of type {} is not Copy",
-                                name, vname, ty.name(self.ctx),
+                                name, vname, ty.name(self.tables.ctx),
                             )));
                         }
                     }
                 }
             }
-            self.enums.push(EnumDef { name: interned, variants: concrete, file: self.file.clone(), public, pattern: name, aliases: Vec::new(), is_copy });
+            self.tables.enums.push(EnumDef { name: interned, variants: concrete, file: self.cursor.file.clone(), public, pattern: name, aliases: Vec::new(), is_copy });
         } else {
-            let gid = self.generics.defs.len();
-            self.generics.names.insert(name.clone(), gid);
-            self.generics.defs.push(GenericEnum { name, params, variants, file: self.file.clone(), public, is_copy });
+            let gid = self.tables.generics.defs.len();
+            self.tables.generics.names.insert(name.clone(), gid);
+            self.tables.generics.defs.push(GenericEnum { name, params, variants, file: self.cursor.file.clone(), public, is_copy });
         }
         Ok(())
     }
@@ -129,12 +129,12 @@ impl Parser<'_> {
         is_copy: bool,
         parsed_fields: Option<&[ae_syntax::declaration::TypedName]>,
     ) -> Result<(), ae_span::Diagnostic> {
-        self.pos += 1;
-        let name_offset = self.tokens[self.pos].offset;
+        self.cursor.pos += 1;
+        let name_offset = self.cursor.tokens[self.cursor.pos].offset;
         let name = self.identifier()?;
         if RESERVED.contains(&name.as_str()) { return Err(self.fail(&format!("'{}' is a built-in name and cannot be a struct", name))); }
-        if self.struct_names.contains_key(&name) || self.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("duplicate struct '{}'", name))); }
-        if self.enum_names.contains_key(&name) || self.generics.names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already an enum", name))); }
+        if self.tables.struct_names.contains_key(&name) || self.tables.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("duplicate struct '{}'", name))); }
+        if self.tables.enum_names.contains_key(&name) || self.tables.generics.names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already an enum", name))); }
         let params = self.type_params()?;
         self.take(Kind::LBrace)?;
         // A NON-generic struct reserves its id and registers its name before
@@ -148,12 +148,12 @@ impl Parser<'_> {
         // reader defers as a shape, so the generic branch below stays the
         // sole registration.
         let id = if params.is_empty() {
-            let reserved = self.structs.len();
-            self.struct_names.insert(name.clone(), reserved);
-            self.structs.push(StructDef {
+            let reserved = self.tables.structs.len();
+            self.tables.struct_names.insert(name.clone(), reserved);
+            self.tables.structs.push(StructDef {
                 name: name.clone(),
                 fields: Vec::new(),
-                file: self.file.clone(),
+                file: self.cursor.file.clone(),
                 public,
                 repr_c,
                 is_copy,
@@ -169,8 +169,8 @@ impl Parser<'_> {
         while *self.current() != Kind::RBrace {
             let parsed_field = parsed_fields.and_then(|items| items.get(fields.len()));
             let fname = match parsed_field {
-                Some(field) if field.name_range.start == self.tokens[self.pos].offset => {
-                    self.pos += 1;
+                Some(field) if field.name_range.start == self.cursor.tokens[self.cursor.pos].offset => {
+                    self.cursor.pos += 1;
                     field.name.clone()
                 }
                 _ => self.identifier()?,
@@ -180,7 +180,7 @@ impl Parser<'_> {
             let fty = self.field_type(&params)?;
             if repr_c {
                 let owned = match &fty {
-                    Payload::Concrete(Type::Struct(sid)) if self.structs[*sid].repr_c => false,
+                    Payload::Concrete(Type::Struct(sid)) if self.tables.structs[*sid].repr_c => false,
                     Payload::Concrete(ty) => ty.owned(),
                     Payload::Nested(_) | Payload::PointerParam { .. } => false,
                     Payload::Param(_) => false,
@@ -190,7 +190,7 @@ impl Parser<'_> {
                 }
             }
             fields.push((fname, fty));
-            if *self.current() == Kind::Comma { self.pos += 1; }
+            if *self.current() == Kind::Comma { self.cursor.pos += 1; }
         }
         self.take(Kind::RBrace)?;
         if repr_c && fields.is_empty() {
@@ -208,27 +208,27 @@ impl Parser<'_> {
                     Payload::Nested(_) => self.resolve_payload(&payload, &[], name_offset)?,
                     Payload::Param(_) | Payload::PointerParam { .. } => unreachable!("a non-generic struct has no type parameters"),
                 };
-                if repr_c && ty.owned() && !matches!(ty, Type::Struct(sid) if self.structs[sid].repr_c) {
+                if repr_c && ty.owned() && !matches!(ty, Type::Struct(sid) if self.tables.structs[sid].repr_c) {
                     return Err(self.error_at(name_offset, &format!("field '{}' of '{}' owns storage, so the struct cannot claim a C layout", fname, name)));
                 }
-                if is_copy && !is_copy_type(ty, self.structs, self.enums) {
+                if is_copy && !is_copy_type(ty, self.tables.structs, self.tables.enums) {
                     return Err(self.error_at(name_offset, &format!(
                         "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
-                        name, fname, ty.name(self.ctx),
+                        name, fname, ty.name(self.tables.ctx),
                     )));
                 }
                 concrete.push((fname, ty));
             }
             if let Some(id) = id {
-                self.structs[id].fields = concrete;
+                self.tables.structs[id].fields = concrete;
             }
         } else {
             if repr_c {
                 return Err(self.fail(&format!("'{}' is generic, so it has no single C layout; '#[repr(C)]' belongs on a concrete struct", name)));
             }
-            let gid = self.generics.struct_defs.len();
-            self.generics.struct_names.insert(name.clone(), gid);
-            self.generics.struct_defs.push(GenericStruct { name, params, fields, file: self.file.clone(), public, is_copy });
+            let gid = self.tables.generics.struct_defs.len();
+            self.tables.generics.struct_names.insert(name.clone(), gid);
+            self.tables.generics.struct_defs.push(GenericStruct { name, params, fields, file: self.cursor.file.clone(), public, is_copy });
         }
         Ok(())
     }
