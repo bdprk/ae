@@ -1,0 +1,54 @@
+// Deterministic string/token scanning and line processing benchmark (edition 2026).
+// Generates a deterministic multi-line corpus in memory, splits into lines and
+// whitespace-delimited tokens, filters/trims tokens, and prints a checksum.
+
+fn build_line(idx: i64) -> string {
+    var tag = "ERR ";
+    if idx % 3 == 0 {
+        tag = "INFO";
+    } else if idx % 3 == 1 {
+        tag = "WARN";
+    }
+    return "  " + tag + " mod_" + to_string(idx % 64) + " latency=" + to_string((idx * 17) % 500) + "ms ok  ";
+}
+
+fn main() {
+    var raw_lines: Vec[string] = Vec[];
+    let line_count = 45000;
+    for i in 0..line_count {
+        push(raw_lines, build_line(i));
+    }
+
+    var total_bytes = 0;
+    var total_tokens = 0;
+    var warn_lines = 0;
+    var checksum = 0;
+
+    for line in raw_lines {
+        let cleaned = trim(line);
+        total_bytes = total_bytes + len(cleaned);
+        if starts_with(cleaned, "WARN") {
+            warn_lines = warn_lines + 1;
+        }
+        let tokens: Vec[string] = split(cleaned, " ");
+        total_tokens = total_tokens + len(tokens);
+        var tok_idx = 0;
+        for tok in tokens {
+            let tlen = len(tok);
+            if tlen > 0 {
+                checksum = (checksum + tlen * (tok_idx + 1)) % 2147483647;
+                if contains(tok, "latency=") {
+                    checksum = (checksum + 13) % 2147483647;
+                }
+            }
+            tok_idx = tok_idx + 1;
+        }
+    }
+
+    print("workload=text_scan");
+    print("lines=" + to_string(len(raw_lines)));
+    print("bytes=" + to_string(total_bytes));
+    print("tokens=" + to_string(total_tokens));
+    print("warns=" + to_string(warn_lines));
+    print("checksum=" + to_string(checksum));
+}

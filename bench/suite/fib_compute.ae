@@ -1,0 +1,42 @@
+// Deterministic recursion and integer compute benchmark (edition 2026).
+// Combines naive recursive Fibonacci with an iterative Vec[i64] checksum fold.
+// `len(args())` prevents the C compiler from constant-folding the recursion at -O2.
+
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn mix(acc: i64, val: i64) -> i64 {
+    return ((acc * 1315423911) + val) % 2147483647;
+}
+
+fn main() {
+    var base = 35;
+    if len(args()) > 100 {
+        base = 1;
+    }
+
+    var results: Vec[i64] = Vec[];
+    for i in 0..6 {
+        let d = base - (i % 3);
+        push(results, fib(d));
+    }
+
+    var checksum = 17;
+    for r in results {
+        checksum = mix(checksum, r);
+    }
+
+    var iter_acc = 0;
+    for k in 0..200000 {
+        iter_acc = (iter_acc + (k * 7 + 3) % 997) % 1000000007;
+    }
+    checksum = mix(checksum, iter_acc);
+
+    print("workload=fib_compute");
+    print("count=" + to_string(len(results)));
+    print("checksum=" + to_string(checksum));
+}
