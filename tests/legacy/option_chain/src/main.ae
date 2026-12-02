@@ -1,0 +1,43 @@
+// `?` propagation in a small parser: `find` and `parse_int` errors travel
+// out of `parse_pair`, and a missing word travels out of `total_size` as
+// `Option::None`. The lowercase `vec[string]` keeps the 0.1 spelling.
+fn parse_pair(text: &string) -> IntResult {
+    let at = find(text, ":")?;
+    let left = parse_int(slice(text, 0, at))?;
+    let right = parse_int(slice(text, at + 1, len(text)))?;
+    return IntResult::Ok(left + right);
+}
+
+fn word_size(text: &string, index: i64) -> Option[i64] {
+    let parts: vec[string] = split(text, " ");
+    if index >= len(parts) {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(len(parts[index]));
+}
+
+fn total_size(text: &string) -> Option[i64] {
+    let first = word_size(text, 0)?;
+    let second = word_size(text, 1)?;
+    let third = word_size(text, 2)?;
+    return Option[i64]::Some(first + second + third);
+}
+
+fn main() {
+    match parse_pair("20:22") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(_) => { print("invalid pair"); }
+    }
+    match parse_pair("20:x") {
+        IntResult::Ok(value) => { print(value); }
+        IntResult::Err(_) => { print("invalid pair"); }
+    }
+    match total_size("alpha beta gamma") {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("missing word"); }
+    }
+    match total_size("alpha beta") {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("missing word"); }
+    }
+}
