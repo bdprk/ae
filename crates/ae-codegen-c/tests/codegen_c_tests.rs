@@ -687,3 +687,48 @@ fn invalid_mir_and_unresolved_calls_return_errors_without_panicking() {
         }
     ));
 }
+
+#[test]
+fn prunes_unused_runtime_helpers_while_keeping_referenced_ones() {
+    let mut body = Body::new("main", 0);
+    body.locals = vec![LocalDecl::new(
+        TyKind::Int(IntTy::I64),
+        Mutability::Mut,
+        LocalKind::ReturnPlace,
+    )];
+    body.basic_blocks = vec![BasicBlockData::new(
+        vec![Statement::new(StatementKind::Assign(
+            Place::from_local(LocalId(0)),
+            Rvalue::BinaryOp(
+                BinOp::Add,
+                Operand::Constant(Constant::new(
+                    TyKind::Int(IntTy::I64),
+                    ConstValue::Int(1),
+                )),
+                Operand::Constant(Constant::new(
+                    TyKind::Int(IntTy::I64),
+                    ConstValue::Int(2),
+                )),
+            ),
+        ))],
+        Some(Terminator::new(TerminatorKind::Return)),
+    )];
+
+    let c_src = emit_body_c(&body, &EmitConfig::default()).expect("emit minimal body");
+    assert!(c_src.contains("ae_add_i64("), "referenced helper must remain");
+    assert!(c_src.contains("ae_fail_at("), "failure sink must remain");
+    for unused in [
+        "ae_net_tcp_",
+        "ae_pool_",
+        "ae_task_trampoline",
+        "ae_map_put",
+        "ae_add_i8(",
+        "ae_f64_to_u8_trunc(",
+        "ae_thread_spawn_ctx",
+    ] {
+        assert!(
+            !c_src.contains(unused),
+            "unused runtime helper `{unused}` should be pruned"
+        );
+    }
+}
