@@ -1,11 +1,14 @@
 // std/core/utf8.ae
 // UTF-8 byte boundary, character length and validation primitives.
 
+/// Whether `b` is a UTF-8 continuation byte (0x80 to 0xBF).
 pub fn is_utf8_continuation_byte(b: i64) -> bool {
     // UTF-8 continuation bytes have bits 10xxxxxx (0x80 to 0xBF)
     return b >= 128 && b <= 191;
 }
 
+/// The width of the UTF-8 sequence whose lead byte is `first_byte`, or 0 for
+/// an invalid lead byte.
 pub fn utf8_sequence_length(first_byte: i64) -> i64 {
     if first_byte >= 0 && first_byte <= 127 {
         return 1;
@@ -22,12 +25,10 @@ pub fn utf8_sequence_length(first_byte: i64) -> i64 {
     return 0;
 }
 
-// ADR-0244: a `string` is a byte container, so text read from a file or stdin
-// may not be UTF-8. This is the explicit check a caller runs when it needs to
-// know. Every sequence needs a valid lead byte, the right number of
-// continuation bytes and a buffer that ends on a boundary; overlong forms,
-// surrogates and code points above U+10FFFF are rejected, which is the same
-// contract the runtime's `utf8_len` assumes.
+/// Whether the whole byte string is valid UTF-8 (ADR-0244). Every sequence
+/// needs a valid lead byte, the right number of continuation bytes and a
+/// buffer that ends on a boundary; overlong forms, surrogates and code points
+/// above U+10FFFF are rejected.
 pub fn is_utf8(text: &string) -> bool {
     let raw = bytes(text);
     var at = 0;
@@ -42,9 +43,9 @@ pub fn is_utf8(text: &string) -> bool {
     return true;
 }
 
-// The first byte offset where the buffer stops being UTF-8, or -1 when it is
-// valid. A caller that wants to report the damage (an editor loading a file,
-// say) gets a position instead of a bare false.
+/// The first byte offset where the string stops being UTF-8, or -1 when it
+/// is valid. A caller that wants to report the damage gets a position instead
+/// of a bare false.
 pub fn utf8_error_offset(text: &string) -> i64 {
     let raw = bytes(text);
     var at = 0;
