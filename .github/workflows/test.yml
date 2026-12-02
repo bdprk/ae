@@ -39,7 +39,7 @@ jobs:
         run: cargo test --workspace --locked
       - name: Pure-MIR examples differential gate (P3.2)
         # Every example builds through both backends and must match on exit
-        # status, stdout and stderr; slow because it compiles 98 binaries.
+        # status, stdout and stderr; slow because it compiles 104 binaries.
         run: cargo test --test pure_examples_gate -- --ignored
       - name: Pure MIR checker rehearsal (P3.3)
         # AE_PURE_VERIFY=1 makes check run the pure pipeline after the
@@ -59,23 +59,24 @@ jobs:
       - name: Interpreter agreement
         # Every accepted fixture and example the interpreter can run must
         # print what the compiled backend prints; the programs it refuses
-        # (extern and network shapes) are counted, not compared. Windows and
-        # Linux both report 242 agreed / 54 uncovered / 0 diverged.
+        # (extern and network shapes) are counted, not compared. The Windows
+        # run reports 295 agreed / 59 uncovered / 0 diverged.
         run: python scripts/interp_parity.py --max 0
       - name: Self-hosted lexer agreement (M7.2.01)
         # The AE lexer (selfhost/lexer.ae) must dump the same token stream as
         # the Rust reference (ae emit-tokens) over the whole baseline corpus
-        # (tests/run + examples + std = 590 files). The interpreter sweep also
-        # reports 590 agreed / 0 diverged; CI runs the two compiled backends.
+        # (tests/run + examples + std + selfhost = 651 files). The interpreter
+        # sweep also reports 651 agreed / 0 diverged; CI runs the two compiled
+        # backends.
         run: |
           python scripts/lexer_parity.py legacy
           python scripts/lexer_parity.py pure
       - name: Self-hosted parser agreement (M7.2.02)
         # The AE parser (selfhost/parser.ae) must dump the same normalized
         # syntax tree as the Rust reference (ae emit-ast) over the whole
-        # baseline corpus (tests/run + examples + std + selfhost = 593 files), including
+        # baseline corpus (tests/run + examples + std + selfhost = 655 files), including
         # the error line for the sources the reference rejects (4 of them).
-        # Windows reports 593 agreed / 0 diverged / 4 rejected on all three
+        # Windows reports 651 agreed / 0 diverged / 4 rejected on all three
         # backends; CI runs the two compiled ones.
         run: |
           python scripts/parser_parity.py legacy
