@@ -1,15 +1,15 @@
-use "../../std/core/random.ae";
+use "../../std/core/rand.ae";
 use "../../std/core/uuid.ae";
 use "../../std/core/color.ae";
 use "../../std/core/stream.ae";
 
 fn main() {
-    let rng0 = lcg_new(12345);
-    assert(lcg_val(rng0) == 12345);
+    let rng0 = rng_new(12345);
+    assert(rng_value(rng0) == 12345);
 
-    let rng_init = lcg_new(12345);
-    let rng1 = lcg_next(rng_init);
-    assert(lcg_val(rng1) != 12345);
+    let rng_init = rng_new(12345);
+    let rng1 = rng_next(rng_init);
+    assert(rng_value(rng1) != 12345);
 
     let u_nil = uuid_from_raw(0, 0);
     assert(uuid_is_nil(u_nil));
