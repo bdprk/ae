@@ -1,0 +1,235 @@
+//! Struct and enum declaration parsing and struct literal constructors.
+
+use super::*;
+
+impl EnumDef {
+    pub(in crate::frontend) fn variant_payload(&self, name: &str) -> Option<(usize, &[Type])> {
+        self.variants.iter().enumerate().find_map(|(index, (variant, payload))| {
+            (variant == name).then_some((index, payload.as_slice()))
+        })
+    }
+}
+
+impl Parser<'_> {
+    pub(in crate::frontend) fn constructor_field(
+        &self,
+        sid: usize,
+        name: &str,
+        slots: &[Option<Expr>],
+        diagnostic_pos: Option<usize>,
+    ) -> Result<(usize, Type), ae_span::Diagnostic> {
+        let def = &self.structs[sid];
+        let diagnostic = |message: String| match diagnostic_pos {
+            Some(offset) => self.error_at(offset, &message),
+            None => self.fail(&message),
+        };
+        let (index, (_, ty)) = def.fields.iter().enumerate().find(|(_, (field, _))| field == name)
+            .ok_or_else(|| diagnostic(format!("struct '{}' has no field '{}'", def.name, name)))?;
+        if slots[index].is_some() {
+            return Err(diagnostic(format!("field '{}' specified twice", name)));
+        }
+        Ok((index, *ty))
+    }
+
+    pub(in crate::frontend) fn finish_struct_literal(
+        &self,
+        sid: usize,
+        offset: usize,
+        slots: Vec<Option<Expr>>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        let def = &self.structs[sid];
+        let values = slots.into_iter().enumerate().map(|(i, slot)| {
+            slot.ok_or_else(|| self.error_at(offset, &format!("missing field '{}' in '{}' construction", def.fields[i].0, def.name)))
+        }).collect::<Result<_, _>>()?;
+        Ok((Expr::StructLit(sid, values), Type::Struct(sid)))
+    }
+
+    // `enum Name { ... }` or `enum Name[T, U] { ... }`. A generic declaration
+    // produces no layout at all; only instantiations do (ADR-21).
+    pub(in crate::frontend) fn parse_enum_def(
+        &mut self,
+        public: bool,
+        is_copy: bool,
+        parsed_variants: Option<&[ae_syntax::declaration::EnumVariant]>,
+    ) -> Result<(), ae_span::Diagnostic> {
+        self.pos += 1;
+        let name = self.identifier()?;
+        if RESERVED.contains(&name.as_str()) { return Err(self.fail(&format!("'{}' is a built-in name and cannot be an enum", name))); }
+        if self.struct_names.contains_key(&name) || self.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already a struct", name))); }
+        if self.enum_names.contains_key(&name) || self.generics.names.contains_key(&name) { return Err(self.fail(&format!("duplicate enum '{}'", name))); }
+        let params = self.type_params()?;
+        self.take(Kind::LBrace)?;
+        let mut variants: Vec<(String, Vec<Payload>)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while *self.current() != Kind::RBrace {
+            let parsed_variant = parsed_variants.and_then(|items| items.get(variants.len()));
+            let vname = match parsed_variant {
+                Some(variant) if variant.range.start == self.tokens[self.pos].offset => {
+                    self.pos += 1;
+                    variant.name.clone()
+                }
+                _ => self.identifier()?,
+            };
+            if !seen.insert(vname.clone()) { return Err(self.fail(&format!("duplicate variant '{}' in enum '{}'", vname, name))); }
+            let mut fields = Vec::new();
+            if *self.current() == Kind::LParen {
+                self.pos += 1;
+                if *self.current() != Kind::RParen {
+                    loop {
+                        if fields.len() >= 16 { return Err(self.fail("variant payload limit exceeded (16)")); }
+                        let fty = self.variant_payload(&params)?;
+                        fields.push(fty);
+                        if *self.current() != Kind::Comma { break; }
+                        self.pos += 1;
+                    }
+                }
+                self.take(Kind::RParen)?;
+            }
+            variants.push((vname, fields));
+            if *self.current() == Kind::Comma { self.pos += 1; }
+        }
+        self.take(Kind::RBrace)?;
+        if variants.is_empty() { return Err(self.fail(&format!("enum '{}' needs at least one variant", name))); }
+        if variants.len() > 256 { return Err(self.fail("enum variant limit exceeded (256)")); }
+        if params.is_empty() {
+            let id = self.enums.len();
+            // Type names are interned once per declaration so Type stays Copy and
+            // diagnostics can print the declared name.
+            let interned: &'static str = Box::leak(name.clone().into_boxed_str());
+            self.enum_names.insert(name.clone(), id);
+            let concrete: Vec<(String, Vec<Type>)> = variants.into_iter().map(|(vname, fields)| (vname, fields.into_iter().map(|p| match p {
+                Payload::Concrete(ty) => ty,
+                Payload::Param(_) | Payload::Nested(_) | Payload::PointerParam { .. } => unreachable!("a non-generic enum has no type parameters"),
+            }).collect())).collect();
+            if is_copy {
+                for (vname, fields) in &concrete {
+                    for &ty in fields {
+                        if !is_copy_type(ty, self.structs, self.enums) {
+                            return Err(self.fail(&format!(
+                                "cannot derive Copy for enum '{}': variant '{}' payload of type {} is not Copy",
+                                name, vname, ty.name(self.ctx),
+                            )));
+                        }
+                    }
+                }
+            }
+            self.enums.push(EnumDef { name: interned, variants: concrete, file: self.file.clone(), public, pattern: name, aliases: Vec::new(), is_copy });
+        } else {
+            let gid = self.generics.defs.len();
+            self.generics.names.insert(name.clone(), gid);
+            self.generics.defs.push(GenericEnum { name, params, variants, file: self.file.clone(), public, is_copy });
+        }
+        Ok(())
+    }
+
+    pub(in crate::frontend) fn parse_struct_def(
+        &mut self,
+        public: bool,
+        repr_c: bool,
+        is_copy: bool,
+        parsed_fields: Option<&[ae_syntax::declaration::TypedName]>,
+    ) -> Result<(), ae_span::Diagnostic> {
+        self.pos += 1;
+        let name_offset = self.tokens[self.pos].offset;
+        let name = self.identifier()?;
+        if RESERVED.contains(&name.as_str()) { return Err(self.fail(&format!("'{}' is a built-in name and cannot be a struct", name))); }
+        if self.struct_names.contains_key(&name) || self.generics.struct_names.contains_key(&name) { return Err(self.fail(&format!("duplicate struct '{}'", name))); }
+        if self.enum_names.contains_key(&name) || self.generics.names.contains_key(&name) { return Err(self.fail(&format!("'{}' is already an enum", name))); }
+        let params = self.type_params()?;
+        self.take(Kind::LBrace)?;
+        // A NON-generic struct reserves its id and registers its name before
+        // the fields: a field may reference the struct itself through a
+        // pointer (`next: *mut Node`), and the slot must already be occupied
+        // so the field loop and any nested instantiation during it cannot
+        // take it. The definition is patched into the same slot below (the
+        // layout is not final until every field type has resolved). A generic
+        // declaration registers nothing here — a self-reference spells as a
+        // nested instantiation (`next: *mut List[T]`), which the field-type
+        // reader defers as a shape, so the generic branch below stays the
+        // sole registration.
+        let id = if params.is_empty() {
+            let reserved = self.structs.len();
+            self.struct_names.insert(name.clone(), reserved);
+            self.structs.push(StructDef {
+                name: name.clone(),
+                fields: Vec::new(),
+                file: self.file.clone(),
+                public,
+                repr_c,
+                is_copy,
+                drop_fn: None,
+                drop_returns_unit: false,
+            });
+            Some(reserved)
+        } else {
+            None
+        };
+        let mut fields: Vec<(String, Payload)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        while *self.current() != Kind::RBrace {
+            let parsed_field = parsed_fields.and_then(|items| items.get(fields.len()));
+            let fname = match parsed_field {
+                Some(field) if field.name_range.start == self.tokens[self.pos].offset => {
+                    self.pos += 1;
+                    field.name.clone()
+                }
+                _ => self.identifier()?,
+            };
+            if !seen.insert(fname.clone()) { return Err(self.fail(&format!("duplicate field '{}' in struct '{}'", fname, name))); }
+            self.take(Kind::Colon)?;
+            let fty = self.field_type(&params)?;
+            if repr_c {
+                let owned = match &fty {
+                    Payload::Concrete(Type::Struct(sid)) if self.structs[*sid].repr_c => false,
+                    Payload::Concrete(ty) => ty.owned(),
+                    Payload::Nested(_) | Payload::PointerParam { .. } => false,
+                    Payload::Param(_) => false,
+                };
+                if owned {
+                    return Err(self.fail(&format!("field '{}' of '{}' owns storage, so the struct cannot claim a C layout; '#[repr(C)]' structs hold scalars and other '#[repr(C)]' structs", fname, name)));
+                }
+            }
+            fields.push((fname, fty));
+            if *self.current() == Kind::Comma { self.pos += 1; }
+        }
+        self.take(Kind::RBrace)?;
+        if repr_c && fields.is_empty() {
+            return Err(self.error_at(name_offset, &format!("'{}' must have at least one field to claim a C layout", name)));
+        }
+        if params.is_empty() {
+            // A non-generic struct may still carry nested instantiations
+            // (`entries: Pair[i64, Pair[string, f64]]`); their arguments are
+            // all concrete, so they resolve immediately with no parameters.
+            // The id is already reserved above; the fields patch into it.
+            let mut concrete = Vec::new();
+            for (fname, payload) in fields {
+                let ty = match payload {
+                    Payload::Concrete(ty) => ty,
+                    Payload::Nested(_) => self.resolve_payload(&payload, &[], name_offset)?,
+                    Payload::Param(_) | Payload::PointerParam { .. } => unreachable!("a non-generic struct has no type parameters"),
+                };
+                if repr_c && ty.owned() && !matches!(ty, Type::Struct(sid) if self.structs[sid].repr_c) {
+                    return Err(self.error_at(name_offset, &format!("field '{}' of '{}' owns storage, so the struct cannot claim a C layout", fname, name)));
+                }
+                if is_copy && !is_copy_type(ty, self.structs, self.enums) {
+                    return Err(self.error_at(name_offset, &format!(
+                        "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
+                        name, fname, ty.name(self.ctx),
+                    )));
+                }
+                concrete.push((fname, ty));
+            }
+            if let Some(id) = id {
+                self.structs[id].fields = concrete;
+            }
+        } else {
+            if repr_c {
+                return Err(self.fail(&format!("'{}' is generic, so it has no single C layout; '#[repr(C)]' belongs on a concrete struct", name)));
+            }
+            let gid = self.generics.struct_defs.len();
+            self.generics.struct_names.insert(name.clone(), gid);
+            self.generics.struct_defs.push(GenericStruct { name, params, fields, file: self.file.clone(), public, is_copy });
+        }
+        Ok(())
+    }
+}
