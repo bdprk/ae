@@ -38,6 +38,8 @@ jobs:
         run: cargo build --workspace --locked
       - name: Unit-test smoke
         run: cargo test --workspace --locked --lib
+      - name: Downstream legacy corpus
+        run: python scripts/downstream_corpus.py
       - name: Binary smoke
         shell: bash
         run: |
