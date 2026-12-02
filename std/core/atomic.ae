@@ -1,22 +1,29 @@
 // std/core/atomic.ae
 // Core Atomic Word & Ordering Markers (M1.4 / M4.1)
+//
+// The value is the runtime's atomic cell handle, not a plain i64: the
+// `atomic_load_relaxed`/`atomic_add_relaxed` names must not silently be
+// non-atomic (SA-4). The value-threaded signatures are kept for the existing
+// corpus; the handle itself is the shared state.
 
 pub struct AtomicI64 {
-    val: i64,
+    cell: atomic,
 }
 
 pub fn atomic_new(init: i64) -> AtomicI64 {
-    return AtomicI64 { val: init };
+    return AtomicI64 { cell: cell_new(init) };
 }
 
 pub fn atomic_load_relaxed(a: AtomicI64) -> i64 {
-    return a.val;
+    return cell_load(a.cell);
 }
 
 pub fn atomic_store_relaxed(a: AtomicI64, new_val: i64) -> AtomicI64 {
-    return AtomicI64 { val: new_val };
+    cell_store(a.cell, new_val);
+    return a;
 }
 
 pub fn atomic_add_relaxed(a: AtomicI64, delta: i64) -> AtomicI64 {
-    return AtomicI64 { val: a.val + delta };
+    let _ = cell_add(a.cell, delta);
+    return a;
 }
