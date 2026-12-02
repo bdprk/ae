@@ -118,7 +118,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/std/sync/once.ae` | `Once`, `once_new`, `once_call`, `once_is_done` | stable 1.0 | S4.2; one process-lifetime shared state word plus the OS mutex. |
 | `std/std/task/executor.ae` | `executor_new`, `executor_run` | stable 1.0 | Wraps the frozen `exec_*` scheduler primitive (`intrinsic-decisions.md`). |
 | `std/std/task/pool.ae` | `worker_pool_new`, `worker_pool_join` | stable 1.0 | Wraps the frozen `pool_*` scheduler primitive. |
-| `std/std/fmt.ae` | `hex_i64`, `hex_i64_upper`, `bin_i64`, `oct_i64`, `pad_left`, `pad_right`, `grouped_i64` | unstable | Duplicates `core/fmt.ae` with different negative-number semantics; `pad_left/_right` overshoot when `fill` is multi-byte. Merge (SA-7). |
+| `std/std/fmt.ae` | `hex_i64`, `hex_i64_upper`, `bin_i64`, `oct_i64`, `pad_left`, `pad_right`, `grouped_i64` | unstable | Duplicates `core/fmt.ae` with different negative-number semantics; `pad_left/_right` multi-byte fill width fixed (2026-12-02). Merge (SA-7). |
 | `std/std/io_error_kind.ae` | `IoErrorKind`, `io_error_kind_code`, `io_error_is_recoverable`, `io_error_kind_of` | unstable | Good classifier, but no stable API consumes it; wire into `fs` results first (SA-8). |
 | `std/std/sync/cancel.ae` | `cancel_new`, `cancel_trigger`, `cancel_complete`, `cancel_is_set` | unstable | Migration-era replacement for the removed `cancel_*` builtins; roadmap S4.4 targets `cancel_*` for deprecation. |
 | `std/std/task/timer.ae` | `Timer`, `timer_new`, `timer_ready`, `timer_cancel` | unstable | Migration-era replacement for the removed `timer_*` builtins; timers over caller-supplied clock values. |
@@ -209,9 +209,11 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 - `FileByteReader.file_reader_read` traps on I/O failure and invalid counts;
   `file_reader_try_read` is the recoverable form.
 - `std::fmt.pad_left/_right` and `core/string_utils.pad_left/_right` count
-  `width` in repetitions of `fill`, so a multi-byte fill overshoots the
-  requested byte width; only `core/fmt.align_*` pads with a single byte.
-  Both formatting modules are unstable until unified (SA-7).
+  `width` in repetitions of `fill`; `std::fmt.pad_left/_right` now divide
+  `(width - len(text))` by `len(fill)` so multi-byte fills do not overshoot
+  `width` (SA-7), while `core/string_utils.pad_left/_right` and merging the
+  formatting modules remain open. Only `core/fmt.align_*` pads with a single
+  byte. Both formatting modules remain unstable until unified (SA-7).
 - `std::path` helpers assume UTF-8 strings and scan bytes; no trap on valid
   UTF-8, but `is_absolute("C:foo")` misclassifies drive-relative paths
   (SA-17).
@@ -226,7 +228,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-4 | P1 | S4.1 | **Partially fixed (2026-12-02).** `std/core/atomic.ae` now wraps the `atomic`/`cell_*` handle, so `AtomicI64` is actually atomic; `std/core/random.ae` and the duplicate env validators were deleted. `atomic.ae` remains a delete/deprecate duplicate. |
 | SA-5 | P1 | S4.5 | **Fixed (2026-12-02).** `allocator_alloc` and `SystemAllocator::allocate` route through `ae_std_alloc_aligned`, which rounds the request up to a power of two and stores the base pointer in a header; `allocator_free`/`deallocate` use the matching `ae_std_free_aligned`. `tests/run/allocator_trait.ae` exercises align 64. The raw free functions still duplicate the generic entry points (1.x consolidation). |
 | SA-6 | P1 | S4.5 | **Partially fixed (2026-12-02).** `Rc`'s last drop releases the pointee and `Box`'s manual `box_free` release is documented on the struct. `Box` still has no implicit `Drop` and owned read-back remains 1.x; `Box`/`Rc` stay unstable. |
-| SA-7 | P1 | S4.3 | One `std::fmt`: merge `core/fmt.ae`, `std/std/fmt.ae` and `core/string_utils.ae`; one negative-radix rule; fix multi-byte fill width. |
+| SA-7 | P1 | S4.3 | **Partially fixed (2026-12-02).** `std/std/fmt.ae` `pad_left`/`pad_right` now compute `(width - len(text)) / len(fill)` repeats so multi-byte ASCII and UTF-8 fills do not overshoot `width` (`tests/run/fmt_width_fix.ae`). Merging `core/fmt.ae`, `std/std/fmt.ae`, and `core/string_utils.ae` and unifying the negative-radix rule remain open. |
 | SA-8 | P1 | S4.3 | One `std::fs` byte-read spelling and one result family; wire `io_error_kind_of`; document `read_to_string` as the UTF-8-checked form. |
 | SA-9 | P1 | S4.3 | **Partially fixed (2026-12-02).** `Instant::elapsed_millis` and `instant_elapsed_millis` clamp a backwards wall-clock move to zero, matching the non-negative fixture contract. A monotonic source and deleting the duplicate `epoch_millis`/`instant_elapsed_millis` spellings remain 1.x consolidation. |
 | SA-10 | P1 | S4.4 | `std::io::reader`: make methods canonical, deprecate the `reader_*`/`buf_reader_*` free functions, and make `BufReader` a real type alias or drop the name. |
@@ -237,7 +239,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-15 | P2 | 1.x | Complete `std::error::Error` with `context()`/source or delete the stub; move `Reset`/`Display` to their proper layers. |
 | SA-16 | P2 | S4.1 | Keep one fake-I/O model: `std/core/io_adapter.ae` vs `std/std/test/fake_io.ae`. |
 | SA-17 | P2 | S4.5 | **Fixed (2026-12-02).** `path.is_absolute` now requires a drive letter followed by a separator, so `C:foo` is not absolute; `tests/run/path_module_surface.ae` pins `C:\work`, `C:foo` and `1:foo`. |
-| SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
+| SA-18 | P2 | S4.4 | **Blocked by snapshot stderr assertions (2026-12-02).** Adding `#[unstable]` to the 6 extension-candidate modules (`std/net/http.ae`, `std/core/url.ae`, `std/std/log.ae`, `std/std/cli_args.ae`, `std/core/csv.ae`, `std/core/json.ae`) emits `ae: warning: '...' is unstable` on stderr, failing `run_snapshots` for `cli_args_module.ae`, `csv_helpers.ae`, `http_client.ae`, `http_server.ae`, `json_helpers.ae`, `log_module.ae`, and `url_module.ae` (none can carry `#[unstable]` on public functions without updating those `.stderr` expectations). |
 
 Status 2026-12-02: SA-1/SA-2/SA-3/SA-5/SA-11/SA-17 are fixed and SA-4/SA-6/SA-9
 are partially fixed. The 1.0.1 cleanup deleted the dead `Option`/`Result`
