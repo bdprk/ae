@@ -1,0 +1,13 @@
+12
+false
+97
+101
+true
+ae bytes ✓
+2
+ae
+2
+bc
+2
+false
+invalid UTF-8

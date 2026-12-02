@@ -1,0 +1,30 @@
+// Duration arithmetic is exact and deterministic; Instant and SystemTime
+// report only relations, never a raw wall-clock reading.
+use "../../../../std/core/time.ae";
+use "../../../../std/std/time.ae";
+
+fn main() {
+    let quarter = duration_from_millis(2500);
+    print(duration_as_secs(quarter));
+    print(duration_subsec_nanos(quarter));
+    print(duration_as_millis(quarter));
+    print(duration_is_zero(quarter));
+
+    let sum = duration_add(duration_from_secs(1), duration_from_millis(500));
+    print(duration_as_millis(sum));
+    let diff = duration_sub(duration_from_secs(3), duration_from_millis(250));
+    print(duration_as_millis(diff));
+    print(duration_is_zero(duration_sub(quarter, quarter)));
+
+    let start = instant_now();
+    print(start.elapsed_millis() >= 0);
+    print(start.elapsed_seconds() >= 0);
+    print(instant_elapsed_millis(start) >= 0);
+
+    let stamp = system_time_now();
+    print(system_time_unix_millis(&stamp) > 0);
+    print(system_time_unix_seconds(&stamp) > 0);
+    print(system_time_elapsed_millis(&stamp, &stamp) == 0);
+    print(millis_per_second() == 1000);
+    print(epoch_millis() > 0);
+}
