@@ -3,18 +3,21 @@
 
 #[derive(Copy)]
 /// A duration in whole seconds plus a nanosecond remainder.
+#[stable]
 pub struct Duration {
     secs: i64,
     nanos: i64,
 }
 
 /// A duration of `secs` seconds.
+#[stable]
 pub fn duration_from_secs(secs: i64) -> Duration {
     return Duration { secs: secs, nanos: 0 };
 }
 
 /// A duration of `millis` milliseconds, split into seconds and a nanosecond
 /// remainder.
+#[stable]
 pub fn duration_from_millis(millis: i64) -> Duration {
     let secs = millis / 1000;
     let nanos = (millis % 1000) * 1000000;
@@ -22,20 +25,24 @@ pub fn duration_from_millis(millis: i64) -> Duration {
 }
 
 /// The whole-seconds part of the duration.
+#[stable]
 pub fn duration_as_secs(d: Duration) -> i64 {
     return d.secs;
 }
 
 /// The nanosecond remainder of the duration.
+#[stable]
 pub fn duration_subsec_nanos(d: Duration) -> i64 {
     return d.nanos;
 }
 /// The total milliseconds; traps on i64 overflow.
+#[stable]
 pub fn duration_as_millis(d: Duration) -> i64 {
     return d.secs * 1000 + d.nanos / 1000000;
 }
 
 /// Whether the duration is exactly zero.
+#[stable]
 pub fn duration_is_zero(d: Duration) -> bool {
     return d.secs == 0 && d.nanos == 0;
 }
@@ -57,12 +64,14 @@ fn duration_normalized(secs: i64, nanos: i64) -> Duration {
 
 /// Add two durations, normalizing the nanosecond remainder; traps on i64
 /// overflow.
+#[stable]
 pub fn duration_add(a: Duration, b: Duration) -> Duration {
     return duration_normalized(a.secs + b.secs, a.nanos + b.nanos);
 }
 
 /// Subtract `b` from `a`, normalizing the nanosecond remainder; traps on i64
 /// overflow.
+#[stable]
 pub fn duration_sub(a: Duration, b: Duration) -> Duration {
     return duration_normalized(a.secs - b.secs, a.nanos - b.nanos);
 }

@@ -1,5 +1,6 @@
 use super::*;
 mod control_and_shared;
+mod decl_attributes;
 mod pointers_and_closures;
 
 #[test]

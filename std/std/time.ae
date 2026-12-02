@@ -4,32 +4,38 @@
 // in std/core/time.ae; this module is the wall-clock face a program imports.
 
 /// Seconds since the Unix epoch.
+#[stable]
 pub fn now_seconds() -> i64 {
     return now_s();
 }
 
 /// Milliseconds since the Unix epoch.
+#[stable]
 pub fn now_millis() -> i64 {
     return now_ms();
 }
 
 /// Milliseconds per second, named so callers do not repeat the constant.
+#[stable]
 pub fn millis_per_second() -> i64 {
     return 1000;
 }
 
 /// The epoch instant as milliseconds, for a caller that only needs ordering;
 /// the same reading as `now_millis` (SA-9).
+#[stable]
 pub fn epoch_millis() -> i64 {
     return now_ms();
 }
 /// A wall-clock instant: the millisecond reading at construction. Elapsed
 /// queries compare against the same clock and clamp a backwards move to zero.
+#[stable]
 pub struct Instant {
     millis: i64,
 }
 
 /// The current wall-clock instant.
+#[stable]
 pub fn instant_now() -> Instant {
     return Instant { millis: now_ms() };
 }
@@ -53,6 +59,7 @@ impl Instant {
 
 /// Free-function form for call sites that prefer the std::time style without
 /// method syntax (the method and the function answer the same reading).
+#[stable]
 pub fn instant_elapsed_millis(start: Instant) -> i64 {
     let elapsed = now_ms() - start.millis;
     if elapsed < 0 {
@@ -65,27 +72,32 @@ pub fn instant_elapsed_millis(start: Instant) -> i64 {
 /// is the Unix-epoch reading the clock builtin returns, so ordering and
 /// unix-millis conversion are direct; `system_time_elapsed_millis` clamps a
 /// reversed pair to zero.
+#[stable]
 pub struct SystemTime {
     millis: i64,
 }
 
 /// The current wall-clock timestamp.
+#[stable]
 pub fn system_time_now() -> SystemTime {
     return SystemTime { millis: now_ms() };
 }
 
 /// Milliseconds since the Unix epoch.
+#[stable]
 pub fn system_time_unix_millis(time: &SystemTime) -> i64 {
     return time.millis;
 }
 
 /// Whole seconds since the Unix epoch.
+#[stable]
 pub fn system_time_unix_seconds(time: &SystemTime) -> i64 {
     return time.millis / millis_per_second();
 }
 
 /// Milliseconds from `from` to `to`, clamped to zero when the pair is
 /// reversed.
+#[stable]
 pub fn system_time_elapsed_millis(from: &SystemTime, to: &SystemTime) -> i64 {
     let elapsed = to.millis - from.millis;
     if elapsed < 0 {

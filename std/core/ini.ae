@@ -10,6 +10,7 @@
 // comments are not stripped — a '#' inside a value belongs to the value.
 
 /// Parse a document into a flat map. Keys are "section.key" or "key".
+#[stable]
 pub fn parse(text: &string) -> map[string, string] {
     let rows = lines(text);
     var out = strmap_new();
@@ -48,6 +49,7 @@ pub fn parse(text: &string) -> map[string, string] {
 }
 
 /// Look a value up; the section may be empty for a top-level key.
+#[stable]
 pub fn lookup(config: &map[string, string], section: &string, key: &string) -> ReadResult {
     var full = slice(key, 0, len(key));
     if len(section) > 0 { full = section + "." + key; }
@@ -55,6 +57,7 @@ pub fn lookup(config: &map[string, string], section: &string, key: &string) -> R
 }
 
 /// The value as an integer, or `fallback` when it is absent or not a number.
+#[stable]
 pub fn int_or(config: &map[string, string], section: &string, key: &string, fallback: i64) -> i64 {
     let got = lookup(config, section, key);
     match got {
@@ -71,6 +74,7 @@ pub fn int_or(config: &map[string, string], section: &string, key: &string, fall
 
 /// The value as a boolean ("true"/"false", "yes"/"no", "1"/"0"), or the
 /// fallback when it is absent or unrecognized.
+#[stable]
 pub fn bool_or(config: &map[string, string], section: &string, key: &string, fallback: bool) -> bool {
     let got = lookup(config, section, key);
     match got {
@@ -84,6 +88,7 @@ pub fn bool_or(config: &map[string, string], section: &string, key: &string, fal
 }
 
 /// The value as text, or `fallback` when the key is absent.
+#[stable]
 pub fn text_or(config: &map[string, string], section: &string, key: &string, fallback: &string) -> string {
     let got = lookup(config, section, key);
     match got {

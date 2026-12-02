@@ -1,5 +1,5 @@
 use crate::frontend::*;
-use ae_syntax::declaration::{parse_declaration_attribute, parse_extern_function_prefix, Declaration, DeclarationKind, TypedName, MAX_FUNCTION_PARAMETERS};
+use ae_syntax::declaration::{parse_declaration_attributes, parse_extern_function_prefix, Declaration, DeclarationKind, TypedName, MAX_FUNCTION_PARAMETERS};
 
 impl Parser<'_> {
     pub(in crate::frontend) fn program(&mut self, declarations: &[Declaration]) -> Result<Vec<Function>, ae_span::Diagnostic> {
@@ -29,9 +29,9 @@ impl Parser<'_> {
                 DeclarationKind::Function { parameters, .. } => Some(parameters.as_slice()),
                 _ => None,
             });
-            self.take_pub();
-            let (_, end) = parse_declaration_attribute(&self.cursor.file, self.cursor.source, &self.cursor.tokens, self.cursor.pos)?;
+            let (_, end) = parse_declaration_attributes(&self.cursor.file, self.cursor.source, &self.cursor.tokens, self.cursor.pos)?;
             self.cursor.pos = end;
+            self.take_pub();
             if *self.current() == Kind::Struct { self.skip_struct_def(); continue; }
             if *self.current() == Kind::Enum { self.skip_enum_def(); continue; }
             if *self.current() == Kind::Trait { self.skip_trait_def()?; continue; }

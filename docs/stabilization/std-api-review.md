@@ -41,12 +41,9 @@
   LCG (`random.ae`) and the duplicate env validators
   (`env_utils.ae`/`env_var.ae`). The remaining formatting/fake-I/O/path
   families are listed below.
-- **Annotation status:** no `#[stable]` annotations were added. The
-  self-hosted parser (`selfhost/parser.ae`, `p_attribute`) still rejects any
-  attribute other than `repr(C)`, `no_mangle` and `derive(Copy)`, while
-  `scripts/parser_parity.py` dumps every `std/**/*.ae` file. Adding an
-  attribute to even one std file breaks that gate until the self-hosted parser
-  learns the attribute. The recommendation is recorded as SA-1.
+- **Annotation status:** `selfhost/parser.ae` (`p_attribute`) now parses
+  `#[stable]`, `#[unstable]`, and `#[deprecated]`, and the 21 owned stable 1.0
+  modules are annotated with `#[stable]` (SA-1).
 
 ## 3. Module status
 
@@ -223,7 +220,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 
 | Id | Priority | Owner | Action |
 |---|---|---|---|
-| SA-1 | P1 | S4.4 | Teach `selfhost/parser.ae` the `#[stable]`/`#[unstable]`/`#[deprecated]` attributes (the Rust frontend already parses them), then add `#[stable]` to the 21 stable modules and keep `scripts/parser_parity.py` green. |
+| SA-1 | P1 | S4.4 | **Fixed (2026-12-02).** `selfhost/parser.ae` (`p_attribute`) parses `#[stable]`/`#[unstable]`/`#[deprecated]`, `#[stable]` is applied to the 21 owned stable 1.0 modules (178 top-level public items), and `scripts/parser_parity.py` stays green. |
 | SA-2 | P1 | S4.1 | **Fixed (2026-12-02).** The four dead `Option`/`Result` copies were deleted; `Option`/`Result` remain compiler prelude types. |
 | SA-3 | P1 | S4.1 | **Fixed (2026-12-02).** `VecRecord`/`StringRecord` and `tests/run/alloc_records.ae` were deleted; the builtin `Vec[T]`/`string` surface is the replacement. |
 | SA-4 | P1 | S4.1 | **Partially fixed (2026-12-02).** `std/core/atomic.ae` now wraps the `atomic`/`cell_*` handle, so `AtomicI64` is actually atomic; `std/core/random.ae` and the duplicate env validators were deleted. `atomic.ae` remains a delete/deprecate duplicate. |
@@ -242,13 +239,13 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-17 | P2 | S4.5 | **Fixed (2026-12-02).** `path.is_absolute` now requires a drive letter followed by a separator, so `C:foo` is not absolute; `tests/run/path_module_surface.ae` pins `C:\work`, `C:foo` and `1:foo`. |
 | SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
 
-Status 2026-12-02: SA-2/SA-3/SA-5/SA-11/SA-17 are fixed and SA-4/SA-6/SA-9
+Status 2026-12-02: SA-1/SA-2/SA-3/SA-5/SA-11/SA-17 are fixed and SA-4/SA-6/SA-9
 are partially fixed. The 1.0.1 cleanup deleted the dead `Option`/`Result`
 copies, `VecRecord`/`StringRecord`, the duplicate LCG and the duplicate env
 validators. The remaining SA entries are API-shape/cleanup or unstable-module
 work; none removes or breaks a stable 1.0 item. SA-8/SA-10 are
 canonical-spelling decisions, SA-6/SA-7 cover the unstable
-`Box`/`Rc`/formatting surface, and SA-1/SA-4/SA-12 are internal or test
+`Box`/`Rc`/formatting surface, and SA-4/SA-12 are internal or test
 cleanup.
 
 ## 6. Outside the 1.0 promise
