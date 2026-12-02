@@ -3,12 +3,14 @@
 // child process. The compiler builtins stay the runtime implementation.
 
 /// The program's own command line, including the program name at index 0.
+#[stable]
 pub fn argv() -> vec[string] {
     return args();
 }
 
 /// Terminate with `code`. This is the same exit the runtime's `exit` performs:
 /// the status is the process's, and no destructor runs.
+#[stable]
 pub fn exit_with(code: i64) {
     exit(code);
 }
@@ -16,11 +18,13 @@ pub fn exit_with(code: i64) {
 /// Run a child program. The argument vector is consumed (the child owns its
 /// copy); stdout and stderr arrive as one stream in write order, and a non-zero
 /// exit status is a successful `Ok` carrying that status.
+#[stable]
 pub fn launch(program: &string, arguments: vec[string]) -> CommandResult {
     return run_command(program, arguments);
 }
 
 /// A convenience for the common "no arguments" case.
+#[stable]
 pub fn launch_plain(program: &string) -> CommandResult {
     // `run_command` takes a bare vector variable, not an expression.
     let empty = strvec_new();

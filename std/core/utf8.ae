@@ -2,6 +2,7 @@
 // UTF-8 byte boundary, character length and validation primitives.
 
 /// Whether `b` is a UTF-8 continuation byte (0x80 to 0xBF).
+#[stable]
 pub fn is_utf8_continuation_byte(b: i64) -> bool {
     // UTF-8 continuation bytes have bits 10xxxxxx (0x80 to 0xBF)
     return b >= 128 && b <= 191;
@@ -9,6 +10,7 @@ pub fn is_utf8_continuation_byte(b: i64) -> bool {
 
 /// The width of the UTF-8 sequence whose lead byte is `first_byte`, or 0 for
 /// an invalid lead byte.
+#[stable]
 pub fn utf8_sequence_length(first_byte: i64) -> i64 {
     if first_byte >= 0 && first_byte <= 127 {
         return 1;
@@ -29,6 +31,7 @@ pub fn utf8_sequence_length(first_byte: i64) -> i64 {
 /// needs a valid lead byte, the right number of continuation bytes and a
 /// buffer that ends on a boundary; overlong forms, surrogates and code points
 /// above U+10FFFF are rejected.
+#[stable]
 pub fn is_utf8(text: &string) -> bool {
     let raw = bytes(text);
     var at = 0;
@@ -46,6 +49,7 @@ pub fn is_utf8(text: &string) -> bool {
 /// The first byte offset where the string stops being UTF-8, or -1 when it
 /// is valid. A caller that wants to report the damage gets a position instead
 /// of a bare false.
+#[stable]
 pub fn utf8_error_offset(text: &string) -> i64 {
     let raw = bytes(text);
     var at = 0;

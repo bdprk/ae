@@ -16,18 +16,21 @@
 #[derive(Copy)]
 /// A process-wide one-time initializer: one shared state word plus an OS
 /// mutex. Copying the handle shares the state and the lock.
+#[stable]
 pub struct Once {
     done: shared[i64],
     lock: mutex,
 }
 
 /// A fresh `Once` whose initializer has not run.
+#[stable]
 pub fn once_new() -> Once {
     return Once { done: shared_new(0), lock: mutex_new() };
 }
 
 /// Run `init` once; later calls do nothing. The initializer is the
 /// non-capturing `fn()` form.
+#[stable]
 pub fn once_call(once: &Once, init: fn()) {
     let guard = mutex_lock(once.lock);
     if shared_get(once.done) == 0 {
@@ -37,6 +40,7 @@ pub fn once_call(once: &Once, init: fn()) {
 }
 
 /// Whether the initializer has run.
+#[stable]
 pub fn once_is_done(once: &Once) -> bool {
     return shared_get(once.done) != 0;
 }

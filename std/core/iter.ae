@@ -3,11 +3,13 @@
 
 /// The advancing protocol: `next` yields the next value, or `None` at the
 /// end.
+#[stable]
 pub trait Iterator {
     fn next(&mut self) -> Option[i64];
 }
 
 /// A half-open integer range `[current, end)`.
+#[stable]
 pub struct Range {
     current: i64,
     end: i64,
@@ -63,11 +65,13 @@ impl Range {
 }
 
 /// The free-function form of `Range::next_value`.
+#[stable]
 pub fn range_next(r: &mut Range) -> Option[i64] {
     return r.next_value();
 }
 
 /// The free-function form of `Range::collect_remaining`.
+#[stable]
 pub fn range_collect(r: &mut Range) -> Vec[i64] {
     return r.collect_remaining();
 }
@@ -75,16 +79,19 @@ pub fn range_collect(r: &mut Range) -> Vec[i64] {
 // adapters below; these only pin the instantiation for the common element
 // type.
 /// Map each i64 element with `transform` into a new vector.
+#[stable]
 pub fn vec_map(values: Vec[i64], transform: fn(i64) -> i64) -> Vec[i64] {
     return iter_map[i64](values, transform);
 }
 
 /// Keep the i64 elements for which `keep` is true.
+#[stable]
 pub fn vec_filter(values: Vec[i64], keep: fn(i64) -> bool) -> Vec[i64] {
     return iter_filter[i64](values, keep);
 }
 
 /// Copy at most `count` leading i64 elements.
+#[stable]
 pub fn vec_take(values: &Vec[i64], count: i64) -> Vec[i64] {
     return iter_take[i64](values, count);
 }
@@ -92,6 +99,7 @@ pub fn vec_take(values: &Vec[i64], count: i64) -> Vec[i64] {
 // Generic element adapters: the function-pointer parameter makes them
 // monomorphic at each explicit instantiation.
 /// Map each element with `transform` into a new vector.
+#[stable]
 pub fn iter_map[T](values: Vec[T], transform: fn(T) -> T) -> Vec[T] {
     var out: Vec[T] = Vec[];
     for value in values {
@@ -101,6 +109,7 @@ pub fn iter_map[T](values: Vec[T], transform: fn(T) -> T) -> Vec[T] {
 }
 
 /// Keep the elements for which `keep` is true.
+#[stable]
 pub fn iter_filter[T](values: Vec[T], keep: fn(T) -> bool) -> Vec[T] {
     var out: Vec[T] = Vec[];
     for value in values {
@@ -112,6 +121,7 @@ pub fn iter_filter[T](values: Vec[T], keep: fn(T) -> bool) -> Vec[T] {
 }
 
 /// Copy at most `count` leading elements.
+#[stable]
 pub fn iter_take[T](values: &Vec[T], count: i64) -> Vec[T] {
     var out: Vec[T] = Vec[];
     var taken = 0;
@@ -126,6 +136,7 @@ pub fn iter_take[T](values: &Vec[T], count: i64) -> Vec[T] {
 // String-element adapters: the loop binds each element as a view, so the
 // callback takes `&string` and returns an owned string.
 /// Map each string element with a view-taking callback into owned strings.
+#[stable]
 pub fn iter_map_str(values: Vec[string], transform: fn(&string) -> string) -> Vec[string] {
     var out: Vec[string] = Vec[];
     for value in values {
@@ -135,6 +146,7 @@ pub fn iter_map_str(values: Vec[string], transform: fn(&string) -> string) -> Ve
 }
 
 /// Keep the string elements for which `keep` is true, as owned copies.
+#[stable]
 pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[string] {
     var out: Vec[string] = Vec[];
     for value in values {
@@ -149,12 +161,14 @@ pub fn iter_filter_str(values: Vec[string], keep: fn(&string) -> bool) -> Vec[st
 // element type; the string convenience form below covers the view-bound
 // element family the generic body cannot copy into a struct field.
 /// One element paired with its zero-based position.
+#[stable]
 pub struct Indexed[T] {
     index: i64,
     value: T,
 }
 
 /// Pair each element with its zero-based position.
+#[stable]
 pub fn iter_enumerate[T](values: Vec[T]) -> Vec[Indexed[T]] {
     var out: Vec[Indexed[T]] = Vec[];
     var index = 0;
@@ -166,12 +180,14 @@ pub fn iter_enumerate[T](values: Vec[T]) -> Vec[Indexed[T]] {
 }
 
 /// One string element paired with its zero-based position.
+#[stable]
 pub struct IndexedStr {
     index: i64,
     value: string,
 }
 
 /// Pair each string element with its zero-based position, copying it.
+#[stable]
 pub fn iter_enumerate_str(values: Vec[string]) -> Vec[IndexedStr] {
     var out: Vec[IndexedStr] = Vec[];
     var index = 0;
@@ -185,6 +201,7 @@ pub fn iter_enumerate_str(values: Vec[string]) -> Vec[IndexedStr] {
 // Fold with an i64 accumulator over any element type. The string convenience
 // form passes the element as a view, matching iter_map_str.
 /// Fold the elements into an i64 accumulator with `combine`.
+#[stable]
 pub fn iter_fold[T](values: Vec[T], seed: i64, combine: fn(i64, T) -> i64) -> i64 {
     var acc = seed;
     for value in values {
@@ -194,6 +211,7 @@ pub fn iter_fold[T](values: Vec[T], seed: i64, combine: fn(i64, T) -> i64) -> i6
 }
 
 /// Fold the string elements into an i64 accumulator, passing views.
+#[stable]
 pub fn iter_fold_str(values: Vec[string], seed: i64, combine: fn(i64, &string) -> i64) -> i64 {
     var acc = seed;
     for value in values {
@@ -206,6 +224,7 @@ pub fn iter_fold_str(values: Vec[string], seed: i64, combine: fn(i64, &string) -
 // so collecting an existing vector is the identity value. Range draining stays
 // `Range::collect_remaining`/`range_collect`.
 /// The vector-to-vector collect identity.
+#[stable]
 pub fn iter_collect[T](values: Vec[T]) -> Vec[T] {
     return values;
 }
@@ -213,6 +232,7 @@ pub fn iter_collect[T](values: Vec[T]) -> Vec[T] {
 // Pairwise combine over the common prefix of two vectors. The generic form
 // combines Copy elements; the string convenience form combines views.
 /// Combine the common prefix of two vectors pairwise.
+#[stable]
 pub fn iter_zip[T](left: Vec[T], right: Vec[T], combine: fn(T, T) -> T) -> Vec[T] {
     var out: Vec[T] = Vec[];
     var index = 0;
@@ -225,6 +245,7 @@ pub fn iter_zip[T](left: Vec[T], right: Vec[T], combine: fn(T, T) -> T) -> Vec[T
 }
 
 /// Combine the common prefix of two string vectors pairwise, passing views.
+#[stable]
 pub fn iter_zip_str(left: Vec[string], right: Vec[string], combine: fn(&string, &string) -> string) -> Vec[string] {
     var out: Vec[string] = Vec[];
     var index = 0;
@@ -237,6 +258,7 @@ pub fn iter_zip_str(left: Vec[string], right: Vec[string], combine: fn(&string, 
 }
 
 /// Concatenate two vectors into a fresh vector.
+#[stable]
 pub fn iter_chain[T](left: Vec[T], right: Vec[T]) -> Vec[T] {
     var out: Vec[T] = Vec[];
     for value in left {

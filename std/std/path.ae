@@ -12,6 +12,7 @@ fn path_byte_is_separator(b: i64) -> bool {
 /// An absolute path starts at a separator, at a drive letter followed by a
 /// separator (`C:\` or `C:/`), or at a UNC prefix. Drive-relative forms such
 /// as `C:foo` are not absolute.
+#[stable]
 pub fn is_absolute(path: &string) -> bool {
     let size = len(path);
     if size == 0 {
@@ -28,6 +29,7 @@ pub fn is_absolute(path: &string) -> bool {
 
 /// The byte offset of the last separator, or -1. `path_name`/`path_parent` use
 /// the same rule in the runtime; this exposes it for the helpers below.
+#[stable]
 pub fn last_separator(path: &string) -> i64 {
     let raw = bytes(path);
     var at = len(path) - 1;
@@ -42,6 +44,7 @@ pub fn last_separator(path: &string) -> i64 {
 
 /// The offset of the final extension dot in the last component, or -1. A dot
 /// at the start of a component (".gitignore") is a name, not an extension.
+#[stable]
 pub fn extension_offset(path: &string) -> i64 {
     let raw = bytes(path);
     let size = len(path);
@@ -66,6 +69,7 @@ pub fn extension_offset(path: &string) -> i64 {
 
 /// The final extension without its dot ("txt"), or the empty string when the
 /// path has none.
+#[stable]
 pub fn extension(path: &string) -> string {
     let dot = extension_offset(path);
     if dot < 0 {
@@ -75,6 +79,7 @@ pub fn extension(path: &string) -> string {
 }
 
 /// The path without its final extension; the whole path when there is none.
+#[stable]
 pub fn without_extension(path: &string) -> string {
     let dot = extension_offset(path);
     if dot < 0 {
@@ -84,6 +89,7 @@ pub fn without_extension(path: &string) -> string {
 }
 
 /// Replace (or add) the final extension. An empty `ext` removes it.
+#[stable]
 pub fn with_extension(path: &string, ext: &string) -> string {
     // The base is rebuilt per branch: the move in the first branch would
     // otherwise poison the merge point (a documented conservative rule).
@@ -96,6 +102,7 @@ pub fn with_extension(path: &string, ext: &string) -> string {
 /// Split into components, dropping empty segments so repeated or trailing
 /// separators do not produce empty names. An absolute path keeps a leading "/"
 /// component so joining the pieces cannot silently lose it.
+#[stable]
 pub fn components(path: &string) -> vec[string] {
     var parts = strvec_new();
     let raw = bytes(path);
@@ -120,6 +127,7 @@ pub fn components(path: &string) -> vec[string] {
 /// The final component without its extension ("a/b.txt" -> "b"); a name with
 /// no dot is its own stem, and a leading dot (".gitignore") is part of the
 /// name.
+#[stable]
 pub fn stem(path: &string) -> string {
     // The dot is found on the whole path (a dot in a parent directory does not
     // count, because `extension_offset` stops at a separator), then the name
@@ -140,6 +148,7 @@ pub fn stem(path: &string) -> string {
 /// "/" on every platform (Windows accepts it), keeps a leading separator or
 /// drive prefix, and never resolves ".." past a root: a drive letter counts as
 /// one.
+#[stable]
 pub fn normalize(path: &string) -> string {
     if len(path) == 0 {
         return "";

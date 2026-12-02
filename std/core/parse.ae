@@ -21,6 +21,7 @@ fn is_space_byte(b: i64) -> bool {
 /// Accepted: "0", "42", "-7", "+3", "3.5", ".5", "1.", "1e3", "2.5E-2".
 /// Rejected (with a reason): empty input, a sign with no digits, any other
 /// character, trailing text, and a magnitude that overflows f64.
+#[stable]
 pub fn parse_float(text: &string) -> FloatResult {
     let n = len(text);
     if n == 0 { return FloatResult::Err("empty input"); }
@@ -85,6 +86,7 @@ pub fn parse_float(text: &string) -> FloatResult {
 }
 
 /// `parse_float` with a caller-supplied fallback instead of an error.
+#[stable]
 pub fn parse_float_or(text: &string, fallback: f64) -> f64 {
     let parsed = parse_float(text);
     match parsed {

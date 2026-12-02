@@ -14,11 +14,13 @@
 // `deque_is_empty` observe the current length.
 
 /// An empty deque.
+#[stable]
 pub fn deque_new[T]() -> Vec[T] {
     return Vec[];
 }
 
 /// Append `value` at the back; the updated vector is the return value.
+#[stable]
 pub fn deque_push_back[T](items: Vec[T], value: T) -> Vec[T] {
     var out = items;
     push(out, value);
@@ -26,6 +28,7 @@ pub fn deque_push_back[T](items: Vec[T], value: T) -> Vec[T] {
 }
 
 /// Insert `value` at the front; the updated vector is the return value.
+#[stable]
 pub fn deque_push_front[T](items: Vec[T], value: T) -> Vec[T] {
     var out = items;
     insert(out, 0, value);
@@ -34,6 +37,7 @@ pub fn deque_push_front[T](items: Vec[T], value: T) -> Vec[T] {
 
 /// Remove the back element (discarding it); the updated vector is the return
 /// value.
+#[stable]
 pub fn deque_pop_back[T](items: Vec[T]) -> Vec[T] {
     var out = items;
     pop(out);
@@ -42,6 +46,7 @@ pub fn deque_pop_back[T](items: Vec[T]) -> Vec[T] {
 
 /// Remove the front element (discarding it); the updated vector is the return
 /// value.
+#[stable]
 pub fn deque_pop_front[T](items: Vec[T]) -> Vec[T] {
     var out = items;
     remove_at(out, 0);
@@ -49,11 +54,13 @@ pub fn deque_pop_front[T](items: Vec[T]) -> Vec[T] {
 }
 
 /// The number of elements in the deque.
+#[stable]
 pub fn deque_len[T](items: &Vec[T]) -> i64 {
     return len(items);
 }
 
 /// Whether the deque holds no elements.
+#[stable]
 pub fn deque_is_empty[T](items: &Vec[T]) -> bool {
     return len(items) == 0;
 }
