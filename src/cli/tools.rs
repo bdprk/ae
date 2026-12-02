@@ -4,6 +4,7 @@ use ae_compiler::frontend;
 
 use crate::{bindgen, migrate, package, release};
 
+use super::dispatch::resolve_backend;
 use super::{doc_render, doc_test, run_tests, Failure, USAGE};
 
 pub(super) fn cmd_lsp() -> Result<u8, Failure> {
@@ -83,13 +84,21 @@ pub(super) fn cmd_doc(args: &[OsString]) -> Result<u8, Failure> {
 
 pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> {
     let mut use_interp = false;
+    let mut has_pure = false;
+    let mut has_legacy = false;
     let mut rest: Vec<&OsString> = Vec::new();
     for arg in args.iter().skip(1) {
-        if arg.to_str() == Some("--interp") {
-            use_interp = true;
-        } else {
-            rest.push(arg);
+        match arg.to_str() {
+            Some("--interp") => use_interp = true,
+            Some("--pure") => has_pure = true,
+            Some("--legacy") => has_legacy = true,
+            _ => rest.push(arg),
         }
+    }
+    if use_interp && has_pure {
+        return Err(Failure::usage(format!(
+            "cannot combine --pure and --interp\n{USAGE}"
+        )));
     }
     if rest.len() > 2 {
         return Err(Failure::usage(USAGE));
@@ -113,7 +122,8 @@ pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> 
     if is_package {
         path.set_file_name("test.ae");
     }
-    run_tests(&path, filter.as_deref(), use_interp, &imports).map_err(Failure::from)
+    let backend = resolve_backend(has_pure, has_legacy);
+    run_tests(&path, filter.as_deref(), use_interp, backend, &imports).map_err(Failure::from)
 }
 
 pub(super) fn cmd_release(args: &[OsString]) -> Result<u8, Failure> {
