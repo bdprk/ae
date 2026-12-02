@@ -18,5 +18,5 @@ pub use db::QueryDb;
 pub use fingerprint::{Fingerprint, FingerprintHasher};
 pub use types::{
     CheckSummary, FileId, FunctionDependencySummary, ParseSummary, QueryError, QueryKey,
-    QueryKind, QueryStats, Revision,
+    QueryKind, QueryMetrics, QueryStats, Revision,
 };

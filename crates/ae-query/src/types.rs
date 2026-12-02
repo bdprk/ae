@@ -86,6 +86,15 @@ pub struct QueryStats {
     pub function_executions: u64,
 }
 
+/// Incremental query efficiency metrics tracked by [`crate::QueryDb`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QueryMetrics {
+    pub cache_hits: u64,
+    pub cache_misses: u64,
+    pub early_cutoffs: u64,
+    pub recomputations: u64,
+}
+
 /// Result of parsing a single source file via `ae_syntax`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseSummary {
