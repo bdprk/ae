@@ -62,15 +62,15 @@ production deployments are 1.x; they do not block the 1.0 tag.
 The following splits are the standing 1.x cleanup. They are behavior-preserving
 and each one keeps its narrowest test green:
 
-| Current | Target | Why |
-|---|---|---|
-| `src/package.rs` | `src/package/{mod,manifest,lock,registry,graph,project}.rs` | manifest/lock/registry/graph are four concepts |
-| `src/main.rs` | `src/cli/{mod,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface |
-| `crates/ae-compiler/src/lsp.rs` | `crates/ae-compiler/src/lsp/{mod,diagnostics,hover,definition,rename,completion}.rs` | one editor feature per module |
-| `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file |
-| `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate |
-| `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string |
-| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,pipeline,builtins}.rs` | context, orchestration and builtins are separate |
+| Current | Target | Why | Status |
+|---|---|---|---|
+| `src/package.rs` | `src/package/{mod,manifest,lock,registry,graph,project}.rs` | manifest/lock/registry/graph are four concepts | done: `mod`/`manifest`/`lock`/`registry`/`graph` (project scaffolding stays in `mod`) |
+| `src/main.rs` | `src/cli/{mod,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface | in progress: helper extraction |
+| `crates/ae-compiler/src/lsp.rs` | `crates/ae-compiler/src/lsp/{mod,diagnostics,hover,definition,rename,completion}.rs` | one editor feature per module | done: `mod` + five features; further `json`/`types`/`server` split in progress |
+| `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | pending |
+| `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body`; `intrinsic` split in progress |
+| `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
+| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,pipeline,builtins}.rs` | context, orchestration and builtins are separate | pending |
 
 Do not start a new monolith while a split is pending. If a change would grow a
 file past the limit, put the new logic in the module that owns the concept and
