@@ -1,0 +1,55 @@
+// Deterministic Map[string, i64] and Vec[i64] allocation/lookup benchmark (edition 2026).
+// Uses a fixed-seed LCG to populate and query a string-keyed map and a Vec[i64],
+// then folds every bucket into a deterministic checksum.
+
+fn main() {
+    var counts: Map[string, i64] = map_new();
+    var ring: Vec[i64] = Vec[];
+    for i in 0..256 {
+        push(ring, i * 3 + 1);
+    }
+
+    var x = 1234567;
+    let draws = 300000;
+    let key_space = 4096;
+
+    for j in 0..draws {
+        x = (x * 48271) % 2147483647;
+        let bucket = x % key_space;
+        let key = "k" + to_string(bucket);
+        let cur = map_get(counts, key);
+        match cur {
+            IntResult::Ok(n) => {
+                counts[key] = n + 1;
+            }
+            IntResult::Err(_) => {
+                counts[key] = 1;
+            }
+        }
+        let idx = j % 256;
+        ring[idx] = (ring[idx] + bucket) % 1000000007;
+    }
+
+    var checksum = 0;
+    for i in 0..key_space {
+        let key = "k" + to_string(i);
+        let cur = map_get(counts, key);
+        match cur {
+            IntResult::Ok(n) => {
+                checksum = (checksum + n * (i + 1)) % 2147483647;
+            }
+            IntResult::Err(_) => {
+                checksum = checksum + 0;
+            }
+        }
+    }
+
+    for v in ring {
+        checksum = (checksum + v) % 2147483647;
+    }
+
+    print("workload=map_alloc");
+    print("draws=" + to_string(draws));
+    print("distinct=" + to_string(len(counts)));
+    print("checksum=" + to_string(checksum));
+}
