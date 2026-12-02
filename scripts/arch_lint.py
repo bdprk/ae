@@ -63,19 +63,13 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
 LINE_BUDGET_RATCHET: Dict[str, int] = {
     "crates/ae-codegen-c/src/types.rs": 1044,
     "crates/ae-compiler/src/frontend/c_output.rs": 1077,
-    "crates/ae-compiler/src/frontend/codegen.rs": 2701,
-    "crates/ae-compiler/src/frontend/declarations.rs": 1696,
     "crates/ae-compiler/src/frontend/interp/eval_expr.rs": 2031,
     "crates/ae-compiler/src/frontend/interp/eval_stmt.rs": 1154,
     "crates/ae-compiler/src/frontend/lower_expr.rs": 2974,
     "crates/ae-compiler/src/frontend/lower_stmt.rs": 1317,
     "crates/ae-compiler/src/frontend/mir.rs": 1513,
-    "crates/ae-compiler/src/frontend/mir_pure.rs": 2726,
     "crates/ae-compiler/src/frontend/mod.rs": 1280,
     "crates/ae-compiler/src/frontend/types.rs": 1208,
-    "crates/ae-mir/src/borrowck.rs": 1388,
-    "crates/ae-query/src/lib.rs": 1322,
-    "crates/ae-resolve/src/resolve.rs": 1780,
     "crates/ae-syntax/src/declaration.rs": 1105,
 }
 
@@ -259,10 +253,10 @@ def strip_rust_comments(text: str) -> str:
 def check_file_budgets(
     root: pathlib.Path, rs_files: List[pathlib.Path]
 ) -> Tuple[Dict[str, object], List[str]]:
-    """Enforce the 1,000-line ceiling and monolith ratchet."""
+    """Enforce the 1,000-line ceiling, monolith ratchet, and stale-ratchet hygiene."""
     violations: List[str] = []
     ratchet_hits: List[Dict[str, object]] = []
-    shrunk_ratchets: List[str] = []
+    seen_ratchets: Set[str] = set()
     max_observed = 0
     max_observed_file = ""
 
@@ -274,6 +268,7 @@ def check_file_budgets(
             max_observed_file = rel
 
         if rel in LINE_BUDGET_RATCHET:
+            seen_ratchets.add(rel)
             ceiling = LINE_BUDGET_RATCHET[rel]
             ratchet_hits.append({"file": rel, "lines": lines, "ratchet": ceiling})
             if lines > ceiling:
@@ -281,10 +276,20 @@ def check_file_budgets(
                     f"BUDGET: {rel} has {lines} lines, exceeding ratchet ceiling {ceiling}"
                 )
             elif lines <= MAX_FILE_LINES:
-                shrunk_ratchets.append(rel)
+                violations.append(
+                    f"RATCHET: {rel} is now {lines} lines (<= {MAX_FILE_LINES}); "
+                    f"remove it from LINE_BUDGET_RATCHET in scripts/arch_lint.py"
+                )
         elif lines > MAX_FILE_LINES:
             violations.append(
                 f"BUDGET: {rel} has {lines} lines, exceeding {MAX_FILE_LINES}-line ceiling"
+            )
+
+    for rel in sorted(LINE_BUDGET_RATCHET):
+        if rel not in seen_ratchets:
+            violations.append(
+                f"RATCHET: {rel} no longer exists; "
+                f"remove it from LINE_BUDGET_RATCHET in scripts/arch_lint.py"
             )
 
     report = {
@@ -292,7 +297,6 @@ def check_file_budgets(
         "max_file_lines_ceiling": MAX_FILE_LINES,
         "ratcheted_monoliths": len(LINE_BUDGET_RATCHET),
         "largest_file": {"file": max_observed_file, "lines": max_observed},
-        "ready_to_unratchet": shrunk_ratchets,
     }
     return report, violations
 
