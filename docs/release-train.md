@@ -1,9 +1,11 @@
 # Release train
 
-Status: `1.0.0` final, tagged `v1.0.0` on 2026-12-02. The maintainer waived
-the six-week observation window and cut 1.0.0 from the tested `rc.2` line after
-the release gates passed; that decision is recorded here rather than hidden.
-ADR-0248 is the authority for 1.0 scope and the compatibility promise.
+Status: `1.0.1` polished patch, tagged `v1.0.1` on 2026-12-02. `1.0.0` is the
+compatibility release; `1.0.1` carries the behavior-preserving architecture
+polish and removes dead internal/unstable modules. The maintainer waived the
+six-week observation window before the 1.0.0 tag; that decision is recorded here
+rather than hidden. ADR-0248 is the authority for 1.0 scope and the
+compatibility promise.
 
 ## Channels
 
@@ -187,18 +189,19 @@ compatibility, release and CI gates below are green.
 
 ## Current release state (2026-12-02)
 
-The workspace reports `1.0.0`; `docs/releases/1.0.0.md` is the final release
-note, the `v1.0.0` tag is the promoted `rc.2` line, and the GitHub release has
-Windows x86-64 and Linux x86-64 compiler assets
-(<https://github.com/bdprk/ae/releases/tag/v1.0.0>). `v1.0.0-rc.1` and
+The workspace reports `1.0.1`; `docs/releases/1.0.0.md` and
+`docs/releases/1.0.1.md` are the release notes, the `v1.0.0` and `v1.0.1` tags
+have Windows x86-64 and Linux x86-64 compiler assets
+(<https://github.com/bdprk/ae/releases/tag/v1.0.1>), and `v1.0.0-rc.1`/
 `v1.0.0-rc.2` remain pre-releases. The 0.9.x rehearsal passed locally on
-Windows x86-64; the
-full Windows/Linux CI for the candidate code (`be7ae794`), clean-host smoke,
-manifest and rollback evidence are green; the documentation set is complete and
-the stable std API is gated by `scripts/std_doc_check.py`. The post-rc.2 std
-audit fixes and the behavior-preserving architecture pass keep every stable
-signature. The six-week observation window was waived by the maintainer on
-2026-12-02; no final-1.0 gate remains.
+Windows x86-64; the full Windows/Linux CI for the candidate code (`be7ae794`)
+and the polished 1.0.1 line, clean-host smoke, manifest and rollback evidence
+are green; the documentation set is complete and the stable std API is gated by
+`scripts/std_doc_check.py`. The 1.0.1 cleanup removed the dead
+`Option`/`Result` copies, `VecRecord`/`StringRecord`, the duplicate LCG and the
+duplicate env validators; every stable signature is unchanged. The six-week
+observation window was waived by the maintainer on 2026-12-02; no final-1.0 gate
+remains.
 
 ## Observation log
 
@@ -212,3 +215,4 @@ signature. The six-week observation window was waived by the maintainer on
 | 0+ | 2026-12-02 | `ead668aa` | behavior-preserving architecture pass: runtime C data files, package/LSP/emit/CLI splits, real `AtomicI64`; full workspace tests, generated-C gate and narrow package/LSP/codegen tests green | pass |
 | 0+ | 2026-12-02 | `b36c9ea2` | interpreter split into `interp/{mod,eval_expr,eval_stmt,place,path,json,builtins}`; `cargo test -p ae-compiler --lib` 63 passed, interpreter parity 296 agreed / 0 diverged | pass |
 | final | 2026-12-02 | `v1.0.0` | maintainer waived the six-week window; `release_check.py` 8/8, full workspace/clippy/generated-C/interp parity green, Windows/Linux `Test` green for `be7ae794`; final notes in `docs/releases/1.0.0.md` | released |
+| 1.0.1 | 2026-12-02 | `v1.0.1` | polished patch: frontend context/prelude/typed_tree + scalar expression decomposition + dead internal/unstable module removal; `release_check.py` 8/8, full workspace/clippy/generated-C/parity green | released |

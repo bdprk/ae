@@ -1,10 +1,35 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0` is the current release. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.1` is the current release. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
 
-No changes since `1.0.0`.
+No changes since `1.0.1`.
+
+## [1.0.1] - 2026-12-02
+
+> Polished patch release. The stable 1.0 surface is unchanged from `1.0.0`;
+> this release carries the internal architecture polish and removes dead
+> internal/unstable modules. No migration is needed. See
+> [docs/releases/1.0.1.md](docs/releases/1.0.1.md).
+
+### Changed (internal)
+
+- The frontend context, prelude and typed tree are their own modules;
+  `frontend/mod.rs` is wiring and entry points.
+- The scalar expression lowerer is a small dispatcher with named helpers for
+  calls, method calls, index, specialization, field, struct, bracketed and
+  atom expressions.
+- Remaining behavior-preserving module/helper extraction across the frontend,
+  MIR and codegen paths.
+
+### Removed (unstable/internal, outside the 1.0 stable promise)
+
+- `std/core/{option,optional,result,result_combinators}.ae` (dead prelude
+  copies), `std/core/random.ae` (duplicate LCG),
+  `std/alloc/{vec,string}.ae` (`VecRecord`/`StringRecord` stubs) and
+  `std/std/{env_utils,env_var}.ae` (duplicate env-key validators), plus the
+  `tests/run/alloc_records.ae` fixture that only exercised the stubs.
 
 ## [1.0.0] - 2026-12-02
 
