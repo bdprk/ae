@@ -183,14 +183,15 @@ the six-week observation window is the final `v1.0.0` gate.
 
 ## Current candidate state (2026-12-02)
 
-The workspace reports `1.0.0-rc.2`; `docs/releases/1.0.0-rc.1.md` is the tagged
-release-candidate note, and `v1.0.0-rc.1` and `v1.0.0-rc.2` exist as GitHub pre-releases with
-the Windows x86-64 and Linux x86-64 compiler assets
-(<https://github.com/bdprk/ae/releases/tag/v1.0.0-rc.1>). The 0.9.x rehearsal
-passed locally on Windows x86-64 on 2026-12-02; the full Windows/Linux CI,
-clean-host smoke, manifest and rollback evidence are green; the documentation
-set is complete and the stable std API is gated by `scripts/std_doc_check.py`.
-The six-week observation window (started at rc.1, continuing through the non-breaking rc.2 fix) remains the final `v1.0.0` gate.
+The workspace reports `1.0.0-rc.2`; `docs/releases/1.0.0-rc.1.md` and
+`docs/releases/1.0.0-rc.2.md` are the tagged release-candidate notes, and both
+tags exist as GitHub pre-releases with Windows x86-64 and Linux x86-64 compiler
+assets (<https://github.com/bdprk/ae/releases/tag/v1.0.0-rc.2>). The 0.9.x
+rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
+Windows/Linux CI, clean-host smoke, manifest and rollback evidence are green;
+the documentation set is complete and the stable std API is gated by
+`scripts/std_doc_check.py`. The six-week observation window (started at rc.1,
+continuing through the non-breaking rc.2 fix) remains the final `v1.0.0` gate.
 
 ## Observation log
 
