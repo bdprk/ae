@@ -6,14 +6,18 @@
 
 use "../core/utf8.ae";
 
+/// A nominal byte buffer over `Vec[u8]`, distinct from `String` (text) and a
+/// bare `Vec[u8]`; the `data` field is an implementation detail.
 pub struct Bytes {
     data: Vec[u8],
 }
 
+/// An empty byte buffer.
 pub fn bytes_new() -> Bytes {
     return Bytes { data: Vec[] };
 }
 
+/// Copy `text`'s bytes into an owned `Bytes` value.
 pub fn bytes_from_text(text: string) -> Bytes {
     var out = Bytes { data: Vec[] };
     let raw = bytes(text);
@@ -25,9 +29,7 @@ pub fn bytes_from_text(text: string) -> Bytes {
     return out;
 }
 
-// S4.2/B5: the builtin byte readers return `Vec[i64]`; this converts one into
-// the native `Vec[u8]` backing a `Bytes` without a `for` desugar (the route
-// keeps loop bodies in their `while` shape).
+/// Convert the builtin's `Vec[i64]` byte shape into an owned `Bytes`.
 pub fn bytes_from_i64_vec(data: &Vec[i64]) -> Bytes {
     var out = Bytes { data: Vec[] };
     var i = 0;
@@ -38,18 +40,23 @@ pub fn bytes_from_i64_vec(data: &Vec[i64]) -> Bytes {
     return out;
 }
 
+/// The number of bytes in the buffer.
 pub fn bytes_length(value: &Bytes) -> i64 {
     return len(value.data);
 }
 
+/// Whether the buffer holds no bytes.
 pub fn bytes_is_empty(value: &Bytes) -> bool {
     return len(value.data) == 0;
 }
 
+/// The byte at `index` as an integer; traps when `index` is out of bounds.
 pub fn bytes_byte_at(value: &Bytes, index: i64) -> i64 {
     return value.data[index] as i64;
 }
 
+/// Copy `[start, end)` into a new buffer; traps when the range is out of
+/// bounds.
 pub fn bytes_slice(value: &Bytes, start: i64, end: i64) -> Bytes {
     var out = Bytes { data: Vec[] };
     var i = start;
@@ -99,6 +106,8 @@ fn bytes_utf8_valid_width(value: &Bytes, at: i64, size: i64) -> i64 {
     return width;
 }
 
+/// Whether the whole buffer is valid UTF-8 (the ADR-0244 validation
+/// contract shared with `std/core/utf8.ae`).
 pub fn bytes_is_utf8(value: &Bytes) -> bool {
     var at = 0;
     let size = len(value.data);
@@ -137,9 +146,8 @@ fn bytes_utf8_decode(value: &Bytes) -> string {
     return out;
 }
 
-// The constructor's text view. Valid UTF-8 decodes exactly; an invalid buffer
-// falls back to one character per byte, which is what the old wrapper's
-// rebuilt view produced.
+/// The buffer's text view: exact for valid UTF-8, otherwise one character per
+/// byte. The input is borrowed.
 pub fn bytes_as_text(value: &Bytes) -> string {
     if bytes_is_utf8(value) {
         return bytes_utf8_decode(value);
@@ -153,8 +161,8 @@ pub fn bytes_as_text(value: &Bytes) -> string {
     return out;
 }
 
-// The checked text conversion: `Bytes` is raw; `String` text is only
-// produced when the whole buffer is valid UTF-8.
+/// The checked text conversion: `Ok(text)` only when the whole buffer is
+/// valid UTF-8, otherwise `Err("invalid UTF-8")`. Consumes the buffer.
 pub fn bytes_to_string(value: Bytes) -> ReadResult {
     if bytes_is_utf8(&value) {
         return ReadResult::Ok(bytes_utf8_decode(&value));

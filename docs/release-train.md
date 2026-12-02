@@ -148,6 +148,8 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 - `scripts/api_diff.py --check` must report zero removed or changed public std
   signatures against `docs/stabilization/std-api-1.0.txt`; `release_check.py`
   runs it on every candidate.
+- `scripts/std_doc_check.py` must report every public item in the stable std
+  modules documented; `release_check.py` runs it on every candidate.
 - The downstream corpus must be output-byte identical to the rc.1 baseline.
 - Any necessary breaking fix invalidates the window: cut `rc.2`, reset the
   six-week clock, and record the reason in the release notes.
@@ -171,9 +173,9 @@ six-week observation and the remaining documentation gates are open.
       M8.2.01) on the Linux CI leg, `ae release manifest` + SHA-256 verification
       (M8.2.02) and rollback rehearsal (M8.2.03) in the local rehearsal; the
       signing/key story is the unsigned-artifact + SHA-256 policy above.
-- [ ] Documentation complete: spec draft, `ae doc` std API docs, tutorial,
-      0.x → 1.0 migration guide, and the published compatibility-promise
-      document.
+- [x] Documentation complete: the spec draft, tutorial, 0.x → 1.0 migration
+      guide, compatibility promise and item-by-item stable std API docs are in
+      the tree; `scripts/std_doc_check.py` enforces the doc comments.
 - [ ] `docs/releases/1.0.0-rc.1.md` reflects the final candidate, `CHANGELOG.md`
       has the entry, and `ae version --json` reports the same version.
 - [ ] Clean tree; tag `v1.0.0` from the observed commit; publish release notes.
@@ -184,6 +186,6 @@ The workspace reports `1.0.0-rc.1` and `docs/releases/1.0.0-rc.1.md` is checked
 in as **unreleased candidate notes**. The `v1.0.0-rc.1` tag does not exist. The
 0.9.x rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
 Windows/Linux CI, clean-host smoke, manifest and rollback evidence are green;
-the six-week observation window and the remaining tutorial/`ae doc` gates are
-open. A final `v1.0.0` tag would be premature; the candidate is ready for the
-rc.1 decision.
+the documentation set is complete and the stable std API is gated by
+`scripts/std_doc_check.py`. The six-week observation window remains the final
+`v1.0.0` gate; the candidate is ready for the rc.1 decision.

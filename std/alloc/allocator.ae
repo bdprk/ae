@@ -5,22 +5,27 @@
 
 use "bridge.ae";
 
+/// A replacement allocator: one `allocate`/`deallocate` pair over raw
+/// `*mut i64` blocks, dispatched statically by the generic entry points.
 pub trait Allocator {
     fn allocate(alloc: T, size: i64, align: i64) -> *mut i64;
     fn deallocate(alloc: T, block: *mut i64) -> ();
 }
 
 #[derive(Copy)]
+/// The system allocator: a copyable handle with no per-allocator state.
 pub struct SystemAllocator {
     tag: i64,
 }
 
+/// The process's system allocator handle.
 pub fn system_allocator() -> SystemAllocator {
     return SystemAllocator { tag: 0 };
 }
 
-// Allocate one uninitialized block. The returned pointer is owned by the
-// caller and released exactly once with allocator_free.
+/// Allocate one uninitialized block. The returned pointer is owned by the
+/// caller and released exactly once with `allocator_free`; `align` is
+/// accepted but currently ignored (SA-5).
 pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
     let _alignment = align;
     unsafe {
@@ -28,8 +33,8 @@ pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
     }
 }
 
-// Release a block from allocator_alloc (or NULL). Returns unit so a call can
-// be used as a statement.
+/// Release a block from `allocator_alloc` (or NULL). Returns unit so a call
+/// can be used as a statement.
 pub fn allocator_free(block: *mut i64) -> () {
     unsafe {
         let _released = ae_std_free(block);
@@ -53,12 +58,13 @@ impl Allocator for SystemAllocator {
     }
 }
 
-// Generic entry points: dispatch through the trait bound, so a replacement
-// allocator only has to implement `Allocator`.
+/// Generic allocation entry point: dispatch through the trait bound, so a
+/// replacement allocator only has to implement `Allocator`.
 pub fn allocator_allocate[T: Allocator](alloc: T, size: i64, align: i64) -> *mut i64 {
     return allocate(alloc, size, align);
 }
 
+/// Generic release entry point: dispatch through the trait bound.
 pub fn allocator_deallocate[T: Allocator](alloc: T, block: *mut i64) -> () {
     deallocate(alloc, block);
 }

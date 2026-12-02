@@ -5,24 +5,32 @@
 // dotted-quad / "localhost" host and port, and blocks for one datagram on
 // receive (an empty datagram is legal; UDP has no EOF value). The handle is
 // the same descriptor type TCP uses, so `tcp_close` releases it.
+/// A bound loopback UDP socket; the OS handle is closed on drop.
 pub struct UdpSocket {
     handle: i64,
 }
 
 impl UdpSocket {
+    /// The local port the socket is bound to (the ephemeral port when bound
+    /// with 0).
     pub fn port(&self) -> i64 {
         return udp_port(self.handle);
     }
+    /// Send one datagram to `host:port` and return the bytes written; traps on
+    /// failure.
     pub fn send_to(&self, host: &string, port: i64, text: &string) -> i64 {
         return udp_send_to(self.handle, host, port, text);
     }
+    /// Block for one datagram of up to `limit` bytes; traps on failure. An
+    /// empty datagram is legal.
     pub fn recv(&self, limit: i64) -> string {
         return udp_recv_from(self.handle, limit);
     }
-    // Ok(datagram) inside the budget, Err("timed out") otherwise.
+    /// Ok(datagram) inside the budget, Err("timed out") otherwise.
     pub fn recv_timeout(&self, limit: i64, ms: i64) -> ReadResult {
         return udp_recv_timeout(self.handle, limit, ms);
     }
+    /// Close the handle now; a later drop is a no-op.
     pub fn close(&mut self) -> () {
         let _ = tcp_close(self.handle);
         self.handle = 0;
@@ -38,6 +46,8 @@ impl Drop for UdpSocket {
     }
 }
 
+/// Bind a loopback socket on `port` (0 asks the OS for an ephemeral port);
+/// traps on failure.
 pub fn udp_socket(port: i64) -> UdpSocket {
     return UdpSocket { handle: udp_bind(port) };
 }

@@ -2,10 +2,12 @@
 // Copy-semantics executor handle behind the std task surface (B7/P2.6).
 // The compiler's exec_* intrinsic remains the scheduler primitive.
 
+/// A copy-semantics executor handle over the `exec_*` scheduler primitive.
 pub fn executor_new() -> exec {
     return exec_new();
 }
 
+/// Run all queued tasks to completion and return the number completed.
 pub fn executor_run(executor: exec) -> i64 {
     return exec_run(executor);
 }
