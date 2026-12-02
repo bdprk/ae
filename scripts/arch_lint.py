@@ -1,0 +1,411 @@
+#!/usr/bin/env python3
+"""Mechanical architecture linter for the `ae` compiler workspace.
+
+Enforces the standing laws in `docs/architecture/constitution.md`:
+1. Layer DAG Law: verifies `Cargo.toml` crate dependencies stay within the
+   allowed acyclic layer graph.
+2. Structural Budgets: enforces the 1,000-line ceiling on hand-written `.rs`
+   files and a zero-growth ratchet on existing monoliths.
+3. Explicit State Law: forbids `thread_local!` and `static mut` outside an
+   explicit zero-growth allowlist.
+
+Uses Python 3 standard library only (compatible with Python 3.8+).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import re
+import sys
+from typing import Dict, List, Set, Tuple
+
+MAX_FILE_LINES = 1000
+
+# Exact allowed internal `ae-*` dependencies per workspace crate, matching
+# `docs/architecture/constitution.md` §1.
+ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
+    "ae-span": set(),
+    "ae-syntax": {"ae-span"},
+    "ae-ty": {"ae-span", "ae-syntax"},
+    "ae-query": {"ae-span", "ae-syntax"},
+    "ae-resolve": {"ae-span", "ae-syntax", "ae-ty"},
+    "ae-layout": {"ae-span", "ae-ty"},
+    "ae-mir": {"ae-span", "ae-ty"},
+    "ae-hir": {"ae-span", "ae-syntax", "ae-resolve"},
+    "ae-codegen-c": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
+    "ae-lsp": {"ae-span", "ae-syntax", "ae-query"},
+    "ae-compiler": {
+        "ae-span",
+        "ae-syntax",
+        "ae-ty",
+        "ae-query",
+        "ae-resolve",
+        "ae-layout",
+        "ae-mir",
+        "ae-codegen-c",
+        "ae-hir",
+    },
+    "ae": {
+        "ae-span",
+        "ae-syntax",
+        "ae-ty",
+        "ae-query",
+        "ae-resolve",
+        "ae-hir",
+        "ae-compiler",
+    },
+}
+
+# Sorted ratchet allowlist for existing >1,000-line hand-written `.rs` files.
+# These files may only shrink (or be split and removed); they may never grow.
+LINE_BUDGET_RATCHET: Dict[str, int] = {
+    "crates/ae-codegen-c/src/types.rs": 1044,
+    "crates/ae-compiler/src/frontend/c_output.rs": 1077,
+    "crates/ae-compiler/src/frontend/codegen.rs": 2701,
+    "crates/ae-compiler/src/frontend/declarations.rs": 1696,
+    "crates/ae-compiler/src/frontend/interp/eval_expr.rs": 2031,
+    "crates/ae-compiler/src/frontend/interp/eval_stmt.rs": 1154,
+    "crates/ae-compiler/src/frontend/lower_expr.rs": 2974,
+    "crates/ae-compiler/src/frontend/lower_stmt.rs": 1317,
+    "crates/ae-compiler/src/frontend/mir.rs": 1513,
+    "crates/ae-compiler/src/frontend/mir_pure.rs": 2726,
+    "crates/ae-compiler/src/frontend/mod.rs": 1280,
+    "crates/ae-compiler/src/frontend/types.rs": 1208,
+    "crates/ae-mir/src/borrowck.rs": 1388,
+    "crates/ae-query/src/lib.rs": 1322,
+    "crates/ae-resolve/src/resolve.rs": 1780,
+    "crates/ae-syntax/src/declaration.rs": 1105,
+}
+
+# Explicit zero-growth allowlist for forbidden global-state patterns.
+# Maps (posix_rel_path, pattern_name) -> max_occurrences.
+FORBIDDEN_PATTERN_ALLOWLIST: Dict[Tuple[str, str], int] = {}
+
+FORBIDDEN_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("thread_local!", re.compile(r"\bthread_local\s*!")),
+    ("static mut", re.compile(r"\bstatic\s+mut\b")),
+)
+
+
+def parse_cargo_toml(path: pathlib.Path) -> Tuple[str, List[str]]:
+    """Extract package name and internal `ae-*` dependencies from a Cargo.toml."""
+    pkg_name = ""
+    internal_deps: Set[str] = set()
+    section = ""
+
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        header = re.match(r"^\[([^\]]+)\]$", line)
+        if header:
+            section = header.group(1).strip()
+            # Handle `[dependencies.ae-foo]` / `[dev-dependencies.ae-foo]` tables.
+            for prefix in ("dependencies.", "dev-dependencies.", "build-dependencies."):
+                if section.startswith(prefix):
+                    dep = section[len(prefix) :].strip().strip('"')
+                    if dep.startswith("ae-"):
+                        internal_deps.add(dep)
+            continue
+
+        if section == "package":
+            m = re.match(r'^name\s*=\s*"([^"]+)"', line)
+            if m:
+                pkg_name = m.group(1)
+        elif section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            m = re.match(r"^([A-Za-z0-9_-]+)\s*=", line)
+            if m and m.group(1).startswith("ae-"):
+                internal_deps.add(m.group(1))
+
+    return pkg_name, sorted(internal_deps)
+
+
+def find_cycles(graph: Dict[str, List[str]]) -> List[List[str]]:
+    """Return any cycles found in the directed crate dependency graph."""
+    state: Dict[str, int] = {}  # 0=unvisited, 1=visiting, 2=done
+    stack: List[str] = []
+    cycles: List[List[str]] = []
+
+    def dfs(node: str) -> None:
+        state[node] = 1
+        stack.append(node)
+        for nxt in graph.get(node, []):
+            nxt_state = state.get(nxt, 0)
+            if nxt_state == 1:
+                idx = stack.index(nxt)
+                cycles.append(stack[idx:] + [nxt])
+            elif nxt_state == 0 and nxt in graph:
+                dfs(nxt)
+        stack.pop()
+        state[node] = 2
+
+    for node in sorted(graph):
+        if state.get(node, 0) == 0:
+            dfs(node)
+    return cycles
+
+
+def check_crate_dag(root: pathlib.Path) -> Tuple[Dict[str, object], List[str]]:
+    """Verify Cargo.toml dependencies against ALLOWED_CRATE_DEPS and acyclicity."""
+    manifests = [root / "Cargo.toml"] + sorted((root / "crates").glob("*/Cargo.toml"))
+    graph: Dict[str, List[str]] = {}
+    violations: List[str] = []
+
+    for manifest in manifests:
+        pkg, deps = parse_cargo_toml(manifest)
+        rel = manifest.relative_to(root).as_posix()
+        if not pkg:
+            violations.append(f"DAG: {rel} is missing [package].name")
+            continue
+        graph[pkg] = deps
+        if pkg not in ALLOWED_CRATE_DEPS:
+            violations.append(
+                f"DAG: unregistered crate '{pkg}' ({rel}); add it to ALLOWED_CRATE_DEPS"
+            )
+            continue
+        allowed = ALLOWED_CRATE_DEPS[pkg]
+        for dep in deps:
+            if dep not in allowed:
+                violations.append(
+                    f"DAG: forbidden dependency {pkg} -> {dep} in {rel}"
+                )
+
+    for cycle in find_cycles(graph):
+        violations.append(f"DAG: dependency cycle detected: {' -> '.join(cycle)}")
+
+    report = {
+        "crates_checked": len(graph),
+        "edges_checked": sum(len(v) for v in graph.values()),
+        "graph": graph,
+    }
+    return report, violations
+
+
+def iter_rust_files(root: pathlib.Path) -> List[pathlib.Path]:
+    """Return all hand-written `.rs` files under `crates/` and `src/`."""
+    files: List[pathlib.Path] = []
+    for base in (root / "crates", root / "src"):
+        if not base.exists():
+            continue
+        for p in base.rglob("*.rs"):
+            if "target" in p.parts:
+                continue
+            files.append(p)
+    return sorted(files)
+
+
+def strip_rust_comments(text: str) -> str:
+    """Remove `//` and `/* ... */` comments so prose/doc comments do not false-positive."""
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    block_depth = 0
+    in_line_comment = False
+    in_string = False
+
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            if ch == "\n":
+                in_line_comment = False
+                out.append(ch)
+            i += 1
+            continue
+
+        if block_depth > 0:
+            if ch == "/" and nxt == "*":
+                block_depth += 1
+                i += 2
+            elif ch == "*" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append(ch)
+                i += 1
+            continue
+
+        if in_string:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        if ch == "/" and nxt == "/":
+            in_line_comment = True
+            i += 2
+            continue
+        if ch == "/" and nxt == "*":
+            block_depth = 1
+            i += 2
+            continue
+        if ch == '"':
+            in_string = True
+        out.append(ch)
+        i += 1
+
+    return "".join(out)
+
+
+def check_file_budgets(
+    root: pathlib.Path, rs_files: List[pathlib.Path]
+) -> Tuple[Dict[str, object], List[str]]:
+    """Enforce the 1,000-line ceiling and monolith ratchet."""
+    violations: List[str] = []
+    ratchet_hits: List[Dict[str, object]] = []
+    shrunk_ratchets: List[str] = []
+    max_observed = 0
+    max_observed_file = ""
+
+    for path in rs_files:
+        rel = path.relative_to(root).as_posix()
+        lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        if lines > max_observed:
+            max_observed = lines
+            max_observed_file = rel
+
+        if rel in LINE_BUDGET_RATCHET:
+            ceiling = LINE_BUDGET_RATCHET[rel]
+            ratchet_hits.append({"file": rel, "lines": lines, "ratchet": ceiling})
+            if lines > ceiling:
+                violations.append(
+                    f"BUDGET: {rel} has {lines} lines, exceeding ratchet ceiling {ceiling}"
+                )
+            elif lines <= MAX_FILE_LINES:
+                shrunk_ratchets.append(rel)
+        elif lines > MAX_FILE_LINES:
+            violations.append(
+                f"BUDGET: {rel} has {lines} lines, exceeding {MAX_FILE_LINES}-line ceiling"
+            )
+
+    report = {
+        "files_scanned": len(rs_files),
+        "max_file_lines_ceiling": MAX_FILE_LINES,
+        "ratcheted_monoliths": len(LINE_BUDGET_RATCHET),
+        "largest_file": {"file": max_observed_file, "lines": max_observed},
+        "ready_to_unratchet": shrunk_ratchets,
+    }
+    return report, violations
+
+
+def check_forbidden_patterns(
+    root: pathlib.Path, rs_files: List[pathlib.Path]
+) -> Tuple[Dict[str, object], List[str]]:
+    """Scan `.rs` files for forbidden global-state constructs."""
+    violations: List[str] = []
+    counts: Dict[str, int] = {name: 0 for name, _ in FORBIDDEN_PATTERNS}
+
+    for path in rs_files:
+        rel = path.relative_to(root).as_posix()
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        stripped = strip_rust_comments(raw)
+        for name, pattern in FORBIDDEN_PATTERNS:
+            matches = pattern.findall(stripped)
+            if not matches:
+                continue
+            counts[name] += len(matches)
+            allowed = FORBIDDEN_PATTERN_ALLOWLIST.get((rel, name), 0)
+            if len(matches) > allowed:
+                violations.append(
+                    f"STATE: {rel} contains {len(matches)} occurrence(s) of '{name}' (allowed: {allowed})"
+                )
+
+    report = {
+        "patterns_checked": [name for name, _ in FORBIDDEN_PATTERNS],
+        "occurrences": counts,
+        "allowlist_entries": len(FORBIDDEN_PATTERN_ALLOWLIST),
+    }
+    return report, violations
+
+
+def run_lint(root: pathlib.Path) -> Dict[str, object]:
+    """Run all architectural checks and return a structured report."""
+    dag_report, dag_violations = check_crate_dag(root)
+    rs_files = iter_rust_files(root)
+    budget_report, budget_violations = check_file_budgets(root, rs_files)
+    state_report, state_violations = check_forbidden_patterns(root, rs_files)
+
+    violations = dag_violations + budget_violations + state_violations
+    return {
+        "ok": len(violations) == 0,
+        "summary": {
+            "crates_checked": dag_report["crates_checked"],
+            "crate_edges_checked": dag_report["edges_checked"],
+            "rs_files_scanned": budget_report["files_scanned"],
+            "ratcheted_monoliths": budget_report["ratcheted_monoliths"],
+            "forbidden_pattern_hits": sum(state_report["occurrences"].values()),
+            "violation_count": len(violations),
+        },
+        "dag": dag_report,
+        "file_budgets": budget_report,
+        "forbidden_patterns": state_report,
+        "violations": violations,
+    }
+
+
+def print_human_report(report: Dict[str, object]) -> None:
+    """Print a crisp architectural health summary."""
+    s = report["summary"]
+    largest = report["file_budgets"]["largest_file"]
+    status = "PASS" if report["ok"] else "FAIL"
+    print(f"arch_lint: {status}")
+    print(
+        f"  DAG:      {s['crates_checked']} crates, "
+        f"{s['crate_edges_checked']} internal edges, 0 cycles/upward edges"
+        if not any(v.startswith("DAG:") for v in report["violations"])
+        else f"  DAG:      {s['crates_checked']} crates, "
+        f"{s['crate_edges_checked']} internal edges (violations found)"
+    )
+    print(
+        f"  Budgets:  {s['rs_files_scanned']} .rs files, "
+        f"{s['ratcheted_monoliths']} ratcheted monoliths "
+        f"(ceiling {MAX_FILE_LINES}; largest: {largest['file']} at {largest['lines']} lines)"
+    )
+    print(
+        f"  State:    {s['forbidden_pattern_hits']} thread_local!/static mut hits "
+        f"(allowlist: {report['forbidden_patterns']['allowlist_entries']})"
+    )
+    if report["violations"]:
+        print("Violations:")
+        for v in report["violations"]:
+            print(f"  - {v}")
+
+
+def main(argv: List[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Enforce ae compiler architectural laws (DAG, file budgets, explicit state)."
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Run all architectural checks and exit non-zero on violations (default).",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit full machine-readable JSON report to stdout.",
+    )
+    args = parser.parse_args(argv)
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+    report = run_lint(root)
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print_human_report(report)
+
+    return 0 if report["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

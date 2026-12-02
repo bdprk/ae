@@ -1,0 +1,177 @@
+# AE Architecture Constitution
+
+Status: Standing architectural law for the `ae` 1.x compiler, runtime, and
+tooling workspace.
+
+This document defines the structural invariants that keep `ae` maintainable,
+predictable, and free of architectural rot as the language grows. The
+user-visible 1.0 compatibility contract lives in
+[spec/stability.md](../../spec/stability.md); coding conventions live in
+[docs/code-style.md](../code-style.md); the mechanical gate that enforces these
+laws on every change is [scripts/arch_lint.py](../../scripts/arch_lint.py).
+
+---
+
+## 1. The Layer DAG Law
+
+The workspace is a strict directed acyclic graph (DAG) of crates. A lower layer
+**never** imports a higher or sibling layer unless explicitly permitted in the
+table below. Cycles and upward edges are architectural violations.
+
+```text
+Layer 6 (Binary)       ae (src/)
+                         |
+Layer 5 (Driver)       ae-compiler
+                         |
+Layer 4 (Backends/IR)  ae-hir        ae-codegen-c      ae-lsp
+                         |               |               |
+Layer 3 (Semantics)    ae-resolve    ae-layout   ae-mir  |
+                         \               |       /       |
+Layer 2 (Core Model)     ae-ty           +------+    ae-query
+                           \                            /
+Layer 1 (Syntax)             +------- ae-syntax -------+
+                                         |
+Layer 0 (Primitives)                  ae-span
+```
+
+### Allowed Crate Dependencies
+
+| Layer | Crate | Allowed `ae-*` Dependencies | Owns |
+|---|---|---|---|
+| 0 | `ae-span` | *(none)* | Source file IDs, byte ranges, span diagnostics |
+| 1 | `ae-syntax` | `ae-span` | Lexer, tokens, grammar, AST, canonical syntax |
+| 2 | `ae-ty` | `ae-span`, `ae-syntax` | Type identities, interning, unification, ownership predicates |
+| 2 | `ae-query` | `ae-span`, `ae-syntax` | Incremental query engine, fingerprint cache, dependency graph |
+| 3 | `ae-resolve` | `ae-span`, `ae-syntax`, `ae-ty` | Name resolution, imports, module visibility, package editions |
+| 3 | `ae-layout` | `ae-span`, `ae-ty` | Target ABI sizes, alignments, struct/enum layout facts |
+| 3 | `ae-mir` | `ae-span`, `ae-ty` | Pure MIR representation, validator, NLL borrow checker |
+| 4 | `ae-hir` | `ae-span`, `ae-syntax`, `ae-resolve` | Edition-normalized, name-resolved HIR |
+| 4 | `ae-codegen-c` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | C11 emission and embedded C runtime (`runtime/*.c`) |
+| 4 | `ae-lsp` | `ae-span`, `ae-syntax`, `ae-query` | Language Server Protocol transport, JSON-RPC, editor adapters |
+| 5 | `ae-compiler` | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-layout`, `ae-mir`, `ae-codegen-c`, `ae-hir` | Frontend lowering, interpreter, compiler driver |
+| 6 | `ae` (`src/`) | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-hir`, `ae-compiler` | CLI verbs, package manager, lockfile, release tooling |
+
+Rules:
+- Adding a new workspace crate requires assigning it a layer and registering
+  its allowed edges in `scripts/arch_lint.py` before merge.
+- No crate in `crates/*` may depend on the root `ae` package.
+- Standard library layering follows the same discipline: `std/core` (no OS or
+  allocation) -> `std/alloc` (explicit allocators) -> `std/std` (hosted OS
+  services) -> `std/net` (blocking sockets).
+
+---
+
+## 2. Structural Budgets
+
+Code size is a primary defense against accidental coupling.
+
+1. **File ceiling (1,000 lines):** Every hand-written `.rs` file in `crates/`
+   and `src/` must stay at or below **1,000 lines**, with a target sweet spot of
+   **200–600 lines**.
+2. **Monolith ratchet:** Legacy files that currently exceed 1,000 lines are
+   recorded in `LINE_BUDGET_RATCHET` in `scripts/arch_lint.py` with their
+   exact line count ceiling. Existing monoliths **may only shrink** (or be
+   split and removed from the list). No new file may ever exceed 1,000 lines,
+   and no allowlisted file may grow by even one line.
+3. **Thin `mod.rs`:** A directory module's `mod.rs` exists only for submodule
+   declarations, `pub use` re-exports, and top-level wiring. Non-trivial
+   algorithms belong in named child modules (`foo/bar.rs`).
+4. **Function budgets:** Non-dispatch functions should stay within **~40–60
+   lines** and **<= ~6 parameters**. Group related parameters into a named
+   context/options struct. Large `match` dispatchers (e.g., expression lowering
+   or codegen) must delegate each non-trivial arm to a named helper.
+5. **External data over string literals:** C runtime sources, large tables, and
+   templates live in dedicated data files (e.g., `runtime/*.c` via
+   `include_str!`), never in multi-hundred-line Rust string literals.
+
+---
+
+## 3. Explicit State Law
+
+All compiler, package, and query state flows through explicit values.
+
+1. **No hidden global mutable state:** `thread_local!`, `static mut`, and
+   process-wide mutable registries are forbidden in `crates/` and `src/`.
+   `scripts/arch_lint.py` enforces a zero-growth allowlist (currently empty).
+2. **Explicit contexts:** Pass state via owned or borrowed context structs
+   (`CompileContext`, `PackageEntry`, `PathGraph`).
+3. **God-struct decomposition (`Parser` split roadmap):**
+   `crates/ae-compiler/src/frontend/mod.rs` currently bundles ~45 fields into a
+   single `Parser<'a>` struct. It must be decomposed along ownership boundaries
+   into focused state structs:
+   - `TokenCursor<'a>`: `file`, `source`, `tokens`, `shared_source`, `pos`
+     (lexical stream and source spans).
+   - `BindingScope`: `names`, `binding_ranges`, `capture_origins`,
+     `resolved_expressions`, `next_var`, `scopes`, `owned_params`, `shadow_ok`
+     (lexical bindings and variable IDs).
+   - `ControlFlowGuards`: `expression_depth`, `expression_nodes`,
+     `block_depth`, `loop_depth`, `loop_scopes`, `loop_labels`, `next_label`,
+     `unsafe_depth` (recursion, loop, and `unsafe` nesting state).
+   - `LoweringTables<'a>`: `functions`, `structs`, `struct_names`, `enums`,
+     `enum_names`, `generics`, `ctx`, `id_order`, `pending` (program item
+     tables and diagnostics context).
+   - `FnSignatureContext`: `in_main`, `return_type`, `subst`, `trait_bounds`,
+     `receiver`, `impl_self`, `inherent_impl`, `impl_fn_id`,
+     `fn_once_type_params`, `fn_once_slots` (active function/impl signature
+     state).
+   - `LegacyBorrowState`: `moved`, `partial_moves`, `field_move_probe`,
+     `borrows`, `deferred_write_conflicts`, `deferred_borrow_spawns`,
+     `call_borrows`, `mut_borrows` (isolated for removal under §4).
+
+---
+
+## 4. Single Source of Truth & Pure-MIR Convergence Law
+
+Duplicated semantic logic is a source of silent divergence.
+
+1. **One canonical spelling:** Diagnostics, `ae fmt`, and IR dumps emit only
+   canonical 2026 spellings (`Vec[T]`, `Map[K, V]`). Deprecated `0.x` spellings
+   are accepted only under `0.x` package editions with a warning and rewritten
+   by `ae fix --migrate`.
+2. **One semantic authority (ADR-0243):** `ae_mir::borrowck` operating on
+   `ae_mir::Body` (lowered via `mir_pure`) is the single target authority for
+   move, partial-move, drop-flag, and borrow checking.
+3. **1.x Legacy MIR Sunset Roadmap (preserving 1.0 parity):**
+   - *Stage 1 — Calibration & Parity Gates:* Every accepted corpus and example
+     program lowers, validates, and borrow-checks in pure MIR with zero skips;
+     negative diagnostics match error codes and spans.
+   - *Stage 2 — Route Switch:* `check`/`build`/`run` gate acceptance on the
+     pure MIR pipeline (`compile_path_pure_mir_bodies` -> optimize -> validate
+     -> borrowck). Legacy frontend move/borrow passes become debug-only parity
+     assertions.
+   - *Stage 3 — Consumer Convergence:* `ae-codegen-c` and the interpreter
+     consume `ae_mir::Body` directly, eliminating the need for `frontend/mir.rs`
+     and legacy `frontend/codegen.rs` IR paths.
+   - *Stage 4 — Retirement:* Delete `LegacyBorrowState` and `frontend/mir.rs`
+     once full corpus, example, and backend parity gates pass with identical
+     1.0 observable behavior.
+
+---
+
+## 5. Feature Growth Protocol ("Adding Language Thickness Without Rot")
+
+Any change that adds syntax, types, standard library APIs, or backends must
+satisfy this pre-merge checklist:
+
+- **Syntax / Grammar:**
+  - Breaking syntax changes require a new edition and an idempotent
+    `ae fix --migrate` rule ([spec/stability.md](../../spec/stability.md)).
+  - AST nodes live in `ae-syntax`; canonical printing (`ae fmt`) and
+    diagnostics are updated together.
+- **Types / Semantics:**
+  - Ownership, `Copy`, move, and drop behavior are specified in
+    [docs/resource-model.md](../resource-model.md) and represented in `ae-ty`
+    and `ae-mir` with no hidden allocations or implicit control flow.
+- **Standard Library:**
+  - Placed in the correct layer (`std/core`, `std/alloc`, `std/std`, `std/net`).
+  - Allocating APIs take an explicit allocator (or `SystemAllocator` by name).
+  - Stability status (`stable`, `unstable`, or `internal`) is recorded in
+    `docs/stabilization/std-api-review.md`.
+- **Backends / Targets:**
+  - New backends consume `ae_mir::Body` and `ae-layout` only; they must never
+    reach back into `ae-compiler::frontend` AST or legacy IR.
+  - Must pass `interp_parity.py` and the conformance corpus.
+- **Mechanical Verification:**
+  - `python scripts/arch_lint.py --check` exits 0.
+  - `cargo check --workspace --locked` is clean.
+  - The narrowest relevant integration or fixture test is green.
