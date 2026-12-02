@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use crate::fingerprint::{Fingerprint, fingerprint_source};
 use crate::types::{
     CheckSummary, FileId, FunctionDependencySummary, ParseSummary, QueryError, QueryKey,
-    QueryKind, QueryStats, Revision,
+    QueryKind, QueryMetrics, QueryStats, Revision,
 };
 
 #[derive(Debug, Clone)]
@@ -42,6 +42,7 @@ pub struct QueryDb {
     pub(crate) active_deps: Vec<Vec<(QueryKey, Fingerprint)>>,
     pub(crate) recompute_counts: BTreeMap<QueryKey, u64>,
     pub(crate) stats: QueryStats,
+    pub(crate) metrics: QueryMetrics,
 }
 
 impl Default for QueryDb {
@@ -67,6 +68,7 @@ impl QueryDb {
             active_deps: Vec::new(),
             recompute_counts: BTreeMap::new(),
             stats: QueryStats::default(),
+            metrics: QueryMetrics::default(),
         }
     }
 
@@ -80,6 +82,13 @@ impl QueryDb {
     #[must_use]
     pub fn stats(&self) -> QueryStats {
         self.stats
+    }
+
+    /// Return incremental query efficiency metrics (hits, misses, early cutoffs,
+    /// and recomputations).
+    #[must_use]
+    pub fn metrics(&self) -> QueryMetrics {
+        self.metrics
     }
 
     /// Return how many times a specific query key has been executed (recomputed).
@@ -195,8 +204,28 @@ impl QueryDb {
         }
     }
 
+    pub(crate) fn record_cache_hit(&mut self) {
+        self.metrics.cache_hits += 1;
+    }
+
+    pub(crate) fn resolve_changed_at(
+        &mut self,
+        prev_fp: Option<Fingerprint>,
+        prev_changed: Option<Revision>,
+        new_fp: Fingerprint,
+    ) -> Revision {
+        if prev_fp == Some(new_fp) {
+            self.metrics.early_cutoffs += 1;
+            prev_changed.unwrap_or(self.revision)
+        } else {
+            self.revision
+        }
+    }
+
     pub(crate) fn bump_recompute(&mut self, key: QueryKey) {
         *self.recompute_counts.entry(key).or_insert(0) += 1;
+        self.metrics.cache_misses += 1;
+        self.metrics.recomputations += 1;
         match key.kind {
             QueryKind::SourceInput => {}
             QueryKind::ParseFile => self.stats.parse_executions += 1,
