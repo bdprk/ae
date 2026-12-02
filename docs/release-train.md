@@ -166,7 +166,7 @@ six-week observation and the remaining documentation gates are open.
 - [ ] `python scripts/release_check.py` passes on the exact tag commit.
 - [ ] `cargo check --workspace --locked` passes on the exact tag commit.
 - [x] The full `Test` workflow is green on Windows x86-64 and Linux x86-64 for
-      `e8bc4790` (the later `a2d8d01e` change is gate comments only).
+      `e82122ad` (the later commits after the code change are docs/gate comments only).
 - [x] Release artifacts verified: clean-host install (`scripts/release-smoke.sh`,
       M8.2.01) on the Linux CI leg, `ae release manifest` + SHA-256 verification
       (M8.2.02) and rollback rehearsal (M8.2.03) in the local rehearsal; the
