@@ -150,7 +150,8 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
   runs it on every candidate.
 - `scripts/std_doc_check.py` must report every public item in the stable std
   modules documented; `release_check.py` runs it on every candidate.
-- The downstream corpus must be output-byte identical to the rc.1 baseline.
+- The downstream corpus (`scripts/downstream_corpus.py`) must stay
+  output-byte identical to the rc.1 baseline (currently 6/6 runnable packages).
 - Any necessary breaking fix invalidates the window: cut `rc.2`, reset the
   six-week clock, and record the reason in the release notes.
 
@@ -165,7 +166,7 @@ the six-week observation window is the final `v1.0.0` gate.
 - [ ] One full six-week cycle since `1.0.0-rc.1` with zero breaking changes,
       evidenced by `scripts/api_diff.py`, an append-only conformance diff and a
       byte-identical downstream corpus.
-- [x] `python scripts/release_check.py` passes 7/7 on the rc.1 candidate tree.
+- [x] `python scripts/release_check.py` passes 8/8 on the rc.1 candidate tree.
 - [x] `cargo check --workspace --locked` passes on the rc.1 candidate tree.
 - [x] The full `Test` workflow is green on Windows x86-64 and Linux x86-64 for
       `54c502cd` (the later commits after the code change are docs/gate comments only).
