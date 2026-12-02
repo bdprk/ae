@@ -1,0 +1,303 @@
+use std::{ffi::OsString, fs, path::{Path, PathBuf}};
+
+use ae_compiler::{frontend, sha256};
+
+use crate::cache::cache_command;
+use crate::package;
+
+use super::check::{run_check_json, run_check_render};
+use super::fmt_cmd::{cmd_fmt, cmd_vet};
+use super::pkg::{
+    cmd_add, cmd_deps, cmd_init, cmd_new, cmd_publish, cmd_remove, cmd_update, cmd_vendor,
+};
+use super::tools::{
+    cmd_bindgen, cmd_doc, cmd_explain, cmd_fix, cmd_lsp, cmd_release, cmd_test, cmd_version,
+};
+use super::{bench_command, run_source, Failure};
+
+pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
+       ae check --json [source.ae|project]
+       ae check --render [source.ae|project]
+       ae fmt [--check] <source.ae|directory>
+       ae clean
+       ae vet [source.ae|project]
+       ae bench [source.ae|project]
+       ae publish [project] --registry <dir>
+       ae vendor [project] [--dir <vendor>]
+       ae test [source.ae|project] [filter] [--interp]
+       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
+       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
+       ae cache [dir|clear|stats]
+       ae fix --migrate <file.ae|project>
+       ae bindgen <header.h> [-o <out.ae>]
+       ae deps [source.ae|project]
+       ae new <directory>
+       ae init [directory]
+       ae doc [--test] [source.ae|project]
+       ae explain <E0000>
+       ae add <path>
+       ae remove <name>
+       ae update [project]
+       ae lsp
+       ae version [--json]";
+
+/// Every `.ae` file under `dir`, recursively. Hidden directories, `target`,
+/// `worktrees` and `_cache` are skipped: they are build outputs, not source.
+pub(crate) fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Failure> {
+    let entries = fs::read_dir(dir)
+        .map_err(|e| Failure { code: 1, message: format!("cannot read {}: {e}", dir.display()) })?;
+    for entry in entries {
+        let entry = entry.map_err(|e| Failure {
+            code: 1,
+            message: format!("cannot read {}: {e}", dir.display()),
+        })?;
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|e| Failure {
+            code: 1,
+            message: format!("cannot inspect {}: {e}", path.display()),
+        })?;
+        if file_type.is_dir() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || matches!(name.as_ref(), "target" | "worktrees" | "_cache") {
+                continue;
+            }
+            collect_ae_files(&path, out)?;
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "ae") {
+            out.push(path);
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
+    if args.is_empty() {
+        return Err(Failure::usage(USAGE));
+    }
+    let cmd = args[0]
+        .to_str()
+        .ok_or(Failure::usage("command must be UTF-8"))?
+        .to_owned();
+    const COMMANDS: [&str; 35] = [
+        "check",
+        "emit-c",
+        "emit-pure-c",
+        "emit-pure-mir",
+        "emit-tree",
+        "emit-cfg",
+        "emit-mir",
+        "emit-resolve",
+        "emit-types",
+        "emit-hir",
+        "emit-ast",
+        "emit-tokens",
+        "run",
+        "build",
+        "test",
+        "fmt",
+        "cache",
+        "clean",
+        "vet",
+        "bench",
+        "publish",
+        "vendor",
+        "new",
+        "init",
+        "update",
+        "deps",
+        "version",
+        "doc",
+        "explain",
+        "add",
+        "remove",
+        "lsp",
+        "fix",
+        "bindgen",
+        "release",
+    ];
+    if !COMMANDS.contains(&cmd.as_str()) {
+        return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}")));
+    }
+    let mut args = args;
+    let offline = matches!(cmd.as_str(), "check" | "build" | "run" | "test")
+        && args.iter().any(|arg| arg.to_str() == Some("--offline"));
+    if matches!(cmd.as_str(), "check" | "build" | "run" | "test") {
+        args.retain(|arg| arg.to_str() != Some("--offline"));
+    }
+    let entry_options = package::EntryOptions { offline, dev: false };
+    match cmd.as_str() {
+        "lsp" => return cmd_lsp(),
+        "version" => return cmd_version(&args),
+        "new" => return cmd_new(&args),
+        "add" => return cmd_add(&args),
+        "remove" => return cmd_remove(&args),
+        "explain" => return cmd_explain(&args),
+        "doc" => return cmd_doc(&args),
+        "init" => return cmd_init(&args),
+        "cache" => return cache_command(args.get(1), args.get(2)).map_err(Failure::from),
+        "clean" => {
+            if args.len() != 1 {
+                return Err(Failure::usage("usage: ae clean"));
+            }
+            return cache_command(Some(&OsString::from("clear")), None).map_err(Failure::from);
+        }
+        "vendor" => return cmd_vendor(&args),
+        "bench" => {
+            if args.len() > 2 {
+                return Err(Failure::usage("usage: ae bench [source.ae|project]"));
+            }
+            return bench_command(args.get(1)).map_err(Failure::from);
+        }
+        "publish" => return cmd_publish(&args),
+        "vet" => return cmd_vet(&args),
+        "fmt" => return cmd_fmt(&args),
+        "test" => return cmd_test(&args, entry_options.offline),
+        "update" => return cmd_update(&args),
+        "deps" => return cmd_deps(&args),
+        "release" => return cmd_release(&args),
+        "fix" => return cmd_fix(&args),
+        "bindgen" => return cmd_bindgen(&args),
+        _ => {}
+    }
+
+    // `check --json <file>` is the documented spelling; `check <file> --json`
+    // is accepted too because both readings are natural and the flag has no
+    // other position to be confused with.
+    let json_check = match (cmd.as_str(), &args[1..]) {
+        ("check", [flag]) if flag == "--json" => Some(package::discover_manifest()),
+        ("check", [flag, input]) | ("check", [input, flag]) if flag == "--json" => {
+            Some(Ok(PathBuf::from(input)))
+        }
+        _ => None,
+    };
+    if let Some(source) = json_check {
+        return Ok(run_check_json(source, entry_options));
+    }
+
+    // `check --render` spells both ways like `--json`.
+    let render_check = match (cmd.as_str(), &args[1..]) {
+        ("check", [flag]) if flag == "--render" => Some(package::discover_manifest()),
+        ("check", [flag, input]) | ("check", [input, flag]) if flag == "--render" => {
+            Some(Ok(PathBuf::from(input)))
+        }
+        _ => None,
+    };
+    if let Some(source) = render_check {
+        return Ok(run_check_render(source, entry_options));
+    }
+
+    // `build --pure` / `run --pure` compile through the pure-MIR C backend
+    // (ADR-0237); `--legacy` forces the default legacy MIR backend, and
+    // `AE_BACKEND=pure|legacy` selects the same thing without a flag.
+    let backend_env = std::env::var("AE_BACKEND").unwrap_or_default();
+    let mut pure = matches!(cmd.as_str(), "build" | "run")
+        && (args.iter().any(|a| a.to_str() == Some("--pure")) || backend_env == "pure");
+    if args.iter().any(|a| a.to_str() == Some("--legacy")) {
+        pure = false;
+    }
+    args.retain(|a| a.to_str() != Some("--pure") && a.to_str() != Some("--legacy"));
+
+    let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
+    args.retain(|a| a.to_str() != Some("--shared"));
+
+    let first = args.get(1).and_then(|arg| arg.to_str());
+    let implicit_project = match cmd.as_str() {
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
+        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-tokens" => args.len() == 1,
+        "run" => {
+            args.len() == 1
+                || matches!(first, Some("--release" | "--debug" | "--interp" | "--"))
+        }
+        "build" => first == Some("-o"),
+        _ => false,
+    };
+    if implicit_project {
+        args.insert(1, package::discover_manifest()?.into_os_string());
+    }
+    if args.len() < 2 {
+        return Err(Failure::usage(USAGE));
+    }
+
+    // `run` forwards everything after `--` to the program.
+    let mut program_args: Vec<OsString> = Vec::new();
+    if let Some(at) = args.iter().position(|a| a.to_str() == Some("--")) {
+        program_args = args.split_off(at + 1);
+        args.pop();
+        if cmd != "run" {
+            return Err(Failure::usage(format!(
+                "'{cmd}' does not take program arguments\n{USAGE}"
+            )));
+        }
+    }
+
+    let interp_run = cmd == "run"
+        && args.len() == 3
+        && args.last().and_then(|a| a.to_str()) == Some("--interp");
+    if interp_run {
+        let package::PackageEntry {
+            path: input,
+            imports,
+            ..
+        } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
+        let input = input.as_path();
+        let mut program_argv: Vec<String> = vec![args[1].to_string_lossy().into_owned()];
+        program_argv.extend(program_args.iter().map(|a| a.to_string_lossy().into_owned()));
+        match frontend::interpret_path_with_args(input, &imports, &program_argv) {
+            Ok((out, code)) => {
+                print!("{out}");
+                return Ok(code);
+            }
+            Err((out, msg)) => {
+                print!("{out}");
+                return Err(msg.into());
+            }
+        }
+    }
+
+    let level = match args.last().and_then(|a| a.to_str()) {
+        Some("--release") => Some(true),
+        Some("--debug") => Some(false),
+        _ => None,
+    };
+    let release = match cmd.as_str() {
+        "build" => level.unwrap_or(true),
+        _ => level.unwrap_or(false),
+    };
+    let output = match cmd.as_str() {
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
+        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-tokens" | "run"
+            if args.len() == 2 =>
+        {
+            None
+        }
+        "run" if level.is_some() => None,
+        "build" if (args.len() == 4 || level.is_some()) && args[2] == "-o" => {
+            Some(PathBuf::from(&args[3]))
+        }
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
+        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
+        _ => return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}"))),
+    };
+    let package::PackageEntry {
+        path: input,
+        imports,
+        lock,
+    } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
+    let import_key = sha256::hex(format!("{imports:?}").as_bytes());
+    run_source(
+        &cmd,
+        &input,
+        output,
+        &program_args,
+        release,
+        pure,
+        shared,
+        &import_key,
+        &imports,
+        lock.filter(|_| cmd == "build"),
+    )
+    .map_err(Failure::from)
+}
