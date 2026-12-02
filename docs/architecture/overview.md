@@ -1,8 +1,11 @@
 # Architecture overview
 
 Status: the 1.0 architecture and the standing structure rules for 1.x. The
-compatibility promise is in [spec/stability.md](../../spec/stability.md); this
-document is about how the implementation is shaped, not what it promises.
+compatibility promise is in [spec/stability.md](../../spec/stability.md); the
+standing architectural laws and budgets are codified in
+[constitution.md](constitution.md) and enforced mechanically by
+`python scripts/arch_lint.py --check`. This document is about how the
+implementation is shaped, not what it promises.
 
 ## The shape
 
@@ -111,6 +114,7 @@ Before a structural change lands:
 - The new module has one reason to change.
 - The old duplicated path is gone; no compatibility shim was added without a
   named 1.x removal.
+- `python scripts/arch_lint.py --check` is green (no forbidden crate edges, no new >1,000-line files, no monolith ratchet regressions, no `thread_local!`/`static mut`).
 - `cargo check --workspace --locked` is clean.
 - The narrowest fixture or integration test that covers the behavior is green.
 - The change does not add a public item to the stable surface.
