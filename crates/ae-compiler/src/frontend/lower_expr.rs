@@ -385,60 +385,8 @@ impl<'a> Parser<'a> {
         if let Some((value, ty)) = self.lower_scalar_method_call(expression, slots)? {
             return Ok((value, ty));
         }
-        if let ExpressionKind::BracketedCallTarget { base, arguments: type_arguments } = &callee.kind {
-            // `ptr::null[T]()` (spec/unsafe.md 2.1): a qualified path
-            // with one type argument naming the pointee. The value is
-            // a null `*mut T`; `is_null` is the only read.
-            if let ExpressionKind::Qualified { base: prefix, name } = &base.kind
-                && matches!(prefix.kind, ExpressionKind::Atom(Kind::Ident(ref word)) if word == "ptr")
-                && name == "null"
-                && type_arguments.len() == 1
-            {
-                let spelling = self.source.get(type_arguments[0].clone())
-                    .ok_or_else(|| self.error_at(type_arguments[0].start, "cannot read the null pointer's pointee type"))?
-                    .trim().to_owned();
-                let pointee_ty = self.subst.get(spelling.as_str()).copied()
-                    .or_else(|| super::types::scalar_type(&spelling))
-                    .or_else(|| (spelling == "string").then_some(Type::String))
-                    .or_else(|| self.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
-                    .or_else(|| self.enum_names.get(&spelling).map(|&eid| Type::Enum(self.enums[eid].name, eid)))
-                    .ok_or_else(|| self.error_at(type_arguments[0].start, &format!("'ptr::null' needs a pointee type; '{spelling}' is not one")))?;
-                let id = self.ctx.intern_pointee(pointee_ty);
-                self.seek_scalar_offset(expression.range.end);
-                let (line, column) = self.position();
-                return Ok((Expr::PtrNull(id, line, column), Type::PtrMut(id)));
-            }
-            let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
-                return Err(self.fail("this call form is not supported by the body route"));
-            };
-            // The C layout queries are spelled like a generic call but read a
-            // repr(C) layout: cursor on the `[` for the shared reader.
-            if matches!(name.as_str(), "c_size_of" | "c_align_of" | "c_offset_of") {
-                self.seek_scalar_offset(base.range.start);
-                self.pos += 1;
-                let (value, ty) = self.c_layout_expr(name, arguments.first())?;
-                self.seek_scalar_offset(expression.range.end);
-                return Ok((value, ty));
-            }
-            let Some(&gid) = self.generics.fn_names.get(name) else {
-                return Err(self.error_at(base.range.start, &format!("'{name}' is not a generic function")));
-            };
-            // An explicit generic call: the type arguments choose the
-            // instance. Instantiate first (the same instance map the
-            // typed route fills), then lower the argument list against
-            // the substituted signature.
-            self.seek_scalar_offset(base.range.start);
-            // `seek_scalar_offset` lands on the name; the type
-            // argument reader starts at the `[` that follows.
-            self.pos += 1;
-            let type_args = self.generic_call_type_arguments(base.range.start)?;
-            let (id, params, ret) = self.instantiate_fn(gid, type_args, base.range.start)?;
-            // The argument list follows the type arguments; lower it
-            // against the substituted signature with the same value,
-            // borrow and move rules a direct call uses.
-            let args = self.lower_value_arguments(name, arguments, &params, slots)?;
-            self.seek_scalar_offset(expression.range.end);
-            return Ok((Expr::Call(id, args, ret), ret));
+        if let ExpressionKind::BracketedCallTarget { .. } = &callee.kind {
+            return self.lower_scalar_bracketed_call(expression, slots);
         }
         if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind {
             if resolved_builtin(name) {
@@ -1365,7 +1313,74 @@ impl<'a> Parser<'a> {
             Type::MapOf(id) => Type::MapRef(id),
             other => other,
         };
-        return Ok(Some((Expr::DerefPtr(Box::new(operand), line, column), ty)));
+        Ok(Some((Expr::DerefPtr(Box::new(operand), line, column), ty)))
+    }
+
+    fn lower_scalar_bracketed_call(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Call { callee, arguments } = &expression.kind else {
+            unreachable!("lower_scalar_bracketed_call is only called for a call expression")
+        };
+        let ExpressionKind::BracketedCallTarget { base, arguments: type_arguments } = &callee.kind else {
+            unreachable!("lower_scalar_bracketed_call is only called for a bracketed target")
+        };
+        // `ptr::null[T]()` (spec/unsafe.md 2.1): a qualified path
+        // with one type argument naming the pointee. The value is
+        // a null `*mut T`; `is_null` is the only read.
+        if let ExpressionKind::Qualified { base: prefix, name } = &base.kind
+            && matches!(prefix.kind, ExpressionKind::Atom(Kind::Ident(ref word)) if word == "ptr")
+            && name == "null"
+            && type_arguments.len() == 1
+        {
+            let spelling = self.source.get(type_arguments[0].clone())
+                .ok_or_else(|| self.error_at(type_arguments[0].start, "cannot read the null pointer's pointee type"))?
+                .trim().to_owned();
+            let pointee_ty = self.subst.get(spelling.as_str()).copied()
+                .or_else(|| super::types::scalar_type(&spelling))
+                .or_else(|| (spelling == "string").then_some(Type::String))
+                .or_else(|| self.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
+                .or_else(|| self.enum_names.get(&spelling).map(|&eid| Type::Enum(self.enums[eid].name, eid)))
+                .ok_or_else(|| self.error_at(type_arguments[0].start, &format!("'ptr::null' needs a pointee type; '{spelling}' is not one")))?;
+            let id = self.ctx.intern_pointee(pointee_ty);
+            self.seek_scalar_offset(expression.range.end);
+            let (line, column) = self.position();
+            return Ok((Expr::PtrNull(id, line, column), Type::PtrMut(id)));
+        }
+        let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
+            return Err(self.fail("this call form is not supported by the body route"));
+        };
+        // The C layout queries are spelled like a generic call but read a
+        // repr(C) layout: cursor on the `[` for the shared reader.
+        if matches!(name.as_str(), "c_size_of" | "c_align_of" | "c_offset_of") {
+            self.seek_scalar_offset(base.range.start);
+            self.pos += 1;
+            let (value, ty) = self.c_layout_expr(name, arguments.first())?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok((value, ty));
+        }
+        let Some(&gid) = self.generics.fn_names.get(name) else {
+            return Err(self.error_at(base.range.start, &format!("'{name}' is not a generic function")));
+        };
+        // An explicit generic call: the type arguments choose the
+        // instance. Instantiate first (the same instance map the
+        // typed route fills), then lower the argument list against
+        // the substituted signature.
+        self.seek_scalar_offset(base.range.start);
+        // `seek_scalar_offset` lands on the name; the type
+        // argument reader starts at the `[` that follows.
+        self.pos += 1;
+        let type_args = self.generic_call_type_arguments(base.range.start)?;
+        let (id, params, ret) = self.instantiate_fn(gid, type_args, base.range.start)?;
+        // The argument list follows the type arguments; lower it
+        // against the substituted signature with the same value,
+        // borrow and move rules a direct call uses.
+        let args = self.lower_value_arguments(name, arguments, &params, slots)?;
+        self.seek_scalar_offset(expression.range.end);
+        Ok((Expr::Call(id, args, ret), ret))
     }
 
     pub(super) fn lower_shared_chain_call(
