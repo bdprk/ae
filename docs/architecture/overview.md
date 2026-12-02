@@ -70,7 +70,7 @@ and each one keeps its narrowest test green:
 | `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | done: `mod`/`eval_expr`/`eval_stmt`/`place`/`path`/`json`/`builtins` |
 | `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body` + nine `intrinsic` families |
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
-| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,pipeline,builtins}.rs` | context, orchestration and builtins are separate | pending |
+| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | pending |
 
 The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
 helpers and the interpreter are split and their narrow tests are green. The
