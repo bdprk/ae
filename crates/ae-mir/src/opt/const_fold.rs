@@ -1,227 +1,14 @@
-//! Pure MIR optimization passes (P3.1/P3.2).
-//!
-//! Includes unreachable-block pruning with `BasicBlockId` compaction,
-//! trivial `Goto` jump-chain compression, and local constant folding /
-//! propagation within basic blocks. Every pass preserves `ae_mir::validate`.
+//! Intra-block constant propagation and folding.
 
 use std::collections::HashMap;
 
 use ae_ty::{FloatTy, IntTy, TyKind};
 
-use crate::analysis::{Cfg, LivenessAnalysis};
+use crate::analysis::LivenessAnalysis;
 use crate::ir::{
     BasicBlockId, BinOp, Body, ConstFloat, ConstValue, Constant, LocalId, Operand, Place,
     ProjectionElem, Rvalue, StatementKind, TerminatorKind, UnOp,
 };
-
-/// Summary statistics produced by [`optimize_body`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OptStats {
-    pub blocks_pruned: usize,
-    pub jumps_threaded: usize,
-    pub constants_folded: usize,
-    pub copies_propagated: usize,
-}
-
-impl OptStats {
-    pub fn total_changes(&self) -> usize {
-        self.blocks_pruned
-            + self.jumps_threaded
-            + self.constants_folded
-            + self.copies_propagated
-    }
-}
-
-/// Runs local constant folding/propagation, jump-chain compression, and
-/// unreachable-block pruning to a fixed point while preserving `validate(body)`.
-pub fn optimize_body(body: &mut Body) -> OptStats {
-    let mut total = OptStats::default();
-    if body.basic_blocks.is_empty() {
-        return total;
-    }
-
-    for _ in 0..8 {
-        let mut changed = false;
-
-        let (folded, propagated) = fold_constants_and_propagate(body);
-        if folded > 0 || propagated > 0 {
-            total.constants_folded += folded;
-            total.copies_propagated += propagated;
-            changed = true;
-        }
-
-        let threaded = compress_goto_chains(body);
-        if threaded > 0 {
-            total.jumps_threaded += threaded;
-            changed = true;
-        }
-
-        let pruned = prune_unreachable_blocks(body);
-        if pruned > 0 {
-            total.blocks_pruned += pruned;
-            changed = true;
-        }
-
-        if !changed {
-            break;
-        }
-    }
-
-    total
-}
-
-/// Removes basic blocks unreachable from `bb0` and compacts `BasicBlockId`s.
-pub fn prune_unreachable_blocks(body: &mut Body) -> usize {
-    if body.basic_blocks.is_empty() {
-        return 0;
-    }
-
-    let cfg = Cfg::compute(body);
-    let old_len = body.basic_blocks.len();
-    let mut remap = vec![None; old_len];
-    let mut next_id = 0u32;
-
-    for (idx, &is_reach) in cfg.reachable.iter().enumerate() {
-        if is_reach {
-            remap[idx] = Some(BasicBlockId(next_id));
-            next_id += 1;
-        }
-    }
-
-    let pruned = old_len - next_id as usize;
-    if pruned == 0 {
-        return 0;
-    }
-
-    let mut new_blocks = Vec::with_capacity(next_id as usize);
-    for (idx, mut bb) in body.basic_blocks.drain(..).enumerate() {
-        if remap[idx].is_some() {
-            if let Some(term) = &mut bb.terminator {
-                remap_terminator_targets(&mut term.kind, &remap);
-            }
-            new_blocks.push(bb);
-        }
-    }
-    body.basic_blocks = new_blocks;
-    pruned
-}
-
-/// Threads edges through empty `Goto`-only basic blocks.
-pub fn compress_goto_chains(body: &mut Body) -> usize {
-    let n = body.basic_blocks.len();
-    if n == 0 {
-        return 0;
-    }
-
-    let mut resolved = Vec::with_capacity(n);
-    for idx in 0..n {
-        resolved.push(resolve_goto_target(body, BasicBlockId(idx as u32)));
-    }
-
-    let mut threaded = 0usize;
-    for bb in &mut body.basic_blocks {
-        if let Some(term) = &mut bb.terminator {
-            threaded += thread_terminator_targets(&mut term.kind, &resolved);
-        }
-    }
-    threaded
-}
-
-fn resolve_goto_target(body: &Body, start: BasicBlockId) -> BasicBlockId {
-    let n = body.basic_blocks.len();
-    let mut visited = vec![false; n];
-    let mut cur = start;
-
-    while cur.index() < n && !visited[cur.index()] {
-        visited[cur.index()] = true;
-        let bb = &body.basic_blocks[cur.index()];
-        if bb.statements.is_empty()
-            && let Some(term) = &bb.terminator
-            && let TerminatorKind::Goto { target } = term.kind
-            && target != cur
-        {
-            cur = target;
-            continue;
-        }
-        break;
-    }
-
-    cur
-}
-
-fn remap_target(target: &mut BasicBlockId, remap: &[Option<BasicBlockId>]) {
-    if let Some(Some(new_id)) = remap.get(target.index()) {
-        *target = *new_id;
-    }
-}
-
-fn remap_terminator_targets(kind: &mut TerminatorKind, remap: &[Option<BasicBlockId>]) {
-    match kind {
-        TerminatorKind::Goto { target } | TerminatorKind::Assert { target, .. } => {
-            remap_target(target, remap);
-        }
-        TerminatorKind::SwitchInt { targets, .. } => {
-            for (_, target) in &mut targets.cases {
-                remap_target(target, remap);
-            }
-            remap_target(&mut targets.otherwise, remap);
-        }
-        TerminatorKind::Call { target, .. } => {
-            if let Some(t) = target {
-                remap_target(t, remap);
-            }
-        }
-        TerminatorKind::Drop { target, unwind, .. } => {
-            remap_target(target, remap);
-            if let Some(u) = unwind {
-                remap_target(u, remap);
-            }
-        }
-        TerminatorKind::Return | TerminatorKind::Unreachable => {}
-    }
-}
-
-fn thread_target(target: &mut BasicBlockId, resolved: &[BasicBlockId]) -> usize {
-    if let Some(&new_target) = resolved.get(target.index())
-        && new_target != *target
-    {
-        *target = new_target;
-        1
-    } else {
-        0
-    }
-}
-
-fn thread_terminator_targets(kind: &mut TerminatorKind, resolved: &[BasicBlockId]) -> usize {
-    match kind {
-        TerminatorKind::Goto { target } | TerminatorKind::Assert { target, .. } => {
-            thread_target(target, resolved)
-        }
-        TerminatorKind::SwitchInt { targets, .. } => {
-            let mut count = 0;
-            for (_, target) in &mut targets.cases {
-                count += thread_target(target, resolved);
-            }
-            count += thread_target(&mut targets.otherwise, resolved);
-            count
-        }
-        TerminatorKind::Call { target, .. } => {
-            if let Some(t) = target {
-                thread_target(t, resolved)
-            } else {
-                0
-            }
-        }
-        TerminatorKind::Drop { target, unwind, .. } => {
-            let mut count = thread_target(target, resolved);
-            if let Some(u) = unwind {
-                count += thread_target(u, resolved);
-            }
-            count
-        }
-        TerminatorKind::Return | TerminatorKind::Unreachable => 0,
-    }
-}
 
 /// Performs intra-block constant propagation and folding.
 ///
@@ -293,11 +80,9 @@ pub fn fold_constants_and_propagate(body: &mut Body) -> (usize, usize) {
         }
 
         // Remove Nop statements if any.
-        let before_nop = body.basic_blocks[bb_idx].statements.len();
         body.basic_blocks[bb_idx]
             .statements
             .retain(|s| !matches!(s.kind, StatementKind::Nop));
-        let _ = before_nop;
 
         if let Some(mut term) = body.basic_blocks[bb_idx].terminator.take() {
             match &mut term.kind {
@@ -424,7 +209,7 @@ fn propagate_operand(
     }
 }
 
-fn is_local_referenced_later(
+pub(super) fn is_local_referenced_later(
     local: LocalId,
     rest_stmts: &[crate::ir::Statement],
     term: Option<&crate::ir::Terminator>,
@@ -442,7 +227,7 @@ fn is_local_referenced_later(
     false
 }
 
-fn place_references_local(place: &Place, local: LocalId) -> bool {
+pub(super) fn place_references_local(place: &Place, local: LocalId) -> bool {
     if place.local == local {
         return true;
     }
@@ -452,14 +237,14 @@ fn place_references_local(place: &Place, local: LocalId) -> bool {
         .any(|p| matches!(p, ProjectionElem::Index(idx) if *idx == local))
 }
 
-fn operand_references_local(op: &Operand, local: LocalId) -> bool {
+pub(super) fn operand_references_local(op: &Operand, local: LocalId) -> bool {
     match op {
         Operand::Copy(p) | Operand::Move(p) => place_references_local(p, local),
         Operand::Constant(_) => false,
     }
 }
 
-fn stmt_references_local(kind: &StatementKind, local: LocalId) -> bool {
+pub(super) fn stmt_references_local(kind: &StatementKind, local: LocalId) -> bool {
     match kind {
         StatementKind::Assign(place, rvalue) => {
             place_references_local(place, local) || rvalue_references_local(rvalue, local)
@@ -472,15 +257,15 @@ fn stmt_references_local(kind: &StatementKind, local: LocalId) -> bool {
     }
 }
 
-fn rvalue_references_local(rvalue: &Rvalue, local: LocalId) -> bool {
+pub(super) fn rvalue_references_local(rvalue: &Rvalue, local: LocalId) -> bool {
     match rvalue {
         Rvalue::Use(op) | Rvalue::UnaryOp(_, op) | Rvalue::Cast(_, op, _) => {
             operand_references_local(op, local)
         }
-        Rvalue::Ref { place, .. } | Rvalue::AddressOf(place) | Rvalue::Len(place)
-        | Rvalue::Discriminant(place) => {
-            place_references_local(place, local)
-        }
+        Rvalue::Ref { place, .. }
+        | Rvalue::AddressOf(place)
+        | Rvalue::Len(place)
+        | Rvalue::Discriminant(place) => place_references_local(place, local),
         Rvalue::BinaryOp(_, l, r) => {
             operand_references_local(l, local) || operand_references_local(r, local)
         }
@@ -488,7 +273,7 @@ fn rvalue_references_local(rvalue: &Rvalue, local: LocalId) -> bool {
     }
 }
 
-fn term_references_local(kind: &TerminatorKind, local: LocalId) -> bool {
+pub(super) fn term_references_local(kind: &TerminatorKind, local: LocalId) -> bool {
     match kind {
         TerminatorKind::Return => local == LocalId::RETURN_PLACE,
         TerminatorKind::SwitchInt { discr, .. } => operand_references_local(discr, local),
