@@ -26,7 +26,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae bench [source.ae|project]
        ae publish [project] --registry <dir>
        ae vendor [project] [--dir <vendor>]
-       ae test [source.ae|project] [filter] [--interp]
+       ae test [source.ae|project] [filter] [--pure|--interp]
        ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
        ae cache [dir|clear|stats]
@@ -70,6 +70,19 @@ pub(crate) fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(),
         }
     }
     Ok(())
+}
+
+/// Select the compilation backend from explicit CLI flags (`--pure`, `--legacy`)
+/// and the `AE_BACKEND` environment variable. Explicit `--legacy` always wins
+/// over `AE_BACKEND=pure`.
+pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Backend {
+    if has_legacy {
+        Backend::Legacy
+    } else if has_pure || std::env::var("AE_BACKEND").as_deref() == Ok("pure") {
+        Backend::Pure
+    } else {
+        Backend::Legacy
+    }
 }
 
 pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
@@ -188,15 +201,16 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(run_check_render(source, entry_options));
     }
 
-    // `build --pure` / `run --pure` compile through the pure-MIR C backend
-    // (ADR-0237); `--legacy` forces the default legacy MIR backend, and
-    // `AE_BACKEND=pure|legacy` selects the same thing without a flag.
-    let backend_env = std::env::var("AE_BACKEND").unwrap_or_default();
-    let mut pure = matches!(cmd.as_str(), "build" | "run")
-        && (args.iter().any(|a| a.to_str() == Some("--pure")) || backend_env == "pure");
-    if args.iter().any(|a| a.to_str() == Some("--legacy")) {
-        pure = false;
-    }
+    // `build --pure` / `run --pure` / `test --pure` compile through the
+    // pure-MIR C backend (ADR-0237); `--legacy` forces the default legacy MIR
+    // backend, and `AE_BACKEND=pure|legacy` selects the same thing without a flag.
+    let has_pure = args.iter().any(|a| a.to_str() == Some("--pure"));
+    let has_legacy = args.iter().any(|a| a.to_str() == Some("--legacy"));
+    let backend = if matches!(cmd.as_str(), "build" | "run") {
+        resolve_backend(has_pure, has_legacy)
+    } else {
+        Backend::Legacy
+    };
     args.retain(|a| a.to_str() != Some("--pure") && a.to_str() != Some("--legacy"));
 
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
@@ -295,7 +309,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         output,
         program_args: &program_args,
         profile: if release { Profile::Release } else { Profile::Debug },
-        backend: if pure { Backend::Pure } else { Backend::Legacy },
+        backend,
         artifact: if shared { ArtifactKind::Shared } else { ArtifactKind::Executable },
         import_key: &import_key,
         imports: &imports,

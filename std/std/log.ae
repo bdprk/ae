@@ -1,0 +1,75 @@
+// std/std/log.ae
+// Structured leveled logger for hosted AE programs.
+// Filtering is explicit: callers pass the minimum active `LogLevel` so no
+// global mutable state is required.
+
+/// Severity levels for structured logging, ordered from least to most severe.
+#[derive(Copy)]
+pub enum LogLevel {
+    Debug,
+    Info,
+    Warn,
+    Error,
+}
+
+fn level_rank(level: LogLevel) -> i64 {
+    match level {
+        LogLevel::Debug => { return 10; }
+        LogLevel::Info => { return 20; }
+        LogLevel::Warn => { return 30; }
+        LogLevel::Error => { return 40; }
+    }
+}
+
+/// Return the uppercase display name for `level` (`"DEBUG"`, `"INFO"`,
+/// `"WARN"`, or `"ERROR"`).
+pub fn log_level_name(level: LogLevel) -> string {
+    match level {
+        LogLevel::Debug => { return "DEBUG"; }
+        LogLevel::Info => { return "INFO"; }
+        LogLevel::Warn => { return "WARN"; }
+        LogLevel::Error => { return "ERROR"; }
+    }
+}
+
+/// Return `true` when an event at `target` should be emitted under `min_level`.
+pub fn log_enabled(min_level: LogLevel, target: LogLevel) -> bool {
+    return level_rank(target) >= level_rank(min_level);
+}
+
+/// Format a structured log line as `"[LEVEL] target: message"` (or
+/// `"[LEVEL] message"` when `target` is empty).
+pub fn log_format(level: LogLevel, target: &string, message: &string) -> string {
+    let prefix = "[" + log_level_name(level) + "] ";
+    if len(target) == 0 {
+        return prefix + message;
+    } else {
+        return prefix + target + ": " + message;
+    }
+}
+
+fn log_emit(min_level: LogLevel, level: LogLevel, target: &string, message: &string) {
+    if log_enabled(min_level, level) {
+        print(log_format(level, target, message));
+    }
+}
+
+/// Emit a `DEBUG`-level log line to stdout when `min_level` allows `Debug`.
+pub fn log_debug(min_level: LogLevel, target: &string, message: &string) {
+    log_emit(min_level, LogLevel::Debug, target, message);
+}
+
+/// Emit an `INFO`-level log line to stdout when `min_level` allows `Info`.
+pub fn log_info(min_level: LogLevel, target: &string, message: &string) {
+    log_emit(min_level, LogLevel::Info, target, message);
+}
+
+/// Emit a `WARN`-level log line to stdout when `min_level` allows `Warn`.
+pub fn log_warn(min_level: LogLevel, target: &string, message: &string) {
+    log_emit(min_level, LogLevel::Warn, target, message);
+}
+
+/// Emit an `ERROR`-level log line to stdout when `min_level` allows `Error`.
+pub fn log_error(min_level: LogLevel, target: &string, message: &string) {
+    log_emit(min_level, LogLevel::Error, target, message);
+}

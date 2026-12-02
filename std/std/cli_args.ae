@@ -1,0 +1,117 @@
+// std/std/cli_args.ae
+// Clean command-line argument parser for hosted AE programs.
+//
+// Supports:
+// - Long options with values: `--key=value`
+// - Long flags: `--verbose`
+// - Short options with values: `-k=value`
+// - Short flags and bundled short flags: `-v`, `-abc`
+// - End-of-options separator `--`: all following arguments are positional
+// - Positional arguments (including bare `-`)
+
+/// Parsed command-line flags, key-value options, and positional arguments.
+pub struct ParsedArgs {
+    flags: Map[string, i64],
+    options: Map[string, string],
+    positionals: Vec[string],
+}
+
+/// Parse an argument vector into flags, options, and positional arguments.
+/// All elements of `argv` are parsed (callers passing `program_args()` should
+/// slice off index 0 first if the program name should be excluded).
+pub fn parse_args(argv: &Vec[string]) -> ParsedArgs {
+    var out = ParsedArgs {
+        flags: map_new(),
+        options: strmap_new(),
+        positionals: Vec[],
+    };
+    var only_positionals = false;
+    var i = 0;
+    while i < len(argv) {
+        let arg = argv[i];
+        if only_positionals {
+            push(out.positionals, to_string(arg));
+        } else if arg == "--" {
+            only_positionals = true;
+        } else if starts_with(arg, "--") {
+            let body = slice(arg, 2, len(arg));
+            let eq = find(body, "=");
+            match eq {
+                IntResult::Ok(eq_at) => {
+                    let key = slice(body, 0, eq_at);
+                    let val = slice(body, eq_at + 1, len(body));
+                    if len(key) > 0 {
+                        out.options[key] = val;
+                    }
+                }
+                IntResult::Err(_) => {
+                    if len(body) > 0 {
+                        out.flags[body] = 1;
+                    }
+                }
+            }
+        } else if len(arg) > 1 && starts_with(arg, "-") {
+            let body = slice(arg, 1, len(arg));
+            let eq = find(body, "=");
+            match eq {
+                IntResult::Ok(eq_at) => {
+                    let key = slice(body, 0, eq_at);
+                    let val = slice(body, eq_at + 1, len(body));
+                    if len(key) > 0 {
+                        out.options[key] = val;
+                    }
+                }
+                IntResult::Err(_) => {
+                    var j = 0;
+                    while j < len(body) {
+                        let ch = slice(body, j, j + 1);
+                        out.flags[ch] = 1;
+                        j += 1;
+                    }
+                }
+            }
+        } else {
+            push(out.positionals, to_string(arg));
+        }
+        i += 1;
+    }
+    return out;
+}
+
+/// Return `true` when flag `name` (without leading dashes) was set.
+pub fn has_flag(parsed: &ParsedArgs, name: &string) -> bool {
+    match map_get(parsed.flags, name) {
+        IntResult::Ok(v) => { return v != 0; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+/// Return the value of option `name` (without leading dashes), or `None` when
+/// absent.
+pub fn get_option(parsed: &ParsedArgs, name: &string) -> Option[string] {
+    match map_get(parsed.options, name) {
+        ReadResult::Ok(v) => { return Option[string]::Some(to_string(v)); }
+        ReadResult::Err(_) => { return Option[string]::None; }
+    }
+}
+
+/// Return the value of option `name`, or `fallback` when absent.
+pub fn get_option_or(parsed: &ParsedArgs, name: &string, fallback: &string) -> string {
+    match map_get(parsed.options, name) {
+        ReadResult::Ok(v) => { return to_string(v); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
+
+/// Return the number of positional arguments.
+pub fn positional_count(parsed: &ParsedArgs) -> i64 {
+    return len(parsed.positionals);
+}
+
+/// Return the positional argument at `index`, or `None` when out of bounds.
+pub fn positional_at(parsed: &ParsedArgs, index: i64) -> Option[string] {
+    if index < 0 || index >= len(parsed.positionals) {
+        return Option[string]::None;
+    }
+    return Option[string]::Some(to_string(parsed.positionals[index]));
+}

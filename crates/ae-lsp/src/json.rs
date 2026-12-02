@@ -126,11 +126,12 @@ impl JsonValue {
     #[must_use]
     pub fn as_i64(&self) -> Option<i64> {
         match self {
+            // `i64::MAX as f64` rounds up to 2^63, so require strictly `<`.
             Self::Number(n)
                 if n.is_finite()
                     && n.fract() == 0.0
                     && *n >= (i64::MIN as f64)
-                    && *n <= (i64::MAX as f64) =>
+                    && *n < (i64::MAX as f64) =>
             {
                 Some(*n as i64)
             }
@@ -142,11 +143,12 @@ impl JsonValue {
     #[must_use]
     pub fn as_u64(&self) -> Option<u64> {
         match self {
+            // `u64::MAX as f64` rounds up to 2^64, so require strictly `<`.
             Self::Number(n)
                 if n.is_finite()
                     && n.fract() == 0.0
                     && *n >= 0.0
-                    && *n <= (u64::MAX as f64) =>
+                    && *n < (u64::MAX as f64) =>
             {
                 Some(*n as u64)
             }
@@ -411,7 +413,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_hex4(&mut self, err_pos: usize) -> Result<u16, JsonError> {
-        let Some(slice) = self.bytes.get(self.pos..self.pos + 4) else {
+        let Some(slice) = self.bytes.get(self.pos..).and_then(|s| s.get(..4)) else {
             return Err(JsonError::new(
                 JsonErrorKind::InvalidEscape,
                 err_pos,
@@ -442,7 +444,7 @@ impl<'a> Parser<'a> {
         if (0xD800..=0xDBFF).contains(&code) {
             // High surrogate: must be immediately followed by \uXXXX low surrogate.
             let pair_pos = self.pos;
-            if self.bytes.get(self.pos..self.pos + 2) != Some(b"\\u") {
+            if self.bytes.get(self.pos..).and_then(|s| s.get(..2)) != Some(b"\\u") {
                 return Err(JsonError::new(
                     JsonErrorKind::LoneSurrogate,
                     esc_pos,

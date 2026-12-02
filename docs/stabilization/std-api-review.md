@@ -1,7 +1,7 @@
 # Standard-library API review (S4.3)
 
 > Status audit as of 2026-12-02. The stable surface is deliberately small:
-> **26 of 161 std files**. `stable 1.0` means the module is inside the
+> **26 of 164 std files**. `stable 1.0` means the module is inside the
 > ADR-0248 compatibility promise; `unstable` means usable but able to change
 > before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
@@ -9,7 +9,7 @@
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (161 files: `alloc` 11, `core` 120, `net` 3, `std` 27; 7,800+ lines;
+  (164 files: `alloc` 11, `core` 121, `net` 3, `std` 29; 8,300+ lines;
   650+ public functions including inherent methods, 85 structs, 20 enums,
   19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
@@ -24,7 +24,7 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 26 `stable 1.0`, 19 `unstable`, 115 `internal`, 1
+- **Status split:** 26 `stable 1.0`, 22 `unstable`, 115 `internal`, 1
   `delete/deprecate`.
 - **No fixture coverage:** the dead `Option`/`Result` copies were removed in
   the 1.0.1 cleanup; the batch-only core imports are tracked by SA-12.
@@ -68,7 +68,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/alloc/heap.ae` | `AllocHeader`, `alloc_header_create`, `alloc_is_aligned`, `alloc_payload_size` | internal | Header arithmetic model; not a user allocation API. |
 | `std/alloc/bridge.ae` | `ae_std_alloc`, `ae_std_free` externs | internal | Runtime bridge shared by `box.ae`/`rc.ae`. |
 
-### 3.2 `std/core` (120 files)
+### 3.2 `std/core` (121 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -85,6 +85,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/core/rand.ae` | `rng_new`, `rng_next`, `rng_value`, `rng_bounded`, `rng_skip` | unstable | Utility PRNG, not cryptographic; keep this implementation (the duplicate `random.ae` was deleted in 1.0.1). |
 | `std/core/error.ae` | `Error` trait, `CustomError` | unstable | Stub: only `code()`, no `context()`/source chain; do not freeze (SA-15). |
 | `std/core/timefmt.ae` | `format_date`, `format_clock`, `format_datetime`, `format_iso`, `format_duration` | unstable | Calendar formatting helper built over `std/core/fmt.ae`; no 1.0 promise. |
+| `std/core/url.ae` | `Url`, `UrlResult`, `parse_url`, `url_is_valid`, `percent_encode`, `percent_decode`, `url_query_get` | unstable | Roadmap §5.2 pure RFC 3986 URL parser, percent-codec, and query lookup; no alloc/OS dependency. |
 | `std/core/atomic.ae` | `AtomicI64`, `atomic_new`, `atomic_load_relaxed`, `atomic_store_relaxed`, `atomic_add_relaxed` | delete/deprecate | **Actually atomic** after the 2026-12-02 fix: the value wraps the `atomic`/`cell_*` handle, so it is thread-safe. It remains a duplicate of the builtin surface (SA-4). |
 | `std/core/arena.ae`, `std/core/arena_budget.ae`, `std/core/arena_freelist.ae`, `std/core/arena_guard.ae`, `std/core/arena_layout.ae`, `std/core/arena_mark.ae`, `std/core/arena_recycle.ae`, `std/core/arena_slab.ae`, `std/core/alignment_mask.ae`, `std/core/bit_reader.ae`, `std/core/bloom.ae`, `std/core/buffer.ae`, `std/core/builder_cap.ae`, `std/core/bump_alloc.ae`, `std/core/byte_tag.ae`, `std/core/cow_state.ae`, `std/core/fixed_point.ae`, `std/core/io_adapter.ae`, `std/core/pool_alloc.ae`, `std/core/queue.ae`, `std/core/rc_header.ae`, `std/core/ref.ae`, `std/core/ring.ae`, `std/core/slot_map.ae`, `std/core/stack.ae`, `std/core/uninit_guard.ae` | Arena/allocator/layout state models; `std/core/io_adapter.ae` is a fake I/O completion model | internal | Prototype implementation helpers; none is a user-facing 1.0 API. Consolidate `std/core/io_adapter.ae` with `std/std/test/fake_io.ae` (SA-16). |
 | `std/core/base64.ae`, `std/core/checksum.ae`, `std/core/chunk_wire.ae`, `std/core/crc.ae`, `std/core/crc16.ae`, `std/core/crc8.ae`, `std/core/fnv1a.ae`, `std/core/hash_chain.ae`, `std/core/hash_combine.ae`, `std/core/hash_mask.ae`, `std/core/hash_tombstone.ae`, `std/core/hex.ae`, `std/core/hex_printer.ae`, `std/core/int_formatter.ae`, `std/core/leb128_decode.ae`, `std/core/load_factor.ae`, `std/core/murmur3.ae`, `std/core/probe.ae`, `std/core/radix.ae`, `std/core/varint.ae`, `std/core/varint_zigzag.ae` | Hash/checksum/encoding primitives | internal | Implementation details for hash tables, wire framing and printers; not part of the std promise. |
@@ -101,7 +102,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/net/udp.ae` | `UdpSocket`, `udp_socket`; methods `port`, `send_to`, `recv`, `recv_timeout`, `close` | stable 1.0 | M4.4; same trap/result split as TCP. `close` reuses `tcp_close` by design. |
 | `std/net/http.ae` | `HttpResponse`, `HttpRequest`, `header`, `request_header`, `read_response`, `decode_chunked`, `request`, `get`, `post`, `read_request`, `respond`, `accept_request` | unstable | Roadmap S4.2 puts HTTP in official extension packages, not 1.0 std; README advertises it. Decide before freeze (SA-13). |
 
-### 3.4 `std/std` (27 files)
+### 3.4 `std/std` (29 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -125,6 +126,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/std/sync/cancel.ae` | `cancel_new`, `cancel_trigger`, `cancel_complete`, `cancel_is_set` | unstable | Migration-era replacement for the removed `cancel_*` builtins; roadmap S4.4 targets `cancel_*` for deprecation. |
 | `std/std/task/timer.ae` | `Timer`, `timer_new`, `timer_ready`, `timer_cancel` | unstable | Migration-era replacement for the removed `timer_*` builtins; timers over caller-supplied clock values. |
 | `std/std/exit_code.ae` | `ExitStatus`, `exit_status_code`, `exit_status_is_success` | unstable | Standalone enum not tied to `process.launch`'s `CommandResult`; fold into process or drop. |
+| `std/std/log.ae` | `LogLevel`, `log_level_name`, `log_enabled`, `log_format`, `log_debug`, `log_info`, `log_warn`, `log_error` | unstable | Roadmap §5.2 structured leveled logger with explicit `min_level` filtering. |
+| `std/std/cli_args.ae` | `ParsedArgs`, `parse_args`, `has_flag`, `get_option`, `get_option_or`, `positional_count`, `positional_at` | unstable | Roadmap §5.2 CLI argument parser for flags, `--key=value` options, and positionals. |
 | `std/std/io_mode.ae`, `std/std/io_seek.ae`, `std/std/pipe_state.ae`, `std/std/socket.ae` | `OpenOptions`, `SeekFrom`, `PipeChannelState`, `SocketAddrV4` helpers | internal | Prototype option/seek/pipe/socket value types with no hosted implementation behind them. |
 | `std/std/sync/bits.ae` | `f64_to_bits`, `bits_to_f64`, extern bit moves | internal | Transport used by `chan.ae`/`mutex.ae`; not a user-facing API. |
 | `std/std/test/fake_clock.ae`, `std/std/test/fake_io.ae` | `fake_clock_*`, `IoReq`, `BytePipe`, `CompletionSource`, `RetentionOracle` and helpers | internal | Test scaffolding. `std/std/test/fake_io.ae` duplicates `std/core/io_adapter.ae` (SA-16). |

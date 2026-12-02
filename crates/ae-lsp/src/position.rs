@@ -1,7 +1,7 @@
 //! Exact UTF-8 byte offset <-> LSP UTF-16 `(line, character)` conversion.
 
 /// Zero-based LSP position using UTF-16 code units for `character`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
     pub line: u32,
     pub character: u32,
@@ -16,7 +16,7 @@ impl Position {
 }
 
 /// Zero-based LSP half-open range.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct Range {
     pub start: Position,
     pub end: Position,
