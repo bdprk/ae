@@ -295,37 +295,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             };
             Emitted::value(text, base_ty)
         }
-        Expr::DerefPtr(pointer, line, column) => {
-            let t = emit_expr(pointer, out, next, false, ctx);
-            let ty = crate::frontend::mir::expr_type(expr, ctx);
-            // A view-typed deref (ADR-0245): the pointee is owned, so the
-            // read must not copy the owning header. A string view copies the
-            // ptr/len pair (AE_VIEW); a vector view materializes the slot's
-            // address as a borrow pointer — `const family *tN` — which every
-            // downstream consumer (element reads, the moved-vector guard)
-            // takes directly; the len call dereferences per its family's
-            // signature at the call site.
-            if ty == Type::StrView {
-                Emitted::value(format!("AE_VIEW(AE_PTR_READ({}))", t.text), ty)
-            } else if let Type::VectorRef(elem_id) = ty {
-                let family = c_output::vector_family(ctx, elem_id);
-                let id = *next; *next += 1;
-                out.push_str(&format!("    const {family} *t{id} = ((const {family} *)({}));\n", t.text));
-                out.push_str(&format!("    if (!t{id}->data) ae_fail(\"use of moved vector\", {line}, {column});\n"));
-                Emitted { text: format!("t{id}"), ty: Type::VectorRef(elem_id), owned: false, moves: Vec::new(), materialized: true }
-            } else if let Type::MapRef(map_id) = ty {
-                // A heap slot's map reads as the borrow pointer (ADR-0245):
-                // materialize it like the vector view, with the slots
-                // sentinel as the moved guard.
-                let family = c_output::map_family(ctx, map_id);
-                let id = *next; *next += 1;
-                out.push_str(&format!("    const {family} *t{id} = ((const {family} *)({}));\n", t.text));
-                out.push_str(&format!("    if (!t{id}->slots) ae_fail(\"use of moved map\", {line}, {column});\n"));
-                Emitted { text: format!("t{id}"), ty: Type::MapRef(map_id), owned: false, moves: Vec::new(), materialized: true }
-            } else {
-                Emitted::value(format!("AE_PTR_READ({})", t.text), ty)
-            }
-        }
+        Expr::DerefPtr(..) => emit_deref_ptr_expr(expr, out, next, moving, ctx),
         Expr::Number(n) => Emitted::value(format!("INT64_C({n})"), Type::Int(IntTy::I64)),
         Expr::FloatLit(x) => Emitted::value(c_float_literal(*x), Type::Float(FloatTy::F64)),
         Expr::CharLit(c) => Emitted::value(format!("UINT32_C({})", *c as u32), Type::Char),
@@ -395,40 +365,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             }
             Emitted { text: format!("t{id}"), ty: *result_ty, owned: false, moves: Vec::new(), materialized: true }
         }
-        Expr::ScalarCast(value, from, to, line, column) => {
-            let v = emit_expr(value, out, next, false, ctx);
-            let id = *next; *next += 1;
-            match (from, to) {
-                // Int -> float rounds to nearest (IEEE); no trap.
-                (Type::Int(_), Type::Float(FloatTy::F64)) => {
-                    out.push_str(&format!("    double t{id} = (double)({});\n", v.text));
-                }
-                (Type::Int(_), Type::Float(FloatTy::F32)) => {
-                    out.push_str(&format!("    float t{id} = (float)({});\n", v.text));
-                }
-                (Type::Float(FloatTy::F64), Type::Float(FloatTy::F32)) => {
-                    out.push_str(&format!("    float t{id} = (float)({});\n", v.text));
-                }
-                (Type::Float(FloatTy::F32), Type::Float(FloatTy::F64)) => {
-                    out.push_str(&format!("    double t{id} = (double)({});\n", v.text));
-                }
-                // Float -> int truncates and traps outside the target range or
-                // on non-finite values, identically to the interpreter.
-                (Type::Float(FloatTy::F64), Type::Int(width)) => {
-                    let helper = format!("ae_f64_to_{}_trunc", width.name());
-                    out.push_str(&format!("    {}t{id} = {helper}({}, {line}, {column});\n", to.c_temp(ctx), v.text));
-                }
-                (Type::Float(FloatTy::F32), Type::Int(width)) => {
-                    let helper = format!("ae_f32_to_{}_trunc", width.name());
-                    out.push_str(&format!("    {}t{id} = {helper}({}, {line}, {column});\n", to.c_temp(ctx), v.text));
-                }
-                (Type::Int(IntTy::U32), Type::Char) => {
-                    out.push_str(&format!("    uint32_t t{id} = ae_u32_to_char({}, {line}, {column});\n", v.text));
-                }
-                _ => out.push_str(&format!("    {}t{id} = ({}) ({});\n", to.c_temp(ctx), to.c_temp(ctx).trim_end(), v.text)),
-            }
-            Emitted { text: format!("t{id}"), ty: *to, owned: false, moves: v.moves, materialized: true }
-        }
+        Expr::ScalarCast(..) => emit_scalar_cast_expr(expr, out, next, moving, ctx),
         Expr::ToF64(value, line, column) => {
             let t = emit_expr(value, out, next, false, ctx);
             let id = *next; *next += 1;
@@ -470,45 +407,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             text: format!("ae_str_from(\"{text}\", {line}, {column})"),
             ty: Type::String, owned: true, moves: Vec::new(), materialized: false,
         },
-        Expr::Variable(id, ty, line, column) => {
-            if let Type::VectorRef(elem_id) = *ty {
-                out.push_str(&format!("    if (!v{id}->data) ae_fail(\"use of moved vector\", {line}, {column});\n"));
-                Emitted { text: format!("(*v{id})"), ty: Type::Vector(elem_id), owned: false, moves: Vec::new(), materialized: true }
-            } else if let Type::StructRef(sid) | Type::StructMut(sid) = *ty {
-                // A struct borrow reads through the pointer (ADR-0184); the
-                // mutable form reads the same way (ADR-0185) and writes go
-                // through the field-store statement instead. The
-                // dereferenced shape is the owned struct, so every consumer
-                // downstream — field access, views of string fields — works
-                // unchanged. There is no sentinel to check: the pointer is
-                // never null, because only an address can create the borrow.
-                Emitted { text: format!("(*v{id})"), ty: Type::Struct(sid), owned: false, moves: Vec::new(), materialized: true }
-            } else if is_owned_type(*ty, ctx.structs, ctx.enums) {
-                // Runtime backstop: a moved value's slot is empty.
-                match ty {
-                    // Structs and enums have no runtime sentinel: the compile-time
-                    // move set is their only guard (documented limitation).
-                    Type::Struct(_) | Type::Enum(_, _) => {}
-                    // A thread handle or mutex guard is a plain handle: no runtime
-                    // string/vec sentinel backstop here.
-                    Type::Thread(_) | Type::Guard | Type::TaskScope => {}
-                    _ => {
-                        let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("!v{id}.slots"), _ => format!("!v{id}.ptr") };
-                        let message = match ty { Type::Vector(_) => "use of moved vector", Type::MapOf(_) => "use of moved map", _ => "use of moved string" };
-                        out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {line}, {column});\n"));
-                    }
-                }
-                if moving {
-                    let t = *next; *next += 1;
-                    out.push_str(&format!("    {}t{t} = v{id};\n", ty.c_temp(ctx)));
-                    Emitted::moved(*id, *ty, format!("t{t}"))
-                } else {
-                    Emitted { text: format!("v{id}"), ty: *ty, owned: false, moves: Vec::new(), materialized: true }
-                }
-            } else {
-                Emitted::value(format!("v{id}"), *ty)
-            }
-        }
+        Expr::Variable(..) => emit_variable_expr(expr, out, next, moving, ctx),
         Expr::Call(id, args, ret) | Expr::FnCall(id, args, ret, _) => {
             let callee = if matches!(expr, Expr::FnCall(..)) {
                 format!("v{id}")
@@ -748,30 +647,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if t.owned { drop_owned_temp(out, &t, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
-        Expr::WriteFile(path, content, line, col) => {
-            let p = emit_expr(path, out, next, false, ctx);
-            let c = emit_expr(content, out, next, false, ctx);
-            let id = *next; *next += 1;
-            // The C entry point takes the path in the owned-shape
-            // `ae_string`; a view materializes the value form first (one
-            // evaluation — the temporary is bound before use).
-            let path_c = if p.ty == Type::StrView {
-                let pid = *next; *next += 1;
-                out.push_str(&format!(
-                    "    ae_string p{pid} = ((ae_string){{ ({}).ptr, ({}).len }});\n",
-                    p.text, p.text
-                ));
-                format!("p{pid}")
-            } else {
-                p.text.clone()
-            };
-            out.push_str(&format!("    int64_t t{id} = ae_write_file({path_c}, AE_VIEW({}), {line}, {col});
-", c.text));
-            // Both operands are read, never consumed by the call.
-            if p.owned { drop_owned_temp(out, &p, ctx); }
-            if c.owned { drop_owned_temp(out, &c, ctx); }
-            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
-        }
+        Expr::WriteFile(..) => emit_write_file_expr(expr, out, next, moving, ctx),
         // Native TCP (M4.4 first rung). Handles are opaque i64s; string
         // operands are read through AE_VIEW and an owned temporary releases
         // once the call copied what it needs (send copies into the kernel,
@@ -1792,6 +1668,174 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
     // A fresh value already reports `owned: true` and is released here.
     Emitted { text: format!("t{id}"), ..emitted }
 }
+fn emit_write_file_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::WriteFile(path, content, line, col) = expr else {
+        unreachable!("emit_write_file_expr is only called for its own expression variant")
+    };
+        let p = emit_expr(path, out, next, false, ctx);
+        let c = emit_expr(content, out, next, false, ctx);
+        let id = *next; *next += 1;
+        // The C entry point takes the path in the owned-shape
+        // `ae_string`; a view materializes the value form first (one
+        // evaluation — the temporary is bound before use).
+        let path_c = if p.ty == Type::StrView {
+            let pid = *next; *next += 1;
+            out.push_str(&format!(
+                "    ae_string p{pid} = ((ae_string){{ ({}).ptr, ({}).len }});\n",
+                p.text, p.text
+            ));
+            format!("p{pid}")
+        } else {
+            p.text.clone()
+        };
+        out.push_str(&format!("    int64_t t{id} = ae_write_file({path_c}, AE_VIEW({}), {line}, {col});
+", c.text));
+        // Both operands are read, never consumed by the call.
+        if p.owned { drop_owned_temp(out, &p, ctx); }
+        if c.owned { drop_owned_temp(out, &c, ctx); }
+        Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+}
+
+fn emit_variable_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::Variable(id, ty, line, column) = expr else {
+        unreachable!("emit_variable_expr is only called for its own expression variant")
+    };
+        if let Type::VectorRef(elem_id) = *ty {
+            out.push_str(&format!("    if (!v{id}->data) ae_fail(\"use of moved vector\", {line}, {column});\n"));
+            Emitted { text: format!("(*v{id})"), ty: Type::Vector(elem_id), owned: false, moves: Vec::new(), materialized: true }
+        } else if let Type::StructRef(sid) | Type::StructMut(sid) = *ty {
+            // A struct borrow reads through the pointer (ADR-0184); the
+            // mutable form reads the same way (ADR-0185) and writes go
+            // through the field-store statement instead. The
+            // dereferenced shape is the owned struct, so every consumer
+            // downstream — field access, views of string fields — works
+            // unchanged. There is no sentinel to check: the pointer is
+            // never null, because only an address can create the borrow.
+            Emitted { text: format!("(*v{id})"), ty: Type::Struct(sid), owned: false, moves: Vec::new(), materialized: true }
+        } else if is_owned_type(*ty, ctx.structs, ctx.enums) {
+            // Runtime backstop: a moved value's slot is empty.
+            match ty {
+                // Structs and enums have no runtime sentinel: the compile-time
+                // move set is their only guard (documented limitation).
+                Type::Struct(_) | Type::Enum(_, _) => {}
+                // A thread handle or mutex guard is a plain handle: no runtime
+                // string/vec sentinel backstop here.
+                Type::Thread(_) | Type::Guard | Type::TaskScope => {}
+                _ => {
+                    let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("!v{id}.slots"), _ => format!("!v{id}.ptr") };
+                    let message = match ty { Type::Vector(_) => "use of moved vector", Type::MapOf(_) => "use of moved map", _ => "use of moved string" };
+                    out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {line}, {column});\n"));
+                }
+            }
+            if moving {
+                let t = *next; *next += 1;
+                out.push_str(&format!("    {}t{t} = v{id};\n", ty.c_temp(ctx)));
+                Emitted::moved(*id, *ty, format!("t{t}"))
+            } else {
+                Emitted { text: format!("v{id}"), ty: *ty, owned: false, moves: Vec::new(), materialized: true }
+            }
+        } else {
+            Emitted::value(format!("v{id}"), *ty)
+        }
+}
+
+fn emit_scalar_cast_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::ScalarCast(value, from, to, line, column) = expr else {
+        unreachable!("emit_scalar_cast_expr is only called for its own expression variant")
+    };
+        let v = emit_expr(value, out, next, false, ctx);
+        let id = *next; *next += 1;
+        match (from, to) {
+            // Int -> float rounds to nearest (IEEE); no trap.
+            (Type::Int(_), Type::Float(FloatTy::F64)) => {
+                out.push_str(&format!("    double t{id} = (double)({});\n", v.text));
+            }
+            (Type::Int(_), Type::Float(FloatTy::F32)) => {
+                out.push_str(&format!("    float t{id} = (float)({});\n", v.text));
+            }
+            (Type::Float(FloatTy::F64), Type::Float(FloatTy::F32)) => {
+                out.push_str(&format!("    float t{id} = (float)({});\n", v.text));
+            }
+            (Type::Float(FloatTy::F32), Type::Float(FloatTy::F64)) => {
+                out.push_str(&format!("    double t{id} = (double)({});\n", v.text));
+            }
+            // Float -> int truncates and traps outside the target range or
+            // on non-finite values, identically to the interpreter.
+            (Type::Float(FloatTy::F64), Type::Int(width)) => {
+                let helper = format!("ae_f64_to_{}_trunc", width.name());
+                out.push_str(&format!("    {}t{id} = {helper}({}, {line}, {column});\n", to.c_temp(ctx), v.text));
+            }
+            (Type::Float(FloatTy::F32), Type::Int(width)) => {
+                let helper = format!("ae_f32_to_{}_trunc", width.name());
+                out.push_str(&format!("    {}t{id} = {helper}({}, {line}, {column});\n", to.c_temp(ctx), v.text));
+            }
+            (Type::Int(IntTy::U32), Type::Char) => {
+                out.push_str(&format!("    uint32_t t{id} = ae_u32_to_char({}, {line}, {column});\n", v.text));
+            }
+            _ => out.push_str(&format!("    {}t{id} = ({}) ({});\n", to.c_temp(ctx), to.c_temp(ctx).trim_end(), v.text)),
+        }
+        Emitted { text: format!("t{id}"), ty: *to, owned: false, moves: v.moves, materialized: true }
+}
+
+fn emit_deref_ptr_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::DerefPtr(pointer, line, column) = expr else {
+        unreachable!("emit_deref_ptr_expr is only called for its own expression variant")
+    };
+        let t = emit_expr(pointer, out, next, false, ctx);
+        let ty = crate::frontend::mir::expr_type(expr, ctx);
+        // A view-typed deref (ADR-0245): the pointee is owned, so the
+        // read must not copy the owning header. A string view copies the
+        // ptr/len pair (AE_VIEW); a vector view materializes the slot's
+        // address as a borrow pointer — `const family *tN` — which every
+        // downstream consumer (element reads, the moved-vector guard)
+        // takes directly; the len call dereferences per its family's
+        // signature at the call site.
+        if ty == Type::StrView {
+            Emitted::value(format!("AE_VIEW(AE_PTR_READ({}))", t.text), ty)
+        } else if let Type::VectorRef(elem_id) = ty {
+            let family = c_output::vector_family(ctx, elem_id);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    const {family} *t{id} = ((const {family} *)({}));\n", t.text));
+            out.push_str(&format!("    if (!t{id}->data) ae_fail(\"use of moved vector\", {line}, {column});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::VectorRef(elem_id), owned: false, moves: Vec::new(), materialized: true }
+        } else if let Type::MapRef(map_id) = ty {
+            // A heap slot's map reads as the borrow pointer (ADR-0245):
+            // materialize it like the vector view, with the slots
+            // sentinel as the moved guard.
+            let family = c_output::map_family(ctx, map_id);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    const {family} *t{id} = ((const {family} *)({}));\n", t.text));
+            out.push_str(&format!("    if (!t{id}->slots) ae_fail(\"use of moved map\", {line}, {column});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::MapRef(map_id), owned: false, moves: Vec::new(), materialized: true }
+        } else {
+            Emitted::value(format!("AE_PTR_READ({})", t.text), ty)
+        }
+}
+
 fn slice_type(ctx: &CompileContext, elem: Type) -> Type {
     Type::Slice(ctx.find_slice_elem(elem).expect("pre-interned slice element type"))
 }
