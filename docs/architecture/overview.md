@@ -86,14 +86,13 @@ typed-tree lowerer and its MIR/codegen peers:
 - `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
   scalar dispatcher is 126 lines, method-call 337, bracketed 67, atom 126;
   `lower_value_arguments_with` is 264 and calls `lower_borrowed_argument`)
-- `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs` (partial: the large
-  `emit_expr` arms are named helpers; `emit_expr` is 1,368 lines of remaining
-  dispatch, `emit_statements` ~565)
-- `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
-- `frontend/declarations.rs` -> `declarations/{types,items}.rs`
+- `frontend/codegen.rs` -> `codegen/{mod,expr,expr_ops,expr_containers,expr_builtins,expr_io,release,stmt}.rs` (**done**)
+- `mir_pure.rs` -> `mir_pure/{mod,stmt,expr,place,builtins,types}.rs` (**done**)
+- `frontend/declarations.rs` -> `declarations/{mod,collect,traits,impls,items}.rs` (**done**)
 - `mir.rs` -> `mir/{expr,stmt}.rs`
-- `resolve.rs` -> `resolve/{names,types}.rs`
-- `borrowck.rs` -> `borrowck/{cfg,loans}.rs`
+- `resolve.rs` -> `resolve/{mod,items,scope,infer,checks,stmt,expr}.rs` (**done**)
+- `borrowck.rs` -> `borrowck/{mod,init,loans,liveness,check}.rs` (**done**)
+- `ae-query/src/lib.rs` -> `ae-query/src/{lib,fingerprint,types,interface,db,cache,queries}.rs` (**done**)
 
 These are behavior-preserving moves, one concept per module; the same review
 checklist below applies. A pure move is not enough for the longest functions
