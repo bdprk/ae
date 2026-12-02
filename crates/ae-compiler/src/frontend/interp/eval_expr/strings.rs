@@ -41,7 +41,7 @@ pub(super) fn eval_string_expr(
             };
             Ok(Val::Bool(hay.contains(&needle)))
         }
-        Expr::ToI64(inner, _, ..) => {
+        Expr::ToI64(inner, ..) => {
             let value = eval_expr(env, inner, locals, caller_locals, false)?;
             match value {
                 Val::Int(n) => {
