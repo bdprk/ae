@@ -13,7 +13,9 @@ use super::pkg::{
 use super::tools::{
     cmd_bindgen, cmd_doc, cmd_explain, cmd_fix, cmd_lsp, cmd_release, cmd_test, cmd_version,
 };
-use super::{bench_command, run_source, Failure};
+use super::{
+    bench_command, run_source, ArtifactKind, Backend, Failure, Profile, RunRequest,
+};
 
 pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
        ae check --json [source.ae|project]
@@ -287,17 +289,17 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         lock,
     } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
     let import_key = sha256::hex(format!("{imports:?}").as_bytes());
-    run_source(
-        &cmd,
-        &input,
+    run_source(RunRequest {
+        cmd: &cmd,
+        input: &input,
         output,
-        &program_args,
-        release,
-        pure,
-        shared,
-        &import_key,
-        &imports,
-        lock.filter(|_| cmd == "build"),
-    )
+        program_args: &program_args,
+        profile: if release { Profile::Release } else { Profile::Debug },
+        backend: if pure { Backend::Pure } else { Backend::Legacy },
+        artifact: if shared { ArtifactKind::Shared } else { ArtifactKind::Executable },
+        import_key: &import_key,
+        imports: &imports,
+        lock: lock.filter(|_| cmd == "build"),
+    })
     .map_err(Failure::from)
 }

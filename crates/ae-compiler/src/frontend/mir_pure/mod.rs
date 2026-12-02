@@ -70,7 +70,15 @@ pub fn compile_path_pure_mir_to_c(
 
 /// Lowers and deterministically formats every function in the AE program at `path`.
 pub fn format_pure_mir_path(path: &Path) -> Result<String, String> {
-    let bodies = lower_path_to_pure_mir(path)?;
+    format_pure_mir_path_with_imports(path, &PackageImports::new())
+}
+
+/// [`format_pure_mir_path`] with a package import map.
+pub fn format_pure_mir_path_with_imports(
+    path: &Path,
+    imports: &PackageImports,
+) -> Result<String, String> {
+    let bodies = lower_path_with_imports(path, imports)?;
     let mut out = String::new();
     for (idx, body) in bodies.iter().enumerate() {
         if idx > 0 {

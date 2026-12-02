@@ -7,19 +7,53 @@ use crate::{frontend_cache, package};
 
 use super::{build_c, locate_message, timings_enabled, TempDir};
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn run_source(
-    cmd: &str,
-    input: &Path,
-    output: Option<PathBuf>,
-    program_args: &[OsString],
-    release: bool,
-    pure: bool,
-    shared: bool,
-    import_key: &str,
-    imports: &frontend::PackageImports,
-    lock: Option<package::PackageLock>,
-) -> Result<u8, String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Backend {
+    Legacy,
+    Pure,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Profile {
+    Debug,
+    Release,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ArtifactKind {
+    Executable,
+    Shared,
+}
+
+pub(crate) struct RunRequest<'a> {
+    pub(crate) cmd: &'a str,
+    pub(crate) input: &'a Path,
+    pub(crate) output: Option<PathBuf>,
+    pub(crate) program_args: &'a [OsString],
+    pub(crate) profile: Profile,
+    pub(crate) backend: Backend,
+    pub(crate) artifact: ArtifactKind,
+    pub(crate) import_key: &'a str,
+    pub(crate) imports: &'a frontend::PackageImports,
+    pub(crate) lock: Option<package::PackageLock>,
+}
+
+pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
+    let RunRequest {
+        cmd,
+        input,
+        output,
+        program_args,
+        profile,
+        backend,
+        artifact,
+        import_key,
+        imports,
+        lock,
+    } = request;
+    let release = profile == Profile::Release;
+    let pure = backend == Backend::Pure;
+    let shared = artifact == ArtifactKind::Shared;
     let started = Instant::now();
     if cmd == "emit-ast" {
         // The shared syntax tree (M7.2.02): the reference an AE parser is
@@ -80,16 +114,17 @@ pub(crate) fn run_source(
     }
     if cmd == "emit-pure-c" {
         // The pure-MIR C pipeline (ADR-0237): lower -> optimize -> validate ->
-        // borrow-check -> C11. Relative imports are followed (byte_streams
-        // compiles through std/io/reader.ae); package imports are not
-        // resolved by this path yet.
+        // borrow-check -> C11. Relative imports are followed and package
+        // imports are resolved through the same map the frontend uses.
         let config = ae_compiler::ae_codegen_c::EmitConfig {
             target: ae_compiler::ae_layout::TargetSpec::host(),
             // Like `emit-c`, the output is a runnable translation unit.
             emit_main_wrapper: true,
         };
-        let c = ae_compiler::compile_path_pure_mir_to_c(input, &config)
+        let bodies = ae_compiler::compile_path_pure_mir_bodies_with_imports(input, imports)
             .map_err(|e| locate_message(input, &e))?;
+        let c = ae_compiler::ae_codegen_c::emit_module_c(&bodies, &config)
+            .map_err(|e| format!("{e}"))?;
         print!("{c}");
         return Ok(0);
     }
@@ -97,7 +132,7 @@ pub(crate) fn run_source(
         // The pure pipeline's own graph, before any backend: the same lowering
         // the C backend consumes, so a backend bug can be told apart from a
         // lowering bug.
-        let text = ae_compiler::format_pure_mir_path(input)
+        let text = ae_compiler::format_pure_mir_path_with_imports(input, imports)
             .map_err(|e| locate_message(input, &e))?;
         print!("{text}");
         return Ok(0);
@@ -185,7 +220,7 @@ pub(crate) fn run_source(
             Ok(status.code().and_then(|n| u8::try_from(n).ok()).unwrap_or(1))
         }
         "build" => {
-            let output = output.unwrap();
+            let output = output.ok_or_else(|| "build requires an output path (-o <output>)".to_owned())?;
             // A build never overwrites user files, including the input. The final copy uses
             // create_new as a second check so an intervening file is not overwritten either.
             let parent = output.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));

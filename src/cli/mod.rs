@@ -15,7 +15,7 @@ pub(super) use bench::{bench_command, locate_message};
 pub(super) use build::build_c;
 pub(crate) use dispatch::{collect_ae_files, run as run_cli, USAGE};
 pub(super) use doc::{doc_render, doc_test};
-pub(super) use run::run_source;
+pub(super) use run::{run_source, ArtifactKind, Backend, Profile, RunRequest};
 pub(super) use test::run_tests;
 
 /// A toolchain failure with the exit code it maps to. Usage errors exit 2 and
