@@ -1,8 +1,25 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.2` is the current release candidate. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0` is the current release. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
+
+No changes since `1.0.0`.
+
+## [1.0.0] - 2026-12-02
+
+> Final release. 1.0 freezes the user-visible surface: language syntax and
+> semantics, the std public API, `ae.toml`/`ae.lock`, and the CLI contract. The
+> maintainer chose to cut 1.0.0 from the tested rc.2 line without extending the
+> six-week observation period; the release gates are recorded in
+> [docs/releases/1.0.0.md](docs/releases/1.0.0.md).
+
+### Added
+
+- The frozen 1.0 language, standard-library, package-format and CLI surface
+  described in the release notes, including editions, nominal `Bytes`, the
+  advancing `Iterator` protocol, scalar concurrency families, the MVS
+  resolver/offline registry and the hosted clocks/readers.
 
 ### Fixed
 

@@ -8,9 +8,9 @@ keeping CPU, memory and disk footprint small. Safety and correctness are non-neg
 runtime cost, compile speed and binary size are optimized jointly against benchmark
 budgets. A broad ecosystem is a long-term but secondary goal.
 
-Status: **1.0.0-rc.2 release candidate** (tagged 2026-12-02). The language,
-standard-library, package-format and CLI surfaces are implemented and pinned;
-the six-week observation window before `v1.0.0` continues from rc.1. It is not yet a
+Status: **1.0.0 final** (tagged 2026-12-02). The language,
+standard-library, package-format and CLI surfaces are implemented and frozen.
+It is not yet a
 formally proven memory-safe language (no formal safety proof). Exact rules live
 in the [language specification](spec/README.md); the promise is
 [spec/stability.md](spec/stability.md) and
@@ -147,7 +147,7 @@ and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 - [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md)
 - [Language Specification](spec/README.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md)
 - [Tutorial](docs/tutorial.md) · [0.x → 1.0 Migration Guide](docs/migration-0.x-to-1.0.md) · [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md) · [Architecture Overview](docs/architecture/overview.md)
-- [Release Train](docs/release-train.md) · [1.0.0-rc.2 Candidate Notes](docs/releases/1.0.0-rc.2.md) · [rc.1 Notes](docs/releases/1.0.0-rc.1.md)
+- [1.0.0 Release Notes](docs/releases/1.0.0.md) · [Release Train](docs/release-train.md) · [rc.2 Notes](docs/releases/1.0.0-rc.2.md) · [rc.1 Notes](docs/releases/1.0.0-rc.1.md)
 
 ## License
 

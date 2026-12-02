@@ -1,6 +1,6 @@
 # Frozen semantics index (S1.C)
 
-> Status: the rules below are the **1.0 candidate semantics**, each pinned by a
+> Status: the rules below are the **1.0 semantics**, each pinned by a
 > conformance case (`tests/conformance.rs`). Where a rule lives in a detailed
 > spec chapter, this file links it; where it is only in an ADR, the rule is
 > restated here. A change to any rule needs an edition and a new case id

@@ -52,10 +52,10 @@ architecture, not a suggestion.
 
 ## The 1.0/1.x boundary
 
-The 1.0 promise is the stable surface. Architecture work that keeps every
-accepted program and every stable signature byte-identical is allowed during
-the observation window. Backend replacement, self-hosting, benchmarks and
-production deployments are 1.x; they do not block the 1.0 tag.
+The 1.0 promise is the stable surface; `1.0.0` is released. Architecture work
+that keeps every accepted program and every stable signature byte-identical is
+allowed after the tag. Backend replacement, self-hosting, benchmarks and
+production deployments are 1.x; they do not change the 1.0 promise.
 
 ## Current monoliths and the refactor order
 
