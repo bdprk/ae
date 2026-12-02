@@ -316,7 +316,7 @@ fn mark_place_drop(place: &Place, state: &mut [InitState]) {
     }
 }
 
-fn transfer_init_stmt(kind: &StatementKind, state: &mut [InitState]) {
+pub(crate) fn transfer_init_stmt(kind: &StatementKind, state: &mut [InitState]) {
     match kind {
         StatementKind::Assign(place, rvalue) => {
             mark_rvalue_moves(rvalue, state);
