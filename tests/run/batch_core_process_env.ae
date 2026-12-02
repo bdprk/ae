@@ -1,16 +1,8 @@
-use "../../std/std/env_var.ae";
 use "../../std/std/exit_code.ae";
 use "../../std/core/clock_ticks.ae";
 use "../../std/std/pipe_state.ae";
 
 fn main() {
-    assert(is_valid_env_key_char(65)); // 'A'
-    assert(is_valid_env_key_char(95)); // '_'
-    assert(is_valid_env_key_char(50)); // '2'
-    assert(!is_valid_env_key_char(61)); // '=' not allowed in key
-    assert(env_key_len_is_valid(10));
-    assert(!env_key_len_is_valid(0));
-    assert(!env_key_len_is_valid(300));
 
     assert(exit_status_code(ExitStatus::Success) == 0);
     assert(exit_status_code(ExitStatus::GeneralFailure) == 1);

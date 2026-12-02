@@ -1,7 +1,7 @@
 # Standard-library API review (S4.3)
 
 > Status audit as of 2026-12-02. The stable surface is deliberately small:
-> **26 of 170 std files**. `stable 1.0` means the module is inside the
+> **26 of 161 std files**. `stable 1.0` means the module is inside the
 > ADR-0248 compatibility promise; `unstable` means usable but able to change
 > before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
@@ -9,7 +9,7 @@
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (170 files: `alloc` 13, `core` 125, `net` 3, `std` 29; 7,800+ lines;
+  (161 files: `alloc` 11, `core` 120, `net` 3, `std` 27; 7,800+ lines;
   650+ public functions including inherent methods, 85 structs, 20 enums,
   19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
@@ -24,14 +24,11 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 26 `stable 1.0`, 19 `unstable`, 115 `internal`, 10
+- **Status split:** 26 `stable 1.0`, 19 `unstable`, 115 `internal`, 1
   `delete/deprecate`.
-- **No fixture coverage:** four modules, all dead duplicates of compiler
-  prelude types: `std/core/option.ae`, `std/core/optional.ae`,
-  `std/core/result.ae`, `std/core/result_combinators.ae`. Nothing imports
-  `optional.ae`/`result_combinators.ae`; `option.ae`/`result.ae` are imported
-  only by those two dead files.
-- **Coverage is shallow:** 104 of the 125 `core` modules are imported only by
+- **No fixture coverage:** the dead `Option`/`Result` copies were removed in
+  the 1.0.1 cleanup; the batch-only core imports are tracked by SA-12.
+- **Coverage is shallow:** 104 of the 120 `core` modules are imported only by
   `batch_core_*` smoke fixtures (a handful of asserts per four-module batch),
   and 143 modules in total have exactly one importing fixture. Only the
   stable modules have focused fixtures (`fs_module_surface.ae`,
@@ -39,14 +36,11 @@
   `allocator_trait.ae`, `path_module_surface.ae`, `process_module_surface.ae`,
   `env_module_surface.ae`, `chan_bool.ae`/`chan_f64.ae`, `mutex_generic.ae`,
   `arc_generic.ae`, ...).
-- **Duplicate/dead families:** the prelude `Option`/`Result` copies above;
-  `VecRecord`/`StringRecord` stubs in `std/alloc`; two LCGs
-  (`core/rand.ae`/`core/random.ae`); two env-key validators
-  (`std/std/env_utils.ae`/`env_var.ae`); three formatting surfaces
-  (`core/fmt.ae`, `std/std/fmt.ae`, `core/string_utils.ae`); two fake-I/O
-  models (`std/core/io_adapter.ae`, `std/std/test/fake_io.ae`); and path
-  primitives repeated in `std/core/path_parser.ae`, `std/core/path_utils.ae` and
-  `std/std/path.ae`.
+- **Duplicate/dead families:** the 1.0.1 cleanup removed the prelude
+  `Option`/`Result` copies, the `VecRecord`/`StringRecord` stubs, the duplicate
+  LCG (`random.ae`) and the duplicate env validators
+  (`env_utils.ae`/`env_var.ae`). The remaining formatting/fake-I/O/path
+  families are listed below.
 - **Annotation status:** no `#[stable]` annotations were added. The
   self-hosted parser (`selfhost/parser.ae`, `p_attribute`) still rejects any
   attribute other than `repr(C)`, `no_mangle` and `derive(Copy)`, while
@@ -73,10 +67,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/alloc/fmt.ae` | `Display` trait | unstable | Trait belongs in `std::fmt`; i64/bool only. |
 | `std/alloc/heap.ae` | `AllocHeader`, `alloc_header_create`, `alloc_is_aligned`, `alloc_payload_size` | internal | Header arithmetic model; not a user allocation API. |
 | `std/alloc/bridge.ae` | `ae_std_alloc`, `ae_std_free` externs | internal | Runtime bridge shared by `box.ae`/`rc.ae`. |
-| `std/alloc/vec.ae` | `VecRecord[T]` with `new/length/is_empty/capacity` | delete/deprecate | A length/capacity record over builtin vectors; `capacity` is always 0 and nothing updates it. Misleading `Vec` name; replace with a real wrapper or delete (SA-3). |
-| `std/alloc/string.ae` | `StringRecord` with `new/length/is_empty/capacity` | delete/deprecate | Same stub as `VecRecord`; no string storage is owned (SA-3). |
 
-### 3.2 `std/core` (125 files)
+### 3.2 `std/core` (120 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -90,13 +82,10 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/core/csv.ae` | `split_line`, `format_field`, `join_line`, `split_records` | unstable | CSV is an official-extension candidate per roadmap S4.2, not 1.0 std. |
 | `std/core/json.ae` | `validate`, `escape`, `quote`, `field`, `object`, `array`, `number` | unstable | JSON writing/validation is an extension candidate; path queries remain the builtin `json_get` family. |
 | `std/core/regex.ae` | `is_match`, `find_match` | unstable | Regex is an official-extension candidate per roadmap S4.2. |
-| `std/core/rand.ae` | `rng_new`, `rng_next`, `rng_value`, `rng_bounded`, `rng_skip` | unstable | Utility PRNG, not cryptographic; keep this implementation, delete `std/core/random.ae`. |
+| `std/core/rand.ae` | `rng_new`, `rng_next`, `rng_value`, `rng_bounded`, `rng_skip` | unstable | Utility PRNG, not cryptographic; keep this implementation (the duplicate `random.ae` was deleted in 1.0.1). |
 | `std/core/error.ae` | `Error` trait, `CustomError` | unstable | Stub: only `code()`, no `context()`/source chain; do not freeze (SA-15). |
 | `std/core/timefmt.ae` | `format_date`, `format_clock`, `format_datetime`, `format_iso`, `format_duration` | unstable | Calendar formatting helper built over `std/core/fmt.ae`; no 1.0 promise. |
-| `std/core/option.ae`, `std/core/optional.ae` | `Option[T]`, `option_map_or`, `option_is_some` | delete/deprecate | `Option` is a compiler prelude type; these files duplicate it. Both are unreachable from any fixture (SA-2). |
-| `std/core/result.ae`, `std/core/result_combinators.ae` | `Result[T,E]`, `result_is_ok`, `result_unwrap_or` | delete/deprecate | `Result` is a compiler prelude type; these files duplicate it and are dead (SA-2). |
 | `std/core/atomic.ae` | `AtomicI64`, `atomic_new`, `atomic_load_relaxed`, `atomic_store_relaxed`, `atomic_add_relaxed` | delete/deprecate | **Actually atomic** after the 2026-12-02 fix: the value wraps the `atomic`/`cell_*` handle, so it is thread-safe. It remains a duplicate of the builtin surface (SA-4). |
-| `std/core/random.ae` | `LcgRng`, `lcg_new`, `lcg_next`, `lcg_val` | delete/deprecate | Duplicate LCG with different modulus from `std/core/rand.ae`; keep one (SA-4). |
 | `std/core/arena.ae`, `std/core/arena_budget.ae`, `std/core/arena_freelist.ae`, `std/core/arena_guard.ae`, `std/core/arena_layout.ae`, `std/core/arena_mark.ae`, `std/core/arena_recycle.ae`, `std/core/arena_slab.ae`, `std/core/alignment_mask.ae`, `std/core/bit_reader.ae`, `std/core/bloom.ae`, `std/core/buffer.ae`, `std/core/builder_cap.ae`, `std/core/bump_alloc.ae`, `std/core/byte_tag.ae`, `std/core/cow_state.ae`, `std/core/fixed_point.ae`, `std/core/io_adapter.ae`, `std/core/pool_alloc.ae`, `std/core/queue.ae`, `std/core/rc_header.ae`, `std/core/ref.ae`, `std/core/ring.ae`, `std/core/slot_map.ae`, `std/core/stack.ae`, `std/core/uninit_guard.ae` | Arena/allocator/layout state models; `std/core/io_adapter.ae` is a fake I/O completion model | internal | Prototype implementation helpers; none is a user-facing 1.0 API. Consolidate `std/core/io_adapter.ae` with `std/std/test/fake_io.ae` (SA-16). |
 | `std/core/base64.ae`, `std/core/checksum.ae`, `std/core/chunk_wire.ae`, `std/core/crc.ae`, `std/core/crc16.ae`, `std/core/crc8.ae`, `std/core/fnv1a.ae`, `std/core/hash_chain.ae`, `std/core/hash_combine.ae`, `std/core/hash_mask.ae`, `std/core/hash_tombstone.ae`, `std/core/hex.ae`, `std/core/hex_printer.ae`, `std/core/int_formatter.ae`, `std/core/leb128_decode.ae`, `std/core/load_factor.ae`, `std/core/murmur3.ae`, `std/core/probe.ae`, `std/core/radix.ae`, `std/core/varint.ae`, `std/core/varint_zigzag.ae` | Hash/checksum/encoding primitives | internal | Implementation details for hash tables, wire framing and printers; not part of the std promise. |
 | `std/core/ascii.ae`, `std/core/ascii_case.ae`, `std/core/ascii_table.ae`, `std/core/char_escape.ae`, `std/core/char_predicate.ae`, `std/core/cursor.ae`, `std/core/escape.ae`, `std/core/interval.ae`, `std/core/list.ae`, `std/core/search.ae`, `std/core/slice.ae`, `std/core/sliding_window.ae`, `std/core/sort.ae`, `std/core/strview.ae`, `std/core/tuple.ae` | Text/collection primitives (`std/core/search.ae`/`std/core/sort.ae` are fixed 8-element helpers) | internal | Prototype helpers; consolidate the three ASCII tables and the two sort/search helpers. |
@@ -112,7 +101,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/net/udp.ae` | `UdpSocket`, `udp_socket`; methods `port`, `send_to`, `recv`, `recv_timeout`, `close` | stable 1.0 | M4.4; same trap/result split as TCP. `close` reuses `tcp_close` by design. |
 | `std/net/http.ae` | `HttpResponse`, `HttpRequest`, `header`, `request_header`, `read_response`, `decode_chunked`, `request`, `get`, `post`, `read_request`, `respond`, `accept_request` | unstable | Roadmap S4.2 puts HTTP in official extension packages, not 1.0 std; README advertises it. Decide before freeze (SA-13). |
 
-### 3.4 `std/std` (29 files)
+### 3.4 `std/std` (27 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -139,7 +128,6 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/std/io_mode.ae`, `std/std/io_seek.ae`, `std/std/pipe_state.ae`, `std/std/socket.ae` | `OpenOptions`, `SeekFrom`, `PipeChannelState`, `SocketAddrV4` helpers | internal | Prototype option/seek/pipe/socket value types with no hosted implementation behind them. |
 | `std/std/sync/bits.ae` | `f64_to_bits`, `bits_to_f64`, extern bit moves | internal | Transport used by `chan.ae`/`mutex.ae`; not a user-facing API. |
 | `std/std/test/fake_clock.ae`, `std/std/test/fake_io.ae` | `fake_clock_*`, `IoReq`, `BytePipe`, `CompletionSource`, `RetentionOracle` and helpers | internal | Test scaffolding. `std/std/test/fake_io.ae` duplicates `std/core/io_adapter.ae` (SA-16). |
-| `std/std/env_utils.ae`, `std/std/env_var.ae` | Env-key character/length validators | delete/deprecate | `std/std/env.ae` now owns the hosted environment surface; these duplicate validators remain unused by it and should be deleted or folded into it (SA-11). |
 
 ## 4. Naming, borrow, error and panic notes for the stable modules
 
@@ -233,16 +221,16 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | Id | Priority | Owner | Action |
 |---|---|---|---|
 | SA-1 | P1 | S4.4 | Teach `selfhost/parser.ae` the `#[stable]`/`#[unstable]`/`#[deprecated]` attributes (the Rust frontend already parses them), then add `#[stable]` to the 21 stable modules and keep `scripts/parser_parity.py` green. |
-| SA-2 | P1 | S4.1 | Delete `std/core/option.ae`, `optional.ae`, `result.ae`, `result_combinators.ae`; `Option`/`Result` stay compiler prelude types. No fixture imports the dead pair. |
-| SA-3 | P1 | S4.1 | Remove or replace `VecRecord`/`StringRecord`; update `tests/run/alloc_records.ae`. |
-| SA-4 | P1 | S4.1 | **Partially fixed (2026-12-02).** `std/core/atomic.ae` now wraps the `atomic`/`cell_*` handle, so `AtomicI64` is actually atomic; the module remains a delete/deprecate duplicate. `std/core/random.ae` and the duplicate env-key validator remain cleanup. |
+| SA-2 | P1 | S4.1 | **Fixed (2026-12-02).** The four dead `Option`/`Result` copies were deleted; `Option`/`Result` remain compiler prelude types. |
+| SA-3 | P1 | S4.1 | **Fixed (2026-12-02).** `VecRecord`/`StringRecord` and `tests/run/alloc_records.ae` were deleted; the builtin `Vec[T]`/`string` surface is the replacement. |
+| SA-4 | P1 | S4.1 | **Partially fixed (2026-12-02).** `std/core/atomic.ae` now wraps the `atomic`/`cell_*` handle, so `AtomicI64` is actually atomic; `std/core/random.ae` and the duplicate env validators were deleted. `atomic.ae` remains a delete/deprecate duplicate. |
 | SA-5 | P1 | S4.5 | **Fixed (2026-12-02).** `allocator_alloc` and `SystemAllocator::allocate` route through `ae_std_alloc_aligned`, which rounds the request up to a power of two and stores the base pointer in a header; `allocator_free`/`deallocate` use the matching `ae_std_free_aligned`. `tests/run/allocator_trait.ae` exercises align 64. The raw free functions still duplicate the generic entry points (1.x consolidation). |
 | SA-6 | P1 | S4.5 | **Partially fixed (2026-12-02).** `Rc`'s last drop releases the pointee and `Box`'s manual `box_free` release is documented on the struct. `Box` still has no implicit `Drop` and owned read-back remains 1.x; `Box`/`Rc` stay unstable. |
 | SA-7 | P1 | S4.3 | One `std::fmt`: merge `core/fmt.ae`, `std/std/fmt.ae` and `core/string_utils.ae`; one negative-radix rule; fix multi-byte fill width. |
 | SA-8 | P1 | S4.3 | One `std::fs` byte-read spelling and one result family; wire `io_error_kind_of`; document `read_to_string` as the UTF-8-checked form. |
 | SA-9 | P1 | S4.3 | **Partially fixed (2026-12-02).** `Instant::elapsed_millis` and `instant_elapsed_millis` clamp a backwards wall-clock move to zero, matching the non-negative fixture contract. A monotonic source and deleting the duplicate `epoch_millis`/`instant_elapsed_millis` spellings remain 1.x consolidation. |
 | SA-10 | P1 | S4.4 | `std::io::reader`: make methods canonical, deprecate the `reader_*`/`buf_reader_*` free functions, and make `BufReader` a real type alias or drop the name. |
-| SA-11 | P1 | S4.2 | `std/std/env.ae` now owns the hosted environment surface; delete `env_utils.ae`/`env_var.ae` or fold their validators into it, and pick one spelling for `process.argv` vs `env.program_args`. |
+| SA-11 | P1 | S4.2 | **Fixed (2026-12-02).** `env_utils.ae`/`env_var.ae` were deleted; `std/std/env.ae` owns the hosted environment surface. The `process.argv`/`env.program_args` spelling consolidation remains 1.x. |
 | SA-12 | P1 | S4.5 | Replace the 104 `batch_core_*`-only smoke imports with per-module fixtures or delete the modules; the S4 gate requires every public module under `ae test`. |
 | SA-13 | P2 | S4.4 | Decide HTTP's home: official extension per roadmap S4.2 or std; update README (`std/std/net` is not implemented) and mark `http.ae` accordingly. |
 | SA-14 | P2 | S4.3 | `std::io.token_count`: implement a counting scan or correct the comment; it currently calls `split`. |
@@ -251,11 +239,14 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-17 | P2 | S4.5 | **Fixed (2026-12-02).** `path.is_absolute` now requires a drive letter followed by a separator, so `C:foo` is not absolute; `tests/run/path_module_surface.ae` pins `C:\work`, `C:foo` and `1:foo`. |
 | SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
 
-Status 2026-12-02: SA-5 and SA-17 are fixed and SA-9 is clamped. The remaining
-SA entries are API-shape/cleanup or unstable-module work; none removes or
-breaks a stable 1.0 item. SA-8/SA-10/SA-11 are canonical-spelling decisions,
-SA-6/SA-7 cover the unstable `Box`/`Rc`/formatting surface, and
-SA-1–SA-4/SA-12 are internal or test cleanup (SA-4's atomic hazard is fixed).
+Status 2026-12-02: SA-2/SA-3/SA-5/SA-11/SA-17 are fixed and SA-4/SA-6/SA-9
+are partially fixed. The 1.0.1 cleanup deleted the dead `Option`/`Result`
+copies, `VecRecord`/`StringRecord`, the duplicate LCG and the duplicate env
+validators. The remaining SA entries are API-shape/cleanup or unstable-module
+work; none removes or breaks a stable 1.0 item. SA-8/SA-10 are
+canonical-spelling decisions, SA-6/SA-7 cover the unstable
+`Box`/`Rc`/formatting surface, and SA-1/SA-4/SA-12 are internal or test
+cleanup.
 
 ## 6. Outside the 1.0 promise
 

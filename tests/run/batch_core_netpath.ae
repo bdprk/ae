@@ -1,7 +1,6 @@
 use "../../std/core/ip.ae";
 use "../../std/std/socket.ae";
 use "../../std/core/path_utils.ae";
-use "../../std/std/env_utils.ae";
 
 fn main() {
     let local = ipv4_new(127, 0, 0, 1);
@@ -27,11 +26,6 @@ fn main() {
     assert(!path_is_sep(65)); // 'A'
     assert(path_has_extension(10, 6)); // "file.txt" -> len 8, dot 4
     assert(!path_has_extension(10, 9));
-
-    assert(env_is_valid_key_char(65)); // 'A'
-    assert(env_is_valid_key_char(95)); // '_'
-    assert(env_is_valid_key_char(50)); // '2'
-    assert(!env_is_valid_key_char(36)); // '$'
 
     print("NET AND PATH PRIMITIVES OPERATIONAL\n");
 }
