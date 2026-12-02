@@ -1,6 +1,7 @@
 # Stability and the 1.0 compatibility promise
 
-Status: 1.0.0 released (2026-12-02). ADR-0248 is the normative scope decision;
+Status: 1.0.1 released (2026-12-02; polished patch, stable surface unchanged).
+ADR-0248 is the normative scope decision;
 `docs/stabilization/breaking-changes.md` is the working inventory behind it.
 
 ## 1. What 1.0 promises

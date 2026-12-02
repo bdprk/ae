@@ -1,6 +1,6 @@
 # Breaking-change inventory (S1.A.2)
 
-> Status 2026-12-02: **1.0.0 is released** (tag `v1.0.0`). All B1–B10 public surfaces are implemented and pinned; S2 rule-level traceability is green (118 rules, 92 fixtures) and the S4 audit is reconciled. The 0.9.x rehearsal has run locally on Windows x86-64 (see [release-train.md](../release-train.md#09x-rehearsal)); the maintainer waived the six-week observation window and the tag-time release gates are green. Additive forms called out as 1.x only accept more programs and cannot break a 1.0 user; they must not be mistaken for missing 1.0 surface.
+> Status 2026-12-02: **1.0.1 is released** (tags `v1.0.0`/`v1.0.1`; 1.0.1 is the polished patch). All B1–B10 public surfaces are implemented and pinned; S2 rule-level traceability is green (118 rules, 91 fixtures) and the S4 audit is reconciled. The 0.9.x rehearsal has run locally on Windows x86-64 (see [release-train.md](../release-train.md#09x-rehearsal)); the maintainer waived the six-week observation window and the tag-time release gates are green. Additive forms called out as 1.x only accept more programs and cannot break a 1.0 user; they must not be mistaken for missing 1.0 surface.
 
 > Source: the 1.0 roadmap (`ae-1.0-roadmap.md`, decisions D1–D4) and the active
 > language specification. Historical process records are archived outside the
