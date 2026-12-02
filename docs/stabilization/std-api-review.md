@@ -251,6 +251,12 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-17 | P2 | S4.5 | **Fixed (2026-12-02).** `path.is_absolute` now requires a drive letter followed by a separator, so `C:foo` is not absolute; `tests/run/path_module_surface.ae` pins `C:\work`, `C:foo` and `1:foo`. |
 | SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
 
+Status 2026-12-02: SA-5 and SA-17 are fixed and SA-9 is clamped. The remaining
+SA entries are API-shape/cleanup or unstable-module work; none removes or
+breaks a stable 1.0 item. SA-8/SA-10/SA-11 are canonical-spelling decisions,
+SA-6/SA-7 cover the unstable `Box`/`Rc`/formatting surface, and
+SA-1–SA-4/SA-12 are internal or test cleanup.
+
 ## 6. Outside the 1.0 promise
 
 - `selfhost/compiler/**` (the self-hosting compiler records) and the
