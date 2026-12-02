@@ -1,0 +1,66 @@
+// tests/run/url_module.ae
+// Acceptance test for std/core/url.ae across legacy, --pure, and --interp.
+use "../../std/core/url.ae";
+
+fn print_url(label: &string, raw: &string) {
+    match parse_url(raw) {
+        UrlResult::Ok(u) => {
+            print(label + ": " + u.scheme + "|" + u.host + "|" + to_string(u.port) + "|" + u.path + "|" + u.query + "|" + u.fragment);
+        }
+        UrlResult::Err(err) => {
+            print(label + ": err=" + err);
+        }
+    }
+}
+
+fn main() {
+    print_url("full", "HTTPS://example.com:8443/api/v1/items?q=hello%20world&page=2#top");
+    print_url("ipv6", "http://[::1]:8080/status");
+    print_url("file", "file:///etc/hosts");
+    print_url("mailto", "mailto:user@example.com");
+    print_url("userinfo", "https://alice:secret@example.org/home");
+    print_url("bad_empty", "");
+    print_url("bad_scheme", "://no-scheme");
+    print_url("bad_port", "http://example.com:99999/x");
+    print_url("bad_space", "http://example.com/a b");
+
+    print(url_is_valid("https://ae-lang.org/docs"));
+    print(url_is_valid("not a url"));
+
+    let enc = percent_encode("a b+c/d~1_2.3-4");
+    print(enc);
+    match percent_decode(enc) {
+        Result::Ok(dec) => { print(dec); }
+        Result::Err(err) => { print("dec err: " + err); }
+    }
+    match percent_decode("caf%C3%A9") {
+        Result::Ok(dec) => { print(dec); }
+        Result::Err(err) => { print("dec err: " + err); }
+    }
+    match percent_decode("%ZZ") {
+        Result::Ok(_) => { print("unexpected ok"); }
+        Result::Err(_) => { print("bad hex err"); }
+    }
+
+    match parse_url("https://example.com/search?q=hello%20world&tag=ae&empty=") {
+        UrlResult::Ok(u) => {
+            match url_query_get(&u, "q") {
+                Option::Some(v) => { print("q=" + v); }
+                Option::None => { print("q=none"); }
+            }
+            match url_query_get(&u, "tag") {
+                Option::Some(v) => { print("tag=" + v); }
+                Option::None => { print("tag=none"); }
+            }
+            match url_query_get(&u, "empty") {
+                Option::Some(v) => { print("empty=[" + v + "]"); }
+                Option::None => { print("empty=none"); }
+            }
+            match url_query_get(&u, "missing") {
+                Option::Some(v) => { print("missing=" + v); }
+                Option::None => { print("missing=none"); }
+            }
+        }
+        UrlResult::Err(err) => { print("err: " + err); }
+    }
+}

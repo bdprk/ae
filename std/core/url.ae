@@ -1,0 +1,390 @@
+// std/core/url.ae
+// RFC 3986 URL parser, percent-encoding/decoding, and query parameter lookup.
+// Pure core implementation with no allocation-crate or OS dependencies.
+
+/// Parsed components of an RFC 3986 URL.
+/// `port` is 0 when no explicit port is present in the authority.
+pub struct Url {
+    scheme: string,
+    host: string,
+    port: i64,
+    path: string,
+    query: string,
+    fragment: string,
+}
+
+/// Result of parsing a URL with `parse_url`.
+pub enum UrlResult {
+    Ok(Url),
+    Err(string),
+}
+
+fn is_ascii_alpha(b: i64) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122);
+}
+
+fn is_ascii_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_scheme_char(b: i64) -> bool {
+    return is_ascii_alpha(b) || is_ascii_digit(b) || b == 43 || b == 45 || b == 46;
+}
+
+fn is_unreserved(b: i64) -> bool {
+    return is_ascii_alpha(b) || is_ascii_digit(b) || b == 45 || b == 46 || b == 95 || b == 126;
+}
+
+fn hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 65 && b <= 70 { return b - 55; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    return -1;
+}
+
+fn to_lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out = "" + slice(out, 0, len(out)) + to_string((b + 32) as u32 as char);
+        } else {
+            out = "" + slice(out, 0, len(out)) + slice(text, i, i + 1);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn utf8_width(b: i64) -> i64 {
+    if b >= 0 && b <= 127 { return 1; }
+    if b >= 194 && b <= 223 { return 2; }
+    if b >= 224 && b <= 239 { return 3; }
+    if b >= 240 && b <= 244 { return 4; }
+    return 0;
+}
+
+fn is_cont_byte(b: i64) -> bool {
+    return b >= 128 && b <= 191;
+}
+
+fn decode_utf8_bytes(raw: &Vec[i64]) -> Result[string, string] {
+    var out = "";
+    var at = 0;
+    let size = len(raw);
+    while at < size {
+        let lead = raw[at];
+        let width = utf8_width(lead);
+        if width == 0 || at + width > size {
+            return Result[string, string]::Err("invalid utf-8 in percent-encoding");
+        }
+        var step = 1;
+        while step < width {
+            if !is_cont_byte(raw[at + step]) {
+                return Result[string, string]::Err("invalid utf-8 in percent-encoding");
+            }
+            step += 1;
+        }
+        if width == 3 && lead == 224 && raw[at + 1] < 160 { return Result[string, string]::Err("invalid utf-8 in percent-encoding"); }
+        if width == 3 && lead == 237 && raw[at + 1] > 159 { return Result[string, string]::Err("invalid utf-8 in percent-encoding"); }
+        if width == 4 && lead == 240 && raw[at + 1] < 144 { return Result[string, string]::Err("invalid utf-8 in percent-encoding"); }
+        if width == 4 && lead == 244 && raw[at + 1] > 143 { return Result[string, string]::Err("invalid utf-8 in percent-encoding"); }
+        var code = lead;
+        if width == 2 {
+            code = ((lead & 31) << 6) | (raw[at + 1] & 63);
+        } else if width == 3 {
+            code = ((lead & 15) << 12) | ((raw[at + 1] & 63) << 6) | (raw[at + 2] & 63);
+        } else if width == 4 {
+            code = ((lead & 7) << 18) | ((raw[at + 1] & 63) << 12) | ((raw[at + 2] & 63) << 6) | (raw[at + 3] & 63);
+        }
+        out = "" + slice(out, 0, len(out)) + to_string(code as u32 as char);
+        at += width;
+    }
+    return Result[string, string]::Ok(out);
+}
+
+/// Percent-encode `input` according to RFC 3986, leaving unreserved bytes
+/// (`A-Z`, `a-z`, `0-9`, `-`, `.`, `_`, `~`) untouched and encoding all other
+/// bytes as uppercase `%XX`.
+pub fn percent_encode(input: &string) -> string {
+    let hex = "0123456789ABCDEF";
+    let raw = bytes(input);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if is_unreserved(b) {
+            out = "" + slice(out, 0, len(out)) + slice(input, i, i + 1);
+        } else {
+            let hi = b / 16;
+            let lo = b % 16;
+            out = "" + slice(out, 0, len(out)) + "%" + slice(hex, hi, hi + 1) + slice(hex, lo, lo + 1);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+/// Decode percent-encoded `%XX` sequences in `input` and validate the
+/// resulting UTF-8 byte sequence.
+pub fn percent_decode(input: &string) -> Result[string, string] {
+    let raw = bytes(input);
+    var decoded: Vec[i64] = vec[];
+    var i = 0;
+    let size = len(raw);
+    while i < size {
+        let b = raw[i];
+        if b == 37 {
+            if i + 2 >= size {
+                return Result[string, string]::Err("incomplete percent-encoding");
+            }
+            let hi = hex_val(raw[i + 1]);
+            let lo = hex_val(raw[i + 2]);
+            if hi < 0 || lo < 0 {
+                return Result[string, string]::Err("invalid hex digit in percent-encoding");
+            }
+            push(decoded, hi * 16 + lo);
+            i += 3;
+        } else {
+            push(decoded, b);
+            i += 1;
+        }
+    }
+    return decode_utf8_bytes(&decoded);
+}
+
+fn parse_port_str(port_str: &string) -> Result[i64, string] {
+    if len(port_str) == 0 {
+        return Result[i64, string]::Err("empty port");
+    }
+    let raw = bytes(port_str);
+    var i = 0;
+    while i < len(raw) {
+        if !is_ascii_digit(raw[i]) {
+            return Result[i64, string]::Err("invalid port digit");
+        }
+        i += 1;
+    }
+    match parse_int(port_str) {
+        IntResult::Ok(p) => {
+            if p < 1 || p > 65535 {
+                return Result[i64, string]::Err("port out of range");
+            }
+            return Result[i64, string]::Ok(p);
+        }
+        IntResult::Err(_) => {
+            return Result[i64, string]::Err("invalid port");
+        }
+    }
+}
+
+fn parse_authority(auth: &string) -> UrlResult {
+    if len(auth) == 0 {
+        return UrlResult::Ok(Url {
+            scheme: "",
+            host: "",
+            port: 0,
+            path: "",
+            query: "",
+            fragment: "",
+        });
+    }
+    var host_port = slice(auth, 0, len(auth));
+    match find(host_port, "@") {
+        IntResult::Ok(at_idx) => {
+            host_port = slice(host_port, at_idx + 1, len(host_port));
+        }
+        IntResult::Err(_) => {}
+    }
+    if len(host_port) == 0 {
+        return UrlResult::Err("empty host");
+    }
+    var host = "";
+    var port = 0;
+    if slice(host_port, 0, 1) == "[" {
+        match find(host_port, "]") {
+            IntResult::Ok(close_idx) => {
+                host = slice(host_port, 0, close_idx + 1);
+                if close_idx + 1 < len(host_port) {
+                    if slice(host_port, close_idx + 1, close_idx + 2) != ":" {
+                        return UrlResult::Err("invalid ipv6 authority");
+                    }
+                    let port_part = slice(host_port, close_idx + 2, len(host_port));
+                    match parse_port_str(port_part) {
+                        Result::Ok(p) => { port = p; }
+                        Result::Err(err) => { return UrlResult::Err(to_string(err)); }
+                    }
+                }
+            }
+            IntResult::Err(_) => {
+                return UrlResult::Err("unclosed ipv6 host");
+            }
+        }
+    } else {
+        match find(host_port, ":") {
+            IntResult::Ok(colon_idx) => {
+                host = slice(host_port, 0, colon_idx);
+                if len(host) == 0 {
+                    return UrlResult::Err("empty host");
+                }
+                let port_part = slice(host_port, colon_idx + 1, len(host_port));
+                match parse_port_str(port_part) {
+                    Result::Ok(p) => { port = p; }
+                    Result::Err(err) => { return UrlResult::Err(to_string(err)); }
+                }
+            }
+            IntResult::Err(_) => {
+                host = host_port;
+            }
+        }
+    }
+    return UrlResult::Ok(Url {
+        scheme: "",
+        host: host,
+        port: port,
+        path: "",
+        query: "",
+        fragment: "",
+    });
+}
+
+/// Parse an RFC 3986 URL into its components (`scheme`, `host`, `port`, `path`,
+/// `query`, `fragment`). Returns `Err` if the URL has no valid scheme, contains
+/// whitespace or control bytes, or has a malformed authority/port.
+pub fn parse_url(input: &string) -> UrlResult {
+    let raw = bytes(input);
+    let size = len(raw);
+    if size == 0 {
+        return UrlResult::Err("empty url");
+    }
+    var i = 0;
+    while i < size {
+        let b = raw[i];
+        if b <= 32 || b == 127 {
+            return UrlResult::Err("invalid character in url");
+        }
+        i += 1;
+    }
+
+    var colon_at = -1;
+    match find(input, ":") {
+        IntResult::Ok(idx) => { colon_at = idx; }
+        IntResult::Err(_) => { return UrlResult::Err("missing scheme"); }
+    }
+    if colon_at == 0 {
+        return UrlResult::Err("empty scheme");
+    }
+    if !is_ascii_alpha(raw[0]) {
+        return UrlResult::Err("invalid scheme start");
+    }
+    var s_idx = 1;
+    while s_idx < colon_at {
+        if !is_scheme_char(raw[s_idx]) {
+            return UrlResult::Err("invalid scheme character");
+        }
+        s_idx += 1;
+    }
+    let scheme_part = slice(input, 0, colon_at);
+    let scheme = to_lower_ascii(scheme_part);
+
+    var rest = slice(input, colon_at + 1, size);
+    var fragment = "";
+    match find(rest, "#") {
+        IntResult::Ok(hash_at) => {
+            fragment = slice(rest, hash_at + 1, len(rest));
+            rest = slice(rest, 0, hash_at);
+        }
+        IntResult::Err(_) => {}
+    }
+
+    var query = "";
+    match find(rest, "?") {
+        IntResult::Ok(q_at) => {
+            query = slice(rest, q_at + 1, len(rest));
+            rest = slice(rest, 0, q_at);
+        }
+        IntResult::Err(_) => {}
+    }
+
+    var host = "";
+    var port = 0;
+    var path = "";
+    if len(rest) >= 2 && slice(rest, 0, 2) == "//" {
+        let after_slashes = slice(rest, 2, len(rest));
+        var auth = slice(after_slashes, 0, len(after_slashes));
+        match find(after_slashes, "/") {
+            IntResult::Ok(slash_at) => {
+                auth = slice(after_slashes, 0, slash_at);
+                path = slice(after_slashes, slash_at, len(after_slashes));
+            }
+            IntResult::Err(_) => {}
+        }
+        match parse_authority(auth) {
+            UrlResult::Ok(parsed_auth) => {
+                host = to_string(parsed_auth.host);
+                port = parsed_auth.port;
+            }
+            UrlResult::Err(err) => {
+                return UrlResult::Err(to_string(err));
+            }
+        }
+    } else {
+        path = rest;
+    }
+
+    return UrlResult::Ok(Url {
+        scheme: scheme,
+        host: host,
+        port: port,
+        path: path,
+        query: query,
+        fragment: fragment,
+    });
+}
+
+/// Return `true` when `input` parses as a valid RFC 3986 URL.
+pub fn url_is_valid(input: &string) -> bool {
+    match parse_url(input) {
+        UrlResult::Ok(_) => { return true; }
+        UrlResult::Err(_) => { return false; }
+    }
+}
+
+/// Look up the first query parameter matching `key` in `url.query`, returning
+/// its percent-decoded value when present.
+pub fn url_query_get(url: &Url, key: &string) -> Option[string] {
+    if len(url.query) == 0 || len(key) == 0 {
+        return Option[string]::None;
+    }
+    let pairs = split(url.query, "&");
+    var i = 0;
+    while i < len(pairs) {
+        let pair = pairs[i];
+        if len(pair) > 0 {
+            var raw_k = to_string(pair);
+            var raw_v = "";
+            match find(pair, "=") {
+                IntResult::Ok(eq_at) => {
+                    raw_k = slice(pair, 0, eq_at);
+                    raw_v = slice(pair, eq_at + 1, len(pair));
+                }
+                IntResult::Err(_) => {}
+            }
+            var decoded_k = to_string(raw_k);
+            match percent_decode(raw_k) {
+                Result::Ok(dk) => { decoded_k = to_string(dk); }
+                Result::Err(_) => {}
+            }
+            if decoded_k == key {
+                match percent_decode(raw_v) {
+                    Result::Ok(dv) => { return Option[string]::Some(to_string(dv)); }
+                    Result::Err(_) => { return Option[string]::Some(to_string(raw_v)); }
+                }
+            }
+        }
+        i += 1;
+    }
+    return Option[string]::None;
+}
