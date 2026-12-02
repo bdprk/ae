@@ -191,3 +191,9 @@ passed locally on Windows x86-64 on 2026-12-02; the full Windows/Linux CI,
 clean-host smoke, manifest and rollback evidence are green; the documentation
 set is complete and the stable std API is gated by `scripts/std_doc_check.py`.
 The six-week observation window remains the final `v1.0.0` gate.
+
+## Observation log
+
+| Week | Date | Commit | Evidence | Result |
+|---|---|---|---|---|
+| 0 | 2026-12-02 | `0b564da3` (`v1.0.0-rc.1`) | rc.1 tag, Windows/Linux `Test`, clean-host smoke, downstream corpus 6/6, `release_check.py` 7/7 at the tag | start |
