@@ -1,0 +1,28 @@
+// tests/run/log_module.ae
+// Acceptance test for std/std/log.ae across legacy, --pure, and --interp.
+use "../../std/std/log.ae";
+
+fn main() {
+    print(log_level_name(LogLevel::Debug));
+    print(log_level_name(LogLevel::Info));
+    print(log_level_name(LogLevel::Warn));
+    print(log_level_name(LogLevel::Error));
+
+    print(log_enabled(LogLevel::Warn, LogLevel::Debug));
+    print(log_enabled(LogLevel::Warn, LogLevel::Info));
+    print(log_enabled(LogLevel::Warn, LogLevel::Warn));
+    print(log_enabled(LogLevel::Warn, LogLevel::Error));
+
+    print(log_format(LogLevel::Info, "http", "listening on 8080"));
+    print(log_format(LogLevel::Error, "", "fatal error"));
+
+    // Filter at Warn: Debug and Info are suppressed, Warn and Error emit.
+    log_debug(LogLevel::Warn, "db", "suppressed debug");
+    log_info(LogLevel::Warn, "db", "suppressed info");
+    log_warn(LogLevel::Warn, "db", "slow query");
+    log_error(LogLevel::Warn, "db", "connection lost");
+
+    // Filter at Debug: all levels emit.
+    log_debug(LogLevel::Debug, "boot", "init");
+    log_info(LogLevel::Debug, "boot", "ready");
+}

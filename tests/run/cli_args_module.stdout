@@ -1,0 +1,16 @@
+true
+true
+true
+false
+false
+port=8080
+o=out.txt
+missing=none
+8080
+127.0.0.1
+3
+pos[0]=input.ae
+pos[1]=-
+pos[2]=--not-a-flag
+neg=none
+oob=none

@@ -1,0 +1,105 @@
+// Real-world CSV analytics showcase using std/core/csv.ae, std/core/parse.ae,
+// and std/core/fmt.ae. Parses RFC 4180 records (including quoted commas and
+// doubled quotes), aggregates revenue/units per region, and prints a formatted
+// summary table plus a normalized CSV export row.
+
+use "../std/core/csv.ae";
+use "../std/core/parse.ae";
+use "../std/core/fmt.ae";
+
+fn pad_right(text: &string, width: i64) -> string {
+    var out = slice(text, 0, len(text));
+    var need = width - len(text);
+    while need > 0 {
+        out += " ";
+        need -= 1;
+    }
+    return out;
+}
+
+fn pad_left(text: &string, width: i64) -> string {
+    var pad = "";
+    var need = width - len(text);
+    while need > 0 {
+        pad += " ";
+        need -= 1;
+    }
+    return pad + slice(text, 0, len(text));
+}
+
+fn parse_qty(text: &string) -> i64 {
+    let res = parse_int(text);
+    match res {
+        IntResult::Ok(n) => { return n; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+fn main() {
+    let csv_data = "sku,description,region,units,unit_price\n"
+    + "A-100,\"Sensor, Pro\",north,12,25.50\n"
+    + "B-204,\"Relay \"\"Mini\"\"\",south,30,10.25\n"
+    + "C-310,\"Cable, Shielded 2m\",north,8,15.00\n"
+    + "D-412,Controller Hub,west,5,120.00\n"
+    + "E-515,\"Enclosure, IP67\",south,15,40.00\n";
+
+    let records: Vec[Vec[string]] = split_records(csv_data);
+    assert(len(records) == 6);
+
+    var total_units = 0;
+    var total_revenue = 0.0;
+    var north_units = 0;
+    var south_units = 0;
+    var west_units = 0;
+
+    print("SKU   | Description          | Region | Units |   Line Total");
+    print("------+----------------------+--------+-------+-------------");
+
+    var i = 1;
+    while i < len(records) {
+        let row = records[i];
+        let sku = slice(row[0], 0, len(row[0]));
+        let desc = slice(row[1], 0, len(row[1]));
+        let region = slice(row[2], 0, len(row[2]));
+        let units = parse_qty(row[3]);
+        let price = parse_float_or(row[4], 0.0);
+        let line_total = to_f64(units) * price;
+
+        total_units += units;
+        total_revenue = total_revenue + line_total;
+
+        if region == "north" { north_units += units; }
+        else if region == "south" { south_units += units; }
+        else if region == "west" { west_units += units; }
+
+        let line = pad_right(sku, 5)
+        + " | " + pad_right(desc, 20)
+        + " | " + pad_right(region, 6)
+        + " | " + align_right(units, 5)
+        + " | " + pad_left("$" + format_fixed(line_total, 2), 12);
+        print(line);
+        i += 1;
+    }
+
+    let order_count = len(records) - 1;
+    let avg_order = total_revenue / to_f64(order_count);
+
+    print("");
+    print("Summary:");
+    print("  Orders:        " + to_string(order_count));
+    print("  Total units:   " + format_thousands(total_units));
+    print("  Total revenue: $" + format_fixed(total_revenue, 2));
+    print("  Avg per order: $" + format_fixed(avg_order, 2));
+    print("  Region share (units):");
+    print("    north: " + format_percent(north_units, total_units, 1) + "%");
+    print("    south: " + format_percent(south_units, total_units, 1) + "%");
+    print("    west:  " + format_percent(west_units, total_units, 1) + "%");
+
+    var summary_row: Vec[string] = Vec[];
+    push(summary_row, "TOTAL");
+    push(summary_row, "All \"Active\" Regions, Q4");
+    push(summary_row, "all");
+    push(summary_row, to_string(total_units));
+    push(summary_row, format_fixed(total_revenue, 2));
+    print("  CSV export: " + join_line(&summary_row));
+}

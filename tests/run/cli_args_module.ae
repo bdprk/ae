@@ -1,0 +1,58 @@
+// tests/run/cli_args_module.ae
+// Acceptance test for std/std/cli_args.ae across legacy, --pure, and --interp.
+use "../../std/std/cli_args.ae";
+
+fn main() {
+    let raw: Vec[string] = vec[
+        "--verbose",
+        "-ab",
+        "--port=8080",
+        "-o=out.txt",
+        "input.ae",
+        "-",
+        "--",
+        "--not-a-flag"
+    ];
+    let parsed = parse_args(&raw);
+
+    print(has_flag(&parsed, "verbose"));
+    print(has_flag(&parsed, "a"));
+    print(has_flag(&parsed, "b"));
+    print(has_flag(&parsed, "missing"));
+    print(has_flag(&parsed, "not-a-flag"));
+
+    match get_option(&parsed, "port") {
+        Option::Some(v) => { print("port=" + v); }
+        Option::None => { print("port=none"); }
+    }
+    match get_option(&parsed, "o") {
+        Option::Some(v) => { print("o=" + v); }
+        Option::None => { print("o=none"); }
+    }
+    match get_option(&parsed, "missing") {
+        Option::Some(v) => { print("missing=" + v); }
+        Option::None => { print("missing=none"); }
+    }
+
+    print(get_option_or(&parsed, "port", "3000"));
+    print(get_option_or(&parsed, "host", "127.0.0.1"));
+
+    let count = positional_count(&parsed);
+    print(count);
+    var i = 0;
+    while i < count {
+        match positional_at(&parsed, i) {
+            Option::Some(p) => { print("pos[" + to_string(i) + "]=" + p); }
+            Option::None => { print("pos[" + to_string(i) + "]=none"); }
+        }
+        i += 1;
+    }
+    match positional_at(&parsed, -1) {
+        Option::Some(_) => { print("unexpected negative"); }
+        Option::None => { print("neg=none"); }
+    }
+    match positional_at(&parsed, count) {
+        Option::Some(_) => { print("unexpected oob"); }
+        Option::None => { print("oob=none"); }
+    }
+}
