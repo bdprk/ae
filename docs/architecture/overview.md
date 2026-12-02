@@ -87,7 +87,11 @@ lowerer and its MIR/codegen peers:
 - `borrowck.rs` -> `borrowck/{cfg,loans}.rs`
 
 These are behavior-preserving moves, one concept per module; the same review
-checklist below applies.
+checklist below applies. A pure move is not enough for the longest functions
+(`lower_scalar_body_expression`, `lower_value_arguments_with`, and the
+codegen/MIR emitters): they are one algorithm with many arms. The next step
+there is named helper extraction, guarded by the conformance corpus and the
+backend parity gates; a mechanical file split would only move the monolith.
 
 Do not start a new monolith while a split is pending. If a change would grow a
 file past the limit, put the new logic in the module that owns the concept and
