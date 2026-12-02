@@ -3,8 +3,9 @@
 
 Compares the token stream produced by `selfhost/lexer.ae` (a lexer written in
 AE itself) against the Rust reference `ae emit-tokens`, byte for byte, over the
-baseline corpus: every `tests/run/*.ae` fixture, every `examples/*.ae`, and
-every `std/**/*.ae` module (590 files at the time of writing). The dump format is one line per token —
+baseline corpus: every `tests/run/*.ae` fixture, every `examples/*.ae`, every
+`std/**/*.ae` module and every `selfhost/**/*.ae` source (651 files at the time
+of writing). The dump format is one line per token —
 `kind value @ line:column offset..end` — ending with `Eof`; values carry Rust's
 debug escapes and floats use Rust's `{:?}` spelling.
 
