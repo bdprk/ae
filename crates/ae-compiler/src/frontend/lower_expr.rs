@@ -388,119 +388,8 @@ impl<'a> Parser<'a> {
         if let ExpressionKind::BracketedCallTarget { .. } = &callee.kind {
             return self.lower_scalar_bracketed_call(expression, slots);
         }
-        if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind {
-            if resolved_builtin(name) {
-                return self.lower_resolved_builtin(name, expression, callee, arguments, slots);
-            }
-            // A call on a closure value: the typed machinery reads the
-            // captured slots at the call site (the leading arguments)
-            // and parses the visible argument list.
-            if matches!(self.names.get(name), Some(&(_, _, Type::Closure(_)))) {
-                self.seek_scalar_offset(callee.range.end);
-                let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
-                self.seek_scalar_offset(expression.range.end);
-                return Ok((value, ty));
-            }
-            if let Some(&(slot, mutable, ty)) = self.names.get(name)
-                && let Type::Struct(env_sid) | Type::StructRef(env_sid) | Type::StructMut(env_sid) = ty
-                && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
-            {
-                self.seek_scalar_offset(callee.range.start);
-                if self.moved.contains(&slot) {
-                    return Err(moved_value_hint(self.binding_label(
-                        self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
-                        slot,
-                    )));
-                }
-                let (line, column) = self.position();
-                let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
-                let consume_once = env.kind == CallableKind::FnOnce || self.fn_once_slots.contains(&slot);
-                if consume_once {
-                    self.moved.insert(slot);
-                }
-                let env_arg = match env.kind {
-                    CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
-                    CallableKind::FnMut => {
-                        if !mutable && matches!(ty, Type::Struct(_)) {
-                            return Err(self.error_at(callee.range.start, &format!("cannot call FnMut closure '{name}' because it is not declared 'var'")));
-                        }
-                        Argument::Borrow(slot, matches!(ty, Type::Struct(_)))
-                    }
-                    CallableKind::FnOnce => {
-                        self.check_variable_move(slot)?;
-                        Argument::Value(Expr::Variable(slot, ty, line, column))
-                    }
-                };
-                args.insert(0, env_arg);
-                self.seek_scalar_offset(expression.range.end);
-                return Ok((Expr::Call(env.wrapper_fn_id, args, ret), ret));
-            }
-            // A call through a function-typed value: the binding's
-            // slot names the pointer the caller passed (ADR-0189).
-            if let Some(&(slot, _, Type::Fn(sig))) = self.names.get(name) {
-                if self.moved.contains(&slot) {
-                    return Err(moved_value_hint(self.binding_label(
-                        self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
-                        slot,
-                    )));
-                }
-                if self.fn_once_slots.contains(&slot) {
-                    self.moved.insert(slot);
-                }
-                let (params, ret) = self.ctx.fn_sig(sig);
-                // Borrow arguments forwarded through a function value:
-                // the shared argument lowering already applies the
-                // classify rules and the statement-scoped borrow
-                // registers, so a full-arity call lowers here. A shape
-                // it does not cover keeps the typed delegation below.
-                if arguments.len() == params.len()
-                    && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))
-                {
-                    let mut nodes_left = 128;
-                    let mut effects = SharedExpressionEffects::default();
-                    if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) {
-                        self.commit_shared_effects(effects);
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((Expr::FnCall(slot, args, ret, sig), ret));
-                    }
-                    // The helper refused a shape it cannot answer; a
-                    // same-slot borrow in one statement is the typed
-                    // route's rejection, so report it here.
-                    let mut borrows: Vec<(usize, String, usize, bool)> = Vec::new();
-                    for argument in arguments {
-                        if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
-                            && let Some(&(argument_slot, ..)) = self.names.get(name) {
-                                if let Some((_, earlier_name, earlier_at, earlier_mutable)) = borrows.iter().find(|(slot, ..)| *slot == argument_slot) {
-                                    let (subject, at) = if *earlier_name == *name {
-                                        (name.clone(), name_range.start)
-                                    } else {
-                                        (earlier_name.clone(), *earlier_at)
-                                    };
-                                    let message = if *mutable || *earlier_mutable {
-                                        format!("cannot borrow '{subject}' mutably while it is borrowed in this statement")
-                                    } else {
-                                        format!("cannot borrow '{subject}' while it is mutably borrowed in this statement")
-                                    };
-                                    return Err(self.error_at(at, &message));
-                                }
-                                borrows.push((argument_slot, name.clone(), name_range.start, *mutable));
-                            }
-                    }
-                }
-                // A borrow argument the shared lowering refused can
-                // still be a typed diagnostic (an alias of the same
-                // slot in one statement); delegate the whole call,
-                // bounded by the following operator.
-                if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
-                    self.seek_scalar_offset(expression.range.start);
-                    let parsed = self.unsupported_expression()?;
-                    self.seek_scalar_offset(expression.range.end);
-                    return Ok(parsed);
-                }
-                let (args, ret) = self.lower_fn_sig_call_args(name, sig, expression, arguments, slots)?;
-                self.seek_scalar_offset(expression.range.end);
-                return Ok((Expr::FnCall(slot, args, ret, sig), ret));
-            }
+        if let Some((value, ty)) = self.lower_scalar_atom_call(expression, slots)? {
+            return Ok((value, ty));
         }
         let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
             let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
@@ -1381,6 +1270,133 @@ impl<'a> Parser<'a> {
         let args = self.lower_value_arguments(name, arguments, &params, slots)?;
         self.seek_scalar_offset(expression.range.end);
         Ok((Expr::Call(id, args, ret), ret))
+    }
+
+    fn lower_scalar_atom_call(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Call { callee, arguments } = &expression.kind else {
+            unreachable!("lower_scalar_atom_call is only called for a call expression")
+        };
+        let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
+            return Ok(None);
+        };
+        if resolved_builtin(name) {
+            return self.lower_resolved_builtin(name, expression, callee, arguments, slots).map(Some);
+        }
+        // A call on a closure value: the typed machinery reads the
+        // captured slots at the call site (the leading arguments)
+        // and parses the visible argument list.
+        if matches!(self.names.get(name), Some(&(_, _, Type::Closure(_)))) {
+            self.seek_scalar_offset(callee.range.end);
+            let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok(Some((value, ty)));
+        }
+        if let Some(&(slot, mutable, ty)) = self.names.get(name)
+            && let Type::Struct(env_sid) | Type::StructRef(env_sid) | Type::StructMut(env_sid) = ty
+            && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
+        {
+            self.seek_scalar_offset(callee.range.start);
+            if self.moved.contains(&slot) {
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
+                    slot,
+                )));
+            }
+            let (line, column) = self.position();
+            let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
+            let consume_once = env.kind == CallableKind::FnOnce || self.fn_once_slots.contains(&slot);
+            if consume_once {
+                self.moved.insert(slot);
+            }
+            let env_arg = match env.kind {
+                CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
+                CallableKind::FnMut => {
+                    if !mutable && matches!(ty, Type::Struct(_)) {
+                        return Err(self.error_at(callee.range.start, &format!("cannot call FnMut closure '{name}' because it is not declared 'var'")));
+                    }
+                    Argument::Borrow(slot, matches!(ty, Type::Struct(_)))
+                }
+                CallableKind::FnOnce => {
+                    self.check_variable_move(slot)?;
+                    Argument::Value(Expr::Variable(slot, ty, line, column))
+                }
+            };
+            args.insert(0, env_arg);
+            self.seek_scalar_offset(expression.range.end);
+            return Ok(Some((Expr::Call(env.wrapper_fn_id, args, ret), ret)));
+        }
+        // A call through a function-typed value: the binding's
+        // slot names the pointer the caller passed (ADR-0189).
+        if let Some(&(slot, _, Type::Fn(sig))) = self.names.get(name) {
+            if self.moved.contains(&slot) {
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
+                    slot,
+                )));
+            }
+            if self.fn_once_slots.contains(&slot) {
+                self.moved.insert(slot);
+            }
+            let (params, ret) = self.ctx.fn_sig(sig);
+            // Borrow arguments forwarded through a function value:
+            // the shared argument lowering already applies the
+            // classify rules and the statement-scoped borrow
+            // registers, so a full-arity call lowers here. A shape
+            // it does not cover keeps the typed delegation below.
+            if arguments.len() == params.len()
+                && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))
+            {
+                let mut nodes_left = 128;
+                let mut effects = SharedExpressionEffects::default();
+                if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) {
+                    self.commit_shared_effects(effects);
+                    self.seek_scalar_offset(expression.range.end);
+                    return Ok(Some((Expr::FnCall(slot, args, ret, sig), ret)));
+                }
+                // The helper refused a shape it cannot answer; a
+                // same-slot borrow in one statement is the typed
+                // route's rejection, so report it here.
+                let mut borrows: Vec<(usize, String, usize, bool)> = Vec::new();
+                for argument in arguments {
+                    if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
+                        && let Some(&(argument_slot, ..)) = self.names.get(name) {
+                            if let Some((_, earlier_name, earlier_at, earlier_mutable)) = borrows.iter().find(|(slot, ..)| *slot == argument_slot) {
+                                let (subject, at) = if *earlier_name == *name {
+                                    (name.clone(), name_range.start)
+                                } else {
+                                    (earlier_name.clone(), *earlier_at)
+                                };
+                                let message = if *mutable || *earlier_mutable {
+                                    format!("cannot borrow '{subject}' mutably while it is borrowed in this statement")
+                                } else {
+                                    format!("cannot borrow '{subject}' while it is mutably borrowed in this statement")
+                                };
+                                return Err(self.error_at(at, &message));
+                            }
+                            borrows.push((argument_slot, name.clone(), name_range.start, *mutable));
+                        }
+                }
+            }
+            // A borrow argument the shared lowering refused can
+            // still be a typed diagnostic (an alias of the same
+            // slot in one statement); delegate the whole call,
+            // bounded by the following operator.
+            if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
+                self.seek_scalar_offset(expression.range.start);
+                let parsed = self.unsupported_expression()?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok(Some(parsed));
+            }
+            let (args, ret) = self.lower_fn_sig_call_args(name, sig, expression, arguments, slots)?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok(Some((Expr::FnCall(slot, args, ret, sig), ret)));
+        }
+        Ok(None)
     }
 
     pub(super) fn lower_shared_chain_call(
