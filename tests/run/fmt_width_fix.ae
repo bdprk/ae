@@ -1,0 +1,57 @@
+// Regression test for SA-7: multi-byte fill width in std/std/fmt.ae.
+// Verifies single-byte ASCII fill, multi-byte ASCII fill, and multi-byte UTF-8
+// fill do not overshoot `width` in `pad_left` and `pad_right`.
+use "../../std/std/fmt.ae";
+
+fn main() {
+    // Single-byte ASCII fill (unchanged behavior).
+    assert(pad_left("7", 3, "0") == "007");
+    assert(pad_left("abc", 3, "0") == "abc");
+    assert(pad_left("x", 5, " ") == "    x");
+    assert(pad_right("7", 3, ".") == "7..");
+    assert(pad_right("abc", 2, ".") == "abc");
+    assert(pad_left("x", 4, "") == "x");
+    print("single-byte");
+
+    // Multi-byte ASCII fill: exact fit, non-divisible width, and fill wider than gap.
+    let ml_exact = pad_left("a", 5, "xy");
+    assert(ml_exact == "xyxya");
+    assert(len(ml_exact) == 5);
+
+    let mr_exact = pad_right("a", 5, "xy");
+    assert(mr_exact == "axyxy");
+    assert(len(mr_exact) == 5);
+
+    let ml_rem = pad_left("a", 6, "xy");
+    assert(ml_rem == "xyxya");
+    assert(len(ml_rem) <= 6);
+
+    let mr_rem = pad_right("a", 6, "xy");
+    assert(mr_rem == "axyxy");
+    assert(len(mr_rem) <= 6);
+
+    assert(pad_left("ab", 3, "xyz") == "ab");
+    assert(pad_right("ab", 3, "xyz") == "ab");
+    print("multi-byte ascii");
+
+    // Multi-byte UTF-8 fill ("─" is 3 bytes).
+    let ul_exact = pad_left("a", 7, "─");
+    assert(ul_exact == "──a");
+    assert(len(ul_exact) == 7);
+
+    let ur_exact = pad_right("a", 7, "─");
+    assert(ur_exact == "a──");
+    assert(len(ur_exact) == 7);
+
+    let ul_rem = pad_left("a", 6, "─");
+    assert(ul_rem == "─a");
+    assert(len(ul_rem) == 4);
+
+    let ur_rem = pad_right("a", 6, "─");
+    assert(ur_rem == "a─");
+    assert(len(ur_rem) == 4);
+
+    assert(pad_left("a", 3, "─") == "a");
+    assert(pad_right("a", 3, "─") == "a");
+    print("multi-byte utf8");
+}
