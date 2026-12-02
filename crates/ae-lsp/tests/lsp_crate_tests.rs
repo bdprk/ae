@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use ae_lsp::{
-    CancelToken, JsonErrorKind, JsonValue, LineIndex, LspSession, Position, Range, SessionError,
-    TextDocumentContentChangeEvent,
+    CancelToken, JsonErrorKind, JsonValue, LineIndex, LspSession, LspSymbolKind, Position, Range,
+    SessionError, TextDocumentContentChangeEvent,
 };
 use ae_query::{QueryKey, QueryKind};
 
@@ -273,4 +273,185 @@ fn cancel_token_aborts_stale_queries_and_close_removes_document() {
         session.diagnostics(uri, &active),
         Err(SessionError::UnknownDocument(uri.to_owned()))
     );
+}
+
+#[test]
+fn position_empty_text_and_range_clamping_roundtrips() {
+    let empty = "";
+    let empty_idx = LineIndex::new(empty);
+    assert_eq!(empty_idx.line_count(), 1);
+    assert_eq!(empty_idx.offset_to_position(empty, 0), Position::new(0, 0));
+    assert_eq!(empty_idx.offset_to_position(empty, 42), Position::new(0, 0));
+    assert_eq!(empty_idx.position_to_offset(empty, Position::new(0, 0)), 0);
+    assert_eq!(empty_idx.position_to_offset(empty, Position::new(5, 9)), 0);
+    assert_eq!(
+        empty_idx.range_to_offsets(empty, Range::new(Position::new(2, 3), Position::new(0, 1))),
+        0..0
+    );
+
+    // Inverted ranges clamp without panicking and remain non-inverted.
+    let text = "a😀b\nc";
+    let idx = LineIndex::new(text);
+    let inverted = Range::new(Position::new(1, 1), Position::new(0, 1));
+    assert_eq!(idx.range_to_offsets(text, inverted), 8..8);
+    assert_eq!(
+        idx.offsets_to_range(text, 6..1),
+        Range::new(Position::new(0, 4), Position::new(0, 4))
+    );
+    // Round-trip every valid char boundary in text.
+    for (byte_idx, _) in text.char_indices() {
+        let pos = idx.offset_to_position(text, byte_idx);
+        assert_eq!(idx.position_to_offset(text, pos), byte_idx);
+    }
+}
+
+#[test]
+fn json_lowercase_surrogates_truncated_pair_and_integer_bounds() {
+    let lower = JsonValue::parse(r#""\ud83d\ude80""#).expect("lowercase surrogate pair");
+    assert_eq!(lower.as_str(), Some("🚀"));
+
+    let truncated = JsonValue::parse(r#""\uD83D\u12""#).expect_err("truncated low surrogate");
+    assert_eq!(truncated.kind, JsonErrorKind::InvalidEscape);
+
+    // 2^63 cannot be represented as i64; as_i64 must reject it instead of saturating.
+    let two_pow_63 = JsonValue::Number(9_223_372_036_854_775_808.0);
+    assert_eq!(two_pow_63.as_i64(), None);
+
+    // 2^64 cannot be represented as u64; as_u64 must reject it instead of saturating.
+    let two_pow_64 = JsonValue::Number(18_446_744_073_709_551_616.0);
+    assert_eq!(two_pow_64.as_u64(), None);
+}
+
+#[test]
+fn public_signature_edit_invalidates_dependents_and_updates_interface_hash() {
+    let mut session = LspSession::new();
+    let lib_uri = "file:///lib.ae";
+    let app_uri = "file:///app.ae";
+
+    let lib_v1 = "pub fn helper() -> i64 {\n    return 1;\n}\n";
+    let app_src = "use lib;\npub fn main() -> i64 {\n    return 0;\n}\n";
+
+    session.did_open(lib_uri, 1, lib_v1);
+    session.did_open(app_uri, 1, app_src);
+    session
+        .register_import(app_uri, lib_uri)
+        .expect("register import edge");
+
+    let cancel = CancelToken::new();
+    let fp_v1 = session
+        .interface_fingerprint(lib_uri, &cancel)
+        .expect("initial lib interface fp");
+    assert_eq!(session.last_interface_fingerprint(lib_uri), Some(fp_v1));
+
+    let check_v1 = session
+        .check_with_cancel(app_uri, &cancel)
+        .expect("initial app check");
+    assert_eq!(session.recompute_count(app_uri, QueryKind::CheckFile), Some(1));
+
+    // Private body edit preserves interface fingerprint and does not recompute app.
+    session
+        .did_change(
+            lib_uri,
+            2,
+            &[TextDocumentContentChangeEvent::incremental(
+                Range::new(Position::new(1, 11), Position::new(1, 12)),
+                "42",
+            )],
+        )
+        .expect("private body edit");
+    let fp_v2 = session
+        .interface_fingerprint(lib_uri, &cancel)
+        .expect("post-body-edit interface fp");
+    assert_eq!(fp_v1, fp_v2);
+    let _ = session
+        .check_with_cancel(app_uri, &cancel)
+        .expect("app check after private body edit");
+    assert_eq!(session.recompute_count(app_uri, QueryKind::CheckFile), Some(1));
+
+    // Public signature edit (helper -> helper_v2) changes interface fingerprint & invalidates app.
+    session
+        .did_change(
+            lib_uri,
+            3,
+            &[TextDocumentContentChangeEvent::incremental(
+                Range::new(Position::new(0, 7), Position::new(0, 13)),
+                "helper_v2",
+            )],
+        )
+        .expect("public signature edit");
+    assert_eq!(session.last_interface_fingerprint(lib_uri), None);
+    let fp_v3 = session
+        .interface_fingerprint(lib_uri, &cancel)
+        .expect("post-sig-edit interface fp");
+    assert_ne!(fp_v2, fp_v3);
+    let check_v3 = session
+        .check_with_cancel(app_uri, &cancel)
+        .expect("app check after public signature edit");
+    assert_ne!(check_v1.fingerprint, check_v3.fingerprint);
+    assert_eq!(session.recompute_count(app_uri, QueryKind::CheckFile), Some(2));
+}
+
+#[test]
+fn malformed_buffer_symbols_and_close_reopen_invalidation() {
+    let mut session = LspSession::new();
+    let uri = "file:///malformed.ae";
+    let cancel = CancelToken::new();
+
+    // Malformed buffer with surrogate-pair emoji comment and broken declaration.
+    session.did_open(
+        uri,
+        1,
+        "// 😀\npub fn ok() -> i64 {\n    return 1;\n}\nfn broken(\n",
+    );
+
+    let diags = session
+        .diagnostics(uri, &cancel)
+        .expect("malformed buffer yields diagnostics without panicking");
+    assert!(!diags.is_empty());
+    assert!(session.last_interface_fingerprint(uri).is_some());
+
+    let symbols = session
+        .document_symbols(uri, &cancel)
+        .expect("document_symbols succeeds on partial/malformed buffer");
+    assert!(
+        symbols
+            .iter()
+            .any(|s| s.name == "ok" && s.kind == LspSymbolKind::Function && s.public)
+    );
+
+    // Out-of-range incremental edit clamps cleanly without panicking.
+    session
+        .did_change(
+            uri,
+            2,
+            &[TextDocumentContentChangeEvent::incremental(
+                Range::new(Position::new(99, 99), Position::new(99, 99)),
+                "}\n",
+            )],
+        )
+        .expect("out-of-bounds edit clamps cleanly");
+
+    // Closing clears open-document state and tracked interface hash.
+    assert!(session.did_close(uri));
+    assert_eq!(session.last_interface_fingerprint(uri), None);
+    assert_eq!(
+        session.document_symbols(uri, &cancel),
+        Err(SessionError::UnknownDocument(uri.to_owned()))
+    );
+    assert_eq!(
+        session.interface_fingerprint(uri, &cancel),
+        Err(SessionError::UnknownDocument(uri.to_owned()))
+    );
+
+    // Reopening with clean content invalidates previous malformed diagnostics.
+    session.did_open(uri, 1, "pub fn clean() {}\n");
+    let clean_diags = session
+        .diagnostics(uri, &cancel)
+        .expect("reopened clean buffer diagnostics");
+    assert!(clean_diags.is_empty());
+    let clean_symbols = session
+        .document_symbols(uri, &cancel)
+        .expect("reopened clean buffer symbols");
+    assert_eq!(clean_symbols.len(), 1);
+    assert_eq!(clean_symbols[0].name, "clean");
 }
