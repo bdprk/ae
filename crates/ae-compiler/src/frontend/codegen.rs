@@ -300,71 +300,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         Expr::FloatLit(x) => Emitted::value(c_float_literal(*x), Type::Float(FloatTy::F64)),
         Expr::CharLit(c) => Emitted::value(format!("UINT32_C({})", *c as u32), Type::Char),
         Expr::Unit => Emitted::value(String::new(), Type::Unit),
-        Expr::IntMethod(kind, receiver, arg, result_ty, _, _) => {
-            let recv = emit_expr(receiver, out, next, false, ctx);
-            let Type::Int(width) = recv.ty else { unreachable!("IntMethod receiver must be integer") };
-            let w = width.name();
-            let rhs = arg.as_ref().map(|a| emit_expr(a, out, next, false, ctx));
-            let id = *next;
-            *next += 1;
-            match kind {
-                IntMethodKind::WrappingAdd
-                | IntMethodKind::WrappingSub
-                | IntMethodKind::WrappingMul
-                | IntMethodKind::WrappingNeg
-                | IntMethodKind::SaturatingAdd
-                | IntMethodKind::SaturatingSub
-                | IntMethodKind::SaturatingMul => {
-                    let prefix = match kind {
-                        IntMethodKind::WrappingAdd => "ae_wrap_add",
-                        IntMethodKind::WrappingSub => "ae_wrap_sub",
-                        IntMethodKind::WrappingMul => "ae_wrap_mul",
-                        IntMethodKind::WrappingNeg => "ae_wrap_neg",
-                        IntMethodKind::SaturatingAdd => "ae_sat_add",
-                        IntMethodKind::SaturatingSub => "ae_sat_sub",
-                        IntMethodKind::SaturatingMul => "ae_sat_mul",
-                        _ => unreachable!(),
-                    };
-                    if let Some(r) = rhs {
-                        out.push_str(&format!("    {}t{id} = {prefix}_{w}({}, {});\n", result_ty.c_temp(ctx), recv.text, r.text));
-                    } else {
-                        out.push_str(&format!("    {}t{id} = {prefix}_{w}({});\n", result_ty.c_temp(ctx), recv.text));
-                    }
-                }
-                IntMethodKind::CheckedAdd
-                | IntMethodKind::CheckedSub
-                | IntMethodKind::CheckedMul
-                | IntMethodKind::CheckedDiv
-                | IntMethodKind::CheckedRem
-                | IntMethodKind::CheckedNeg => {
-                    let Type::Enum(_, eid) = *result_ty else { unreachable!("checked_* must return Option[T]") };
-                    let prefix = match kind {
-                        IntMethodKind::CheckedAdd => "ae_opt_add",
-                        IntMethodKind::CheckedSub => "ae_opt_sub",
-                        IntMethodKind::CheckedMul => "ae_opt_mul",
-                        IntMethodKind::CheckedDiv => "ae_opt_div",
-                        IntMethodKind::CheckedRem => "ae_opt_mod",
-                        IntMethodKind::CheckedNeg => "ae_opt_neg",
-                        _ => unreachable!(),
-                    };
-                    let val_id = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {} r{val_id} = 0;\n", width.c_name()));
-                    out.push_str(&format!("    ae_e{eid} t{id};\n"));
-                    let call = if let Some(r) = rhs {
-                        format!("{prefix}_{w}({}, {}, &r{val_id})", recv.text, r.text)
-                    } else {
-                        format!("{prefix}_{w}({}, &r{val_id})", recv.text)
-                    };
-                    out.push_str(&format!("    if ({call}) {{\n"));
-                    out.push_str(&format!("        t{id} = (ae_e{eid}){{ AE_E{eid}_0, {{ .v0 = {{ r{val_id} }} }} }};\n"));
-                    out.push_str("    } else {\n");
-                    out.push_str(&format!("        t{id} = (ae_e{eid}){{ AE_E{eid}_1 }};\n"));
-                    out.push_str("    }\n");
-                }
-            }
-            Emitted { text: format!("t{id}"), ty: *result_ty, owned: false, moves: Vec::new(), materialized: true }
-        }
+        Expr::IntMethod(..) => emit_int_method_expr(expr, out, next, moving, ctx),
         Expr::ScalarCast(..) => emit_scalar_cast_expr(expr, out, next, moving, ctx),
         Expr::ToF64(value, line, column) => {
             let t = emit_expr(value, out, next, false, ctx);
@@ -432,49 +368,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             };
             return emit_call_and_cleanup(&callee, args, *ret, out, next, ctx);
         }
-        Expr::VecLit(values, vector_ty, line, column) => {
-            let t = *next; *next += 1;
-            let elem_ty = match *vector_ty {
-                Type::Vector(id) => ctx.vector_elem(id),
-                _ => Type::Int(IntTy::I64),
-            };
-            let is_gvec = matches!(*vector_ty, Type::Vector(id) if c_output::vector_family(ctx, id) == "ae_gvec");
-            if is_gvec {
-                let c_elem = c_output::c_type_field(elem_ty, ctx);
-                let drop_fn = match *vector_ty {
-                    Type::Vector(id) => c_output::gvec_drop_expr(ctx, id, ctx.structs, ctx.enums),
-                    _ => "NULL".to_owned(),
-                };
-                out.push_str(&format!("    ae_gvec t{t} = ae_gvec_new((int64_t)sizeof({c_elem}), {drop_fn}, {line}, {column});\n"));
-                let moving = is_owned_type(elem_ty, ctx.structs, ctx.enums);
-                for value in values {
-                    let element = emit_expr(value, out, next, moving, ctx);
-                    let e = *next; *next += 1;
-                    out.push_str(&format!("    {c_elem} t{e} = {};\n", element.text));
-                    out.push_str(&format!("    ae_gvec_push(&t{t}, &t{e}, {line}, {column});\n"));
-                    null_moves(out, &element.moves, ctx);
-                }
-            } else if elem_ty == Type::String {
-                // A string literal vector: elements that are views are copied
-                // into the vector, owned strings move in (ADR-0235).
-                out.push_str(&format!("    ae_strvec t{t} = ae_strvec_new({line}, {column});\n"));
-                for value in values {
-                    let view = string_expr_is_view(value);
-                    let element = emit_expr(value, out, next, !view, ctx);
-                    let text = if view {
-                        format!("ae_str_copy_view(AE_VIEW({}), {line}, {column})", element.text)
-                    } else {
-                        element.text.clone()
-                    };
-                    out.push_str(&format!("    ae_strvec_push(&t{t}, {text}, {line}, {column});\n"));
-                    null_moves(out, &element.moves, ctx);
-                }
-            } else {
-                // Only the string family has its own literal form left.
-                unreachable!("vector literal family: every non-string element uses ae_gvec")
-            }
-            Emitted { text: format!("t{t}"), ty: *vector_ty, owned: true, moves: Vec::new(), materialized: true }
-        }
+        Expr::VecLit(..) => emit_vec_lit_expr(expr, out, next, moving, ctx),
         Expr::VecIndex(id, index, line, col, by_ref, elem_ty) => {
             let check = if *by_ref {
                 format!("if (!v{id}->data) ae_fail(\"use of moved vector\", {line}, {col});")
@@ -488,37 +382,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             let get = format!("(*((const {c_elem} *)ae_gvec_at({ptr_recv}, {}, {line}, {col})))", i.text);
             Emitted { text: get, ty: *elem_ty, owned: false, moves: i.moves, materialized: true }
         }
-        Expr::VecIndexOf(base, index, line, col, elem_ty) => {
-            // An element read through a field receiver (`r.cells[0]`). The
-            // base is an lvalue, so the pointer accessors take its address;
-            // the by-value accessors copy the vector header. A deref-chain
-            // base (ADR-0245) is already the borrow pointer: access through
-            // it directly.
-            let b = emit_expr(base, out, next, false, ctx);
-            let view_ptr = matches!(b.ty, Type::VectorRef(_));
-            let guard = if view_ptr {
-                format!("if (!({})->data) ae_fail(\"use of moved vector\", {line}, {col});\n", b.text)
-            } else {
-                format!("    if (!({}).data) ae_fail(\"use of moved vector\", {line}, {col});\n", b.text)
-            };
-            out.push_str(&guard);
-            let i = emit_expr(index, out, next, false, ctx);
-            let ptr = if view_ptr { b.text.clone() } else { format!("&({})", b.text) };
-            let get = if *elem_ty == Type::String {
-                format!("(*ae_strvec_get_const({ptr}, {}, {line}, {col}))", i.text)
-            } else {
-                let c_elem = c_output::c_type_field(*elem_ty, ctx);
-                format!("(*((const {c_elem} *)ae_gvec_at({ptr}, {}, {line}, {col})))", i.text)
-            };
-            // A String element borrows the vector's bytes: the bound value
-            // is a view (an owned-shape copy would double-release).
-            let (text, ty) = if *elem_ty == Type::String {
-                (format!("AE_VIEW({get})"), Type::StrView)
-            } else {
-                (get, *elem_ty)
-            };
-            Emitted { text, ty, owned: false, moves: i.moves, materialized: true }
-        }
+        Expr::VecIndexOf(..) => emit_vec_index_of_expr(expr, out, next, moving, ctx),
         Expr::SliceOf(slot, source, elem, line, col) => {
             // ADR-0236: the fat pointer is built at the call site. A vector
             // hands its storage; an array is already a pointer plus its
@@ -1011,37 +875,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if p.owned { drop_owned_temp(out, &p, ctx); }
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
-        Expr::ReadFileBytes(path, offset, limit, ty, line, col) => {
-            let p = emit_expr(path, out, next, false, ctx);
-            let o = emit_expr(offset, out, next, false, ctx);
-            let l = emit_expr(limit, out, next, false, ctx);
-            let id = *next; *next += 1;
-            let emitted = match ty {
-                Type::Enum(_, eid) => {
-                    // The try form builds the enum in place: the error string
-                    // is a static message from the runtime (never released),
-                    // and the byte vector moves into the Ok variant (on the
-                    // Err path it is the empty vector the runtime produced).
-                    let chunk = id;
-                    let err = id + 1;
-                    let _ = next; *next += 2;
-                    out.push_str(&format!(
-                        "    ae_gvec t{chunk};\n    const char *t{err} = ae_read_file_bytes_into({p}.ptr, {o}, {l}, &t{chunk});\n",
-                        chunk = chunk, err = err, p = p.text, o = o.text, l = l.text));
-                    let result_id = *next; *next += 1;
-                    out.push_str(&format!(
-                        "    {}t{result_id} = t{err} ? (ae_e{eid}) {{ AE_BYTES_ERR, {{ .v1 = {{ ae_str_from(t{err}, {line}, {col}) }} }} }} : (ae_e{eid}) {{ AE_BYTES_OK, {{ .v0 = {{ t{chunk} }} }} }};\n",
-                        ty.c_temp(ctx), eid = eid, err = err, chunk = chunk, line = line, col = col));
-                    Emitted { text: format!("t{result_id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
-                }
-                _ => {
-                    out.push_str(&format!("    ae_gvec t{id} = ae_read_file_bytes({p}.ptr, {o}, {l}, {line}, {col});\n", id = id, p = p.text, o = o.text, l = l.text, line = line, col = col));
-                    Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
-                }
-            };
-            if p.owned { drop_owned_temp(out, &p, ctx); }
-            emitted
-        }
+        Expr::ReadFileBytes(..) => emit_read_file_bytes_expr(expr, out, next, moving, ctx),
         Expr::TryWriteFile(path, content, ty, line, col) => {
             let p = emit_expr(path, out, next, false, ctx);
             let c = emit_expr(content, out, next, false, ctx);
@@ -1256,37 +1090,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             if k.owned { drop_owned_temp(out, &k, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
         }
-        Expr::MapInc(place, key, delta, line, col) => {
-            let k = emit_expr(key, out, next, false, ctx);
-            let d = emit_expr(delta, out, next, false, ctx);
-            let id = *next; *next += 1;
-            // The reader rejects map_inc on a string-valued map, so only the
-            // two additive families reach the emitter.
-            let (inc_fn, c_ty, ty) = if place.f64_value() {
-                ("ae_mapf_inc", "double", Type::Float(FloatTy::F64))
-            } else {
-                ("ae_map_inc", "int64_t", Type::Int(IntTy::I64))
-            };
-            // The mutating calls take a mutable header; a borrow place is
-            // spelled const (the view's release rules), so the mutability
-            // the language already gates (the `var` binding check) is
-            // restored with an explicit cast.
-            let inc_recv = match place {
-                MapPlace::Pointer(expr, _) => {
-                    let e = emit_expr(expr, out, next, false, ctx);
-                    format!("({} *){}", place.family(), e.text)
-                }
-                _ => if place.by_ref() {
-                    format!("&{}", place.text())
-                } else {
-                    format!("({} *){}", place.family(), place.text())
-                },
-            };
-            out.push_str(&format!("    {c_ty} t{id} = {inc_fn}({inc_recv}, AE_VIEW({}), {}, {line}, {col});\n", k.text, d.text));
-            if d.owned { drop_owned_temp(out, &d, ctx); }
-            if k.owned { drop_owned_temp(out, &k, ctx); }
-            Emitted { text: format!("t{id}"), ty, owned: false, moves: Vec::new(), materialized: true }
-        }
+        Expr::MapInc(..) => emit_map_inc_expr(expr, out, next, moving, ctx),
         Expr::MapRemove(place, key, line, col) => {
             let k = emit_expr(key, out, next, false, ctx);
             let id = *next; *next += 1;
@@ -1424,54 +1228,7 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
         // the platform thread through one spelling; a NULL native handle
         // means the spawn machinery ran out of memory, fatal like every
         // other allocation failure.
-        Expr::Spawn(slots, callable, tid, line, column) => {
-            let (entry, ctx_ty, fn_member, borrow_captures) = match &**callable {
-                Expr::ClosureLit(cid) | Expr::Variable(_, Type::Closure(cid), ..) => {
-                    let fn_id = ctx.closure_fn_id(*cid);
-                    let borrows = ctx.closure_borrow_captures(*cid);
-                    (format!("ae_thread_entry_{fn_id}"), format!("ae_thread_ctx_{fn_id}"), None, borrows)
-                }
-                // The function value rides the context: the trampoline calls
-                // through the packaged pointer.
-                Expr::Variable(_, Type::Fn(sig), ..) =>
-                    (format!("ae_thread_entry_f{sig}"), format!("ae_thread_fncall_{sig}"), Some(callable.clone()), Vec::new()),
-                other => unreachable!("spawn callable shape: {other:?}"),
-            };
-            let t = *next; *next += 1;
-            out.push_str(&format!("    {ctx_ty} *ctx{t} = ae_alloc(sizeof({ctx_ty}), {line}, {column});\n"));
-            let mut moves = Vec::new();
-            for (index, slot) in slots.iter().enumerate() {
-                let value = emit_expr(slot, out, next, true, ctx);
-                moves.extend(value.moves);
-                out.push_str(&format!("    ctx{t}->f{index} = {};\n", value.text));
-            }
-            // The borrow captures read the caller's storage through the
-            // read-only forms the closure's own parameters carry; the join
-            // proof (ADR-0215) guarantees the storage outlives the reads.
-            let value_base = slots.len();
-            for (index, (outer_id, hidden)) in borrow_captures.iter().enumerate() {
-                let field = value_base + index;
-                let form = match hidden {
-                    Type::StrView => format!("AE_VIEW(v{outer_id})"),
-                    Type::VectorRef(_) | Type::StructRef(_) => format!("&v{outer_id}"),
-                    other => unreachable!("borrow capture form: {other:?}"),
-                };
-                out.push_str(&format!("    ctx{t}->f{field} = {};
-", form));
-            }
-            if let Some(fn_value) = fn_member {
-                let value = emit_expr(&fn_value, out, next, false, ctx);
-                moves.extend(value.moves);
-                out.push_str(&format!("    ctx{t}->fn = {};\n", value.text));
-            }
-            out.push_str(&format!("    void *native{t} = ae_thread_spawn({entry}, ctx{t});\n"));
-            out.push_str(&format!("    if (!native{t}) ae_fail(\"out of memory\", {line}, {column});\n"));
-            null_moves(out, &moves, ctx);
-            out.push_str(&format!("    ae_thread_slot *t{t} = ae_alloc(sizeof(ae_thread_slot), {line}, {column});\n"));
-            out.push_str(&format!("    t{t}->native = native{t};\n"));
-            out.push_str(&format!("    t{t}->ctx = (void *)ctx{t};\n"));
-            Emitted { text: format!("t{t}"), ty: Type::Thread(*tid), owned: true, moves: Vec::new(), materialized: true }
-        }
+        Expr::Spawn(..) => emit_spawn_expr(expr, out, next, moving, ctx),
         Expr::Wait(handle, ret, line, column) => {
             // The handle moves into wait: the slot and its context are
             // released here, and the return value — the context's first
@@ -1525,139 +1282,8 @@ pub(super) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving:
             out.push_str(&format!("    t{id} = {};\n    }}\n", r.text));
             Emitted { text: format!("t{id}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
         }
-        Expr::Binary(a, op, b, line, column, ty) if *op == Kind::Plus && *ty == Type::String => {
-            // A literal operand is program text, not an owned value: emitting
-            // it as ae_str_from would allocate and free a fresh buffer on
-            // every evaluation only so ae_str_cat could free it again.
-            // The fused helpers copy the literal straight into the result and
-            // consume just the non-literal side. A literal is a pure
-            // expression, so skipping its evaluation changes nothing.
-            let owned_part = |part: &Emitted| if part.owned {
-                part.text.clone()
-            } else {
-                format!("ae_str_copy_view(AE_VIEW({}), {line}, {column})", part.text)
-            };
-            let id = *next; *next += 1;
-            // A `to_string(i64)` on the other side also skips the allocator:
-            // the digits are formatted into a stack buffer that dies with the
-            // expression, so `"k" + to_string(n)` performs one allocation in
-            // total. Same formatter, same value, no owned temporary.
-            let digits_of = |part: &Expr, out: &mut String, next: &mut usize| -> Option<(String, Type)> {
-                if let Expr::ToString(inner, _, _) = part
-                    && matches!(crate::frontend::mir::expr_type(inner, ctx), Type::Int(_))
-                {
-                    let v = emit_expr(inner, out, next, false, ctx);
-                    return Some((v.text, v.ty));
-                }
-                None
-            };
-            if let Expr::StrLit(text, _, _) = a.as_ref() {
-                if let Some((value, vty)) = digits_of(b, out, next) {
-                    if matches!(vty, Type::Int(IntTy::U64 | IntTy::Usize)) {
-                        out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_u64_to_buf((uint64_t)({value}), buf{id}, {line}, {column});\n"));
-                    } else {
-                        out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_int_to_buf({value}, buf{id}, {line}, {column});\n"));
-                    }
-                    out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_buf(\"{text}\", buf{id}, dlen{id}, {line}, {column});\n"));
-                    return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
-                }
-                let r = emit_expr(b, out, next, true, ctx);
-                let right = owned_part(&r);
-                out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_left(\"{text}\", {right}, {line}, {column});\n"));
-                null_moves(out, &r.moves, ctx);
-                return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
-            }
-            if let Expr::StrLit(text, _, _) = b.as_ref() {
-                if let Some((value, vty)) = digits_of(a, out, next) {
-                    if matches!(vty, Type::Int(IntTy::U64 | IntTy::Usize)) {
-                        out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_u64_to_buf((uint64_t)({value}), buf{id}, {line}, {column});\n"));
-                    } else {
-                        out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_int_to_buf({value}, buf{id}, {line}, {column});\n"));
-                    }
-                    out.push_str(&format!("    ae_string t{id} = ae_str_cat_buf_lit(buf{id}, dlen{id}, \"{text}\", {line}, {column});\n"));
-                    return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
-                }
-                let l = emit_expr(a, out, next, true, ctx);
-                let left = owned_part(&l);
-                out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_right({left}, \"{text}\", {line}, {column});\n"));
-                null_moves(out, &l.moves, ctx);
-                return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
-            }
-            let l = emit_expr(a, out, next, true, ctx);
-            let r = emit_expr(b, out, next, true, ctx);
-            // ae_str_cat frees both operands, so only a value this
-            // expression actually owns may be handed over. Views, vec elements
-            // and struct fields are borrows: they are copied instead, and the
-            // borrow stays valid and untouched.
-            let (left, right) = (owned_part(&l), owned_part(&r));
-            out.push_str(&format!("    ae_string t{id} = ae_str_cat({left}, {right}, {line}, {column});\n"));
-            let mut moves = l.moves; moves.extend(r.moves);
-            null_moves(out, &moves, ctx);
-            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
-        }
-        Expr::Binary(a, op, b, line, column, _) => {
-            let l = emit_expr(a, out, next, false, ctx); let r = emit_expr(b, out, next, false, ctx);
-            // f64 arithmetic maps to the C operators: no overflow trapping, no
-            // fast-math, and division goes through a checked helper so `x / 0.0`
-            // is a reported failure instead of a silent infinity (ADR-37).
-            let floating_f64 = l.ty == Type::Float(FloatTy::F64);
-            let floating_f32 = l.ty == Type::Float(FloatTy::F32);
-            let floating = floating_f64 || floating_f32;
-            let suffix = match l.ty {
-                Type::Int(IntTy::I64) => String::new(),
-                Type::Int(width) => format!("_{}", width.name()),
-                _ => String::new(),
-            };
-            let text = match op {
-                Kind::EqEq => format!("{} == {}", l.text, r.text),
-                Kind::NotEq => format!("{} != {}", l.text, r.text),
-                Kind::Less => format!("{} < {}", l.text, r.text),
-                Kind::LessEq => format!("{} <= {}", l.text, r.text),
-                Kind::Greater => format!("{} > {}", l.text, r.text),
-                Kind::GreaterEq => format!("{} >= {}", l.text, r.text),
-                Kind::Plus if floating => format!("{} + {}", l.text, r.text),
-                Kind::Minus if floating => format!("{} - {}", l.text, r.text),
-                Kind::Star if floating => format!("{} * {}", l.text, r.text),
-                Kind::Slash if floating_f32 => format!("ae_f32_div({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Slash if floating_f64 => format!("ae_f64_div({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Plus => format!("ae_add{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Minus => format!("ae_sub{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Star => format!("ae_mul{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Slash => format!("ae_div{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Percent => format!("ae_mod{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                Kind::Pipe => match l.ty {
-                    Type::Int(width) if width != IntTy::I64 => format!("({})({} | {})", width.c_name(), l.text, r.text),
-                    _ => format!("({} | {})", l.text, r.text),
-                },
-                Kind::Caret => match l.ty {
-                    Type::Int(width) if width != IntTy::I64 => format!("({})({} ^ {})", width.c_name(), l.text, r.text),
-                    _ => format!("({} ^ {})", l.text, r.text),
-                },
-                Kind::Amp => match l.ty {
-                    Type::Int(width) if width != IntTy::I64 => format!("({})({} & {})", width.c_name(), l.text, r.text),
-                    _ => format!("({} & {})", l.text, r.text),
-                },
-                Kind::Shl => match l.ty {
-                    // A shift count at or past the width traps (spec/types.md);
-                    // the masked inline form was x86-only wrapping semantics.
-                    Type::Int(IntTy::I64) => format!("ae_shl({}, {}, {line}, {column})", l.text, r.text),
-                    Type::Int(_) => format!("ae_shl{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                    _ => unreachable!(),
-                },
-                Kind::Shr => match l.ty {
-                    Type::Int(IntTy::I64) => format!("ae_shr({}, {}, {line}, {column})", l.text, r.text),
-                    Type::Int(_) => format!("ae_shr{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            };
-            let ty = if matches!(op, Kind::EqEq | Kind::NotEq | Kind::Less | Kind::LessEq | Kind::Greater | Kind::GreaterEq) {
-                Type::Bool
-            } else {
-                l.ty
-            };
-            Emitted { text, ty, owned: false, moves: Vec::new(), materialized: false }
-        }
+        Expr::Binary(_, op, _, _, _, ty) if *op == Kind::Plus && *ty == Type::String => emit_string_concat_expr(expr, out, next, moving, ctx),
+        Expr::Binary(..) => emit_binary_expr(expr, out, next, moving, ctx),
     };
     if emitted.materialized { return emitted; }
     let id = *next; *next += 1;
@@ -1834,6 +1460,468 @@ fn emit_deref_ptr_expr(
         } else {
             Emitted::value(format!("AE_PTR_READ({})", t.text), ty)
         }
+}
+
+fn emit_binary_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::Binary(a, op, b, line, column, _) = expr else {
+        unreachable!("emit_binary_expr is only called for its own expression variant")
+    };
+        let l = emit_expr(a, out, next, false, ctx); let r = emit_expr(b, out, next, false, ctx);
+        // f64 arithmetic maps to the C operators: no overflow trapping, no
+        // fast-math, and division goes through a checked helper so `x / 0.0`
+        // is a reported failure instead of a silent infinity (ADR-37).
+        let floating_f64 = l.ty == Type::Float(FloatTy::F64);
+        let floating_f32 = l.ty == Type::Float(FloatTy::F32);
+        let floating = floating_f64 || floating_f32;
+        let suffix = match l.ty {
+            Type::Int(IntTy::I64) => String::new(),
+            Type::Int(width) => format!("_{}", width.name()),
+            _ => String::new(),
+        };
+        let text = match op {
+            Kind::EqEq => format!("{} == {}", l.text, r.text),
+            Kind::NotEq => format!("{} != {}", l.text, r.text),
+            Kind::Less => format!("{} < {}", l.text, r.text),
+            Kind::LessEq => format!("{} <= {}", l.text, r.text),
+            Kind::Greater => format!("{} > {}", l.text, r.text),
+            Kind::GreaterEq => format!("{} >= {}", l.text, r.text),
+            Kind::Plus if floating => format!("{} + {}", l.text, r.text),
+            Kind::Minus if floating => format!("{} - {}", l.text, r.text),
+            Kind::Star if floating => format!("{} * {}", l.text, r.text),
+            Kind::Slash if floating_f32 => format!("ae_f32_div({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Slash if floating_f64 => format!("ae_f64_div({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Plus => format!("ae_add{suffix}({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Minus => format!("ae_sub{suffix}({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Star => format!("ae_mul{suffix}({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Slash => format!("ae_div{suffix}({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Percent => format!("ae_mod{suffix}({}, {}, {line}, {column})", l.text, r.text),
+            Kind::Pipe => match l.ty {
+                Type::Int(width) if width != IntTy::I64 => format!("({})({} | {})", width.c_name(), l.text, r.text),
+                _ => format!("({} | {})", l.text, r.text),
+            },
+            Kind::Caret => match l.ty {
+                Type::Int(width) if width != IntTy::I64 => format!("({})({} ^ {})", width.c_name(), l.text, r.text),
+                _ => format!("({} ^ {})", l.text, r.text),
+            },
+            Kind::Amp => match l.ty {
+                Type::Int(width) if width != IntTy::I64 => format!("({})({} & {})", width.c_name(), l.text, r.text),
+                _ => format!("({} & {})", l.text, r.text),
+            },
+            Kind::Shl => match l.ty {
+                // A shift count at or past the width traps (spec/types.md);
+                // the masked inline form was x86-only wrapping semantics.
+                Type::Int(IntTy::I64) => format!("ae_shl({}, {}, {line}, {column})", l.text, r.text),
+                Type::Int(_) => format!("ae_shl{suffix}({}, {}, {line}, {column})", l.text, r.text),
+                _ => unreachable!(),
+            },
+            Kind::Shr => match l.ty {
+                Type::Int(IntTy::I64) => format!("ae_shr({}, {}, {line}, {column})", l.text, r.text),
+                Type::Int(_) => format!("ae_shr{suffix}({}, {}, {line}, {column})", l.text, r.text),
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let ty = if matches!(op, Kind::EqEq | Kind::NotEq | Kind::Less | Kind::LessEq | Kind::Greater | Kind::GreaterEq) {
+            Type::Bool
+        } else {
+            l.ty
+        };
+        Emitted { text, ty, owned: false, moves: Vec::new(), materialized: false }
+}
+
+fn emit_string_concat_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::Binary(a, _, b, line, column, _) = expr else {
+        unreachable!("emit_string_concat_expr is only called for its own expression variant")
+    };
+        // A literal operand is program text, not an owned value: emitting
+        // it as ae_str_from would allocate and free a fresh buffer on
+        // every evaluation only so ae_str_cat could free it again.
+        // The fused helpers copy the literal straight into the result and
+        // consume just the non-literal side. A literal is a pure
+        // expression, so skipping its evaluation changes nothing.
+        let owned_part = |part: &Emitted| if part.owned {
+            part.text.clone()
+        } else {
+            format!("ae_str_copy_view(AE_VIEW({}), {line}, {column})", part.text)
+        };
+        let id = *next; *next += 1;
+        // A `to_string(i64)` on the other side also skips the allocator:
+        // the digits are formatted into a stack buffer that dies with the
+        // expression, so `"k" + to_string(n)` performs one allocation in
+        // total. Same formatter, same value, no owned temporary.
+        let digits_of = |part: &Expr, out: &mut String, next: &mut usize| -> Option<(String, Type)> {
+            if let Expr::ToString(inner, _, _) = part
+                && matches!(crate::frontend::mir::expr_type(inner, ctx), Type::Int(_))
+            {
+                let v = emit_expr(inner, out, next, false, ctx);
+                return Some((v.text, v.ty));
+            }
+            None
+        };
+        if let Expr::StrLit(text, _, _) = a.as_ref() {
+            if let Some((value, vty)) = digits_of(b, out, next) {
+                if matches!(vty, Type::Int(IntTy::U64 | IntTy::Usize)) {
+                    out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_u64_to_buf((uint64_t)({value}), buf{id}, {line}, {column});\n"));
+                } else {
+                    out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_int_to_buf({value}, buf{id}, {line}, {column});\n"));
+                }
+                out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_buf(\"{text}\", buf{id}, dlen{id}, {line}, {column});\n"));
+                return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
+            }
+            let r = emit_expr(b, out, next, true, ctx);
+            let right = owned_part(&r);
+            out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_left(\"{text}\", {right}, {line}, {column});\n"));
+            null_moves(out, &r.moves, ctx);
+            return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
+        }
+        if let Expr::StrLit(text, _, _) = b.as_ref() {
+            if let Some((value, vty)) = digits_of(a, out, next) {
+                if matches!(vty, Type::Int(IntTy::U64 | IntTy::Usize)) {
+                    out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_u64_to_buf((uint64_t)({value}), buf{id}, {line}, {column});\n"));
+                } else {
+                    out.push_str(&format!("    char buf{id}[24];\n    const int64_t dlen{id} = ae_int_to_buf({value}, buf{id}, {line}, {column});\n"));
+                }
+                out.push_str(&format!("    ae_string t{id} = ae_str_cat_buf_lit(buf{id}, dlen{id}, \"{text}\", {line}, {column});\n"));
+                return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
+            }
+            let l = emit_expr(a, out, next, true, ctx);
+            let left = owned_part(&l);
+            out.push_str(&format!("    ae_string t{id} = ae_str_cat_lit_right({left}, \"{text}\", {line}, {column});\n"));
+            null_moves(out, &l.moves, ctx);
+            return Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true };
+        }
+        let l = emit_expr(a, out, next, true, ctx);
+        let r = emit_expr(b, out, next, true, ctx);
+        // ae_str_cat frees both operands, so only a value this
+        // expression actually owns may be handed over. Views, vec elements
+        // and struct fields are borrows: they are copied instead, and the
+        // borrow stays valid and untouched.
+        let (left, right) = (owned_part(&l), owned_part(&r));
+        out.push_str(&format!("    ae_string t{id} = ae_str_cat({left}, {right}, {line}, {column});\n"));
+        let mut moves = l.moves; moves.extend(r.moves);
+        null_moves(out, &moves, ctx);
+        Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+}
+
+fn emit_spawn_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::Spawn(slots, callable, tid, line, column) = expr else {
+        unreachable!("emit_spawn_expr is only called for its own expression variant")
+    };
+        let (entry, ctx_ty, fn_member, borrow_captures) = match &**callable {
+            Expr::ClosureLit(cid) | Expr::Variable(_, Type::Closure(cid), ..) => {
+                let fn_id = ctx.closure_fn_id(*cid);
+                let borrows = ctx.closure_borrow_captures(*cid);
+                (format!("ae_thread_entry_{fn_id}"), format!("ae_thread_ctx_{fn_id}"), None, borrows)
+            }
+            // The function value rides the context: the trampoline calls
+            // through the packaged pointer.
+            Expr::Variable(_, Type::Fn(sig), ..) =>
+                (format!("ae_thread_entry_f{sig}"), format!("ae_thread_fncall_{sig}"), Some(callable.clone()), Vec::new()),
+            other => unreachable!("spawn callable shape: {other:?}"),
+        };
+        let t = *next; *next += 1;
+        out.push_str(&format!("    {ctx_ty} *ctx{t} = ae_alloc(sizeof({ctx_ty}), {line}, {column});\n"));
+        let mut moves = Vec::new();
+        for (index, slot) in slots.iter().enumerate() {
+            let value = emit_expr(slot, out, next, true, ctx);
+            moves.extend(value.moves);
+            out.push_str(&format!("    ctx{t}->f{index} = {};\n", value.text));
+        }
+        // The borrow captures read the caller's storage through the
+        // read-only forms the closure's own parameters carry; the join
+        // proof (ADR-0215) guarantees the storage outlives the reads.
+        let value_base = slots.len();
+        for (index, (outer_id, hidden)) in borrow_captures.iter().enumerate() {
+            let field = value_base + index;
+            let form = match hidden {
+                Type::StrView => format!("AE_VIEW(v{outer_id})"),
+                Type::VectorRef(_) | Type::StructRef(_) => format!("&v{outer_id}"),
+                other => unreachable!("borrow capture form: {other:?}"),
+            };
+            out.push_str(&format!("    ctx{t}->f{field} = {};
+", form));
+        }
+        if let Some(fn_value) = fn_member {
+            let value = emit_expr(&fn_value, out, next, false, ctx);
+            moves.extend(value.moves);
+            out.push_str(&format!("    ctx{t}->fn = {};\n", value.text));
+        }
+        out.push_str(&format!("    void *native{t} = ae_thread_spawn({entry}, ctx{t});\n"));
+        out.push_str(&format!("    if (!native{t}) ae_fail(\"out of memory\", {line}, {column});\n"));
+        null_moves(out, &moves, ctx);
+        out.push_str(&format!("    ae_thread_slot *t{t} = ae_alloc(sizeof(ae_thread_slot), {line}, {column});\n"));
+        out.push_str(&format!("    t{t}->native = native{t};\n"));
+        out.push_str(&format!("    t{t}->ctx = (void *)ctx{t};\n"));
+        Emitted { text: format!("t{t}"), ty: Type::Thread(*tid), owned: true, moves: Vec::new(), materialized: true }
+}
+
+fn emit_map_inc_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::MapInc(place, key, delta, line, col) = expr else {
+        unreachable!("emit_map_inc_expr is only called for its own expression variant")
+    };
+        let k = emit_expr(key, out, next, false, ctx);
+        let d = emit_expr(delta, out, next, false, ctx);
+        let id = *next; *next += 1;
+        // The reader rejects map_inc on a string-valued map, so only the
+        // two additive families reach the emitter.
+        let (inc_fn, c_ty, ty) = if place.f64_value() {
+            ("ae_mapf_inc", "double", Type::Float(FloatTy::F64))
+        } else {
+            ("ae_map_inc", "int64_t", Type::Int(IntTy::I64))
+        };
+        // The mutating calls take a mutable header; a borrow place is
+        // spelled const (the view's release rules), so the mutability
+        // the language already gates (the `var` binding check) is
+        // restored with an explicit cast.
+        let inc_recv = match place {
+            MapPlace::Pointer(expr, _) => {
+                let e = emit_expr(expr, out, next, false, ctx);
+                format!("({} *){}", place.family(), e.text)
+            }
+            _ => if place.by_ref() {
+                format!("&{}", place.text())
+            } else {
+                format!("({} *){}", place.family(), place.text())
+            },
+        };
+        out.push_str(&format!("    {c_ty} t{id} = {inc_fn}({inc_recv}, AE_VIEW({}), {}, {line}, {col});\n", k.text, d.text));
+        if d.owned { drop_owned_temp(out, &d, ctx); }
+        if k.owned { drop_owned_temp(out, &k, ctx); }
+        Emitted { text: format!("t{id}"), ty, owned: false, moves: Vec::new(), materialized: true }
+}
+
+fn emit_read_file_bytes_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::ReadFileBytes(path, offset, limit, ty, line, col) = expr else {
+        unreachable!("emit_read_file_bytes_expr is only called for its own expression variant")
+    };
+        let p = emit_expr(path, out, next, false, ctx);
+        let o = emit_expr(offset, out, next, false, ctx);
+        let l = emit_expr(limit, out, next, false, ctx);
+        let id = *next; *next += 1;
+        let emitted = match ty {
+            Type::Enum(_, eid) => {
+                // The try form builds the enum in place: the error string
+                // is a static message from the runtime (never released),
+                // and the byte vector moves into the Ok variant (on the
+                // Err path it is the empty vector the runtime produced).
+                let chunk = id;
+                let err = id + 1;
+                let _ = next; *next += 2;
+                out.push_str(&format!(
+                    "    ae_gvec t{chunk};\n    const char *t{err} = ae_read_file_bytes_into({p}.ptr, {o}, {l}, &t{chunk});\n",
+                    chunk = chunk, err = err, p = p.text, o = o.text, l = l.text));
+                let result_id = *next; *next += 1;
+                out.push_str(&format!(
+                    "    {}t{result_id} = t{err} ? (ae_e{eid}) {{ AE_BYTES_ERR, {{ .v1 = {{ ae_str_from(t{err}, {line}, {col}) }} }} }} : (ae_e{eid}) {{ AE_BYTES_OK, {{ .v0 = {{ t{chunk} }} }} }};\n",
+                    ty.c_temp(ctx), eid = eid, err = err, chunk = chunk, line = line, col = col));
+                Emitted { text: format!("t{result_id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+            }
+            _ => {
+                out.push_str(&format!("    ae_gvec t{id} = ae_read_file_bytes({p}.ptr, {o}, {l}, {line}, {col});\n", id = id, p = p.text, o = o.text, l = l.text, line = line, col = col));
+                Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+            }
+        };
+        if p.owned { drop_owned_temp(out, &p, ctx); }
+        emitted
+}
+
+fn emit_vec_index_of_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::VecIndexOf(base, index, line, col, elem_ty) = expr else {
+        unreachable!("emit_vec_index_of_expr is only called for its own expression variant")
+    };
+        // An element read through a field receiver (`r.cells[0]`). The
+        // base is an lvalue, so the pointer accessors take its address;
+        // the by-value accessors copy the vector header. A deref-chain
+        // base (ADR-0245) is already the borrow pointer: access through
+        // it directly.
+        let b = emit_expr(base, out, next, false, ctx);
+        let view_ptr = matches!(b.ty, Type::VectorRef(_));
+        let guard = if view_ptr {
+            format!("if (!({})->data) ae_fail(\"use of moved vector\", {line}, {col});\n", b.text)
+        } else {
+            format!("    if (!({}).data) ae_fail(\"use of moved vector\", {line}, {col});\n", b.text)
+        };
+        out.push_str(&guard);
+        let i = emit_expr(index, out, next, false, ctx);
+        let ptr = if view_ptr { b.text.clone() } else { format!("&({})", b.text) };
+        let get = if *elem_ty == Type::String {
+            format!("(*ae_strvec_get_const({ptr}, {}, {line}, {col}))", i.text)
+        } else {
+            let c_elem = c_output::c_type_field(*elem_ty, ctx);
+            format!("(*((const {c_elem} *)ae_gvec_at({ptr}, {}, {line}, {col})))", i.text)
+        };
+        // A String element borrows the vector's bytes: the bound value
+        // is a view (an owned-shape copy would double-release).
+        let (text, ty) = if *elem_ty == Type::String {
+            (format!("AE_VIEW({get})"), Type::StrView)
+        } else {
+            (get, *elem_ty)
+        };
+        Emitted { text, ty, owned: false, moves: i.moves, materialized: true }
+}
+
+fn emit_vec_lit_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::VecLit(values, vector_ty, line, column) = expr else {
+        unreachable!("emit_vec_lit_expr is only called for its own expression variant")
+    };
+        let t = *next; *next += 1;
+        let elem_ty = match *vector_ty {
+            Type::Vector(id) => ctx.vector_elem(id),
+            _ => Type::Int(IntTy::I64),
+        };
+        let is_gvec = matches!(*vector_ty, Type::Vector(id) if c_output::vector_family(ctx, id) == "ae_gvec");
+        if is_gvec {
+            let c_elem = c_output::c_type_field(elem_ty, ctx);
+            let drop_fn = match *vector_ty {
+                Type::Vector(id) => c_output::gvec_drop_expr(ctx, id, ctx.structs, ctx.enums),
+                _ => "NULL".to_owned(),
+            };
+            out.push_str(&format!("    ae_gvec t{t} = ae_gvec_new((int64_t)sizeof({c_elem}), {drop_fn}, {line}, {column});\n"));
+            let moving = is_owned_type(elem_ty, ctx.structs, ctx.enums);
+            for value in values {
+                let element = emit_expr(value, out, next, moving, ctx);
+                let e = *next; *next += 1;
+                out.push_str(&format!("    {c_elem} t{e} = {};\n", element.text));
+                out.push_str(&format!("    ae_gvec_push(&t{t}, &t{e}, {line}, {column});\n"));
+                null_moves(out, &element.moves, ctx);
+            }
+        } else if elem_ty == Type::String {
+            // A string literal vector: elements that are views are copied
+            // into the vector, owned strings move in (ADR-0235).
+            out.push_str(&format!("    ae_strvec t{t} = ae_strvec_new({line}, {column});\n"));
+            for value in values {
+                let view = string_expr_is_view(value);
+                let element = emit_expr(value, out, next, !view, ctx);
+                let text = if view {
+                    format!("ae_str_copy_view(AE_VIEW({}), {line}, {column})", element.text)
+                } else {
+                    element.text.clone()
+                };
+                out.push_str(&format!("    ae_strvec_push(&t{t}, {text}, {line}, {column});\n"));
+                null_moves(out, &element.moves, ctx);
+            }
+        } else {
+            // Only the string family has its own literal form left.
+            unreachable!("vector literal family: every non-string element uses ae_gvec")
+        }
+        Emitted { text: format!("t{t}"), ty: *vector_ty, owned: true, moves: Vec::new(), materialized: true }
+}
+
+fn emit_int_method_expr(
+    expr: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    _moving: bool,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let Expr::IntMethod(kind, receiver, arg, result_ty, _, _) = expr else {
+        unreachable!("emit_int_method_expr is only called for its own expression variant")
+    };
+        let recv = emit_expr(receiver, out, next, false, ctx);
+        let Type::Int(width) = recv.ty else { unreachable!("IntMethod receiver must be integer") };
+        let w = width.name();
+        let rhs = arg.as_ref().map(|a| emit_expr(a, out, next, false, ctx));
+        let id = *next;
+        *next += 1;
+        match kind {
+            IntMethodKind::WrappingAdd
+            | IntMethodKind::WrappingSub
+            | IntMethodKind::WrappingMul
+            | IntMethodKind::WrappingNeg
+            | IntMethodKind::SaturatingAdd
+            | IntMethodKind::SaturatingSub
+            | IntMethodKind::SaturatingMul => {
+                let prefix = match kind {
+                    IntMethodKind::WrappingAdd => "ae_wrap_add",
+                    IntMethodKind::WrappingSub => "ae_wrap_sub",
+                    IntMethodKind::WrappingMul => "ae_wrap_mul",
+                    IntMethodKind::WrappingNeg => "ae_wrap_neg",
+                    IntMethodKind::SaturatingAdd => "ae_sat_add",
+                    IntMethodKind::SaturatingSub => "ae_sat_sub",
+                    IntMethodKind::SaturatingMul => "ae_sat_mul",
+                    _ => unreachable!(),
+                };
+                if let Some(r) = rhs {
+                    out.push_str(&format!("    {}t{id} = {prefix}_{w}({}, {});\n", result_ty.c_temp(ctx), recv.text, r.text));
+                } else {
+                    out.push_str(&format!("    {}t{id} = {prefix}_{w}({});\n", result_ty.c_temp(ctx), recv.text));
+                }
+            }
+            IntMethodKind::CheckedAdd
+            | IntMethodKind::CheckedSub
+            | IntMethodKind::CheckedMul
+            | IntMethodKind::CheckedDiv
+            | IntMethodKind::CheckedRem
+            | IntMethodKind::CheckedNeg => {
+                let Type::Enum(_, eid) = *result_ty else { unreachable!("checked_* must return Option[T]") };
+                let prefix = match kind {
+                    IntMethodKind::CheckedAdd => "ae_opt_add",
+                    IntMethodKind::CheckedSub => "ae_opt_sub",
+                    IntMethodKind::CheckedMul => "ae_opt_mul",
+                    IntMethodKind::CheckedDiv => "ae_opt_div",
+                    IntMethodKind::CheckedRem => "ae_opt_mod",
+                    IntMethodKind::CheckedNeg => "ae_opt_neg",
+                    _ => unreachable!(),
+                };
+                let val_id = *next;
+                *next += 1;
+                out.push_str(&format!("    {} r{val_id} = 0;\n", width.c_name()));
+                out.push_str(&format!("    ae_e{eid} t{id};\n"));
+                let call = if let Some(r) = rhs {
+                    format!("{prefix}_{w}({}, {}, &r{val_id})", recv.text, r.text)
+                } else {
+                    format!("{prefix}_{w}({}, &r{val_id})", recv.text)
+                };
+                out.push_str(&format!("    if ({call}) {{\n"));
+                out.push_str(&format!("        t{id} = (ae_e{eid}){{ AE_E{eid}_0, {{ .v0 = {{ r{val_id} }} }} }};\n"));
+                out.push_str("    } else {\n");
+                out.push_str(&format!("        t{id} = (ae_e{eid}){{ AE_E{eid}_1 }};\n"));
+                out.push_str("    }\n");
+            }
+        }
+        Emitted { text: format!("t{id}"), ty: *result_ty, owned: false, moves: Vec::new(), materialized: true }
 }
 
 fn slice_type(ctx: &CompileContext, elem: Type) -> Type {
