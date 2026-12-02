@@ -13,6 +13,8 @@
 
 use "./bridge.ae";
 
+/// A unique heap slot. There is no implicit `Drop` in 1.0: call `box_free`
+/// (or `box_take`) before the box leaves scope, otherwise the slot leaks.
 pub struct Box[T] {
     ptr: *mut T,
 }
