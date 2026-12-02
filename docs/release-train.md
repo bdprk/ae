@@ -126,6 +126,16 @@ beta/stable channels or a clean-host install; those remain release gates. Do
 not tag `1.0.0-rc.1` until the remaining gates are closed and this evidence is
 linked from the candidate release notes.
 
+## Signing and key story
+
+1.0 release binaries are **unsigned**. The integrity story is the published
+`ae release manifest` (SHA-256 per file, verified by `ae release verify`) plus
+the GitHub release checksums; the clean-host build and rollback rehearsal are
+the reproducibility evidence. There is no project signing key in the 1.0
+release path, and no maintainer key ceremony is claimed. A signing key and
+transparency log can be added in 1.x without changing an accepted program or
+the artifact format.
+
 ## Release-candidate freeze
 
 From the `v1.0.0-rc.1` tag until `v1.0.0`:
@@ -144,21 +154,23 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 
 ## Gates for tagging 1.0
 
-All items are required. The 0.9.x rehearsal is recorded; the six-week
-observation and the Linux/signing/clean-host gates are not yet satisfied;
-`scripts/release_check.py` covers the mechanical checks that can run today.
+All items are required. The 0.9.x rehearsal, the full Windows/Linux `Test`
+workflow and the clean-host/manifest/rollback evidence are recorded; the
+six-week observation and the remaining documentation gates are open.
 
 - [x] One 0.9.x rehearsal recorded locally on Windows x86-64 on 2026-12-02
-      (see above); no publication, Linux run or signing was performed.
+      (see above); no publication or real-repository tag was performed.
 - [ ] One full six-week cycle since `1.0.0-rc.1` with zero breaking changes,
       evidenced by `scripts/api_diff.py`, an append-only conformance diff and a
       byte-identical downstream corpus.
 - [ ] `python scripts/release_check.py` passes on the exact tag commit.
 - [ ] `cargo check --workspace --locked` passes on the exact tag commit.
-- [ ] The full `Test` workflow is green on Windows x86-64 and Linux x86-64.
-- [ ] Release artifacts verified: clean-host install (`scripts/release-smoke.sh`,
-      M8.2.01), `ae release manifest` + SHA-256 verification (M8.2.02), rollback
-      rehearsal (M8.2.03), and a decided signing/key story.
+- [x] The full `Test` workflow is green on Windows x86-64 and Linux x86-64 for
+      `e8bc4790` (the later `a2d8d01e` change is gate comments only).
+- [x] Release artifacts verified: clean-host install (`scripts/release-smoke.sh`,
+      M8.2.01) on the Linux CI leg, `ae release manifest` + SHA-256 verification
+      (M8.2.02) and rollback rehearsal (M8.2.03) in the local rehearsal; the
+      signing/key story is the unsigned-artifact + SHA-256 policy above.
 - [ ] Documentation complete: spec draft, `ae doc` std API docs, tutorial,
       0.x → 1.0 migration guide, and the published compatibility-promise
       document.
@@ -170,7 +182,8 @@ observation and the Linux/signing/clean-host gates are not yet satisfied;
 
 The workspace reports `1.0.0-rc.1` and `docs/releases/1.0.0-rc.1.md` is checked
 in as **unreleased candidate notes**. The `v1.0.0-rc.1` tag does not exist. The
-0.9.x rehearsal passed locally on Windows x86-64 on 2026-12-02; the six-week
-observation window, the Linux/signing/clean-host gates and the remaining
-documentation gates are open; the API-diff tool and its baseline are in the
-tree and green. A 1.0 tag would be premature.
+0.9.x rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
+Windows/Linux CI, clean-host smoke, manifest and rollback evidence are green;
+the six-week observation window and the remaining tutorial/`ae doc` gates are
+open. A final `v1.0.0` tag would be premature; the candidate is ready for the
+rc.1 decision.
