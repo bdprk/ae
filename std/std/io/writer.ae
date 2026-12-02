@@ -12,16 +12,19 @@
 // `Write` trait's static dispatch takes its receiver by value (the v1 trait
 // rule), so `BufWriter` intentionally implements no `Write` impl.
 
+/// The sink contract: write `text` and return the bytes written or the OS
+/// error.
 pub trait Write {
     fn write(writer: T, text: string) -> WriteResult;
 }
 
-// The standard-output sink: `print` appends one newline per call.
 #[derive(Copy)]
+/// The standard-output sink: `print` appends one newline per call.
 pub struct Stdout {
     tag: i64,
 }
 
+/// The standard-output sink value.
 pub fn stdout() -> Stdout {
     return Stdout { tag: 0 };
 }
@@ -34,11 +37,12 @@ impl Write for Stdout {
     }
 }
 
-// A file sink that appends each write to `path`.
+/// A file sink that appends each write to `path`.
 pub struct FileWriter {
     path: string,
 }
 
+/// A sink that appends to `path`.
 pub fn file_writer_new(path: &string) -> FileWriter {
     return FileWriter { path: "" + path };
 }
@@ -49,36 +53,41 @@ impl Write for FileWriter {
     }
 }
 
-// The trait-dispatch entry point, one spelling for every sink.
+/// The trait-dispatch entry point, one spelling for every sink.
 pub fn write_string[T: Write](writer: T, text: string) -> WriteResult {
     return write(writer, text);
 }
 
-// A file buffer: writes accumulate in memory, `buf_writer_flush` writes the
-// whole buffer through `try_write_file` and resets it.
+/// A file buffer: writes accumulate in memory, `buf_writer_flush` writes the
+/// whole buffer through `try_write_file` and resets it.
 pub struct BufWriter {
     path: string,
     buffer: string,
 }
 
+/// A file buffer that starts empty.
 pub fn buf_writer_new(path: &string) -> BufWriter {
     return BufWriter { path: "" + path, buffer: "" };
 }
 
+/// Append `text` to the buffer and return its length.
 pub fn buf_writer_write(writer: &mut BufWriter, text: string) -> i64 {
     let written = len(text);
     writer.buffer = writer.buffer + text;
     return written;
 }
 
+/// The number of bytes buffered.
 pub fn buf_writer_len(writer: &BufWriter) -> i64 {
     return len(writer.buffer);
 }
 
+/// Whether the buffer is empty.
 pub fn buf_writer_is_empty(writer: &BufWriter) -> bool {
     return len(writer.buffer) == 0;
 }
 
+/// Write the whole buffer through `try_write_file` and reset it.
 pub fn buf_writer_flush(writer: &mut BufWriter) -> WriteResult {
     let result = try_write_file(writer.path, writer.buffer);
     match result {
