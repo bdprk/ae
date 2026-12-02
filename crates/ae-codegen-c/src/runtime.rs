@@ -1,13 +1,16 @@
 //! Portable C11 runtime preamble and checked integer arithmetic helpers.
 
+#[path = "runtime/prune.rs"]
+mod prune;
+
 use std::fmt::Write as _;
 
 use ae_ty::IntTy;
 
 use crate::types::int_c_bounds;
 
-/// Emits standard C11 headers, `ae_unit_t`, `ae_trap`, and checked integer helpers.
-pub(crate) fn emit_preamble(out: &mut String) {
+/// Emits standard C11 headers, `ae_unit_t`, `ae_trap`, and reachable runtime helpers.
+pub(crate) fn emit_preamble(out: &mut String, program: &str) {
     out.push_str(
         "#include <inttypes.h>\n\
          #include <limits.h>\n\
@@ -60,14 +63,16 @@ pub(crate) fn emit_preamble(out: &mut String) {
          #endif\n\n",
     );
 
+    let mut runtime_src = String::new();
+
     // The base runtime: printers, process exit, the allocator bridge (including
     // the aligned pair) and UTF-8 encoding. It lives in C data so this Rust
     // file stays a composer, not a 4,000-line string literal.
-    out.push_str(include_str!("runtime/base.c"));
+    runtime_src.push_str(include_str!("runtime/base.c"));
 
     // The core runtime: owned strings, vectors/maps, OS services and
     // concurrency. Same rule: C is C.
-    out.push_str(include_str!("runtime/core.c"));
+    runtime_src.push_str(include_str!("runtime/core.c"));
 
     let int_tys = [
         IntTy::I8,
@@ -83,10 +88,12 @@ pub(crate) fn emit_preamble(out: &mut String) {
     ];
 
     for ity in int_tys {
-        emit_int_helpers(out, ity);
-        emit_int_method_helpers(out, ity);
-        emit_float_cast_helper(out, ity);
+        emit_int_helpers(&mut runtime_src, ity);
+        emit_int_method_helpers(&mut runtime_src, ity);
+        emit_float_cast_helper(&mut runtime_src, ity);
     }
+
+    out.push_str(&prune::prune_runtime(&runtime_src, program));
 }
 
 /// A float-to-integer cast truncates toward zero; non-finite and out-of-range
