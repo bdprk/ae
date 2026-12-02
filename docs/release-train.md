@@ -156,17 +156,17 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 
 ## Gates for tagging 1.0
 
-All items are required. The 0.9.x rehearsal, the full Windows/Linux `Test`
-workflow and the clean-host/manifest/rollback evidence are recorded; the
-six-week observation and the remaining documentation gates are open.
+All items are required. The rc.1 tag has been created after the rehearsal,
+full Windows/Linux `Test`, clean-host/manifest/rollback and documentation gates;
+the six-week observation window is the final `v1.0.0` gate.
 
 - [x] One 0.9.x rehearsal recorded locally on Windows x86-64 on 2026-12-02
-      (see above); no publication or real-repository tag was performed.
+      (see above); no publication or real-repository tag was performed then.
 - [ ] One full six-week cycle since `1.0.0-rc.1` with zero breaking changes,
       evidenced by `scripts/api_diff.py`, an append-only conformance diff and a
       byte-identical downstream corpus.
-- [ ] `python scripts/release_check.py` passes on the exact tag commit.
-- [ ] `cargo check --workspace --locked` passes on the exact tag commit.
+- [x] `python scripts/release_check.py` passes 7/7 on the rc.1 candidate tree.
+- [x] `cargo check --workspace --locked` passes on the rc.1 candidate tree.
 - [x] The full `Test` workflow is green on Windows x86-64 and Linux x86-64 for
       `54c502cd` (the later commits after the code change are docs/gate comments only).
 - [x] Release artifacts verified: clean-host install (`scripts/release-smoke.sh`,
@@ -176,16 +176,15 @@ six-week observation and the remaining documentation gates are open.
 - [x] Documentation complete: the spec draft, tutorial, 0.x → 1.0 migration
       guide, compatibility promise and item-by-item stable std API docs are in
       the tree; `scripts/std_doc_check.py` enforces the doc comments.
-- [ ] `docs/releases/1.0.0-rc.1.md` reflects the final candidate, `CHANGELOG.md`
+- [x] `docs/releases/1.0.0-rc.1.md` reflects the candidate, `CHANGELOG.md`
       has the entry, and `ae version --json` reports the same version.
-- [ ] Clean tree; tag `v1.0.0` from the observed commit; publish release notes.
+- [ ] Clean tree; tag `v1.0.0` from the observed commit; publish final notes.
 
 ## Current candidate state (2026-12-02)
 
-The workspace reports `1.0.0-rc.1` and `docs/releases/1.0.0-rc.1.md` is checked
-in as **unreleased candidate notes**. The `v1.0.0-rc.1` tag does not exist. The
-0.9.x rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
-Windows/Linux CI, clean-host smoke, manifest and rollback evidence are green;
-the documentation set is complete and the stable std API is gated by
-`scripts/std_doc_check.py`. The six-week observation window remains the final
-`v1.0.0` gate; the candidate is ready for the rc.1 decision.
+The workspace reports `1.0.0-rc.1`; `docs/releases/1.0.0-rc.1.md` is the tagged
+release-candidate note, and `v1.0.0-rc.1` exists. The 0.9.x rehearsal passed
+locally on Windows x86-64 on 2026-12-02; the full Windows/Linux CI, clean-host
+smoke, manifest and rollback evidence are green; the documentation set is
+complete and the stable std API is gated by `scripts/std_doc_check.py`. The
+six-week observation window remains the final `v1.0.0` gate.

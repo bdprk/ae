@@ -8,9 +8,9 @@ keeping CPU, memory and disk footprint small. Safety and correctness are non-neg
 runtime cost, compile speed and binary size are optimized jointly against benchmark
 budgets. A broad ecosystem is a long-term but secondary goal.
 
-Status: **1.0.0-rc.1 compatibility candidate** (2026-12-02). The language,
+Status: **1.0.0-rc.1 release candidate** (tagged 2026-12-02). The language,
 standard-library, package-format and CLI surfaces are implemented and pinned;
-the release train and its six-week observation window remain. It is not yet a
+the six-week observation window before `v1.0.0` remains. It is not yet a
 formally proven memory-safe language (no formal safety proof). Exact rules live
 in the [language specification](spec/README.md); the promise is
 [spec/stability.md](spec/stability.md) and

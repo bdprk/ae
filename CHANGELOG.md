@@ -1,15 +1,15 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.1` is an unreleased candidate section until its tag exists. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.0-rc.1` is the current release candidate. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
 
-No changes since the `1.0.0-rc.1` candidate.
+No changes since the `1.0.0-rc.1` release candidate.
 
-## [1.0.0-rc.1] - UNRELEASED
+## [1.0.0-rc.1] - 2026-12-02
 
-> Candidate notes, not a tag announcement. The `v1.0.0-rc.1` tag does not exist
-> and the six-week 1.0 observation window has not run.
+> Release candidate. The `v1.0.0-rc.1` tag exists; the six-week 1.0 observation
+> window starts here and has not run.
 
 ### Summary — 1.0 language, std, package and CLI surface
 
