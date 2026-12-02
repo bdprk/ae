@@ -77,10 +77,23 @@ use prelude::{
 mod typed_tree;
 pub(in crate::frontend) use typed_tree::*;
 
-struct Parser<'a> { file: String, source: &'a str, tokens: Rc<Vec<Token>>, shared_source: Rc<str>, pos: usize, names: HashMap<String, (usize, bool, Type)>, binding_ranges: HashMap<usize, std::ops::Range<usize>>, capture_origins: HashMap<usize, usize>, resolved_expressions: Rc<OnceCell<ResolvedExpressions>>, next_var: usize, expression_depth: usize, expression_nodes: usize, block_depth: usize, loop_depth: usize, loop_scopes: Vec<usize>, loop_labels: Vec<Option<usize>>, next_label: usize, unsafe_depth: usize, functions: &'a mut SharedFunctions, structs: &'a mut Vec<StructDef>, struct_names: &'a mut HashMap<String, usize>, enums: &'a mut Vec<EnumDef>, enum_names: &'a mut HashMap<String, usize>, generics: &'a mut Generics, ctx: &'a mut CompileContext, id_order: Vec<usize>, in_main: bool, return_type: Type, moved: std::collections::HashSet<usize>, partial_moves: PartialMoves, field_move_probe: bool, borrows: Vec<(usize, usize, BorrowKind)>, deferred_write_conflicts: Vec<(usize, usize, String, &'static str, Option<String>)>, deferred_borrow_spawns: Vec<(usize, Vec<usize>, usize)>, call_borrows: Vec<(usize, usize)>, mut_borrows: Vec<(usize, usize)>, scopes: Vec<Vec<(usize, Type)>>, owned_params: Vec<(usize, Type)>, subst: HashMap<String, Type>, trait_bounds: HashMap<String, Vec<usize>>, receiver: Option<Type>, impl_self: Option<Type>, inherent_impl: bool, shadow_ok: bool, impl_fn_id: Option<usize>, fn_once_type_params: std::collections::HashSet<String>, fn_once_slots: std::collections::HashSet<usize>, pending: Vec<Function> }
+mod parser_state;
+use parser_state::{
+    BindingScope, ControlFlowGuards, FnSignatureContext, LegacyBorrowState, LoweringTables,
+    TokenCursor,
+};
+
+struct Parser<'a> {
+    cursor: TokenCursor<'a>,
+    bindings: BindingScope,
+    guards: ControlFlowGuards,
+    tables: LoweringTables<'a>,
+    sig: FnSignatureContext,
+    legacy_borrow: LegacyBorrowState,
+}
 impl Parser<'_> {
     pub(super) fn is_owned(&self, ty: Type) -> bool {
-        is_owned_type(ty, self.structs, self.enums)
+        is_owned_type(ty, self.tables.structs, self.tables.enums)
     }
 }
 #[derive(Debug, Default)]
@@ -88,7 +101,30 @@ struct Program { files: Vec<Vec<Function>>, structs: Vec<StructDef>, enums: Vec<
 
 #[allow(clippy::too_many_arguments)]
 fn make_parser<'a>(file: &str, source: &'a str, tokens: Rc<Vec<Token>>, functions: &'a mut SharedFunctions, structs: &'a mut Vec<StructDef>, struct_names: &'a mut HashMap<String, usize>, enums: &'a mut Vec<EnumDef>, enum_names: &'a mut HashMap<String, usize>, generics: &'a mut Generics, ctx: &'a mut CompileContext) -> Parser<'a> {
-    Parser { file: file.to_owned(), source, tokens, shared_source: Rc::from(source), pos: 0, names: HashMap::new(), binding_ranges: HashMap::new(), capture_origins: HashMap::new(), resolved_expressions: Rc::default(), next_var: 0, expression_depth: 0, expression_nodes: 0, block_depth: 0, loop_depth: 0, loop_scopes: Vec::new(), loop_labels: Vec::new(), next_label: 0, unsafe_depth: 0, functions, structs, struct_names, enums, enum_names, generics, ctx, id_order: Vec::new(), in_main: false, return_type: Type::Int(IntTy::I64), moved: std::collections::HashSet::new(), partial_moves: PartialMoves::default(), field_move_probe: false, borrows: Vec::new(), deferred_write_conflicts: Vec::new(), deferred_borrow_spawns: Vec::new(), call_borrows: Vec::new(), mut_borrows: Vec::new(), scopes: Vec::new(), owned_params: Vec::new(), subst: HashMap::new(), trait_bounds: HashMap::new(), receiver: None, impl_self: None, inherent_impl: false, shadow_ok: false, impl_fn_id: None, fn_once_type_params: std::collections::HashSet::new(), fn_once_slots: std::collections::HashSet::new(), pending: Vec::new() }
+    Parser {
+        cursor: TokenCursor {
+            file: file.to_owned(),
+            source,
+            tokens,
+            shared_source: Rc::from(source),
+            pos: 0,
+        },
+        bindings: BindingScope::default(),
+        guards: ControlFlowGuards::default(),
+        tables: LoweringTables {
+            functions,
+            structs,
+            struct_names,
+            enums,
+            enum_names,
+            generics,
+            ctx,
+            id_order: Vec::new(),
+            pending: Vec::new(),
+        },
+        sig: FnSignatureContext::default(),
+        legacy_borrow: LegacyBorrowState::default(),
+    }
 }
 
 

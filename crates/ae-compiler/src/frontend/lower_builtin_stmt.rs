@@ -22,7 +22,7 @@ impl<'a> Parser<'a> {
         if builtin == "chan_close" {
             let Some(argument) = arguments.first() else {
                 self.seek_scalar_offset(call.range.end);
-                self.pos = self.pos.saturating_sub(1);
+                self.cursor.pos = self.cursor.pos.saturating_sub(1);
                 return Err(self.fail("expected expression").with_code("E0011"));
             };
             let (handle, handle_ty) = self.lower_scalar_body_expression(argument, slots)?;
@@ -36,7 +36,7 @@ impl<'a> Parser<'a> {
         }
         if arguments.len() < 2 {
             self.seek_scalar_offset(call.range.end);
-            self.pos = self.pos.saturating_sub(1);
+            self.cursor.pos = self.cursor.pos.saturating_sub(1);
             return Err(self.fail("expected expression").with_code("E0011"));
         }
         let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
@@ -64,10 +64,10 @@ impl<'a> Parser<'a> {
             }
         };
         let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
-        let expected = self.ctx.shared_types_get(sid);
+        let expected = self.tables.ctx.shared_types_get(sid);
         if value_ty != expected {
             self.seek_scalar_offset(arguments[1].range.end);
-            return Err(self.fail(&format!("shared_set expects {}, found {}", expected.name(self.ctx), value_ty.name(self.ctx))));
+            return Err(self.fail(&format!("shared_set expects {}, found {}", expected.name(self.tables.ctx), value_ty.name(self.tables.ctx))));
         }
         self.seek_scalar_offset(call.range.end);
         self.take(Kind::Semi)?;
@@ -83,7 +83,7 @@ impl<'a> Parser<'a> {
         slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Statement, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
-        let resolved_cell = Rc::clone(&self.resolved_expressions);
+        let resolved_cell = Rc::clone(&self.bindings.resolved_expressions);
         let resolved = resolved_cell.get_or_init(|| self.build_resolved_expressions());
         let (builtin, value) = vector_statement_builtin(statement, resolved).expect("vector builtin eligibility");
         let ae_syntax::statement::StatementKind::Expr { value: call, .. } = &statement.kind else { unreachable!("vector builtin statement") };
@@ -107,15 +107,15 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.error_at(arguments[0].range.start, "a vector builtin needs a named vector binding or field")),
         };
-        if self.moved.contains(&slot) {
+        if self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!("cannot use '{target_name}' because it was moved")).with_code("E0102"), slot)));
         }
         let Type::Vector(vec_id) = ty else {
             self.seek_scalar_offset(arguments[0].range.end);
-            return Err(self.fail(&format!("{builtin} expects a vec, found {}", ty.name(self.ctx))));
+            return Err(self.fail(&format!("{builtin} expects a vec, found {}", ty.name(self.tables.ctx))));
         };
-        let elem_ty = self.ctx.vector_elem(vec_id);
+        let elem_ty = self.tables.ctx.vector_elem(vec_id);
         if self.is_borrowed(slot) {
             self.seek_scalar_offset(arguments[0].range.end);
             return Err(self.fail(&format!("cannot modify '{target_name}' while it is borrowed")));
@@ -126,7 +126,7 @@ impl<'a> Parser<'a> {
         // Ordering happens in place (qsort for i64, byte order for strings);
         // f64 has no total order, so sort/reverse reject it.
         if matches!(builtin, "sort" | "reverse") {
-            if !self.names[&target_name].1 {
+            if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
@@ -137,7 +137,7 @@ impl<'a> Parser<'a> {
             }
             if !matches!(elem_ty, Type::Int(IntTy::I64) | Type::String) {
                 self.seek_scalar_offset(arguments[0].range.end);
-                return Err(self.fail(&format!("{builtin} is not supported for vec[{}]", elem_ty.name(self.ctx))));
+                return Err(self.fail(&format!("{builtin} is not supported for vec[{}]", elem_ty.name(self.tables.ctx))));
             }
             self.seek_scalar_offset(call.range.end);
             self.take(Kind::Semi)?;
@@ -152,7 +152,7 @@ impl<'a> Parser<'a> {
         // two slots simply exchange their bytes (a string element's buffer
         // travels with its header).
         if builtin == "swap" {
-            if !self.names[&target_name].1 {
+            if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
@@ -178,7 +178,7 @@ impl<'a> Parser<'a> {
         // `insert(v, i, value)`: a new element at index `i` (the open slot
         // after the last element is a valid index, like push).
         if builtin == "insert" {
-            if !self.names[&target_name].1 {
+            if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
@@ -200,7 +200,7 @@ impl<'a> Parser<'a> {
             };
             if !ok {
                 self.seek_scalar_offset(arguments[2].range.end);
-                return Err(self.fail(&format!("vector elements must be {}", elem_ty.name(self.ctx))));
+                return Err(self.fail(&format!("vector elements must be {}", elem_ty.name(self.tables.ctx))));
             }
             // The same ownership rules as push: an owned element moves into
             // the vector; a field cannot be moved out of its struct, and a
@@ -215,7 +215,7 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(arguments[2].range.end);
                         return Err(self.fail("cannot insert a vector into itself"));
                     }
-                    self.moved.insert(*source);
+                    self.legacy_borrow.moved.insert(*source);
                 }
             }
             self.seek_scalar_offset(call.range.end);
@@ -226,7 +226,7 @@ impl<'a> Parser<'a> {
         // close the hole. A bare statement: the removed value is not handed
         // out, so a caller cannot alias storage the vector just released.
         if builtin == "remove_at" {
-            if !self.names[&target_name].1 {
+            if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
@@ -247,7 +247,7 @@ impl<'a> Parser<'a> {
         if builtin == "push" {
             // The immutability diagnostic points just past the target name
             // (the `,`), the token the typed parser's cursor ends on.
-            if !self.names[&target_name].1 {
+            if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
@@ -260,7 +260,7 @@ impl<'a> Parser<'a> {
             };
             if !ok {
                 self.seek_scalar_offset(value.range.end);
-                return Err(self.fail(&format!("vector elements must be {}", elem_ty.name(self.ctx))));
+                return Err(self.fail(&format!("vector elements must be {}", elem_ty.name(self.tables.ctx))));
             }
             // An owned element moves into the vector. A field cannot be
             // moved out of its struct, and a vector cannot be pushed into
@@ -275,7 +275,7 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(value.range.end);
                         return Err(self.fail("cannot push a vector into itself"));
                     }
-                    self.moved.insert(*source);
+                    self.legacy_borrow.moved.insert(*source);
                 }
             }
             self.seek_scalar_offset(call.range.end);
@@ -290,7 +290,7 @@ impl<'a> Parser<'a> {
                 _ => Statement::GVecPush(slot, lowered, elem_ty, line, column),
             });
         }
-        if !self.names[&target_name].1 {
+        if !self.bindings.names[&target_name].1 {
             self.seek_scalar_offset(arguments[0].range.end);
             return Err(self.immutable_binding_error(
                 self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));

@@ -65,7 +65,7 @@ impl<'a> Parser<'a> {
             // Writing into a moved value is a use of it, exactly like
             // reading it (the whole-variable assignment above is the
             // re-initialization form and stays allowed).
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{root_name}' because it was moved"))
                         .with_code("E0102"),
@@ -75,6 +75,7 @@ impl<'a> Parser<'a> {
             let (last_name, field) = path.last().cloned().expect("a field chain has a field");
             if let Type::StructRef(_) = root_ty {
                 if !self
+                    .bindings
                     .names
                     .get(&root_name)
                     .is_some_and(|&(_, mutable, _)| mutable)
@@ -98,7 +99,7 @@ impl<'a> Parser<'a> {
                     "cannot write through '{root_name}': struct borrows are read-only in this version"
                 )));
             }
-            if matches!(root_ty, Type::Struct(_)) && !self.names[&root_name].1 {
+            if matches!(root_ty, Type::Struct(_)) && !self.bindings.names[&root_name].1 {
                 self.seek_scalar_offset(target.range.start);
                 let diagnostic = self
                     .fail(&format!("cannot assign to immutable variable '{root_name}'"))
@@ -118,7 +119,7 @@ impl<'a> Parser<'a> {
                 && let Expr::Variable(source, ..) = &value
             {
                 self.check_variable_move(*source)?;
-                self.moved.insert(*source);
+                self.legacy_borrow.moved.insert(*source);
             }
             self.seek_scalar_offset(statement.range.end);
             self.check_field_value_type(&last_name, field, actual, None)?;
@@ -150,7 +151,7 @@ impl<'a> Parser<'a> {
             target.range.start,
             name,
         )?;
-        if !self.names[name].1 {
+        if !self.bindings.names[name].1 {
             self.seek_scalar_offset(target.range.start);
             let diagnostic = self
                 .fail(&format!("cannot assign to immutable variable '{name}'"))
@@ -176,7 +177,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(target.range.end);
                 return Err(self.fail(&format!("cannot assign to '{name}' while it is borrowed")));
             }
-            self.deferred_write_conflicts
+            self.legacy_borrow.deferred_write_conflicts
                 .push((slot, target.range.start, name.clone(), "assign to", None));
         }
         self.seek_scalar_offset(target.range.end);
@@ -189,7 +190,7 @@ impl<'a> Parser<'a> {
         // The right-hand side may not consume the target itself.
         // Assigning to an already-moved variable is a legal
         // re-initialization, so the flag clears either way.
-        let moved_before = self.moved.contains(&slot);
+        let moved_before = self.legacy_borrow.moved.contains(&slot);
         // B2: an empty vector literal assigned to a typed vector
         // takes its element type from the target binding.
         let (raw, raw_ty) = if let ae_syntax::expression::ExpressionKind::Vector(elements) =
@@ -210,11 +211,11 @@ impl<'a> Parser<'a> {
         {
             self.seek_scalar_offset(value.range.end);
             self.check_variable_move(*source)?;
-            self.moved.insert(*source);
+            self.legacy_borrow.moved.insert(*source);
         }
         self.seek_scalar_offset(statement.range.end);
         self.check_assignment_type(name, ty, rhs_ty, Some(&value.range))?;
-        if self.moved.contains(&slot) && !moved_before {
+        if self.legacy_borrow.moved.contains(&slot) && !moved_before {
             return Err(moved_self_assignment_hint(self.binding_label(
                 self.error_at(
                     target.range.start,
@@ -224,10 +225,10 @@ impl<'a> Parser<'a> {
                 slot,
             )));
         }
-        self.moved.remove(&slot);
+        self.legacy_borrow.moved.remove(&slot);
         // The fresh value owns all its places again: a reassigned
         // vector/struct has no moved fields or elements left.
-        self.partial_moves.clear(slot);
+        self.legacy_borrow.partial_moves.clear(slot);
         let value = if let Some(op) = compound {
             let lhs = Expr::Variable(slot, ty, line, column);
             Expr::Binary(Box::new(lhs), op, Box::new(rhs), line, column, ty)
@@ -287,8 +288,8 @@ impl<'a> Parser<'a> {
         // copied by the runtime, the value must match the map's
         // element type, and the store is statement-scoped.
         if matches!(ty, Type::MapOf(_)) {
-            let kind = map_kind_of(ty, self.ctx);
-            if !self.names[&root_name].1 {
+            let kind = map_kind_of(ty, self.tables.ctx);
+            if !self.bindings.names[&root_name].1 {
                 self.seek_scalar_offset(base.range.start);
                 let diagnostic = self
                     .fail(&format!("cannot assign to immutable variable '{root_name}'"))
@@ -318,7 +319,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(value.range.end);
                 return Err(self.fail(&format!(
                     "map values must be {}",
-                    map_element_ty(kind).name(self.ctx)
+                    map_element_ty(kind).name(self.tables.ctx)
                 )));
             }
             self.seek_scalar_offset(value.range.end);
@@ -345,12 +346,12 @@ impl<'a> Parser<'a> {
             return Ok(Statement::MapPut(place, key, stored, line, column));
         }
         if let Type::Vector(vec_id) = ty {
-            let elem_ty = self.ctx.vector_elem(vec_id);
+            let elem_ty = self.tables.ctx.vector_elem(vec_id);
 
             // A vector element store: overwriting a string element
             // releases the old one, so a live borrow blocks it
             // (the typed store's rule).
-            if !self.names[&root_name].1 {
+            if !self.bindings.names[&root_name].1 {
                 self.seek_scalar_offset(base.range.start);
                 let diagnostic = self
                     .fail(&format!("cannot assign to immutable variable '{root_name}'"))
@@ -376,7 +377,7 @@ impl<'a> Parser<'a> {
             };
             if !matches_element {
                 self.seek_scalar_offset(value.range.end);
-                let expected = elem_ty.name(self.ctx);
+                let expected = elem_ty.name(self.tables.ctx);
                 return Err(self.fail(&format!("vector elements must be {expected}")));
             }
             // A value store moves an owned string into the slot;
@@ -388,7 +389,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(value.range.end);
                     return Err(self.fail("cannot assign a vector into its own element"));
                 }
-                self.moved.insert(*source);
+                self.legacy_borrow.moved.insert(*source);
             }
             // An owned field cannot be moved out of its struct.
             if self.is_owned(value_ty)
@@ -433,7 +434,7 @@ impl<'a> Parser<'a> {
         // so the owner's mutability was checked at the call site;
         // only Copy elements are writable in this rung.
         if let Type::SliceMut(slice_id) = ty {
-            let elem_ty = self.ctx.slice_elem(slice_id);
+            let elem_ty = self.tables.ctx.slice_elem(slice_id);
             if self.is_owned(elem_ty) {
                 self.seek_scalar_offset(base.range.start);
                 return Err(self.fail(
@@ -452,7 +453,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(value.range.end);
                 return Err(self.fail(&format!(
                     "slice elements must be {}",
-                    elem_ty.name(self.ctx)
+                    elem_ty.name(self.tables.ctx)
                 )));
             }
             self.seek_scalar_offset(value.range.end);
@@ -475,8 +476,8 @@ impl<'a> Parser<'a> {
         let Type::ArrayOf(elem_id, len) = ty else {
             unreachable!("resolved array store");
         };
-        let expected_ty = self.ctx.array_elem(elem_id);
-        if !self.names[&root_name].1 {
+        let expected_ty = self.tables.ctx.array_elem(elem_id);
+        if !self.bindings.names[&root_name].1 {
             self.seek_scalar_offset(base.range.start);
             let diagnostic = self
                 .fail(&format!("cannot assign to immutable variable '{root_name}'"))
@@ -499,8 +500,8 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(value.range.end);
             return Err(self.fail(&format!(
                 "array element type mismatch: expected {}, found {}",
-                expected_ty.name(self.ctx),
-                element_ty.name(self.ctx)
+                expected_ty.name(self.tables.ctx),
+                element_ty.name(self.tables.ctx)
             )));
         }
         self.seek_scalar_offset(statement.range.end);
@@ -546,7 +547,7 @@ impl<'a> Parser<'a> {
             let Type::ArrayOf(elem_id, len) = ty else {
                 return Ok(None);
             };
-            if !self.names.get(name).is_some_and(|&(_, mutable, _)| mutable) {
+            if !self.bindings.names.get(name).is_some_and(|&(_, mutable, _)| mutable) {
                 self.seek_scalar_offset(target.range.start);
                 let diagnostic = self
                     .fail(&format!("cannot assign to immutable variable '{name}'"))
@@ -557,7 +558,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(target.range.end);
                 return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
             }
-            let elem_ty = self.ctx.array_elem(elem_id);
+            let elem_ty = self.tables.ctx.array_elem(elem_id);
             self.seek_scalar_offset(value.range.start);
             let (line, column) = self.position();
             let mut statements = Vec::with_capacity(len + 1);
@@ -576,15 +577,15 @@ impl<'a> Parser<'a> {
                         self.seek_scalar_offset(value.range.start);
                         return Err(self.fail(&format!(
                             "cannot assign {} to an array",
-                            source_ty.name(self.ctx)
+                            source_ty.name(self.tables.ctx)
                         )));
                     };
                     if source_elem != elem_id || source_len != len {
                         self.seek_scalar_offset(value.range.start);
                         return Err(self.fail(&format!(
                             "array type mismatch: expected {}, found {}",
-                            ty.name(self.ctx),
-                            source_ty.name(self.ctx)
+                            ty.name(self.tables.ctx),
+                            source_ty.name(self.tables.ctx)
                         )));
                     }
                     for index in 0..len {
@@ -625,12 +626,12 @@ impl<'a> Parser<'a> {
                             self.seek_scalar_offset(end);
                             return Err(self.fail(&format!(
                                 "array element type mismatch: expected {}, found {}",
-                                elem_ty.name(self.ctx),
-                                element_ty.name(self.ctx)
+                                elem_ty.name(self.tables.ctx),
+                                element_ty.name(self.tables.ctx)
                             )));
                         }
-                        let temp = self.next_var;
-                        self.next_var += 1;
+                        let temp = self.bindings.next_var;
+                        self.bindings.next_var += 1;
                         statements.push(Statement::Declare(temp, element));
                         temps.push(temp);
                     }
@@ -672,14 +673,14 @@ impl<'a> Parser<'a> {
         let Type::ArrayOf(elem_id, len) = ty else {
             return Ok(None);
         };
-        if !self.names.get(name).is_some_and(|&(_, mutable, _)| mutable) {
+        if !self.bindings.names.get(name).is_some_and(|&(_, mutable, _)| mutable) {
             self.seek_scalar_offset(base.range.start);
             let diagnostic = self
                 .fail(&format!("cannot assign to immutable variable '{name}'"))
                 .with_code("E0103");
             return Err(self.immutable_binding_error(diagnostic, slot));
         }
-        if self.moved.contains(&slot) {
+        if self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!("cannot use '{name}' because it was moved"))
                     .with_code("E0102"),
@@ -691,8 +692,8 @@ impl<'a> Parser<'a> {
             return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
         }
         self.seek_scalar_offset(base.range.end);
-        self.check_compound_assignment(self.ctx.array_elem(elem_id), &op)?;
-        let elem_ty = self.ctx.array_elem(elem_id);
+        self.check_compound_assignment(self.tables.ctx.array_elem(elem_id), &op)?;
+        let elem_ty = self.tables.ctx.array_elem(elem_id);
         let index_expr = self.lower_scalar_array_index(index, slots)?;
         self.seek_scalar_offset(value.range.start);
         let (line, column) = self.position();
@@ -701,14 +702,14 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(value.range.end);
             return Err(self.fail(&format!(
                 "array element type mismatch: expected {}, found {}",
-                elem_ty.name(self.ctx),
-                value_ty.name(self.ctx)
+                elem_ty.name(self.tables.ctx),
+                value_ty.name(self.tables.ctx)
             )));
         }
         // The index is lowered once into a hidden local, so the read and the
         // store observe the same position even when the index has effects.
-        let index_slot = self.next_var;
-        self.next_var += 1;
+        let index_slot = self.bindings.next_var;
+        self.bindings.next_var += 1;
         let read = Expr::Index(
             slot,
             len,

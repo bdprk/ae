@@ -84,17 +84,17 @@ use super::*;
             "case.ae", source, tokens, &mut functions, &mut structs,
             &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx,
         );
-        let next_var = parser.next_var;
+        let next_var = parser.bindings.next_var;
         let input = source.find("input: Reading").unwrap();
-        parser.names.insert("input".into(), (89, false, Type::Enum("Reading", 0)));
-        parser.binding_ranges.insert(89, input..input + "input".len());
+        parser.bindings.names.insert("input".into(), (89, false, Type::Enum("Reading", 0)));
+        parser.bindings.binding_ranges.insert(89, input..input + "input".len());
         parser.seek_scalar_offset(source.find("{ match input").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved enum match").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Match(89, Type::Enum(_, 0), arms)]
             if matches!(arms[0].body.as_slice(), [Statement::Return(Expr::Variable(slot, Type::Int(IntTy::I64), ..), _)]
                 if *slot == arms[0].bindings[0].0)));
-        parser.names.remove("input");
-        parser.binding_ranges.remove(&89);
+        parser.bindings.names.remove("input");
+        parser.bindings.binding_ranges.remove(&89);
         parser.seek_scalar_offset(source.find("{ exit(7)").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved exit").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Exit(Expr::Number(7), _), Statement::Return(..)]));
@@ -102,7 +102,7 @@ use super::*;
         let error = parser.lower_resolved_scalar_body().expect("resolved exit diagnostic").err().unwrap();
         assert_eq!(error.message, "exit expects an i64 status code");
         assert_eq!(*parser.current(), Kind::RParen);
-        parser.return_type = Type::Enum("Maybe", 1);
+        parser.sig.return_type = Type::Enum("Maybe", 1);
         parser.seek_scalar_offset(source.find("{ step()?").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved bare propagation").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Propagate(Expr::Call(19, _, Type::Enum(_, 1)), Type::Enum(_, 1), _, None, _),
@@ -121,51 +121,51 @@ use super::*;
         assert_eq!(payload_ty, &Type::Int(IntTy::I64));
         assert!(matches!(ret_expr, Expr::EnumLit(_, _, 0, vals)
             if matches!(&**vals, [Expr::Variable(vs, Type::Int(IntTy::I64), ..)] if vs == payload_slot)), "{ret_expr:?}");
-        parser.return_type = Type::Int(IntTy::I64);
+        parser.sig.return_type = Type::Int(IntTy::I64);
         parser.seek_scalar_offset(source.find("{ let reading =").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved local enum match").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Declare(slot, Expr::EnumLit(_, 0, 0, _)),
             Statement::Match(subject, Type::Enum(_, 0), arms), ..] if slot == subject && arms.len() == 2));
-        parser.next_var = next_var;
+        parser.bindings.next_var = next_var;
         let start = source.find("raw_param:").unwrap();
-        parser.names.insert("raw_param".into(), (85, false, Type::PtrMut(parser.ctx.intern_pointee(Type::Int(IntTy::I64)))));
-        parser.binding_ranges.insert(85, start..start + "raw_param".len());
+        parser.bindings.names.insert("raw_param".into(), (85, false, Type::PtrMut(parser.tables.ctx.intern_pointee(Type::Int(IntTy::I64)))));
+        parser.bindings.binding_ranges.insert(85, start..start + "raw_param".len());
         parser.seek_scalar_offset(source.find("{ unsafe { *raw_param").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved pointer store").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Unsafe(inner), Statement::Return(..)]
             if matches!(inner.as_slice(), [Statement::PtrStore(85, Expr::Number(7), ..)])));
-        parser.names.remove("raw_param");
-        parser.binding_ranges.remove(&85);
+        parser.bindings.names.remove("raw_param");
+        parser.bindings.binding_ranges.remove(&85);
         let start = source.find("read_param:").unwrap();
-        parser.names.insert("read_param".into(), (86, false, Type::Ptr(parser.ctx.intern_pointee(Type::Int(IntTy::I64)))));
-        parser.binding_ranges.insert(86, start..start + "read_param".len());
+        parser.bindings.names.insert("read_param".into(), (86, false, Type::Ptr(parser.tables.ctx.intern_pointee(Type::Int(IntTy::I64)))));
+        parser.bindings.binding_ranges.insert(86, start..start + "read_param".len());
         parser.seek_scalar_offset(source.find("{ unsafe { return read_param").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved pointer read").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Unsafe(inner)]
             if matches!(inner.as_slice(), [Statement::Return(Expr::DerefPtr(..), _)])));
-        parser.names.remove("read_param");
-        parser.binding_ranges.remove(&86);
+        parser.bindings.names.remove("read_param");
+        parser.bindings.binding_ranges.remove(&86);
         parser.seek_scalar_offset(source.find("{ var pointee = 1").unwrap());
-        let next_var = parser.next_var;
+        let next_var = parser.bindings.next_var;
         let body = parser.lower_resolved_scalar_body().expect("resolved local pointer body").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Declare(_, Expr::Number(1)), Statement::Declare(pointer, Expr::BorrowAs(_, true, ..)), Statement::Unsafe(inner)]
             if matches!(inner.as_slice(), [Statement::PtrStore(slot, Expr::Number(7), ..), Statement::Return(Expr::DerefPtr(..), _)] if slot == pointer)));
-        parser.next_var = next_var;
+        parser.bindings.next_var = next_var;
         let start = source.find("vector_arg:").unwrap();
-        let vec_f64_ref = Type::VectorRef(parser.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
-        parser.names.insert("vector_arg".into(), (87, false, vec_f64_ref));
-        parser.binding_ranges.insert(87, start..start + "vector_arg".len());
-        parser.return_type = Type::Float(FloatTy::F64);
+        let vec_f64_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
+        parser.bindings.names.insert("vector_arg".into(), (87, false, vec_f64_ref));
+        parser.bindings.binding_ranges.insert(87, start..start + "vector_arg".len());
+        parser.sig.return_type = Type::Float(FloatTy::F64);
         parser.seek_scalar_offset(source.find("{ var total = 0.0").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved vector loop").unwrap();
         assert!(matches!(body.as_slice(), [_, _, _, Statement::For(_, _, inner, ..), Statement::Return(..)]
             if matches!(inner.first(), Some(Statement::Declare(_, Expr::VecIndex(87, _, _, _, true, Type::Float(FloatTy::F64)))))));
-        parser.return_type = Type::Int(IntTy::I64);
-        parser.names.remove("vector_arg");
-        parser.binding_ranges.remove(&87);
+        parser.sig.return_type = Type::Int(IntTy::I64);
+        parser.bindings.names.remove("vector_arg");
+        parser.bindings.binding_ranges.remove(&87);
         parser.seek_scalar_offset(source.find("{ let empty_vec =").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved owning vector loop").unwrap();
-        let vec_i64 = Type::Vector(parser.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
+        let vec_i64 = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
         assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::VecLit(values, ty, ..)), _, _, Statement::For(_, _, inner, ..), Statement::Return(_, owned), Statement::Frees(_)]
             if *ty == vec_i64 && values.is_empty() && owned.contains(&(*vector, vec_i64))
                 && matches!(inner.first(), Some(Statement::Declare(_, Expr::VecIndex(source, _, _, _, false, Type::Int(IntTy::I64)))) if source == vector)));
@@ -177,45 +177,45 @@ use super::*;
         let error = parser.lower_resolved_scalar_body().expect("resolved spawn statement").err().unwrap();
         assert!(error.message.contains("must end with '?'"), "{}", error.message);
         let start = source.find("words: &vec[string]").unwrap();
-        let vec_str_ref = Type::VectorRef(parser.ctx.intern_vector_elem(Type::String));
-        parser.names.insert("words".into(), (88, false, vec_str_ref));
-        parser.binding_ranges.insert(88, start..start + "words".len());
+        let vec_str_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::String));
+        parser.bindings.names.insert("words".into(), (88, false, vec_str_ref));
+        parser.bindings.binding_ranges.insert(88, start..start + "words".len());
         parser.seek_scalar_offset(source.find("{ for word in words").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved string vector loop").unwrap();
         assert!(matches!(body.as_slice(), [_, _, Statement::For(_, _, inner, ..), Statement::Return(..)]
             if matches!(inner.as_slice(), [Statement::Declare(slot, Expr::StrVecIndex(88, _, _, _, true)),
                 Statement::Print(Printed::Expr(Expr::Variable(read, Type::StrView, ..)))] if slot == read)));
-        parser.names.remove("words");
-        parser.binding_ranges.remove(&88);
+        parser.bindings.names.remove("words");
+        parser.bindings.binding_ranges.remove(&88);
         parser.seek_scalar_offset(source.find("{ let text_base").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved token loop").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Declare(base, Expr::StrLit(..)),
             Statement::Declare(cursor, Expr::Tokens(source, None, ..)), Statement::ForTokens(read, ..), ..]
             if base == source && cursor == read));
-        assert!(parser.borrows.is_empty());
+        assert!(parser.legacy_borrow.borrows.is_empty());
         parser.seek_scalar_offset(source.find("{ let pieces = split").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved local string vector loop").unwrap();
-        let vec_str = Type::Vector(parser.ctx.intern_vector_elem(Type::String));
+        let vec_str = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::String));
         assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::Split(..)), _, _, Statement::For(_, _, inner, ..), Statement::Return(_, owned), Statement::Frees(_)]
             if owned.contains(&(*vector, vec_str))
                 && matches!(inner.first(), Some(Statement::Declare(_, Expr::StrVecIndex(source, _, _, _, false))) if source == vector)));
-        parser.next_var = next_var;
-        parser.next_label = 0;
-        parser.generics.names.insert("CachedBox".into(), 0);
-        parser.generics.defs.push(GenericEnum {
+        parser.bindings.next_var = next_var;
+        parser.guards.next_label = 0;
+        parser.tables.generics.names.insert("CachedBox".into(), 0);
+        parser.tables.generics.defs.push(GenericEnum {
             name: "CachedBox".into(), params: vec!["T".into()],
             variants: vec![("Item".into(), vec![Payload::Param(0)])],
             file: "case.ae".into(), public: false, is_copy: false,
         });
         let payload = source.find("specialized_text:").unwrap();
-        parser.names.insert("specialized_text".into(), (82, false, Type::String));
-        parser.binding_ranges.insert(82, payload..payload + "specialized_text".len());
+        parser.bindings.names.insert("specialized_text".into(), (82, false, Type::String));
+        parser.bindings.binding_ranges.insert(82, payload..payload + "specialized_text".len());
         let variant = source.find("CachedBox[string]::Item").unwrap();
         parser.seek_scalar_offset(variant);
-        let start = parser.pos;
+        let start = parser.cursor.pos;
         assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
-        assert_eq!(parser.pos, start);
-        assert!(!parser.moved.contains(&82));
+        assert_eq!(parser.cursor.pos, start);
+        assert!(!parser.legacy_borrow.moved.contains(&82));
         let eid = parser.instantiate_enum(0, vec![Type::String], variant).unwrap();
         parser.seek_scalar_offset(variant);
         assert!(matches!(
@@ -223,24 +223,24 @@ use super::*;
             Some((Expr::EnumLit(_, actual, 0, payload), Type::Enum(_, ty)))
                 if actual == eid && ty == eid && matches!(payload.as_slice(), [Expr::Variable(82, Type::String, ..)])
         ));
-        assert!(parser.moved.remove(&82));
-        parser.names.remove("specialized_text");
-        parser.binding_ranges.remove(&82);
-        parser.generics.struct_names.insert("CachedRecord".into(), 0);
-        parser.generics.struct_defs.push(GenericStruct {
+        assert!(parser.legacy_borrow.moved.remove(&82));
+        parser.bindings.names.remove("specialized_text");
+        parser.bindings.binding_ranges.remove(&82);
+        parser.tables.generics.struct_names.insert("CachedRecord".into(), 0);
+        parser.tables.generics.struct_defs.push(GenericStruct {
             name: "CachedRecord".into(), params: vec!["T".into()],
             fields: vec![("value".into(), Payload::Param(0)), ("count".into(), Payload::Concrete(Type::Int(IntTy::I64)))],
             file: "case.ae".into(), public: false, is_copy: false,
         });
         let payload = source.find("record_text:").unwrap();
-        parser.names.insert("record_text".into(), (83, false, Type::String));
-        parser.binding_ranges.insert(83, payload..payload + "record_text".len());
+        parser.bindings.names.insert("record_text".into(), (83, false, Type::String));
+        parser.bindings.binding_ranges.insert(83, payload..payload + "record_text".len());
         let constructor = source.find("CachedRecord[string] { count").unwrap();
         parser.seek_scalar_offset(constructor);
-        let start = parser.pos;
+        let start = parser.cursor.pos;
         assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
-        assert_eq!(parser.pos, start);
-        assert!(!parser.moved.contains(&83));
+        assert_eq!(parser.cursor.pos, start);
+        assert!(!parser.legacy_borrow.moved.contains(&83));
         let sid = parser.instantiate_struct(0, vec![Type::String], constructor).unwrap();
         parser.seek_scalar_offset(constructor);
         assert!(matches!(
@@ -249,27 +249,27 @@ use super::*;
                 if actual == sid && ty == sid
                     && matches!(fields.as_slice(), [Expr::Variable(83, Type::String, ..), Expr::Number(2)])
         ));
-        assert!(parser.moved.remove(&83));
-        parser.names.remove("record_text");
-        parser.binding_ranges.remove(&83);
+        assert!(parser.legacy_borrow.moved.remove(&83));
+        parser.bindings.names.remove("record_text");
+        parser.bindings.binding_ranges.remove(&83);
         let definition = source.find("(generic_value: T)").unwrap();
-        parser.generics.fn_names.insert("generic_scalar".into(), 0);
-        parser.generics.fn_defs.push(GenericFn {
+        parser.tables.generics.fn_names.insert("generic_scalar".into(), 0);
+        parser.tables.generics.fn_defs.push(GenericFn {
             name: "generic_scalar".into(), bindings: None, returns: None, params: vec!["T".into()],
             bounds: vec![vec![]], trait_bounds: vec![vec![]],
-            start: parser.tokens.partition_point(|token| token.offset < definition),
-            tokens: Rc::clone(&parser.tokens), source: Rc::clone(&parser.shared_source),
+            start: parser.cursor.tokens.partition_point(|token| token.offset < definition),
+            tokens: Rc::clone(&parser.cursor.tokens), source: Rc::clone(&parser.cursor.shared_source),
             file: "case.ae".into(), public: false,
         });
         let payload = source.find("call_text:").unwrap();
-        parser.names.insert("call_text".into(), (84, false, Type::String));
-        parser.binding_ranges.insert(84, payload..payload + "call_text".len());
+        parser.bindings.names.insert("call_text".into(), (84, false, Type::String));
+        parser.bindings.binding_ranges.insert(84, payload..payload + "call_text".len());
         let call = source.find("generic_scalar[string](call_text)").unwrap();
         parser.seek_scalar_offset(call);
-        let start = parser.pos;
+        let start = parser.cursor.pos;
         assert!(parser.lower_shared_value(Some(Kind::Semi), true).is_none());
-        assert_eq!(parser.pos, start);
-        assert!(!parser.moved.contains(&84));
+        assert_eq!(parser.cursor.pos, start);
+        assert!(!parser.legacy_borrow.moved.contains(&84));
         let (id, params, _) = parser.instantiate_fn(0, vec![Type::String], call).unwrap();
         let _ = &params;
         parser.seek_scalar_offset(call);
@@ -278,15 +278,15 @@ use super::*;
             Some((Expr::Call(actual, arguments, Type::String), Type::String))
                 if actual == id && matches!(arguments.as_slice(), [Argument::Value(Expr::Variable(84, Type::String, ..))])
         ));
-        assert!(parser.moved.remove(&84));
-        parser.names.remove("call_text");
-        parser.binding_ranges.remove(&84);
-        let mut imported = parser.generics.fn_defs[0].clone();
+        assert!(parser.legacy_borrow.moved.remove(&84));
+        parser.bindings.names.remove("call_text");
+        parser.bindings.binding_ranges.remove(&84);
+        let mut imported = parser.tables.generics.fn_defs[0].clone();
         imported.name = "imported_generic".into();
         imported.file = "imported.ae".into();
         imported.public = true;
-        parser.generics.fn_names.insert(imported.name.clone(), 1);
-        parser.generics.fn_defs.push(imported);
+        parser.tables.generics.fn_names.insert(imported.name.clone(), 1);
+        parser.tables.generics.fn_defs.push(imported);
         let offset = source.find("imported_generic[i64](7)").unwrap();
         let (id, _, _) = parser.instantiate_fn(1, vec![Type::Int(IntTy::I64)], offset).unwrap();
         parser.seek_scalar_offset(offset);
@@ -294,22 +294,22 @@ use super::*;
             parser.lower_shared_value(Some(Kind::Semi), false),
             Some((Expr::Call(actual, _, Type::Int(IntTy::I64)), Type::Int(IntTy::I64))) if actual == id
         ));
-        parser.generics.fn_defs[1].public = false;
+        parser.tables.generics.fn_defs[1].public = false;
         parser.seek_scalar_offset(offset);
-        let start = parser.pos;
+        let start = parser.cursor.pos;
         assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
-        assert_eq!(parser.pos, start);
+        assert_eq!(parser.cursor.pos, start);
         let capture_start = source.find("captured_scalar:").unwrap();
-        parser.names.insert("captured_scalar".into(), (80, true, Type::Int(IntTy::I64)));
+        parser.bindings.names.insert("captured_scalar".into(), (80, true, Type::Int(IntTy::I64)));
         parser.seek_scalar_offset(source.find("{ return captured_scalar;").unwrap());
         let closure = parser.lower_resolved_body_with_captures(&[(80, capture_start)])
             .expect("resolved emitted closure body").unwrap();
         assert!(matches!(closure.as_slice(), [Statement::Return(Expr::Variable(80, Type::Int(IntTy::I64), ..), _)]));
-        parser.names.remove("captured_scalar");
+        parser.bindings.names.remove("captured_scalar");
         // A captured owned string flows through the capture slot: the
         // resolver records the capture and the route re-admits its read.
         let keep_start = source.find("let keep =").unwrap() + 4;
-        parser.names.insert("keep".into(), (82, false, Type::StrView));
+        parser.bindings.names.insert("keep".into(), (82, false, Type::StrView));
         parser.seek_scalar_offset(source.find("|| -> i64 { print(keep)").unwrap() + 10);
         let closure = parser.lower_resolved_body_with_captures(&[(82, keep_start)])
             .expect("resolved string-capture closure body").unwrap();
@@ -317,19 +317,19 @@ use super::*;
             Statement::Return(Expr::Number(0), _)]));
         // A captured owned string is the value-capture (FnOnce) shape: the read
         // lowers, and the capture is released unless the body moved it out.
-        parser.names.insert("keep".into(), (82, false, Type::String));
+        parser.bindings.names.insert("keep".into(), (82, false, Type::String));
         parser.seek_scalar_offset(source.find("{ print(keep)").unwrap());
         let captured = parser.lower_resolved_body_with_captures(&[(82, keep_start)])
             .expect("resolved owned-string capture").unwrap();
         assert!(matches!(captured.first(),
             Some(Statement::Print(Printed::Expr(Expr::Variable(82, Type::String, ..))))));
-        parser.names.remove("keep");
+        parser.bindings.names.remove("keep");
         let numbers_start = source.find("let numbers = vec[10, 20]").unwrap() + 4;
         let vector_body = source.find("{ print(numbers[1])").unwrap();
-        let vec_i64_ref = Type::VectorRef(parser.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
-        let vec_f64_ref = Type::VectorRef(parser.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
+        let vec_i64_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
+        let vec_f64_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
         for (capture_type, element) in [(vec_i64_ref, Type::Int(IntTy::I64)), (vec_f64_ref, Type::Float(FloatTy::F64))] {
-            parser.names.insert("numbers".into(), (82, false, capture_type));
+            parser.bindings.names.insert("numbers".into(), (82, false, capture_type));
             parser.seek_scalar_offset(vector_body);
             let closure = parser.lower_resolved_body_with_captures(&[(82, numbers_start)])
                 .expect("resolved numeric vector-capture closure body").unwrap();
@@ -340,71 +340,71 @@ use super::*;
         // An owning value capture moves the vector into the closure's slot;
         // the element read is a borrowed index into that slot, and the
         // body's own Frees releases the slot after the call (FnOnce).
-        let vec_i64 = Type::Vector(parser.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
-        parser.names.insert("numbers".into(), (82, false, vec_i64));
+        let vec_i64 = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
+        parser.bindings.names.insert("numbers".into(), (82, false, vec_i64));
         parser.seek_scalar_offset(vector_body);
         let closure = parser.lower_resolved_body_with_captures(&[(82, numbers_start)])
             .expect("resolved owning numeric vector-capture closure body").unwrap();
         assert!(matches!(closure.as_slice(),
             [Statement::Print(Printed::Expr(Expr::VecIndex(82, _, _, _, false, Type::Int(IntTy::I64)))),
              Statement::Return(Expr::Number(0), _)]), "{closure:?}");
-        parser.names.remove("numbers");
+        parser.bindings.names.remove("numbers");
         // A borrowed string-vector capture: its element read is a view.
         let labels_start = source.find("let labels = vec[").unwrap() + 4;
-        let vec_str_ref = Type::VectorRef(parser.ctx.intern_vector_elem(Type::String));
-        parser.names.insert("labels".into(), (83, false, vec_str_ref));
+        let vec_str_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::String));
+        parser.bindings.names.insert("labels".into(), (83, false, vec_str_ref));
         parser.seek_scalar_offset(source.find("{ print(labels[0])").unwrap());
         let closure = parser.lower_resolved_body_with_captures(&[(83, labels_start)])
             .expect("resolved borrowed string-vector capture").unwrap();
         assert!(matches!(closure.as_slice(),
             [Statement::Print(Printed::Expr(Expr::StrVecIndex(83, _, _, _, true))),
              Statement::Return(Expr::Number(0), _)]), "{closure:?}");
-        parser.names.remove("labels");
+        parser.bindings.names.remove("labels");
         // An owning string-vector capture: the element read comes from the
         // closure's own slot (by_ref=false). The caller (closure_body)
         // appends the scope's Frees, which releases the vector and its
         // elements after the call.
-        let vec_str = Type::Vector(parser.ctx.intern_vector_elem(Type::String));
-        parser.names.insert("labels".into(), (84, false, vec_str));
+        let vec_str = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::String));
+        parser.bindings.names.insert("labels".into(), (84, false, vec_str));
         parser.seek_scalar_offset(source.find("{ print(labels[0])").unwrap());
         let closure = parser.lower_resolved_body_with_captures(&[(84, labels_start)])
             .expect("resolved owning string-vector capture").unwrap();
         assert!(matches!(closure.as_slice(),
             [Statement::Print(Printed::Expr(Expr::StrVecIndex(84, _, _, _, false))),
              Statement::Return(Expr::Number(0), _)]), "{closure:?}");
-        parser.names.remove("labels");
+        parser.bindings.names.remove("labels");
         let generic_binding = source.find("generic_value:").unwrap();
         let body = source.find("{ return generic_value;").unwrap();
         for ty in [Type::Int(IntTy::I64), Type::Bool] {
-            parser.subst.insert("T".into(), ty);
-            parser.return_type = ty;
-            parser.names.insert("generic_value".into(), (80, false, ty));
-            parser.binding_ranges.insert(80, generic_binding..generic_binding + "generic_value".len());
+            parser.sig.subst.insert("T".into(), ty);
+            parser.sig.return_type = ty;
+            parser.bindings.names.insert("generic_value".into(), (80, false, ty));
+            parser.bindings.binding_ranges.insert(80, generic_binding..generic_binding + "generic_value".len());
             parser.seek_scalar_offset(body);
             let lowered = parser.lower_resolved_scalar_body().expect("resolved generic instance").unwrap();
             assert!(matches!(lowered.as_slice(), [Statement::Return(Expr::Variable(80, actual, ..), _)] if *actual == ty));
         }
-        parser.names.remove("generic_value");
+        parser.bindings.names.remove("generic_value");
         let method_binding = source.find("method_value:").unwrap();
-        parser.return_type = Type::Int(IntTy::I64);
-        parser.subst.insert("T".into(), Type::Int(IntTy::I64));
-        parser.impl_self = Some(Type::Struct(0));
-        parser.names.insert("method_value".into(), (80, false, Type::Int(IntTy::I64)));
-        parser.binding_ranges.insert(80, method_binding..method_binding + "method_value".len());
+        parser.sig.return_type = Type::Int(IntTy::I64);
+        parser.sig.subst.insert("T".into(), Type::Int(IntTy::I64));
+        parser.sig.impl_self = Some(Type::Struct(0));
+        parser.bindings.names.insert("method_value".into(), (80, false, Type::Int(IntTy::I64)));
+        parser.bindings.binding_ranges.insert(80, method_binding..method_binding + "method_value".len());
         parser.seek_scalar_offset(source.find("{ return method_value;").unwrap());
         let lowered = parser.lower_resolved_scalar_body().expect("resolved generic associated body").unwrap();
         assert!(matches!(lowered.as_slice(), [Statement::Return(Expr::Variable(80, Type::Int(IntTy::I64), ..), _)]));
-        parser.names.remove("method_value");
+        parser.bindings.names.remove("method_value");
         let receiver_binding = source.find("get(&self)").unwrap() + "get(&".len();
-        let instance = parser.structs.len();
-        parser.structs.push(StructDef {
+        let instance = parser.tables.structs.len();
+        parser.tables.structs.push(StructDef {
             name: "ScalarBox[i64]".into(), fields: vec![("item".into(), Type::Int(IntTy::I64))],
             file: "case.ae".into(), public: false, repr_c: false, is_copy: false, drop_fn: None, drop_returns_unit: false,
         });
         let receiver = Type::StructRef(instance);
-        parser.receiver = Some(receiver);
-        parser.names.insert("self".into(), (80, false, receiver));
-        parser.binding_ranges.insert(80, receiver_binding..receiver_binding + "self".len());
+        parser.sig.receiver = Some(receiver);
+        parser.bindings.names.insert("self".into(), (80, false, receiver));
+        parser.bindings.binding_ranges.insert(80, receiver_binding..receiver_binding + "self".len());
         let receiver_body = source.find("{ return self.item;").unwrap();
         parser.seek_scalar_offset(receiver_body);
         let lowered = parser.lower_resolved_scalar_body().expect("resolved generic receiver body").unwrap();
@@ -414,41 +414,41 @@ use super::*;
         let value_binding = source.find("new_value:").unwrap();
         let setter_body = source.find("{ self.item = new_value;").unwrap();
         let mutable_receiver = Type::StructMut(instance);
-        parser.receiver = Some(mutable_receiver);
-        parser.names.insert("self".into(), (80, true, mutable_receiver));
-        parser.names.insert("new_value".into(), (81, false, Type::Int(IntTy::I64)));
-        parser.binding_ranges.insert(80, setter_binding..setter_binding + "self".len());
-        parser.binding_ranges.insert(81, value_binding..value_binding + "new_value".len());
+        parser.sig.receiver = Some(mutable_receiver);
+        parser.bindings.names.insert("self".into(), (80, true, mutable_receiver));
+        parser.bindings.names.insert("new_value".into(), (81, false, Type::Int(IntTy::I64)));
+        parser.bindings.binding_ranges.insert(80, setter_binding..setter_binding + "self".len());
+        parser.bindings.binding_ranges.insert(81, value_binding..value_binding + "new_value".len());
         parser.seek_scalar_offset(setter_body);
         let lowered = parser.lower_resolved_scalar_body().expect("resolved generic receiver store").unwrap();
         assert!(matches!(lowered.as_slice(), [Statement::FieldStore(80, path, Type::Int(IntTy::I64), Expr::Variable(81, Type::Int(IntTy::I64), ..), actual), Statement::Return(Expr::Field(..), _)]
             if path.len() == 1 && path[0].0 == "item" && *actual == mutable_receiver));
-        parser.names.insert("new_value".into(), (81, false, Type::Bool));
+        parser.bindings.names.insert("new_value".into(), (81, false, Type::Bool));
         parser.seek_scalar_offset(setter_body);
         let error = parser.lower_resolved_scalar_body().expect("resolved setter error").err().unwrap();
         assert_eq!(error.message, "field 'item' must be i64");
         assert_eq!(*parser.current(), Kind::Return);
-        parser.names.remove("new_value");
-        parser.binding_ranges.remove(&81);
+        parser.bindings.names.remove("new_value");
+        parser.bindings.binding_ranges.remove(&81);
         let owned_binding = source.find("consume_box(self)").unwrap() + "consume_box(".len();
         let owned_body = source.find("consume_box(self) -> T {").unwrap() + "consume_box(self) -> T ".len();
         let owned_receiver = Type::Struct(instance);
-        parser.receiver = Some(owned_receiver);
-        parser.names.insert("self".into(), (80, false, owned_receiver));
-        parser.binding_ranges.insert(80, owned_binding..owned_binding + "self".len());
-        parser.scopes.push(vec![(80, owned_receiver)]);
+        parser.sig.receiver = Some(owned_receiver);
+        parser.bindings.names.insert("self".into(), (80, false, owned_receiver));
+        parser.bindings.binding_ranges.insert(80, owned_binding..owned_binding + "self".len());
+        parser.bindings.scopes.push(vec![(80, owned_receiver)]);
         parser.seek_scalar_offset(owned_body);
         let lowered = parser.lower_resolved_scalar_body().expect("resolved owned receiver body").unwrap();
         assert!(matches!(lowered.as_slice(), [Statement::Return(Expr::Field(..), owned)]
             if owned == &[(80, owned_receiver)]));
-        parser.scopes.pop();
+        parser.bindings.scopes.pop();
         let transfer_binding = source.find("round_trip(self,").unwrap() + "round_trip(".len();
         let route_binding = source.find("route:").unwrap();
-        parser.return_type = owned_receiver;
-        parser.binding_ranges.insert(80, transfer_binding..transfer_binding + "self".len());
-        parser.names.insert("route".into(), (81, false, Type::Bool));
-        parser.binding_ranges.insert(81, route_binding..route_binding + "route".len());
-        parser.scopes.push(vec![(80, owned_receiver)]);
+        parser.sig.return_type = owned_receiver;
+        parser.bindings.binding_ranges.insert(80, transfer_binding..transfer_binding + "self".len());
+        parser.bindings.names.insert("route".into(), (81, false, Type::Bool));
+        parser.bindings.binding_ranges.insert(81, route_binding..route_binding + "route".len());
+        parser.bindings.scopes.push(vec![(80, owned_receiver)]);
         parser.seek_scalar_offset(source.find("{ if route").unwrap());
         let lowered = parser.lower_resolved_scalar_body().expect("resolved owning transfer").unwrap();
         let [Statement::If(_, yes, no)] = lowered.as_slice() else { panic!("expected both return branches") };
@@ -456,48 +456,48 @@ use super::*;
             assert!(matches!(branch.as_slice(), [Statement::Return(Expr::Variable(80, ty, ..), owned)]
                 if *ty == owned_receiver && owned == &[(80, owned_receiver)]));
         }
-        assert!(parser.moved.remove(&80));
-        parser.scopes.pop();
-        parser.names.remove("route");
-        parser.binding_ranges.remove(&81);
-        parser.return_type = Type::Int(IntTy::I64);
-        parser.functions.insert("take_box".into(), Signature {
+        assert!(parser.legacy_borrow.moved.remove(&80));
+        parser.bindings.scopes.pop();
+        parser.bindings.names.remove("route");
+        parser.bindings.binding_ranges.remove(&81);
+        parser.sig.return_type = Type::Int(IntTy::I64);
+        parser.tables.functions.insert("take_box".into(), Signature {
             id: 13, params: vec![owned_receiver], ret: Type::Int(IntTy::I64), file: "case.ae".into(),
             public: false, extern_c: false,
         });
         let send_binding = source.find("send(self)").unwrap() + "send(".len();
-        parser.binding_ranges.insert(80, send_binding..send_binding + "self".len());
+        parser.bindings.binding_ranges.insert(80, send_binding..send_binding + "self".len());
         parser.seek_scalar_offset(source.find("{ return take_box((self));").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved receiver argument").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(13, args, Type::Int(IntTy::I64)), _)]
             if matches!(args.as_slice(), [Argument::Value(Expr::Variable(80, ty, ..))] if *ty == owned_receiver)));
-        assert!(parser.moved.remove(&80));
+        assert!(parser.legacy_borrow.moved.remove(&80));
         let twice_binding = source.find("send_twice(self)").unwrap() + "send_twice(".len();
-        let next_slot = parser.next_var;
-        parser.binding_ranges.insert(80, twice_binding..twice_binding + "self".len());
+        let next_slot = parser.bindings.next_var;
+        parser.bindings.binding_ranges.insert(80, twice_binding..twice_binding + "self".len());
         parser.seek_scalar_offset(source.find("{ let sent = take_box(self)").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved moved receiver").err().unwrap();
         assert_eq!(error.code.as_deref(), Some("E0102"));
-        parser.moved.remove(&80);
-        parser.names.remove("sent");
-        parser.binding_ranges.remove(&next_slot);
-        parser.next_var = next_slot;
-        parser.receiver = Some(receiver);
-        parser.names.insert("self".into(), (80, false, receiver));
-        parser.binding_ranges.insert(80, receiver_binding..receiver_binding + "self".len());
-        parser.structs[instance].fields[0].1 = Type::String;
+        parser.legacy_borrow.moved.remove(&80);
+        parser.bindings.names.remove("sent");
+        parser.bindings.binding_ranges.remove(&next_slot);
+        parser.bindings.next_var = next_slot;
+        parser.sig.receiver = Some(receiver);
+        parser.bindings.names.insert("self".into(), (80, false, receiver));
+        parser.bindings.binding_ranges.insert(80, receiver_binding..receiver_binding + "self".len());
+        parser.tables.structs[instance].fields[0].1 = Type::String;
         parser.seek_scalar_offset(receiver_body);
         // A string receiver field reads as a borrowed view on this route: the
         // body is taken (the field read lowers, or the shape check answers)
         // rather than handed back whole to the typed parser.
         assert!(parser.lower_resolved_scalar_body().is_some(), "a string receiver field no longer forces the typed route");
-        parser.structs.pop();
-        parser.receiver = None;
-        parser.names.remove("self");
-        parser.subst.clear();
-        parser.impl_self = None;
-        parser.binding_ranges.remove(&80);
-        parser.return_type = Type::Bool;
+        parser.tables.structs.pop();
+        parser.sig.receiver = None;
+        parser.bindings.names.remove("self");
+        parser.sig.subst.clear();
+        parser.sig.impl_self = None;
+        parser.bindings.binding_ranges.remove(&80);
+        parser.sig.return_type = Type::Bool;
         let comparison = "local == 20";
         let start = source.find(comparison).unwrap();
         assert_eq!(
@@ -507,7 +507,7 @@ use super::*;
         parser.seek_scalar_offset(source.find("{ let local").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved scalar route").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Declare(0, _), Statement::Return(Expr::Binary(_, Kind::EqEq, _, _, _, Type::Bool), _)]));
-        parser.return_type = Type::Int(IntTy::I64);
+        parser.sig.return_type = Type::Int(IntTy::I64);
         parser.seek_scalar_offset(source.find("{ return true").unwrap());
         let mismatch = parser.lower_resolved_scalar_body().expect("resolved error route").err().unwrap();
         assert_eq!(mismatch.message, "return type must be i64");
@@ -533,7 +533,7 @@ use super::*;
         parser.seek_scalar_offset(source.find("{ continue; return").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved loop error").err().unwrap();
         assert_eq!(error.message, "'continue' outside of a loop");
-        assert_eq!(parser.loop_depth, 0);
+        assert_eq!(parser.guards.loop_depth, 0);
 
         parser.seek_scalar_offset(source.find("{ for i in 2").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved range").unwrap();
@@ -567,7 +567,7 @@ use super::*;
         let error = parser.lower_resolved_scalar_body().expect("resolved immutable assignment").err().unwrap();
         assert_eq!(error.message, "cannot assign to immutable variable 'n'");
         assert_eq!(error.secondary.len(), 1);
-        parser.names.remove("n");
+        parser.bindings.names.remove("n");
 
         parser.seek_scalar_offset(source.find("{ print(2);").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved output").unwrap();
@@ -580,7 +580,7 @@ use super::*;
         assert_eq!(error.message, "assert requires a boolean condition");
         assert_eq!(*parser.current(), Kind::RParen);
 
-        parser.in_main = true;
+        parser.sig.in_main = true;
         parser.seek_scalar_offset(source.find("{ print(23)").unwrap());
         let entry = parser.lower_resolved_scalar_body().expect("resolved entry body").unwrap();
         assert!(matches!(entry.as_slice(), [Statement::Print(Printed::Expr(Expr::Number(23)))]));
@@ -588,7 +588,7 @@ use super::*;
         let error = parser.lower_resolved_scalar_body().expect("resolved entry return error").err().unwrap();
         assert_eq!(error.message, "return is not supported in main");
         assert_eq!(*parser.current(), Kind::Return);
-        parser.in_main = false;
+        parser.sig.in_main = false;
 
         parser.seek_scalar_offset(source.find("{ return compute(compute").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved direct calls").unwrap();
@@ -618,7 +618,7 @@ use super::*;
         let error = parser.lower_resolved_scalar_body().expect("resolved array error").err().unwrap();
         assert_eq!(error.code.as_deref(), Some("E0201"));
         assert_eq!(*parser.current(), Kind::RBracket);
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         parser.seek_scalar_offset(source.find("{ var a = [4, 5]; a[1] = 9").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved array store").unwrap();
@@ -626,24 +626,24 @@ use super::*;
             if slot == read && read == read_back && values.len() == 2
                 && matches!(store_index, Expr::Number(1)) && matches!(element, Expr::Number(9))
                 && matches!(**back_index, Expr::Number(1))));
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         parser.seek_scalar_offset(source.find("{ var a = [4, 5]; a[false]").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved store index error").err().unwrap();
         assert_eq!(error.code.as_deref(), Some("E0201"));
         assert_eq!(*parser.current(), Kind::RBracket);
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         parser.seek_scalar_offset(source.find("{ let a = [4, 5]; a[0] = 9").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved immutable store").err().unwrap();
         assert_eq!(error.message, "cannot assign to immutable variable 'a'");
         assert_eq!(error.secondary.len(), 1);
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         parser.seek_scalar_offset(source.find("{ var a = [4, 5]; a[0] = false").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved store value error").err().unwrap();
         assert_eq!(error.message, "array element type mismatch: expected i64, found bool");
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         parser.seek_scalar_offset(source.find("{ var a = [4, 5]; a[0] += 1").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved compound store").unwrap();
@@ -656,52 +656,52 @@ use super::*;
         assert_eq!(values.len(), 2);
 
         let param_offset = source.find("(a: &[i64; 2]").unwrap() + 1;
-        let i64_array = Type::ArrayOf(parser.ctx.intern_array_elem(Type::Int(IntTy::I64)), 2);
-        parser.names.insert("a".into(), (0, false, i64_array));
-        parser.binding_ranges.insert(0, param_offset..param_offset + 1);
+        let i64_array = Type::ArrayOf(parser.tables.ctx.intern_array_elem(Type::Int(IntTy::I64)), 2);
+        parser.bindings.names.insert("a".into(), (0, false, i64_array));
+        parser.bindings.binding_ranges.insert(0, param_offset..param_offset + 1);
         parser.seek_scalar_offset(source.find("{ return a[1]").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved array param").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Index(slot, 2, index, .., Type::Int(IntTy::I64)), _)]
             if *slot == 0 && matches!(**index, Expr::Number(1))));
         let store_param_offset = source[param_offset + 1..].find("(a: &[i64; 2]").unwrap() + param_offset + 2;
-        parser.binding_ranges.insert(0, store_param_offset..store_param_offset + 1);
+        parser.bindings.binding_ranges.insert(0, store_param_offset..store_param_offset + 1);
         parser.seek_scalar_offset(source.find("{ a[0] = 3").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved param store").err().unwrap();
         assert_eq!(error.message, "cannot assign to immutable variable 'a'");
         assert_eq!(error.secondary.len(), 1);
-        parser.names.remove("a");
+        parser.bindings.names.remove("a");
 
         let p_offset = source.find("(p: &Point)").unwrap() + 1;
-        parser.names.insert("p".into(), (0, false, Type::StructRef(0)));
-        parser.binding_ranges.insert(0, p_offset..p_offset + 1);
+        parser.bindings.names.insert("p".into(), (0, false, Type::StructRef(0)));
+        parser.bindings.binding_ranges.insert(0, p_offset..p_offset + 1);
         parser.seek_scalar_offset(source.find("{ return p.x").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved field reads").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Binary(lhs, Kind::Plus, rhs, ..), _)]
             if matches!(&**lhs, Expr::Field(base, fname, fty)
                 if matches!(&**base, Expr::Variable(0, Type::StructRef(0), ..)) && fname == "x" && *fty == Type::Int(IntTy::I64))
                 && matches!(&**rhs, Expr::Field(_, fname, fty) if fname == "y" && *fty == Type::Int(IntTy::I64))));
-        parser.names.remove("p");
+        parser.bindings.names.remove("p");
 
         let h_offset = source.find("(h: &Holder)").unwrap() + 1;
-        parser.names.insert("h".into(), (0, false, Type::StructRef(3)));
-        parser.binding_ranges.insert(0, h_offset..h_offset + 1);
+        parser.bindings.names.insert("h".into(), (0, false, Type::StructRef(3)));
+        parser.bindings.binding_ranges.insert(0, h_offset..h_offset + 1);
         parser.seek_scalar_offset(source.find("{ return h.text").unwrap());
         // A string field read is a view, but returning it would move it out of
         // the borrowed struct: the route takes the body and rejects the move.
         let error = parser.lower_resolved_scalar_body().expect("string field return").err().unwrap();
         assert!(error.message.contains("cannot move a field out of a struct"), "{}", error.message);
-        parser.names.remove("h");
+        parser.bindings.names.remove("h");
 
         let o_offset = source.find("(o: &Outer)").unwrap() + 1;
-        parser.names.insert("o".into(), (0, false, Type::StructRef(2)));
-        parser.binding_ranges.insert(0, o_offset..o_offset + 1);
+        parser.bindings.names.insert("o".into(), (0, false, Type::StructRef(2)));
+        parser.bindings.binding_ranges.insert(0, o_offset..o_offset + 1);
         parser.seek_scalar_offset(source.find("{ return o.inner.x").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved nested field read").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Field(outer, fname, fty), _)]
             if matches!(&**outer, Expr::Field(inner, iname, ifty)
                 if matches!(&**inner, Expr::Variable(0, Type::StructRef(2), ..)) && iname == "inner" && *ifty == Type::Struct(1))
                 && fname == "x" && *fty == Type::Int(IntTy::I64)));
-        parser.names.remove("o");
+        parser.bindings.names.remove("o");
 
         parser.seek_scalar_offset(source.find("{ let p = Point { x: 1").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved construction").unwrap();
@@ -716,7 +716,7 @@ use super::*;
                 && matches!(&**r, Expr::Field(_, f2, t2) if f2 == "y" && *t2 == Type::Int(IntTy::I64))
                 && *frees == vec![(*slot, Type::Struct(0))]
                 && *scope_frees == vec![(*slot, Type::Struct(0))]));
-        parser.names.remove("p");
+        parser.bindings.names.remove("p");
 
         parser.seek_scalar_offset(source.find("{ let g = Guard { id: 1").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved drop construction").unwrap();
@@ -742,7 +742,7 @@ use super::*;
             let error = parser.lower_resolved_scalar_body().expect("resolved constructor shape error").err().unwrap();
             assert_eq!(error.message, message);
         }
-        parser.names.remove("g");
+        parser.bindings.names.remove("g");
 
         parser.seek_scalar_offset(source.find("{ let q = Point { x: 3").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved owned-aggregate call").unwrap();
@@ -755,19 +755,19 @@ use super::*;
                 && matches!(args.as_slice(), [Argument::Value(Expr::Variable(qs, Type::Struct(0), ..))] if *qs == *q)
                 && *frees == vec![(*q, Type::Struct(0))]
                 && *scope_frees == vec![(*q, Type::Struct(0))]));
-        parser.names.remove("q");
-        parser.names.remove("r");
+        parser.bindings.names.remove("q");
+        parser.bindings.names.remove("r");
 
         parser.seek_scalar_offset(source.find("{ let q = Point { x: 5").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved use after move").err().unwrap();
         assert_eq!(error.message, "cannot use 'q' because it was moved");
-        parser.names.remove("q");
-        parser.names.remove("r");
-        parser.names.remove("s");
+        parser.bindings.names.remove("q");
+        parser.bindings.names.remove("r");
+        parser.bindings.names.remove("s");
 
         let b_offset = source.find("(b: bool)").unwrap() + 1;
-        parser.names.insert("b".into(), (5, false, Type::Bool));
-        parser.binding_ranges.insert(5, b_offset..b_offset + 1);
+        parser.bindings.names.insert("b".into(), (5, false, Type::Bool));
+        parser.bindings.binding_ranges.insert(5, b_offset..b_offset + 1);
         parser.seek_scalar_offset(source.find("{ unsafe { let a = 1").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved unsafe block").unwrap();
         assert!(matches!(body.as_slice(),
@@ -777,9 +777,9 @@ use super::*;
         parser.seek_scalar_offset(source.find("{ let q = Point { x: 7").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved loop move").err().unwrap();
         assert!(error.message.contains("cannot move 'q' inside a loop body"));
-        parser.names.remove("q");
-        parser.names.remove("r");
-        parser.names.remove("b");
+        parser.bindings.names.remove("q");
+        parser.bindings.names.remove("r");
+        parser.bindings.names.remove("b");
 
         for prefix in [
             "choose[",
@@ -795,14 +795,14 @@ use super::*;
         }
 
         let target = source.find("*const shared").unwrap();
-        parser.pos = parser.tokens.partition_point(|token| token.offset < target);
+        parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < target);
         assert_eq!(parser.shared_pointer_cast_qualifier(), Some(false));
-        assert_eq!(parser.pointer_cast_pointee(None).unwrap(), (false, Type::Shared(parser.ctx.intern_shared(Type::Int(IntTy::I64)))));
+        assert_eq!(parser.pointer_cast_pointee(None).unwrap(), (false, Type::Shared(parser.tables.ctx.intern_shared(Type::Int(IntTy::I64)))));
         assert_eq!(*parser.current(), Kind::Semi);
 
         for (prefix, expected) in [("|| -> i64", "i64"), ("|x: i64|", "bool")] {
             let offset = source.find(prefix).unwrap();
-            parser.pos = parser.tokens.partition_point(|token| token.offset < offset);
+            parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < offset);
             let header = parser.shared_closure_header().unwrap();
             let ae_syntax::expression::ExpressionKind::Closure { params, return_type, .. } = &header.kind else {
                 unreachable!("closure header index");
@@ -820,14 +820,14 @@ use super::*;
         assert!(matches!(parser.spawn_callable_with(None, &std::collections::HashMap::new()), Ok((Expr::ClosureLit(id), Type::Closure(ty))) if id == ty));
         assert_eq!(*parser.current(), Kind::RParen);
 
-        parser.names.insert("flag".into(), (7, false, Type::Bool));
-        parser.binding_ranges.insert(7, binding..binding + 4);
+        parser.bindings.names.insert("flag".into(), (7, false, Type::Bool));
+        parser.bindings.binding_ranges.insert(7, binding..binding + 4);
 
-        parser.pos = print_token + 2;
+        parser.cursor.pos = print_token + 2;
         assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
-        assert_eq!(parser.pos, print_token + 2);
+        assert_eq!(parser.cursor.pos, print_token + 2);
 
-        parser.pos = condition_token;
+        parser.cursor.pos = condition_token;
         assert!(matches!(
             parser.lower_shared_value(Some(Kind::LBrace), false),
             Some((Expr::Variable(7, Type::Bool, _, _), Type::Bool)),
@@ -836,18 +836,18 @@ use super::*;
 
 
         let vector_offset = source.find("vec[1.0").unwrap();
-        parser.pos = parser.tokens.partition_point(|token| token.offset < vector_offset);
-        let vec_f64 = Type::Vector(parser.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
+        parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < vector_offset);
+        let vec_f64 = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::Float(FloatTy::F64)));
         assert!(matches!(
             parser.lower_shared_value(Some(Kind::Semi), true),
             Some((Expr::VecLit(values, ty, _, _), ret_ty)) if ty == vec_f64 && ret_ty == vec_f64 && values.len() == 2
         ));
         let binding = source.find("var value").unwrap() + 4;
-        parser.names.insert("value".into(), (12, true, Type::Bool));
-        parser.binding_ranges.insert(12, binding..binding + 5);
+        parser.bindings.names.insert("value".into(), (12, true, Type::Bool));
+        parser.bindings.binding_ranges.insert(12, binding..binding + 5);
         for (prefix, mutable) in [("&value", false), ("&mut value", true)] {
             let cast = source.find(prefix).unwrap();
-            parser.pos = parser.tokens.partition_point(|token| token.offset < cast);
+            parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < cast);
             assert!(matches!(
                 parser.lower_shared_value(Some(Kind::Semi), false),
                 Some((Expr::BorrowAs(operand, actual, 1, column), ty))
@@ -858,24 +858,24 @@ use super::*;
             assert_eq!(*parser.current(), Kind::Semi);
         }
 
-        parser.names.get_mut("value").unwrap().1 = false;
+        parser.bindings.names.get_mut("value").unwrap().1 = false;
         let cast = source.find("&mut value").unwrap();
-        let start = parser.tokens.partition_point(|token| token.offset < cast);
-        parser.pos = start;
+        let start = parser.cursor.tokens.partition_point(|token| token.offset < cast);
+        parser.cursor.pos = start;
         assert!(parser.lower_shared_value(Some(Kind::Semi), false).is_none());
-        assert_eq!(parser.pos, start);
+        assert_eq!(parser.cursor.pos, start);
 
         let binding = source.find("let raw").unwrap() + 4;
-        let raw = Type::Ptr(parser.ctx.intern_pointee(Type::Bool));
-        parser.names.insert("raw".into(), (13, false, raw));
-        parser.binding_ranges.insert(13, binding..binding + 3);
+        let raw = Type::Ptr(parser.tables.ctx.intern_pointee(Type::Bool));
+        parser.bindings.names.insert("raw".into(), (13, false, raw));
+        parser.bindings.binding_ranges.insert(13, binding..binding + 3);
         let cast = source.find("raw as").unwrap();
-        parser.pos = parser.tokens.partition_point(|token| token.offset < cast);
+        parser.cursor.pos = parser.cursor.tokens.partition_point(|token| token.offset < cast);
         assert!(matches!(
             parser.lower_shared_value(Some(Kind::Semi), false),
             Some((Expr::PtrCast(operand, true, id, _, column), Type::PtrMut(pointee)))
                 if matches!(*operand, Expr::Variable(13, ty, _, _) if ty == raw)
-                    && id == pointee && parser.ctx.ptr_pointee(id) == Type::Float(FloatTy::F64)
+                    && id == pointee && parser.tables.ctx.ptr_pointee(id) == Type::Float(FloatTy::F64)
                     && column == cast + "raw as *mut f64;".len()
         ));
         assert_eq!(*parser.current(), Kind::Semi);

@@ -9,11 +9,11 @@ impl<'a> Parser<'a> {
     /// keep the reference off `self`.
     pub(super) fn build_resolved_expressions(&self) -> ResolvedExpressions {
         let mut expressions = ResolvedExpressions::default();
-            let Ok((module, body_errors)) = ae_resolve::module::parse_module_tokens_recovering(&self.file, self.source, &self.tokens) else {
+            let Ok((module, body_errors)) = ae_resolve::module::parse_module_tokens_recovering(&self.cursor.file, self.cursor.source, &self.cursor.tokens) else {
                 return expressions;
             };
             expressions.shared_body_errors.extend(body_errors);
-            let resolution = ae_resolve::resolve::resolve_with_tokens(&module, &[], &self.tokens);
+            let resolution = ae_resolve::resolve::resolve_with_tokens(&module, &[], &self.cursor.tokens);
             expressions.enum_bindings.extend(resolution.defs.iter().filter_map(|entry| {
                 use ae_resolve::TypeSpelling;
                 if !entry.kind.is_local() { return None }
@@ -21,7 +21,7 @@ impl<'a> Parser<'a> {
                     // A prelude generic enum (`Option[T]`, `Result[T, E]`):
                     // registered by name, with the definition outside this
                     // module's resolution table.
-                    Some(TypeSpelling::Prelude { name, .. }) => self.generics.names.contains_key(*name),
+                    Some(TypeSpelling::Prelude { name, .. }) => self.tables.generics.names.contains_key(*name),
                     Some(TypeSpelling::Named { def }) | Some(TypeSpelling::GenericInstance { def, .. }) => {
                         match resolution.defs.get(def.0 as usize) {
                             Some(item) => item.kind == ae_resolve::DefKind::Enum,
@@ -176,7 +176,7 @@ impl<'a> Parser<'a> {
                     _ => None,
                 };
                 let Some(name) = name else { continue };
-                if !self.struct_names.contains_key(&name) { continue }
+                if !self.tables.struct_names.contains_key(&name) { continue }
                 expressions.struct_definitions.insert(definition.id);
                 expressions.struct_definition_names.insert(definition.id, name);
                 // A value binding (spelled `Named`) owns its struct; a
@@ -191,7 +191,7 @@ impl<'a> Parser<'a> {
             for function in &module.functions {
                 let ae_syntax::declaration::DeclarationKind::Function { parameters, .. } = &function.declaration.kind else { continue };
                 for parameter in parameters {
-                    let spelling = self.source.get(parameter.ty.clone()).unwrap_or("").trim().trim_start_matches('&').trim();
+                    let spelling = self.cursor.source.get(parameter.ty.clone()).unwrap_or("").trim().trim_start_matches('&').trim();
                     // `&mut [T]` keeps the `mut` after the `&`; the bracket
                     // classification is the same (ADR-0236 rung 4).
                     let spelling = spelling.strip_prefix("mut ").map(str::trim).unwrap_or(spelling);
@@ -265,7 +265,7 @@ impl<'a> Parser<'a> {
                             };
                             if let Some(ExpressionKind::Specialization { base: inner, arguments }) = specialization.map(|target| &target.kind)
                                 && let ExpressionKind::Atom(Kind::Ident(struct_name)) = &inner.kind
-                                    && let Some(&gid) = self.generics.struct_names.get(struct_name)
+                                    && let Some(&gid) = self.tables.generics.struct_names.get(struct_name)
                                         && let Some(args) = self.loose_shape_arguments(arguments) {
                                             expressions.generic_struct_bindings.insert(id, (gid, args));
                                         }
@@ -284,15 +284,15 @@ impl<'a> Parser<'a> {
                             if let ExpressionKind::Struct { target, .. } = &initializer.kind
                                 && let ExpressionKind::Atom(Kind::Ident(struct_name)) = &target.kind
                             {
-                                if let Some(&sid) = self.struct_names.get(struct_name) {
+                                if let Some(&sid) = self.tables.struct_names.get(struct_name) {
                                     expressions.struct_definition_names.entry(id).or_insert_with(|| struct_name.clone());
                                     let constructed = Type::Struct(sid);
-                                    if owned_plain_struct(constructed, self.structs)
-                                        || owned_field_struct(constructed, self.structs)
+                                    if owned_plain_struct(constructed, self.tables.structs)
+                                        || owned_field_struct(constructed, self.tables.structs)
                                     {
                                         expressions.owned_struct_bindings.insert(id);
                                     }
-                                } else if self.generics.struct_names.contains_key(struct_name) {
+                                } else if self.tables.generics.struct_names.contains_key(struct_name) {
                                     expressions.owned_struct_bindings.insert(id);
                                 }
                             }
@@ -304,7 +304,7 @@ impl<'a> Parser<'a> {
                             // admitted permissively there.
                             if let ExpressionKind::Call { callee, .. } = &initializer.kind {
                                 let bare_generic = matches!(&callee.kind, ExpressionKind::Atom(Kind::Ident(name))
-                                    if self.generics.fn_names.contains_key(name.as_str()));
+                                    if self.tables.generics.fn_names.contains_key(name.as_str()));
                                 if bare_generic
                                     || matches!(callee.kind, ExpressionKind::BracketedCallTarget { .. }
                                         | ExpressionKind::Field { .. }
@@ -332,30 +332,30 @@ impl<'a> Parser<'a> {
                                     expressions.closure_bindings.insert(id);
                                 }
                                 ExpressionKind::Atom(Kind::Ident(name))
-                                    if self.functions.contains_key(name)
+                                    if self.tables.functions.contains_key(name)
                                         || expressions.scalar_reads.get(&initializer.range.start)
                                             .is_some_and(|other| expressions.fn_value_bindings.contains(other)) =>
                                 {
                                     expressions.fn_value_bindings.insert(id);
                                 }
                                 ExpressionKind::Field { base, name: field_name }
-                                    if field_owner_struct(base, &expressions, self.struct_names, self.structs)
-                                        .and_then(|sid| field_ty_in(sid, field_name, self.structs))
+                                    if field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                        .and_then(|sid| field_ty_in(sid, field_name, self.tables.structs))
                                         .is_some_and(|ty| matches!(ty, Type::Fn(_))) =>
                                 {
                                     expressions.fn_value_bindings.insert(id);
                                 }
                                 ExpressionKind::Call { callee, .. }
                                     if matches!(&callee.kind, ExpressionKind::Atom(Kind::Ident(fn_name))
-                                        if self.functions.get(fn_name).is_some_and(|sig| matches!(sig.ret, Type::Fn(_))
-                                            || matches!(sig.ret, Type::Struct(sid) if self.generics.closure_envs.contains_key(&sid)))) =>
+                                        if self.tables.functions.get(fn_name).is_some_and(|sig| matches!(sig.ret, Type::Fn(_))
+                                            || matches!(sig.ret, Type::Struct(sid) if self.tables.generics.closure_envs.contains_key(&sid)))) =>
                                 {
                                     expressions.fn_value_bindings.insert(id);
                                     if let ExpressionKind::Atom(Kind::Ident(fn_name)) = &callee.kind
-                                        && let Some(Type::Struct(sid)) = self.functions.get(fn_name).map(|s| s.ret)
+                                        && let Some(Type::Struct(sid)) = self.tables.functions.get(fn_name).map(|s| s.ret)
                                     {
                                         expressions.owned_struct_bindings.insert(id);
-                                        expressions.struct_definition_names.entry(id).or_insert_with(|| self.structs[sid].name.clone());
+                                        expressions.struct_definition_names.entry(id).or_insert_with(|| self.tables.structs[sid].name.clone());
                                     }
                                 }
                                 _ => match iterator_constructor(initializer) {
@@ -395,7 +395,7 @@ impl<'a> Parser<'a> {
                                                 // an enum even when the
                                                 // resolver leaves the spelling
                                                 // open.
-                                                if let Some(signature) = self.functions.get(builtin.as_str()) {
+                                                if let Some(signature) = self.tables.functions.get(builtin.as_str()) {
                                                     if matches!(signature.ret, Type::Enum(..)) {
                                                         expressions.enum_bindings.insert(id);
                                                     }
@@ -413,10 +413,10 @@ impl<'a> Parser<'a> {
                                                     // field reads, by-value moves and returns
                                                     // answer from this entry.
                                                     if let Type::Struct(sid) = signature.ret
-                                                        && let Some(defn) = self.structs.get(sid) {
+                                                        && let Some(defn) = self.tables.structs.get(sid) {
                                                             expressions.struct_definition_names.entry(id).or_insert_with(|| defn.name.clone());
-                                                            if owned_plain_struct(signature.ret, self.structs)
-                                                                || owned_field_struct(signature.ret, self.structs)
+                                                            if owned_plain_struct(signature.ret, self.tables.structs)
+                                                                || owned_field_struct(signature.ret, self.tables.structs)
                                                             {
                                                                 expressions.owned_struct_bindings.insert(id);
                                                             }
@@ -435,7 +435,7 @@ impl<'a> Parser<'a> {
                             _ => top_level,
                         };
                         if matches!(&target.kind, ExpressionKind::Qualified { .. }) {
-                            let end = self.tokens.partition_point(|token| token.offset < target.range.end);
+                            let end = self.cursor.tokens.partition_point(|token| token.offset < target.range.end);
                             // A variant name recorded by the resolver, or a base that names a known
                             // enum: a generic instance (`Option[i64]::None`)
                             // resolves to the same constructor and must join
@@ -458,20 +458,20 @@ impl<'a> Parser<'a> {
                                                 if let Some(owner) = impl_owner
                                                     && let Some(declaration) = module.declarations.get(owner)
                                                         && matches!(declaration.kind, ae_syntax::declaration::DeclarationKind::Impl { target: None }) {
-                                                            names_enum = self.enum_names.contains_key(&declaration.name)
-                                                                || self.generics.names.contains_key(&declaration.name);
-                                                            names_struct_path = self.struct_names.contains_key(&declaration.name)
-                                                                || self.generics.struct_names.contains_key(&declaration.name);
+                                                            names_enum = self.tables.enum_names.contains_key(&declaration.name)
+                                                                || self.tables.generics.names.contains_key(&declaration.name);
+                                                            names_struct_path = self.tables.struct_names.contains_key(&declaration.name)
+                                                                || self.tables.generics.struct_names.contains_key(&declaration.name);
                                                         }
                                                 break;
                                             }
-                                            names_enum = self.enum_names.contains_key(name) || self.generics.names.contains_key(name);
+                                            names_enum = self.tables.enum_names.contains_key(name) || self.tables.generics.names.contains_key(name);
                                             // `Point::new(..)` / `Pair[string, i64]::new(..)`:
                                             // the typed expression parser owns the
                                             // resolution; the mark only lets a
                                             // Return/Binding hand the expression to it.
-                                            names_struct_path = self.struct_names.contains_key(name)
-                                                || self.generics.struct_names.contains_key(name);
+                                            names_struct_path = self.tables.struct_names.contains_key(name)
+                                                || self.tables.generics.struct_names.contains_key(name);
                                             break;
                                         }
                                         ExpressionKind::Specialization { base, .. }
@@ -482,7 +482,7 @@ impl<'a> Parser<'a> {
                             }
                             if names_struct_path {
                                 expressions.enum_constructors.insert(top_level.range.start);
-                            } else if names_enum || (end > 0 && expressions.enum_variants.contains(&self.tokens[end - 1].offset)) {
+                            } else if names_enum || (end > 0 && expressions.enum_variants.contains(&self.cursor.tokens[end - 1].offset)) {
                                 expressions.enum_constructors.insert(top_level.range.start);
                                 if let StatementKind::Binding { name_range, .. } = &statement.kind
                                     && let Some(&id) = expressions.scalar_definitions.get(&name_range.start) {
@@ -513,13 +513,13 @@ impl<'a> Parser<'a> {
                                 // string, a vector) with the typed route's own
                                 // "pointer to an owned value" diagnostic, and a
                                 // non-owned one lowers.
-                                let text = self.source.get(pointee.clone());
+                                let text = self.cursor.source.get(pointee.clone());
                                 let known = text.is_some_and(|text| {
                                     super::types::scalar_type(text).is_some()
                                         || matches!(text, "string" | "atomic" | "mutex" | "chan" | "exec" | "pool" | "shared" | "task_scope")
                                         || text.starts_with("vec") || text.starts_with("Vec")
                                         || text.starts_with("strvec") || text.starts_with("map") || text.starts_with("Map")
-                                        || self.struct_names.contains_key(text) || self.enum_names.contains_key(text)
+                                        || self.tables.struct_names.contains_key(text) || self.tables.enum_names.contains_key(text)
                                 });
                                 if known { expressions.scalar_address_casts.insert(expression.range.start); }
                             }
@@ -536,9 +536,9 @@ impl<'a> Parser<'a> {
                                 }
                             if let ExpressionKind::Struct { target, fields } = &expression.kind
                                 && matches!(target.kind, ExpressionKind::Specialization { .. }) {
-                                    let open = self.tokens.partition_point(|token| token.offset < target.range.end);
+                                    let open = self.cursor.tokens.partition_point(|token| token.offset < target.range.end);
                                     expressions.specialized_struct_fields.insert(
-                                        self.tokens[open].offset, (expression.range.end, fields.as_slice().into()),
+                                        self.cursor.tokens[open].offset, (expression.range.end, fields.as_slice().into()),
                                     );
                                 }
                             if let ExpressionKind::Call { callee, arguments } = &expression.kind
@@ -546,8 +546,8 @@ impl<'a> Parser<'a> {
                                     || matches!(&callee.kind, ExpressionKind::Qualified { base, .. }
                                         if matches!(base.kind, ExpressionKind::Specialization { .. })))
                                 {
-                                    let open = self.tokens.partition_point(|token| token.offset < callee.range.end);
-                                    expressions.specialized_call_arguments.insert(self.tokens[open].offset, arguments.as_slice().into());
+                                    let open = self.cursor.tokens.partition_point(|token| token.offset < callee.range.end);
+                                    expressions.specialized_call_arguments.insert(self.cursor.tokens[open].offset, arguments.as_slice().into());
                                 }
                             // A field read on a struct parameter joins the
                             // body route: the owner struct comes from the
@@ -556,10 +556,10 @@ impl<'a> Parser<'a> {
                             // fields are chain-only receivers (binding one as
                             // a value would move out of the borrowed struct).
                             if let ae_syntax::expression::ExpressionKind::Field { base, name } = &expression.kind {
-                                let field_shape = field_owner_struct(base, &expressions, self.struct_names, self.structs)
-                                    .and_then(|sid| field_ty_in(sid, name, self.structs))
+                                let field_shape = field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                    .and_then(|sid| field_ty_in(sid, name, self.tables.structs))
                                     .map(ShapeArg::Value)
-                                    .or_else(|| resolved_field_shape(base, name, &expressions, self.struct_names, self.structs, self.generics))
+                                    .or_else(|| resolved_field_shape(base, name, &expressions, self.tables.struct_names, self.tables.structs, self.tables.generics))
                                     // A parameter or local of struct type answers
                                     // its declaration's field table through the
                                     // name slot (a `&Box[T]` receiver's handle
@@ -570,12 +570,12 @@ impl<'a> Parser<'a> {
                                         let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(root)) = &base.kind else {
                                             return None;
                                         };
-                                        let &(_, _, root_ty) = self.names.get(root.as_str())?;
+                                        let &(_, _, root_ty) = self.bindings.names.get(root.as_str())?;
                                         let sid = match root_ty {
                                             Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
                                             _ => return None,
                                         };
-                                        field_ty_in(sid, name, self.structs).map(ShapeArg::Value)
+                                        field_ty_in(sid, name, self.tables.structs).map(ShapeArg::Value)
                                     });
                                 let has_shape = field_shape.is_some();
                                 if let Some(field_shape) = field_shape {
@@ -632,21 +632,21 @@ impl<'a> Parser<'a> {
                                     } else {
                                         Some(name.clone())
                                     };
-                                    if let Some(&sid) = resolved_name.as_ref().and_then(|struct_name| self.struct_names.get(struct_name)) {
-                                        let defn = &self.structs[sid];
+                                    if let Some(&sid) = resolved_name.as_ref().and_then(|struct_name| self.tables.struct_names.get(struct_name)) {
+                                        let defn = &self.tables.structs[sid];
                                         {
                                             let constructed = Type::Struct(sid);
                                             if defn.drop_fn.is_none() {
-                                                if owned_plain_struct(constructed, self.structs) {
+                                                if owned_plain_struct(constructed, self.tables.structs) {
                                                     expressions.drop_free_constructions.insert(expression.range.start);
-                                                } else if owned_field_struct(constructed, self.structs) {
+                                                } else if owned_field_struct(constructed, self.tables.structs) {
                                                     expressions.owned_constructions.insert(expression.range.start);
                                                 }
-                                            } else if plain_drop_struct(constructed, self.structs) {
+                                            } else if plain_drop_struct(constructed, self.tables.structs) {
                                                 expressions.drop_constructions.insert(expression.range.start);
                                             }
                                         }
-                                    } else if resolved_name.as_ref().is_some_and(|n| self.generics.struct_names.contains_key(n)) {
+                                    } else if resolved_name.as_ref().is_some_and(|n| self.tables.generics.struct_names.contains_key(n)) {
                                         expressions.owned_constructions.insert(expression.range.start);
                                     }
                                 }
@@ -678,8 +678,8 @@ impl<'a> Parser<'a> {
                                 // (from a spelling, a literal or a call return).
                                 let owned_base = root_def.is_some_and(|def| expressions.struct_definition_names.contains_key(&def));
                                 if (mutable_base || owned_base)
-                                    && let Some(sid) = field_owner_struct(base, &expressions, self.struct_names, self.structs)
-                                        && let Some(field_ty) = field_ty_in(sid, name, self.structs) {
+                                    && let Some(sid) = field_owner_struct(base, &expressions, self.tables.struct_names, self.tables.structs)
+                                        && let Some(field_ty) = field_ty_in(sid, name, self.tables.structs) {
                                             if scalar_type(field_ty) {
                                                 expressions.struct_field_writes.insert(target.range.start);
                                             } else if matches!(field_ty, Type::String | Type::Vector(_) | Type::MapOf(_)) {
@@ -707,20 +707,20 @@ impl<'a> Parser<'a> {
                     if parameter.ty.start == parameter.ty.end {
                         continue;
                     }
-                    let mut index = self.tokens.partition_point(|token| token.offset < parameter.ty.start);
-                    if self.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::Amp) {
+                    let mut index = self.cursor.tokens.partition_point(|token| token.offset < parameter.ty.start);
+                    if self.cursor.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::Amp) {
                         index += 1;
                     }
                     // `&mut [T]`: the `mut` sits between the `&` and the `[`.
-                    if self.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::Ident("mut".to_owned())) {
+                    if self.cursor.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::Ident("mut".to_owned())) {
                         index += 1;
                     }
-                    if self.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::LBracket)
+                    if self.cursor.tokens.get(index).map(|token| token.kind.clone()) == Some(Kind::LBracket)
                         && let Some(def) = expressions.scalar_definitions.get(&parameter.name_range.start) {
                             // `[T; N]` is a fixed array; `[T]` is a slice.
                             let mut depth = 0i32;
                             let mut is_array = false;
-                            for token in &self.tokens[index + 1..] {
+                            for token in &self.cursor.tokens[index + 1..] {
                                 match token.kind {
                                     Kind::LBracket => depth += 1,
                                     Kind::RBracket => {
@@ -773,7 +773,7 @@ impl<'a> Parser<'a> {
                     expressions.scalar_bodies.insert(body.start, body.statements.clone());
                 } else if body.has_binding_conflict {
                     if std::env::var_os("AE_ROUTE_REASONS").is_some() {
-                        eprintln!("route reason closure {}: binding conflict", self.file);
+                        eprintln!("route reason closure {}: binding conflict", self.cursor.file);
                     }
                 } else if let Some(statement) = failing.and_then(|index| body.statements.get(index)) {
                     self.report_route_reason("closure", statement, &|s| !scalar_body_statement(s, &expressions, &|_, _| true, &|_, _| false));
@@ -860,12 +860,12 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn shared_pointer_cast_qualifier(&self) -> Option<bool> {
-        let offset = self.tokens.get(self.pos + 2)?.offset;
+        let offset = self.cursor.tokens.get(self.cursor.pos + 2)?.offset;
         self.resolved_expressions().pointer_cast_targets.get(&offset).copied()
     }
 
     pub(super) fn shared_closure_header(&self) -> Option<std::sync::Arc<ae_syntax::expression::Expression>> {
-        let offset = self.tokens.get(self.pos)?.offset;
+        let offset = self.cursor.tokens.get(self.cursor.pos)?.offset;
         self.resolved_expressions().closure_headers.get(&offset).cloned()
     }
 
@@ -877,8 +877,8 @@ impl<'a> Parser<'a> {
         let ae_syntax::pattern::PatternKind::Variant { enum_name, variant, payload: Some(subpatterns), .. } = &pattern.kind else {
             return;
         };
-        let payload_types = self.enum_names.get(enum_name.as_str())
-            .and_then(|&id| self.enums[id].variants.iter()
+        let payload_types = self.tables.enum_names.get(enum_name.as_str())
+            .and_then(|&id| self.tables.enums[id].variants.iter()
                 .find(|(name, _)| name == variant).map(|(_, types)| types.clone()));
         let Some(payload_types) = payload_types else { return };
         for (subpat, ty) in subpatterns.iter().zip(payload_types.iter()) {

@@ -9,14 +9,14 @@ impl Parser<'_> {
     // test — the pointee's ownership is the deref-side's problem (U11).
     pub(in crate::frontend) fn pointer_type(&mut self) -> Result<Type, ae_span::Diagnostic> {
         let (mutable, pointee) = self.pointer_pointee(None)?;
-        let id = self.ctx.intern_pointee(pointee);
+        let id = self.tables.ctx.intern_pointee(pointee);
         Ok(if mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
     }
 
     pub(in crate::frontend) fn pointer_cast_pointee(&mut self, required: Option<bool>) -> Result<(bool, Type), ae_span::Diagnostic> {
         if let Some(mutable) = self.shared_pointer_cast_qualifier()
             && (required.is_none() || required == Some(mutable)) {
-                self.pos += 2;
+                self.cursor.pos += 2;
                 return Ok((mutable, self.named_type()?));
             }
         self.pointer_pointee(required)
@@ -29,16 +29,16 @@ impl Parser<'_> {
             required
         } else {
             let mutable = ae_syntax::declaration::pointer_mutability(
-                &self.file, self.source, &self.tokens[self.pos],
+                &self.cursor.file, self.cursor.source, &self.cursor.tokens[self.cursor.pos],
             )?;
-            self.pos += 1;
+            self.cursor.pos += 1;
             mutable
         };
         Ok((mutable, self.named_type()?))
     }
 
     pub(in crate::frontend) fn parse_vector_element_type(&mut self) -> Result<Type, ae_span::Diagnostic> {
-        self.pos += 1;
+        self.cursor.pos += 1;
         let elem_ty = self.named_type()?;
         self.take(Kind::RBracket)?;
         if !self.is_vector_element_type(elem_ty) {
@@ -51,8 +51,8 @@ impl Parser<'_> {
         match ty {
             Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char
             | Type::Fn(_) | Type::Ptr(_) | Type::PtrMut(_) => true,
-            Type::Struct(sid) => self.structs[sid].is_copy,
-            Type::Enum(_, eid) => self.enums[eid].is_copy,
+            Type::Struct(sid) => self.tables.structs[sid].is_copy,
+            Type::Enum(_, eid) => self.tables.enums[eid].is_copy,
             _ => false,
         }
     }
@@ -65,7 +65,7 @@ impl Parser<'_> {
         ty == Type::String
             || self.is_array_element_type(ty)
             || matches!(ty, Type::Vector(_))
-            || matches!(ty, Type::Struct(sid) if !self.structs[sid].is_copy)
+            || matches!(ty, Type::Struct(sid) if !self.tables.structs[sid].is_copy)
     }
 
     // Arrays are borrowed read-only; strings and scalars pass by value.
@@ -91,91 +91,91 @@ impl Parser<'_> {
             return self.pointer_type();
         }
         if *self.current() == Kind::Amp {
-            let amp_offset = self.tokens[self.pos].offset;
-            self.pos += 1;
+            let amp_offset = self.cursor.tokens[self.cursor.pos].offset;
+            self.cursor.pos += 1;
             // `&T` is resolved when a generic function is instantiated: the
             // type parameter already stands for one concrete type, so this is
             // just a spelling for one of the three borrows below. No lifetime
             // or new borrow kind is introduced (ADR-35).
             let parameter: Option<(String, Type)> = match self.current() {
-                Kind::Ident(name) => self.subst.get(name).map(|&ty| (name.clone(), ty)),
+                Kind::Ident(name) => self.sig.subst.get(name).map(|&ty| (name.clone(), ty)),
                 _ => None,
             };
             if let Some((name, concrete)) = parameter {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return match concrete {
                     Type::String => Ok(Type::StrView),
                     Type::Vector(id) => Ok(Type::VectorRef(id)),
                     Type::Struct(sid) => Ok(Type::StructRef(sid)),
                     _ => Err(self.error_at(amp_offset, &format!(
                         "'&{name}' is '{}' here, which has no read-only borrow; only string, vec, vec[string] and vec[f64] can be borrowed",
-                        concrete.name(self.ctx)))),
+                        concrete.name(self.tables.ctx)))),
                 };
             }
             if matches!(self.current(), Kind::Ident(name) if name == "string") {
                 // &string borrows a string read-only for the duration of the
                 // call: no move, no copy, and it binds as an ordinary view.
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Type::StrView);
             }
             if matches!(self.current(), Kind::Ident(name) if name == "vec" || name == "Vec") {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 if *self.current() == Kind::LBracket {
                     let elem_ty = self.parse_vector_element_type()?;
-                    return Ok(Type::VectorRef(self.ctx.intern_vector_elem(elem_ty)));
+                    return Ok(Type::VectorRef(self.tables.ctx.intern_vector_elem(elem_ty)));
                 }
-                return Ok(Type::VectorRef(self.ctx.intern_vector_elem(Type::Int(IntTy::I64))));
+                return Ok(Type::VectorRef(self.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64))));
             }
             // `&mut Type` (ADR-0185) is the exclusive mutable borrow of a
             // user struct: the callee may write fields through the pointer,
             // and the caller may hold no other borrow of the struct while
             // the call runs.
             if *self.current() == Kind::Mut {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 // `&mut [T]` is a mutable slice (ADR-0236 rung 4): the callee
                 // may store elements through the fat pointer.
                 if *self.current() == Kind::LBracket {
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     let elem_ty = self.named_type()?;
                     if *self.current() != Kind::RBracket {
                         return Err(self.fail("a mutable slice is written '&mut [T]'; fixed arrays stay read-only"));
                     }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     if !self.is_vector_element_type(elem_ty) {
                         return Err(self.fail("slice elements must be string, a value type, an owned struct, or a vec"));
                     }
-                    return Ok(Type::SliceMut(self.ctx.intern_slice_elem(elem_ty)));
+                    return Ok(Type::SliceMut(self.tables.ctx.intern_slice_elem(elem_ty)));
                 }
                 let borrowed = match self.current() {
                     Kind::Ident(text) => text.clone(),
                     _ => return Err(self.fail("'&mut' must be followed by a struct type")),
                 };
-                if let Some(&concrete) = self.subst.get(borrowed.as_str()) {
+                if let Some(&concrete) = self.sig.subst.get(borrowed.as_str()) {
                     if let Type::Struct(sid) = concrete {
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                         return Ok(Type::StructMut(sid));
                     }
                     return Err(self.error_at(amp_offset, &format!(
                         "'&mut {borrowed}' borrows a struct mutably, but '{borrowed}' is '{}' here; only user structs can be borrowed mutably",
-                        concrete.name(self.ctx))));
+                        concrete.name(self.tables.ctx))));
                 }
-                if let Some(&sid) = self.struct_names.get(borrowed.as_str()) {
-                    let def = &self.structs[sid];
+                if let Some(&sid) = self.tables.struct_names.get(borrowed.as_str()) {
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     return Ok(Type::StructMut(sid));
                 }
-                if let Some(&gid) = self.generics.struct_names.get(borrowed.as_str()) {
-                    let offset = self.tokens[self.pos].offset;
-                    self.pos += 1;
+                if let Some(&gid) = self.tables.generics.struct_names.get(borrowed.as_str()) {
+                    let offset = self.cursor.tokens[self.cursor.pos].offset;
+                    self.cursor.pos += 1;
                     if *self.current() != Kind::LBracket {
                         return Err(self.fail(&format!("'&mut {borrowed}' is a generic struct; write its type arguments, e.g. &mut {borrowed}[string]")));
                     }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     let args = self.read_type_arguments(Self::named_type)?;
                     self.take(Kind::RBracket)?;
                     let sid = self.instantiate_struct(gid, args, offset)?;
-                    let def = &self.structs[sid];
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                     return Ok(Type::StructMut(sid));
                 }
@@ -184,18 +184,18 @@ impl Parser<'_> {
                 // mutating forms cast), so the mut spelling is an alias for
                 // the read borrow — the map surface has no separate
                 // exclusive-borrow model.
-                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
-                    self.pos += 1;
+                if (borrowed == "map" || borrowed == "Map") && self.cursor.tokens.get(self.cursor.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                    self.cursor.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;
                     self.take(Kind::Comma)?;
                     let value = self.named_type()?;
                     self.take(Kind::RBracket)?;
-                    return Ok(Type::MapRef(self.ctx.intern_map_types(key, value)));
+                    return Ok(Type::MapRef(self.tables.ctx.intern_map_types(key, value)));
                 }
                 return Err(self.error_at(amp_offset, &format!(
                     "'&mut {borrowed}' borrows a struct mutably, but '{borrowed}' is {}; only user structs can be borrowed mutably",
-                    if self.struct_names.contains_key(borrowed.as_str()) || self.generics.struct_names.contains_key(borrowed.as_str()) { "a struct" } else { "not a struct" })));
+                    if self.tables.struct_names.contains_key(borrowed.as_str()) || self.tables.generics.struct_names.contains_key(borrowed.as_str()) { "a struct" } else { "not a struct" })));
             }
             if matches!(self.current(), Kind::Ident(name) if name == "mut") {
                 return Err(self.error_at(amp_offset,
@@ -211,23 +211,23 @@ impl Parser<'_> {
                     Kind::Ident(text) => text.clone(),
                     _ => unreachable!("the enclosing guard checked for an identifier"),
                 };
-                if let Some(&sid) = self.struct_names.get(borrowed.as_str()) {
-                    let def = &self.structs[sid];
+                if let Some(&sid) = self.tables.struct_names.get(borrowed.as_str()) {
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     return Ok(Type::StructRef(sid));
                 }
-                if let Some(&gid) = self.generics.struct_names.get(borrowed.as_str()) {
-                    let offset = self.tokens[self.pos].offset;
-                    self.pos += 1;
+                if let Some(&gid) = self.tables.generics.struct_names.get(borrowed.as_str()) {
+                    let offset = self.cursor.tokens[self.cursor.pos].offset;
+                    self.cursor.pos += 1;
                     if *self.current() != Kind::LBracket {
                         return Err(self.fail(&format!("'&{borrowed}' is a generic struct; write its type arguments, e.g. &{borrowed}[string]")));
                     }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     let args = self.read_type_arguments(Self::named_type)?;
                     self.take(Kind::RBracket)?;
                     let sid = self.instantiate_struct(gid, args, offset)?;
-                    let def = &self.structs[sid];
+                    let def = &self.tables.structs[sid];
                     self.require_public("struct", &def.name.clone(), &def.file.clone(), def.public)?;
                     return Ok(Type::StructRef(sid));
                 }
@@ -235,14 +235,14 @@ impl Parser<'_> {
                 // reads and mutates through the pointer the map calls consume
                 // directly, with the borrow's lifetime the call's — the same
                 // contract `&vec` gives vectors.
-                if (borrowed == "map" || borrowed == "Map") && self.tokens.get(self.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
-                    self.pos += 1;
+                if (borrowed == "map" || borrowed == "Map") && self.cursor.tokens.get(self.cursor.pos + 1).map(|tok| &tok.kind) == Some(&Kind::LBracket) {
+                    self.cursor.pos += 1;
                     self.take(Kind::LBracket)?;
                     let key = self.named_type()?;
                     self.take(Kind::Comma)?;
                     let value = self.named_type()?;
                     self.take(Kind::RBracket)?;
-                    return Ok(Type::MapRef(self.ctx.intern_map_types(key, value)));
+                    return Ok(Type::MapRef(self.tables.ctx.intern_map_types(key, value)));
                 }
                 return Err(self.error_at(amp_offset,
                     "unsupported borrow type; write &string, &vec, &vec[string], &vec[f64], &Struct, &[i64; N], &mut [T], or &T inside a generic function"));
@@ -251,11 +251,11 @@ impl Parser<'_> {
             let elem_ty = self.named_type()?;
             // `&[T]` is a slice (ADR-0236); `&[T; N]` keeps its length.
             if *self.current() == Kind::RBracket {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 if !self.is_vector_element_type(elem_ty) {
                     return Err(self.fail("slice elements must be string, a value type, an owned struct, or a vec"));
                 }
-                return Ok(Type::Slice(self.ctx.intern_slice_elem(elem_ty)));
+                return Ok(Type::Slice(self.tables.ctx.intern_slice_elem(elem_ty)));
             }
             if !self.is_array_element_type(elem_ty) {
                 return Err(self.fail("array elements must be a Copy non-borrow type"));
@@ -265,8 +265,8 @@ impl Parser<'_> {
                 Kind::Number(n) if *n >= 1 && *n <= 4096 => *n as usize,
                 _ => return Err(self.fail("array parameter length must be between 1 and 4096")),
             };
-            self.pos += 1; self.take(Kind::RBracket)?;
-            Ok(Type::ArrayOf(self.ctx.intern_array_elem(elem_ty), len))
+            self.cursor.pos += 1; self.take(Kind::RBracket)?;
+            Ok(Type::ArrayOf(self.tables.ctx.intern_array_elem(elem_ty), len))
         } else {
             self.named_type()
         }
@@ -280,12 +280,12 @@ impl Parser<'_> {
                 if params.len() >= 8 { return Err(self.fail("function type parameter limit exceeded (8)")); }
                 params.push(self.callable_parameter_type()?);
                 if *self.current() != Kind::Comma { break; }
-                self.pos += 1;
+                self.cursor.pos += 1;
             }
         }
         self.take(Kind::RParen)?;
         let ret = if *self.current() == Kind::Arrow {
-            self.pos += 1;
+            self.cursor.pos += 1;
             self.return_annotation()?
         } else {
             Type::Unit
@@ -293,7 +293,7 @@ impl Parser<'_> {
         if matches!(ret, Type::StructRef(_) | Type::StructMut(_)) {
             return Err(self.fail("a function type cannot return a borrow"));
         }
-        Ok(self.ctx.intern_fn_sig(params, ret))
+        Ok(self.tables.ctx.intern_fn_sig(params, ret))
     }
 
     pub(in crate::frontend) fn parse_callable_bound(&mut self) -> Result<(CallableKind, usize), ae_span::Diagnostic> {

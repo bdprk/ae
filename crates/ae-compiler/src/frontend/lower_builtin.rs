@@ -105,7 +105,7 @@ impl<'a> Parser<'a> {
                         && let Some(&(slot, ty)) = slots.get(&def)
                     {
                                 self.seek_scalar_offset(argument.range.start);
-                                if self.moved.contains(&slot) {
+                                if self.legacy_borrow.moved.contains(&slot) {
                                     return Err(moved_value_hint(self.binding_label(
                                         self.fail(&format!("cannot use '{argument_name}' because it was moved")).with_code("E0102"), slot)));
                                 }
@@ -233,7 +233,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("split expects a string or string view separator"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
+                    let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                     Ok((Expr::Split(Box::new(first), Box::new(second), line, column), ty))
                 }
                 "contains" | "starts_with" | "ends_with" => {
@@ -265,7 +265,7 @@ impl<'a> Parser<'a> {
                         "strmap_new" => (MapKind::Str, Type::String),
                         _ => (MapKind::Int, Type::Int(IntTy::I64)),
                     };
-                    let ty = Type::MapOf(self.ctx.intern_map_types(Type::String, val_ty));
+                    let ty = Type::MapOf(self.tables.ctx.intern_map_types(Type::String, val_ty));
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::MapNew(line, column, kind), ty))
                 }
@@ -278,7 +278,7 @@ impl<'a> Parser<'a> {
                     // binding; the calls already take it by pointer.
                     let map_argument = match &arguments[0].kind {
                         ae_syntax::expression::ExpressionKind::BorrowArgument { name: borrowed, fields, .. } if fields.is_empty() => {
-                            let &(slot, _, ty) = self.names.get(borrowed.as_str()).ok_or_else(|| {
+                            let &(slot, _, ty) = self.bindings.names.get(borrowed.as_str()).ok_or_else(|| {
                                 self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                             })?;
                             self.seek_scalar_offset(arguments[0].range.start);
@@ -287,9 +287,9 @@ impl<'a> Parser<'a> {
                         }
                         _ => self.lower_scalar_body_expression(&arguments[0], slots)?.0,
                     };
-                    let map_ty = crate::frontend::mir::expr_type(&map_argument, self.ctx);
+                    let map_ty = crate::frontend::mir::expr_type(&map_argument, self.tables.ctx);
                     let map = map_argument;
-                    let kind = map_kind_of(map_ty, self.ctx);
+                    let kind = map_kind_of(map_ty, self.tables.ctx);
                     let place = match (&map, map_ty) {
                         (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapOf(_)) => MapPlace::Var(*id, kind),
                         // A borrow-typed local (ADR-0245: `let view =
@@ -316,12 +316,12 @@ impl<'a> Parser<'a> {
                             return Err(self.fail(&format!("{name} expects a map variable or a field of one")));
                         }
                     };
-                    if self.moved.contains(&place.slot()) {
+                    if self.legacy_borrow.moved.contains(&place.slot()) {
                         return Err(self.binding_label(self.fail(&format!("cannot use '{name}' on a moved map")).with_code("E0102"), place.slot()));
                     }
                     if matches!(name, "keys") {
                         self.seek_scalar_offset(expression.range.end);
-                        let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
+                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                         return Ok((Expr::MapKeys(place, line, column), ty));
                     }
                     // `map_values(m)`: a fresh vector of the stored values in key
@@ -329,7 +329,7 @@ impl<'a> Parser<'a> {
                     if matches!(name, "map_values") {
                         self.seek_scalar_offset(expression.range.end);
                         let elem = map_element_ty(kind);
-                        let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
+                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(elem));
                         return Ok((Expr::MapValues(place, line, column), ty));
                     }
                     let (key, key_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
                         let (delta, delta_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
                         if delta_ty != map_element_ty(kind) {
                             self.seek_scalar_offset(arguments[2].range.end);
-                            return Err(self.fail(&format!("map_inc expects a {} delta", map_element_ty(kind).name(self.ctx))));
+                            return Err(self.fail(&format!("map_inc expects a {} delta", map_element_ty(kind).name(self.tables.ctx))));
                         }
                         self.seek_scalar_offset(expression.range.end);
                         return Ok((Expr::MapInc(place, Box::new(key), Box::new(delta), line, column), map_element_ty(kind)));
@@ -436,7 +436,7 @@ impl<'a> Parser<'a> {
                         return Err(self.fail("shared_new in v1 expects a copy-semantics value (i64, bool, f64, or atomic)"));
                     }
                     self.seek_scalar_offset(expression.range.end);
-                    let sid = self.ctx.intern_shared(value_ty);
+                    let sid = self.tables.ctx.intern_shared(value_ty);
                     Ok((Expr::SharedNew(Box::new(value), sid), Type::Shared(sid)))
                 }
                 "shared_get" => {
@@ -450,7 +450,7 @@ impl<'a> Parser<'a> {
                         }
                     };
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::SharedGet(Box::new(handle), sid), self.ctx.shared_types_get(sid)))
+                    Ok((Expr::SharedGet(Box::new(handle), sid), self.tables.ctx.shared_types_get(sid)))
                 }
                 "mutex_new" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
@@ -569,7 +569,7 @@ impl<'a> Parser<'a> {
                 "spawn" => {
                     // Cursor after the name: the typed spawn helper parses the
                     // callable, moves its captures, and interns the thread.
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     let (value, ty) = self.spawn_expr_with(line, column, arguments.first(), slots)?;
                     self.seek_scalar_offset(expression.range.end);
                     Ok((value, ty))
@@ -577,7 +577,7 @@ impl<'a> Parser<'a> {
                 "wait" => {
                     let Some(handle) = arguments.first() else {
                         self.seek_scalar_offset(expression.range.end);
-                        self.pos = self.pos.saturating_sub(1);
+                        self.cursor.pos = self.cursor.pos.saturating_sub(1);
                         return Err(self.fail("expected expression").with_code("E0011"));
                     };
                     let (value, handle_ty) = self.lower_scalar_body_expression(handle, slots)?;
@@ -587,13 +587,13 @@ impl<'a> Parser<'a> {
                     if self.is_owned(handle_ty)
                         && let Expr::Variable(slot, ..) = &value {
                             self.check_variable_move(*slot)?;
-                            self.moved.insert(*slot);
+                            self.legacy_borrow.moved.insert(*slot);
                         }
                     self.seek_scalar_offset(expression.range.end);
                     let Type::Thread(tid) = handle_ty else {
                         return Err(self.fail("wait expects a thread handle"));
                     };
-                    let ret = self.generics.threads[tid];
+                    let ret = self.tables.generics.threads[tid];
                     Ok((Expr::Wait(Box::new(value), ret, line, column), ret))
                 }
                 "now_ms" | "now_s" => {
@@ -604,7 +604,7 @@ impl<'a> Parser<'a> {
                 "args" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     self.seek_scalar_offset(expression.range.end);
-                    let ty = Type::Vector(self.ctx.intern_vector_elem(Type::String));
+                    let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                     Ok((Expr::Args(line, column), ty))
                 }
                 "read_stdin" | "cwd" => {
@@ -628,7 +628,7 @@ impl<'a> Parser<'a> {
                     let ty = if name == "try_read_file_bytes" {
                         self.prelude_type("BytesResult")
                     } else {
-                        Type::Vector(self.ctx.intern_vector_elem(Type::Int(IntTy::I64)))
+                        Type::Vector(self.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)))
                     };
                     let (path, path_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if !matches!(path_ty, Type::String | Type::StrView) {
@@ -802,12 +802,12 @@ impl<'a> Parser<'a> {
     ) -> Result<(), ae_span::Diagnostic> {
         if arguments.len() < expected {
             self.seek_scalar_offset(expression.range.end);
-            self.pos = self.pos.saturating_sub(1);
+            self.cursor.pos = self.cursor.pos.saturating_sub(1);
             return Err(self.fail("expected expression").with_code("E0011"));
         }
         if arguments.len() > expected {
             self.seek_scalar_offset(arguments[expected].range.start);
-            self.pos = self.pos.saturating_sub(1);
+            self.cursor.pos = self.cursor.pos.saturating_sub(1);
             self.take(Kind::RParen)?;
         }
         Ok(())

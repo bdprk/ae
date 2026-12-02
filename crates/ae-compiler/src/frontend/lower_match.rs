@@ -9,9 +9,9 @@ impl<'a> Parser<'a> {
     pub(super) fn propagate_statement(&mut self, value: Expr, ty: Type, binding: Option<usize>) -> Result<(Statement, Option<Type>), ae_span::Diagnostic> {
         let eid = match ty {
             Type::Enum(_, eid) => eid,
-            _ => return Err(self.fail(&format!("'?' needs a result or option value, found {}", ty.name(self.ctx)))),
+            _ => return Err(self.fail(&format!("'?' needs a result or option value, found {}", ty.name(self.tables.ctx)))),
         };
-        let def = self.enums[eid].clone();
+        let def = self.tables.enums[eid].clone();
         // Both two-variant shapes can be propagated: a result hands its Err
         // back, an Option hands its None back. Neither variant has to be a
         // prelude enum - a user enum with the same shape behaves identically.
@@ -24,7 +24,7 @@ impl<'a> Parser<'a> {
         if !result_shaped && !option_shaped {
             return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(string) }} or {{ Some(T), None }}, and '{}' is not one", def.name)));
         }
-        if self.in_main || self.return_type != ty {
+        if self.sig.in_main || self.sig.return_type != ty {
             return Err(self.fail(&format!("'?' needs the enclosing function to return {}, so the failure can be handed on", def.name)));
         }
         let fields = def.variants[0].1.clone();
@@ -54,33 +54,33 @@ impl<'a> Parser<'a> {
             (Expr::Variable(id, Type::Enum(_, _), _, _), Type::Enum(_, k)) => (*id, k),
             _ => return Err(self.fail("match needs a bare enum variable as its subject")),
         };
-        if self.moved.contains(&sid) { return Err(self.fail("cannot match a value that was moved")); }
-        let def = self.enums[eid].clone();
+        if self.legacy_borrow.moved.contains(&sid) { return Err(self.fail("cannot match a value that was moved")); }
+        let def = self.tables.enums[eid].clone();
         self.take(Kind::LBrace)?;
         let mut arms: Vec<MatchArm> = Vec::new();
         let mut seen_wildcard = false;
-        self.borrows.push((sid, self.scopes.len(), BorrowKind::Container));
+        self.legacy_borrow.borrows.push((sid, self.bindings.scopes.len(), BorrowKind::Container));
         while *self.current() != Kind::RBrace {
             // A bare name (other than `_`) cannot reach a variant: keep the
             // specific remedy instead of the shared parser's generic separator error.
             if matches!(self.current(), Kind::Ident(name) if name != "_")
-                && self.tokens.get(self.pos + 1).is_some_and(|token| token.kind != Kind::ColonColon)
+                && self.cursor.tokens.get(self.cursor.pos + 1).is_some_and(|token| token.kind != Kind::ColonColon)
             {
                 return Err(self.fail(&format!("pattern must name the matched enum ('{}::Variant')", def.pattern)));
             }
-            let offset = self.tokens[self.pos].offset;
+            let offset = self.cursor.tokens[self.cursor.pos].offset;
             let (tree, end) = if let Some(pattern) = self.resolved_expressions().match_patterns.get(&offset).cloned() {
-                let end = self.tokens.partition_point(|token| token.offset < pattern.range.end);
+                let end = self.cursor.tokens.partition_point(|token| token.offset < pattern.range.end);
                 (pattern, end)
             } else {
-                ae_syntax::pattern::parse_pattern_tokens(&self.file, self.source, &self.tokens, self.pos)?
+                ae_syntax::pattern::parse_pattern_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, self.cursor.pos)?
             };
-            self.pos = end;
+            self.cursor.pos = end;
             if seen_wildcard {
                 return Err(self.error_at(tree.range.start, "unreachable match arm after wildcard '_'"));
             }
-            self.scopes.push(Vec::new());
-            let borrow_base = self.borrows.len();
+            self.bindings.scopes.push(Vec::new());
+            let borrow_base = self.legacy_borrow.borrows.len();
             let mut bindings = Vec::new();
             let mut bound = Vec::new();
             let mut path = Vec::new();
@@ -95,7 +95,7 @@ impl<'a> Parser<'a> {
             let seen_matrix: Vec<Vec<&CompiledPattern>> = arms.iter().map(|arm| vec![&arm.pattern]).collect();
             match &compiled_pattern {
                 CompiledPattern::Wildcard => {
-                    if !is_useful(&seen_matrix, &[&CompiledPattern::Wildcard], self.enums) {
+                    if !is_useful(&seen_matrix, &[&CompiledPattern::Wildcard], self.tables.enums) {
                         return Err(self.error_at(
                             tree.range.start,
                             "wildcard '_' is redundant: all variants are already covered",
@@ -104,7 +104,7 @@ impl<'a> Parser<'a> {
                     seen_wildcard = true;
                 }
                 CompiledPattern::Variant { variant, .. } => {
-                    if !is_useful(&seen_matrix, &[&compiled_pattern], self.enums) {
+                    if !is_useful(&seen_matrix, &[&compiled_pattern], self.tables.enums) {
                         let (vname, vstart) = match &tree.kind {
                             ae_syntax::pattern::PatternKind::Variant { variant, variant_range, .. } => {
                                 (variant.as_str(), variant_range.start)
@@ -132,16 +132,16 @@ impl<'a> Parser<'a> {
             }
             self.take(Kind::FatArrow)?;
             let body = lower_body(self, arms.len(), &bound)?;
-            self.borrows.truncate(borrow_base);
-            self.scopes.pop().unwrap();
-            for (name, _) in bound { self.names.remove(&name); }
+            self.legacy_borrow.borrows.truncate(borrow_base);
+            self.bindings.scopes.pop().unwrap();
+            for (name, _) in bound { self.bindings.names.remove(&name); }
             arms.push(MatchArm { pattern: compiled_pattern, bindings, body });
         }
         self.take(Kind::RBrace)?;
-        self.borrows.pop();
+        self.legacy_borrow.borrows.pop();
         let seen_matrix: Vec<Vec<&CompiledPattern>> = arms.iter().map(|arm| vec![&arm.pattern]).collect();
-        if arms.is_empty() || is_useful(&seen_matrix, &[&CompiledPattern::Wildcard], self.enums) {
-            let missing = missing_witness(&seen_matrix, eid, self.enums)
+        if arms.is_empty() || is_useful(&seen_matrix, &[&CompiledPattern::Wildcard], self.tables.enums) {
+            let missing = missing_witness(&seen_matrix, eid, self.tables.enums)
                 .unwrap_or_else(|| format!("{}::{}", def.name, def.variants[0].0));
             return Err(self.fail(&format!("match is not exhaustive: '{missing}' is not handled")));
         }
@@ -162,8 +162,8 @@ impl<'a> Parser<'a> {
             ae_syntax::pattern::PatternKind::Binding(bname) => {
                 if is_top_level {
                     return Err(ae_syntax::diagnostic_range(
-                        &self.file,
-                        self.source,
+                        &self.cursor.file,
+                        self.cursor.source,
                         pattern.range.clone(),
                         "expected a qualified variant pattern",
                     ));
@@ -175,11 +175,11 @@ impl<'a> Parser<'a> {
                         &format!("'{bname}' is a built-in name and cannot be a pattern binding"),
                     ));
                 }
-                if self.names.contains_key(bname) {
+                if self.bindings.names.contains_key(bname) {
                     return Err(self.duplicate_binding_error_at(name_at, bname));
                 }
-                let id = self.next_var;
-                self.next_var += 1;
+                let id = self.bindings.next_var;
+                self.bindings.next_var += 1;
                 // String payloads bind as read-only views and vec payloads
                 // as read-only borrows: nothing can be moved out of the
                 // matched enum. A struct payload (ADR-0234) binds the same
@@ -190,17 +190,17 @@ impl<'a> Parser<'a> {
                     Type::Struct(k) => Type::StructRef(k),
                     other => other,
                 };
-                self.names.insert(bname.clone(), (id, false, bty));
+                self.bindings.names.insert(bname.clone(), (id, false, bty));
                 // The binding's own range: a closure that captures this
                 // payload needs the outer start to resolve its definition.
-                self.binding_ranges.insert(id, name_at..name_at + bname.len());
+                self.bindings.binding_ranges.insert(id, name_at..name_at + bname.len());
                 // Non-Copy enum payloads bound directly must not be freed at
                 // arm exit because the matched outer enum retains ownership,
                 // and must be marked container-borrowed so the arm cannot move them.
-                if matches!(bty, Type::Enum(_, k) if !self.enums[k].is_copy) {
-                    self.borrows.push((id, self.scopes.len(), BorrowKind::Container));
+                if matches!(bty, Type::Enum(_, k) if !self.tables.enums[k].is_copy) {
+                    self.legacy_borrow.borrows.push((id, self.bindings.scopes.len(), BorrowKind::Container));
                 } else {
-                    self.scopes.last_mut().unwrap().push((id, bty));
+                    self.bindings.scopes.last_mut().unwrap().push((id, bty));
                 }
                 bound.push((bname.clone(), name_at));
                 bindings.push((id, expected_ty, path.clone()));
@@ -216,7 +216,7 @@ impl<'a> Parser<'a> {
                         ));
                     }
                 };
-                let def = self.enums[eid].clone();
+                let def = self.tables.enums[eid].clone();
                 // An instantiated enum is matched by its declaration name:
                 // `Option::Some(v)` covers Option[string] and Option[i64] alike.
                 // A preset family unified with its `Result[p, string]`

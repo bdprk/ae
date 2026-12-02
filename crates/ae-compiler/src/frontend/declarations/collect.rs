@@ -8,7 +8,7 @@ impl Parser<'_> {
         // exist because imports load first.
         use ae_syntax::declaration::parse_declaration_tokens;
 
-        let declarations = parse_declaration_tokens(&self.file, self.source, &self.tokens, body_start);
+        let declarations = parse_declaration_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, body_start);
         match &declarations {
             Ok(declarations) => {
                 let mut cursor = body_start;
@@ -18,23 +18,23 @@ impl Parser<'_> {
                     }
                     // A declaration range includes modifiers such as 'pub'.
                     // The trait parser starts at the trait keyword itself.
-                    while self.tokens[cursor].offset < declaration.range.start {
+                    while self.cursor.tokens[cursor].offset < declaration.range.start {
                         cursor += 1;
                     }
-                    if self.tokens[cursor].kind != Kind::Trait {
+                    if self.cursor.tokens[cursor].kind != Kind::Trait {
                         cursor += 1;
                     }
-                    self.pos = cursor;
+                    self.cursor.pos = cursor;
                     self.parse_trait_def()?;
-                    cursor = self.pos;
+                    cursor = self.cursor.pos;
                 }
             }
             Err(_) => {
                 // Keep the compiler's diagnostic precedence for malformed
                 // declarations while the syntax parser is being migrated.
-                self.pos = body_start;
-                while let Some(trait_start) = ae_syntax::declaration::next_top_level_trait(&self.tokens, self.pos) {
-                    self.pos = trait_start;
+                self.cursor.pos = body_start;
+                while let Some(trait_start) = ae_syntax::declaration::next_top_level_trait(&self.cursor.tokens, self.cursor.pos) {
+                    self.cursor.pos = trait_start;
                     self.parse_trait_def()?;
                 }
             }
@@ -48,10 +48,10 @@ impl Parser<'_> {
                 }
             }).collect()
         }).unwrap_or_default();
-        self.pos = body_start;
+        self.cursor.pos = body_start;
         let mut seen = std::collections::HashSet::new();
         while *self.current() != Kind::Eof {
-            let declaration_start = self.tokens[self.pos].offset;
+            let declaration_start = self.cursor.tokens[self.cursor.pos].offset;
             let parsed_declaration = declarations.as_ref().ok().and_then(|items| {
                 let index = items.binary_search_by_key(&declaration_start, |item| item.range.start).ok()?;
                 Some(&items[index])
@@ -65,8 +65,8 @@ impl Parser<'_> {
             // parsed literally, and anything but repr(C) is rejected by
             // name so a typo cannot silently mean "no attribute". The
             // attribute may precede or follow `pub`.
-            let (attributes, end) = parse_declaration_attributes(&self.file, self.source, &self.tokens, self.pos)?;
-            self.pos = end;
+            let (attributes, end) = parse_declaration_attributes(&self.cursor.file, self.cursor.source, &self.cursor.tokens, self.cursor.pos)?;
+            self.cursor.pos = end;
             let public = self.take_pub();
             let repr_c = attributes.contains(&DeclarationAttribute::ReprC);
             let no_mangle = attributes.contains(&DeclarationAttribute::NoMangle);
@@ -109,12 +109,12 @@ impl Parser<'_> {
                 // definition in the generated C — the call site references
                 // the symbol by name. Slice 4 restricts the shapes to the
                 // scalars the C ABI passes in registers.
-                let (_, end) = parse_extern_function_prefix(&self.file, self.source, &self.tokens, self.pos)?;
-                self.pos = end;
+                let (_, end) = parse_extern_function_prefix(&self.cursor.file, self.cursor.source, &self.cursor.tokens, self.cursor.pos)?;
+                self.cursor.pos = end;
                 let name = self.identifier()?;
                 if !seen.insert(name.clone()) { return Err(self.fail(&format!("duplicate function '{name}'"))); }
                 self.take(Kind::LParen)?;
-                let sig_offset = self.tokens[self.pos.saturating_sub(1)].offset;
+                let sig_offset = self.cursor.tokens[self.cursor.pos.saturating_sub(1)].offset;
                 let mut types = Vec::new();
                 if *self.current() != Kind::RParen {
                     loop {
@@ -124,7 +124,7 @@ impl Parser<'_> {
                         self.take(Kind::Colon)?;
                         types.push(self.parameter_type()?);
                         if *self.current() != Kind::Comma { break; }
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                     }
                 }
                 self.take(Kind::RParen)?;
@@ -133,29 +133,29 @@ impl Parser<'_> {
                 for ty in types.iter().chain(std::iter::once(&ret)) {
                     if !self.c_abi_shape(ty, sig_offset) {
                         let shown = match ty {
-                            Type::Struct(sid) => self.structs[*sid].name.clone(),
-                            _ => ty.name(self.ctx),
+                            Type::Struct(sid) => self.tables.structs[*sid].name.clone(),
+                            _ => ty.name(self.tables.ctx),
                         };
                         return Err(self.error_at(sig_offset, &format!("'{shown}' cannot cross the C ABI; scalars, '#[repr(C)]' structs, and '*const T'/'*mut T' can")));
                     }
                 }
                 if name == "main" { return Err(self.fail("main cannot be an extern declaration")); }
-                self.generics.next_fn_id = self.generics.next_fn_id.max(*next_id);
-                let id = self.generics.next_fn_id;
-                self.generics.next_fn_id += 1;
-                *next_id = self.generics.next_fn_id;
+                self.tables.generics.next_fn_id = self.tables.generics.next_fn_id.max(*next_id);
+                let id = self.tables.generics.next_fn_id;
+                self.tables.generics.next_fn_id += 1;
+                *next_id = self.tables.generics.next_fn_id;
                 // An exposure's body is safe ae code (spec/unsafe.md 4.2):
                 // calls from ae are safe — extern_c stays false. The C name
                 // rides the exposure registry, not this flag.
                 let signature = if no_mangle {
-                    Signature { id, params: types.clone(), ret, file: self.file.clone(), public, extern_c: false }
+                    Signature { id, params: types.clone(), ret, file: self.cursor.file.clone(), public, extern_c: false }
                 } else {
-                    Signature { id, params: types.clone(), ret, file: self.file.clone(), public, extern_c: true }
+                    Signature { id, params: types.clone(), ret, file: self.cursor.file.clone(), public, extern_c: true }
                 };
-                if self.functions.insert(name.clone(), signature).is_some() {
+                if self.tables.functions.insert(name.clone(), signature).is_some() {
                     return Err(self.fail(&format!("duplicate function '{name}' (already defined in an imported file)")));
                 }
-                self.ctx.register_extern(id, name.clone(), types, ret);
+                self.tables.ctx.register_extern(id, name.clone(), types, ret);
                 if no_mangle {
                     // An exposure (M2.12 U7): the body parses in the body
                     // pass, under the id this signature registered. The C
@@ -165,10 +165,10 @@ impl Parser<'_> {
                     if *self.current() != Kind::LBrace {
                         return Err(self.error_at(sig_offset, "'#[no_mangle]' applies to an 'extern \"C\" fn' definition; a declaration's symbol is its own name already"));
                     }
-                    self.ctx.register_exposure(id, name.clone());
+                    self.tables.ctx.register_exposure(id, name.clone());
                     // The id joins id_order at this position: the body pass
                     // lines up result.len() against it (main included).
-                    self.id_order.push(id);
+                    self.tables.id_order.push(id);
                     self.skip_signature_body(&function_bodies)?;
                 } else {
                     self.take(Kind::Semi)?;
@@ -184,55 +184,55 @@ impl Parser<'_> {
             // precondition doc comment is the author’s half of the deal
             // (spec/unsafe.md 6): presence is enforced here, truth cannot be.
             let is_unsafe_fn = if *self.current() == Kind::Unsafe {
-                let fn_offset = self.tokens[self.pos].offset;
-                if !ae_syntax::has_doc_comment_above(self.source, fn_offset) {
+                let fn_offset = self.cursor.tokens[self.cursor.pos].offset;
+                if !ae_syntax::has_doc_comment_above(self.cursor.source, fn_offset) {
                     return Err(self.fail("an unsafe fn carries a doc comment naming its preconditions (what the caller must guarantee: validity, aliasing, thread context)").with_code("E0704"));
                 }
-                self.pos += 1;
+                self.cursor.pos += 1;
                 self.take(Kind::Fn)?;
                 true
             } else { self.take(Kind::Fn)?; false };
             let name = self.identifier()?;
-            if deprecated { self.ctx.deprecated_fns.insert(name.clone()); }
-            if unstable { self.ctx.unstable_fns.insert(name.clone()); }
+            if deprecated { self.tables.ctx.deprecated_fns.insert(name.clone()); }
+            if unstable { self.tables.ctx.unstable_fns.insert(name.clone()); }
             if !seen.insert(name.clone()) { return Err(self.fail(&format!("duplicate function '{name}'"))); }
             if *self.current() == Kind::LBracket {
                 // A generic function has no signature of its own: only its
                 // instantiations exist, and each gets an id when constructed.
                 if name == "main" { return Err(self.fail("main cannot be generic")); }
-                let declared_at = self.tokens[self.pos].offset;
+                let declared_at = self.cursor.tokens[self.cursor.pos].offset;
                 let declared = self.type_params_with_bounds()?;
                 let params: Vec<String> = declared.iter().map(|(n, _, _)| n.clone()).collect();
                 let bounds: Vec<Vec<Bound>> = declared.iter().map(|(_, b, _)| b.clone()).collect();
                 let trait_bounds: Vec<Vec<usize>> = declared.into_iter().map(|(_, _, t)| t).collect();
-                let start = self.pos;
+                let start = self.cursor.pos;
                 let end = if let Some(body) = parsed_declaration.and_then(|item| item.body.as_ref()) {
                     self.advance_to_body_end(body.end);
-                    self.pos
+                    self.cursor.pos
                 } else {
                     self.skip_function_body()?
                 };
-                audit_generic_fn(&self.file, self.source, self.tokens.as_ref(), start, end, &name, &params, &bounds, declared_at, self.ctx)?;
+                audit_generic_fn(&self.cursor.file, self.cursor.source, self.cursor.tokens.as_ref(), start, end, &name, &params, &bounds, declared_at, self.tables.ctx)?;
                 check_generic_fn_trait_methods(
-                    &self.file,
-                    self.source,
-                    self.tokens.as_ref(),
+                    &self.cursor.file,
+                    self.cursor.source,
+                    self.cursor.tokens.as_ref(),
                     start,
                     end,
                     &name,
                     &params,
                     &trait_bounds,
-                    &self.generics.traits,
+                    &self.tables.generics.traits,
                     parsed_parameters,
                 )?;
-                let gid = self.generics.fn_defs.len();
-                self.generics.fn_names.insert(name.clone(), gid);
+                let gid = self.tables.generics.fn_defs.len();
+                self.tables.generics.fn_names.insert(name.clone(), gid);
                 let bindings = parsed_parameters.map(Rc::from);
                 let returns = parsed_declaration.and_then(|item| match &item.kind {
                     DeclarationKind::Function { returns, .. } => returns.clone(),
                     _ => None,
                 });
-                self.generics.fn_defs.push(GenericFn { name, bindings, returns, params, bounds, trait_bounds, start, tokens: Rc::clone(&self.tokens), source: Rc::clone(&self.shared_source), file: self.file.clone(), public });
+                self.tables.generics.fn_defs.push(GenericFn { name, bindings, returns, params, bounds, trait_bounds, start, tokens: Rc::clone(&self.cursor.tokens), source: Rc::clone(&self.cursor.shared_source), file: self.cursor.file.clone(), public });
                 continue;
             }
             self.take(Kind::LParen)?;
@@ -246,7 +246,7 @@ impl Parser<'_> {
                     self.take(Kind::Colon)?;
                     types.push(self.parameter_type()?);
                     if *self.current() != Kind::Comma { break; }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                 }
             }
             self.take(Kind::RParen)?;
@@ -254,37 +254,37 @@ impl Parser<'_> {
             // Ids are unique across all files of a program, and share one
             // space with generic instantiations, so keep the counter in the
             // shared state and fold the per-file value in.
-            self.generics.next_fn_id = self.generics.next_fn_id.max(*next_id);
-            let id = self.generics.next_fn_id;
-            self.generics.next_fn_id += 1;
-            *next_id = self.generics.next_fn_id;
-            self.id_order.push(id);
+            self.tables.generics.next_fn_id = self.tables.generics.next_fn_id.max(*next_id);
+            let id = self.tables.generics.next_fn_id;
+            self.tables.generics.next_fn_id += 1;
+            *next_id = self.tables.generics.next_fn_id;
+            self.tables.id_order.push(id);
             if name == "main" {
                 if !types.is_empty() { return Err(self.fail("main cannot have parameters")); }
             } else {
                 let ret = if *self.current() == Kind::Arrow {
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     if *self.current() == Kind::Impl {
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                         let (kind, sig) = self.parse_callable_bound()?;
-                        let env_sid = self.structs.len();
-                        self.structs.push(StructDef {
+                        let env_sid = self.tables.structs.len();
+                        self.tables.structs.push(StructDef {
                             name: format!("__ae_impl_fn_{id}"),
                             fields: Vec::new(),
-                            file: self.file.clone(),
+                            file: self.cursor.file.clone(),
                             public: false,
                             repr_c: false,
                             is_copy: false,
                             drop_fn: None,
                             drop_returns_unit: false,
                         });
-                        self.generics.next_fn_id = self.generics.next_fn_id.max(*next_id);
-                        let wrapper_fn_id = self.generics.next_fn_id;
-                        self.generics.next_fn_id += 1;
-                        *next_id = self.generics.next_fn_id;
+                        self.tables.generics.next_fn_id = self.tables.generics.next_fn_id.max(*next_id);
+                        let wrapper_fn_id = self.tables.generics.next_fn_id;
+                        self.tables.generics.next_fn_id += 1;
+                        *next_id = self.tables.generics.next_fn_id;
                         let info = ImplFnInfo { env_sid, wrapper_fn_id, kind, sig };
-                        self.generics.impl_fns.insert(id, info);
-                        self.generics.closure_envs.insert(env_sid, ClosureEnvInfo { env_sid, wrapper_fn_id, kind, sig });
+                        self.tables.generics.impl_fns.insert(id, info);
+                        self.tables.generics.closure_envs.insert(env_sid, ClosureEnvInfo { env_sid, wrapper_fn_id, kind, sig });
                         Type::Struct(env_sid)
                     } else {
                         self.return_annotation()?
@@ -295,20 +295,20 @@ impl Parser<'_> {
                 // A public signature may not name a type importers cannot see;
                 // catching it here beats a puzzling error at every call site.
                 if public { self.check_export_types(&name, &types, ret)?; }
-                let signature = Signature { id, params: types, ret, file: self.file.clone(), public, extern_c: false };
-                if self.functions.insert(name.clone(), signature).is_some() {
+                let signature = Signature { id, params: types, ret, file: self.cursor.file.clone(), public, extern_c: false };
+                if self.tables.functions.insert(name.clone(), signature).is_some() {
                     return Err(self.fail(&format!("duplicate function '{name}' (already defined in an imported file)")));
                 }
-                if is_unsafe_fn { self.ctx.register_unsafe_fn(id); }
+                if is_unsafe_fn { self.tables.ctx.register_unsafe_fn(id); }
             }
             self.skip_signature_body(&function_bodies)?;
         }
         // main presence is checked once per program, not per file.
-        self.pos = body_start;
+        self.cursor.pos = body_start;
         Ok(declarations.unwrap_or_default())
     }
     fn skip_signature_body(&mut self, bodies: &[std::ops::Range<usize>]) -> Result<(), ae_span::Diagnostic> {
-        let start = self.tokens[self.pos].offset;
+        let start = self.cursor.tokens[self.cursor.pos].offset;
         if let Ok(index) = bodies.binary_search_by_key(&start, |body| body.start) {
             let end = bodies[index].end;
             self.advance_to_body_end(end);

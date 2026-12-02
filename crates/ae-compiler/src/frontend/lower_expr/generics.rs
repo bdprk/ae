@@ -11,7 +11,7 @@ impl<'a> Parser<'a> {
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
         use ae_syntax::expression::ExpressionKind;
 
-        let def = self.generics.fn_defs[gid].clone();
+        let def = self.tables.generics.fn_defs[gid].clone();
         let callable_inference = def.bounds.iter().flatten().any(|b| matches!(b, Bound::Callable(..)));
         let Some(bindings) = def.bindings.as_ref() else {
             return Ok(None);
@@ -23,7 +23,7 @@ impl<'a> Parser<'a> {
         // parameters stay on the explicit-type-argument path.
         let patterns: Vec<ParamPattern> = bindings
             .iter()
-            .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.generics.struct_names, &self.generics.names))
+            .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.tables.generics.struct_names, &self.tables.generics.names))
             .collect();
         let every_param_covered = (0..def.params.len()).all(|tp| {
             patterns.iter().any(|p| p.covers(tp))
@@ -48,7 +48,7 @@ impl<'a> Parser<'a> {
                 // Borrow arguments are inspected read-only here and lowered
                 // after instantiation by `lower_value_arguments_with`, so all
                 // mutability, move, and borrow-conflict checks run once.
-                let Some(&(_, _, base_ty)) = self.names.get(arg_name) else {
+                let Some(&(_, _, base_ty)) = self.bindings.names.get(arg_name) else {
                     continue;
                 };
                 // A borrowed map names two type parameters at once.
@@ -56,7 +56,7 @@ impl<'a> Parser<'a> {
                     && fields.is_empty()
                 {
                     if let Type::MapOf(id) | Type::MapRef(id) = base_ty {
-                        let (key_ty, value_ty) = self.ctx.map_types(id);
+                        let (key_ty, value_ty) = self.tables.ctx.map_types(id);
                         if inferred[key].is_none() { inferred[key] = Some(key_ty); }
                         if inferred[value].is_none() { inferred[value] = Some(value_ty); }
                     }
@@ -65,18 +65,18 @@ impl<'a> Parser<'a> {
                 let candidate = match pattern {
                     ParamPattern::Slice(tp) | ParamPattern::SliceMut(tp) if fields.is_empty() => {
                         let elem = match base_ty {
-                            Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
-                            Type::ArrayOf(id, _) => Some(self.ctx.array_elem(id)),
-                            Type::Slice(id) | Type::SliceMut(id) => Some(self.ctx.slice_elem(id)),
+                            Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
+                            Type::ArrayOf(id, _) => Some(self.tables.ctx.array_elem(id)),
+                            Type::Slice(id) | Type::SliceMut(id) => Some(self.tables.ctx.slice_elem(id)),
                             _ => None,
                         };
                         elem.map(|ty| (tp, ty))
                     }
                     ParamPattern::VecRef(tp) if fields.is_empty() => {
                         let elem = match base_ty {
-                            Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
-                            Type::ArrayOf(id, _) => Some(self.ctx.array_elem(id)),
-                            Type::Slice(id) | Type::SliceMut(id) => Some(self.ctx.slice_elem(id)),
+                            Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
+                            Type::ArrayOf(id, _) => Some(self.tables.ctx.array_elem(id)),
+                            Type::Slice(id) | Type::SliceMut(id) => Some(self.tables.ctx.slice_elem(id)),
                             _ => None,
                         };
                         elem.map(|ty| (tp, ty))
@@ -157,12 +157,12 @@ impl<'a> Parser<'a> {
                 }
                 ParamPattern::Slice(tp) => {
                     if let Type::Slice(id) = ty && inferred[tp].is_none() {
-                        inferred[tp] = Some(self.ctx.slice_elem(id));
+                        inferred[tp] = Some(self.tables.ctx.slice_elem(id));
                     }
                 }
                 ParamPattern::Vec(tp) => {
                     if let Type::Vector(id) = ty && inferred[tp].is_none() {
-                        inferred[tp] = Some(self.ctx.vector_elem(id));
+                        inferred[tp] = Some(self.tables.ctx.vector_elem(id));
                     }
                 }
                 ParamPattern::Composite { tp, gid } => {
@@ -200,9 +200,9 @@ impl<'a> Parser<'a> {
         use ae_syntax::expression::ExpressionKind;
         let ExpressionKind::Call { callee, arguments, .. } = &expression.kind else { return Ok(None) };
         let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else { return Ok(None) };
-        if self.functions.get(name.as_str()).is_some() { return Ok(None) }
-        let Some(&gid) = self.generics.fn_names.get(name.as_str()) else { return Ok(None) };
-        let def = self.generics.fn_defs[gid].clone();
+        if self.tables.functions.get(name.as_str()).is_some() { return Ok(None) }
+        let Some(&gid) = self.tables.generics.fn_names.get(name.as_str()) else { return Ok(None) };
+        let def = self.tables.generics.fn_defs[gid].clone();
         let Some(bindings) = def.bindings.as_ref() else { return Ok(None) };
         if def.params.len() != 1 { return Ok(None) }
         let Some(returns) = def.returns.clone() else { return Ok(None) };
@@ -210,7 +210,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         let patterns: Vec<ParamPattern> = bindings.iter()
-            .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.generics.struct_names, &self.generics.names))
+            .map(|binding| classify_generic_param_pattern(&def.source[binding.ty.clone()], &def.params, &self.tables.generics.struct_names, &self.tables.generics.names))
             .collect();
         if patterns.iter().any(|pattern| pattern.covers(0)) { return Ok(None) }
         self.seek_scalar_offset(expression.range.start);
@@ -236,20 +236,20 @@ impl<'a> Parser<'a> {
         let name = spelling[..open].trim().trim_start_matches('&');
         match name {
             "vec" | "Vec" => match annotation {
-                Type::Vector(id) | Type::VectorRef(id) => Some(self.ctx.vector_elem(id)),
+                Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
                 _ => None,
             },
             "Option" => match annotation {
-                Type::Enum(_, eid) => self.enums.get(eid)?.variants.first()?.1.first().copied(),
+                Type::Enum(_, eid) => self.tables.enums.get(eid)?.variants.first()?.1.first().copied(),
                 _ => None,
             },
             _ => match annotation {
                 Type::Enum(_, eid) => {
-                    let (_, args) = self.generics.enum_origin.get(&eid)?;
+                    let (_, args) = self.tables.generics.enum_origin.get(&eid)?;
                     (args.len() == 1).then_some(args[0])
                 }
                 Type::Struct(sid) => {
-                    let (_, args) = self.generics.struct_origin.get(&sid)?;
+                    let (_, args) = self.tables.generics.struct_origin.get(&sid)?;
                     (args.len() == 1).then_some(args[0])
                 }
                 _ => None,
@@ -267,7 +267,7 @@ impl<'a> Parser<'a> {
         let sid = match ty {
             Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
             Type::Enum(_, eid) => {
-                let (origin_gid, args) = self.generics.enum_origin.get(&eid)?.clone();
+                let (origin_gid, args) = self.tables.generics.enum_origin.get(&eid)?.clone();
                 if origin_gid != gid || args.len() != 1 {
                     return None;
                 }
@@ -275,7 +275,7 @@ impl<'a> Parser<'a> {
             }
             _ => return None,
         };
-        let (origin_gid, args) = self.generics.struct_origin.get(&sid)?.clone();
+        let (origin_gid, args) = self.tables.generics.struct_origin.get(&sid)?.clone();
         if origin_gid != gid || args.len() != 1 {
             return None;
         }

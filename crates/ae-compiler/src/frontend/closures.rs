@@ -24,11 +24,11 @@ pub(super) enum SpawnedThread {
 impl Parser<'_> {
     // `|a: i64, b: i64| -> R { body }` — pos sits on the opening pipe.
     pub(super) fn closure_literal(&mut self) -> Result<(Expr, Type), ae_span::Diagnostic> {
-        let lit_offset = self.tokens[self.pos].offset;
+        let lit_offset = self.cursor.tokens[self.cursor.pos].offset;
         // Pass 1 binds every name of the enclosing scope so the body parses
         // once; the walk afterwards says which of them the body actually
         // used, and the moved set says which of those it consumed.
-        let mut outer: Vec<(String, usize, bool, Type)> = self.names.iter()
+        let mut outer: Vec<(String, usize, bool, Type)> = self.bindings.names.iter()
             .map(|(name, &(id, mutable, ty))| (name.clone(), id, mutable, ty))
             .collect();
         // Keep generated capture slots in binding order across compiler runs.
@@ -36,7 +36,7 @@ impl Parser<'_> {
         // Both forms start their body range ON the opening token: the pipe
         // form's parameter section consumes the pipe, the Or form's skips
         // Or and the arrow beside it.
-        let body_start = self.pos;
+        let body_start = self.cursor.pos;
         // Two probes decide the capture modes. The first binds every
         // borrowable capture in its read-only form, so a body that only reads
         // gets borrow captures and the closure stays callable any number of
@@ -48,14 +48,14 @@ impl Parser<'_> {
         let borrow_probe: Vec<(String, Type)> = outer.iter()
             .map(|(name, _, _, ty)| (name.clone(), borrow_capture_form(ty).unwrap_or(*ty)))
             .collect();
-        let id1 = self.generics.next_fn_id;
-        self.generics.next_fn_id += 1;
+        let id1 = self.tables.generics.next_fn_id;
+        self.tables.generics.next_fn_id += 1;
         let probe = self.parse_closure_body(id1, body_start, &borrow_probe);
         let (probe, value_mode) = match probe {
             Ok((function, _moved, _)) => (function, false),
             Err(_) => {
-                let id1b = self.generics.next_fn_id;
-                self.generics.next_fn_id += 1;
+                let id1b = self.tables.generics.next_fn_id;
+                self.tables.generics.next_fn_id += 1;
                 let owned_probe: Vec<(String, Type)> = outer.iter()
                     .map(|(name, _, _, ty)| (name.clone(), *ty))
                     .collect();
@@ -83,17 +83,17 @@ impl Parser<'_> {
         for (name, outer_id, mutable, ty) in &outer {
             if !capture_names.contains(&name) { continue; }
             if mutated_names.contains(&name) {
-                if !*mutable || !is_copy_type(*ty, self.structs, self.enums) {
+                if !*mutable || !is_copy_type(*ty, self.tables.structs, self.tables.enums) {
                     return Err(self.error_at(lit_offset, &format!(
                         "a closure cannot mutate captured variable '{name}' in this version: captures are by value or read-only, so write the loop or the update in the enclosing scope")));
                 }
-                if self.moved.contains(outer_id) {
+                if self.legacy_borrow.moved.contains(outer_id) {
                     return Err(moved_value_hint(self.binding_label(self.error_at(lit_offset, &format!("cannot capture '{name}' because it was moved")).with_code("E0102"), *outer_id)));
                 }
                 mut_captures.push((*outer_id, *ty));
                 continue;
             }
-            if self.moved.contains(outer_id) {
+            if self.legacy_borrow.moved.contains(outer_id) {
                 return Err(moved_value_hint(self.binding_label(self.error_at(lit_offset, &format!("cannot capture '{name}' because it was moved")).with_code("E0102"), *outer_id)));
             }
             match (value_mode, borrow_capture_form(ty)) {
@@ -118,35 +118,35 @@ impl Parser<'_> {
         }
         // Pass 2 parses the same tokens with the classified capture types, so
         // the emitted body reads borrows as borrows and values as owned slots.
-        let id2 = self.generics.next_fn_id;
-        self.generics.next_fn_id += 1;
+        let id2 = self.tables.generics.next_fn_id;
+        self.tables.generics.next_fn_id += 1;
         let (function, _, end_pos) = self.parse_closure_body(id2, body_start, &bindings)?;
         // The enclosing parser continues after the literal's closing brace.
-        self.pos = end_pos;
+        self.cursor.pos = end_pos;
         // Only the visible parameters are call-checkable; the leading capture
         // slots are the call site's business, not the caller's argument list.
         let capture_count = value_captures.len() + mut_captures.len() + borrow_captures.len();
         let visible: Vec<Type> = function.params[capture_count..].iter().map(|&(_, ty)| ty).collect();
         let ret = function.returns;
-        self.pending.push(function);
+        self.tables.pending.push(function);
         // The enclosing scope lends every borrow capture for as long as the
         // closure name is live: the outer variable may not move or be written
         // behind the closure's back (the same rule a string view gets).
         for (outer_id, _) in &borrow_captures {
             if !self.is_borrowed(*outer_id) {
-                self.borrows.push((*outer_id, self.scopes.len(), BorrowKind::Container));
+                self.legacy_borrow.borrows.push((*outer_id, self.bindings.scopes.len(), BorrowKind::Container));
             }
         }
         let kind = if !mut_captures.is_empty() {
             CallableKind::FnMut
-        } else if value_captures.iter().any(|(_, ty)| !is_copy_type(*ty, self.structs, self.enums)) {
+        } else if value_captures.iter().any(|(_, ty)| !is_copy_type(*ty, self.tables.structs, self.tables.enums)) {
             CallableKind::FnOnce
         } else {
             CallableKind::Fn
         };
-        let cid = self.generics.closures.len();
-        self.ctx.push_closure(id2, borrow_captures.clone());
-        self.generics.closures.push(ClosureDef {
+        let cid = self.tables.generics.closures.len();
+        self.tables.ctx.push_closure(id2, borrow_captures.clone());
+        self.tables.generics.closures.push(ClosureDef {
             fn_id: id2,
             params: visible,
             ret,
@@ -155,7 +155,7 @@ impl Parser<'_> {
             mut_captures,
             kind,
             env: None,
-            file: self.file.clone(),
+            file: self.cursor.file.clone(),
         });
         Ok((Expr::ClosureLit(cid), Type::Closure(cid)))
     }
@@ -164,36 +164,54 @@ impl Parser<'_> {
     // Use the outer declaration offsets to recover their resolved identities.
     fn parse_closure_body(&mut self, id: usize, body_start: usize, captures: &[(String, Type)]) -> Result<(Function, std::collections::HashSet<usize>, usize), ae_span::Diagnostic> {
         let capture_starts: Vec<_> = captures.iter().map(|(name, _)| {
-            self.names.get(name).and_then(|&(slot, _, _)| {
-                self.binding_ranges.get(&slot).map(|range| range.start)
+            self.bindings.names.get(name).and_then(|&(slot, _, _)| {
+                self.bindings.binding_ranges.get(&slot).map(|range| range.start)
                     // A nested closure capturing a capture: the middle
                     // closure's hidden parameter has no name range, so its
                     // origin is the binding it was captured from.
-                    .or_else(|| self.capture_origins.get(&slot).copied())
+                    .or_else(|| self.bindings.capture_origins.get(&slot).copied())
             })
         }).collect();
         let mut sub = Parser {
-            file: self.file.clone(), source: self.source, tokens: Rc::clone(&self.tokens), shared_source: Rc::clone(&self.shared_source), pos: body_start,
-            names: HashMap::new(), binding_ranges: HashMap::new(), capture_origins: HashMap::new(), resolved_expressions: Rc::clone(&self.resolved_expressions), next_var: 1, expression_depth: 0, expression_nodes: 0, block_depth: 0,
-            loop_depth: 0, loop_scopes: Vec::new(), loop_labels: Vec::new(), next_label: 0, unsafe_depth: 0,
-            functions: &mut *self.functions, structs: &mut *self.structs, struct_names: &mut *self.struct_names,
-            enums: &mut *self.enums, enum_names: &mut *self.enum_names, generics: &mut *self.generics, ctx: &mut *self.ctx,
-            id_order: Vec::new(), in_main: false, return_type: Type::Int(IntTy::I64), moved: std::collections::HashSet::new(), partial_moves: PartialMoves::default(), field_move_probe: false,
-            borrows: Vec::new(), deferred_write_conflicts: Vec::new(), deferred_borrow_spawns: Vec::new(), call_borrows: Vec::new(), mut_borrows: Vec::new(), scopes: Vec::new(), owned_params: Vec::new(),
-            subst: HashMap::new(), trait_bounds: HashMap::new(), receiver: None, impl_self: None, inherent_impl: false,
-            // Shadowing stays allowed in both passes: a body-local may reuse
-            // an outer name, and the AST walk (not the name map) decides what
-            // was captured.
-            shadow_ok: true, impl_fn_id: None, fn_once_type_params: std::collections::HashSet::new(), fn_once_slots: std::collections::HashSet::new(), pending: Vec::new(),
+            cursor: TokenCursor {
+                file: self.cursor.file.clone(),
+                source: self.cursor.source,
+                tokens: Rc::clone(&self.cursor.tokens),
+                shared_source: Rc::clone(&self.cursor.shared_source),
+                pos: body_start,
+            },
+            bindings: BindingScope {
+                resolved_expressions: Rc::clone(&self.bindings.resolved_expressions),
+                next_var: 1,
+                // Shadowing stays allowed in both passes: a body-local may reuse
+                // an outer name, and the AST walk (not the name map) decides what
+                // was captured.
+                shadow_ok: true,
+                ..BindingScope::default()
+            },
+            guards: ControlFlowGuards::default(),
+            tables: LoweringTables {
+                functions: &mut *self.tables.functions,
+                structs: &mut *self.tables.structs,
+                struct_names: &mut *self.tables.struct_names,
+                enums: &mut *self.tables.enums,
+                enum_names: &mut *self.tables.enum_names,
+                generics: &mut *self.tables.generics,
+                ctx: &mut *self.tables.ctx,
+                id_order: Vec::new(),
+                pending: Vec::new(),
+            },
+            sig: FnSignatureContext::default(),
+            legacy_borrow: LegacyBorrowState::default(),
         };
         let parsed = sub.closure_body(id, captures, &capture_starts);
-        let end_pos = sub.pos;
-        let sub_moved = std::mem::take(&mut sub.moved);
-        let mut nested = std::mem::take(&mut sub.pending);
+        let end_pos = sub.cursor.pos;
+        let sub_moved = std::mem::take(&mut sub.legacy_borrow.moved);
+        let mut nested = std::mem::take(&mut sub.tables.pending);
         drop(sub);
         let function = parsed?;
         let moved = sub_moved;
-        self.pending.append(&mut nested);
+        self.tables.pending.append(&mut nested);
         Ok((function, moved, end_pos))
     }
 
@@ -210,18 +228,18 @@ impl Parser<'_> {
         let mut params: Vec<(usize, Type)> = Vec::new();
         let mut resolved_captures = Vec::new();
         for ((name, ty), start) in captures.iter().zip(capture_starts.iter().copied()) {
-            let var_id = self.next_var; self.next_var += 1;
+            let var_id = self.bindings.next_var; self.bindings.next_var += 1;
             // Capture slots parse as mutable so the probe reaches every
             // mutation site and the walker can reject it by name; the
             // classification runs before the emit pass, so the emitted body
             // can never actually write one.
-            self.names.insert(name.clone(), (var_id, true, *ty));
+            self.bindings.names.insert(name.clone(), (var_id, true, *ty));
             params.push((var_id, *ty));
             if let Some(start) = start {
                 // Remember where this hidden parameter was captured from, so
                 // a closure nested inside this body can resolve the same
                 // binding (its own capture_starts lookup walks this map).
-                self.capture_origins.insert(var_id, start);
+                self.bindings.capture_origins.insert(var_id, start);
                 resolved_captures.push((var_id, start));
             }
         }
@@ -234,46 +252,46 @@ impl Parser<'_> {
         });
         if *self.current() == Kind::Or {
             // `||`: the empty parameter list. The arrow sits beside it.
-            self.pos += 2;
+            self.cursor.pos += 2;
         } else if *self.current() == Kind::Pipe {
-            self.pos += 1;
+            self.cursor.pos += 1;
             loop {
                 if params.len() >= 16 { return Err(self.fail("closure parameter limit exceeded (16)")); }
                 let shared_param = header.and_then(|(visible, _)| visible.get(params.len() - captures.len()))
-                    .filter(|param| self.tokens[self.pos].offset == param.name_range.start);
+                    .filter(|param| self.cursor.tokens[self.cursor.pos].offset == param.name_range.start);
                 let (param, binding_range) = if let Some(param) = shared_param {
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     (param.name.clone(), param.name_range.clone())
                 } else {
-                    let binding_range = self.tokens[self.pos].offset..self.tokens[self.pos].end;
+                    let binding_range = self.cursor.tokens[self.cursor.pos].offset..self.cursor.tokens[self.cursor.pos].end;
                     (self.identifier()?, binding_range)
                 };
-                if self.names.contains_key(&param) {
-                    if self.shadow_ok {
-                        self.names.remove(&param);
+                if self.bindings.names.contains_key(&param) {
+                    if self.bindings.shadow_ok {
+                        self.bindings.names.remove(&param);
                     } else {
                         return Err(self.duplicate_binding_error(&param));
                     }
                 }
                 if RESERVED.contains(&param.as_str()) { return Err(self.fail(&format!("'{param}' is a built-in name and cannot be a closure parameter"))); }
-                if shared_param.is_some_and(|param| self.tokens[self.pos + 1].offset == param.ty.start) {
-                    self.pos += 1;
+                if shared_param.is_some_and(|param| self.cursor.tokens[self.cursor.pos + 1].offset == param.ty.start) {
+                    self.cursor.pos += 1;
                 } else {
                     self.take(Kind::Colon)?;
                 }
                 let ty = self.callable_parameter_type()?;
-                let var_id = self.next_var; self.next_var += 1;
-                self.names.insert(param, (var_id, matches!(ty, Type::StructMut(_)), ty));
-                self.binding_ranges.insert(var_id, binding_range);
+                let var_id = self.bindings.next_var; self.bindings.next_var += 1;
+                self.bindings.names.insert(param, (var_id, matches!(ty, Type::StructMut(_)), ty));
+                self.bindings.binding_ranges.insert(var_id, binding_range);
                 params.push((var_id, ty));
                 if *self.current() != Kind::Comma { break; }
-                self.pos += 1;
+                self.cursor.pos += 1;
             }
             if header.is_some_and(|(_, return_start)| {
                 *self.current() == Kind::Pipe
-                    && self.tokens.get(self.pos + 2).is_some_and(|token| token.offset == return_start)
+                    && self.cursor.tokens.get(self.cursor.pos + 2).is_some_and(|token| token.offset == return_start)
             }) {
-                self.pos += 2;
+                self.cursor.pos += 2;
             } else {
                 self.take(Kind::Pipe)?;
                 self.take(Kind::Arrow)?;
@@ -286,9 +304,9 @@ impl Parser<'_> {
         if matches!(ret, Type::StructRef(_) | Type::StructMut(_)) {
             return Err(self.fail("a closure cannot return a borrow; return an owned value instead"));
         }
-        self.return_type = ret;
-        self.in_main = false;
-        self.scopes.push(params.iter().map(|&(var_id, ty)| (var_id, ty)).collect());
+        self.sig.return_type = ret;
+        self.sig.in_main = false;
+        self.bindings.scopes.push(params.iter().map(|&(var_id, ty)| (var_id, ty)).collect());
         let body = match self.lower_resolved_body_with_captures(&resolved_captures) {
             Some(body) => body,
             None => {
@@ -297,24 +315,24 @@ impl Parser<'_> {
                 // the capture classification can only answer for a body that
                 // lowers.
                 if std::env::var_os("AE_ROUTE_REPORT").is_some() {
-                    let offset = self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0);
+                    let offset = self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0);
                     eprintln!("route legacy closure id={id} at {offset}");
                 }
-                let offset = self.tokens.get(self.pos).map(|token| token.offset).unwrap_or(0);
+                let offset = self.cursor.tokens.get(self.cursor.pos).map(|token| token.offset).unwrap_or(0);
                 return Err(self.error_at(offset, "this closure's body is not on the resolved route yet; the legacy body parser has been removed"));
             }
         };
-        let scope = self.scopes.pop().unwrap();
+        let scope = self.bindings.scopes.pop().unwrap();
         let mut body = body?;
         let owned: Vec<(usize, Type)> = scope.iter().rev().filter(|(_, ty)| self.is_owned(*ty)).copied().collect();
         if !owned.is_empty() { body.push(Statement::Frees(owned)); }
         if !returns(&body) { return Err(self.fail("a closure body must return a value on every path")); }
         // The closure's deferred conflicts belong to the closure's own graph;
         // the enclosing function keeps the ones it deferred before.
-        let saved = std::mem::take(&mut self.deferred_write_conflicts);
+        let saved = std::mem::take(&mut self.legacy_borrow.deferred_write_conflicts);
         let function = Function { id, params, body, is_main: false, returns: ret };
         let adjudication = self.adjudicate_deferred_conflicts(&function);
-        self.deferred_write_conflicts.extend(saved);
+        self.legacy_borrow.deferred_write_conflicts.extend(saved);
         adjudication?;
         Ok(function)
     }
@@ -331,20 +349,20 @@ impl Parser<'_> {
         arguments: &[ae_syntax::expression::Expression],
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
-        let Some(&(_, _, Type::Closure(cid))) = self.names.get(name) else {
+        let Some(&(_, _, Type::Closure(cid))) = self.bindings.names.get(name) else {
             return Err(self.fail(&format!("internal: '{name}' is not a closure")));
         };
-        let def = self.generics.closures[cid].clone();
+        let def = self.tables.generics.closures[cid].clone();
         let mut args: Vec<Argument> = Vec::new();
         for (outer_id, ty) in &def.value_captures {
-            if self.moved.contains(outer_id) {
+            if self.legacy_borrow.moved.contains(outer_id) {
                 return Err(moved_value_hint(self.binding_label(self.error_at(call_offset, &format!("cannot call '{name}' again because a value capture was already moved by the first call")).with_code("E0102"), *outer_id)));
             }
             if self.is_borrowed(*outer_id) {
                 return Err(self.fail(&format!("cannot call '{name}' while one of its captured variables is borrowed")));
             }
             if self.is_owned(*ty) {
-                self.moved.insert(*outer_id);
+                self.legacy_borrow.moved.insert(*outer_id);
             }
             args.push(Argument::Value(Expr::Variable(*outer_id, *ty, 0, 0)));
         }
@@ -579,16 +597,16 @@ impl Parser<'_> {
         cid: usize,
         at_offset: usize,
     ) -> Result<ClosureEnvInfo, ae_span::Diagnostic> {
-        if let Some(info) = self.generics.closures[cid].env.clone() {
+        if let Some(info) = self.tables.generics.closures[cid].env.clone() {
             return Ok(info);
         }
-        let env_sid = self.structs.len();
-        let wrapper_fn_id = self.generics.next_fn_id;
-        self.generics.next_fn_id += 1;
-        self.structs.push(StructDef {
+        let env_sid = self.tables.structs.len();
+        let wrapper_fn_id = self.tables.generics.next_fn_id;
+        self.tables.generics.next_fn_id += 1;
+        self.tables.structs.push(StructDef {
             name: format!("__ae_closure_env_{cid}"),
             fields: Vec::new(),
-            file: self.generics.closures[cid].file.clone(),
+            file: self.tables.generics.closures[cid].file.clone(),
             public: false,
             repr_c: false,
             is_copy: false,
@@ -596,8 +614,8 @@ impl Parser<'_> {
             drop_returns_unit: false,
         });
         let info = self.populate_closure_env(cid, env_sid, wrapper_fn_id, false, at_offset)?;
-        self.generics.closures[cid].env = Some(info.clone());
-        self.generics.closure_envs.insert(env_sid, info.clone());
+        self.tables.generics.closures[cid].env = Some(info.clone());
+        self.tables.generics.closure_envs.insert(env_sid, info.clone());
         Ok(info)
     }
 
@@ -612,30 +630,30 @@ impl Parser<'_> {
         } else {
             self.materialize_closure_env(cid, at_offset)?
         };
-        let def = self.generics.closures[cid].clone();
+        let def = self.tables.generics.closures[cid].clone();
         self.seek_scalar_offset(at_offset);
         let (line, column) = self.position();
         let mut field_exprs = Vec::new();
         for &(outer_id, ty) in &def.value_captures {
             self.check_variable_move(outer_id)?;
             if self.is_owned(ty) {
-                self.moved.insert(outer_id);
+                self.legacy_borrow.moved.insert(outer_id);
             }
             field_exprs.push(Expr::Variable(outer_id, ty, line, column));
         }
         for &(outer_id, ty) in &def.mut_captures {
             self.check_variable_move(outer_id)?;
             if self.is_owned(ty) {
-                self.moved.insert(outer_id);
+                self.legacy_borrow.moved.insert(outer_id);
             }
             field_exprs.push(Expr::Variable(outer_id, ty, line, column));
         }
         for &(outer_id, hidden_ty) in &def.borrow_captures {
             if for_return.is_some() {
-                let outer_ty = self.names.values().find(|&&(id, _, _)| id == outer_id).map(|&(_, _, t)| t).unwrap_or(hidden_ty);
+                let outer_ty = self.bindings.names.values().find(|&&(id, _, _)| id == outer_id).map(|&(_, _, t)| t).unwrap_or(hidden_ty);
                 self.check_variable_move(outer_id)?;
                 if self.is_owned(outer_ty) {
-                    self.moved.insert(outer_id);
+                    self.legacy_borrow.moved.insert(outer_id);
                 }
                 field_exprs.push(Expr::Variable(outer_id, outer_ty, line, column));
             } else {
@@ -664,7 +682,7 @@ impl Parser<'_> {
         for_return: bool,
         at_offset: usize,
     ) -> Result<ClosureEnvInfo, ae_span::Diagnostic> {
-        let def = self.generics.closures[cid].clone();
+        let def = self.tables.generics.closures[cid].clone();
         let mut fields: Vec<(String, Type)> = Vec::new();
         let mut outer_tys: Vec<Type> = Vec::new();
         for (i, &(_, ty)) in def.value_captures.iter().enumerate() {
@@ -683,7 +701,7 @@ impl Parser<'_> {
         }
         for (i, &(outer_id, hidden_ty)) in def.borrow_captures.iter().enumerate() {
             let stored_ty = if for_return {
-                let outer_ty = self.names.values()
+                let outer_ty = self.bindings.names.values()
                     .find(|&&(id, _, _)| id == outer_id)
                     .map(|&(_, _, t)| t)
                     .unwrap_or(hidden_ty);
@@ -699,9 +717,9 @@ impl Parser<'_> {
         }
         let is_copy = (for_return || def.borrow_captures.is_empty())
             && def.mut_captures.is_empty()
-            && fields.iter().all(|(_, ty)| is_copy_type(*ty, self.structs, self.enums));
-        self.structs[env_sid].fields = fields.clone();
-        self.structs[env_sid].is_copy = is_copy;
+            && fields.iter().all(|(_, ty)| is_copy_type(*ty, self.tables.structs, self.tables.enums));
+        self.tables.structs[env_sid].fields = fields.clone();
+        self.tables.structs[env_sid].is_copy = is_copy;
 
         let env_param_ty = match def.kind {
             CallableKind::Fn => Type::StructRef(env_sid),
@@ -738,7 +756,7 @@ impl Parser<'_> {
             let call_expr = Expr::Call(def.fn_id, call_args, def.ret);
             vec![Statement::Return(call_expr, Vec::new())]
         } else {
-            let orig = self.pending.iter().find(|f| f.id == def.fn_id)
+            let orig = self.tables.pending.iter().find(|f| f.id == def.fn_id)
                 .cloned()
                 .ok_or_else(|| self.error_at(at_offset, "internal: missing closure body"))?;
             let cap_count = fields.len();
@@ -758,14 +776,14 @@ impl Parser<'_> {
             stmts
         };
 
-        self.pending.push(Function {
+        self.tables.pending.push(Function {
             id: wrapper_fn_id,
             params,
             returns: def.ret,
             body,
             is_main: false,
         });
-        let sig = self.ctx.intern_fn_sig(def.params, def.ret);
+        let sig = self.tables.ctx.intern_fn_sig(def.params, def.ret);
         Ok(ClosureEnvInfo { env_sid, wrapper_fn_id, kind: def.kind, sig })
     }
 }

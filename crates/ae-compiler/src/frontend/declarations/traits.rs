@@ -15,7 +15,7 @@ impl Parser<'_> {
         }
         if let Kind::Ident(text) = self.current()
             && text == "T" {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Payload::Param(0));
             }
         Ok(Payload::Concrete(self.parameter_type()?))
@@ -25,16 +25,16 @@ impl Parser<'_> {
         // The token scan landed on the `trait` keyword; a `pub` sits directly
         // before it (`pub` is an identifier-shaped keyword consumed by the
         // declaration passes only).
-        let public = self.pos > 0 && matches!(&self.tokens[self.pos - 1].kind, Kind::Ident(name) if name == "pub");
-        self.pos += 1; // trait
+        let public = self.cursor.pos > 0 && matches!(&self.cursor.tokens[self.cursor.pos - 1].kind, Kind::Ident(name) if name == "pub");
+        self.cursor.pos += 1; // trait
         let name = self.identifier()?;
         if name == "Drop" {
             return Err(self.fail("'Drop' is a built-in trait and cannot be redeclared"));
         }
-        if self.generics.trait_names.contains_key(&name) {
+        if self.tables.generics.trait_names.contains_key(&name) {
             return Err(self.fail(&format!("duplicate trait '{name}'")));
         }
-        if self.generics.traits.len() >= 64 { return Err(self.fail("trait limit exceeded (64 per program)")); }
+        if self.tables.generics.traits.len() >= 64 { return Err(self.fail("trait limit exceeded (64 per program)")); }
         self.take(Kind::LBrace)?;
         let mut methods: Vec<TraitMethod> = Vec::new();
         while *self.current() != Kind::RBrace {
@@ -56,15 +56,15 @@ impl Parser<'_> {
                 loop {
                     if params.len() >= 8 { return Err(self.fail("trait method parameter limit exceeded (8)")); }
                     if params.is_empty() && *self.current() == Kind::Amp {
-                        self.pos += 1;
-                        if *self.current() == Kind::Mut { self.pos += 1; receiver = ReceiverKind::Mutable; } else { receiver = ReceiverKind::Shared; }
+                        self.cursor.pos += 1;
+                        if *self.current() == Kind::Mut { self.cursor.pos += 1; receiver = ReceiverKind::Mutable; } else { receiver = ReceiverKind::Shared; }
                         if !matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
                             return Err(self.fail("a trait method receiver is written 'self', '&self' or '&mut self'; any other parameter is written 'name: Type'"));
                         }
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                         params.push(Payload::Param(0));
                     } else if params.is_empty() && matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
-                        self.pos += 1;
+                        self.cursor.pos += 1;
                         params.push(Payload::Param(0));
                     } else {
                         let _param = self.identifier()?;
@@ -72,7 +72,7 @@ impl Parser<'_> {
                         params.push(self.trait_payload("trait method parameter")?);
                     }
                     if *self.current() != Kind::Comma { break; }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                 }
             }
             self.take(Kind::RParen)?;
@@ -85,16 +85,16 @@ impl Parser<'_> {
             methods.push(TraitMethod { name: method, params, returns, receiver });
         }
         self.take(Kind::RBrace)?;
-        let tid = self.generics.traits.len();
-        self.generics.trait_names.insert(name.clone(), tid);
-        self.generics.traits.push(TraitDef { name, methods, file: self.file.clone(), public });
+        let tid = self.tables.generics.traits.len();
+        self.tables.generics.trait_names.insert(name.clone(), tid);
+        self.tables.generics.traits.push(TraitDef { name, methods, file: self.cursor.file.clone(), public });
         Ok(())
     }
 
     pub(in crate::frontend) fn skip_trait_def(&mut self) -> Result<(), ae_span::Diagnostic> {
         while *self.current() != Kind::LBrace {
             if *self.current() == Kind::Eof { return Err(self.fail("expected '{' in trait declaration")); }
-            self.pos += 1;
+            self.cursor.pos += 1;
         }
         self.skip_balanced_braces()
     }
@@ -107,14 +107,14 @@ impl Parser<'_> {
     // same-named method of another trait for the iterator protocol.
     pub(in crate::frontend) fn trait_impl_method(&self, trait_name: &str, ty: Type, method: &str) -> Option<Signature> {
         let type_name = match ty {
-            Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid).name(self.ctx),
-            _ => ty.name(self.ctx),
+            Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid).name(self.tables.ctx),
+            _ => ty.name(self.tables.ctx),
         };
-        let &tid = self.generics.trait_names.get(trait_name)?;
-        let def = self.generics.traits.get(tid)?;
+        let &tid = self.tables.generics.trait_names.get(trait_name)?;
+        let def = self.tables.generics.traits.get(tid)?;
         if !def.methods.iter().any(|m| m.name == method) { return None; }
-        if !self.generics.impls.contains(&(tid, type_name.clone())) { return None; }
-        self.functions.get(&format!("{trait_name}#{method}#{type_name}")).cloned()
+        if !self.tables.generics.impls.contains(&(tid, type_name.clone())) { return None; }
+        self.tables.functions.get(&format!("{trait_name}#{method}#{type_name}")).cloned()
     }
 
     // A trait impl's methods are not in the type's inherent namespace, but a
@@ -124,11 +124,11 @@ impl Parser<'_> {
         // The registered key and the coherence entry both spell the type the
         // same way the generic dispatch does (`ty.name`), so a struct whose
         // display name is interned later still matches (ADR-0251).
-        let type_name = ty.name(self.ctx);
-        for (tid, def) in self.generics.traits.iter().enumerate() {
+        let type_name = ty.name(self.tables.ctx);
+        for (tid, def) in self.tables.generics.traits.iter().enumerate() {
             if !def.methods.iter().any(|m| m.name == method) { continue; }
-            if !self.generics.impls.contains(&(tid, type_name.clone())) { continue; }
-            if let Some(signature) = self.functions.get(&format!("{}#{}#{}", def.name, method, type_name)) {
+            if !self.tables.generics.impls.contains(&(tid, type_name.clone())) { continue; }
+            if let Some(signature) = self.tables.functions.get(&format!("{}#{}#{}", def.name, method, type_name)) {
                 return Some(signature.clone());
             }
         }
@@ -154,9 +154,9 @@ impl Parser<'_> {
     // the name, and only then looks for an inherent method (ADR-0251).
     pub(in crate::frontend) fn try_resolve_trait_call(&mut self, method: &str, offset: usize) -> Result<Option<Signature>, ae_span::Diagnostic> {
         let mut found: Vec<(String, usize, usize)> = Vec::new();
-        for (param, tids) in &self.trait_bounds {
+        for (param, tids) in &self.sig.trait_bounds {
             for &tid in tids {
-                if let Some(mid) = self.generics.traits[tid].methods.iter().position(|m| m.name == method) {
+                if let Some(mid) = self.tables.generics.traits[tid].methods.iter().position(|m| m.name == method) {
                     found.push((param.clone(), tid, mid));
                 }
             }
@@ -168,11 +168,11 @@ impl Parser<'_> {
             return Err(self.error_at(offset, &format!("method '{method}' is ambiguous; several constrained parameters of this generic declare it")));
         }
         let (param, tid, mid) = found.remove(0);
-        let ty = self.subst.get(&param).cloned()
+        let ty = self.sig.subst.get(&param).cloned()
             .ok_or_else(|| self.error_at(offset, &format!("'{method}' dispatches on '{param}', which has no type argument here")))?;
-        let key = format!("{}#{}#{}", self.generics.traits[tid].name, self.generics.traits[tid].methods[mid].name, ty.name(self.ctx));
-        self.functions.get(&key).cloned().map(Some).ok_or_else(|| {
-            self.error_at(offset, &format!("no impl of trait '{}' for '{}'", self.generics.traits[tid].name, self.type_spelling(ty)))
+        let key = format!("{}#{}#{}", self.tables.generics.traits[tid].name, self.tables.generics.traits[tid].methods[mid].name, ty.name(self.tables.ctx));
+        self.tables.functions.get(&key).cloned().map(Some).ok_or_else(|| {
+            self.error_at(offset, &format!("no impl of trait '{}' for '{}'", self.tables.generics.traits[tid].name, self.type_spelling(ty)))
         })
     }
 }
