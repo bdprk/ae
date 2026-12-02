@@ -1,0 +1,113 @@
+//! Type discovery, C11 type mapping, and topological `typedef` emission.
+
+mod collect;
+mod emit;
+mod infer;
+mod names;
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ae_ty::{DefId, TyKind};
+
+pub(crate) use names::{c_type_name, c_type_name_in, int_c_bounds};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum TypeDefKey {
+    Struct(usize),
+    Closure(usize),
+    Enum(usize),
+    Array(usize, usize),
+    FnSig(usize),
+}
+
+/// Discovered aggregate/array layouts across all bodies in a module.
+#[derive(Debug, Default)]
+pub(crate) struct ModuleTypes {
+    pub structs: BTreeMap<usize, Vec<Option<TyKind>>>,
+    pub closures: BTreeMap<usize, Vec<Option<TyKind>>>,
+    pub enums: BTreeMap<usize, BTreeMap<usize, Vec<Option<TyKind>>>>,
+    pub arrays: BTreeMap<(usize, usize), Option<TyKind>>,
+    /// Raw-pointer interner id -> pointee type, carried on each body.
+    pub pointees: BTreeMap<usize, TyKind>,
+    /// Function-pointer signature id -> (params, return), carried on each
+    /// body; the emitter spells `ae_fn_t{id}` from it.
+    pub fn_sigs: BTreeMap<usize, (Vec<TyKind>, TyKind)>,
+    /// Struct id -> (user drop function, its return type, live-flag member).
+    pub drop_fns: BTreeMap<usize, (DefId, TyKind, String)>,
+    /// Vector element interner id -> element type, carried on each body.
+    pub vector_elems: BTreeMap<usize, TyKind>,
+    /// Slice element interner id -> element type, carried on each body.
+    pub slice_elems: BTreeMap<usize, TyKind>,
+    /// Map interner id -> (key type, value type), carried on each body.
+    pub map_types: BTreeMap<usize, (TyKind, TyKind)>,
+    /// Closure/function DefId -> captured slot types, for spawn entry
+    /// trampolines (the lifted function's parameters are those slots).
+    pub task_spawns: BTreeMap<DefId, Vec<TyKind>>,
+    /// Thread spawn sites: closure DefId -> (captured slots, return type).
+    pub thread_spawns: BTreeMap<DefId, (Vec<TyKind>, TyKind)>,
+    /// Thread spawn sites whose callable is a `fn() -> T` value rather than a
+    /// closure literal. The callable rides the context, so each signature
+    /// needs its own context struct and trampoline (ADR-0214).
+    pub thread_fn_spawns: BTreeSet<usize>,
+}
+
+impl ModuleTypes {
+    /// The element type of a vector interner id, when the body carried it.
+    pub fn vector_elem(&self, id: usize) -> Option<TyKind> {
+        self.vector_elems.get(&id).copied()
+    }
+
+    /// The element type of a slice interner id, when the body carried it.
+    pub fn slice_elem(&self, id: usize) -> Option<TyKind> {
+        self.slice_elems.get(&id).copied()
+    }
+
+    /// The (key, value) types of a map interner id, when the body carried
+    /// them.
+    pub fn map_types(&self, id: usize) -> Option<(TyKind, TyKind)> {
+        self.map_types.get(&id).copied()
+    }
+
+    /// The C name of `ty`, resolving the map families through this module's
+    /// interner table (a string-valued map spells `ae_maps`).
+    pub fn c_type(&self, ty: TyKind) -> String {
+        c_type_name_in(&self.map_types, ty)
+    }
+
+    /// The C expression naming a per-element drop thunk (`NULL` for a Copy
+    /// element kind). The thunks release the value in place so the vector can
+    /// drop every element it owns.
+    pub fn elem_drop_expr(&self, ty: TyKind) -> String {
+        match ty {
+            TyKind::String => "ae_str_release_elem".to_owned(),
+            TyKind::Struct(id) if self.structs.contains_key(&id) => {
+                format!("ae_rel_struct_elem_{id}")
+            }
+            TyKind::Enum(_, id) if self.enums.contains_key(&id) => {
+                format!("ae_rel_enum_elem_{id}")
+            }
+            TyKind::Vector(_) => "ae_vec_release_elem".to_owned(),
+            _ => "NULL".to_owned(),
+        }
+    }
+
+    /// Element kinds whose storage the vector runtime can release. Containers
+    /// that need their own model (maps) and inline arrays fail closed until
+    /// their stage lands.
+    pub fn elem_supported(&self, ty: TyKind) -> bool {
+        !matches!(
+            ty,
+            TyKind::MapOf(_)
+                | TyKind::ArrayOf(_, _)
+                | TyKind::Thread(_)
+                | TyKind::Guard
+                | TyKind::TaskScope
+                | TyKind::Shared(_)
+                | TyKind::Mutex
+                | TyKind::Chan
+                | TyKind::Exec
+                | TyKind::Pool
+                | TyKind::Atomic
+        )
+    }
+}
