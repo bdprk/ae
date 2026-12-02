@@ -1,0 +1,35 @@
+// A 2026-edition downstream package: canonical Vec[T] and a simple sieve.
+fn main() {
+    let n = 30;
+    var sieve: Vec[bool] = Vec[];
+    var i = 0;
+    while i <= n {
+        push(sieve, true);
+        i += 1;
+    }
+    sieve[0] = false;
+    sieve[1] = false;
+    var p = 2;
+    while p * p <= n {
+        if sieve[p] {
+            var j = p * p;
+            while j <= n {
+                sieve[j] = false;
+                j += p;
+            }
+        }
+        p += 1;
+    }
+    var count = 0;
+    var sum = 0;
+    var k = 0;
+    while k <= n {
+        if sieve[k] {
+            count += 1;
+            sum += k;
+        }
+        k += 1;
+    }
+    print(count);
+    print(sum);
+}
