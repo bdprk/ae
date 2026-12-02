@@ -30,7 +30,7 @@ const HELLO: &str = "fn main() {\n    print(\"Hello, ae!\");\n}\n";
 /// the core.
 fn compiler_version_core() -> &'static str {
     env!("CARGO_PKG_VERSION")
-        .split(|character: char| character == '-' || character == '+')
+        .split(['-', '+'])
         .next()
         .unwrap_or(env!("CARGO_PKG_VERSION"))
 }
@@ -1120,10 +1120,10 @@ fn materialize_registry_archive(alias: &str, selection: &RegistrySelection, offl
         return Ok(());
     };
     let expected = sha256.to_ascii_lowercase();
-    if let Ok(bytes) = fs::read(&selection.archive_path) {
-        if ae_compiler::sha256::hex(&bytes) == expected {
-            return Ok(());
-        }
+    if let Ok(bytes) = fs::read(&selection.archive_path)
+        && ae_compiler::sha256::hex(&bytes) == expected
+    {
+        return Ok(());
     }
     if offline {
         return Err(format!("package '{alias}' archive {url}: {}", offline_registry_error(url)));
