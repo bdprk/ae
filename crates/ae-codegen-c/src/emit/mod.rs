@@ -6,6 +6,7 @@
 
 mod body;
 mod expr;
+mod intrinsic;
 mod stmt;
 
 use ae_layout::TargetSpec;
