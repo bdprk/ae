@@ -195,7 +195,10 @@ clean-host smoke, manifest and rollback evidence are green;
 the documentation set is complete and the stable std API is gated by
 `scripts/std_doc_check.py`. Three non-breaking std audit fixes landed after the
 rc.2 tag (allocator alignment, drive-relative paths, `Instant` elapsed clamp);
-they keep every stable signature and do not reset the window. The six-week
+they keep every stable signature and do not reset the window. A
+behavior-preserving architecture pass followed (runtime/package/LSP/emit/CLI
+splits and a real `AtomicI64`); it changes no accepted program or stable
+signature. The six-week
 observation window (started at rc.1, continuing through the non-breaking rc.2
 fix) remains the final `v1.0.0` gate.
 
@@ -208,3 +211,4 @@ fix) remains the final `v1.0.0` gate.
 | 0+ | 2026-12-02 | `c725084e` (`v1.0.0-rc.2`) | cold-build std-import fix, rc.2 tag, downstream 19/19, `release_check.py` 8/8, Windows/Linux `Test` green (run 46801499053) | pass |
 | 0+ | 2026-12-02 | `f79cea23` | manual `nightly.yml` dispatch (run 46803000100): downstream corpus 19/19 and the release observation gates green on Windows and Linux | pass |
 | 0+ | 2026-12-02 | `fa209bf7` | non-breaking audit fixes: allocator alignment honored (SA-5), drive-relative `C:foo` rejected (SA-17), `Instant` elapsed clamped (SA-9); run snapshots, generated-C verify, interp parity 0 diverged, workspace tests green | pass |
+| 0+ | 2026-12-02 | `ead668aa` | behavior-preserving architecture pass: runtime C data files, package/LSP/emit/CLI splits, real `AtomicI64`; full workspace tests, generated-C gate and narrow package/LSP/codegen tests green | pass |
