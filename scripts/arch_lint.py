@@ -21,8 +21,9 @@ import re
 import sys
 from typing import Dict, List, Set, Tuple
 
-MAX_FILE_LINES = 1000
+MAX_FILE_LINES = 820
 MAX_MOD_RS_LINES = 250
+MAX_MAIN_RS_LINES = 100
 
 # Exact allowed internal `ae-*` dependencies per workspace crate, matching
 # `docs/architecture/constitution.md` §1.
@@ -375,15 +376,37 @@ def check_forbidden_patterns(
     return report, violations
 
 
+def check_main_rs_thinness(root: pathlib.Path) -> Tuple[Dict[str, object], List[str]]:
+    """Enforce the 100-line thinness gate on `src/main.rs`."""
+    main_path = root / "src" / "main.rs"
+    violations: List[str] = []
+    if not main_path.exists():
+        violations.append("MAIN_RS: src/main.rs not found")
+        return {"lines": 0, "max_main_rs_lines": MAX_MAIN_RS_LINES}, violations
+    lines = len(main_path.read_text(encoding="utf-8", errors="replace").splitlines())
+    if lines > MAX_MAIN_RS_LINES:
+        violations.append(
+            f"MAIN_RS: src/main.rs has {lines} lines, exceeding {MAX_MAIN_RS_LINES}-line ceiling"
+        )
+    return {"lines": lines, "max_main_rs_lines": MAX_MAIN_RS_LINES}, violations
+
+
 def run_lint(root: pathlib.Path) -> Dict[str, object]:
     """Run all architectural checks and return a structured report."""
     dag_report, dag_violations = check_crate_dag(root)
     rs_files = iter_rust_files(root)
     budget_report, budget_violations = check_file_budgets(root, rs_files)
     mod_rs_report, mod_rs_violations = check_mod_rs_thinness(root, rs_files)
+    main_rs_report, main_rs_violations = check_main_rs_thinness(root)
     state_report, state_violations = check_forbidden_patterns(root, rs_files)
 
-    violations = dag_violations + budget_violations + mod_rs_violations + state_violations
+    violations = (
+        dag_violations
+        + budget_violations
+        + mod_rs_violations
+        + main_rs_violations
+        + state_violations
+    )
     return {
         "ok": len(violations) == 0,
         "summary": {
@@ -393,12 +416,14 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
             "ratcheted_monoliths": budget_report["ratcheted_monoliths"],
             "mod_rs_scanned": mod_rs_report["mod_rs_scanned"],
             "ratcheted_mod_rs": mod_rs_report["ratcheted_mod_rs"],
+            "main_rs_lines": main_rs_report["lines"],
             "forbidden_pattern_hits": sum(state_report["occurrences"].values()),
             "violation_count": len(violations),
         },
         "dag": dag_report,
         "file_budgets": budget_report,
         "mod_rs_thinness": mod_rs_report,
+        "main_rs_thinness": main_rs_report,
         "forbidden_patterns": state_report,
         "violations": violations,
     }
@@ -427,6 +452,9 @@ def print_human_report(report: Dict[str, object]) -> None:
         f"  mod.rs:   {s['mod_rs_scanned']} files, "
         f"{s['ratcheted_mod_rs']} ratcheted "
         f"(ceiling {MAX_MOD_RS_LINES}; largest: {largest_mod['file']} at {largest_mod['lines']} lines)"
+    )
+    print(
+        f"  main.rs:  {s['main_rs_lines']} lines (ceiling {MAX_MAIN_RS_LINES})"
     )
     print(
         f"  State:    {s['forbidden_pattern_hits']} thread_local!/static mut hits "

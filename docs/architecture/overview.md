@@ -68,16 +68,16 @@ and each one keeps its narrowest test green:
 | Current | Target | Why | Status |
 |---|---|---|---|
 | `src/package.rs` | `src/package/{mod,manifest,lock,registry,graph,project}.rs` | manifest/lock/registry/graph are four concepts | done: `mod`/`manifest`/`lock`/`registry`/`graph` (project scaffolding stays in `mod`) |
-| `src/main.rs` | `src/cli/{mod,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface | partial: `cli/{mod,build,run,test,doc,bench}` landed; `run()` dispatch still in `main.rs` |
+| `src/main.rs` | `src/cli/{mod,dispatch,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface | done: `src/main.rs` thinned to 45 lines; `src/cli/run.rs` uses typed `RunRequest` + pure-MIR package-import parity (`emit-pure-c`, `format_pure_mir_path_with_imports`) |
 | `crates/ae-compiler/src/lsp.rs` | `crates/ae-compiler/src/lsp/{mod,diagnostics,hover,definition,rename,completion}.rs` | one editor feature per module | done: `mod` + five features + `json`/`types`/`server` |
 | `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | done: `mod`/`eval_expr`/`eval_stmt`/`place`/`path`/`json`/`builtins` |
 | `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body` + nine `intrinsic` families |
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
 | `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`; `mod.rs` 1,280 lines (parser + entry points) |
 
-All remaining >1,000-line monolith splits and Wave 3 structural cleanups are
-complete (zero remaining >1,000-line hand-written `.rs` files, zero `mod.rs`
-files >250 lines; both `LINE_BUDGET_RATCHET` and `MOD_RS_RATCHET` are empty):
+All remaining >1,000-line monolith splits and Wave 3–5 structural cleanups are
+complete (zero files >820 lines, zero `mod.rs` files >250 lines, `src/main.rs`
+at 45 lines <= 100; `LINE_BUDGET_RATCHET` and `MOD_RS_RATCHET` are empty):
 
 - `frontend/mod.rs` -> `frontend/{mod,driver,tests,explain_tests,parser_state}.rs` (**done**; `Parser<'a>` decomposed into 6 domain state structs)
 - `lsp/mod.rs` -> `lsp/{mod,features,helpers,transport,...}.rs` (**done**; `lsp/mod.rs` at 21 lines)
