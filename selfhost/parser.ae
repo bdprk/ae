@@ -1723,6 +1723,12 @@ fn p_attribute(txt: &string, tk: &vec, i: i64) -> N {
         text = "repr(C)";
     } else if aname == "no_mangle" {
         text = "no_mangle";
+    } else if aname == "deprecated" {
+        text = "deprecated";
+    } else if aname == "stable" {
+        text = "stable";
+    } else if aname == "unstable" {
+        text = "unstable";
     } else if aname == "derive" {
         if tk_kind(tk, p) != k_lparen() {
             return fail(tk_start(tk, p), tk_end(tk, p), "expected LParen, found " + tok_debug(txt, tk, p));
@@ -1742,7 +1748,7 @@ fn p_attribute(txt: &string, tk: &vec, i: i64) -> N {
         p = p + 1;
         text = "derive(Copy)";
     } else {
-        return fail(tk_start(tk, p), tk_end(tk, p), "unknown attribute '" + aname + "'; supported attributes are '#[repr(C)]', '#[no_mangle]', and '#[derive(Copy)]'");
+        return fail(tk_start(tk, p), tk_end(tk, p), "unknown attribute '" + aname + "'; supported attributes are '#[repr(C)]', '#[no_mangle]', '#[derive(Copy)]', '#[deprecated]', '#[stable]', and '#[unstable]'");
     }
     if tk_kind(tk, p) != k_rbracket() {
         return fail(tk_start(tk, p), tk_end(tk, p), "expected RBracket, found " + tok_debug(txt, tk, p));
