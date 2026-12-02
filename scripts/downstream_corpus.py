@@ -18,6 +18,7 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -69,11 +70,17 @@ def main() -> int:
     runnable = [path for path in packages if (path / "expected.txt").is_file()]
     failures: list[str] = []
     passed = 0
+    # A fresh cache makes the gate a cold-build check: a cached artifact from
+    # an older compiler must not hide an edition/import regression.
+    cache = tempfile.TemporaryDirectory(prefix="ae-downstream-")
+    env = os.environ.copy()
+    env["AE_CACHE"] = cache.name
     for package in runnable:
         expected = normalize((package / "expected.txt").read_text(encoding="utf-8"))
         result = subprocess.run(
             [str(ae), "run", str(package)],
             cwd=package,
+            env=env,
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -93,6 +100,7 @@ def main() -> int:
             )
             continue
         passed += 1
+    cache.cleanup()
 
     for failure in failures:
         print(failure, file=sys.stderr)
