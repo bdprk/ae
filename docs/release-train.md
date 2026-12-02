@@ -188,7 +188,8 @@ The workspace reports `1.0.0-rc.2`; `docs/releases/1.0.0-rc.1.md` and
 tags exist as GitHub pre-releases with Windows x86-64 and Linux x86-64 compiler
 assets (<https://github.com/bdprk/ae/releases/tag/v1.0.0-rc.2>). The 0.9.x
 rehearsal passed locally on Windows x86-64 on 2026-12-02; the full
-Windows/Linux CI, clean-host smoke, manifest and rollback evidence are green;
+Windows/Linux CI for the rc.2 tag commit (`c725084e`, run 46801499053),
+clean-host smoke, manifest and rollback evidence are green;
 the documentation set is complete and the stable std API is gated by
 `scripts/std_doc_check.py`. The six-week observation window (started at rc.1,
 continuing through the non-breaking rc.2 fix) remains the final `v1.0.0` gate.
@@ -199,4 +200,4 @@ continuing through the non-breaking rc.2 fix) remains the final `v1.0.0` gate.
 |---|---|---|---|---|
 | 0 | 2026-12-02 | `0b564da3` (`v1.0.0-rc.1`) | rc.1 tag, Windows/Linux `Test`, clean-host smoke, downstream corpus 6/6, `release_check.py` 7/7 at the tag | start |
 | 0+ | 2026-12-02 | `cfe2c366` | downstream corpus expanded to 20 packages (19 runnable, 1 library), 19/19 pass, `release_check.py` 8/8 | pass |
-| 0+ | 2026-12-02 | `c725084e` (`v1.0.0-rc.2`) | cold-build std-import fix, rc.2 tag, downstream 19/19, `release_check.py` 8/8 | pass |
+| 0+ | 2026-12-02 | `c725084e` (`v1.0.0-rc.2`) | cold-build std-import fix, rc.2 tag, downstream 19/19, `release_check.py` 8/8, Windows/Linux `Test` green (run 46801499053) | pass |
