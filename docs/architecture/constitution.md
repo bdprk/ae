@@ -65,17 +65,18 @@ Rules:
 
 Code size is a primary defense against accidental coupling.
 
-1. **File ceiling (1,000 lines):** Every hand-written `.rs` file in `crates/`
-   and `src/` must stay at or below **1,000 lines**, with a target sweet spot of
-   **200–600 lines**.
-2. **Monolith ratchet:** Legacy files that currently exceed 1,000 lines are
-   recorded in `LINE_BUDGET_RATCHET` in `scripts/arch_lint.py` with their
-   exact line count ceiling. Existing monoliths **may only shrink** (or be
-   split and removed from the list). No new file may ever exceed 1,000 lines,
-   and no allowlisted file may grow by even one line.
-3. **Thin `mod.rs`:** A directory module's `mod.rs` exists only for submodule
-   declarations, `pub use` re-exports, and top-level wiring. Non-trivial
-   algorithms belong in named child modules (`foo/bar.rs`).
+1. **File ceiling (820 lines):** Every hand-written `.rs` file in `crates/`
+   and `src/` must stay at or below **820 lines** (tightened from 1,000 after
+   Wave 5 eliminated all >810-line files; `movewalk.rs` at 809 lines is the
+   only file above 800), with a target sweet spot of **200–600 lines**.
+2. **Zero-ratchet enforcement:** Both `LINE_BUDGET_RATCHET` and
+   `MOD_RS_RATCHET` in `scripts/arch_lint.py` are empty (`{}`). No new or
+   existing file may exceed the file ceiling (`820`), the `mod.rs` ceiling
+   (`250`), or the `src/main.rs` ceiling (`100`).
+3. **Thin `mod.rs` and `src/main.rs`:** A directory module's `mod.rs` exists
+   only for submodule declarations, `pub use` re-exports, and top-level
+   wiring (<= 250 lines). `src/main.rs` is a pure CLI entry point (<= 100
+   lines). Non-trivial algorithms belong in named child modules (`foo/bar.rs`).
 4. **Function budgets:** Non-dispatch functions should stay within **~40–60
    lines** and **<= ~6 parameters**. Group related parameters into a named
    context/options struct. Large `match` dispatchers (e.g., expression lowering
