@@ -815,6 +815,11 @@ impl FieldMove {
     }
 }
 
+/// A lowered field-move place: the source binding, its declared type, and the
+/// field steps to the moved leaf. Kept named so the lowering signature stays
+/// readable.
+type FieldMovePlace = (usize, Type, Vec<(String, Type)>);
+
 // ADR-0250 vector rung: `let dest = source[index]` moves one owned element
 // out of a local vector. The vector keeps its length and its other elements;
 // only the moved slot is forfeited.

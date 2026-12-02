@@ -1161,7 +1161,7 @@ impl<'a> Parser<'a> {
     /// The root binding and field path a lowered expression names when it is
     /// a pure field chain (`p.name`, `a.b.c`). Anything else has no move
     /// place and is handled by the ordinary read rules.
-    pub(super) fn field_move_place(expr: &Expr) -> Option<(usize, Type, Vec<(String, Type)>)> {
+    pub(super) fn field_move_place(expr: &Expr) -> Option<FieldMovePlace> {
         let mut path = Vec::new();
         let mut node = expr;
         loop {
