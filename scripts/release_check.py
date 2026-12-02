@@ -9,7 +9,8 @@ Checks, in order:
 4. `scripts/spec_coverage.py` passes;
 5. `scripts/api_diff.py --check` reports no removed or changed stable std items;
 6. `scripts/std_doc_check.py` reports every public stable std item documented;
-7. `cargo check --workspace --locked` passes.
+7. `scripts/downstream_corpus.py` runs the pinned legacy packages;
+8. `cargo check --workspace --locked` passes.
 
 Run it from the repository root (or any directory): paths resolve from this
 file. Exit status is 0 only when every check passes, so CI and a release
@@ -152,6 +153,7 @@ def main() -> int:
     check("spec_coverage.py", lambda: run_python_script("spec_coverage.py"))
     check("api_diff.py --check", lambda: run_python_script("api_diff.py", "--check"))
     check("std_doc_check.py", lambda: run_python_script("std_doc_check.py"))
+    check("downstream_corpus.py", lambda: run_python_script("downstream_corpus.py"))
 
     def cargo_check() -> str:
         result = run_command(["cargo", "check", "--workspace", "--locked"])

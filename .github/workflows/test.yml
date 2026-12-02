@@ -35,6 +35,8 @@ jobs:
         run: python scripts/api_diff.py --check
       - name: Stable std doc comments (1.0 documentation gate)
         run: python scripts/std_doc_check.py
+      - name: Downstream legacy corpus (S1.D.4)
+        run: python scripts/downstream_corpus.py
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
