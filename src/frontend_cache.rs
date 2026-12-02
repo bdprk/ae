@@ -24,7 +24,7 @@ const FORMAT: &str = "1";
 /// compiler keeps its version number during development, so the executable's
 /// own size and modification time are part of the identity: without them a
 /// codegen fix in the working tree would keep serving yesterday's C.
-fn tool_identity(imports: &str) -> String {
+fn tool_identity(backend: &str, imports: &str) -> String {
     let exe = std::env::current_exe().ok();
     let (len, stamp) = match exe.as_deref().and_then(|p| fs::metadata(p).ok()) {
         Some(meta) => (
@@ -36,16 +36,16 @@ fn tool_identity(imports: &str) -> String {
         ),
         None => (0, 0),
     };
-    format!("{} {len} {stamp} codegen:{} imports:{imports}", env!("CARGO_PKG_VERSION"), frontend::codegen_mode())
+    format!("{} {len} {stamp} codegen:{} backend:{backend} imports:{imports}", env!("CARGO_PKG_VERSION"), frontend::codegen_mode())
 }
 
 /// Canonical form of the entry file, used both to name the entry directory and
 /// to detect an entry that belongs to a different file.
 fn canonical_root(root: &Path) -> Option<PathBuf> { fs::canonicalize(root).ok() }
 
-fn entry_dir(cache_root: &Path, canonical: &Path) -> PathBuf {
+fn entry_dir(cache_root: &Path, backend: &str, canonical: &Path) -> PathBuf {
     let name = sha256::hex(canonical.to_string_lossy().as_bytes());
-    cache_root.join("frontend").join(name)
+    cache_root.join("frontend").join(format!("{name}-{backend}"))
 }
 
 /// The query key for this program: a hash over every unit's label and digest in
@@ -82,14 +82,14 @@ pub struct Hit {
 /// to its recorded digest and the stored C still matches its own hash. Any
 /// doubt — unreadable file, short entry, changed byte, different compiler — is
 /// a miss, which the caller resolves by compiling from source.
-pub fn lookup(cache_root: &Path, root: &Path, imports: &str) -> Option<Hit> {
+pub fn lookup(cache_root: &Path, backend: &str, root: &Path, imports: &str) -> Option<Hit> {
     let canonical = canonical_root(root)?;
-    let dir = entry_dir(cache_root, &canonical);
+    let dir = entry_dir(cache_root, backend, &canonical);
     let text = fs::read_to_string(dir.join("entry")).ok()?;
     let mut lines = text.lines();
 
     if lines.next()?.strip_prefix("format ")? != FORMAT { return None; }
-    let tool = tool_identity(imports);
+    let tool = tool_identity(backend, imports);
     if lines.next()?.strip_prefix("tool ")? != tool { return None; }
     let recorded_root = lines.next()?.strip_prefix("root ")?;
     if recorded_root != canonical.to_string_lossy().as_ref() { return None; }
@@ -132,16 +132,27 @@ pub fn lookup(cache_root: &Path, root: &Path, imports: &str) -> Option<Hit> {
 /// turn a successful compile into a failed build, so every error here is
 /// swallowed and the next build simply misses.
 #[allow(dead_code)]
-pub fn store(cache_root: &Path, root: &Path, imports: &str, tracked: &frontend::TrackedC) -> Option<String> {
+pub fn store(cache_root: &Path, backend: &str, root: &Path, imports: &str, tracked: &frontend::TrackedC) -> Option<String> {
     let c = format!("{}{}", tracked.runtime, tracked.user);
-    store_c(cache_root, root, imports, tracked, &c)
+    store_c(cache_root, backend, root, imports, tracked, &c)
 }
 
-pub(crate) fn store_c(cache_root: &Path, root: &Path, imports: &str, tracked: &frontend::TrackedC, c: &str) -> Option<String> {
+pub(crate) fn store_c(cache_root: &Path, backend: &str, root: &Path, imports: &str, tracked: &frontend::TrackedC, c: &str) -> Option<String> {
+    store_units(cache_root, backend, root, imports, &tracked.units, c)
+}
+
+pub(crate) fn store_units(
+    cache_root: &Path,
+    backend: &str,
+    root: &Path,
+    imports: &str,
+    units: &[frontend::SourceUnit],
+    c: &str,
+) -> Option<String> {
     let canonical = canonical_root(root)?;
-    let dir = entry_dir(cache_root, &canonical);
-    let tool = tool_identity(imports);
-    let key = query_key(&tracked.units, &tool);
+    let dir = entry_dir(cache_root, backend, &canonical);
+    let tool = tool_identity(backend, imports);
+    let key = query_key(units, &tool);
     let c_digest = sha256::hex(c.as_bytes());
 
     fs::create_dir_all(&dir).ok()?;
@@ -150,9 +161,9 @@ pub(crate) fn store_c(cache_root: &Path, root: &Path, imports: &str, tracked: &f
     let c_staging = dir.join(format!("program.c.{stamp}.tmp"));
     if fs::write(&c_staging, c).is_err() { let _ = fs::remove_file(&c_staging); return None; }
 
-    let mut entry = String::with_capacity(128 + tracked.units.len() * 96);
+    let mut entry = String::with_capacity(128 + units.len() * 96);
     let _ = writeln!(entry, "format {FORMAT}\ntool {tool}\nroot {}\nkey {key}\nc {c_digest}", canonical.display());
-    for unit in &tracked.units {
+    for unit in units {
         let _ = writeln!(entry, "unit\t{}\t{}\t{}", unit.digest, unit.label, unit.path.display());
     }
     let e_staging = dir.join(format!("entry.{stamp}.tmp"));
@@ -221,8 +232,8 @@ mod tests {
         let src = tmp.path().join("main.ae");
         write(&src, "fn main() { print(\"hi\") }");
         let t = tracked(&[&src], "/*runtime*//*user*/");
-        let key = store(tmp.path(), &src, "", &t).expect("stored");
-        let hit = lookup(tmp.path(), &src, "").expect("hit");
+        let key = store(tmp.path(), "legacy", &src, "", &t).expect("stored");
+        let hit = lookup(tmp.path(), "legacy", &src, "").expect("hit");
         assert_eq!(hit.c, "/*runtime*//*user*/");
         assert_eq!(hit.key, key);
     }
@@ -232,9 +243,9 @@ mod tests {
         let tmp = TempDir::new();
         let src = tmp.path().join("main.ae");
         write(&src, "fn main() { print(1) }");
-        store(tmp.path(), &src, "", &tracked(&[&src], "c")).unwrap();
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src], "c")).unwrap();
         write(&src, "fn main() { print(2) }");
-        assert!(lookup(tmp.path(), &src, "").is_none());
+        assert!(lookup(tmp.path(), "legacy", &src, "").is_none());
     }
 
     #[test]
@@ -244,9 +255,9 @@ mod tests {
         let lib = tmp.path().join("lib.ae");
         write(&src, "use \"lib.ae\";");
         write(&lib, "pub fn f() -> i64 { return 1 }");
-        store(tmp.path(), &src, "", &tracked(&[&src, &lib], "c")).unwrap();
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src, &lib], "c")).unwrap();
         fs::remove_file(&lib).unwrap();
-        assert!(lookup(tmp.path(), &src, "").is_none());
+        assert!(lookup(tmp.path(), "legacy", &src, "").is_none());
     }
 
     #[test]
@@ -254,10 +265,10 @@ mod tests {
         let tmp = TempDir::new();
         let src = tmp.path().join("main.ae");
         write(&src, "fn main() { print(1) }");
-        store(tmp.path(), &src, "", &tracked(&[&src], "compiled")).unwrap();
-        let dir = entry_dir(tmp.path(), &canonical_root(&src).unwrap());
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src], "compiled")).unwrap();
+        let dir = entry_dir(tmp.path(), "legacy", &canonical_root(&src).unwrap());
         fs::write(dir.join("program.c"), "tampered").unwrap();
-        assert!(lookup(tmp.path(), &src, "").is_none());
+        assert!(lookup(tmp.path(), "legacy", &src, "").is_none());
     }
 
     #[test]
@@ -265,13 +276,13 @@ mod tests {
         let tmp = TempDir::new();
         let src = tmp.path().join("main.ae");
         write(&src, "fn main() { print(1) }");
-        store(tmp.path(), &src, "", &tracked(&[&src], "c")).unwrap();
-        let dir = entry_dir(tmp.path(), &canonical_root(&src).unwrap());
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src], "c")).unwrap();
+        let dir = entry_dir(tmp.path(), "legacy", &canonical_root(&src).unwrap());
         let entry = fs::read_to_string(dir.join("entry")).unwrap();
-        let old = format!("tool {}\n", tool_identity(""));
+        let old = format!("tool {}\n", tool_identity("legacy", ""));
         assert!(entry.contains(&old));
         fs::write(dir.join("entry"), entry.replace(&old, "tool 0 0 0\n")).unwrap();
-        assert!(lookup(tmp.path(), &src, "").is_none());
+        assert!(lookup(tmp.path(), "legacy", &src, "").is_none());
     }
 
     #[test]
@@ -281,8 +292,8 @@ mod tests {
         let other = tmp.path().join("other.ae");
         write(&src, "fn main() { print(1) }");
         write(&other, "fn main() { print(1) }");
-        store(tmp.path(), &src, "", &tracked(&[&src], "c")).unwrap();
-        assert!(lookup(tmp.path(), &other, "").is_none());
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src], "c")).unwrap();
+        assert!(lookup(tmp.path(), "legacy", &other, "").is_none());
     }
 
     #[test]
@@ -306,13 +317,30 @@ mod tests {
         let tmp = TempDir::new();
         let src = tmp.path().join("main.ae");
         write(&src, "fn main() { print(1) }");
-        store(tmp.path(), &src, "", &tracked(&[&src], "c")).unwrap();
-        let dir = entry_dir(tmp.path(), &canonical_root(&src).unwrap());
+        store(tmp.path(), "legacy", &src, "", &tracked(&[&src], "c")).unwrap();
+        let dir = entry_dir(tmp.path(), "legacy", &canonical_root(&src).unwrap());
 
         // A fresh store must not leave a marker: only real use should count.
         assert!(!dir.join("used").exists(), "store alone must not mark the entry used");
 
-        assert!(lookup(tmp.path(), &src, "").is_some());
+        assert!(lookup(tmp.path(), "legacy", &src, "").is_some());
         assert!(dir.join("used").exists(), "a hit marks the entry used");
+    }
+
+    #[test]
+    fn legacy_and_pure_entries_coexist_independently() {
+        let tmp = TempDir::new();
+        let src = tmp.path().join("main.ae");
+        write(&src, "fn main() { print(1) }");
+        let units = tracked(&[&src], "").units;
+
+        store_units(tmp.path(), "legacy", &src, "", &units, "/*legacy*/").expect("legacy stored");
+        store_units(tmp.path(), "pure", &src, "", &units, "/*pure*/").expect("pure stored");
+
+        let legacy_hit = lookup(tmp.path(), "legacy", &src, "").expect("legacy hit");
+        let pure_hit = lookup(tmp.path(), "pure", &src, "").expect("pure hit");
+        assert_eq!(legacy_hit.c, "/*legacy*/");
+        assert_eq!(pure_hit.c, "/*pure*/");
+        assert_ne!(legacy_hit.key, pure_hit.key);
     }
 }
