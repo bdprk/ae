@@ -39,11 +39,33 @@ pub fn split_of(text: &string, separator: &string) -> vec[string] {
     return split(text, separator);
 }
 
-/// The number of tokens `split_of` produces; it materializes the split
-/// despite the older comment (SA-14).
+/// The number of tokens `split_of` produces, counted with a streaming
+/// `tokenize` cursor (without allocating a `vec[string]`) for separators up to
+/// 16 bytes, and returning 0 for an empty separator.
 pub fn token_count(text: &string, separator: &string) -> i64 {
-    if len(separator) == 0 {
+    let sep_len = len(separator);
+    if sep_len == 0 {
         return 0;
+    }
+    let text_len = len(text);
+    if text_len == 0 {
+        return 1;
+    }
+    if sep_len <= 16 {
+        let owned = to_string(text);
+        let cursor = tokenize(owned, separator);
+        var count = 0;
+        var sum_len = 0;
+        for part in cursor {
+            count += 1;
+            sum_len += len(part);
+        }
+        // Account for a trailing empty token if the runtime's cursor stopped at
+        // `text_len` right after matching a final separator.
+        if sum_len + (count - 1) * sep_len < text_len {
+            count += 1;
+        }
+        return count;
     }
     return len(split(text, separator));
 }

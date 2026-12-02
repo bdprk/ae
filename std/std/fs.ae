@@ -12,78 +12,93 @@ use "../alloc/bytes.ae";
 use "../core/utf8.ae";
 
 /// Read a whole file as text; the runtime's `ReadResult`.
+#[stable]
 pub fn read_text(path: &string) -> ReadResult {
     return try_read_file(path);
 }
 
 /// Replace a file's contents; the runtime's `WriteResult`.
+#[stable]
 pub fn write_text(path: &string, text: &string) -> WriteResult {
     return try_write_file(path, text);
 }
 
 /// Append text to a file, creating it when absent; the runtime's
 /// `WriteResult`.
+#[stable]
 pub fn append_text(path: &string, text: &string) -> WriteResult {
     return try_append_file(path, text);
 }
 
 /// Copy a file to a new path; the runtime's `StatusResult`.
+#[stable]
 pub fn copy(from: &string, to: &string) -> StatusResult {
     return try_copy_file(from, to);
 }
 
 /// Rename or move a file; the runtime's `StatusResult`.
+#[stable]
 pub fn rename(from: &string, to: &string) -> StatusResult {
     return try_rename_path(from, to);
 }
 
 /// Remove a file; the runtime's `StatusResult`.
+#[stable]
 pub fn remove(path: &string) -> StatusResult {
     return try_remove_file(path);
 }
 
 /// Create a directory; the runtime's `StatusResult`.
+#[stable]
 pub fn mkdir(path: &string) -> StatusResult {
     return try_create_dir(path);
 }
 
 /// Remove an empty directory; the runtime's `StatusResult`.
+#[stable]
 pub fn rmdir(path: &string) -> StatusResult {
     return try_remove_dir(path);
 }
 
 /// List a directory's entries; the runtime's `DirResult`.
+#[stable]
 pub fn list(path: &string) -> DirResult {
     return try_list_dir(path);
 }
 
 /// File metadata; the runtime's `FileResult`.
+#[stable]
 pub fn info(path: &string) -> FileResult {
     return try_file_info(path);
 }
 
 /// Whether a path exists.
+#[stable]
 pub fn exists(path: &string) -> bool {
     return path_exists(path);
 }
 
 /// Whether a path is a directory.
+#[stable]
 pub fn is_dir(path: &string) -> bool {
     return path_is_dir(path);
 }
 
 /// Join `dir` and `name` under a name of its own: the builtin spells it
 /// `path_join`, and `join` is the string-vector separator.
+#[stable]
 pub fn child(dir: &string, name: &string) -> string {
     return path_join(dir, name);
 }
 
 /// The final component of a path (`path_name`).
+#[stable]
 pub fn name(path: &string) -> string {
     return path_name(path);
 }
 
 /// The parent directory of a path (`path_parent`).
+#[stable]
 pub fn parent(path: &string) -> string {
     return path_parent(path);
 }
@@ -91,6 +106,7 @@ pub fn parent(path: &string) -> string {
 /// Create the directory (an existing one is not an error here), then write.
 /// The write's own outcome is the result: if the directory could not be made,
 /// the write reports the reason.
+#[stable]
 pub fn write_text_in(dir: &string, name: &string, text: &string) -> WriteResult {
     let made = try_create_dir(dir);
     match made {
@@ -104,14 +120,17 @@ pub fn write_text_in(dir: &string, name: &string, text: &string) -> WriteResult 
 /// The byte-exact read face: `read_bytes` returns the builtin's `Vec[i64]`
 /// byte vector unchanged; `read_to_string` validates UTF-8 before reporting
 /// text.
+#[stable]
 pub fn read_bytes(path: &string, offset: i64, max_bytes: i64) -> BytesResult {
     return try_read_file_bytes(path, offset, max_bytes);
 }
 
 /// A `Bytes`-valued read result: `Ok(buffer)` or `Err(reason)`.
+#[stable]
 pub enum ByteReadResult { Ok(Bytes), Err(string) }
 
 /// Read a byte range as an owned `Bytes` value.
+#[stable]
 pub fn read_bytes_value(path: &string, offset: i64, max_bytes: i64) -> ByteReadResult {
     let result = try_read_file_bytes(path, offset, max_bytes);
     match result {
@@ -126,6 +145,7 @@ pub fn read_bytes_value(path: &string, offset: i64, max_bytes: i64) -> ByteReadR
 
 /// Read a whole file as text after validating UTF-8; invalid bytes are
 /// `Err("invalid UTF-8")`.
+#[stable]
 pub fn read_to_string(path: &string) -> ReadResult {
     let result = try_read_file(path);
     match result {
@@ -142,6 +162,7 @@ pub fn read_to_string(path: &string) -> ReadResult {
 }
 
 /// The D2 `fs::read` spelling: the whole file as `Bytes`.
+#[stable]
 pub fn read(path: &string) -> ByteReadResult {
     let result = try_read_file_bytes(path, 0, 9223372036854775807);
     match result {

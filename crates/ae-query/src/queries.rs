@@ -21,7 +21,9 @@ impl QueryDb {
         if let Some(entry) = self.parse_cache.get(&file)
             && entry.verified_at == self.revision
         {
-            return Ok((entry.value.clone(), entry.value_fingerprint));
+            let res = (entry.value.clone(), entry.value_fingerprint);
+            self.record_cache_hit();
+            return Ok(res);
         }
 
         if let Some(existing) = self.parse_cache.get(&file) {
@@ -30,7 +32,9 @@ impl QueryDb {
                 && let Some(entry) = self.parse_cache.get_mut(&file)
             {
                 entry.verified_at = self.revision;
-                return Ok((entry.value.clone(), entry.value_fingerprint));
+                let res = (entry.value.clone(), entry.value_fingerprint);
+                self.record_cache_hit();
+                return Ok(res);
             }
         }
 
@@ -66,11 +70,7 @@ impl QueryDb {
 
         let prev_fp = self.parse_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.parse_cache.get(&file).map(|e| e.changed_at);
-        let changed_at = if prev_fp == Some(value_fingerprint) {
-            prev_changed.unwrap_or(self.revision)
-        } else {
-            self.revision
-        };
+        let changed_at = self.resolve_changed_at(prev_fp, prev_changed, value_fingerprint);
 
         self.parse_cache.insert(
             file,
@@ -93,7 +93,9 @@ impl QueryDb {
         if let Some(entry) = self.interface_cache.get(&file)
             && entry.verified_at == self.revision
         {
-            return Ok(entry.value_fingerprint);
+            let fp = entry.value_fingerprint;
+            self.record_cache_hit();
+            return Ok(fp);
         }
 
         if let Some(existing) = self.interface_cache.get(&file) {
@@ -102,7 +104,9 @@ impl QueryDb {
                 && let Some(entry) = self.interface_cache.get_mut(&file)
             {
                 entry.verified_at = self.revision;
-                return Ok(entry.value_fingerprint);
+                let fp = entry.value_fingerprint;
+                self.record_cache_hit();
+                return Ok(fp);
             }
         }
 
@@ -124,11 +128,7 @@ impl QueryDb {
 
         let prev_fp = self.interface_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.interface_cache.get(&file).map(|e| e.changed_at);
-        let changed_at = if prev_fp == Some(iface_fp) {
-            prev_changed.unwrap_or(self.revision)
-        } else {
-            self.revision
-        };
+        let changed_at = self.resolve_changed_at(prev_fp, prev_changed, iface_fp);
 
         self.interface_cache.insert(
             file,
@@ -153,7 +153,9 @@ impl QueryDb {
         if let Some(entry) = self.check_cache.get(&file)
             && entry.verified_at == self.revision
         {
-            return Ok((entry.value.clone(), entry.value_fingerprint));
+            let res = (entry.value.clone(), entry.value_fingerprint);
+            self.record_cache_hit();
+            return Ok(res);
         }
 
         if let Some(existing) = self.check_cache.get(&file)
@@ -164,7 +166,9 @@ impl QueryDb {
                 && let Some(entry) = self.check_cache.get_mut(&file)
             {
                 entry.verified_at = self.revision;
-                return Ok((entry.value.clone(), entry.value_fingerprint));
+                let res = (entry.value.clone(), entry.value_fingerprint);
+                self.record_cache_hit();
+                return Ok(res);
             }
         }
 
@@ -215,11 +219,7 @@ impl QueryDb {
 
         let prev_fp = self.check_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.check_cache.get(&file).map(|e| e.changed_at);
-        let changed_at = if prev_fp == Some(value_fingerprint) {
-            prev_changed.unwrap_or(self.revision)
-        } else {
-            self.revision
-        };
+        let changed_at = self.resolve_changed_at(prev_fp, prev_changed, value_fingerprint);
 
         self.check_cache.insert(
             file,
@@ -242,7 +242,9 @@ impl QueryDb {
         if let Some(entry) = self.function_cache.get(&file)
             && entry.verified_at == self.revision
         {
-            return Ok((entry.value.clone(), entry.value_fingerprint));
+            let res = (entry.value.clone(), entry.value_fingerprint);
+            self.record_cache_hit();
+            return Ok(res);
         }
 
         if let Some(existing) = self.function_cache.get(&file) {
@@ -251,7 +253,9 @@ impl QueryDb {
                 && let Some(entry) = self.function_cache.get_mut(&file)
             {
                 entry.verified_at = self.revision;
-                return Ok((entry.value.clone(), entry.value_fingerprint));
+                let res = (entry.value.clone(), entry.value_fingerprint);
+                self.record_cache_hit();
+                return Ok(res);
             }
         }
 
@@ -368,11 +372,7 @@ impl QueryDb {
 
         let prev_fp = self.function_cache.get(&file).map(|e| e.value_fingerprint);
         let prev_changed = self.function_cache.get(&file).map(|e| e.changed_at);
-        let changed_at = if prev_fp == Some(value_fingerprint) {
-            prev_changed.unwrap_or(self.revision)
-        } else {
-            self.revision
-        };
+        let changed_at = self.resolve_changed_at(prev_fp, prev_changed, value_fingerprint);
         self.function_cache.insert(
             file,
             MemoEntry {
