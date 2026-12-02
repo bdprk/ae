@@ -21,6 +21,8 @@ jobs:
         run: gcc --version
       - name: Test verification scripts
         run: python -m unittest discover -s scripts -p "test_*.py"
+      - name: Architecture constitution & ratchet gate
+        run: python scripts/arch_lint.py --check
       - name: Byte-parity gate vs the previous main (M0.2.08)
         if: github.event_name == 'pull_request'
         run: python scripts/ab_gate.py --baseline "${{ github.event.pull_request.base.sha }}"

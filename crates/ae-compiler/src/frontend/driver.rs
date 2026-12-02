@@ -1,0 +1,200 @@
+use super::*;
+
+#[allow(dead_code)] // exercised by in-memory unit tests
+pub fn check(source: &str) -> Result<(), String> {
+    check_source_diagnostic(source).map_err(|diagnostic| diagnostic.to_string())
+}
+
+pub(crate) fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagnostic> {
+    // The front end recurses over nesting (expressions, blocks, generic
+    // instances, trait resolution). A pathological input — a malformed
+    // generic body whose enclosing function still parses to a complete
+    // `main`, for instance — can drive that depth past a 2 MB thread's
+    // stack, which aborts the process instead of producing a diagnostic.
+    // A dedicated large stack keeps every malformed input a diagnostic;
+    // the structural fix (an explicit depth limit at the HIR cutover)
+    // belongs to phase P1.
+    const FRONTEND_STACK: usize = 16 * 1024 * 1024;
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(FRONTEND_STACK)
+            .spawn_scoped(scope, || check_source_here(source))
+            .expect("spawn the front-end worker")
+            .join()
+            .expect("the front-end worker returns a diagnostic, never a panic")
+    })
+}
+
+fn check_source_here(source: &str) -> Result<(), FrontendDiagnostic> {
+    let mut shared: SharedFunctions = HashMap::new();
+    let mut structs: Vec<StructDef> = prelude_payload_structs();
+    let mut struct_names: HashMap<String, usize> = HashMap::new();
+    // Prelude result types are registered first, so their ids are stable.
+    let (mut enums, mut enum_names) = prelude_enums();
+    let mut generics = prelude_generics();
+    let mut ctx = CompileContext::new();
+    types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
+    let mut next_id = 0usize;
+    parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map(|_| ())
+}
+#[allow(dead_code)] // exercised by in-memory unit tests
+pub fn compile(source: &str) -> Result<String, String> {
+    compile_with_context(source).map(|(c, _)| c)
+}
+
+pub fn compile_with_context(source: &str) -> Result<(String, CompileContext), String> {
+    let mut shared: SharedFunctions = HashMap::new();
+    let mut structs: Vec<StructDef> = prelude_payload_structs();
+    let mut struct_names: HashMap<String, usize> = HashMap::new();
+    // Prelude result types are registered first, so their ids are stable.
+    let (mut enums, mut enum_names) = prelude_enums();
+    let mut generics = prelude_generics();
+    let mut ctx = CompileContext::new();
+    types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
+    let mut next_id = 0usize;
+    let functions = parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map_err(|diagnostic| diagnostic.to_string())?;
+    let mut program = Program { files: vec![functions], structs, enums, ctx };
+    let generated = emit_program(&mut program)?;
+    Ok((generated.full, program.ctx))
+}
+/// One-paragraph explanation for each stable diagnostic code, shared by
+/// `ae explain` and any editor that wants the text without the compiler.
+/// Wrong code means the catalog must be updated, never that the code is reused.
+pub fn explain(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "E0001" => "The source contains a byte that starts no token the lexer knows. Check for a stray symbol, a brace from another language, or a character that needs to be inside a string.",
+        "E0002" => "A string literal uses an escape the language does not define. The supported escapes are \\n, \\t, \\r, \\\\, and \\\".",
+        "E0003" => "A string literal is not closed before the end of the file. Add the missing quote.",
+        "E0004" => "A string literal contains a raw newline or NUL byte. Write \\n instead of a literal line break.",
+        "E0005" => "An integer literal does not fit in i64. Use a smaller constant or compute the value at run time.",
+        "E0006" => "A float literal does not parse as a finite decimal number. Check the digits and the exponent.",
+        "E0007" => "A float literal overflows to infinity. The value cannot be represented as an f64 constant.",
+        "E0008" => "A nonzero float literal is too small and would round to zero. Use a larger magnitude or a different unit.",
+        "E0101" => "A name is used that no binding in scope declares. Check the spelling and that the declaration is in an enclosing block, or before this use.",
+        "E0102" => "A value is used, borrowed, or assigned after ownership of it moved elsewhere. Clone or rebuild the value, or restructure the code so the moved value is not needed afterwards.",
+        "E0103" => "A binding declared with let is assigned or modified. Declare it with var if it is meant to change; parameters are also immutable.",
+        "E0104" => "Two bindings with the same name exist in one scope. Rename one of them; inner blocks may shadow, but a scope cannot bind a name twice.",
+        "E0010" => "The parser expected a specific token and found another. The message names both; usually a missing or extra bracket, comma, or semicolon earlier in the line is the real cause.",
+        "E0011" => "An expression was required but the parser found something that cannot start one. Check for a missing operand, a doubled operator, or a statement written where a value belongs.",
+        "E0201" => "An index expression is not i64. Array and vector indices must be integers; convert an f64 with to_i64 instead of relying on truncation.",
+        "E0202" => "Comparison operands do not form one comparable pair. Both sides must be i64, both f64, or both string or string view, and only == and != accept strings.",
+        "E0203" => "An arithmetic operator received an operand that is neither i64 nor f64 (unary minus is the same rule). Arithmetic never converts implicitly; use to_f64 or to_i64 explicitly.",
+        "E0204" => "A return expression's type differs from the declared return type. Return position has no implicit conversions.",
+        "E0205" => "A condition is not boolean. if, while and assert require a bool; comparisons produce bool, integers and strings do not.",
+        "E0206" => "print does not accept this type. Print scalars, strings, string views, or a value with a Display impl; containers must be formatted element by element.",
+        "E0207" => "The named function or method is not declared. Check the spelling and that the declaration is in scope or in the imported module.",
+        "E0700" => "A raw pointer is dereferenced or written outside an unsafe block. Wrap the operation in unsafe and document the invariant that makes it sound.",
+        "E0701" => "An unsafe fn or a declared extern is called outside an unsafe block. Wrap the call in unsafe; the caller takes responsibility for the function's preconditions.",
+        "E0704" => "An unsafe fn has no doc comment above it. Write a /// comment naming what the caller must guarantee (validity, aliasing, thread context); presence is checked, truth is the author's job.",
+        _ => return None,
+    })
+}
+
+pub fn compile_path(path: &Path) -> Result<String, String> {
+    compile_path_parts(path).map(|(runtime, user)| runtime + &user)
+}
+
+pub fn compile_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
+    compile_path_parts_with_imports(path, imports).map(|(runtime, user)| runtime + &user)
+}
+
+/// The build driver's incremental view: `(runtime_prefix, program_suffix)`.
+/// Concatenating the two reproduces `compile_path` exactly, so `emit-c` stays
+/// the authority for what a program means.
+pub fn compile_path_parts(path: &Path) -> Result<(String, String), String> {
+    let mut program = load_program(path)?;
+    let generated = emit_program(&mut program)?;
+    let GeneratedC { full, runtime_len } = generated;
+    let user = full[runtime_len..].to_owned();
+    let mut runtime = full;
+    runtime.truncate(runtime_len);
+    Ok((runtime, user))
+}
+
+pub fn compile_path_parts_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, String), String> {
+    let mut program = load_program_with_imports(path, imports)?;
+    let generated = emit_program(&mut program)?;
+    let GeneratedC { full, runtime_len } = generated;
+    let user = full[runtime_len..].to_owned();
+    let mut runtime = full;
+    runtime.truncate(runtime_len);
+    Ok((runtime, user))
+}
+
+/// A compilation result together with the exact source units behind it.
+/// The driver caches `runtime + user` and later re-checks every unit's digest;
+/// nothing here decides whether the output is current.
+pub struct TrackedC { pub runtime: String, pub user: String, pub units: Vec<SourceUnit> }
+
+/// The lowered statement tree, printed as text: `ae emit-tree`.
+pub fn tree_path(path: &Path) -> Result<String, String> {
+    tree::tree_path(path)
+}
+
+pub fn tree_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
+    tree::tree_path_with_imports(path, imports)
+}
+
+/// The control-flow graph of each function: blocks whose contents are the
+/// statement tree's own statements, printed as text (`ae emit-cfg`).
+pub fn cfg_path(path: &Path) -> Result<String, String> {
+    cfg::cfg_path(path)
+}
+
+pub fn cfg_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
+    cfg::cfg_path_with_imports(path, imports)
+}
+
+/// The MIR: places, rvalues, and explicit temporaries over the CFG, printed
+/// as text (`ae emit-mir`).
+pub fn mir_path(path: &Path) -> Result<String, String> {
+    mir::mir_path(path)
+}
+
+pub fn mir_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
+    mir::mir_path_with_imports(path, imports)
+}
+
+/// Which C backend the driver will pick (M2.3). Part of the frontend cache's
+/// query key: the two backends produce different C for the same sources.
+pub fn codegen_mode() -> &'static str {
+    if codegen_mir::enabled() { "mir" } else { "tree" }
+}
+
+/// Execute a program directly inside the compiler's MIR/CFG interpreter
+/// (`ae test --interp` / `ae run --interp`).
+pub fn interpret_path(path: &Path) -> Result<(String, u8), (String, String)> {
+    interp::interpret_path(path)
+}
+
+pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, u8), (String, String)> {
+    interp::interpret_path_with_imports(path, imports)
+}
+
+/// `interpret_path_with_imports` with the program's own command line, so
+/// `args()` answers what the compiled program answers.
+pub fn interpret_path_with_args(path: &Path, imports: &PackageImports, args: &[String]) -> Result<(String, u8), (String, String)> {
+    interp::interpret_path_with_args(path, imports, args)
+}
+
+/// Compile a file and report what the output depends on, in one pass. This is
+/// the only entry point that exposes the unit list; the plain `compile_path`
+/// forms stay the authority for what a program means.
+pub fn compile_path_tracked(path: &Path) -> Result<TrackedC, String> {
+    compile_path_tracked_with_imports(path, &PackageImports::new())
+}
+
+pub fn compile_path_tracked_with_imports(path: &Path, imports: &PackageImports) -> Result<TrackedC, String> {
+    let t0 = std::time::Instant::now();
+    let (mut program, units) = loader::load_with_units_and_imports(path, imports).map_err(String::from)?;
+    let t1 = std::time::Instant::now();
+    let GeneratedC { full, runtime_len } = emit_program(&mut program)?;
+    let t2 = std::time::Instant::now();
+    if std::env::var_os("AE_PHASE_SPLIT").is_some() {
+        eprintln!("ae phase: load_ms={:.3} emit_ms={:.3}", (t1-t0).as_secs_f64()*1000.0, (t2-t1).as_secs_f64()*1000.0);
+    }
+    let user = full[runtime_len..].to_owned();
+    let mut runtime = full;
+    runtime.truncate(runtime_len);
+    Ok(TrackedC { runtime, user, units })
+}
