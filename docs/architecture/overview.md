@@ -70,13 +70,14 @@ and each one keeps its narrowest test green:
 | `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | done: `mod`/`eval_expr`/`eval_stmt`/`place`/`path`/`json`/`builtins` |
 | `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body` + nine `intrinsic` families |
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
-| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | pending |
+| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`; `mod.rs` 1,280 lines (parser + entry points) |
 
 The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
-helpers and the interpreter are split and their narrow tests are green. The
-remaining large files are the typed-tree lowerer and its MIR/codegen peers:
+helpers, the interpreter and the frontend context/prelude/typed tree are split
+and their narrow tests are green. The remaining large files are the typed-tree
+lowerer and its MIR/codegen peers:
 
-- `frontend/mod.rs` -> `context.rs`, `tree.rs`, `parser.rs`, `prelude.rs`
+- `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
 - `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs`
 - `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs`
 - `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
