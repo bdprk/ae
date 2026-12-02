@@ -1,10 +1,12 @@
 // std/core/error.ae
-// Core Error Trait Specification (M1.11)
+// Core Error Trait Specification (M1.11) and ErrorContext chaining (SA-15)
 
+/// Common error trait exposing a numeric error code.
 pub trait Error {
     fn code(err: T) -> i64;
 }
 
+/// Minimal error value carrying only an integer code.
 pub struct CustomError {
     error_code: i64,
 }
@@ -12,5 +14,70 @@ pub struct CustomError {
 impl Error for CustomError {
     fn code(err: CustomError) -> i64 {
         return err.error_code;
+    }
+}
+
+/// Structured error carrying a numeric code, a root message, and an optional
+/// outer context chain (formatted as `outer: inner`).
+pub struct ErrorContext {
+    code: i64,
+    message: string,
+    context: string,
+}
+
+impl Error for ErrorContext {
+    fn code(err: ErrorContext) -> i64 {
+        return err.code;
+    }
+}
+
+/// Construct an `ErrorContext` with a numeric code and root message.
+pub fn error_new(code: i64, message: string) -> ErrorContext {
+    return ErrorContext {
+        code: code,
+        message: message,
+        context: "",
+    };
+}
+
+/// Attach an outer context label to `err`, chaining as `ctx: inner`.
+/// An empty `ctx` leaves the existing context unchanged.
+pub fn error_with_context(err: ErrorContext, ctx: string) -> ErrorContext {
+    let code = err.code;
+    let msg = to_string(err.message);
+    let inner = to_string(err.context);
+    var chained = "";
+    if len(ctx) == 0 {
+        chained = inner;
+    } else if len(inner) > 0 {
+        chained = ctx + ": " + inner;
+    } else {
+        chained = ctx;
+    }
+    return ErrorContext {
+        code: code,
+        message: msg,
+        context: chained,
+    };
+}
+
+/// Return the numeric code stored in `err`.
+pub fn error_code(err: &ErrorContext) -> i64 {
+    return err.code;
+}
+
+/// Return a copy of the root error message stored in `err`.
+pub fn error_message(err: &ErrorContext) -> string {
+    return to_string(err.message);
+}
+
+/// Format `err` as `[code] context: message` (or `[code] message` when no
+/// context has been attached).
+pub fn error_format(err: &ErrorContext) -> string {
+    let prefix = "[" + to_string(err.code) + "] ";
+    if len(err.context) > 0 {
+        return prefix + err.context + ": " + err.message;
+    } else {
+        return prefix + err.message;
     }
 }
