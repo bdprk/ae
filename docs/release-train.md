@@ -197,3 +197,4 @@ The six-week observation window remains the final `v1.0.0` gate.
 | Week | Date | Commit | Evidence | Result |
 |---|---|---|---|---|
 | 0 | 2026-12-02 | `0b564da3` (`v1.0.0-rc.1`) | rc.1 tag, Windows/Linux `Test`, clean-host smoke, downstream corpus 6/6, `release_check.py` 7/7 at the tag | start |
+| 0+ | 2026-12-02 | `cfe2c366` | downstream corpus expanded to 20 packages (19 runnable, 1 library), 19/19 pass, `release_check.py` 8/8 | pass |
