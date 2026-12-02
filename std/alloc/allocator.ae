@@ -9,6 +9,7 @@ use "bridge.ae";
 /// `*mut i64` blocks, dispatched statically by the generic entry points.
 /// `align` is a byte alignment; values below the pointer alignment and
 /// non-powers of two are rounded up by the system allocator.
+#[stable]
 pub trait Allocator {
     fn allocate(alloc: T, size: i64, align: i64) -> *mut i64;
     fn deallocate(alloc: T, block: *mut i64) -> ();
@@ -16,11 +17,13 @@ pub trait Allocator {
 
 #[derive(Copy)]
 /// The system allocator: a copyable handle with no per-allocator state.
+#[stable]
 pub struct SystemAllocator {
     tag: i64,
 }
 
 /// The process's system allocator handle.
+#[stable]
 pub fn system_allocator() -> SystemAllocator {
     return SystemAllocator { tag: 0 };
 }
@@ -30,6 +33,7 @@ pub fn system_allocator() -> SystemAllocator {
 /// with `allocator_free`; `align` below pointer alignment is rounded up to
 /// the pointer alignment, and a non-power-of-two is rounded up to the next
 /// power of two.
+#[stable]
 pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
     unsafe {
         return ae_std_alloc_aligned(size, align, 0, 0);
@@ -38,6 +42,7 @@ pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
 
 /// Release a block from `allocator_alloc` (or NULL). Returns unit so a call
 /// can be used as a statement.
+#[stable]
 pub fn allocator_free(block: *mut i64) -> () {
     unsafe {
         let _released = ae_std_free_aligned(block);
@@ -62,11 +67,13 @@ impl Allocator for SystemAllocator {
 
 /// Generic allocation entry point: dispatch through the trait bound, so a
 /// replacement allocator only has to implement `Allocator`.
+#[stable]
 pub fn allocator_allocate[T: Allocator](alloc: T, size: i64, align: i64) -> *mut i64 {
     return allocate(alloc, size, align);
 }
 
 /// Generic release entry point: dispatch through the trait bound.
+#[stable]
 pub fn allocator_deallocate[T: Allocator](alloc: T, block: *mut i64) -> () {
     deallocate(alloc, block);
 }

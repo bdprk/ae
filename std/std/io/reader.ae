@@ -9,6 +9,7 @@
 /// A reader over one in-memory byte string: `src` is the whole payload,
 /// `chunk` caps how many bytes one refill or read may move, and `buf` holds a
 /// read_line refill window (bounded by `bcap`).
+#[stable]
 pub struct ByteReader {
     src: string,
     src_pos: i64,
@@ -20,6 +21,7 @@ pub struct ByteReader {
 
 /// Construct a reader over `src`; `chunk_size` and `buf_cap` are clamped to at
 /// least 1.
+#[stable]
 pub fn reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader {
     var chunk = chunk_size;
     if chunk < 1 { chunk = 1; }
@@ -29,6 +31,7 @@ pub fn reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader {
 }
 
 /// The smaller of `a` and `b`.
+#[stable]
 pub fn min_i64(a: i64, b: i64) -> i64 {
     if a < b { return a; }
     return b;
@@ -36,6 +39,7 @@ pub fn min_i64(a: i64, b: i64) -> i64 {
 
 /// Read up to max_bytes, but never more than one chunk: chunked delivery is
 /// the scripted behaviour the buffered-reader tests rely on.
+#[stable]
 pub fn reader_read(r: &mut ByteReader, max_bytes: i64) -> string {
     if max_bytes <= 0 { return ""; }
     if r.buf_pos < len(r.buf) {
@@ -55,6 +59,7 @@ pub fn reader_read(r: &mut ByteReader, max_bytes: i64) -> string {
 /// Read through the next newline (excluded) into one line. The buffer is
 /// refilled chunk-by-chunk until a newline arrives or the source is drained.
 /// One trailing carriage return is dropped, and EOF yields "".
+#[stable]
 pub fn reader_read_line(r: &mut ByteReader) -> string {
     var parts = strvec_new();
     while true {
@@ -91,6 +96,7 @@ pub fn reader_read_line(r: &mut ByteReader) -> string {
 }
 
 /// True once the buffer window and the source are both drained.
+#[stable]
 pub fn reader_eof(r: &ByteReader) -> bool {
     return r.buf_pos >= len(r.buf) && r.src_pos >= len(r.src);
 }
@@ -160,6 +166,7 @@ impl ByteReader {
 
 /// Drain a reader to end-of-stream. Chunked reads keep memory bounded by the
 /// reader's configured chunk; the result is the exact concatenation.
+#[stable]
 pub fn reader_read_all(r: &mut ByteReader) -> string {
     var parts = strvec_new();
     while !r.eof() {
@@ -171,11 +178,13 @@ pub fn reader_read_all(r: &mut ByteReader) -> string {
 /// B10 compatibility: `BufReader` is the stable constructor name over the
 /// single chunked `ByteReader` state machine. Keeping one representation
 /// avoids a second copy of the read/read_line logic.
+#[stable]
 pub fn buf_reader_new(src: string, chunk_size: i64, buf_cap: i64) -> ByteReader {
     return reader_new(src, chunk_size, buf_cap);
 }
 
 /// Drain a reader to end-of-stream (the `BufReader` spelling).
+#[stable]
 pub fn buf_reader_read_all(r: &mut ByteReader) -> string {
     var parts = strvec_new();
     while !r.eof() {

@@ -13,17 +13,20 @@ use "bits.ae";
 #[derive(Copy)]
 /// A typed mutex over a process-lifetime shared scalar box; copying the
 /// handle shares the value and the lock.
+#[stable]
 pub struct Mutex[T] {
     value: shared[i64],
     lock: mutex,
 }
 
 /// A mutex holding an i64.
+#[stable]
 pub fn mutex_i64_new(value: i64) -> Mutex[i64] {
     return Mutex[i64] { value: shared_new(value), lock: mutex_new() };
 }
 
 /// A mutex holding a bool (stored as 0/1).
+#[stable]
 pub fn mutex_bool_new(value: bool) -> Mutex[bool] {
     var raw = 0;
     if value { raw = 1; }
@@ -31,29 +34,34 @@ pub fn mutex_bool_new(value: bool) -> Mutex[bool] {
 }
 
 /// A mutex holding an f64 (stored as its exact IEEE-754 bits).
+#[stable]
 pub fn mutex_f64_new(value: f64) -> Mutex[f64] {
     return Mutex[f64] { value: shared_new(f64_to_bits(value)), lock: mutex_new() };
 }
 
 /// Read the protected i64 under the lock.
+#[stable]
 pub fn mutex_i64_get(m: &Mutex[i64]) -> i64 {
     let guard = mutex_lock(m.lock);
     return shared_get(m.value);
 }
 
 /// Replace the protected i64 under the lock.
+#[stable]
 pub fn mutex_i64_set(m: &Mutex[i64], value: i64) -> () {
     let guard = mutex_lock(m.lock);
     shared_set(m.value, value);
 }
 
 /// Read the protected bool under the lock.
+#[stable]
 pub fn mutex_bool_get(m: &Mutex[bool]) -> bool {
     let guard = mutex_lock(m.lock);
     return shared_get(m.value) != 0;
 }
 
 /// Replace the protected bool under the lock.
+#[stable]
 pub fn mutex_bool_set(m: &Mutex[bool], value: bool) -> () {
     var raw = 0;
     if value { raw = 1; }
@@ -62,12 +70,14 @@ pub fn mutex_bool_set(m: &Mutex[bool], value: bool) -> () {
 }
 
 /// Read the protected f64 under the lock.
+#[stable]
 pub fn mutex_f64_get(m: &Mutex[f64]) -> f64 {
     let guard = mutex_lock(m.lock);
     return bits_to_f64(shared_get(m.value));
 }
 
 /// Replace the protected f64 under the lock.
+#[stable]
 pub fn mutex_f64_set(m: &Mutex[f64], value: f64) -> () {
     let guard = mutex_lock(m.lock);
     shared_set(m.value, f64_to_bits(value));

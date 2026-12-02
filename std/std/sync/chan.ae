@@ -7,11 +7,13 @@
 use "bits.ae";
 
 /// A bool channel with the given capacity (0 = rendezvous).
+#[stable]
 pub fn chan_bool_new(capacity: i64) -> Chan[bool] {
     return chan_new(capacity);
 }
 
 /// Send one bool (encoded as 0/1); blocks when the channel is full.
+#[stable]
 pub fn chan_bool_send(channel: Chan[bool], value: bool) -> () {
     var raw = 0;
     if value { raw = 1; }
@@ -19,22 +21,26 @@ pub fn chan_bool_send(channel: Chan[bool], value: bool) -> () {
 }
 
 /// Receive one bool; blocks while the channel is empty.
+#[stable]
 pub fn chan_bool_recv(channel: Chan[bool]) -> bool {
     return chan_recv(channel) != 0;
 }
 
 /// An f64 channel with the given capacity (0 = rendezvous).
+#[stable]
 pub fn chan_f64_new(capacity: i64) -> Chan[f64] {
     return chan_new(capacity);
 }
 
 /// Send one f64 as its exact IEEE-754 bits; blocks when the channel is full.
+#[stable]
 pub fn chan_f64_send(channel: Chan[f64], value: f64) -> () {
     let _sent = chan_send(channel, f64_to_bits(value));
 }
 
 /// Receive one f64 from its exact IEEE-754 bits; blocks while the channel is
 /// empty.
+#[stable]
 pub fn chan_f64_recv(channel: Chan[f64]) -> f64 {
     return bits_to_f64(chan_recv(channel));
 }
