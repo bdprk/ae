@@ -16,15 +16,14 @@ impl Parser<'_> {
                     if !matches!(declaration.kind, DeclarationKind::Trait { .. }) {
                         continue;
                     }
-                    // A declaration range includes modifiers such as 'pub'.
+                    // A declaration range includes leading attributes and modifiers such as 'pub'.
                     // The trait parser starts at the trait keyword itself.
                     while self.cursor.tokens[cursor].offset < declaration.range.start {
                         cursor += 1;
                     }
-                    if self.cursor.tokens[cursor].kind != Kind::Trait {
-                        cursor += 1;
-                    }
-                    self.cursor.pos = cursor;
+                    let (_, end) = parse_declaration_attributes(&self.cursor.file, self.cursor.source, &self.cursor.tokens, cursor)?;
+                    self.cursor.pos = end;
+                    self.take_pub();
                     self.parse_trait_def()?;
                     cursor = self.cursor.pos;
                 }
