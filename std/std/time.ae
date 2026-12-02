@@ -24,7 +24,7 @@ pub fn epoch_millis() -> i64 {
     return now_ms();
 }
 /// A wall-clock instant: the millisecond reading at construction. Elapsed
-/// queries compare against the same clock, which can move backwards (SA-9).
+/// queries compare against the same clock and clamp a backwards move to zero.
 pub struct Instant {
     millis: i64,
 }
@@ -35,10 +35,14 @@ pub fn instant_now() -> Instant {
 }
 
 impl Instant {
-    /// Milliseconds since the instant; negative when the wall clock moved
-    /// backwards.
+    /// Milliseconds since the instant, clamped to zero when the wall clock
+    /// moved backwards.
     pub fn elapsed_millis(&self) -> i64 {
-        return now_ms() - self.millis;
+        let elapsed = now_ms() - self.millis;
+        if elapsed < 0 {
+            return 0;
+        }
+        return elapsed;
     }
 
     /// Whole seconds since the instant.
@@ -50,7 +54,11 @@ impl Instant {
 /// Free-function form for call sites that prefer the std::time style without
 /// method syntax (the method and the function answer the same reading).
 pub fn instant_elapsed_millis(start: Instant) -> i64 {
-    return now_ms() - start.millis;
+    let elapsed = now_ms() - start.millis;
+    if elapsed < 0 {
+        return 0;
+    }
+    return elapsed;
 }
 
 /// A wall-clock timestamp: the millisecond reading at construction. The value

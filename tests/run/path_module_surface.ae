@@ -6,6 +6,9 @@ fn body() -> i64 {
     assert(is_absolute("/etc/hosts"));
     assert(is_absolute("\\server\\share"));
     assert(is_absolute("C:/work/file.txt"));
+    assert(is_absolute("C:\\work\\file.txt"));
+    assert(!is_absolute("C:foo"));
+    assert(!is_absolute("1:foo"));
     assert(!is_absolute("work/file.txt"));
     assert(!is_absolute(""));
     print("absolute");

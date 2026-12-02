@@ -9,3 +9,8 @@
 
 pub extern "C" fn ae_std_alloc(size: i64, line: i64, column: i64) -> *mut i64;
 pub extern "C" fn ae_std_free(block: *mut i64) -> *mut i64;
+// The language-visible `Allocator` surface needs the requested alignment
+// honored (SA-5). The aligned pair stores its base pointer in a header, so
+// the matching free is portable and does not mix with `ae_std_free`.
+pub extern "C" fn ae_std_alloc_aligned(size: i64, align: i64, line: i64, column: i64) -> *mut i64;
+pub extern "C" fn ae_std_free_aligned(block: *mut i64) -> *mut i64;

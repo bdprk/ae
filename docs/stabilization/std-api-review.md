@@ -62,7 +62,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
-| `std/alloc/allocator.ae` | `Allocator`, `SystemAllocator`, `system_allocator`, `allocator_alloc`, `allocator_free`, `allocator_allocate`, `allocator_deallocate` | stable 1.0 | B9. `align` is currently ignored (SA-5); raw `allocator_alloc/free` duplicate the generic trait entry points (SA-5). |
+| `std/alloc/allocator.ae` | `Allocator`, `SystemAllocator`, `system_allocator`, `allocator_alloc`, `allocator_free`, `allocator_allocate`, `allocator_deallocate` | stable 1.0 | B9. `align` is honored by the aligned bridge (SA-5); raw `allocator_alloc/free` still duplicate the generic trait entry points (1.x consolidation). |
 | `std/alloc/bytes.ae` | `bytes_new`, `bytes_from_text`, `bytes_from_i64_vec`, `bytes_length`, `bytes_is_empty`, `bytes_byte_at`, `bytes_slice`, `bytes_is_utf8`, `bytes_as_text`, `bytes_to_string` | stable 1.0 | B5. `Bytes` is a nominal `pub struct Bytes { data: Vec[u8] }`, distinct from both `String` and `Vec[u8]`; the `data` field is an implementation detail. |
 | `std/alloc/box.ae` | `Box[T]`, `box_new`, `box_get`, `box_slot`, `box_take`, `box_free` | unstable | Owned read-back is not implemented, `box_slot` exposes a raw pointer, and `Box` has no `Drop` release (scope exit leaks unless `box_free` is called). Promote after the deref-view and drop work. |
 | `std/alloc/rc.ae` | `Rc[T]`, `rc_new`, `rc_clone`, `rc_get`, `rc_count`, `rc_slot` | unstable | Last drop drops the pointee in place before freeing the slot; raw `rc_slot` is not a stable shape. |
@@ -117,14 +117,14 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
 | `std/std/fs.ae` | `ByteReadResult`, `read_text`, `write_text`, `append_text`, `copy`, `rename`, `remove`, `mkdir`, `rmdir`, `list`, `info`, `exists`, `is_dir`, `child`, `name`, `parent`, `write_text_in`, `read_bytes`, `read_bytes_value`, `read_to_string`, `read` | stable 1.0 | B5/B10. Three byte-read spellings and two result families; pick one (SA-8). `io_error_kind_of` is imported but never called. |
-| `std/std/path.ae` | `is_absolute`, `last_separator`, `extension_offset`, `extension`, `without_extension`, `with_extension`, `components`, `stem`, `normalize` | stable 1.0 | P4.3; path algebra over byte strings. `is_absolute("C:foo")` is true although that is drive-relative (SA-17). |
+| `std/std/path.ae` | `is_absolute`, `last_separator`, `extension_offset`, `extension`, `without_extension`, `with_extension`, `components`, `stem`, `normalize` | stable 1.0 | P4.3; path algebra over byte strings. `is_absolute` requires a drive letter followed by a separator, so drive-relative `C:foo` is rejected (SA-17). |
 | `std/std/process.ae` | `argv`, `exit_with`, `launch`, `launch_plain` | stable 1.0 | P4.3; `exit_with` terminates without running destructors (documented). |
 | `std/std/env.ae` | `env_get`, `env_or`, `program_args`, `current_dir`, `change_dir` | stable 1.0 | S4.2/SA-11; thin pass-throughs over `env`/`args`/`cwd`/`set_cwd`. The builtin spellings are reserved, hence the hosted names. No `env_set` (the runtime has no setter); `program_args` and `process.argv` are two spellings of the same `args` builtin (1.x consolidation). The interpreter spells a missing-variable error differently; the wrapper passes the backend's text through. |
 | `std/std/io.ae` | `read_all`, `write_line`, `write_number`, `write_bool`, `lines_of`, `split_of`, `token_count` | stable 1.0 | P4.3 text I/O; `token_count` materializes the split despite its comment (SA-14). |
 | `std/std/io/reader.ae` | `ByteReader`, `reader_new`, `min_i64`, `reader_read`, `reader_read_line`, `reader_eof`, methods `read`, `read_line`, `eof`, `reader_read_all`, `buf_reader_new`, `buf_reader_read_all` | stable 1.0 | B10. Three surfaces (free functions, methods, `buf_reader_*` aliases) for one state machine; `min_i64` is an exported helper (SA-10). |
 | `std/std/io/file_reader.ae` | `FileByteReader`, `file_reader_new`, `file_reader_read`, `file_reader_try_read` | stable 1.0 | B10 file cursor; `file_reader_read` traps on I/O failure, `file_reader_try_read` is the recoverable form. |
 | `std/std/io/writer.ae` | `Write`, `Stdout`, `FileWriter`, `write_string`, `buf_writer_new`, `buf_writer_write`, `buf_writer_len`, `buf_writer_is_empty`, `buf_writer_flush` | stable 1.0 | S4.2 `Write` trait and file-backed `BufWriter`; there is no stderr primitive. |
-| `std/std/time.ae` | `Instant`, `SystemTime`, `now_seconds`, `now_millis`, `millis_per_second`, `epoch_millis`, `instant_now`, `elapsed_millis`, `elapsed_seconds`, `instant_elapsed_millis`, `system_time_now`, `system_time_unix_millis`, `system_time_unix_seconds`, `system_time_elapsed_millis` | stable 1.0 | B10. `epoch_millis` duplicates `now_millis`, `instant_elapsed_millis` duplicates the method; `Instant` uses the wall clock (SA-9). |
+| `std/std/time.ae` | `Instant`, `SystemTime`, `now_seconds`, `now_millis`, `millis_per_second`, `epoch_millis`, `instant_now`, `elapsed_millis`, `elapsed_seconds`, `instant_elapsed_millis`, `system_time_now`, `system_time_unix_millis`, `system_time_unix_seconds`, `system_time_elapsed_millis` | stable 1.0 | B10. `Instant` uses the wall clock and clamps a backwards move to zero (SA-9); `epoch_millis`/`instant_elapsed_millis` duplicates remain 1.x consolidation. |
 | `std/std/sync/arc.ae` | `arc_new`, `arc_new_bool`, `arc_new_f64`, `arc_get_i64`, `arc_get_bool`, `arc_get_f64` | stable 1.0 | B7; scalar payloads only, process-lifetime shared boxes. |
 | `std/std/sync/chan.ae` | `chan_bool_new`, `chan_bool_send`, `chan_bool_recv`, `chan_f64_new`, `chan_f64_send`, `chan_f64_recv` | stable 1.0 | B7; f64 crosses as exact bits. |
 | `std/std/sync/mutex.ae` | `Mutex[T]`, `mutex_i64_new`, `mutex_bool_new`, `mutex_f64_new`, `mutex_i64_get`, `mutex_i64_set`, `mutex_bool_get`, `mutex_bool_set`, `mutex_f64_get`, `mutex_f64_set` | stable 1.0 | B7; scalar payloads only. |
@@ -236,11 +236,11 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-2 | P1 | S4.1 | Delete `std/core/option.ae`, `optional.ae`, `result.ae`, `result_combinators.ae`; `Option`/`Result` stay compiler prelude types. No fixture imports the dead pair. |
 | SA-3 | P1 | S4.1 | Remove or replace `VecRecord`/`StringRecord`; update `tests/run/alloc_records.ae`. |
 | SA-4 | P1 | S4.1 | Delete `std/core/atomic.ae` (not atomic), `std/core/random.ae` (duplicate LCG) and one of the two env-key validators. |
-| SA-5 | P1 | S4.5 | Make `allocator_alloc(size, align)` honor alignment or drop `align` from the 1.0 signature; add a fixture that allocates with align 16. |
+| SA-5 | P1 | S4.5 | **Fixed (2026-12-02).** `allocator_alloc` and `SystemAllocator::allocate` route through `ae_std_alloc_aligned`, which rounds the request up to a power of two and stores the base pointer in a header; `allocator_free`/`deallocate` use the matching `ae_std_free_aligned`. `tests/run/allocator_trait.ae` exercises align 64. The raw free functions still duplicate the generic entry points (1.x consolidation). |
 | SA-6 | P1 | S4.5 | Fix `Rc[T]` last drop to `ptr_drop_in_place` the pointee before freeing the slot, and give `Box[T]` a `Drop` release (or document manual `box_free`); add string/nested-vector drop fixtures. |
 | SA-7 | P1 | S4.3 | One `std::fmt`: merge `core/fmt.ae`, `std/std/fmt.ae` and `core/string_utils.ae`; one negative-radix rule; fix multi-byte fill width. |
 | SA-8 | P1 | S4.3 | One `std::fs` byte-read spelling and one result family; wire `io_error_kind_of`; document `read_to_string` as the UTF-8-checked form. |
-| SA-9 | P1 | S4.3 | `std::time`: use a monotonic source for `Instant` (or clamp elapsed to 0), delete `epoch_millis`/`instant_elapsed_millis`, document overflow traps. |
+| SA-9 | P1 | S4.3 | **Partially fixed (2026-12-02).** `Instant::elapsed_millis` and `instant_elapsed_millis` clamp a backwards wall-clock move to zero, matching the non-negative fixture contract. A monotonic source and deleting the duplicate `epoch_millis`/`instant_elapsed_millis` spellings remain 1.x consolidation. |
 | SA-10 | P1 | S4.4 | `std::io::reader`: make methods canonical, deprecate the `reader_*`/`buf_reader_*` free functions, and make `BufReader` a real type alias or drop the name. |
 | SA-11 | P1 | S4.2 | `std/std/env.ae` now owns the hosted environment surface; delete `env_utils.ae`/`env_var.ae` or fold their validators into it, and pick one spelling for `process.argv` vs `env.program_args`. |
 | SA-12 | P1 | S4.5 | Replace the 104 `batch_core_*`-only smoke imports with per-module fixtures or delete the modules; the S4 gate requires every public module under `ae test`. |
@@ -248,7 +248,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | SA-14 | P2 | S4.3 | `std::io.token_count`: implement a counting scan or correct the comment; it currently calls `split`. |
 | SA-15 | P2 | 1.x | Complete `std::error::Error` with `context()`/source or delete the stub; move `Reset`/`Display` to their proper layers. |
 | SA-16 | P2 | S4.1 | Keep one fake-I/O model: `std/core/io_adapter.ae` vs `std/std/test/fake_io.ae`. |
-| SA-17 | P2 | S4.5 | Fix `path.is_absolute` for drive-relative `C:foo` and the contradictory "extension including its dot" comment. |
+| SA-17 | P2 | S4.5 | **Fixed (2026-12-02).** `path.is_absolute` now requires a drive letter followed by a separator, so `C:foo` is not absolute; `tests/run/path_module_surface.ae` pins `C:\work`, `C:foo` and `1:foo`. |
 | SA-18 | P2 | S4.4 | Record the final status in README/spec and add `#[unstable]` tags to extension candidates once SA-1 lands. |
 
 ## 6. Outside the 1.0 promise

@@ -7,6 +7,8 @@ use "bridge.ae";
 
 /// A replacement allocator: one `allocate`/`deallocate` pair over raw
 /// `*mut i64` blocks, dispatched statically by the generic entry points.
+/// `align` is a byte alignment; values below the pointer alignment and
+/// non-powers of two are rounded up by the system allocator.
 pub trait Allocator {
     fn allocate(alloc: T, size: i64, align: i64) -> *mut i64;
     fn deallocate(alloc: T, block: *mut i64) -> ();
@@ -23,13 +25,14 @@ pub fn system_allocator() -> SystemAllocator {
     return SystemAllocator { tag: 0 };
 }
 
-/// Allocate one uninitialized block. The returned pointer is owned by the
-/// caller and released exactly once with `allocator_free`; `align` is
-/// accepted but currently ignored (SA-5).
+/// Allocate one uninitialized block with at least the requested alignment.
+/// The returned pointer is owned by the caller and released exactly once
+/// with `allocator_free`; `align` below pointer alignment is rounded up to
+/// the pointer alignment, and a non-power-of-two is rounded up to the next
+/// power of two.
 pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
-    let _alignment = align;
     unsafe {
-        return ae_std_alloc(size, 0, 0);
+        return ae_std_alloc_aligned(size, align, 0, 0);
     }
 }
 
@@ -37,23 +40,22 @@ pub fn allocator_alloc(size: i64, align: i64) -> *mut i64 {
 /// can be used as a statement.
 pub fn allocator_free(block: *mut i64) -> () {
     unsafe {
-        let _released = ae_std_free(block);
+        let _released = ae_std_free_aligned(block);
     }
 }
 
 impl Allocator for SystemAllocator {
     fn allocate(alloc: SystemAllocator, size: i64, align: i64) -> *mut i64 {
         let _tag = alloc.tag;
-        let _alignment = align;
         unsafe {
-            return ae_std_alloc(size, 0, 0);
+            return ae_std_alloc_aligned(size, align, 0, 0);
         }
     }
 
     fn deallocate(alloc: SystemAllocator, block: *mut i64) -> () {
         let _tag = alloc.tag;
         unsafe {
-            let _released = ae_std_free(block);
+            let _released = ae_std_free_aligned(block);
         }
     }
 }

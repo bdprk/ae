@@ -285,6 +285,36 @@ static inline int64_t *ae_std_free(int64_t *block) {
     free(block);
     return (int64_t *)address;
 }
+// The language-visible Allocator surface honors its `align` argument (SA-5).
+// The base pointer lives in a header immediately before the aligned block, so
+// the matching free is portable: no `aligned_alloc`/`_aligned_free` platform
+// split, and an aligned block is never passed to `ae_std_free`.
+static inline int64_t *ae_std_alloc_aligned(int64_t size, int64_t align, int64_t line, int64_t column) {
+    if (size < 0) ae_fail_at("out of memory", (size_t)line, (size_t)column);
+    size_t alignment = align < 1 ? 1u : (size_t)align;
+    if (alignment < sizeof(void *)) alignment = sizeof(void *);
+    size_t power = 1u;
+    while (power < alignment) {
+        if (power > (SIZE_MAX >> 1u)) ae_fail_at("invalid alignment", (size_t)line, (size_t)column);
+        power <<= 1u;
+    }
+    alignment = power;
+    if ((uint64_t)size > (uint64_t)SIZE_MAX - (uint64_t)alignment - sizeof(void *) - 1u) {
+        ae_fail_at("out of memory", (size_t)line, (size_t)column);
+    }
+    size_t total = (size_t)size + 1u + alignment + sizeof(void *);
+    void *base = malloc(total);
+    if (!base) ae_fail_at("out of memory", (size_t)line, (size_t)column);
+    uintptr_t raw = (uintptr_t)base + sizeof(void *);
+    uintptr_t aligned = (raw + (alignment - 1u)) & ~(uintptr_t)(alignment - 1u);
+    ((void **)aligned)[-1] = base;
+    return (int64_t *)aligned;
+}
+static inline int64_t *ae_std_free_aligned(int64_t *block) {
+    const uintptr_t address = (uintptr_t)block;
+    if (block) free(((void **)block)[-1]);
+    return (int64_t *)address;
+}
 "#);
 
     // Owned strings (ADR-0238 stage 1): one C type carries the bytes, the
