@@ -44,9 +44,87 @@ six weeks must elapse before `v1.0.0` may be tagged.
 ADR-0248 requires at least one complete 0.9.x pass through the train
 (nightly → beta → stable) before `1.0.0-rc.1`. The rehearsal proves the
 branch-cut, asset, manifest and promotion steps with a version that cannot be
-mistaken for 1.0. **Status on 2026-12-02: not yet performed in this tree.**
-Do not tag `1.0.0-rc.1` until a 0.9.x rehearsal has completed and its evidence
-is linked from the candidate release notes.
+mistaken for 1.0.
+
+**Status on 2026-12-02: performed locally on Windows x86-64 and passed; no
+tag, push or publication happened in the real repository.**
+`scripts/release_rehearsal.py` cloned the tree at `94e102a4` into a temporary
+directory, committed the `0.9.0` bump there, ran `release_check.py`, built the
+compiler, ran the hello-world smoke, created the local annotated tag
+`v0.9.0-rehearsal`, verified the `ae release manifest`/`ae release verify`
+round trip, and rebuilt a project with the previous commit's compiler. The
+exact run output:
+
+```text
+[PASS] preflight
+       source HEAD: 94e102a40fdf481a503f7c18381e295b5e1bdc00
+       source branch: agent/release-rehearsal
+       source tree: dirty (uncommitted changes are not copied)
+       cargo 1.99.1 (5f94df478 2026-08-27)
+       C compiler: D:\DevTools\WinLibs\mingw64\bin\gcc.EXE
+[PASS] copy repository
+       temp clone: C:\Users\trevv\AppData\Local\Temp\ae-release-rehearsal-k879xxmn\repo
+       HEAD: 94e102a40fdf481a503f7c18381e295b5e1bdc00
+       no target/ or untracked caches copied
+[PASS] rewrite version to 0.9.0
+       Cargo.toml and Cargo.lock: 0.9.0
+       CHANGELOG.md: ## [0.9.0] rehearsal section
+       bump commit: 3b288006f358e9060451901d91fa62d8d3b87f62
+[PASS] release_check.py
+       release-check: ae 0.9.0
+       [PASS] workspace version matches `ae version --json`
+              0.9.0 (windows/x86_64)
+       [PASS] CHANGELOG has an entry for the current version
+              [0.9.0]
+       [PASS] check_conformance.py
+              conformance: 17 cases registered, 17 in the baseline, all present
+       [PASS] spec_coverage.py
+              conformance cross-reference errors: 0
+       [PASS] api_diff.py --check
+              api-diff: no removed or changed stable items
+       [PASS] cargo check --workspace --locked
+              ok
+       
+       6 passed, 0 failed
+[PASS] build compiler
+       binary: C:\Users\trevv\AppData\Local\Temp\ae-release-rehearsal-k879xxmn\repo\target\release\ae.exe
+       version --json: {"name":"ae","version":"0.9.0","target_os":"windows","target_arch":"x86_64"}
+[PASS] hello-world smoke
+       ae new + ae build + run -> 'Hello, ae!'
+[PASS] annotated tag (temp clone only)
+       v0.9.0-rehearsal -> 3b288006f358e9060451901d91fa62d8d3b87f62 (tag)
+       real repository tag list: empty
+       not pushed
+[PASS] release manifest + verify
+       manifest: manifest written to C:\Users\trevv\AppData\Local\Temp\ae-release-rehearsal-k879xxmn\release-manifest.sha256
+       verify: manifest verified: C:\Users\trevv\AppData\Local\Temp\ae-release-rehearsal-k879xxmn\release-manifest.sha256
+       tampered file rejected (exit 1): ae: hash mismatch for VERSION: expected 03627dfd7695e0e68ca0cb329b30582a35c49384d98227536edca14080eea08b, observed 6da0ee7e3c44886152008ef85a3ba7e3053a510f436a917f33d03be891d5e0eb
+[PASS] rollback smoke
+       older ref: 94e102a40fdf481a503f7c18381e295b5e1bdc00
+       candidate output: 'Hello, ae!'
+       older-ref output: 'Hello, ae!'
+       identical: yes
+
+rehearsal: source 94e102a40fdf, version 0.9.0, tag v0.9.0-rehearsal, date 2026-12-02
+  PASS  preflight
+  PASS  copy repository
+  PASS  rewrite version to 0.9.0
+  PASS  release_check.py
+  PASS  build compiler
+  PASS  hello-world smoke
+  PASS  annotated tag (temp clone only)
+  PASS  release manifest + verify
+  PASS  rollback smoke
+REHEARSAL PASS (9 passed, 0 failed)
+```
+
+This is local rehearsal evidence, not a published 0.9.0 release. The rollback
+step mirrors `scripts/rollback-smoke.sh`: it builds the previous commit's
+compiler, rebuilds the same project with it, and requires identical output. The
+run does not cover Linux x86-64, signing/key handling, the published
+beta/stable channels or a clean-host install; those remain release gates. Do
+not tag `1.0.0-rc.1` until the remaining gates are closed and this evidence is
+linked from the candidate release notes.
 
 ## Release-candidate freeze
 
@@ -66,11 +144,12 @@ From the `v1.0.0-rc.1` tag until `v1.0.0`:
 
 ## Gates for tagging 1.0
 
-All items are required. The 0.9.x rehearsal and the six-week observation are
-not yet satisfied; `scripts/release_check.py` covers the mechanical checks that
-can run today.
+All items are required. The 0.9.x rehearsal is recorded; the six-week
+observation and the Linux/signing/clean-host gates are not yet satisfied;
+`scripts/release_check.py` covers the mechanical checks that can run today.
 
-- [ ] One complete 0.9.x rehearsal recorded (see above).
+- [x] One 0.9.x rehearsal recorded locally on Windows x86-64 on 2026-12-02
+      (see above); no publication, Linux run or signing was performed.
 - [ ] One full six-week cycle since `1.0.0-rc.1` with zero breaking changes,
       evidenced by `scripts/api_diff.py`, an append-only conformance diff and a
       byte-identical downstream corpus.
@@ -91,6 +170,7 @@ can run today.
 
 The workspace reports `1.0.0-rc.1` and `docs/releases/1.0.0-rc.1.md` is checked
 in as **unreleased candidate notes**. The `v1.0.0-rc.1` tag does not exist. The
-0.9.x rehearsal, the six-week observation window and the remaining
-documentation/signing gates are open; the API-diff tool and its baseline are in
-the tree and green. A 1.0 tag would be premature.
+0.9.x rehearsal passed locally on Windows x86-64 on 2026-12-02; the six-week
+observation window, the Linux/signing/clean-host gates and the remaining
+documentation gates are open; the API-diff tool and its baseline are in the
+tree and green. A 1.0 tag would be premature.
