@@ -1,0 +1,20 @@
+// Split a text into lines, then each line into words; report the line,
+// token, letter and text-byte counts. The lowercase `vec[string]`
+// annotation keeps this package on the 0.1 side of the migration.
+fn main() {
+    let text = "the quick brown fox\njumps over the lazy dog\n";
+    let rows: vec[string] = lines(text);
+    var tokens = 0;
+    var letters = 0;
+    for row in rows {
+        let words: vec[string] = split(row, " ");
+        tokens += len(words);
+        for word in words {
+            letters += len(word);
+        }
+    }
+    print(len(rows));
+    print(tokens);
+    print(letters);
+    print(len(text));
+}

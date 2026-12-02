@@ -1,0 +1,20 @@
+// The string surface end to end: trim, contains, prefix/suffix tests,
+// split/join, slice and len. The lowercase `vec[string]` annotation is the
+// 0.1 spelling the migration rewrites.
+fn main() {
+    let raw = "  alpha,beta,gamma  ";
+    let text = trim(raw);
+    print(len(text));
+    print(contains(text, "beta"));
+    print(starts_with(text, "alpha"));
+    print(ends_with(text, "gamma"));
+    let parts: vec[string] = split(text, ",");
+    print(len(parts));
+    for part in parts {
+        print(part);
+    }
+    let joined = join(parts, "|");
+    print(joined);
+    let head = slice(text, 0, 5);
+    print(head);
+}

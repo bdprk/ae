@@ -1,0 +1,34 @@
+// A table of owned structs sorted in place with `swap`; each row keeps an
+// i64 key and a string label. The lowercase `vec[Row]` spelling is the 0.1
+// container form the migration rewrites.
+struct Row {
+    id: i64,
+    name: string,
+}
+
+fn main() {
+    var rows: vec[Row] = vec[
+    Row { id: 3, name: "carol" },
+    Row { id: 1, name: "alice" },
+    Row { id: 2, name: "bob" }
+    ];
+    var i = 0;
+    while i < len(rows) {
+        var best = i;
+        var j = i + 1;
+        while j < len(rows) {
+            if rows[j].id < rows[best].id {
+                best = j;
+            }
+            j += 1;
+        }
+        if best != i {
+            swap(rows, i, best);
+        }
+        i += 1;
+    }
+    print(len(rows));
+    for row in rows {
+        print(row.name + " " + to_string(row.id));
+    }
+}

@@ -1,0 +1,21 @@
+// Increment a counting map once per token, then list the keys in the
+// runtime's byte order. The lowercase `map[string, i64]` annotation is the
+// 0.1 spelling the migration rewrites.
+fn main() {
+    var counts: map[string, i64] = map_new();
+    let words: vec[string] = split("red blue red green blue red", " ");
+    for word in words {
+        let _n = map_inc(counts, word, 1);
+    }
+    print(len(counts));
+    print(map_has(counts, "red"));
+    print(map_has(counts, "black"));
+    let names = keys(counts);
+    for name in names {
+        let got = map_get(counts, name);
+        match got {
+            IntResult::Ok(n) => { print(name + " " + to_string(n)); }
+            IntResult::Err(_) => { print("missing " + name); }
+        }
+    }
+}
