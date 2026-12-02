@@ -75,24 +75,25 @@ and each one keeps its narrowest test green:
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
 | `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`; `mod.rs` 1,280 lines (parser + entry points) |
 
-The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
-helpers, the interpreter and the frontend context/prelude/typed tree are split
-and their narrow tests are green. The scalar expression match was decomposed
-into named helpers (call/index/specialization/field/struct/bracketed) and the
-method-call dispatch is its own helper. The remaining large files are the
-typed-tree lowerer and its MIR/codegen peers:
+All remaining >1,000-line monolith splits landed in Wave 2 (zero remaining
+>1,000-line hand-written `.rs` files; `LINE_BUDGET_RATCHET` is empty):
 
-- `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
-- `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
-  scalar dispatcher is 126 lines, method-call 337, bracketed 67, atom 126;
-  `lower_value_arguments_with` is 264 and calls `lower_borrowed_argument`)
+- `frontend/mod.rs` -> `frontend/{mod,driver,tests,explain_tests}.rs` (**done**)
+- `frontend/lower_expr.rs` -> `lower_expr/{mod,scalar,calls,methods,args,literals,generics}.rs` (**done**)
+- `frontend/lower_stmt.rs` -> `lower_stmt/{mod,binding,assign,control,partial_moves}.rs` (**done**)
+- `frontend/types.rs` -> `types/{mod,named,defs,params,generics}.rs` (**done**)
+- `frontend/c_output.rs` -> `c_output/{mod,c_types,layouts,program,prune}.rs` (**done**)
+- `frontend/interp/eval_expr.rs` -> `eval_expr/{mod,collections,strings,io_os,json_ops,concurrency,scalars}.rs` (**done**)
+- `frontend/interp/eval_stmt.rs` -> `eval_stmt/{mod,containers,control,calls,tasks}.rs` (**done**)
 - `frontend/codegen.rs` -> `codegen/{mod,expr,expr_ops,expr_containers,expr_builtins,expr_io,release,stmt}.rs` (**done**)
-- `mir_pure.rs` -> `mir_pure/{mod,stmt,expr,place,builtins,types}.rs` (**done**)
+- `mir_pure.rs` -> `mir_pure/{mod,builder,stmt,expr,place,builtins,types}.rs` (**done**)
 - `frontend/declarations.rs` -> `declarations/{mod,collect,traits,impls,items}.rs` (**done**)
-- `mir.rs` -> `mir/{expr,stmt}.rs`
+- `mir.rs` -> `mir/{mod,lower,types,opt,validate,print}.rs` (**done**)
 - `resolve.rs` -> `resolve/{mod,items,scope,infer,checks,stmt,expr}.rs` (**done**)
 - `borrowck.rs` -> `borrowck/{mod,init,loans,liveness,check}.rs` (**done**)
 - `ae-query/src/lib.rs` -> `ae-query/src/{lib,fingerprint,types,interface,db,cache,queries}.rs` (**done**)
+- `ae-syntax/src/declaration.rs` -> `declaration/{mod,attributes,types,recovery,parser,tests}.rs` (**done**)
+- `ae-codegen-c/src/types.rs` -> `types/{mod,names,collect,infer,emit}.rs` (**done**)
 
 These are behavior-preserving moves, one concept per module; the same review
 checklist below applies. A pure move is not enough for the longest functions

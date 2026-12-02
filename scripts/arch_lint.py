@@ -22,6 +22,7 @@ import sys
 from typing import Dict, List, Set, Tuple
 
 MAX_FILE_LINES = 1000
+MAX_MOD_RS_LINES = 250
 
 # Exact allowed internal `ae-*` dependencies per workspace crate, matching
 # `docs/architecture/constitution.md` §1.
@@ -58,19 +59,13 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
     },
 }
 
-# Sorted ratchet allowlist for existing >1,000-line hand-written `.rs` files.
-# These files may only shrink (or be split and removed); they may never grow.
-LINE_BUDGET_RATCHET: Dict[str, int] = {
-    "crates/ae-codegen-c/src/types.rs": 1044,
-    "crates/ae-compiler/src/frontend/c_output.rs": 1077,
-    "crates/ae-compiler/src/frontend/interp/eval_expr.rs": 2031,
-    "crates/ae-compiler/src/frontend/interp/eval_stmt.rs": 1154,
-    "crates/ae-compiler/src/frontend/lower_expr.rs": 2974,
-    "crates/ae-compiler/src/frontend/lower_stmt.rs": 1317,
-    "crates/ae-compiler/src/frontend/mir.rs": 1513,
-    "crates/ae-compiler/src/frontend/mod.rs": 1280,
-    "crates/ae-compiler/src/frontend/types.rs": 1208,
-    "crates/ae-syntax/src/declaration.rs": 1105,
+# Zero-monolith ratchet: all 16/16 legacy >1,000-line files have been split.
+# No hand-written `.rs` file may exceed `MAX_FILE_LINES`.
+LINE_BUDGET_RATCHET: Dict[str, int] = {}
+
+# Zero-growth ratchet for `mod.rs` thinness (`MAX_MOD_RS_LINES = 250`).
+MOD_RS_RATCHET: Dict[str, int] = {
+    "crates/ae-compiler/src/lsp/mod.rs": 392,
 }
 
 # Explicit zero-growth allowlist for forbidden global-state patterns.
@@ -301,6 +296,56 @@ def check_file_budgets(
     return report, violations
 
 
+def check_mod_rs_thinness(
+    root: pathlib.Path, rs_files: List[pathlib.Path]
+) -> Tuple[Dict[str, object], List[str]]:
+    """Enforce the 250-line thinness gate on `mod.rs` files."""
+    violations: List[str] = []
+    mod_files = [p for p in rs_files if p.name == "mod.rs"]
+    seen_ratchets: Set[str] = set()
+    max_observed = 0
+    max_observed_file = ""
+
+    for path in mod_files:
+        rel = path.relative_to(root).as_posix()
+        lines = len(path.read_text(encoding="utf-8", errors="replace").splitlines())
+        if lines > max_observed:
+            max_observed = lines
+            max_observed_file = rel
+
+        if rel in MOD_RS_RATCHET:
+            seen_ratchets.add(rel)
+            ceiling = MOD_RS_RATCHET[rel]
+            if lines > ceiling:
+                violations.append(
+                    f"MOD_RS: {rel} has {lines} lines, exceeding ratchet ceiling {ceiling}"
+                )
+            elif lines <= MAX_MOD_RS_LINES:
+                violations.append(
+                    f"RATCHET: {rel} is now {lines} lines (<= {MAX_MOD_RS_LINES}); "
+                    f"remove it from MOD_RS_RATCHET in scripts/arch_lint.py"
+                )
+        elif lines > MAX_MOD_RS_LINES:
+            violations.append(
+                f"MOD_RS: {rel} has {lines} lines, exceeding {MAX_MOD_RS_LINES}-line mod.rs ceiling"
+            )
+
+    for rel in sorted(MOD_RS_RATCHET):
+        if rel not in seen_ratchets:
+            violations.append(
+                f"RATCHET: {rel} no longer exists; "
+                f"remove it from MOD_RS_RATCHET in scripts/arch_lint.py"
+            )
+
+    report = {
+        "mod_rs_scanned": len(mod_files),
+        "max_mod_rs_lines": MAX_MOD_RS_LINES,
+        "ratcheted_mod_rs": len(MOD_RS_RATCHET),
+        "largest_mod_rs": {"file": max_observed_file, "lines": max_observed},
+    }
+    return report, violations
+
+
 def check_forbidden_patterns(
     root: pathlib.Path, rs_files: List[pathlib.Path]
 ) -> Tuple[Dict[str, object], List[str]]:
@@ -336,9 +381,10 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
     dag_report, dag_violations = check_crate_dag(root)
     rs_files = iter_rust_files(root)
     budget_report, budget_violations = check_file_budgets(root, rs_files)
+    mod_rs_report, mod_rs_violations = check_mod_rs_thinness(root, rs_files)
     state_report, state_violations = check_forbidden_patterns(root, rs_files)
 
-    violations = dag_violations + budget_violations + state_violations
+    violations = dag_violations + budget_violations + mod_rs_violations + state_violations
     return {
         "ok": len(violations) == 0,
         "summary": {
@@ -346,11 +392,14 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
             "crate_edges_checked": dag_report["edges_checked"],
             "rs_files_scanned": budget_report["files_scanned"],
             "ratcheted_monoliths": budget_report["ratcheted_monoliths"],
+            "mod_rs_scanned": mod_rs_report["mod_rs_scanned"],
+            "ratcheted_mod_rs": mod_rs_report["ratcheted_mod_rs"],
             "forbidden_pattern_hits": sum(state_report["occurrences"].values()),
             "violation_count": len(violations),
         },
         "dag": dag_report,
         "file_budgets": budget_report,
+        "mod_rs_thinness": mod_rs_report,
         "forbidden_patterns": state_report,
         "violations": violations,
     }
@@ -360,6 +409,7 @@ def print_human_report(report: Dict[str, object]) -> None:
     """Print a crisp architectural health summary."""
     s = report["summary"]
     largest = report["file_budgets"]["largest_file"]
+    largest_mod = report["mod_rs_thinness"]["largest_mod_rs"]
     status = "PASS" if report["ok"] else "FAIL"
     print(f"arch_lint: {status}")
     print(
@@ -373,6 +423,11 @@ def print_human_report(report: Dict[str, object]) -> None:
         f"  Budgets:  {s['rs_files_scanned']} .rs files, "
         f"{s['ratcheted_monoliths']} ratcheted monoliths "
         f"(ceiling {MAX_FILE_LINES}; largest: {largest['file']} at {largest['lines']} lines)"
+    )
+    print(
+        f"  mod.rs:   {s['mod_rs_scanned']} files, "
+        f"{s['ratcheted_mod_rs']} ratcheted "
+        f"(ceiling {MAX_MOD_RS_LINES}; largest: {largest_mod['file']} at {largest_mod['lines']} lines)"
     )
     print(
         f"  State:    {s['forbidden_pattern_hits']} thread_local!/static mut hits "
