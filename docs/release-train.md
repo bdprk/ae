@@ -183,14 +183,16 @@ compatibility, release and CI gates below are green.
       tree; `scripts/std_doc_check.py` enforces the doc comments.
 - [x] `docs/releases/1.0.0.md` reflects the release, `CHANGELOG.md` has the
       entry, and `ae version --json` reports the same version.
-- [ ] Clean tree; tag `v1.0.0` from the observed commit; publish final notes.
+- [x] Clean tree; tag `v1.0.0` from the observed commit; publish final notes.
 
 ## Current release state (2026-12-02)
 
 The workspace reports `1.0.0`; `docs/releases/1.0.0.md` is the final release
-note, and the `v1.0.0` tag is the promoted `rc.2` line. `v1.0.0-rc.1` and
-`v1.0.0-rc.2` remain GitHub pre-releases with Windows x86-64 and Linux x86-64
-compiler assets. The 0.9.x rehearsal passed locally on Windows x86-64; the
+note, the `v1.0.0` tag is the promoted `rc.2` line, and the GitHub release has
+Windows x86-64 and Linux x86-64 compiler assets
+(<https://github.com/bdprk/ae/releases/tag/v1.0.0>). `v1.0.0-rc.1` and
+`v1.0.0-rc.2` remain pre-releases. The 0.9.x rehearsal passed locally on
+Windows x86-64; the
 full Windows/Linux CI for the candidate code (`be7ae794`), clean-host smoke,
 manifest and rollback evidence are green; the documentation set is complete and
 the stable std API is gated by `scripts/std_doc_check.py`. The post-rc.2 std
