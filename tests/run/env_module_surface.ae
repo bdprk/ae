@@ -1,0 +1,61 @@
+// tests/run/env_module_surface.ae
+// S4.2 hosted `std/env`: the read wrappers pass the builtin's results
+// through unchanged. The missing-variable message is not printed because the
+// interpreter and the compiled runtime spell it differently (documented
+// boundary); the result shape is what the module promises.
+use "../../std/std/env.ae";
+
+fn main() {
+    let missing = env_get("AE_DEFINITELY_MISSING_VARIABLE");
+    match missing {
+        ReadResult::Ok(_) => { print("unexpected value"); }
+        ReadResult::Err(_) => { print("missing is err"); }
+    }
+
+    // An empty name cannot name a variable, so it is an error too.
+    let empty_name = env_get("");
+    match empty_name {
+        ReadResult::Ok(_) => { print("unexpected empty-name value"); }
+        ReadResult::Err(_) => { print("empty name is err"); }
+    }
+
+    // The fallback covers both missing and invalid names.
+    print(env_or("AE_DEFINITELY_MISSING_VARIABLE", "fallback"));
+    print(env_or("", "fallback"));
+
+    // PATH exists in every normal host environment; its content is not
+    // printed because it is machine-specific.
+    let path = env_get("PATH");
+    match path {
+        ReadResult::Ok(value) => { print(len(value) > 0); }
+        ReadResult::Err(_) => { print(false); }
+    }
+
+    // args() includes argv[0] even when no program arguments are passed.
+    let own = program_args();
+    print(len(own) >= 1);
+    print(len(own[0]) > 0);
+
+    let dir = current_dir();
+    match dir {
+        ReadResult::Ok(here) => {
+            print(len(here) > 0);
+            // Re-entering the current directory succeeds without changing
+            // anything observable.
+            let again = change_dir(here);
+            match again {
+                StatusResult::Ok => { print("cwd ok"); }
+                StatusResult::Err(_) => { print("cwd err"); }
+            }
+        }
+        ReadResult::Err(_) => { print("no cwd"); }
+    }
+
+    // A missing target leaves the working directory unchanged and reports
+    // the recoverable error.
+    let absent = change_dir("ae-definitely-missing-directory-env-fixture");
+    match absent {
+        StatusResult::Ok => { print("unexpected chdir"); }
+        StatusResult::Err(_) => { print("missing dir is err"); }
+    }
+}
