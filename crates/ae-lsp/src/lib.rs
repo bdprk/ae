@@ -13,5 +13,6 @@ pub mod session;
 pub use json::{JsonError, JsonErrorKind, JsonValue};
 pub use position::{LineIndex, Position, Range};
 pub use session::{
-    CancelToken, LspDiagnostic, LspSession, SessionError, TextDocumentContentChangeEvent,
+    CancelToken, LspDiagnostic, LspDocumentSymbol, LspSession, LspSymbolKind, SessionError,
+    TextDocumentContentChangeEvent,
 };

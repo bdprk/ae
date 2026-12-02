@@ -5,7 +5,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ae_query::{CheckSummary, FileId, QueryDb, QueryError};
+use ae_query::{CheckSummary, FileId, Fingerprint, QueryDb, QueryError, QueryKey, QueryKind, QueryStats};
+use ae_syntax::declaration::DeclarationKind;
 
 use crate::position::{LineIndex, Position, Range};
 
@@ -102,12 +103,33 @@ pub struct LspDiagnostic {
     pub message: String,
 }
 
+/// Top-level declaration kind surfaced for LSP document symbols.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LspSymbolKind {
+    Function,
+    Struct,
+    Enum,
+    Trait,
+    Impl,
+}
+
+/// LSP document symbol with UTF-16 [`Range`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LspDocumentSymbol {
+    pub name: String,
+    pub kind: LspSymbolKind,
+    pub public: bool,
+    pub range: Range,
+    pub body_range: Option<Range>,
+}
+
 #[derive(Debug, Clone)]
 struct DocumentState {
     file_id: FileId,
     version: i64,
     text: String,
     line_index: LineIndex,
+    last_interface_fingerprint: Option<Fingerprint>,
 }
 
 /// Stateful LSP session managing open documents and incremental queries over [`QueryDb`].
@@ -164,6 +186,7 @@ impl LspSession {
                 version,
                 text,
                 line_index,
+                last_interface_fingerprint: None,
             },
         );
         file_id
@@ -194,6 +217,7 @@ impl LspSession {
         }
 
         doc.version = version;
+        doc.last_interface_fingerprint = None;
         let file_id = doc.file_id;
         let updated_text = doc.text.clone();
         self.db.set_source(file_id, uri, updated_text);
@@ -249,15 +273,36 @@ impl LspSession {
         self.uri_to_file.get(uri).copied()
     }
 
+    /// Return the last computed public-interface [`Fingerprint`] for an open document.
+    #[must_use]
+    pub fn last_interface_fingerprint(&self, uri: &str) -> Option<Fingerprint> {
+        self.documents
+            .get(uri)
+            .and_then(|d| d.last_interface_fingerprint)
+    }
+
+    /// Return aggregate [`QueryStats`] from the underlying [`QueryDb`].
+    #[must_use]
+    pub fn query_stats(&self) -> QueryStats {
+        self.db.stats()
+    }
+
+    /// Return how many times `kind` has been recomputed for `uri`, if known.
+    #[must_use]
+    pub fn recompute_count(&self, uri: &str, kind: QueryKind) -> Option<u64> {
+        self.uri_to_file
+            .get(uri)
+            .copied()
+            .map(|file| self.db.recompute_count(QueryKey { kind, file }))
+    }
+
     /// Compute LSP diagnostics for `uri`, respecting `cancel` and leveraging [`QueryDb`].
     pub fn diagnostics(
         &mut self,
         uri: &str,
         cancel: &CancelToken,
     ) -> Result<Vec<LspDiagnostic>, SessionError> {
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
+        check_cancel(cancel)?;
 
         let (file_id, text, line_index) = {
             let doc = self
@@ -267,22 +312,19 @@ impl LspSession {
             (doc.file_id, doc.text.clone(), doc.line_index.clone())
         };
 
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
-
+        check_cancel(cancel)?;
         let parsed = self.db.parse_file(file_id)?;
 
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
-
+        check_cancel(cancel)?;
         let _checked = self.db.check_file(file_id)?;
 
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
+        check_cancel(cancel)?;
+        let iface_fp = self.db.public_interface_fingerprint(file_id)?;
+        if let Some(doc) = self.documents.get_mut(uri) {
+            doc.last_interface_fingerprint = Some(iface_fp);
         }
 
+        check_cancel(cancel)?;
         let diagnostics = parsed
             .diagnostics
             .into_iter()
@@ -303,15 +345,59 @@ impl LspSession {
         Ok(diagnostics)
     }
 
-    /// Run [`QueryDb::check_file`] for `uri`, respecting `cancel` and early cutoff.
-    pub fn check_with_cancel(
+    /// Compute top-level document symbols for `uri` using incremental `parse_file`.
+    pub fn document_symbols(
         &mut self,
         uri: &str,
         cancel: &CancelToken,
-    ) -> Result<CheckSummary, SessionError> {
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
+    ) -> Result<Vec<LspDocumentSymbol>, SessionError> {
+        check_cancel(cancel)?;
+
+        let (file_id, text, line_index) = {
+            let doc = self
+                .documents
+                .get(uri)
+                .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
+            (doc.file_id, doc.text.clone(), doc.line_index.clone())
+        };
+
+        check_cancel(cancel)?;
+        let parsed = self.db.parse_file(file_id)?;
+
+        check_cancel(cancel)?;
+        let symbols = parsed
+            .declarations
+            .into_iter()
+            .map(|decl| {
+                let kind = match decl.kind {
+                    DeclarationKind::Function { .. } => LspSymbolKind::Function,
+                    DeclarationKind::Struct { .. } => LspSymbolKind::Struct,
+                    DeclarationKind::Enum { .. } => LspSymbolKind::Enum,
+                    DeclarationKind::Trait { .. } => LspSymbolKind::Trait,
+                    DeclarationKind::Impl { .. } => LspSymbolKind::Impl,
+                };
+                LspDocumentSymbol {
+                    name: decl.name,
+                    kind,
+                    public: decl.public,
+                    range: line_index.offsets_to_range(&text, decl.range),
+                    body_range: decl
+                        .body
+                        .map(|body| line_index.offsets_to_range(&text, body)),
+                }
+            })
+            .collect();
+
+        Ok(symbols)
+    }
+
+    /// Compute and record the public-interface [`Fingerprint`] for `uri`.
+    pub fn interface_fingerprint(
+        &mut self,
+        uri: &str,
+        cancel: &CancelToken,
+    ) -> Result<Fingerprint, SessionError> {
+        check_cancel(cancel)?;
 
         let file_id = self
             .documents
@@ -319,16 +405,43 @@ impl LspSession {
             .map(|d| d.file_id)
             .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
 
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
+        check_cancel(cancel)?;
+        let fp = self.db.public_interface_fingerprint(file_id)?;
+
+        check_cancel(cancel)?;
+        if let Some(doc) = self.documents.get_mut(uri) {
+            doc.last_interface_fingerprint = Some(fp);
         }
 
+        Ok(fp)
+    }
+
+    /// Run [`QueryDb::check_file`] for `uri`, respecting `cancel` and early cutoff.
+    pub fn check_with_cancel(
+        &mut self,
+        uri: &str,
+        cancel: &CancelToken,
+    ) -> Result<CheckSummary, SessionError> {
+        check_cancel(cancel)?;
+
+        let file_id = self
+            .documents
+            .get(uri)
+            .map(|d| d.file_id)
+            .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
+
+        check_cancel(cancel)?;
         let summary = self.db.check_file(file_id)?;
 
-        if cancel.is_cancelled() {
-            return Err(SessionError::Cancelled);
-        }
-
+        check_cancel(cancel)?;
         Ok(summary)
+    }
+}
+
+fn check_cancel(cancel: &CancelToken) -> Result<(), SessionError> {
+    if cancel.is_cancelled() {
+        Err(SessionError::Cancelled)
+    } else {
+        Ok(())
     }
 }
