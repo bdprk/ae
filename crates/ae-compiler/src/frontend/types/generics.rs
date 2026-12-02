@@ -32,7 +32,7 @@ impl Parser<'_> {
 
         let mut params: Vec<(String, Vec<Bound>, Vec<usize>)> = Vec::new();
         if *self.current() != Kind::LBracket { return Ok(params); }
-        self.pos += 1;
+        self.cursor.pos += 1;
         loop {
             if params.len() >= MAX_TYPE_PARAMETERS { return Err(self.fail("type parameter limit exceeded (8)")); }
             let param = self.identifier()?;
@@ -41,10 +41,10 @@ impl Parser<'_> {
             let mut bounds = Vec::new();
             let mut traits = Vec::new();
             if *self.current() == Kind::Colon {
-                self.pos += 1;
-                let tokens = Rc::clone(&self.tokens);
-                for (index, token) in type_bound_tokens(&tokens, self.pos) {
-                    self.pos = index;
+                self.cursor.pos += 1;
+                let tokens = Rc::clone(&self.cursor.tokens);
+                for (index, token) in type_bound_tokens(&tokens, self.cursor.pos) {
+                    self.cursor.pos = index;
                     let at = token.offset;
                     let label = self.identifier()?;
                     let bound = match label.as_str() {
@@ -72,12 +72,12 @@ impl Parser<'_> {
                             // load first, so the name is either here or
                             // nowhere; a private one from another file is
                             // rejected like a private function would be.
-                            let tid = *self.generics.trait_names.get(&label).ok_or_else(|| {
+                            let tid = *self.tables.generics.trait_names.get(&label).ok_or_else(|| {
                                 self.error_at(at, "unknown constraint; allowed: Add, Eq, Ord, Copy, or a trait declared in this program")
                             })?;
-                            let trait_file = self.generics.traits[tid].file.clone();
-                            if trait_file != self.file {
-                                self.require_public("trait", &label, &trait_file, self.generics.traits[tid].public).map_err(|e| self.error_at(at, &e.to_string()))?;
+                            let trait_file = self.tables.generics.traits[tid].file.clone();
+                            if trait_file != self.cursor.file {
+                                self.require_public("trait", &label, &trait_file, self.tables.generics.traits[tid].public).map_err(|e| self.error_at(at, &e.to_string()))?;
                             }
                             if traits.contains(&tid) { return Err(self.fail(&format!("duplicate constraint '{label}'"))); }
                             traits.push(tid);
@@ -87,7 +87,7 @@ impl Parser<'_> {
             }
             params.push((param, bounds, traits));
             if *self.current() != Kind::Comma { break; }
-            self.pos += 1;
+            self.cursor.pos += 1;
         }
         self.take(Kind::RBracket)?;
         Ok(params)
@@ -104,7 +104,7 @@ impl Parser<'_> {
     pub(in crate::frontend) fn variant_payload(&mut self, params: &[String]) -> Result<Payload, ae_span::Diagnostic> {
         if let Kind::Ident(name) = self.current()
             && let Some(index) = params.iter().position(|p| p == name) {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
         let fty = self.named_type()?;
@@ -122,23 +122,23 @@ impl Parser<'_> {
     // One C layout per (declaration, argument) pair, generated on first use. The
     // budget bounds code growth for a program that instantiates endlessly.
     pub(in crate::frontend) fn instantiate_enum(&mut self, gid: usize, args: Vec<Type>, offset: usize) -> Result<usize, ae_span::Diagnostic> {
-        let def = self.generics.defs[gid].clone();
+        let def = self.tables.generics.defs[gid].clone();
         if args.len() != def.params.len() {
             return Err(self.error_at(offset, &format!("'{}' takes {} type argument(s), found {}", def.name, def.params.len(), args.len())));
         }
-        let key = specialization_key(gid, &args, self.ctx);
-        if let Some(&eid) = self.generics.done.get(&key) { return Ok(eid); }
+        let key = specialization_key(gid, &args, self.tables.ctx);
+        if let Some(&eid) = self.tables.generics.done.get(&key) { return Ok(eid); }
         let display = self.instantiation_display(&def.name, &args);
-        if self.generics.instantiation_trace.iter().any(|(kind, active, _)| *kind == "enum" && *active == key) {
+        if self.tables.generics.instantiation_trace.iter().any(|(kind, active, _)| *kind == "enum" && *active == key) {
             return Err(self.error_at(offset, &format!("'{}' is already being instantiated with these type arguments; the expansion would never finish (instantiated: {})",
                 def.name, self.instantiation_trace(&display))));
         }
-        let active_layouts = self.generics.instantiation_trace.iter().filter(|(kind, _, _)| *kind == "enum").count();
-        if self.enums.len() + active_layouts >= MAX_ENUM_TYPES {
+        let active_layouts = self.tables.generics.instantiation_trace.iter().filter(|(kind, _, _)| *kind == "enum").count();
+        if self.tables.enums.len() + active_layouts >= MAX_ENUM_TYPES {
             return Err(self.error_at(offset, &format!("generic instantiation budget exceeded ({MAX_ENUM_TYPES} enum types) at '{}' (instantiated: {})",
                 def.name, self.instantiation_trace(&display))));
         }
-        self.generics.instantiation_trace.push(("enum", key.clone(), display));
+        self.tables.generics.instantiation_trace.push(("enum", key.clone(), display));
         let variants = (|| {
             let mut variants: Vec<(String, Vec<Type>)> = Vec::new();
             for (vname, fields) in def.variants.iter() {
@@ -150,52 +150,52 @@ impl Parser<'_> {
             }
             Ok(variants)
         })();
-        self.generics.instantiation_trace.pop();
+        self.tables.generics.instantiation_trace.pop();
         let variants = variants?;
         if def.is_copy {
             for (vname, fields) in &variants {
                 for &ty in fields {
-                    if !is_copy_type(ty, self.structs, self.enums) {
+                    if !is_copy_type(ty, self.tables.structs, self.tables.enums) {
                         return Err(self.error_at(offset, &format!(
                             "cannot derive Copy for enum '{}': variant '{}' payload of type {} is not Copy",
-                            def.name, vname, ty.name(self.ctx),
+                            def.name, vname, ty.name(self.tables.ctx),
                         )));
                     }
                 }
             }
         }
-        let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", "));
+        let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "));
         let interned: &'static str = Box::leak(display.into_boxed_str());
-        let eid = self.enums.len();
-        self.enums.push(EnumDef { name: interned, variants, file: def.file, public: def.public, pattern: def.name, aliases: Vec::new(), is_copy: def.is_copy });
-        self.generics.done.insert(key, eid);
+        let eid = self.tables.enums.len();
+        self.tables.enums.push(EnumDef { name: interned, variants, file: def.file, public: def.public, pattern: def.name, aliases: Vec::new(), is_copy: def.is_copy });
+        self.tables.generics.done.insert(key, eid);
         // Method calls on the instantiation resolve through its generic impl
         // block (same machinery as generic structs, ADR-0187/0196).
-        self.generics.enum_origin.insert(eid, (gid, args));
+        self.tables.generics.enum_origin.insert(eid, (gid, args));
         Ok(eid)
     }
 
     /// Look up an existing specialization without allocating layouts or
     /// changing the token cursor during speculative lowering.
     pub(in crate::frontend) fn cached_enum_specialization(&self, name: &str, ranges: &[std::ops::Range<usize>]) -> Option<usize> {
-        let &gid = self.generics.names.get(name)?;
+        let &gid = self.tables.generics.names.get(name)?;
         let arguments = self.shared_specialization_types(ranges)?;
-        self.generics.done.get(&specialization_key(gid, &arguments, self.ctx)).copied()
+        self.tables.generics.done.get(&specialization_key(gid, &arguments, self.tables.ctx)).copied()
     }
 
     pub(in crate::frontend) fn cached_struct_specialization(&self, name: &str, ranges: &[std::ops::Range<usize>]) -> Option<usize> {
-        let &gid = self.generics.struct_names.get(name)?;
+        let &gid = self.tables.generics.struct_names.get(name)?;
         let arguments = self.shared_specialization_types(ranges)?;
-        self.generics.struct_done.get(&specialization_key(gid, &arguments, self.ctx)).copied()
+        self.tables.generics.struct_done.get(&specialization_key(gid, &arguments, self.tables.ctx)).copied()
     }
 
     pub(in crate::frontend) fn shared_specialization_types(&self, ranges: &[std::ops::Range<usize>]) -> Option<Vec<Type>> {
         ranges.iter().map(|range| {
-            let start = self.tokens.partition_point(|token| token.offset < range.start);
-            let end = self.tokens.partition_point(|token| token.offset < range.end);
-            match self.tokens.get(start..end)? {
+            let start = self.cursor.tokens.partition_point(|token| token.offset < range.start);
+            let end = self.cursor.tokens.partition_point(|token| token.offset < range.end);
+            match self.cursor.tokens.get(start..end)? {
                 [Token { kind: Kind::Ident(name), .. }] => {
-                    let ty = self.subst.get(name).copied().or_else(|| match name.as_str() {
+                    let ty = self.sig.subst.get(name).copied().or_else(|| match name.as_str() {
                         "string" => Some(Type::String),
                         "vec" | "Vec" => Some(Type::Vector(PRELUDE_I64_VEC_ELEM_ID)),
                         _ => scalar_type(name),
@@ -206,7 +206,7 @@ impl Parser<'_> {
                 [Token { kind: Kind::LParen, .. }, Token { kind: Kind::RParen, .. }] => Some(Type::Unit),
                 [Token { kind: Kind::Ident(name), .. }, Token { kind: Kind::LBracket, .. },
                  Token { kind: Kind::Ident(element), .. }, Token { kind: Kind::RBracket, .. }]
-                    if (name == "vec" || name == "Vec") && !self.subst.contains_key(name) => match element.as_str() {
+                    if (name == "vec" || name == "Vec") && !self.sig.subst.contains_key(name) => match element.as_str() {
                         "string" => Some(Type::Vector(PRELUDE_STR_VEC_ELEM_ID)),
                         "f64" => Some(Type::Vector(PRELUDE_F64_VEC_ELEM_ID)),
                         _ => None,
@@ -223,23 +223,23 @@ impl Parser<'_> {
     /// this stays stateless.
     pub(in crate::frontend) fn loose_shape_arguments(&self, ranges: &[std::ops::Range<usize>]) -> Option<Vec<ShapeArg>> {
         ranges.iter().map(|range| {
-            let start = self.tokens.partition_point(|token| token.offset < range.start);
-            let end = self.tokens.partition_point(|token| token.offset < range.end);
+            let start = self.cursor.tokens.partition_point(|token| token.offset < range.start);
+            let end = self.cursor.tokens.partition_point(|token| token.offset < range.end);
             self.shape_argument(start, end)
         }).collect()
     }
 
     fn shape_argument(&self, start: usize, end: usize) -> Option<ShapeArg> {
         if start >= end { return None }
-        match &self.tokens.get(start)?.kind {
+        match &self.cursor.tokens.get(start)?.kind {
             Kind::Ident(name) if end == start + 1 => self.shape_value(name),
             Kind::Ident(name) => {
-                if self.tokens.get(start + 1)?.kind != Kind::LBracket
-                    || self.tokens.get(end - 1)?.kind != Kind::RBracket
+                if self.cursor.tokens.get(start + 1)?.kind != Kind::LBracket
+                    || self.cursor.tokens.get(end - 1)?.kind != Kind::RBracket
                 {
                     return None;
                 }
-                let inner = &self.tokens[start + 2..end - 1];
+                let inner = &self.cursor.tokens[start + 2..end - 1];
                 let mut arguments = Vec::new();
                 let mut piece_start = start + 2;
                 let mut depth = 0usize;
@@ -264,7 +264,7 @@ impl Parser<'_> {
                         _ => None,
                     };
                 }
-                let gid = self.generics.struct_names.get(name).copied()?;
+                let gid = self.tables.generics.struct_names.get(name).copied()?;
                 Some(ShapeArg::StructInstance { gid, args: arguments })
             }
             _ => None,
@@ -272,7 +272,7 @@ impl Parser<'_> {
     }
 
     fn shape_value(&self, name: &str) -> Option<ShapeArg> {
-        if let Some(ty) = self.subst.get(name) {
+        if let Some(ty) = self.sig.subst.get(name) {
             return Some(ShapeArg::Value(*ty));
         }
         match name {
@@ -280,8 +280,8 @@ impl Parser<'_> {
             "vec" | "Vec" => Some(ShapeArg::Value(Type::Vector(PRELUDE_I64_VEC_ELEM_ID))),
             _ => scalar_type(name)
                 .map(ShapeArg::Value)
-                .or_else(|| self.struct_names.get(name).copied().map(|sid| ShapeArg::Value(Type::Struct(sid))))
-                .or_else(|| self.enum_names.get(name).copied().map(|id| ShapeArg::Value(Type::Enum(self.enums[id].name, id)))),
+                .or_else(|| self.tables.struct_names.get(name).copied().map(|sid| ShapeArg::Value(Type::Struct(sid))))
+                .or_else(|| self.tables.enum_names.get(name).copied().map(|id| ShapeArg::Value(Type::Enum(self.tables.enums[id].name, id)))),
         }
     }
 
@@ -306,42 +306,42 @@ impl Parser<'_> {
             // pointer interning defers to instantiation (P4.1 — a `Box[T]`
             // stores `*mut T`). Any other pointee re-parses as a concrete
             // pointer from the Star.
-            let star = self.pos;
-            self.pos += 1;
+            let star = self.cursor.pos;
+            self.cursor.pos += 1;
             let mutable = ae_syntax::declaration::pointer_mutability(
-                &self.file, self.source, &self.tokens[self.pos],
+                &self.cursor.file, self.cursor.source, &self.cursor.tokens[self.cursor.pos],
             )?;
-            self.pos += 1;
+            self.cursor.pos += 1;
             if let Kind::Ident(name) = self.current()
                 && let Some(index) = params.iter().position(|p| p == name)
             {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Payload::PointerParam { mutable, param: index });
             }
-            self.pos = star;
+            self.cursor.pos = star;
             return Ok(Payload::Concrete(self.pointer_type()?));
         }
         if let Kind::Ident(name) = self.current() {
             if let Some(index) = params.iter().position(|p| p == name) {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
-            let is_generic_struct = self.generics.struct_names.contains_key(name.as_str());
-            let is_generic_enum = self.generics.names.contains_key(name.as_str());
+            let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
+            let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
-                && self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
-                let gid = if is_generic_struct { self.generics.struct_names[name.as_str()] } else { self.generics.names[name.as_str()] };
-                self.pos += 1; // the name
-                self.pos += 1; // '['
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                let gid = if is_generic_struct { self.tables.generics.struct_names[name.as_str()] } else { self.tables.generics.names[name.as_str()] };
+                self.cursor.pos += 1; // the name
+                self.cursor.pos += 1; // '['
                 let mut args = Vec::new();
                 loop {
                     args.push(self.payload_argument(params)?);
                     if *self.current() != Kind::Comma { break; }
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                 }
                 self.take(Kind::RBracket)?;
-                let index = self.generics.nested_shapes.len();
-                self.generics.nested_shapes.push(NestedShape { gid, is_struct: is_generic_struct, args });
+                let index = self.tables.generics.nested_shapes.len();
+                self.tables.generics.nested_shapes.push(NestedShape { gid, is_struct: is_generic_struct, args });
                 return Ok(Payload::Nested(index));
             }
         }
@@ -353,13 +353,13 @@ impl Parser<'_> {
     fn payload_argument(&mut self, params: &[String]) -> Result<Payload, ae_span::Diagnostic> {
         if let Kind::Ident(name) = self.current() {
             if let Some(index) = params.iter().position(|p| p == name) {
-                self.pos += 1;
+                self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
-            let is_generic_struct = self.generics.struct_names.contains_key(name.as_str());
-            let is_generic_enum = self.generics.names.contains_key(name.as_str());
+            let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
+            let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
-                && self.tokens.get(self.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
                 return self.field_type(params);
             }
         }
@@ -374,11 +374,11 @@ impl Parser<'_> {
             Payload::Concrete(ty) => Ok(*ty),
             Payload::Param(index) => Ok(args[*index]),
             Payload::PointerParam { mutable, param } => {
-                let id = self.ctx.intern_pointee(args[*param]);
+                let id = self.tables.ctx.intern_pointee(args[*param]);
                 Ok(if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
             }
             Payload::Nested(index) => {
-                let shape = self.generics.nested_shapes[*index].clone();
+                let shape = self.tables.generics.nested_shapes[*index].clone();
                 let mut resolved = Vec::new();
                 for arg in &shape.args {
                     resolved.push(self.resolve_payload(arg, args, offset)?);
@@ -388,7 +388,7 @@ impl Parser<'_> {
                     Ok(Type::Struct(sid))
                 } else {
                     let eid = self.instantiate_enum(shape.gid, resolved, offset)?;
-                    Ok(Type::Enum(self.enums[eid].name, eid))
+                    Ok(Type::Enum(self.tables.enums[eid].name, eid))
                 }
             }
         }
@@ -396,24 +396,24 @@ impl Parser<'_> {
 
     // One C layout per (declaration, argument) pair, generated on first use.
     pub(in crate::frontend) fn instantiate_struct(&mut self, gid: usize, args: Vec<Type>, offset: usize) -> Result<usize, ae_span::Diagnostic> {
-        let def = self.generics.struct_defs[gid].clone();
+        let def = self.tables.generics.struct_defs[gid].clone();
         if args.len() != def.params.len() {
             return Err(self.error_at(offset, &format!("'{}' takes {} type argument(s), found {}", def.name, def.params.len(), args.len())));
         }
-        let key = specialization_key(gid, &args, self.ctx);
-        if let Some(&sid) = self.generics.struct_done.get(&key) { return Ok(sid); }
+        let key = specialization_key(gid, &args, self.tables.ctx);
+        if let Some(&sid) = self.tables.generics.struct_done.get(&key) { return Ok(sid); }
         let display = self.instantiation_display(&def.name, &args);
-        if self.generics.instantiation_trace.iter().any(|(kind, active, _)| *kind == "struct" && *active == key) {
+        if self.tables.generics.instantiation_trace.iter().any(|(kind, active, _)| *kind == "struct" && *active == key) {
             return Err(self.error_at(offset, &format!("'{}' is already being instantiated with these type arguments; the expansion would never finish (instantiated: {})",
                 def.name, self.instantiation_trace(&display))));
         }
-        let active_layouts = self.generics.instantiation_trace.iter().filter(|(kind, _, _)| *kind == "struct").count();
-        let user_structs = self.structs.len().saturating_sub(PRELUDE_STRUCT_COUNT);
+        let active_layouts = self.tables.generics.instantiation_trace.iter().filter(|(kind, _, _)| *kind == "struct").count();
+        let user_structs = self.tables.structs.len().saturating_sub(PRELUDE_STRUCT_COUNT);
         if user_structs + active_layouts >= MAX_STRUCT_TYPES {
             return Err(self.error_at(offset, &format!("generic instantiation budget exceeded ({MAX_STRUCT_TYPES} struct types) at '{}' (instantiated: {})",
                 def.name, self.instantiation_trace(&display))));
         }
-        self.generics.instantiation_trace.push(("struct", key.clone(), display));
+        self.tables.generics.instantiation_trace.push(("struct", key.clone(), display));
         let fields = (|| {
             let mut fields: Vec<(String, Type)> = Vec::new();
             for (fname, payload) in def.fields.iter() {
@@ -422,33 +422,33 @@ impl Parser<'_> {
             }
             Ok(fields)
         })();
-        self.generics.instantiation_trace.pop();
+        self.tables.generics.instantiation_trace.pop();
         let fields = fields?;
         if def.is_copy {
             for (fname, ty) in &fields {
-                if !is_copy_type(*ty, self.structs, self.enums) {
+                if !is_copy_type(*ty, self.tables.structs, self.tables.enums) {
                     return Err(self.error_at(offset, &format!(
                         "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
-                        def.name, fname, ty.name(self.ctx),
+                        def.name, fname, ty.name(self.tables.ctx),
                     )));
                 }
             }
-            if self.generics.generic_impls.get(&def.name).is_some_and(|imp| imp.methods.iter().any(|m| m.name == "drop")) {
+            if self.tables.generics.generic_impls.get(&def.name).is_some_and(|imp| imp.methods.iter().any(|m| m.name == "drop")) {
                 return Err(self.error_at(offset, &format!("cannot implement 'drop' for Copy struct '{}'", def.name)));
             }
         }
-        let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", "));
-        let sid = self.structs.len();
-        self.structs.push(StructDef { name: display, fields, file: def.file, public: def.public, repr_c: false, is_copy: def.is_copy, drop_fn: None, drop_returns_unit: false });
-        self.generics.struct_done.insert(key, sid);
+        let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "));
+        let sid = self.tables.structs.len();
+        self.tables.structs.push(StructDef { name: display, fields, file: def.file, public: def.public, repr_c: false, is_copy: def.is_copy, drop_fn: None, drop_returns_unit: false });
+        self.tables.generics.struct_done.insert(key, sid);
         // Remember which declaration and arguments produced this layout, so
         // method calls on the instantiation can resolve through its generic
         // impl block (ADR-0187).
-        self.generics.struct_origin.insert(sid, (gid, args.clone()));
-        if self.generics.generic_impls.get(&def.name).is_some_and(|imp| imp.methods.iter().any(|m| m.name == "drop")) {
+        self.tables.generics.struct_origin.insert(sid, (gid, args.clone()));
+        if self.tables.generics.generic_impls.get(&def.name).is_some_and(|imp| imp.methods.iter().any(|m| m.name == "drop")) {
             let drop_inst = self.instantiate_impl_method(&def.name, "drop", sid, gid, &args, offset)?;
-            self.structs[sid].drop_fn = Some(drop_inst.0);
-            self.structs[sid].drop_returns_unit = drop_inst.2 == Type::Unit;
+            self.tables.structs[sid].drop_fn = Some(drop_inst.0);
+            self.tables.structs[sid].drop_returns_unit = drop_inst.2 == Type::Unit;
         }
         Ok(sid)
     }

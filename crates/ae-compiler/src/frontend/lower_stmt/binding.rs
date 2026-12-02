@@ -24,17 +24,17 @@ impl<'a> Parser<'a> {
                 "'{name}' is a built-in name and cannot be a variable"
             )));
         }
-        if self.struct_names.contains_key(name) {
+        if self.tables.struct_names.contains_key(name) {
             return Err(self.fail(&format!(
                 "'{name}' names a struct and cannot be a variable"
             )));
         }
-        if self.enum_names.contains_key(name) {
+        if self.tables.enum_names.contains_key(name) {
             return Err(self.fail(&format!(
                 "'{name}' names an enum and cannot be a variable"
             )));
         }
-        if self.names.contains_key(name) {
+        if self.bindings.names.contains_key(name) {
             return Err(self.duplicate_binding_error(name));
         }
         // `let v: Type = …` / `var v: Type = …`: the annotation is a
@@ -52,8 +52,8 @@ impl<'a> Parser<'a> {
             }
             None => None,
         };
-        let slot = self.next_var;
-        self.next_var += 1;
+        let slot = self.bindings.next_var;
+        self.bindings.next_var += 1;
         let def = self.resolved_definition(
             self.resolved_expressions()
                 .scalar_definitions
@@ -100,7 +100,7 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 let (statement, bound_ty) = self.propagate_statement(value, call_ty, Some(slot))?;
-                self.pos += 1;
+                self.cursor.pos += 1;
                 self.take(Kind::Semi)?;
                 let Some(bound_ty) = bound_ty else {
                     return Err(self.fail(
@@ -113,7 +113,7 @@ impl<'a> Parser<'a> {
             {
                 if elements.is_empty() {
                     self.seek_scalar_offset(initializer.range.start);
-                    self.pos += 1;
+                    self.cursor.pos += 1;
                     return Err(self.fail("array must contain at least one element"));
                 }
                 let mut values = Vec::with_capacity(elements.len());
@@ -136,8 +136,8 @@ impl<'a> Parser<'a> {
                             self.seek_scalar_offset(element.range.end);
                             return Err(self.fail(&format!(
                                 "array elements must have the same type: expected {}, found {}",
-                                expected.name(self.ctx),
-                                ty.name(self.ctx)
+                                expected.name(self.tables.ctx),
+                                ty.name(self.tables.ctx)
                             )));
                         }
                         _ => {}
@@ -145,7 +145,7 @@ impl<'a> Parser<'a> {
                     values.push(value);
                 }
                 let elem_ty = elem_ty.expect("non-empty array literal");
-                let ty = Type::ArrayOf(self.ctx.intern_array_elem(elem_ty), elements.len());
+                let ty = Type::ArrayOf(self.tables.ctx.intern_array_elem(elem_ty), elements.len());
                 (Statement::Array(slot, values, elem_ty), ty)
             } else if let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)) =
                 &initializer.kind
@@ -160,7 +160,7 @@ impl<'a> Parser<'a> {
                 // each one from the source binding.
                 self.seek_scalar_offset(initializer.range.start);
                 let (line, column) = self.position();
-                let elem_ty = self.ctx.array_elem(elem_id);
+                let elem_ty = self.tables.ctx.array_elem(elem_id);
                 let values = (0..len)
                     .map(|index| {
                         Expr::Index(
@@ -196,7 +196,7 @@ impl<'a> Parser<'a> {
                         && let Expr::Variable(source, ..) = &value
                     {
                         self.check_variable_move(*source)?;
-                        self.moved.insert(*source);
+                        self.legacy_borrow.moved.insert(*source);
                     }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
                     values.push(value);
@@ -204,10 +204,10 @@ impl<'a> Parser<'a> {
                 let elem = match (element_type, annotation) {
                     // `let v: vec[f64] = vec[];` names the empty
                     // literal's element type.
-                    (None, Some(Type::Vector(id))) => self.ctx.vector_elem(id),
+                    (None, Some(Type::Vector(id))) => self.tables.ctx.vector_elem(id),
                     (element, _) => element.unwrap_or(Type::Int(IntTy::I64)),
                 };
-                let ty = Type::Vector(self.ctx.intern_vector_elem(elem));
+                let ty = Type::Vector(self.tables.ctx.intern_vector_elem(elem));
                 (Statement::Declare(slot, Expr::VecLit(values, ty, line, column)), ty)
             } else {
                 // `let x: i64 = make();` — the annotation supplies the
@@ -215,13 +215,13 @@ impl<'a> Parser<'a> {
                 // cursor for the ordinary path when the shape does not
                 // qualify: instantiating a generic parses its body and
                 // moves `pos` to the declaration site.
-                let saved_pos = self.pos;
+                let saved_pos = self.cursor.pos;
                 let annotated = match annotation {
                     Some(ann) => self.lower_annotation_generic_call(initializer, ann, slots)?,
                     None => None,
                 };
                 if annotated.is_none() {
-                    self.pos = saved_pos;
+                    self.cursor.pos = saved_pos;
                 }
                 let (value, ty) = if let Some(pair) = annotated {
                     self.seek_scalar_offset(initializer.range.end);
@@ -238,7 +238,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(initializer.range.end);
                     if mutable
                         && let Expr::ClosureLit(cid) = expr
-                        && !self.generics.closures[cid].mut_captures.is_empty()
+                        && !self.tables.generics.closures[cid].mut_captures.is_empty()
                     {
                         let (struct_lit, env_info) = self.materialize_closure_struct_lit(
                             cid,
@@ -251,10 +251,10 @@ impl<'a> Parser<'a> {
                         (expr, cty)
                     }
                 } else {
-                    let previous_probe = self.field_move_probe;
-                    self.field_move_probe = true;
+                    let previous_probe = self.legacy_borrow.field_move_probe;
+                    self.legacy_borrow.field_move_probe = true;
                     let lowered = self.lower_scalar_body_expression(initializer, slots);
-                    self.field_move_probe = previous_probe;
+                    self.legacy_borrow.field_move_probe = previous_probe;
                     let lowered = lowered?;
                     self.seek_scalar_offset(initializer.range.end);
                     lowered
@@ -277,7 +277,7 @@ impl<'a> Parser<'a> {
                                 &path,
                                 initializer.range.start,
                             )?;
-                            self.partial_moves.record_path(source, &path);
+                            self.legacy_borrow.partial_moves.record_path(source, &path);
                             Some(FieldMove { source, path })
                         }
                         None => {
@@ -310,7 +310,7 @@ impl<'a> Parser<'a> {
                     && let Expr::Variable(source, ..) = &value
                 {
                     self.check_variable_move(*source)?;
-                    self.moved.insert(*source);
+                    self.legacy_borrow.moved.insert(*source);
                 }
                 // Views borrow their base: `let w = v[0];` registers the vector so a
                 // later `pop(v)`/`push(v, ..)` is rejected while `w` can
@@ -367,10 +367,10 @@ impl<'a> Parser<'a> {
             (None, _) => ty,
         };
         slots.insert(def, (slot, ty));
-        self.names.insert(name.clone(), (slot, mutable, ty));
-        self.binding_ranges.insert(slot, name_range.clone());
+        self.bindings.names.insert(name.clone(), (slot, mutable, ty));
+        self.bindings.binding_ranges.insert(slot, name_range.clone());
         if self.is_owned(ty) {
-            self.scopes
+            self.bindings.scopes
                 .last_mut()
                 .expect("block scope")
                 .push((slot, ty));

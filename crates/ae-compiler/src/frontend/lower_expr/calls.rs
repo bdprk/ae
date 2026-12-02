@@ -87,25 +87,25 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.end);
                 return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
             }
-            return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.ctx))));
+            return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.tables.ctx))));
         };
-        if self.ctx.deprecated_fns.contains(name)
-            && self.ctx.warned_deprecated.insert(name.clone())
+        if self.tables.ctx.deprecated_fns.contains(name)
+            && self.tables.ctx.warned_deprecated.insert(name.clone())
         {
             eprintln!("ae: warning: '{name}' is deprecated");
         }
-        if self.ctx.unstable_fns.contains(name)
-            && self.ctx.warned_unstable.insert(name.clone())
+        if self.tables.ctx.unstable_fns.contains(name)
+            && self.tables.ctx.warned_unstable.insert(name.clone())
         {
             eprintln!("ae: warning: '{name}' is unstable and outside the 1.0 compatibility promise");
         }
-        let signature = match self.functions.get(name).cloned() {
+        let signature = match self.tables.functions.get(name).cloned() {
             Some(signature) => signature,
             // A bare call infers direct value parameters (and the
             // existing Callable-bound shapes). Without enough
             // evidence, keep the explicit-type-argument remedy.
-            None if self.generics.fn_names.contains_key(name) => {
-                let gid = self.generics.fn_names[name];
+            None if self.tables.generics.fn_names.contains_key(name) => {
+                let gid = self.tables.generics.fn_names[name];
                 if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, callee.range.start, arguments, slots)? {
                     self.seek_scalar_offset(expression.range.end);
                     return Ok((call_expr, call_ret));
@@ -117,11 +117,11 @@ impl<'a> Parser<'a> {
             // the concrete impl, so the call stays monomorphized.
             None => self.resolve_trait_call(name, callee.range.start)?,
         };
-        if signature.file != self.file && !signature.public {
+        if signature.file != self.cursor.file && !signature.public {
             // The typed route's import visibility rule.
             return Err(self.error_at(callee.range.start, &format!("function '{name}' is private to {} (mark it 'pub' to export it)", signature.file)));
         }
-        if (signature.extern_c || self.ctx.is_unsafe_fn(signature.id)) && self.unsafe_depth == 0 {
+        if (signature.extern_c || self.tables.ctx.is_unsafe_fn(signature.id)) && self.guards.unsafe_depth == 0 {
             return Err(self.error_at(callee.range.start, &format!("call to unsafe function '{name}' requires 'unsafe'")).with_code("E0701"));
         }
                         let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
@@ -149,25 +149,25 @@ impl<'a> Parser<'a> {
         let mut lowered = None;
         if arguments.len() == 1
             && let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind
-            && !self.struct_names.contains_key(name)
-            && !self.enum_names.contains_key(name)
-            && !self.generics.struct_names.contains_key(name)
-            && !self.generics.names.contains_key(name)
-            && let Some(&(slot, _, ty)) = self.names.get(name)
+            && !self.tables.struct_names.contains_key(name)
+            && !self.tables.enum_names.contains_key(name)
+            && !self.tables.generics.struct_names.contains_key(name)
+            && !self.tables.generics.names.contains_key(name)
+            && let Some(&(slot, _, ty)) = self.bindings.names.get(name)
             && matches!(ty, Type::ArrayOf(..) | Type::Vector(_) | Type::VectorRef(_))
         {
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 self.seek_scalar_offset(base.range.start);
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot,
                 )));
             }
-            let start = self.tokens.partition_point(|token| token.offset < arguments[0].start);
-            if let Ok((index, _)) = ae_syntax::expression::parse_expression_tokens(&self.file, self.source, &self.tokens, start, false) {
+            let start = self.cursor.tokens.partition_point(|token| token.offset < arguments[0].start);
+            if let Ok((index, _)) = ae_syntax::expression::parse_expression_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, start, false) {
                 self.seek_scalar_offset(index.range.start);
                 let index_position = self.position();
                 let index_value = match &index.kind {
-                    ExpressionKind::Atom(Kind::Ident(bound)) => self.names.get(bound).map(|&(id, _, ity)| (Expr::Variable(id, ity, index_position.0, index_position.1), ity)),
+                    ExpressionKind::Atom(Kind::Ident(bound)) => self.bindings.names.get(bound).map(|&(id, _, ity)| (Expr::Variable(id, ity, index_position.0, index_position.1), ity)),
                     ExpressionKind::Atom(Kind::Number(value)) => Some((Expr::Number(*value), Type::Int(IntTy::I64))),
                     _ => None,
                 };
@@ -180,15 +180,15 @@ impl<'a> Parser<'a> {
                     let (line, column) = self.position();
                     lowered = Some(match ty {
                         Type::ArrayOf(elem_id, len) => {
-                            let elem_ty = self.ctx.array_elem(elem_id);
+                            let elem_ty = self.tables.ctx.array_elem(elem_id);
                             (Expr::Index(slot, len, Box::new(index_value), line, column, elem_ty), elem_ty)
                         }
                         Type::Slice(id) | Type::SliceMut(id) => {
-                            let element = self.ctx.slice_elem(id);
-                            (Expr::SliceIndex(slot, Box::new(index_value), line, column, element), vector_element_read_type(element, self.structs))
+                            let element = self.tables.ctx.slice_elem(id);
+                            (Expr::SliceIndex(slot, Box::new(index_value), line, column, element), vector_element_read_type(element, self.tables.structs))
                         }
                         Type::Vector(id) | Type::VectorRef(id) => {
-                            let element = self.ctx.vector_elem(id);
+                            let element = self.tables.ctx.vector_elem(id);
                             let borrowed = matches!(ty, Type::VectorRef(_));
                             if element == Type::String {
                                 (Expr::StrVecIndex(slot, Box::new(index_value), line, column, borrowed), Type::StrView)
@@ -197,7 +197,7 @@ impl<'a> Parser<'a> {
                                 // outer vector keeps the storage.
                                 (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::VectorRef(inner))
                             } else if let Type::Struct(sid) = element
-                                && !self.structs[sid].is_copy {
+                                && !self.tables.structs[sid].is_copy {
                                 // An owned struct element reads as a
                                 // borrow; a Copy struct stays a value.
                                 (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::StructRef(sid))
@@ -240,16 +240,16 @@ impl<'a> Parser<'a> {
             && name == "null"
             && type_arguments.len() == 1
         {
-            let spelling = self.source.get(type_arguments[0].clone())
+            let spelling = self.cursor.source.get(type_arguments[0].clone())
                 .ok_or_else(|| self.error_at(type_arguments[0].start, "cannot read the null pointer's pointee type"))?
                 .trim().to_owned();
-            let pointee_ty = self.subst.get(spelling.as_str()).copied()
+            let pointee_ty = self.sig.subst.get(spelling.as_str()).copied()
                 .or_else(|| super::types::scalar_type(&spelling))
                 .or_else(|| (spelling == "string").then_some(Type::String))
-                .or_else(|| self.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
-                .or_else(|| self.enum_names.get(&spelling).map(|&eid| Type::Enum(self.enums[eid].name, eid)))
+                .or_else(|| self.tables.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
+                .or_else(|| self.tables.enum_names.get(&spelling).map(|&eid| Type::Enum(self.tables.enums[eid].name, eid)))
                 .ok_or_else(|| self.error_at(type_arguments[0].start, &format!("'ptr::null' needs a pointee type; '{spelling}' is not one")))?;
-            let id = self.ctx.intern_pointee(pointee_ty);
+            let id = self.tables.ctx.intern_pointee(pointee_ty);
             self.seek_scalar_offset(expression.range.end);
             let (line, column) = self.position();
             return Ok((Expr::PtrNull(id, line, column), Type::PtrMut(id)));
@@ -261,12 +261,12 @@ impl<'a> Parser<'a> {
         // repr(C) layout: cursor on the `[` for the shared reader.
         if matches!(name.as_str(), "c_size_of" | "c_align_of" | "c_offset_of") {
             self.seek_scalar_offset(base.range.start);
-            self.pos += 1;
+            self.cursor.pos += 1;
             let (value, ty) = self.c_layout_expr(name, arguments.first())?;
             self.seek_scalar_offset(expression.range.end);
             return Ok((value, ty));
         }
-        let Some(&gid) = self.generics.fn_names.get(name) else {
+        let Some(&gid) = self.tables.generics.fn_names.get(name) else {
             return Err(self.error_at(base.range.start, &format!("'{name}' is not a generic function")));
         };
         // An explicit generic call: the type arguments choose the
@@ -276,7 +276,7 @@ impl<'a> Parser<'a> {
         self.seek_scalar_offset(base.range.start);
         // `seek_scalar_offset` lands on the name; the type
         // argument reader starts at the `[` that follows.
-        self.pos += 1;
+        self.cursor.pos += 1;
         let type_args = self.generic_call_type_arguments(base.range.start)?;
         let (id, params, ret) = self.instantiate_fn(gid, type_args, base.range.start)?;
         // The argument list follows the type arguments; lower it
@@ -305,18 +305,18 @@ impl<'a> Parser<'a> {
         // A call on a closure value: the typed machinery reads the
         // captured slots at the call site (the leading arguments)
         // and parses the visible argument list.
-        if matches!(self.names.get(name), Some(&(_, _, Type::Closure(_)))) {
+        if matches!(self.bindings.names.get(name), Some(&(_, _, Type::Closure(_)))) {
             self.seek_scalar_offset(callee.range.end);
             let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
             self.seek_scalar_offset(expression.range.end);
             return Ok(Some((value, ty)));
         }
-        if let Some(&(slot, mutable, ty)) = self.names.get(name)
+        if let Some(&(slot, mutable, ty)) = self.bindings.names.get(name)
             && let Type::Struct(env_sid) | Type::StructRef(env_sid) | Type::StructMut(env_sid) = ty
-            && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
+            && let Some(env) = self.tables.generics.closure_envs.get(&env_sid).cloned()
         {
             self.seek_scalar_offset(callee.range.start);
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                     slot,
@@ -324,9 +324,9 @@ impl<'a> Parser<'a> {
             }
             let (line, column) = self.position();
             let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
-            let consume_once = env.kind == CallableKind::FnOnce || self.fn_once_slots.contains(&slot);
+            let consume_once = env.kind == CallableKind::FnOnce || self.sig.fn_once_slots.contains(&slot);
             if consume_once {
-                self.moved.insert(slot);
+                self.legacy_borrow.moved.insert(slot);
             }
             let env_arg = match env.kind {
                 CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
@@ -347,17 +347,17 @@ impl<'a> Parser<'a> {
         }
         // A call through a function-typed value: the binding's
         // slot names the pointer the caller passed (ADR-0189).
-        if let Some(&(slot, _, Type::Fn(sig))) = self.names.get(name) {
-            if self.moved.contains(&slot) {
+        if let Some(&(slot, _, Type::Fn(sig))) = self.bindings.names.get(name) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                     slot,
                 )));
             }
-            if self.fn_once_slots.contains(&slot) {
-                self.moved.insert(slot);
+            if self.sig.fn_once_slots.contains(&slot) {
+                self.legacy_borrow.moved.insert(slot);
             }
-            let (params, ret) = self.ctx.fn_sig(sig);
+            let (params, ret) = self.tables.ctx.fn_sig(sig);
             // Borrow arguments forwarded through a function value:
             // the shared argument lowering already applies the
             // classify rules and the statement-scoped borrow
@@ -379,7 +379,7 @@ impl<'a> Parser<'a> {
                 let mut borrows: Vec<(usize, String, usize, bool)> = Vec::new();
                 for argument in arguments {
                     if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
-                        && let Some(&(argument_slot, ..)) = self.names.get(name) {
+                        && let Some(&(argument_slot, ..)) = self.bindings.names.get(name) {
                             if let Some((_, earlier_name, earlier_at, earlier_mutable)) = borrows.iter().find(|(slot, ..)| *slot == argument_slot) {
                                 let (subject, at) = if *earlier_name == *name {
                                     (name.clone(), name_range.start)
@@ -425,8 +425,8 @@ impl<'a> Parser<'a> {
         let type_name = match &base.kind {
             ExpressionKind::Atom(Kind::Ident(name)) => {
                 if name == "Self" {
-                    match self.impl_self {
-                        Some(Type::Struct(sid)) => self.structs[sid].name.clone(),
+                    match self.sig.impl_self {
+                        Some(Type::Struct(sid)) => self.tables.structs[sid].name.clone(),
                         Some(Type::Enum(name, _)) => name.to_owned(),
                         _ => return Ok(None),
                     }
@@ -439,12 +439,12 @@ impl<'a> Parser<'a> {
             // instance method supplies the signature.
             _ => return Ok(self.lower_shared_generic_associated_call(base, method, arguments, expression)),
         };
-        let public = if let Some(&sid) = self.struct_names.get(&type_name) {
-            let def = &self.structs[sid];
-            def.public || def.file == self.file || def.file == PRELUDE
-        } else if let Some(&eid) = self.enum_names.get(&type_name) {
-            let def = &self.enums[eid];
-            def.public || def.file == self.file || def.file == PRELUDE
+        let public = if let Some(&sid) = self.tables.struct_names.get(&type_name) {
+            let def = &self.tables.structs[sid];
+            def.public || def.file == self.cursor.file || def.file == PRELUDE
+        } else if let Some(&eid) = self.tables.enum_names.get(&type_name) {
+            let def = &self.tables.enums[eid];
+            def.public || def.file == self.cursor.file || def.file == PRELUDE
         } else {
             return Ok(None);
         };
@@ -452,7 +452,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         let key = format!("{type_name}#{method}");
-        match self.generics.inherent.get(&key).cloned() {
+        match self.tables.generics.inherent.get(&key).cloned() {
             Some(def) if def.receiver.is_some() => Err(self.error_at(callee.range.start, &format!(
                 "'{type_name}::{method}' takes a receiver; call it as 'value.{method}(...)' instead"))),
             Some(def) if !def.signature.public => Ok(None),
@@ -471,7 +471,7 @@ impl<'a> Parser<'a> {
                 // The typed route's missing-associated-function diagnostic
                 // lists the type's impl entries, receiver-bearing ones too.
                 let prefix = format!("{type_name}#");
-                let mut names: Vec<String> = self.generics.inherent.keys()
+                let mut names: Vec<String> = self.tables.generics.inherent.keys()
                     .filter_map(|entry| entry.strip_prefix(&prefix).map(str::to_owned))
                     .collect();
                 names.sort();
@@ -510,25 +510,25 @@ impl<'a> Parser<'a> {
         };
         let shapes = self.loose_shape_arguments(&type_ranges)?;
         let type_args: Vec<Type> = shapes.iter().map(|shape| self.shape_type(shape, base.range.start)).collect::<Option<_>>()?;
-        let instance = if let Some(&gid) = self.generics.struct_names.get(&gname) {
+        let instance = if let Some(&gid) = self.tables.generics.struct_names.get(&gname) {
             let sid = match self.cached_struct_specialization(&gname, &type_ranges) {
                 Some(sid) => sid,
                 None => self.instantiate_struct(gid, type_args.clone(), base.range.start).ok()?,
             };
-            let (origin_gid, origin_args) = self.generics.struct_origin.get(&sid).cloned()?;
-            let gimpl = self.generics.generic_impls.get(&gname)?.clone();
+            let (origin_gid, origin_args) = self.tables.generics.struct_origin.get(&sid).cloned()?;
+            let gimpl = self.tables.generics.generic_impls.get(&gname)?.clone();
             let method_def = gimpl.methods.iter().find(|entry| entry.name == method)?.clone();
             if method_def.receiver.is_some() {
                 return None;
             }
             self.instantiate_impl_method(&gname, method, sid, origin_gid, &origin_args, base.range.start).ok()?
-        } else if let Some(&gid) = self.generics.names.get(&gname) {
+        } else if let Some(&gid) = self.tables.generics.names.get(&gname) {
             let eid = match self.cached_enum_specialization(&gname, &type_ranges) {
                 Some(eid) => eid,
                 None => self.instantiate_enum(gid, type_args.clone(), base.range.start).ok()?,
             };
-            let (origin_gid, origin_args) = self.generics.enum_origin.get(&eid).cloned()?;
-            let gimpl = self.generics.generic_impls.get(&gname)?.clone();
+            let (origin_gid, origin_args) = self.tables.generics.enum_origin.get(&eid).cloned()?;
+            let gimpl = self.tables.generics.generic_impls.get(&gname)?.clone();
             let method_def = gimpl.methods.iter().find(|entry| entry.name == method)?.clone();
             if method_def.receiver.is_some() {
                 return None;
@@ -569,18 +569,18 @@ impl<'a> Parser<'a> {
             (_, Type::Closure(cid)) => cid,
             _ => return Ok((expr, actual)),
         };
-        let def = &self.generics.closures[cid];
+        let def = &self.tables.generics.closures[cid];
         if !def.value_captures.is_empty() || !def.borrow_captures.is_empty() {
             return Err(self.fail("a closure with captures cannot be passed as a function value; make it parameter-only or bind its inputs as arguments"));
         }
-        let (params, returns) = self.ctx.fn_sig(sig);
+        let (params, returns) = self.tables.ctx.fn_sig(sig);
         if def.params != params || def.ret != returns {
             let got = format!(
                 "fn({}) -> {}",
-                def.params.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", "),
-                def.ret.name(self.ctx),
+                def.params.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "),
+                def.ret.name(self.tables.ctx),
             );
-            return Err(self.fail(&format!("{context}: expected {}, found {got}", expected.name(self.ctx))));
+            return Err(self.fail(&format!("{context}: expected {}, found {got}", expected.name(self.tables.ctx))));
         }
         Ok((Expr::FnRef(def.fn_id, sig), expected))
     }
@@ -593,7 +593,7 @@ impl<'a> Parser<'a> {
         arguments: &[ae_syntax::expression::Expression],
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<(Vec<Argument>, Type), ae_span::Diagnostic> {
-        let (params, ret) = self.ctx.fn_sig(sig);
+        let (params, ret) = self.tables.ctx.fn_sig(sig);
         let mut args = Vec::with_capacity(arguments.len());
         for (index, argument) in arguments.iter().enumerate() {
             self.seek_scalar_offset(argument.range.start);
@@ -612,7 +612,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(argument.range.end);
                     return Err(self.fail(&format!(
                         "argument must be a string or string view, found {}",
-                        actual.name(self.ctx)
+                        actual.name(self.tables.ctx)
                     )));
                 }
                 args.push(Argument::View(value));
@@ -622,7 +622,7 @@ impl<'a> Parser<'a> {
             if self.is_owned(actual)
                 && let Expr::Variable(source, ..) = &value
             {
-                self.moved.insert(*source);
+                self.legacy_borrow.moved.insert(*source);
             }
             args.push(Argument::Value(value));
         }

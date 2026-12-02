@@ -77,7 +77,7 @@ impl<'a> Parser<'a> {
             // may be live in the statement, and the callee writes through the
             // fat pointer.
             if let Type::SliceMut(wanted) = expected {
-                let wanted_elem = self.ctx.slice_elem(wanted);
+                let wanted_elem = self.tables.ctx.slice_elem(wanted);
                 let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range, fields, index } = &argument.kind else {
                     self.seek_scalar_offset(argument.range.end);
                     return Err(self.fail("a mutable slice argument is written '&mut name'"));
@@ -92,12 +92,12 @@ impl<'a> Parser<'a> {
                 }
                 // `&mut name[start..end]` windows the exclusive borrow; a single
                 // element is not a slice.
-                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.tokens, index));
+                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
                 if index.is_some() && range_bounds.is_none() {
                     self.seek_scalar_offset(argument.range.start);
                     return Err(self.fail("a single element is not a mutable slice; write '&mut name[start..end]'"));
                 }
-                let &(slot, binding_mutable, actual) = self.names.get(borrowed).ok_or_else(|| {
+                let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
                 // Forwarding a mutable slice deeper would need a cross-frame
@@ -110,12 +110,12 @@ impl<'a> Parser<'a> {
                 if !binding_mutable {
                     return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                 }
-                if self.moved.contains(&slot) {
+                if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
                 let matches_element = match actual {
-                    Type::Vector(id) => self.ctx.vector_elem(id) == wanted_elem,
+                    Type::Vector(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
                     _ => false,
                 };
                 if !matches_element {
@@ -125,9 +125,9 @@ impl<'a> Parser<'a> {
                     if !self.only_view_borrows_active(slot) {
                         return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")));
                     }
-                    self.deferred_write_conflicts.push((slot, name_range.start, borrowed.clone(), "mutate", None));
+                    self.legacy_borrow.deferred_write_conflicts.push((slot, name_range.start, borrowed.clone(), "mutate", None));
                 }
-                self.mut_borrows.push((slot, self.scopes.len()));
+                self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
                 if let Some((start_range, end_range)) = range_bounds {
                     if start_range.is_empty() || end_range.is_empty() {
                         self.seek_scalar_offset(argument.range.start);
@@ -149,15 +149,15 @@ impl<'a> Parser<'a> {
             // array binding, forwards a slice parameter, or names a sub-range
             // of any of the three (`&v[a..b]`, ADR-0236 rungs 1-3).
             if let Type::Slice(wanted) = expected {
-                let wanted_elem = self.ctx.slice_elem(wanted);
+                let wanted_elem = self.tables.ctx.slice_elem(wanted);
                 if let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind
-                    && let Some(&(slot, _, actual @ Type::Slice(_))) = self.names.get(name)
+                    && let Some(&(slot, _, actual @ Type::Slice(_))) = self.bindings.names.get(name)
                 {
-                    if self.moved.contains(&slot) {
+                    if self.legacy_borrow.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot)));
                     }
-                    if let Type::Slice(found) = actual && self.ctx.slice_elem(found) != wanted_elem {
+                    if let Type::Slice(found) = actual && self.tables.ctx.slice_elem(found) != wanted_elem {
                         return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                     }
                     self.seek_scalar_offset(argument.range.start);
@@ -179,22 +179,22 @@ impl<'a> Parser<'a> {
                 }
                 // `&name[start..end]` is a sub-slice; a single `&name[index]`
                 // borrows one element and is not a slice source.
-                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.tokens, index));
+                let range_bounds = index.as_ref().and_then(|index| ae_syntax::expression::split_range_argument(&self.cursor.tokens, index));
                 if index.is_some() && range_bounds.is_none() {
                     self.seek_scalar_offset(argument.range.start);
                     return Err(self.fail("a slice argument borrows a whole vector or array; element slices are not supported yet"));
                 }
-                let &(slot, _, actual) = self.names.get(borrowed).ok_or_else(|| {
+                let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
-                if self.moved.contains(&slot) {
+                if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
                 let matches_element = match actual {
-                    Type::Vector(id) | Type::VectorRef(id) => self.ctx.vector_elem(id) == wanted_elem,
-                    Type::ArrayOf(id, _) => self.ctx.array_elem(id) == wanted_elem,
-                    Type::Slice(id) => self.ctx.slice_elem(id) == wanted_elem,
+                    Type::Vector(id) | Type::VectorRef(id) => self.tables.ctx.vector_elem(id) == wanted_elem,
+                    Type::ArrayOf(id, _) => self.tables.ctx.array_elem(id) == wanted_elem,
+                    Type::Slice(id) => self.tables.ctx.slice_elem(id) == wanted_elem,
                     _ => false,
                 };
                 if !matches_element {
@@ -208,7 +208,7 @@ impl<'a> Parser<'a> {
                     let start = self.lower_slice_bound(start_range, slots)?;
                     let end = self.lower_slice_bound(end_range, slots)?;
                     if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                        self.call_borrows.push((slot, self.scopes.len()));
+                        self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
                     }
                     self.seek_scalar_offset(argument.range.start);
                     let (line, column) = self.position();
@@ -216,7 +216,7 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
-                    self.call_borrows.push((slot, self.scopes.len()));
+                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
                 }
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
@@ -241,7 +241,7 @@ impl<'a> Parser<'a> {
             if matches!(expected, Type::StrView) {
                 if !matches!(actual, Type::String | Type::StrView) {
                     self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail(&format!("argument must be a string or string view, found {}", actual.name(self.ctx))));
+                    return Err(self.fail(&format!("argument must be a string or string view, found {}", actual.name(self.tables.ctx))));
                 }
                 args.push(Argument::View(value));
                 continue;
@@ -262,7 +262,7 @@ impl<'a> Parser<'a> {
                     if !checked_self {
                         self.check_variable_move(*slot)?;
                     }
-                    self.moved.insert(*slot);
+                    self.legacy_borrow.moved.insert(*slot);
                 }
             args.push(Argument::Value(value));
         }
@@ -289,10 +289,10 @@ impl<'a> Parser<'a> {
             // `for` element view) forwards its pointer unchanged: the
             // argument is the binding itself, not `&binding`.
             if let ExpressionKind::Atom(Kind::Ident(borrowed)) = &argument.kind
-                && let Some(&(slot, _, actual)) = self.names.get(borrowed)
+                && let Some(&(slot, _, actual)) = self.bindings.names.get(borrowed)
                 && matches!(super::declarations::CallBorrow::classify(expected, actual), Some(super::declarations::CallBorrow::Forward))
             {
-                if self.moved.contains(&slot) {
+                if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
@@ -334,10 +334,10 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(name_range.start);
                     return Err(self.fail("a place borrow is read-only; '&mut name.field'/'&mut name[index]' is not supported yet"));
                 }
-                let &(slot, _, actual) = self.names.get(borrowed).ok_or_else(|| {
+                let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
-                if self.moved.contains(&slot) {
+                if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
@@ -350,12 +350,12 @@ impl<'a> Parser<'a> {
                         Type::Struct(sid) | Type::StructMut(sid) | Type::StructRef(sid) => sid,
                         other => {
                             return Err(self.error_at(field_range.start, &format!(
-                                "only a struct has fields, found {}", other.name(self.ctx),
+                                "only a struct has fields, found {}", other.name(self.tables.ctx),
                             )));
                         }
                     };
-                    let fty = field_ty_in(sid, field, self.structs).ok_or_else(|| {
-                        self.error_at(field_range.start, &format!("struct '{}' has no field '{field}'", self.structs[sid].name))
+                    let fty = field_ty_in(sid, field, self.tables.structs).ok_or_else(|| {
+                        self.error_at(field_range.start, &format!("struct '{}' has no field '{field}'", self.tables.structs[sid].name))
                     })?;
                     place = Expr::Field(Box::new(place), field.clone(), fty);
                     ty = fty;
@@ -365,16 +365,16 @@ impl<'a> Parser<'a> {
                     // `&[T]` slice: indexing reads the storage the lender
                     // owns (ADR-0236 rung 2 borrows one slice element).
                     let (element, is_slice) = match ty {
-                        Type::Vector(id) | Type::VectorRef(id) => (self.ctx.vector_elem(id), false),
-                        Type::Slice(id) | Type::SliceMut(id) => (self.ctx.slice_elem(id), true),
+                        Type::Vector(id) | Type::VectorRef(id) => (self.tables.ctx.vector_elem(id), false),
+                        Type::Slice(id) | Type::SliceMut(id) => (self.tables.ctx.slice_elem(id), true),
                         other => {
                             return Err(self.error_at(name_range.start, &format!(
-                                "'&{borrowed}...' needs a vector place to index, found {}", other.name(self.ctx),
+                                "'&{borrowed}...' needs a vector place to index, found {}", other.name(self.tables.ctx),
                             )));
                         }
                     };
-                    let start = self.tokens.partition_point(|token| token.offset < index_range.start);
-                    let Ok((index_expression, _)) = ae_syntax::expression::parse_expression_tokens(&self.file, self.source, &self.tokens, start, false) else {
+                    let start = self.cursor.tokens.partition_point(|token| token.offset < index_range.start);
+                    let Ok((index_expression, _)) = ae_syntax::expression::parse_expression_tokens(&self.cursor.file, self.cursor.source, &self.cursor.tokens, start, false) else {
                         return Err(self.error_at(index_range.start, "invalid index expression"));
                     };
                     self.seek_scalar_offset(index_range.start);
@@ -402,12 +402,12 @@ impl<'a> Parser<'a> {
                     let shape = if ty == Type::String { Type::StrView } else { ty };
                     return Err(self.fail(&format!(
                         "argument must be {}, found {}",
-                        expected.name(self.ctx),
-                        shape.name(self.ctx),
+                        expected.name(self.tables.ctx),
+                        shape.name(self.tables.ctx),
                     )));
                 }
                 if !self.is_borrowed(slot) {
-                    self.call_borrows.push((slot, self.scopes.len()));
+                    self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
                 }
                 args.push(Argument::Value(Expr::BorrowAs(Box::new(place), false, line, column)));
                 return Ok(());
@@ -417,7 +417,7 @@ impl<'a> Parser<'a> {
                 return Err(self.fail("this parameter borrows mutably; write the argument as '&mut name'"));
             }
             self.seek_scalar_offset(argument.range.end);
-            let &(slot, binding_mutable, actual) = self.names.get(borrowed).ok_or_else(|| {
+            let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                 self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
             })?;
             let Some(borrow) = super::declarations::CallBorrow::classify(expected, actual) else {
@@ -425,20 +425,20 @@ impl<'a> Parser<'a> {
                     Type::VectorRef(id) => Type::Vector(id),
                     _ => expected,
                 };
-                return Err(self.fail(&format!("argument must be {}, found {}", shape.name(self.ctx), actual.name(self.ctx))));
+                return Err(self.fail(&format!("argument must be {}, found {}", shape.name(self.tables.ctx), actual.name(self.tables.ctx))));
             };
-            if self.moved.contains(&slot) {
+            if self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
             }
             match (expected, borrow) {
                 (Type::StructRef(_), super::declarations::CallBorrow::Struct { address }) => {
-                    if self.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
+                    if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
                         return Err(self.fail(&format!("cannot borrow '{borrowed}' while it is mutably borrowed in this statement")));
                     }
                     // The borrow lives only as long as this call.
                     if !self.is_borrowed(slot) {
-                        self.call_borrows.push((slot, self.scopes.len()));
+                        self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
                     }
                     args.push(Argument::Borrow(slot, address));
                 }
@@ -461,9 +461,9 @@ impl<'a> Parser<'a> {
                         // The conflict points at the borrowed name, the token the
                         // typed parser's cursor ends on (col of `d`
                         // in `&mut d`, not the `&`).
-                        self.deferred_write_conflicts.push((slot, name_range.start, borrowed.clone(), "mutate", None));
+                        self.legacy_borrow.deferred_write_conflicts.push((slot, name_range.start, borrowed.clone(), "mutate", None));
                     }
-                    self.mut_borrows.push((slot, self.scopes.len()));
+                    self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
                     args.push(Argument::Borrow(slot, address));
                 }
                 (Type::VectorRef(_) | Type::ArrayOf(..) | Type::MapRef(_), borrow) => {
@@ -480,7 +480,7 @@ impl<'a> Parser<'a> {
                         Type::VectorRef(id) => Type::Vector(id),
                         _ => expected,
                     };
-                    return Err(self.fail(&format!("argument must be {}, found {}", shape.name(self.ctx), actual.name(self.ctx))));
+                    return Err(self.fail(&format!("argument must be {}, found {}", shape.name(self.tables.ctx), actual.name(self.tables.ctx))));
                 }
             }
         Ok(())
