@@ -74,11 +74,14 @@ and each one keeps its narrowest test green:
 
 The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
 helpers, the interpreter and the frontend context/prelude/typed tree are split
-and their narrow tests are green. The remaining large files are the typed-tree
-lowerer and its MIR/codegen peers:
+and their narrow tests are green. The scalar expression match was decomposed
+into named helpers. The remaining large files are the typed-tree lowerer and its
+MIR/codegen peers:
 
 - `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
-- `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs`
+- `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
+  scalar match calls `lower_scalar_call`/`index`/`specialization`/`field`/
+  `struct`; `lower_scalar_call` is still ~600 lines)
 - `frontend/codegen.rs` -> `codegen/{stmt,expr,emit}.rs`
 - `mir_pure.rs` -> `pure/{expr,stmt,builtins}.rs`
 - `frontend/declarations.rs` -> `declarations/{types,items}.rs`
@@ -88,10 +91,10 @@ lowerer and its MIR/codegen peers:
 
 These are behavior-preserving moves, one concept per module; the same review
 checklist below applies. A pure move is not enough for the longest functions
-(`lower_scalar_body_expression`, `lower_value_arguments_with`, and the
-codegen/MIR emitters): they are one algorithm with many arms. The next step
-there is named helper extraction, guarded by the conformance corpus and the
-backend parity gates; a mechanical file split would only move the monolith.
+(`lower_scalar_call`, `lower_value_arguments_with`, and the codegen/MIR
+emitters): they are one algorithm with many arms. The next step there is named
+helper extraction, guarded by the conformance corpus and the backend parity
+gates; a mechanical file split would only move the monolith.
 
 Do not start a new monolith while a split is pending. If a change would grow a
 file past the limit, put the new logic in the module that owns the concept and
