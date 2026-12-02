@@ -631,6 +631,11 @@ fn ident_at(txt: &string, tk: &vec, i: i64) -> string {
     return slice(txt, tk_start(tk, i), tk_end(tk, i));
 }
 
+// The two spellings of a vector literal head: `vec[...]` and `Vec[...]`.
+fn is_vector_head(name: &string) -> bool {
+    return name == "vec" || name == "Vec";
+}
+
 fn format_hex(n: i64) -> string {
     if n == 0 { return "0"; }
     var value = n;
@@ -1199,7 +1204,7 @@ fn p_expr(txt: &string, tk: &vec, i: i64, level: i64, allow_struct: bool) -> N {
         let coll = p_collection(txt, tk, i, false);
         if sn(coll.err) != "" { return raise(&coll); }
         base = ok(nest("Array " + sp(start, coll.end), sn(coll.text)), start, coll.end, coll.next, tg_atom());
-    } else if k == k_ident() && ident_at(txt, tk, i) == "vec" && tk_kind(tk, i + 1) == k_lbracket() {
+    } else if k == k_ident() && is_vector_head(ident_at(txt, tk, i)) && tk_kind(tk, i + 1) == k_lbracket() {
         let coll = p_collection(txt, tk, i + 1, true);
         if sn(coll.err) != "" { return raise(&coll); }
         base = ok(nest("Vector " + sp(start, coll.end), sn(coll.text)), start, coll.end, coll.next, tg_atom());
@@ -2190,21 +2195,38 @@ fn p_decl(txt: &string, tk: &vec, i: i64) -> N {
                 if mcount >= 8 {
                     return fail(tk_start(tk, p), tk_end(tk, p), "trait method parameter limit exceeded (8)");
                 }
-                if tk_kind(tk, p) != k_ident() {
-                    return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+                var handled = false;
+                if mcount == 0 {
+                    let r = p_receiver(txt, tk, p);
+                    if sn(r.err) != "" { return raise(&r); }
+                    if r.tag == 1 {
+                        // The reference dump gives a trait receiver no
+                        // mutability marker; the impl target carries the type.
+                        mkids = add_line(mkids, "param self " + sp(r.end, r.end));
+                        mcount = mcount + 1;
+                        p = r.next;
+                        handled = true;
+                        if tk_kind(tk, p) != k_comma() { mgo = false; }
+                        else { p = p + 1; }
+                    }
                 }
-                let pname = ident_at(txt, tk, p);
-                p = p + 1;
-                if tk_kind(tk, p) != k_colon() {
-                    return fail(tk_start(tk, p), tk_end(tk, p), "expected Colon, found " + tok_debug(txt, tk, p));
+                if mgo && !handled {
+                    if tk_kind(tk, p) != k_ident() {
+                        return fail(tk_start(tk, p), tk_end(tk, p), "expected identifier");
+                    }
+                    let pname = ident_at(txt, tk, p);
+                    p = p + 1;
+                    if tk_kind(tk, p) != k_colon() {
+                        return fail(tk_start(tk, p), tk_end(tk, p), "expected Colon, found " + tok_debug(txt, tk, p));
+                    }
+                    let t = p_ty(txt, tk, p + 1, k_comma(), k_rparen(), -1, false);
+                    if sn(t.err) != "" { return raise(&t); }
+                    mkids = add_line(mkids, "param " + pname + " " + sp(t.start, t.end));
+                    mcount = mcount + 1;
+                    p = t.next;
+                    if tk_kind(tk, p) != k_comma() { mgo = false; }
+                    else { p = p + 1; }
                 }
-                let t = p_ty(txt, tk, p + 1, k_comma(), k_rparen(), -1, false);
-                if sn(t.err) != "" { return raise(&t); }
-                mkids = add_line(mkids, "param " + pname + " " + sp(t.start, t.end));
-                mcount = mcount + 1;
-                p = t.next;
-                if tk_kind(tk, p) != k_comma() { mgo = false; }
-                else { p = p + 1; }
             }
             p = p + 1;
             if tk_kind(tk, p) != k_arrow() {
