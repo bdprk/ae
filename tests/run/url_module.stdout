@@ -1,0 +1,19 @@
+full: https|example.com|8443|/api/v1/items|q=hello%20world&page=2|top
+ipv6: http|[::1]|8080|/status||
+file: file||0|/etc/hosts||
+mailto: mailto||0|user@example.com||
+userinfo: https|example.org|0|/home||
+bad_empty: err=empty url
+bad_scheme: err=empty scheme
+bad_port: err=port out of range
+bad_space: err=invalid character in url
+true
+false
+a%20b%2Bc%2Fd~1_2.3-4
+a b+c/d~1_2.3-4
+café
+bad hex err
+q=hello world
+tag=ae
+empty=[]
+missing=none
