@@ -65,13 +65,13 @@ Rules:
 
 Code size is a primary defense against accidental coupling.
 
-1. **File ceiling (820 lines):** Every hand-written `.rs` file in `crates/`
-   and `src/` must stay at or below **820 lines** (tightened from 1,000 after
-   Wave 5 eliminated all >810-line files; `movewalk.rs` at 809 lines is the
-   only file above 800), with a target sweet spot of **200–600 lines**.
+1. **File ceiling (750 lines):** Every hand-written `.rs` file in `crates/`
+   and `src/` must stay at or below **750 lines** (tightened from 1,000 ->
+   820 -> 750 after Wave 6 eliminated the last >750-line file, `movewalk.rs`),
+   with a target sweet spot of **200–600 lines**.
 2. **Zero-ratchet enforcement:** Both `LINE_BUDGET_RATCHET` and
    `MOD_RS_RATCHET` in `scripts/arch_lint.py` are empty (`{}`). No new or
-   existing file may exceed the file ceiling (`820`), the `mod.rs` ceiling
+   existing file may exceed the file ceiling (`750`), the `mod.rs` ceiling
    (`250`), or the `src/main.rs` ceiling (`100`).
 3. **Thin `mod.rs` and `src/main.rs`:** A directory module's `mod.rs` exists
    only for submodule declarations, `pub use` re-exports, and top-level

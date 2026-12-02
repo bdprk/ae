@@ -116,9 +116,10 @@ cargo run -- fmt examples/hello.ae
 `build` and `run` share a content-addressed cache (`AE_CACHE` overrides the
 location; `cache dir|clear|stats` manages it). The generated C keeps only the
 runtime functions the program reaches, so emitted size varies by program.
-`--pure` compiles through the pure-MIR backend and bypasses that cache (the
-cached C belongs to the legacy backend); `--legacy` forces the default backend,
-and `AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
+`--pure` compiles through the pure-MIR backend and shares that cache
+(entries are partitioned by backend, so `legacy` and `pure` coexist cleanly,
+and both verify `ae.lock`); `--legacy` forces the default backend, and
+`AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
 
 ## Limitations
 
