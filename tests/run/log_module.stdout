@@ -1,0 +1,14 @@
+DEBUG
+INFO
+WARN
+ERROR
+false
+false
+true
+true
+[INFO] http: listening on 8080
+[ERROR] fatal error
+[WARN] db: slow query
+[ERROR] db: connection lost
+[DEBUG] boot: init
+[INFO] boot: ready
