@@ -1,10 +1,24 @@
 # Changelog
 
-All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.1` is the current release. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
+All notable, user-visible changes to the `ae` toolchain and the language it compiles are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); `1.0.2` is the current release. Internal work (test frameworks, ADRs, CI plumbing, the differential fuzzer) is listed only where a user can observe it.
 
 ## [Unreleased]
 
-No changes since `1.0.1`.
+No changes since `1.0.2`.
+
+## [1.0.2] - 2026-12-02
+
+> Polished patch release. The stable 1.0 surface is unchanged; this release
+> finishes the second behavior-preserving architecture pass. No migration is
+> needed. See [docs/releases/1.0.2.md](docs/releases/1.0.2.md).
+
+### Changed (internal)
+
+- `lower_value_arguments_with` (460 → 264 lines) delegates the
+  vector/array/struct/map borrow checks to `lower_borrowed_argument`.
+- `codegen::emit_expr` delegates the large expression arms (binary, string
+  concatenation, integer methods, spawn, vector literals/indexing, file reads,
+  map increments) to named helpers.
 
 ## [1.0.1] - 2026-12-02
 
