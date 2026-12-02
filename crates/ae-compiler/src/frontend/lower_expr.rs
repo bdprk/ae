@@ -223,242 +223,8 @@ impl<'a> Parser<'a> {
                 let token = self.tokens.get(end).ok_or_else(|| self.fail("expected the end of the cast"))?;
                 (Expr::ScalarCast(Box::new(operand), from, to, token.line, token.column), to)
             }
-            ExpressionKind::Struct { target, fields } => {
-                // Validate in source order and emit in layout order.
-                let sid = match &target.kind {
-                    ExpressionKind::Atom(Kind::Ident(name)) => {
-                        if name == "Self" {
-                            // `Self { .. }` inside a concrete impl body builds
-                            // the impl target's struct layout.
-                            match self.impl_self {
-                                Some(Type::Struct(sid)) => sid,
-                                _ => return Err(self.fail("'Self' does not name a struct here; write the struct's name")),
-                            }
-                        } else {
-                            // A permissive scan can hand a construction whose
-                            // name the registry does not hold (a mutant, or a
-                            // name bound only as a value): the typed route
-                            // reads it as a variable, so report the same.
-                            match self.struct_names.get(name) {
-                                Some(&sid) => sid,
-                                None if self.generics.struct_names.contains_key(name) => {
-                                    let gid = self.generics.struct_names[name];
-                                    let gdef = self.generics.struct_defs[gid].clone();
-                                    let mut field_vals: Vec<Option<(Expr, Type)>> = vec![None; gdef.fields.len()];
-                                    let mut inferred: Vec<Option<Type>> = vec![None; gdef.params.len()];
-                                    let mut has_closure = false;
-                                    for field in fields {
-                                        let Some(pos) = gdef.fields.iter().position(|(fnm, _)| fnm == &field.name) else {
-                                            return Err(self.error_at(field.name_range.start, &format!("struct '{}' has no field '{}'", gdef.name, field.name)));
-                                        };
-                                        if field_vals[pos].is_some() {
-                                            return Err(self.error_at(field.name_range.start, &format!("duplicate field '{}' in '{}'", field.name, gdef.name)));
-                                        }
-                                        let (mut val, mut actual) = self.lower_scalar_body_expression(&field.value, slots)?;
-                                        if let Some(cid) = match (&val, actual) {
-                                            (Expr::ClosureLit(cid), _) => Some(*cid),
-                                            (_, Type::Closure(cid)) => Some(cid),
-                                            _ => None,
-                                        } {
-                                            has_closure = true;
-                                            let (slit, env_info) = self.materialize_closure_struct_lit(cid, None, field.value.range.start)?;
-                                            val = slit;
-                                            actual = Type::Struct(env_info.env_sid);
-                                        } else if matches!(actual, Type::Struct(env_sid) if self.generics.closure_envs.contains_key(&env_sid)) {
-                                            has_closure = true;
-                                        }
-                                        if let Payload::Param(tp_idx) = gdef.fields[pos].1
-                                            && inferred[tp_idx].is_none()
-                                        {
-                                            inferred[tp_idx] = Some(actual);
-                                        }
-                                        field_vals[pos] = Some((val, actual));
-                                    }
-                                    if !has_closure {
-                                        return Err(self.error_at(target.range.start, &format!("'{name}' is a generic struct; write its type arguments, e.g. {name}[i64] {{ ... }}")));
-                                    }
-                                    let args: Vec<Type> = inferred.into_iter().collect::<Option<Vec<_>>>()
-                                        .ok_or_else(|| self.error_at(target.range.start, &format!("cannot infer type arguments for generic struct '{name}'")))?;
-                                    let sid = self.instantiate_struct(gid, args, target.range.start)?;
-                                    let mut values: Vec<Option<Expr>> = vec![None; self.structs[sid].fields.len()];
-                                    for (pos, entry) in field_vals.into_iter().enumerate() {
-                                        if let Some((val, actual)) = entry {
-                                            let expected = self.structs[sid].fields[pos].1;
-                                            self.check_field_value_type(&self.structs[sid].fields[pos].0.clone(), expected, actual, None)?;
-                                            if self.is_owned(actual)
-                                                && let Expr::Variable(slot, ..) = &val
-                                            {
-                                                self.check_variable_move(*slot)?;
-                                                self.moved.insert(*slot);
-                                            }
-                                            values[pos] = Some(val);
-                                        }
-                                    }
-                                    return self.finish_struct_literal(sid, target.range.start, values);
-                                }
-                                None => return Err(self.error_at(target.range.start, &format!("unknown variable '{name}'")).with_code("E0101")),
-                            }
-                        }
-                    }
-                    // A generic instance (`Cell[T] { .. }`): the body was parsed
-                    // with `T` substituted, so the registry already holds the
-                    // concrete `StructDef` under the instance name.
-                    ExpressionKind::Specialization { base, arguments } => {
-                        let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
-                            return Err(self.error_at(base.range.start, "a generic struct literal needs a named target"));
-                        };
-                        if let Some(sid) = self.cached_struct_specialization(name, arguments) {
-                            sid
-                        } else {
-                            // The typed route instantiates a generic struct
-                            // literal on first sight; do the same here.
-                            let &gid = self.generics.struct_names.get(name)
-                                .ok_or_else(|| self.fail(&format!("'{name}' is not a generic struct")))?;
-                            // A struct literal may name structs (even nested
-                            // generic instances) as type arguments, which the
-                            // strict call-site reader rejects by design.
-                            let args = if let Some(shapes) = self.loose_shape_arguments(arguments) {
-                                shapes.iter().map(|shape| self.shape_type(shape, target.range.start))
-                                    .collect::<Option<Vec<_>>>()
-                                    .ok_or_else(|| self.error_at(target.range.start, &format!("cannot read the type arguments of '{name}'")))?
-                            } else {
-                                let mut parsed = Vec::with_capacity(arguments.len());
-                                for arg in arguments {
-                                    self.seek_scalar_offset(arg.start);
-                                    parsed.push(self.named_type()?);
-                                }
-                                parsed
-                            };
-                            self.instantiate_struct(gid, args, target.range.start)?
-                        }
-                    }
-                    _ => return Err(self.error_at(target.range.start, "this construction form is not supported by the body route")),
-                };
-                if self.structs[sid].file != self.file && !self.structs[sid].public {
-                    let (name, file) = (self.structs[sid].name.clone(), self.structs[sid].file.clone());
-                    return Err(self.error_at(target.range.start, &format!("struct '{name}' is private to {file} (mark it 'pub' to export it)")));
-                }
-                let mut values: Vec<Option<Expr>> = (0..self.structs[sid].fields.len()).map(|_| None).collect();
-                for field in fields {
-                    let next = self.tokens.partition_point(|token| token.offset < field.name_range.end);
-                    let (slot, expected) = self.constructor_field(sid, &field.name, &values, Some(self.tokens[next].offset))?;
-                    // B2: an empty vector literal in a struct field takes its
-                    // element type from the declared field type.
-                    let (value, actual) = if let ExpressionKind::Vector(elements) = &field.value.kind
-                        && elements.is_empty()
-                        && let Type::Vector(_) = expected
-                    {
-                        self.seek_scalar_offset(field.value.range.start);
-                        let (line, column) = self.position();
-                        (Expr::VecLit(Vec::new(), expected, line, column), expected)
-                    } else {
-                        self.lower_scalar_body_expression(&field.value, slots)?
-                    };
-                    let (value, actual) = self.coerce_to_fn(value, actual, expected, &format!("field '{}'", field.name))?;
-                    self.check_field_value_type(&field.name, expected, actual, Some(&field.value.range))?;
-                    // An owned field value moves into the struct: the literal
-                    // owns it, so the source slot's Frees is trimmed (the same
-                    // rule the typed struct literal applies).
-                    if self.is_owned(actual)
-                        && let Expr::Variable(slot, ..) = &value {
-                            self.seek_scalar_offset(field.value.range.end);
-                            self.check_variable_move(*slot)?;
-                            self.moved.insert(*slot);
-                        }
-                    values[slot] = Some(value);
-                }
-                self.finish_struct_literal(sid, target.range.start, values)?
-            }
-            ExpressionKind::Field { .. } => {
-                // A field read names one place. Resolve the whole chain from
-                // its root binding in one step so a nested path (`a.b.c`) is
-                // checked against the partial-move state as a single place,
-                // not as a read of every prefix (`a.b` above all).
-                let mut names = Vec::new();
-                let mut node = expression;
-                while let ExpressionKind::Field { base, name } = &node.kind {
-                    names.push((name.clone(), node.range.clone()));
-                    node = base;
-                }
-                if let ExpressionKind::Atom(Kind::Ident(base_name)) = &node.kind {
-                    // A struct parameter's scalar field read: the slot carries
-                    // the struct type with its registry id, so each field type
-                    // comes straight from the compiler's own table. A
-                    // permissive scan can hand the lowering a chain the
-                    // resolver never marked (a mutant, or a name the body
-                    // never bound): that is a diagnostic, never a panic.
-                    let Some(&def) = self.resolved_expressions().scalar_reads.get(&node.range.start)
-                        .or_else(|| self.resolved_expressions().call_definitions.get(&node.range.start)) else {
-                        return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
-                    };
-                    let Some(&(slot, struct_ty)) = slots.get(&def) else {
-                        return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
-                    };
-                    self.seek_scalar_offset(node.range.start);
-                    let mut path = Vec::with_capacity(names.len());
-                    let mut current = struct_ty;
-                    for (name, range) in names.iter().rev() {
-                        let sid = match current {
-                            Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
-                            Type::Enum(enum_name, _) => {
-                                return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
-                            }
-                            other => {
-                                return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
-                            }
-                        };
-                        let fty = self.field_ty_checked(sid, name)?;
-                        path.push((name.clone(), fty));
-                        current = fty;
-                    }
-                    if self.moved.contains(&slot) {
-                        return Err(moved_value_hint(self.binding_label(
-                            self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
-                            slot,
-                        )));
-                    }
-                    if self.partial_moves.is_partial(slot) {
-                        if self.partial_moves.path_conflicts(slot, &path) {
-                            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                            return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")));
-                        }
-                        if self.is_owned(current) && !self.field_move_probe {
-                            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                            return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")));
-                        }
-                    }
-                    let (line, column) = self.position();
-                    let mut expr = Expr::Variable(slot, struct_ty, line, column);
-                    for (name, fty) in &path {
-                        expr = Expr::Field(Box::new(expr), name.clone(), *fty);
-                    }
-                    (expr, current)
-                } else {
-                    // A nested read (`o.inner.x`): the marked base lowers
-                    // recursively and its declared type supplies the owner.
-                    let (base_expr, base_ty) = self.lower_scalar_body_expression(node, slots)?;
-                    let mut current = base_ty;
-                    let mut expr = base_expr;
-                    for (name, range) in names.iter().rev() {
-                        let sid = match current {
-                            Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
-                            // A permissive scan can hand the lowering a chain
-                            // whose base is not a struct; the typed route's
-                            // diagnostics stay authoritative.
-                            Type::Enum(enum_name, _) => {
-                                return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
-                            }
-                            other => {
-                                return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
-                            }
-                        };
-                        let fty = self.field_ty_checked(sid, name)?;
-                        expr = Expr::Field(Box::new(expr), name.clone(), fty);
-                        current = fty;
-                    }
-                    (expr, current)
-                }
-            }
+            ExpressionKind::Struct { .. } => self.lower_scalar_struct(expression, slots)?,
+            ExpressionKind::Field { .. } => self.lower_scalar_field(expression, slots)?,
             ExpressionKind::Prefix { operator, operand } => {
                 self.seek_scalar_offset(expression.range.start);
                 let position = self.position();
@@ -508,152 +274,8 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.end);
                 return Ok(parsed);
             }
-            ExpressionKind::Specialization { base, arguments } => {
-                // A bracket the syntax tree kept as a specialization on a
-                // value name (`arr[j]`): the bracket contents are a spelling
-                // range, so the resolved scan has no read facts for the index.
-                // A name binding indexed by a bare name or number is lowered
-                // here by consulting the binding table; every other shape
-                // keeps the typed disambiguation.
-                let mut lowered = None;
-                if arguments.len() == 1
-                    && let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind
-                    && !self.struct_names.contains_key(name)
-                    && !self.enum_names.contains_key(name)
-                    && !self.generics.struct_names.contains_key(name)
-                    && !self.generics.names.contains_key(name)
-                    && let Some(&(slot, _, ty)) = self.names.get(name)
-                    && matches!(ty, Type::ArrayOf(..) | Type::Vector(_) | Type::VectorRef(_))
-                {
-                    if self.moved.contains(&slot) {
-                        self.seek_scalar_offset(base.range.start);
-                        return Err(moved_value_hint(self.binding_label(
-                            self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot,
-                        )));
-                    }
-                    let start = self.tokens.partition_point(|token| token.offset < arguments[0].start);
-                    if let Ok((index, _)) = ae_syntax::expression::parse_expression_tokens(&self.file, self.source, &self.tokens, start, false) {
-                        self.seek_scalar_offset(index.range.start);
-                        let index_position = self.position();
-                        let index_value = match &index.kind {
-                            ExpressionKind::Atom(Kind::Ident(bound)) => self.names.get(bound).map(|&(id, _, ity)| (Expr::Variable(id, ity, index_position.0, index_position.1), ity)),
-                            ExpressionKind::Atom(Kind::Number(value)) => Some((Expr::Number(*value), Type::Int(IntTy::I64))),
-                            _ => None,
-                        };
-                        if let Some((index_value, Type::Int(IntTy::I64))) = index_value {
-                            self.seek_scalar_offset(base.range.end);
-                            // ADR-0250 vector rung: a moved element slot is a
-                            // use after move; a dynamic read cannot be proven
-                            // disjoint after any element move.
-                            self.check_partial_element_read(slot, &index_value)?;
-                            let (line, column) = self.position();
-                            lowered = Some(match ty {
-                                Type::ArrayOf(elem_id, len) => {
-                                    let elem_ty = self.ctx.array_elem(elem_id);
-                                    (Expr::Index(slot, len, Box::new(index_value), line, column, elem_ty), elem_ty)
-                                }
-                                Type::Slice(id) | Type::SliceMut(id) => {
-                                    let element = self.ctx.slice_elem(id);
-                                    (Expr::SliceIndex(slot, Box::new(index_value), line, column, element), vector_element_read_type(element, self.structs))
-                                }
-                                Type::Vector(id) | Type::VectorRef(id) => {
-                                    let element = self.ctx.vector_elem(id);
-                                    let borrowed = matches!(ty, Type::VectorRef(_));
-                                    if element == Type::String {
-                                        (Expr::StrVecIndex(slot, Box::new(index_value), line, column, borrowed), Type::StrView)
-                                    } else if let Type::Vector(inner) = element {
-                                        // An owned element is a view: the
-                                        // outer vector keeps the storage.
-                                        (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::VectorRef(inner))
-                                    } else if let Type::Struct(sid) = element
-                                        && !self.structs[sid].is_copy {
-                                        // An owned struct element reads as a
-                                        // borrow; a Copy struct stays a value.
-                                        (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::StructRef(sid))
-                                    } else {
-                                        (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), element)
-                                    }
-                                }
-                                _ => unreachable!(),
-                            });
-                        }
-                    }
-                }
-                match lowered {
-                    Some((value, ty)) => (value, ty),
-                    None => {
-                        self.seek_scalar_offset(expression.range.start);
-                        self.unsupported_expression()?
-                    }
-                }
-            }
-            ExpressionKind::Index { base, index } => {
-                // A receiver that is not a bare binding (`r.cells[0]`): the
-                // field expression is lowered as an lvalue and the element
-                // read goes through it.
-                if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_))) {
-                    let (base_expr, base_ty) = self.lower_scalar_body_expression(base, slots)?;
-                    self.seek_scalar_offset(base.range.end);
-                    let (line, column) = self.position();
-                    let id = match base_ty {
-                        Type::Vector(id) | Type::VectorRef(id) => id,
-                        other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
-                    };
-                    let element = self.ctx.vector_elem(id);
-                    let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
-                    if index_ty != Type::Int(IntTy::I64) {
-                        self.seek_scalar_offset(index.range.end);
-                        return Err(self.fail("vector index must be an integer"));
-                    }
-                    let read_ty = vector_element_read_type(element, self.structs);
-                    return Ok((Expr::VecIndexOf(Box::new(base_expr), Box::new(value), line, column, element), read_ty));
-                }
-                let index_name = match &base.kind {
-                    ExpressionKind::Atom(Kind::Ident(name)) => name.as_str(),
-                    _ => "value",
-                };
-                let (slot, ty) = self.resolved_slot(
-                    self.resolved_expressions().scalar_reads.get(&base.range.start),
-                    slots, base.range.start, index_name)?;
-                self.seek_scalar_offset(base.range.end);
-                let (line, column) = self.position();
-                match ty {
-                    Type::ArrayOf(elem_id, len) => {
-                        let elem_ty = self.ctx.array_elem(elem_id);
-                        let value = self.lower_scalar_array_index(index, slots)?;
-                        (Expr::Index(slot, len, Box::new(value), line, column, elem_ty), elem_ty)
-                    }
-                    Type::Slice(id) | Type::SliceMut(id) => {
-                        let element = self.ctx.slice_elem(id);
-                        let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
-                        if index_ty != Type::Int(IntTy::I64) {
-                            self.seek_scalar_offset(index.range.end);
-                            return Err(self.fail("vector index must be an integer"));
-                        }
-                        let read_ty = vector_element_read_type(element, self.structs);
-                        (Expr::SliceIndex(slot, Box::new(value), line, column, element), read_ty)
-                    }
-                    Type::Vector(id) | Type::VectorRef(id) => {
-                        let element = self.ctx.vector_elem(id);
-                        let borrowed = matches!(ty, Type::VectorRef(_));
-                        let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
-                        if index_ty != Type::Int(IntTy::I64) {
-                            self.seek_scalar_offset(index.range.end);
-                            return Err(self.fail("vector index must be an integer"));
-                        }
-                        self.check_partial_element_read(slot, &value)?;
-                        let read_ty = vector_element_read_type(element, self.structs);
-                        if element == Type::String {
-                            // A borrowed string vector's element is a view; an
-                            // owned one hands the element's view too.
-                            (Expr::StrVecIndex(slot, Box::new(value), line, column, borrowed), read_ty)
-                        } else {
-                            (Expr::VecIndex(slot, Box::new(value), line, column, borrowed, element), read_ty)
-                        }
-                    }
-                    other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
-                }
-            }
+            ExpressionKind::Specialization { .. } => self.lower_scalar_specialization(expression, slots)?,
+            ExpressionKind::Index { .. } => self.lower_scalar_index(expression, slots)?,
             ExpressionKind::Vector(elements) => {
                 // A vector literal used as a value (`a = vec[9];`): the same
                 // construction the Declare arm builds.
@@ -1302,6 +924,432 @@ impl<'a> Parser<'a> {
                         let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
         self.seek_scalar_offset(expression.range.end);
         (Expr::Call(signature.id, args, signature.ret), signature.ret)
+        })
+    }
+
+    fn lower_scalar_index(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Index { base, index } = &expression.kind else {
+            unreachable!("lower_scalar_index is only called for its own expression variant")
+        };
+        Ok({
+        // A receiver that is not a bare binding (`r.cells[0]`): the
+        // field expression is lowered as an lvalue and the element
+        // read goes through it.
+        if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_))) {
+            let (base_expr, base_ty) = self.lower_scalar_body_expression(base, slots)?;
+            self.seek_scalar_offset(base.range.end);
+            let (line, column) = self.position();
+            let id = match base_ty {
+                Type::Vector(id) | Type::VectorRef(id) => id,
+                other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
+            };
+            let element = self.ctx.vector_elem(id);
+            let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
+            if index_ty != Type::Int(IntTy::I64) {
+                self.seek_scalar_offset(index.range.end);
+                return Err(self.fail("vector index must be an integer"));
+            }
+            let read_ty = vector_element_read_type(element, self.structs);
+            return Ok((Expr::VecIndexOf(Box::new(base_expr), Box::new(value), line, column, element), read_ty));
+        }
+        let index_name = match &base.kind {
+            ExpressionKind::Atom(Kind::Ident(name)) => name.as_str(),
+            _ => "value",
+        };
+        let (slot, ty) = self.resolved_slot(
+            self.resolved_expressions().scalar_reads.get(&base.range.start),
+            slots, base.range.start, index_name)?;
+        self.seek_scalar_offset(base.range.end);
+        let (line, column) = self.position();
+        match ty {
+            Type::ArrayOf(elem_id, len) => {
+                let elem_ty = self.ctx.array_elem(elem_id);
+                let value = self.lower_scalar_array_index(index, slots)?;
+                (Expr::Index(slot, len, Box::new(value), line, column, elem_ty), elem_ty)
+            }
+            Type::Slice(id) | Type::SliceMut(id) => {
+                let element = self.ctx.slice_elem(id);
+                let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
+                if index_ty != Type::Int(IntTy::I64) {
+                    self.seek_scalar_offset(index.range.end);
+                    return Err(self.fail("vector index must be an integer"));
+                }
+                let read_ty = vector_element_read_type(element, self.structs);
+                (Expr::SliceIndex(slot, Box::new(value), line, column, element), read_ty)
+            }
+            Type::Vector(id) | Type::VectorRef(id) => {
+                let element = self.ctx.vector_elem(id);
+                let borrowed = matches!(ty, Type::VectorRef(_));
+                let (value, index_ty) = self.lower_scalar_body_expression(index, slots)?;
+                if index_ty != Type::Int(IntTy::I64) {
+                    self.seek_scalar_offset(index.range.end);
+                    return Err(self.fail("vector index must be an integer"));
+                }
+                self.check_partial_element_read(slot, &value)?;
+                let read_ty = vector_element_read_type(element, self.structs);
+                if element == Type::String {
+                    // A borrowed string vector's element is a view; an
+                    // owned one hands the element's view too.
+                    (Expr::StrVecIndex(slot, Box::new(value), line, column, borrowed), read_ty)
+                } else {
+                    (Expr::VecIndex(slot, Box::new(value), line, column, borrowed, element), read_ty)
+                }
+            }
+            other => return Err(self.error_at(base.range.start, &format!("cannot index a value of type {}", other.name(self.ctx)))),
+        }
+        })
+    }
+
+    fn lower_scalar_specialization(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        _slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Specialization { base, arguments } = &expression.kind else {
+            unreachable!("lower_scalar_specialization is only called for its own expression variant")
+        };
+        Ok({
+        // A bracket the syntax tree kept as a specialization on a
+        // value name (`arr[j]`): the bracket contents are a spelling
+        // range, so the resolved scan has no read facts for the index.
+        // A name binding indexed by a bare name or number is lowered
+        // here by consulting the binding table; every other shape
+        // keeps the typed disambiguation.
+        let mut lowered = None;
+        if arguments.len() == 1
+            && let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind
+            && !self.struct_names.contains_key(name)
+            && !self.enum_names.contains_key(name)
+            && !self.generics.struct_names.contains_key(name)
+            && !self.generics.names.contains_key(name)
+            && let Some(&(slot, _, ty)) = self.names.get(name)
+            && matches!(ty, Type::ArrayOf(..) | Type::Vector(_) | Type::VectorRef(_))
+        {
+            if self.moved.contains(&slot) {
+                self.seek_scalar_offset(base.range.start);
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot,
+                )));
+            }
+            let start = self.tokens.partition_point(|token| token.offset < arguments[0].start);
+            if let Ok((index, _)) = ae_syntax::expression::parse_expression_tokens(&self.file, self.source, &self.tokens, start, false) {
+                self.seek_scalar_offset(index.range.start);
+                let index_position = self.position();
+                let index_value = match &index.kind {
+                    ExpressionKind::Atom(Kind::Ident(bound)) => self.names.get(bound).map(|&(id, _, ity)| (Expr::Variable(id, ity, index_position.0, index_position.1), ity)),
+                    ExpressionKind::Atom(Kind::Number(value)) => Some((Expr::Number(*value), Type::Int(IntTy::I64))),
+                    _ => None,
+                };
+                if let Some((index_value, Type::Int(IntTy::I64))) = index_value {
+                    self.seek_scalar_offset(base.range.end);
+                    // ADR-0250 vector rung: a moved element slot is a
+                    // use after move; a dynamic read cannot be proven
+                    // disjoint after any element move.
+                    self.check_partial_element_read(slot, &index_value)?;
+                    let (line, column) = self.position();
+                    lowered = Some(match ty {
+                        Type::ArrayOf(elem_id, len) => {
+                            let elem_ty = self.ctx.array_elem(elem_id);
+                            (Expr::Index(slot, len, Box::new(index_value), line, column, elem_ty), elem_ty)
+                        }
+                        Type::Slice(id) | Type::SliceMut(id) => {
+                            let element = self.ctx.slice_elem(id);
+                            (Expr::SliceIndex(slot, Box::new(index_value), line, column, element), vector_element_read_type(element, self.structs))
+                        }
+                        Type::Vector(id) | Type::VectorRef(id) => {
+                            let element = self.ctx.vector_elem(id);
+                            let borrowed = matches!(ty, Type::VectorRef(_));
+                            if element == Type::String {
+                                (Expr::StrVecIndex(slot, Box::new(index_value), line, column, borrowed), Type::StrView)
+                            } else if let Type::Vector(inner) = element {
+                                // An owned element is a view: the
+                                // outer vector keeps the storage.
+                                (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::VectorRef(inner))
+                            } else if let Type::Struct(sid) = element
+                                && !self.structs[sid].is_copy {
+                                // An owned struct element reads as a
+                                // borrow; a Copy struct stays a value.
+                                (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), Type::StructRef(sid))
+                            } else {
+                                (Expr::VecIndex(slot, Box::new(index_value), line, column, borrowed, element), element)
+                            }
+                        }
+                        _ => unreachable!(),
+                    });
+                }
+            }
+        }
+        match lowered {
+            Some((value, ty)) => (value, ty),
+            None => {
+                self.seek_scalar_offset(expression.range.start);
+                self.unsupported_expression()?
+            }
+        }
+        })
+    }
+
+    fn lower_scalar_field(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Field { .. } = &expression.kind else {
+            unreachable!("lower_scalar_field is only called for its own expression variant")
+        };
+        Ok({
+        // A field read names one place. Resolve the whole chain from
+        // its root binding in one step so a nested path (`a.b.c`) is
+        // checked against the partial-move state as a single place,
+        // not as a read of every prefix (`a.b` above all).
+        let mut names = Vec::new();
+        let mut node = expression;
+        while let ExpressionKind::Field { base, name } = &node.kind {
+            names.push((name.clone(), node.range.clone()));
+            node = base;
+        }
+        if let ExpressionKind::Atom(Kind::Ident(base_name)) = &node.kind {
+            // A struct parameter's scalar field read: the slot carries
+            // the struct type with its registry id, so each field type
+            // comes straight from the compiler's own table. A
+            // permissive scan can hand the lowering a chain the
+            // resolver never marked (a mutant, or a name the body
+            // never bound): that is a diagnostic, never a panic.
+            let Some(&def) = self.resolved_expressions().scalar_reads.get(&node.range.start)
+                .or_else(|| self.resolved_expressions().call_definitions.get(&node.range.start)) else {
+                return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
+            };
+            let Some(&(slot, struct_ty)) = slots.get(&def) else {
+                return Err(self.error_at(expression.range.start, &format!("unknown variable '{base_name}'")).with_code("E0101"));
+            };
+            self.seek_scalar_offset(node.range.start);
+            let mut path = Vec::with_capacity(names.len());
+            let mut current = struct_ty;
+            for (name, range) in names.iter().rev() {
+                let sid = match current {
+                    Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
+                    Type::Enum(enum_name, _) => {
+                        return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
+                    }
+                    other => {
+                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                    }
+                };
+                let fty = self.field_ty_checked(sid, name)?;
+                path.push((name.clone(), fty));
+                current = fty;
+            }
+            if self.moved.contains(&slot) {
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
+                    slot,
+                )));
+            }
+            if self.partial_moves.is_partial(slot) {
+                if self.partial_moves.path_conflicts(slot, &path) {
+                    let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
+                    return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")));
+                }
+                if self.is_owned(current) && !self.field_move_probe {
+                    let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
+                    return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")));
+                }
+            }
+            let (line, column) = self.position();
+            let mut expr = Expr::Variable(slot, struct_ty, line, column);
+            for (name, fty) in &path {
+                expr = Expr::Field(Box::new(expr), name.clone(), *fty);
+            }
+            (expr, current)
+        } else {
+            // A nested read (`o.inner.x`): the marked base lowers
+            // recursively and its declared type supplies the owner.
+            let (base_expr, base_ty) = self.lower_scalar_body_expression(node, slots)?;
+            let mut current = base_ty;
+            let mut expr = base_expr;
+            for (name, range) in names.iter().rev() {
+                let sid = match current {
+                    Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => sid,
+                    // A permissive scan can hand the lowering a chain
+                    // whose base is not a struct; the typed route's
+                    // diagnostics stay authoritative.
+                    Type::Enum(enum_name, _) => {
+                        return Err(self.error_at(range.start, &format!("enum '{enum_name}' has no fields; bind its variant payloads with 'match'")));
+                    }
+                    other => {
+                        return Err(self.error_at(range.start, &format!("type {} has no fields or methods", other.name(self.ctx))));
+                    }
+                };
+                let fty = self.field_ty_checked(sid, name)?;
+                expr = Expr::Field(Box::new(expr), name.clone(), fty);
+                current = fty;
+            }
+            (expr, current)
+        }
+        })
+    }
+
+    fn lower_scalar_struct(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Struct { target, fields } = &expression.kind else {
+            unreachable!("lower_scalar_struct is only called for its own expression variant")
+        };
+        Ok({
+        // Validate in source order and emit in layout order.
+        let sid = match &target.kind {
+            ExpressionKind::Atom(Kind::Ident(name)) => {
+                if name == "Self" {
+                    // `Self { .. }` inside a concrete impl body builds
+                    // the impl target's struct layout.
+                    match self.impl_self {
+                        Some(Type::Struct(sid)) => sid,
+                        _ => return Err(self.fail("'Self' does not name a struct here; write the struct's name")),
+                    }
+                } else {
+                    // A permissive scan can hand a construction whose
+                    // name the registry does not hold (a mutant, or a
+                    // name bound only as a value): the typed route
+                    // reads it as a variable, so report the same.
+                    match self.struct_names.get(name) {
+                        Some(&sid) => sid,
+                        None if self.generics.struct_names.contains_key(name) => {
+                            let gid = self.generics.struct_names[name];
+                            let gdef = self.generics.struct_defs[gid].clone();
+                            let mut field_vals: Vec<Option<(Expr, Type)>> = vec![None; gdef.fields.len()];
+                            let mut inferred: Vec<Option<Type>> = vec![None; gdef.params.len()];
+                            let mut has_closure = false;
+                            for field in fields {
+                                let Some(pos) = gdef.fields.iter().position(|(fnm, _)| fnm == &field.name) else {
+                                    return Err(self.error_at(field.name_range.start, &format!("struct '{}' has no field '{}'", gdef.name, field.name)));
+                                };
+                                if field_vals[pos].is_some() {
+                                    return Err(self.error_at(field.name_range.start, &format!("duplicate field '{}' in '{}'", field.name, gdef.name)));
+                                }
+                                let (mut val, mut actual) = self.lower_scalar_body_expression(&field.value, slots)?;
+                                if let Some(cid) = match (&val, actual) {
+                                    (Expr::ClosureLit(cid), _) => Some(*cid),
+                                    (_, Type::Closure(cid)) => Some(cid),
+                                    _ => None,
+                                } {
+                                    has_closure = true;
+                                    let (slit, env_info) = self.materialize_closure_struct_lit(cid, None, field.value.range.start)?;
+                                    val = slit;
+                                    actual = Type::Struct(env_info.env_sid);
+                                } else if matches!(actual, Type::Struct(env_sid) if self.generics.closure_envs.contains_key(&env_sid)) {
+                                    has_closure = true;
+                                }
+                                if let Payload::Param(tp_idx) = gdef.fields[pos].1
+                                    && inferred[tp_idx].is_none()
+                                {
+                                    inferred[tp_idx] = Some(actual);
+                                }
+                                field_vals[pos] = Some((val, actual));
+                            }
+                            if !has_closure {
+                                return Err(self.error_at(target.range.start, &format!("'{name}' is a generic struct; write its type arguments, e.g. {name}[i64] {{ ... }}")));
+                            }
+                            let args: Vec<Type> = inferred.into_iter().collect::<Option<Vec<_>>>()
+                                .ok_or_else(|| self.error_at(target.range.start, &format!("cannot infer type arguments for generic struct '{name}'")))?;
+                            let sid = self.instantiate_struct(gid, args, target.range.start)?;
+                            let mut values: Vec<Option<Expr>> = vec![None; self.structs[sid].fields.len()];
+                            for (pos, entry) in field_vals.into_iter().enumerate() {
+                                if let Some((val, actual)) = entry {
+                                    let expected = self.structs[sid].fields[pos].1;
+                                    self.check_field_value_type(&self.structs[sid].fields[pos].0.clone(), expected, actual, None)?;
+                                    if self.is_owned(actual)
+                                        && let Expr::Variable(slot, ..) = &val
+                                    {
+                                        self.check_variable_move(*slot)?;
+                                        self.moved.insert(*slot);
+                                    }
+                                    values[pos] = Some(val);
+                                }
+                            }
+                            return self.finish_struct_literal(sid, target.range.start, values);
+                        }
+                        None => return Err(self.error_at(target.range.start, &format!("unknown variable '{name}'")).with_code("E0101")),
+                    }
+                }
+            }
+            // A generic instance (`Cell[T] { .. }`): the body was parsed
+            // with `T` substituted, so the registry already holds the
+            // concrete `StructDef` under the instance name.
+            ExpressionKind::Specialization { base, arguments } => {
+                let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
+                    return Err(self.error_at(base.range.start, "a generic struct literal needs a named target"));
+                };
+                if let Some(sid) = self.cached_struct_specialization(name, arguments) {
+                    sid
+                } else {
+                    // The typed route instantiates a generic struct
+                    // literal on first sight; do the same here.
+                    let &gid = self.generics.struct_names.get(name)
+                        .ok_or_else(|| self.fail(&format!("'{name}' is not a generic struct")))?;
+                    // A struct literal may name structs (even nested
+                    // generic instances) as type arguments, which the
+                    // strict call-site reader rejects by design.
+                    let args = if let Some(shapes) = self.loose_shape_arguments(arguments) {
+                        shapes.iter().map(|shape| self.shape_type(shape, target.range.start))
+                            .collect::<Option<Vec<_>>>()
+                            .ok_or_else(|| self.error_at(target.range.start, &format!("cannot read the type arguments of '{name}'")))?
+                    } else {
+                        let mut parsed = Vec::with_capacity(arguments.len());
+                        for arg in arguments {
+                            self.seek_scalar_offset(arg.start);
+                            parsed.push(self.named_type()?);
+                        }
+                        parsed
+                    };
+                    self.instantiate_struct(gid, args, target.range.start)?
+                }
+            }
+            _ => return Err(self.error_at(target.range.start, "this construction form is not supported by the body route")),
+        };
+        if self.structs[sid].file != self.file && !self.structs[sid].public {
+            let (name, file) = (self.structs[sid].name.clone(), self.structs[sid].file.clone());
+            return Err(self.error_at(target.range.start, &format!("struct '{name}' is private to {file} (mark it 'pub' to export it)")));
+        }
+        let mut values: Vec<Option<Expr>> = (0..self.structs[sid].fields.len()).map(|_| None).collect();
+        for field in fields {
+            let next = self.tokens.partition_point(|token| token.offset < field.name_range.end);
+            let (slot, expected) = self.constructor_field(sid, &field.name, &values, Some(self.tokens[next].offset))?;
+            // B2: an empty vector literal in a struct field takes its
+            // element type from the declared field type.
+            let (value, actual) = if let ExpressionKind::Vector(elements) = &field.value.kind
+                && elements.is_empty()
+                && let Type::Vector(_) = expected
+            {
+                self.seek_scalar_offset(field.value.range.start);
+                let (line, column) = self.position();
+                (Expr::VecLit(Vec::new(), expected, line, column), expected)
+            } else {
+                self.lower_scalar_body_expression(&field.value, slots)?
+            };
+            let (value, actual) = self.coerce_to_fn(value, actual, expected, &format!("field '{}'", field.name))?;
+            self.check_field_value_type(&field.name, expected, actual, Some(&field.value.range))?;
+            // An owned field value moves into the struct: the literal
+            // owns it, so the source slot's Frees is trimmed (the same
+            // rule the typed struct literal applies).
+            if self.is_owned(actual)
+                && let Expr::Variable(slot, ..) = &value {
+                    self.seek_scalar_offset(field.value.range.end);
+                    self.check_variable_move(*slot)?;
+                    self.moved.insert(*slot);
+                }
+            values[slot] = Some(value);
+        }
+        self.finish_struct_literal(sid, target.range.start, values)?
         })
     }
 
