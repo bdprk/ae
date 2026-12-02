@@ -495,607 +495,7 @@ impl<'a> Parser<'a> {
                 let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
                 self.lower_infix(lhs, operator.clone(), rhs, position, fact)?
             }
-            ExpressionKind::Call { callee, arguments } => {
-                // A typed-only intrinsic (`ptr_write`, `ptr_drop_in_place`,
-                // `bytes`): the typed expression parser owns the operational
-                // checks and the shape. Bounded by the following operator.
-                // The pointer-store intrinsics and `bytes` lower from the
-                // shared nodes when their shapes are the supported ones; a
-                // shape that needs a typed diagnostic keeps the delegation.
-                if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
-                    && matches!(name.as_str(), "ptr_write" | "ptr_drop_in_place" | "bytes")
-                    && let Some(lowered) = self.lower_shared_intrinsic(name, expression, arguments, slots)? {
-                        return Ok(lowered);
-                    }
-                // `tokenize(text, sep)` builds a cursor over a string
-                // variable (or a struct's string field): the base's borrow and
-                // the separator check are the typed rule, applied to the
-                // shared nodes. Any other shape keeps the typed delegation.
-                if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
-                    && name == "tokenize"
-                    && let Some(lowered) = self.lower_shared_tokenize(expression, arguments, slots)? {
-                        return Ok(lowered);
-                    }
-                if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
-                    && typed_intrinsic(name) {
-                    self.seek_scalar_offset(expression.range.start);
-                    let parsed = self.unsupported_expression()?;
-                    self.seek_scalar_offset(expression.range.end);
-                    return Ok(parsed);
-                }
-                // An enum variant with payload (`Shape::Circle(3)`): lower
-                // the payload from the shared nodes. A qualified name that is
-                // not a variant (an associated call) returns None and keeps
-                // the typed delegation below.
-                if self.resolved_expressions().enum_constructors.contains(&expression.range.start)
-                    && let Some((value, ty)) = self.lower_shared_enum_construction(callee, arguments, slots)? {
-                        return Ok((value, ty));
-                    }
-                // An associated call on a plain type (`Point::new(1)`,
-                // `Shape::circle(2)`, `Self::circle(..)`) or a generic
-                // instance (`Wrapper[i64]::new(..)`): the impl template
-                // answers the signature and the shared argument lowering
-                // builds the call. A receiver-taking entry, a private entry or
-                // an unknown method returns None so the typed postfix layer
-                // still owns those diagnostics.
-                if let Some((value, ty)) = self.lower_shared_associated_call(callee, arguments, expression)? {
-                    return Ok((value, ty));
-                }
-                // An associated call (`Point::new(1)`): the typed postfix layer
-                // builds the instance and owns the pinned diagnostics. Bounded
-                // by the following operator, like a chained method receiver.
-                if let ExpressionKind::Qualified { name: method_name, .. } = &callee.kind {
-                    if method_name == "drop" {
-                        return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
-                    }
-                    self.seek_scalar_offset(expression.range.start);
-                    let parsed = self.unsupported_expression()?;
-                    self.seek_scalar_offset(expression.range.end);
-                    return Ok(parsed);
-                }
-                if let ExpressionKind::Field { base, name: method_name } = &callee.kind {
-                    if method_name == "drop" {
-                        return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
-                    }
-                    // A borrow argument (`pair.combine(&mut pair)`): an alias
-                    // of the receiver slot with a mutable borrow in the same
-                    // statement is the typed route's rejection.
-                    if let ExpressionKind::Atom(Kind::Ident(receiver_name)) = &base.kind
-                        && let Some(&(receiver_slot, _, receiver_ty)) = self.names.get(receiver_name) {
-                        for argument in arguments {
-                            if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
-                                && self.names.get(name).is_some_and(|&(argument_slot, ..)| argument_slot == receiver_slot)
-                                && (*mutable || matches!(receiver_ty, Type::StructMut(_))) {
-                                    let message = if *mutable {
-                                        format!("cannot borrow '{name}' mutably while it is borrowed in this statement")
-                                    } else {
-                                        format!("cannot borrow '{name}' while it is mutably borrowed in this statement")
-                                    };
-                                    return Err(self.error_at(name_range.start, &message));
-                                }
-                        }
-                    }
-                    if let Some(int_method) = IntMethodKind::from_name(method_name) {
-                        let (receiver_expr, receiver_ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
-                            let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
-                                self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
-                            })?;
-                            self.seek_scalar_offset(base.range.start);
-                            let (line, column) = self.position();
-                            (Expr::Variable(slot, ty, line, column), ty)
-                        } else {
-                            self.seek_scalar_offset(base.range.start);
-                            self.lower_scalar_body_expression(base, slots)?
-                        };
-                        let Type::Int(width) = receiver_ty else {
-                            self.seek_scalar_offset(callee.range.end);
-                            return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.ctx))));
-                        };
-                        if int_method == IntMethodKind::CheckedNeg && !width.signed() {
-                            self.seek_scalar_offset(callee.range.end);
-                            return Err(self.fail("checked_neg is only defined for signed integer types"));
-                        }
-                        let expected_arity = if int_method.is_unary() { 0 } else { 1 };
-                        if arguments.len() != expected_arity {
-                            self.seek_scalar_offset(callee.range.end);
-                            return Err(self.fail(&format!("'{method_name}' takes {expected_arity} argument(s), found {}", arguments.len())));
-                        }
-                        let arg_expr = if int_method.is_unary() {
-                            None
-                        } else {
-                            let arg = &arguments[0];
-                            self.seek_scalar_offset(arg.range.start);
-                            let (arg_val, arg_ty) = self.lower_scalar_body_expression(arg, slots)?;
-                            if arg_ty != receiver_ty {
-                                self.seek_scalar_offset(arg.range.end);
-                                return Err(self.fail(&format!(
-                                    "argument to '{method_name}' must be {}, found {}",
-                                    self.type_spelling(receiver_ty),
-                                    self.type_spelling(arg_ty),
-                                )));
-                            }
-                            Some(Box::new(arg_val))
-                        };
-                        self.seek_scalar_offset(expression.range.end);
-                        let (line, column) = self.position();
-                        let result_ty = if int_method.is_checked() {
-                            let eid = self.instantiate_enum(0, vec![Type::Int(width)], callee.range.end)?;
-                            Type::Enum(self.enums[eid].name, eid)
-                        } else {
-                            Type::Int(width)
-                        };
-                        return Ok((Expr::IntMethod(int_method, Box::new(receiver_expr), arg_expr, result_ty, line, column), result_ty));
-                    }
-                    // A borrow argument the shared rules cannot classify keeps
-                    // the typed postfix layer's diagnostics; delegate the whole
-                    // call, bounded by the following operator.
-                    if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
-                        self.seek_scalar_offset(expression.range.start);
-                        let parsed = self.unsupported_expression()?;
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok(parsed);
-                    }
-                    // A method on a temporary whose receiver is taken by
-                    // value (`Counter::starting(1, 2).value()`): the
-                    // associated call's return type resolves without lowering,
-                    // so the chain is built here before any side effect. A
-                    // borrowed receiver on a temporary, or any shape the
-                    // precompute cannot answer, keeps the typed delegation
-                    // below.
-                    if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_)))
-                        && let Some((value, ty)) = self.lower_shared_chain_call(expression, base, method_name, arguments, slots)? {
-                            return Ok((value, ty));
-                        }
-                    // A deref through a chained receiver
-                    // (`raw.deref().next.deref()`): the receiver lowers
-                    // recursively and the pointer checks stay the typed
-                    // route's own — the `unsafe` gate points at the method
-                    // and a non-pointer receiver keeps the typed delegation
-                    // below.
-                    if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_)))
-                        && method_name == "deref"
-                        && arguments.is_empty()
-                    {
-                        let (operand, ty) = self.lower_scalar_body_expression(base, slots)?;
-                        if let Type::Ptr(id) | Type::PtrMut(id) = ty {
-                            let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
-                            let method_offset = self.tokens[method].offset;
-                            self.check_pointer_deref(method_offset)?;
-                            self.seek_scalar_offset(expression.range.end);
-                            let (line, column) = self.position();
-                            // An owned pointee reads as a view (ADR-0245
-                            // stage 2): the header must not gain a second
-                            // owner through a value copy.
-                            let pointee = self.ctx.ptr_pointee(id);
-                            let ty = match pointee {
-                                Type::String => Type::StrView,
-                                Type::Vector(id) => Type::VectorRef(id),
-                                Type::MapOf(id) => Type::MapRef(id),
-                                other => other,
-                            };
-                            return Ok((Expr::DerefPtr(Box::new(operand), line, column), ty));
-                        }
-                    }
-                    // A method on a temporary or chained result
-                    // (`start.shifted(1, 2).shifted(0, -6)`): the typed postfix
-                    // layer owns the receiver semantics and the diagnostics;
-                    // delegate the whole call. The binding power comes from the
-                    // operator that follows this operand in the shared tree, so
-                    // the typed parse stops at the operand's end and the
-                    // enclosing operator (`... .value() == 11`) stays with the
-                    // shared lowering.
-                    if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_))) {
-                        self.seek_scalar_offset(expression.range.start);
-                        let parsed = self.unsupported_expression()?;
-                        // The typed parse consumed exactly this operand; the
-                        // surrounding shared nodes own what follows.
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok(parsed);
-                    }
-                    // A method receiver is a borrow, not a value read: its
-                    // slot comes from `names`. The re-check admitted only
-                    // calls `resolve_inherent_method` answers, so this path
-                    // and the gate agree.
-                    if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind
-                        && let Some(&(slot, _, ty)) = self.names.get(receiver)
-                            && !matches!(ty, Type::Ptr(_) | Type::PtrMut(_)) {
-                                if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, ty) {
-                                    return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
-                                }
-                                if let Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) = ty
-                                    && let Some((_, fty)) = self.structs[sid].fields.iter().find(|(f, _)| f == method_name).cloned()
-                                {
-                                    if matches!(fty, Type::Fn(_)) {
-                                        let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
-                                        if let Type::Fn(sig) = callee_ty {
-                                            let (args, ret) = self.lower_fn_sig_call_args(method_name, sig, expression, arguments, slots)?;
-                                            self.seek_scalar_offset(expression.range.end);
-                                            return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
-                                        }
-                                    } else if let Type::Struct(env_sid) = fty
-                                        && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
-                                    {
-                                        let (callee_expr, _) = self.lower_scalar_body_expression(callee, slots)?;
-                                        let (mut args, ret) = self.lower_fn_sig_call_args(method_name, env.sig, expression, arguments, slots)?;
-                                        self.seek_scalar_offset(callee.range.start);
-                                        let (line, column) = self.position();
-                                        let env_arg = match env.kind {
-                                            CallableKind::Fn => Argument::Value(Expr::BorrowAs(Box::new(callee_expr), false, line, column)),
-                                            CallableKind::FnMut => Argument::Value(Expr::BorrowAs(Box::new(callee_expr), true, line, column)),
-                                            CallableKind::FnOnce => Argument::Value(callee_expr),
-                                        };
-                                        args.insert(0, env_arg);
-                                        self.seek_scalar_offset(expression.range.end);
-                                        return Ok((Expr::Call(env.wrapper_fn_id, args, ret), ret));
-                                    }
-                                }
-                                // A generic-instance receiver resolves lazily
-                                // here (the gate is permissive and stateless);
-                                // a missing method reproduces the typed route's
-                                // pinned diagnostics.
-                                let sid = match ty {
-                                    Type::Struct(sid) | Type::StructMut(sid) | Type::StructRef(sid) => Some((sid, false)),
-                                    Type::Enum(_, sid) => Some((sid, true)),
-                                    _ => None,
-                                };
-                                if let Some((sid, is_enum)) = sid {
-                                    let origin = if is_enum {
-                                        self.generics.enum_origin.get(&sid).cloned()
-                                    } else {
-                                        self.generics.struct_origin.get(&sid).cloned()
-                                    };
-                                    if let Some((gid, origin_args)) = origin {
-                                        let template = if is_enum {
-                                            self.generics.defs[gid].name.clone()
-                                        } else {
-                                            self.generics.struct_defs[gid].name.clone()
-                                        };
-                                        let Some(gimpl) = self.generics.generic_impls.get(&template).cloned() else {
-                                            return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'")));
-                                        };
-                                        let mut names: Vec<String> = gimpl.methods.iter().map(|m| m.name.clone()).collect();
-                                        names.sort();
-                                        let Some(mdef) = gimpl.methods.iter().find(|m| m.name == *method_name) else {
-                                            return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'; it has {}", names.join(", "))));
-                                        };
-                                        if mdef.receiver.is_some() {
-                                            let (id, params, ret) = self.instantiate_impl_method(&template, method_name, sid, gid, &origin_args, expression.range.start)?;
-                                            let signature = Signature { id, params, ret, file: self.file.clone(), public: true, extern_c: false };
-                                            return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
-                                        }
-                                        return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")));
-                                    }
-                                    // A method spelled on a constrained parameter
-                                    // (`c.bump()` where `c` is `&mut T`, `T: Bump`)
-                                    // dispatches through the trait impl's mangled
-                                    // signature, exactly as the free-call form does
-                                    // (ADR-0251).
-                                    if let Some(signature) = self.try_resolve_trait_call(method_name, expression.range.start)? {
-                                        return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
-                                    }
-                                    // A method a trait impl provides is callable on
-                                    // the concrete value too: the impl's mangled
-                                    // signature is the callee (ADR-0251).
-                                    let concrete_receiver = match ty {
-                                        Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid),
-                                        other => other,
-                                    };
-                                    if let Some(signature) = self.concrete_trait_method(concrete_receiver, method_name) {
-                                        return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
-                                    }
-                                    let type_name = match ty {
-                                        Type::Enum(name, _) => name.to_owned(),
-                                        _ => self.structs[sid].name.clone(),
-                                    };
-                                    // The table knows the method but its entry
-                                    // declares no receiver: a value call is the
-                                    // typed route's associated-function error,
-                                    // not a missing method.
-                                    if self.generics.inherent.get(&format!("{type_name}#{method_name}"))
-                                        .is_some_and(|definition| definition.receiver.is_none())
-                                    {
-                                        return Err(self.error_at(callee.range.end, &format!("'{type_name}::{method_name}' is an associated function, so it takes no receiver; call it as '{type_name}::{method_name}(...)'")));
-                                    }
-                                    let mut names: Vec<String> = self.generics.inherent.keys()
-                                        .filter(|key| key.starts_with(&format!("{type_name}#")))
-                                        .filter_map(|key| key.split('#').nth(1).map(|name| name.to_owned()))
-                                        .collect();
-                                    names.sort();
-                                    if names.is_empty() {
-                                        return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")));
-                                    }
-                                    return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no method '{method_name}'; it has {}", names.join(", "))));
-                                }
-                                return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
-                            }
-                    // The receiver's slot comes from `names`: a pointer binding
-                    // the resolver could not spell yet (the result of
-                    // `buf.offset(1)`, say) still has an authoritative slot by
-                    // the time this statement lowers.
-                    let (operand, ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
-                        let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
-                            self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
-                        })?;
-                        self.seek_scalar_offset(base.range.start);
-                        let (line, column) = self.position();
-                        (Expr::Variable(slot, ty, line, column), ty)
-                    } else {
-                        self.lower_scalar_body_expression(base, slots)?
-                    };
-                    let (Type::Ptr(id) | Type::PtrMut(id)) = ty else {
-                        return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
-                    };
-                    let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
-                    let method_offset = self.tokens[method].offset;
-                    // `offset(n)` / `byte_offset(n)` (ADR-0209 step A): the
-                    // address moves by n elements or n bytes, the result is
-                    // the same pointer type. The gate's marks admitted only
-                    // these three names, so anything else is `deref`'s
-                    // diagnostic below.
-                    if method_name == "offset" || method_name == "byte_offset" {
-                        if self.unsafe_depth == 0 {
-                            return Err(self.error_at(method_offset, "pointer arithmetic requires 'unsafe'"));
-                        }
-                        let [count] = arguments.as_slice() else {
-                            self.seek_scalar_offset(callee.range.end);
-                            return Err(self.fail(&format!("{method_name} takes an i64 count")));
-                        };
-                        let (count_value, count_ty) = self.lower_scalar_body_expression(count, slots)?;
-                        if count_ty != Type::Int(IntTy::I64) {
-                            self.seek_scalar_offset(count.range.end);
-                            return Err(self.fail(&format!("{method_name} takes an i64 count")));
-                        }
-                        self.seek_scalar_offset(expression.range.end);
-                        let (line, column) = self.position();
-                        let bytewise = method_name == "byte_offset";
-                        return Ok((Expr::PtrOffset(Box::new(operand), Box::new(count_value), bytewise, line, column), ty));
-                    }
-                    // `is_null` is safe (spec/unsafe.md 2.1): it reads
-                    // nothing, so no `unsafe` gate. `deref` stays gated.
-                    if method_name == "is_null" {
-                        if !arguments.is_empty() {
-                            self.seek_scalar_offset(callee.range.end);
-                            return Err(self.fail("is_null takes no arguments"));
-                        }
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((Expr::PtrIsNull(Box::new(operand)), Type::Bool));
-                    }
-                    if method_name != "deref" {
-                        // The typed route consumes the name and fails on the
-                        // token that follows it (the `(`), so the span lands
-                        // there.
-                        self.seek_scalar_offset(callee.range.end);
-                        return Err(self.fail(&format!("pointers have no method '{method_name}'")));
-                    }
-                    self.check_pointer_deref(method_offset)?;
-                    self.seek_scalar_offset(expression.range.end);
-                    let (line, column) = self.position();
-                    let pointee = self.ctx.ptr_pointee(id);
-                    let ty = match pointee {
-                        Type::String => Type::StrView,
-                        Type::Vector(id) => Type::VectorRef(id),
-                        Type::MapOf(id) => Type::MapRef(id),
-                        other => other,
-                    };
-                    return Ok((Expr::DerefPtr(Box::new(operand), line, column), ty));
-                }
-                if let ExpressionKind::BracketedCallTarget { base, arguments: type_arguments } = &callee.kind {
-                    // `ptr::null[T]()` (spec/unsafe.md 2.1): a qualified path
-                    // with one type argument naming the pointee. The value is
-                    // a null `*mut T`; `is_null` is the only read.
-                    if let ExpressionKind::Qualified { base: prefix, name } = &base.kind
-                        && matches!(prefix.kind, ExpressionKind::Atom(Kind::Ident(ref word)) if word == "ptr")
-                        && name == "null"
-                        && type_arguments.len() == 1
-                    {
-                        let spelling = self.source.get(type_arguments[0].clone())
-                            .ok_or_else(|| self.error_at(type_arguments[0].start, "cannot read the null pointer's pointee type"))?
-                            .trim().to_owned();
-                        let pointee_ty = self.subst.get(spelling.as_str()).copied()
-                            .or_else(|| super::types::scalar_type(&spelling))
-                            .or_else(|| (spelling == "string").then_some(Type::String))
-                            .or_else(|| self.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
-                            .or_else(|| self.enum_names.get(&spelling).map(|&eid| Type::Enum(self.enums[eid].name, eid)))
-                            .ok_or_else(|| self.error_at(type_arguments[0].start, &format!("'ptr::null' needs a pointee type; '{spelling}' is not one")))?;
-                        let id = self.ctx.intern_pointee(pointee_ty);
-                        self.seek_scalar_offset(expression.range.end);
-                        let (line, column) = self.position();
-                        return Ok((Expr::PtrNull(id, line, column), Type::PtrMut(id)));
-                    }
-                    let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
-                        return Err(self.fail("this call form is not supported by the body route"));
-                    };
-                    // The C layout queries are spelled like a generic call but read a
-                    // repr(C) layout: cursor on the `[` for the shared reader.
-                    if matches!(name.as_str(), "c_size_of" | "c_align_of" | "c_offset_of") {
-                        self.seek_scalar_offset(base.range.start);
-                        self.pos += 1;
-                        let (value, ty) = self.c_layout_expr(name, arguments.first())?;
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((value, ty));
-                    }
-                    let Some(&gid) = self.generics.fn_names.get(name) else {
-                        return Err(self.error_at(base.range.start, &format!("'{name}' is not a generic function")));
-                    };
-                    // An explicit generic call: the type arguments choose the
-                    // instance. Instantiate first (the same instance map the
-                    // typed route fills), then lower the argument list against
-                    // the substituted signature.
-                    self.seek_scalar_offset(base.range.start);
-                    // `seek_scalar_offset` lands on the name; the type
-                    // argument reader starts at the `[` that follows.
-                    self.pos += 1;
-                    let type_args = self.generic_call_type_arguments(base.range.start)?;
-                    let (id, params, ret) = self.instantiate_fn(gid, type_args, base.range.start)?;
-                    // The argument list follows the type arguments; lower it
-                    // against the substituted signature with the same value,
-                    // borrow and move rules a direct call uses.
-                    let args = self.lower_value_arguments(name, arguments, &params, slots)?;
-                    self.seek_scalar_offset(expression.range.end);
-                    return Ok((Expr::Call(id, args, ret), ret));
-                }
-                if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind {
-                    if resolved_builtin(name) {
-                        return self.lower_resolved_builtin(name, expression, callee, arguments, slots);
-                    }
-                    // A call on a closure value: the typed machinery reads the
-                    // captured slots at the call site (the leading arguments)
-                    // and parses the visible argument list.
-                    if matches!(self.names.get(name), Some(&(_, _, Type::Closure(_)))) {
-                        self.seek_scalar_offset(callee.range.end);
-                        let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((value, ty));
-                    }
-                    if let Some(&(slot, mutable, ty)) = self.names.get(name)
-                        && let Type::Struct(env_sid) | Type::StructRef(env_sid) | Type::StructMut(env_sid) = ty
-                        && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
-                    {
-                        self.seek_scalar_offset(callee.range.start);
-                        if self.moved.contains(&slot) {
-                            return Err(moved_value_hint(self.binding_label(
-                                self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
-                                slot,
-                            )));
-                        }
-                        let (line, column) = self.position();
-                        let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
-                        let consume_once = env.kind == CallableKind::FnOnce || self.fn_once_slots.contains(&slot);
-                        if consume_once {
-                            self.moved.insert(slot);
-                        }
-                        let env_arg = match env.kind {
-                            CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
-                            CallableKind::FnMut => {
-                                if !mutable && matches!(ty, Type::Struct(_)) {
-                                    return Err(self.error_at(callee.range.start, &format!("cannot call FnMut closure '{name}' because it is not declared 'var'")));
-                                }
-                                Argument::Borrow(slot, matches!(ty, Type::Struct(_)))
-                            }
-                            CallableKind::FnOnce => {
-                                self.check_variable_move(slot)?;
-                                Argument::Value(Expr::Variable(slot, ty, line, column))
-                            }
-                        };
-                        args.insert(0, env_arg);
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((Expr::Call(env.wrapper_fn_id, args, ret), ret));
-                    }
-                    // A call through a function-typed value: the binding's
-                    // slot names the pointer the caller passed (ADR-0189).
-                    if let Some(&(slot, _, Type::Fn(sig))) = self.names.get(name) {
-                        if self.moved.contains(&slot) {
-                            return Err(moved_value_hint(self.binding_label(
-                                self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
-                                slot,
-                            )));
-                        }
-                        if self.fn_once_slots.contains(&slot) {
-                            self.moved.insert(slot);
-                        }
-                        let (params, ret) = self.ctx.fn_sig(sig);
-                        // Borrow arguments forwarded through a function value:
-                        // the shared argument lowering already applies the
-                        // classify rules and the statement-scoped borrow
-                        // registers, so a full-arity call lowers here. A shape
-                        // it does not cover keeps the typed delegation below.
-                        if arguments.len() == params.len()
-                            && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))
-                        {
-                            let mut nodes_left = 128;
-                            let mut effects = SharedExpressionEffects::default();
-                            if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) {
-                                self.commit_shared_effects(effects);
-                                self.seek_scalar_offset(expression.range.end);
-                                return Ok((Expr::FnCall(slot, args, ret, sig), ret));
-                            }
-                            // The helper refused a shape it cannot answer; a
-                            // same-slot borrow in one statement is the typed
-                            // route's rejection, so report it here.
-                            let mut borrows: Vec<(usize, String, usize, bool)> = Vec::new();
-                            for argument in arguments {
-                                if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
-                                    && let Some(&(argument_slot, ..)) = self.names.get(name) {
-                                        if let Some((_, earlier_name, earlier_at, earlier_mutable)) = borrows.iter().find(|(slot, ..)| *slot == argument_slot) {
-                                            let (subject, at) = if *earlier_name == *name {
-                                                (name.clone(), name_range.start)
-                                            } else {
-                                                (earlier_name.clone(), *earlier_at)
-                                            };
-                                            let message = if *mutable || *earlier_mutable {
-                                                format!("cannot borrow '{subject}' mutably while it is borrowed in this statement")
-                                            } else {
-                                                format!("cannot borrow '{subject}' while it is mutably borrowed in this statement")
-                                            };
-                                            return Err(self.error_at(at, &message));
-                                        }
-                                        borrows.push((argument_slot, name.clone(), name_range.start, *mutable));
-                                    }
-                            }
-                        }
-                        // A borrow argument the shared lowering refused can
-                        // still be a typed diagnostic (an alias of the same
-                        // slot in one statement); delegate the whole call,
-                        // bounded by the following operator.
-                        if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
-                            self.seek_scalar_offset(expression.range.start);
-                            let parsed = self.unsupported_expression()?;
-                            self.seek_scalar_offset(expression.range.end);
-                            return Ok(parsed);
-                        }
-                        let (args, ret) = self.lower_fn_sig_call_args(name, sig, expression, arguments, slots)?;
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((Expr::FnCall(slot, args, ret, sig), ret));
-                    }
-                }
-                let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
-                    let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
-                    if let Type::Fn(sig) = callee_ty {
-                        let (args, ret) = self.lower_fn_sig_call_args("<fn>", sig, expression, arguments, slots)?;
-                        self.seek_scalar_offset(expression.range.end);
-                        return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
-                    }
-                    return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.ctx))));
-                };
-                if self.ctx.deprecated_fns.contains(name)
-                    && self.ctx.warned_deprecated.insert(name.clone())
-                {
-                    eprintln!("ae: warning: '{name}' is deprecated");
-                }
-                if self.ctx.unstable_fns.contains(name)
-                    && self.ctx.warned_unstable.insert(name.clone())
-                {
-                    eprintln!("ae: warning: '{name}' is unstable and outside the 1.0 compatibility promise");
-                }
-                let signature = match self.functions.get(name).cloned() {
-                    Some(signature) => signature,
-                    // A bare call infers direct value parameters (and the
-                    // existing Callable-bound shapes). Without enough
-                    // evidence, keep the explicit-type-argument remedy.
-                    None if self.generics.fn_names.contains_key(name) => {
-                        let gid = self.generics.fn_names[name];
-                        if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, callee.range.start, arguments, slots)? {
-                            self.seek_scalar_offset(expression.range.end);
-                            return Ok((call_expr, call_ret));
-                        }
-                        return Err(self.error_at(callee.range.start, &format!("'{name}' is a generic function; write its type arguments, e.g. {name}[i64](...)")));
-                    }
-                    // Not a plain function: a trait method of one of this
-                    // instance's constrained parameters. The substitution picks
-                    // the concrete impl, so the call stays monomorphized.
-                    None => self.resolve_trait_call(name, callee.range.start)?,
-                };
-                if signature.file != self.file && !signature.public {
-                    // The typed route's import visibility rule.
-                    return Err(self.error_at(callee.range.start, &format!("function '{name}' is private to {} (mark it 'pub' to export it)", signature.file)));
-                }
-                if (signature.extern_c || self.ctx.is_unsafe_fn(signature.id)) && self.unsafe_depth == 0 {
-                    return Err(self.error_at(callee.range.start, &format!("call to unsafe function '{name}' requires 'unsafe'")).with_code("E0701"));
-                }
-                                let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
-                self.seek_scalar_offset(expression.range.end);
-                (Expr::Call(signature.id, args, signature.ret), signature.ret)
-            }
+            ExpressionKind::Call { .. } => self.lower_scalar_call(expression, slots)?,
             ExpressionKind::Qualified { .. } => {
                 // A payload-free variant path (`Shape::Empty`) lowers from the
                 // shared node; any other qualified value keeps the typed
@@ -1293,6 +693,618 @@ impl<'a> Parser<'a> {
     /// method. `None` means the shape is not one of these (a borrowed
     /// receiver, an unknown method, another root): the caller keeps the typed
     /// delegation, and no lowering side effect has happened.
+    fn lower_scalar_call(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let ExpressionKind::Call { callee, arguments } = &expression.kind else {
+            unreachable!("lower_scalar_call is only called for a call expression")
+        };
+        Ok({
+        // A typed-only intrinsic (`ptr_write`, `ptr_drop_in_place`,
+        // `bytes`): the typed expression parser owns the operational
+        // checks and the shape. Bounded by the following operator.
+        // The pointer-store intrinsics and `bytes` lower from the
+        // shared nodes when their shapes are the supported ones; a
+        // shape that needs a typed diagnostic keeps the delegation.
+        if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
+            && matches!(name.as_str(), "ptr_write" | "ptr_drop_in_place" | "bytes")
+            && let Some(lowered) = self.lower_shared_intrinsic(name, expression, arguments, slots)? {
+                return Ok(lowered);
+            }
+        // `tokenize(text, sep)` builds a cursor over a string
+        // variable (or a struct's string field): the base's borrow and
+        // the separator check are the typed rule, applied to the
+        // shared nodes. Any other shape keeps the typed delegation.
+        if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
+            && name == "tokenize"
+            && let Some(lowered) = self.lower_shared_tokenize(expression, arguments, slots)? {
+                return Ok(lowered);
+            }
+        if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind
+            && typed_intrinsic(name) {
+            self.seek_scalar_offset(expression.range.start);
+            let parsed = self.unsupported_expression()?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok(parsed);
+        }
+        // An enum variant with payload (`Shape::Circle(3)`): lower
+        // the payload from the shared nodes. A qualified name that is
+        // not a variant (an associated call) returns None and keeps
+        // the typed delegation below.
+        if self.resolved_expressions().enum_constructors.contains(&expression.range.start)
+            && let Some((value, ty)) = self.lower_shared_enum_construction(callee, arguments, slots)? {
+                return Ok((value, ty));
+            }
+        // An associated call on a plain type (`Point::new(1)`,
+        // `Shape::circle(2)`, `Self::circle(..)`) or a generic
+        // instance (`Wrapper[i64]::new(..)`): the impl template
+        // answers the signature and the shared argument lowering
+        // builds the call. A receiver-taking entry, a private entry or
+        // an unknown method returns None so the typed postfix layer
+        // still owns those diagnostics.
+        if let Some((value, ty)) = self.lower_shared_associated_call(callee, arguments, expression)? {
+            return Ok((value, ty));
+        }
+        // An associated call (`Point::new(1)`): the typed postfix layer
+        // builds the instance and owns the pinned diagnostics. Bounded
+        // by the following operator, like a chained method receiver.
+        if let ExpressionKind::Qualified { name: method_name, .. } = &callee.kind {
+            if method_name == "drop" {
+                return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
+            }
+            self.seek_scalar_offset(expression.range.start);
+            let parsed = self.unsupported_expression()?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok(parsed);
+        }
+        if let ExpressionKind::Field { base, name: method_name } = &callee.kind {
+            if method_name == "drop" {
+                return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
+            }
+            // A borrow argument (`pair.combine(&mut pair)`): an alias
+            // of the receiver slot with a mutable borrow in the same
+            // statement is the typed route's rejection.
+            if let ExpressionKind::Atom(Kind::Ident(receiver_name)) = &base.kind
+                && let Some(&(receiver_slot, _, receiver_ty)) = self.names.get(receiver_name) {
+                for argument in arguments {
+                    if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
+                        && self.names.get(name).is_some_and(|&(argument_slot, ..)| argument_slot == receiver_slot)
+                        && (*mutable || matches!(receiver_ty, Type::StructMut(_))) {
+                            let message = if *mutable {
+                                format!("cannot borrow '{name}' mutably while it is borrowed in this statement")
+                            } else {
+                                format!("cannot borrow '{name}' while it is mutably borrowed in this statement")
+                            };
+                            return Err(self.error_at(name_range.start, &message));
+                        }
+                }
+            }
+            if let Some(int_method) = IntMethodKind::from_name(method_name) {
+                let (receiver_expr, receiver_ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
+                    let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
+                        self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
+                    })?;
+                    self.seek_scalar_offset(base.range.start);
+                    let (line, column) = self.position();
+                    (Expr::Variable(slot, ty, line, column), ty)
+                } else {
+                    self.seek_scalar_offset(base.range.start);
+                    self.lower_scalar_body_expression(base, slots)?
+                };
+                let Type::Int(width) = receiver_ty else {
+                    self.seek_scalar_offset(callee.range.end);
+                    return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.ctx))));
+                };
+                if int_method == IntMethodKind::CheckedNeg && !width.signed() {
+                    self.seek_scalar_offset(callee.range.end);
+                    return Err(self.fail("checked_neg is only defined for signed integer types"));
+                }
+                let expected_arity = if int_method.is_unary() { 0 } else { 1 };
+                if arguments.len() != expected_arity {
+                    self.seek_scalar_offset(callee.range.end);
+                    return Err(self.fail(&format!("'{method_name}' takes {expected_arity} argument(s), found {}", arguments.len())));
+                }
+                let arg_expr = if int_method.is_unary() {
+                    None
+                } else {
+                    let arg = &arguments[0];
+                    self.seek_scalar_offset(arg.range.start);
+                    let (arg_val, arg_ty) = self.lower_scalar_body_expression(arg, slots)?;
+                    if arg_ty != receiver_ty {
+                        self.seek_scalar_offset(arg.range.end);
+                        return Err(self.fail(&format!(
+                            "argument to '{method_name}' must be {}, found {}",
+                            self.type_spelling(receiver_ty),
+                            self.type_spelling(arg_ty),
+                        )));
+                    }
+                    Some(Box::new(arg_val))
+                };
+                self.seek_scalar_offset(expression.range.end);
+                let (line, column) = self.position();
+                let result_ty = if int_method.is_checked() {
+                    let eid = self.instantiate_enum(0, vec![Type::Int(width)], callee.range.end)?;
+                    Type::Enum(self.enums[eid].name, eid)
+                } else {
+                    Type::Int(width)
+                };
+                return Ok((Expr::IntMethod(int_method, Box::new(receiver_expr), arg_expr, result_ty, line, column), result_ty));
+            }
+            // A borrow argument the shared rules cannot classify keeps
+            // the typed postfix layer's diagnostics; delegate the whole
+            // call, bounded by the following operator.
+            if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
+                self.seek_scalar_offset(expression.range.start);
+                let parsed = self.unsupported_expression()?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok(parsed);
+            }
+            // A method on a temporary whose receiver is taken by
+            // value (`Counter::starting(1, 2).value()`): the
+            // associated call's return type resolves without lowering,
+            // so the chain is built here before any side effect. A
+            // borrowed receiver on a temporary, or any shape the
+            // precompute cannot answer, keeps the typed delegation
+            // below.
+            if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_)))
+                && let Some((value, ty)) = self.lower_shared_chain_call(expression, base, method_name, arguments, slots)? {
+                    return Ok((value, ty));
+                }
+            // A deref through a chained receiver
+            // (`raw.deref().next.deref()`): the receiver lowers
+            // recursively and the pointer checks stay the typed
+            // route's own — the `unsafe` gate points at the method
+            // and a non-pointer receiver keeps the typed delegation
+            // below.
+            if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_)))
+                && method_name == "deref"
+                && arguments.is_empty()
+            {
+                let (operand, ty) = self.lower_scalar_body_expression(base, slots)?;
+                if let Type::Ptr(id) | Type::PtrMut(id) = ty {
+                    let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
+                    let method_offset = self.tokens[method].offset;
+                    self.check_pointer_deref(method_offset)?;
+                    self.seek_scalar_offset(expression.range.end);
+                    let (line, column) = self.position();
+                    // An owned pointee reads as a view (ADR-0245
+                    // stage 2): the header must not gain a second
+                    // owner through a value copy.
+                    let pointee = self.ctx.ptr_pointee(id);
+                    let ty = match pointee {
+                        Type::String => Type::StrView,
+                        Type::Vector(id) => Type::VectorRef(id),
+                        Type::MapOf(id) => Type::MapRef(id),
+                        other => other,
+                    };
+                    return Ok((Expr::DerefPtr(Box::new(operand), line, column), ty));
+                }
+            }
+            // A method on a temporary or chained result
+            // (`start.shifted(1, 2).shifted(0, -6)`): the typed postfix
+            // layer owns the receiver semantics and the diagnostics;
+            // delegate the whole call. The binding power comes from the
+            // operator that follows this operand in the shared tree, so
+            // the typed parse stops at the operand's end and the
+            // enclosing operator (`... .value() == 11`) stays with the
+            // shared lowering.
+            if !matches!(base.kind, ExpressionKind::Atom(Kind::Ident(_))) {
+                self.seek_scalar_offset(expression.range.start);
+                let parsed = self.unsupported_expression()?;
+                // The typed parse consumed exactly this operand; the
+                // surrounding shared nodes own what follows.
+                self.seek_scalar_offset(expression.range.end);
+                return Ok(parsed);
+            }
+            // A method receiver is a borrow, not a value read: its
+            // slot comes from `names`. The re-check admitted only
+            // calls `resolve_inherent_method` answers, so this path
+            // and the gate agree.
+            if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind
+                && let Some(&(slot, _, ty)) = self.names.get(receiver)
+                    && !matches!(ty, Type::Ptr(_) | Type::PtrMut(_)) {
+                        if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, ty) {
+                            return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                        }
+                        if let Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) = ty
+                            && let Some((_, fty)) = self.structs[sid].fields.iter().find(|(f, _)| f == method_name).cloned()
+                        {
+                            if matches!(fty, Type::Fn(_)) {
+                                let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
+                                if let Type::Fn(sig) = callee_ty {
+                                    let (args, ret) = self.lower_fn_sig_call_args(method_name, sig, expression, arguments, slots)?;
+                                    self.seek_scalar_offset(expression.range.end);
+                                    return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
+                                }
+                            } else if let Type::Struct(env_sid) = fty
+                                && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
+                            {
+                                let (callee_expr, _) = self.lower_scalar_body_expression(callee, slots)?;
+                                let (mut args, ret) = self.lower_fn_sig_call_args(method_name, env.sig, expression, arguments, slots)?;
+                                self.seek_scalar_offset(callee.range.start);
+                                let (line, column) = self.position();
+                                let env_arg = match env.kind {
+                                    CallableKind::Fn => Argument::Value(Expr::BorrowAs(Box::new(callee_expr), false, line, column)),
+                                    CallableKind::FnMut => Argument::Value(Expr::BorrowAs(Box::new(callee_expr), true, line, column)),
+                                    CallableKind::FnOnce => Argument::Value(callee_expr),
+                                };
+                                args.insert(0, env_arg);
+                                self.seek_scalar_offset(expression.range.end);
+                                return Ok((Expr::Call(env.wrapper_fn_id, args, ret), ret));
+                            }
+                        }
+                        // A generic-instance receiver resolves lazily
+                        // here (the gate is permissive and stateless);
+                        // a missing method reproduces the typed route's
+                        // pinned diagnostics.
+                        let sid = match ty {
+                            Type::Struct(sid) | Type::StructMut(sid) | Type::StructRef(sid) => Some((sid, false)),
+                            Type::Enum(_, sid) => Some((sid, true)),
+                            _ => None,
+                        };
+                        if let Some((sid, is_enum)) = sid {
+                            let origin = if is_enum {
+                                self.generics.enum_origin.get(&sid).cloned()
+                            } else {
+                                self.generics.struct_origin.get(&sid).cloned()
+                            };
+                            if let Some((gid, origin_args)) = origin {
+                                let template = if is_enum {
+                                    self.generics.defs[gid].name.clone()
+                                } else {
+                                    self.generics.struct_defs[gid].name.clone()
+                                };
+                                let Some(gimpl) = self.generics.generic_impls.get(&template).cloned() else {
+                                    return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'")));
+                                };
+                                let mut names: Vec<String> = gimpl.methods.iter().map(|m| m.name.clone()).collect();
+                                names.sort();
+                                let Some(mdef) = gimpl.methods.iter().find(|m| m.name == *method_name) else {
+                                    return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'; it has {}", names.join(", "))));
+                                };
+                                if mdef.receiver.is_some() {
+                                    let (id, params, ret) = self.instantiate_impl_method(&template, method_name, sid, gid, &origin_args, expression.range.start)?;
+                                    let signature = Signature { id, params, ret, file: self.file.clone(), public: true, extern_c: false };
+                                    return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                                }
+                                return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")));
+                            }
+                            // A method spelled on a constrained parameter
+                            // (`c.bump()` where `c` is `&mut T`, `T: Bump`)
+                            // dispatches through the trait impl's mangled
+                            // signature, exactly as the free-call form does
+                            // (ADR-0251).
+                            if let Some(signature) = self.try_resolve_trait_call(method_name, expression.range.start)? {
+                                return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                            }
+                            // A method a trait impl provides is callable on
+                            // the concrete value too: the impl's mangled
+                            // signature is the callee (ADR-0251).
+                            let concrete_receiver = match ty {
+                                Type::StructMut(sid) | Type::StructRef(sid) => Type::Struct(sid),
+                                other => other,
+                            };
+                            if let Some(signature) = self.concrete_trait_method(concrete_receiver, method_name) {
+                                return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots);
+                            }
+                            let type_name = match ty {
+                                Type::Enum(name, _) => name.to_owned(),
+                                _ => self.structs[sid].name.clone(),
+                            };
+                            // The table knows the method but its entry
+                            // declares no receiver: a value call is the
+                            // typed route's associated-function error,
+                            // not a missing method.
+                            if self.generics.inherent.get(&format!("{type_name}#{method_name}"))
+                                .is_some_and(|definition| definition.receiver.is_none())
+                            {
+                                return Err(self.error_at(callee.range.end, &format!("'{type_name}::{method_name}' is an associated function, so it takes no receiver; call it as '{type_name}::{method_name}(...)'")));
+                            }
+                            let mut names: Vec<String> = self.generics.inherent.keys()
+                                .filter(|key| key.starts_with(&format!("{type_name}#")))
+                                .filter_map(|key| key.split('#').nth(1).map(|name| name.to_owned()))
+                                .collect();
+                            names.sort();
+                            if names.is_empty() {
+                                return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")));
+                            }
+                            return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no method '{method_name}'; it has {}", names.join(", "))));
+                        }
+                        return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
+                    }
+            // The receiver's slot comes from `names`: a pointer binding
+            // the resolver could not spell yet (the result of
+            // `buf.offset(1)`, say) still has an authoritative slot by
+            // the time this statement lowers.
+            let (operand, ty) = if let ExpressionKind::Atom(Kind::Ident(receiver)) = &base.kind {
+                let &(slot, _, ty) = self.names.get(receiver).ok_or_else(|| {
+                    self.fail(&format!("unknown variable '{receiver}'")).with_code("E0101")
+                })?;
+                self.seek_scalar_offset(base.range.start);
+                let (line, column) = self.position();
+                (Expr::Variable(slot, ty, line, column), ty)
+            } else {
+                self.lower_scalar_body_expression(base, slots)?
+            };
+            let (Type::Ptr(id) | Type::PtrMut(id)) = ty else {
+                return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.ctx))));
+            };
+            let method = self.tokens.partition_point(|token| token.offset < callee.range.end) - 1;
+            let method_offset = self.tokens[method].offset;
+            // `offset(n)` / `byte_offset(n)` (ADR-0209 step A): the
+            // address moves by n elements or n bytes, the result is
+            // the same pointer type. The gate's marks admitted only
+            // these three names, so anything else is `deref`'s
+            // diagnostic below.
+            if method_name == "offset" || method_name == "byte_offset" {
+                if self.unsafe_depth == 0 {
+                    return Err(self.error_at(method_offset, "pointer arithmetic requires 'unsafe'"));
+                }
+                let [count] = arguments.as_slice() else {
+                    self.seek_scalar_offset(callee.range.end);
+                    return Err(self.fail(&format!("{method_name} takes an i64 count")));
+                };
+                let (count_value, count_ty) = self.lower_scalar_body_expression(count, slots)?;
+                if count_ty != Type::Int(IntTy::I64) {
+                    self.seek_scalar_offset(count.range.end);
+                    return Err(self.fail(&format!("{method_name} takes an i64 count")));
+                }
+                self.seek_scalar_offset(expression.range.end);
+                let (line, column) = self.position();
+                let bytewise = method_name == "byte_offset";
+                return Ok((Expr::PtrOffset(Box::new(operand), Box::new(count_value), bytewise, line, column), ty));
+            }
+            // `is_null` is safe (spec/unsafe.md 2.1): it reads
+            // nothing, so no `unsafe` gate. `deref` stays gated.
+            if method_name == "is_null" {
+                if !arguments.is_empty() {
+                    self.seek_scalar_offset(callee.range.end);
+                    return Err(self.fail("is_null takes no arguments"));
+                }
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((Expr::PtrIsNull(Box::new(operand)), Type::Bool));
+            }
+            if method_name != "deref" {
+                // The typed route consumes the name and fails on the
+                // token that follows it (the `(`), so the span lands
+                // there.
+                self.seek_scalar_offset(callee.range.end);
+                return Err(self.fail(&format!("pointers have no method '{method_name}'")));
+            }
+            self.check_pointer_deref(method_offset)?;
+            self.seek_scalar_offset(expression.range.end);
+            let (line, column) = self.position();
+            let pointee = self.ctx.ptr_pointee(id);
+            let ty = match pointee {
+                Type::String => Type::StrView,
+                Type::Vector(id) => Type::VectorRef(id),
+                Type::MapOf(id) => Type::MapRef(id),
+                other => other,
+            };
+            return Ok((Expr::DerefPtr(Box::new(operand), line, column), ty));
+        }
+        if let ExpressionKind::BracketedCallTarget { base, arguments: type_arguments } = &callee.kind {
+            // `ptr::null[T]()` (spec/unsafe.md 2.1): a qualified path
+            // with one type argument naming the pointee. The value is
+            // a null `*mut T`; `is_null` is the only read.
+            if let ExpressionKind::Qualified { base: prefix, name } = &base.kind
+                && matches!(prefix.kind, ExpressionKind::Atom(Kind::Ident(ref word)) if word == "ptr")
+                && name == "null"
+                && type_arguments.len() == 1
+            {
+                let spelling = self.source.get(type_arguments[0].clone())
+                    .ok_or_else(|| self.error_at(type_arguments[0].start, "cannot read the null pointer's pointee type"))?
+                    .trim().to_owned();
+                let pointee_ty = self.subst.get(spelling.as_str()).copied()
+                    .or_else(|| super::types::scalar_type(&spelling))
+                    .or_else(|| (spelling == "string").then_some(Type::String))
+                    .or_else(|| self.struct_names.get(&spelling).map(|&sid| Type::Struct(sid)))
+                    .or_else(|| self.enum_names.get(&spelling).map(|&eid| Type::Enum(self.enums[eid].name, eid)))
+                    .ok_or_else(|| self.error_at(type_arguments[0].start, &format!("'ptr::null' needs a pointee type; '{spelling}' is not one")))?;
+                let id = self.ctx.intern_pointee(pointee_ty);
+                self.seek_scalar_offset(expression.range.end);
+                let (line, column) = self.position();
+                return Ok((Expr::PtrNull(id, line, column), Type::PtrMut(id)));
+            }
+            let ExpressionKind::Atom(Kind::Ident(name)) = &base.kind else {
+                return Err(self.fail("this call form is not supported by the body route"));
+            };
+            // The C layout queries are spelled like a generic call but read a
+            // repr(C) layout: cursor on the `[` for the shared reader.
+            if matches!(name.as_str(), "c_size_of" | "c_align_of" | "c_offset_of") {
+                self.seek_scalar_offset(base.range.start);
+                self.pos += 1;
+                let (value, ty) = self.c_layout_expr(name, arguments.first())?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((value, ty));
+            }
+            let Some(&gid) = self.generics.fn_names.get(name) else {
+                return Err(self.error_at(base.range.start, &format!("'{name}' is not a generic function")));
+            };
+            // An explicit generic call: the type arguments choose the
+            // instance. Instantiate first (the same instance map the
+            // typed route fills), then lower the argument list against
+            // the substituted signature.
+            self.seek_scalar_offset(base.range.start);
+            // `seek_scalar_offset` lands on the name; the type
+            // argument reader starts at the `[` that follows.
+            self.pos += 1;
+            let type_args = self.generic_call_type_arguments(base.range.start)?;
+            let (id, params, ret) = self.instantiate_fn(gid, type_args, base.range.start)?;
+            // The argument list follows the type arguments; lower it
+            // against the substituted signature with the same value,
+            // borrow and move rules a direct call uses.
+            let args = self.lower_value_arguments(name, arguments, &params, slots)?;
+            self.seek_scalar_offset(expression.range.end);
+            return Ok((Expr::Call(id, args, ret), ret));
+        }
+        if let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind {
+            if resolved_builtin(name) {
+                return self.lower_resolved_builtin(name, expression, callee, arguments, slots);
+            }
+            // A call on a closure value: the typed machinery reads the
+            // captured slots at the call site (the leading arguments)
+            // and parses the visible argument list.
+            if matches!(self.names.get(name), Some(&(_, _, Type::Closure(_)))) {
+                self.seek_scalar_offset(callee.range.end);
+                let (value, ty) = self.closure_call_with(name, callee.range.start, arguments, slots)?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((value, ty));
+            }
+            if let Some(&(slot, mutable, ty)) = self.names.get(name)
+                && let Type::Struct(env_sid) | Type::StructRef(env_sid) | Type::StructMut(env_sid) = ty
+                && let Some(env) = self.generics.closure_envs.get(&env_sid).cloned()
+            {
+                self.seek_scalar_offset(callee.range.start);
+                if self.moved.contains(&slot) {
+                    return Err(moved_value_hint(self.binding_label(
+                        self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
+                        slot,
+                    )));
+                }
+                let (line, column) = self.position();
+                let (mut args, ret) = self.lower_fn_sig_call_args(name, env.sig, expression, arguments, slots)?;
+                let consume_once = env.kind == CallableKind::FnOnce || self.fn_once_slots.contains(&slot);
+                if consume_once {
+                    self.moved.insert(slot);
+                }
+                let env_arg = match env.kind {
+                    CallableKind::Fn => Argument::Borrow(slot, matches!(ty, Type::Struct(_))),
+                    CallableKind::FnMut => {
+                        if !mutable && matches!(ty, Type::Struct(_)) {
+                            return Err(self.error_at(callee.range.start, &format!("cannot call FnMut closure '{name}' because it is not declared 'var'")));
+                        }
+                        Argument::Borrow(slot, matches!(ty, Type::Struct(_)))
+                    }
+                    CallableKind::FnOnce => {
+                        self.check_variable_move(slot)?;
+                        Argument::Value(Expr::Variable(slot, ty, line, column))
+                    }
+                };
+                args.insert(0, env_arg);
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((Expr::Call(env.wrapper_fn_id, args, ret), ret));
+            }
+            // A call through a function-typed value: the binding's
+            // slot names the pointer the caller passed (ADR-0189).
+            if let Some(&(slot, _, Type::Fn(sig))) = self.names.get(name) {
+                if self.moved.contains(&slot) {
+                    return Err(moved_value_hint(self.binding_label(
+                        self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
+                        slot,
+                    )));
+                }
+                if self.fn_once_slots.contains(&slot) {
+                    self.moved.insert(slot);
+                }
+                let (params, ret) = self.ctx.fn_sig(sig);
+                // Borrow arguments forwarded through a function value:
+                // the shared argument lowering already applies the
+                // classify rules and the statement-scoped borrow
+                // registers, so a full-arity call lowers here. A shape
+                // it does not cover keeps the typed delegation below.
+                if arguments.len() == params.len()
+                    && arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. }))
+                {
+                    let mut nodes_left = 128;
+                    let mut effects = SharedExpressionEffects::default();
+                    if let Some(args) = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects) {
+                        self.commit_shared_effects(effects);
+                        self.seek_scalar_offset(expression.range.end);
+                        return Ok((Expr::FnCall(slot, args, ret, sig), ret));
+                    }
+                    // The helper refused a shape it cannot answer; a
+                    // same-slot borrow in one statement is the typed
+                    // route's rejection, so report it here.
+                    let mut borrows: Vec<(usize, String, usize, bool)> = Vec::new();
+                    for argument in arguments {
+                        if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
+                            && let Some(&(argument_slot, ..)) = self.names.get(name) {
+                                if let Some((_, earlier_name, earlier_at, earlier_mutable)) = borrows.iter().find(|(slot, ..)| *slot == argument_slot) {
+                                    let (subject, at) = if *earlier_name == *name {
+                                        (name.clone(), name_range.start)
+                                    } else {
+                                        (earlier_name.clone(), *earlier_at)
+                                    };
+                                    let message = if *mutable || *earlier_mutable {
+                                        format!("cannot borrow '{subject}' mutably while it is borrowed in this statement")
+                                    } else {
+                                        format!("cannot borrow '{subject}' while it is mutably borrowed in this statement")
+                                    };
+                                    return Err(self.error_at(at, &message));
+                                }
+                                borrows.push((argument_slot, name.clone(), name_range.start, *mutable));
+                            }
+                    }
+                }
+                // A borrow argument the shared lowering refused can
+                // still be a typed diagnostic (an alias of the same
+                // slot in one statement); delegate the whole call,
+                // bounded by the following operator.
+                if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
+                    self.seek_scalar_offset(expression.range.start);
+                    let parsed = self.unsupported_expression()?;
+                    self.seek_scalar_offset(expression.range.end);
+                    return Ok(parsed);
+                }
+                let (args, ret) = self.lower_fn_sig_call_args(name, sig, expression, arguments, slots)?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((Expr::FnCall(slot, args, ret, sig), ret));
+            }
+        }
+        let ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
+            let (callee_expr, callee_ty) = self.lower_scalar_body_expression(callee, slots)?;
+            if let Type::Fn(sig) = callee_ty {
+                let (args, ret) = self.lower_fn_sig_call_args("<fn>", sig, expression, arguments, slots)?;
+                self.seek_scalar_offset(expression.range.end);
+                return Ok((Expr::FnExprCall(Box::new(callee_expr), args, ret, sig), ret));
+            }
+            return Err(self.error_at(callee.range.start, &format!("cannot call a value of type {}", callee_ty.name(self.ctx))));
+        };
+        if self.ctx.deprecated_fns.contains(name)
+            && self.ctx.warned_deprecated.insert(name.clone())
+        {
+            eprintln!("ae: warning: '{name}' is deprecated");
+        }
+        if self.ctx.unstable_fns.contains(name)
+            && self.ctx.warned_unstable.insert(name.clone())
+        {
+            eprintln!("ae: warning: '{name}' is unstable and outside the 1.0 compatibility promise");
+        }
+        let signature = match self.functions.get(name).cloned() {
+            Some(signature) => signature,
+            // A bare call infers direct value parameters (and the
+            // existing Callable-bound shapes). Without enough
+            // evidence, keep the explicit-type-argument remedy.
+            None if self.generics.fn_names.contains_key(name) => {
+                let gid = self.generics.fn_names[name];
+                if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, callee.range.start, arguments, slots)? {
+                    self.seek_scalar_offset(expression.range.end);
+                    return Ok((call_expr, call_ret));
+                }
+                return Err(self.error_at(callee.range.start, &format!("'{name}' is a generic function; write its type arguments, e.g. {name}[i64](...)")));
+            }
+            // Not a plain function: a trait method of one of this
+            // instance's constrained parameters. The substitution picks
+            // the concrete impl, so the call stays monomorphized.
+            None => self.resolve_trait_call(name, callee.range.start)?,
+        };
+        if signature.file != self.file && !signature.public {
+            // The typed route's import visibility rule.
+            return Err(self.error_at(callee.range.start, &format!("function '{name}' is private to {} (mark it 'pub' to export it)", signature.file)));
+        }
+        if (signature.extern_c || self.ctx.is_unsafe_fn(signature.id)) && self.unsafe_depth == 0 {
+            return Err(self.error_at(callee.range.start, &format!("call to unsafe function '{name}' requires 'unsafe'")).with_code("E0701"));
+        }
+                        let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
+        self.seek_scalar_offset(expression.range.end);
+        (Expr::Call(signature.id, args, signature.ret), signature.ret)
+        })
+    }
+
     pub(super) fn lower_shared_chain_call(
         &mut self,
         expression: &ae_syntax::expression::Expression,
