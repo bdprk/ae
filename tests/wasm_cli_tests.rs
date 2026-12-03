@@ -199,3 +199,123 @@ fn ae_build_rejects_unknown_and_conflicting_targets_with_exit_2() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+const STRUCT_ARRAY_AE: &str = "\
+struct Pair {
+    a: i64,
+    b: i64,
+}
+
+fn eval_pair_array() -> i64 {
+    let p: Pair = Pair { a: 10, b: 32 };
+    var arr = [1, 2, 3];
+    arr[1] = p.a + p.b;
+    return arr[1] + arr[2];
+}
+
+fn main() {
+    let total: i64 = eval_pair_array();
+    if total == 45 {
+        return;
+    }
+}
+";
+
+const ENUM_MATCH_AE: &str = "\
+enum Kind {
+    Zero,
+    One,
+}
+
+enum Value {
+    Empty,
+    Num(i64),
+    Pair(i64, i64),
+}
+
+fn score_kind(k: i64) -> i64 {
+    var kind: Kind = Kind::One;
+    if k == 0 {
+        kind = Kind::Zero;
+    }
+    match kind {
+        Kind::Zero => { return 10; }
+        Kind::One => { return 20; }
+    }
+}
+
+fn eval_enum() -> i64 {
+    let v: Value = Value::Pair(15, 27);
+    var out: i64 = 0;
+    match v {
+        Value::Empty => { out = 0; }
+        Value::Num(x) => { out = x; }
+        Value::Pair(x, y) => { out = x + y; }
+    }
+    return out + score_kind(1);
+}
+
+fn main() {
+    let total: i64 = eval_enum();
+    if total == 62 {
+        return;
+    }
+}
+";
+
+fn assert_emit_wat_and_build_wasm(label: &str, filename: &str, source_text: &str) {
+    let dir = temp_dir(label);
+    let source = dir.join(filename);
+    let out_wasm = dir.join("out.wasm");
+    fs::write(&source, source_text).unwrap();
+
+    let wat_out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("emit-wat")
+        .arg(&source)
+        .output()
+        .unwrap();
+    let wat_stderr = String::from_utf8_lossy(&wat_out.stderr);
+    assert!(wat_out.status.success(), "emit-wat failed for {label}: {wat_stderr}");
+    let wat = String::from_utf8(wat_out.stdout).unwrap();
+    assert!(
+        wat.starts_with("(module\n") && wat.trim_end().ends_with(')'),
+        "expected `(module ...)` WAT output for {label}, got:\n{wat}"
+    );
+    assert!(
+        wat.contains("(memory (export \"memory\") 1)")
+            && wat.contains("(global $sp (mut i32) (i32.const 65536))"),
+        "expected linear memory and $sp global in WAT for {label}, got:\n{wat}"
+    );
+
+    let build_out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CC", "nonexistent_cc_binary")
+        .arg("build")
+        .arg(&source)
+        .arg("--target=wasm32")
+        .arg("-o")
+        .arg(&out_wasm)
+        .output()
+        .unwrap();
+    let build_stderr = String::from_utf8_lossy(&build_out.stderr);
+    assert!(
+        build_out.status.success(),
+        "ae build --target=wasm32 failed for {label}: {build_stderr}"
+    );
+    let bytes = fs::read(&out_wasm).unwrap();
+    assert!(
+        bytes.starts_with(b"\0asm\x01\0\0\0"),
+        "expected WebAssembly 1.0 magic+version header for {label}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ae_emit_wat_and_build_wasm32_for_struct_and_fixed_array_program() {
+    assert_emit_wat_and_build_wasm("struct-array", "struct_array.ae", STRUCT_ARRAY_AE);
+}
+
+#[test]
+fn ae_emit_wat_and_build_wasm32_for_enum_match_program() {
+    assert_emit_wat_and_build_wasm("enum-match", "enum_match.ae", ENUM_MATCH_AE);
+}
