@@ -1,0 +1,78 @@
+// tests/run/disjoint_set_module.ae
+// Acceptance test for std/core/disjoint_set.ae across pure, --legacy, and interp.
+use "../../std/core/disjoint_set.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var empty = dsu_new(0);
+    print("empty_len=" + to_string(dsu_len(&empty)));
+    print("empty_comp=" + to_string(dsu_components(&empty)));
+    print("empty_find=" + opt_str(dsu_find(&mut empty, 0)));
+    print("empty_union=" + bool_str(dsu_union(&mut empty, 0, 0)));
+    print("empty_conn=" + bool_str(dsu_connected(&mut empty, 0, 0)));
+    print("empty_size=" + to_string(dsu_size(&mut empty, 0)));
+
+    var neg = dsu_new(-3);
+    print("neg_len=" + to_string(dsu_len(&neg)));
+    print("neg_comp=" + to_string(dsu_components(&neg)));
+
+    var d = dsu_new(6);
+    print("init_len=" + to_string(dsu_len(&d)));
+    print("init_comp=" + to_string(dsu_components(&d)));
+    print("init_find0=" + opt_str(dsu_find(&mut d, 0)));
+    print("init_find5=" + opt_str(dsu_find(&mut d, 5)));
+    print("init_size0=" + to_string(dsu_size(&mut d, 0)));
+    print("init_conn01=" + bool_str(dsu_connected(&mut d, 0, 1)));
+    print("init_conn00=" + bool_str(dsu_connected(&mut d, 0, 0)));
+
+    print("oob_find_neg=" + opt_str(dsu_find(&mut d, -1)));
+    print("oob_find_hi=" + opt_str(dsu_find(&mut d, 6)));
+    print("oob_union1=" + bool_str(dsu_union(&mut d, -1, 0)));
+    print("oob_union2=" + bool_str(dsu_union(&mut d, 0, 6)));
+    print("oob_conn=" + bool_str(dsu_connected(&mut d, 0, 6)));
+    print("oob_size=" + to_string(dsu_size(&mut d, 6)));
+
+    print("u01=" + bool_str(dsu_union(&mut d, 0, 1)));
+    print("u23=" + bool_str(dsu_union(&mut d, 2, 3)));
+    print("u45=" + bool_str(dsu_union(&mut d, 4, 5)));
+    print("mid_comp=" + to_string(dsu_components(&d)));
+    print("mid_size1=" + to_string(dsu_size(&mut d, 1)));
+    print("mid_conn01=" + bool_str(dsu_connected(&mut d, 0, 1)));
+    print("mid_conn02=" + bool_str(dsu_connected(&mut d, 0, 2)));
+
+    print("u12=" + bool_str(dsu_union(&mut d, 1, 2)));
+    print("u03_dup=" + bool_str(dsu_union(&mut d, 0, 3)));
+    print("merged_comp=" + to_string(dsu_components(&d)));
+    print("merged_size3=" + to_string(dsu_size(&mut d, 3)));
+    print("merged_conn03=" + bool_str(dsu_connected(&mut d, 0, 3)));
+    print("merged_conn34=" + bool_str(dsu_connected(&mut d, 3, 4)));
+
+    var chain = dsu_new(8);
+    var i = 0;
+    while i < 7 {
+        let ok = dsu_union(&mut chain, i, i + 1);
+        if !ok {
+            print("chain_err=" + to_string(i));
+        }
+        i += 1;
+    }
+    print("chain_comp=" + to_string(dsu_components(&chain)));
+    print("chain_size7=" + to_string(dsu_size(&mut chain, 7)));
+    print("chain_conn07=" + bool_str(dsu_connected(&mut chain, 0, 7)));
+    let r0 = dsu_find(&mut chain, 0);
+    let r7 = dsu_find(&mut chain, 7);
+    print("chain_same_root=" + bool_str(opt_str(r0) == opt_str(r7)));
+}

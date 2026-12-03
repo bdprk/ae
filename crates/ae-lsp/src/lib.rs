@@ -8,15 +8,18 @@
 
 pub mod complete;
 pub mod json;
+pub mod lifecycle;
 pub mod nav;
 pub mod position;
 pub mod refactor;
 pub mod session;
 mod session_types;
 pub mod symbols;
+pub mod transport;
 
 pub use complete::{completion_at_position, references_at_position};
 pub use json::{JsonError, JsonErrorKind, JsonValue};
+pub use lifecycle::{format_document_text, formatting_edits_json, initialize_result_json};
 pub use nav::{definition_at_position, extract_identifier_at, hover_at_position};
 pub use position::{LineIndex, Position, Range};
 pub use refactor::{
@@ -27,3 +30,4 @@ pub use session::{
     TextDocumentContentChangeEvent,
 };
 pub use symbols::symbols_to_lsp_json;
+pub use transport::{TransportError, read_lsp_message, write_lsp_message};

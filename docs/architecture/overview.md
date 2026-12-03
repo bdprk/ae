@@ -19,15 +19,50 @@ source text
   -> ae-resolve       names, imports, package editions
   -> ae-ty            type identities, interning, unification
   -> ae-compiler      lowering: typed tree -> MIR / pure MIR
-  -> ae-mir           borrow checking, validation, evaluation
+  -> ae-mir           borrow checking, validation, optimization, evaluation
   -> ae-codegen-c     C11 emission and the runtime
+  -> ae-codegen-wasm  WebAssembly 1.0 binary / WAT emission and validation
   -> src              CLI, package manager, cache, release tooling
 ```
 
-`ae-query` is the incremental query layer; `ae-layout` owns C layout facts;
-`ae-span` owns source ranges; `ae-lsp` is the editor protocol adapter. A lower
-layer never imports a higher one. The dependency direction is part of the
-architecture, not a suggestion.
+`ae-query` is the incremental query layer; `ae-layout` owns target layout facts;
+`ae-span` owns source ranges; `ae-lsp` (with the CLI adapter in
+`crates/ae-compiler/src/lsp`) is the editor protocol layer. A lower layer never
+imports a higher one. The dependency direction is part of the architecture, not
+a suggestion.
+
+### Pure-MIR optimization and equivalence (`ae-mir`)
+
+Pure-MIR bodies produced by `crates/ae-compiler/src/frontend/mir_pure` run
+through `ae_mir::opt::optimize_body` (a fixed-point loop over `const_fold`,
+`cse` with algebraic simplifications, `copy_prop` + dead-temp elimination,
+`dce` dead-store elimination, and `cfg_simplify` including `SwitchInt`
+simplification, jump-chain threading, and unreachable-block pruning), followed
+by module-level leaf inlining (`inline_small_leaf_functions` in `opt::inline`)
+and a post-inline `optimize_body` pass when calls are inlined. Every pass
+preserves `ae_mir::validate`. The reference evaluator (`eval_module` and
+`eval_module_with_limit` in `ae_mir::eval`) executes multi-body Pure-MIR modules
+for optimization-equivalence testing.
+
+### Layer 4 WebAssembly backend (`ae-codegen-wasm`)
+
+`crates/ae-codegen-wasm` lowers validated `ae_mir::Body` graphs for
+`TargetSpec::Wasm32Unknown` into WebAssembly 1.0 binary modules (`encode`) and
+deterministic WAT text (`wat`) with zero external dependencies (`#![forbid(unsafe_code)]`).
+It supports linear memory addressing (`mem`), structs/arrays/enums (`aggregate`),
+static data segments and stack-pointer placement (`data`), optional WASI
+`_start` entry-point wrappers (`wasi`, `--target=wasm32-wasi`, `emit-wat --wasi`),
+and zero-dependency structural binary validation (`validate_wasm_binary`).
+
+### Language server (`ae-lsp` and `crates/ae-compiler/src/lsp`)
+
+`crates/ae-lsp` provides the `ae-query`-backed incremental LSP engine
+(`LspSession`, `documentSymbol`, `hover`, `definition`, `references`,
+`completion`, `prepareRename`, `rename`, `workspace/symbol`, UTF-16 `LineIndex`
+position mapping, and an RFC 8259 JSON parser/serializer). The compiler's
+`lsp` module (`crates/ae-compiler/src/lsp`) wires `LspServer` to `ae fmt`
+(`textDocument/formatting`) and the `Content-Length`-framed JSON-RPC stdio
+`transport`.
 
 ## Module rules
 
