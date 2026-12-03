@@ -1,7 +1,7 @@
 # Standard-library API review (S4.3)
 
 > Status audit as of 2026-12-02. The stable surface is deliberately small:
-> **26 of 164 std files**. `stable 1.0` means the module is inside the
+> **26 of 166 std files**. `stable 1.0` means the module is inside the
 > ADR-0248 compatibility promise; `unstable` means usable but able to change
 > before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
@@ -9,7 +9,7 @@
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (164 files: `alloc` 11, `core` 121, `net` 3, `std` 29; 8,300+ lines;
+  (166 files: `alloc` 11, `core` 123, `net` 3, `std` 29; 8,300+ lines;
   650+ public functions including inherent methods, 85 structs, 20 enums,
   19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
@@ -24,7 +24,7 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 26 `stable 1.0`, 22 `unstable`, 115 `internal`, 1
+- **Status split:** 26 `stable 1.0`, 24 `unstable`, 115 `internal`, 1
   `delete/deprecate`.
 - **No fixture coverage:** the dead `Option`/`Result` copies were removed in
   the 1.0.1 cleanup; the batch-only core imports are tracked by SA-12.
@@ -65,7 +65,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/alloc/heap.ae` | `AllocHeader`, `alloc_header_create`, `alloc_is_aligned`, `alloc_payload_size` | internal | Header arithmetic model; not a user allocation API. |
 | `std/alloc/bridge.ae` | `ae_std_alloc`, `ae_std_free` externs | internal | Runtime bridge shared by `box.ae`/`rc.ae`. |
 
-### 3.2 `std/core` (121 files)
+### 3.2 `std/core` (123 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -83,6 +83,8 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/core/error.ae` | `Error` trait, `CustomError` | unstable | Stub: only `code()`, no `context()`/source chain; do not freeze (SA-15). |
 | `std/core/timefmt.ae` | `format_date`, `format_clock`, `format_datetime`, `format_iso`, `format_duration` | unstable | Calendar formatting helper built over `std/core/fmt.ae`; no 1.0 promise. |
 | `std/core/url.ae` | `Url`, `UrlResult`, `parse_url`, `url_is_valid`, `percent_encode`, `percent_decode`, `url_query_get` | unstable | Roadmap §5.2 pure RFC 3986 URL parser, percent-codec, and query lookup; no alloc/OS dependency. |
+| `std/core/semver.ae` | `SemVer`, `semver_parse`, `semver_is_valid`, `semver_compare`, `semver_satisfies_caret`, `semver_format` | unstable | Pure Semantic Versioning 2.0.0 parser, comparator, and caret matcher; no alloc/OS dependency. |
+| `std/core/stats.ae` | `stats_sum`, `stats_mean`, `stats_min`, `stats_max`, `stats_variance`, `stats_stddev`, `stats_median` | unstable | Pure descriptive statistics over `&Vec[f64]`; no alloc/OS dependency. |
 | `std/core/atomic.ae` | `AtomicI64`, `atomic_new`, `atomic_load_relaxed`, `atomic_store_relaxed`, `atomic_add_relaxed` | delete/deprecate | **Actually atomic** after the 2026-12-02 fix: the value wraps the `atomic`/`cell_*` handle, so it is thread-safe. It remains a duplicate of the builtin surface (SA-4). |
 | `std/core/arena.ae`, `std/core/arena_budget.ae`, `std/core/arena_freelist.ae`, `std/core/arena_guard.ae`, `std/core/arena_layout.ae`, `std/core/arena_mark.ae`, `std/core/arena_recycle.ae`, `std/core/arena_slab.ae`, `std/core/alignment_mask.ae`, `std/core/bit_reader.ae`, `std/core/bloom.ae`, `std/core/buffer.ae`, `std/core/builder_cap.ae`, `std/core/bump_alloc.ae`, `std/core/byte_tag.ae`, `std/core/cow_state.ae`, `std/core/fixed_point.ae`, `std/core/io_adapter.ae`, `std/core/pool_alloc.ae`, `std/core/queue.ae`, `std/core/rc_header.ae`, `std/core/ref.ae`, `std/core/ring.ae`, `std/core/slot_map.ae`, `std/core/stack.ae`, `std/core/uninit_guard.ae` | Arena/allocator/layout state models; `std/core/io_adapter.ae` is a fake I/O completion model | internal | Prototype implementation helpers; none is a user-facing 1.0 API. Consolidate `std/core/io_adapter.ae` with `std/std/test/fake_io.ae` (SA-16). |
 | `std/core/base64.ae`, `std/core/checksum.ae`, `std/core/chunk_wire.ae`, `std/core/crc.ae`, `std/core/crc16.ae`, `std/core/crc8.ae`, `std/core/fnv1a.ae`, `std/core/hash_chain.ae`, `std/core/hash_combine.ae`, `std/core/hash_mask.ae`, `std/core/hash_tombstone.ae`, `std/core/hex.ae`, `std/core/hex_printer.ae`, `std/core/int_formatter.ae`, `std/core/leb128_decode.ae`, `std/core/load_factor.ae`, `std/core/murmur3.ae`, `std/core/probe.ae`, `std/core/radix.ae`, `std/core/varint.ae`, `std/core/varint_zigzag.ae` | Hash/checksum/encoding primitives | internal | Implementation details for hash tables, wire framing and printers; not part of the std promise. |
