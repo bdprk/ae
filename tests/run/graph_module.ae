@@ -1,0 +1,87 @@
+// tests/run/graph_module.ae
+// Acceptance test for std/core/graph.ae across pure, --legacy, and interp.
+use "../../std/core/graph.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn print_vec(label: &string, xs: &Vec[i64]) {
+    var line = to_string(label) + ":";
+    var i = 0;
+    while i < len(xs) {
+        line += " " + to_string(xs[i]);
+        i += 1;
+    }
+    print(line);
+}
+
+fn main() {
+    var empty = graph_new(0);
+    print("empty_nodes=" + to_string(graph_node_count(&empty)));
+    print("empty_edges=" + to_string(graph_edge_count(&empty)));
+    print("empty_add=" + bool_str(graph_add_edge(&mut empty, 0, 0)));
+    print("empty_cycle=" + bool_str(graph_has_cycle(&empty)));
+    print("empty_sp=" + opt_str(graph_shortest_path_len(&empty, 0, 0)));
+    let empty_bfs = graph_bfs(&empty, 0);
+    print_vec("empty_bfs", &empty_bfs);
+
+    var g = graph_new(6);
+    print("oob1=" + bool_str(graph_add_edge(&mut g, -1, 0)));
+    print("oob2=" + bool_str(graph_add_edge(&mut g, 0, 6)));
+    print("e01=" + bool_str(graph_add_edge(&mut g, 0, 1)));
+    print("e02=" + bool_str(graph_add_edge(&mut g, 0, 2)));
+    print("e13=" + bool_str(graph_add_edge(&mut g, 1, 3)));
+    print("e14=" + bool_str(graph_add_edge(&mut g, 1, 4)));
+    print("e24=" + bool_str(graph_add_edge(&mut g, 2, 4)));
+    print("e35=" + bool_str(graph_add_edge(&mut g, 3, 5)));
+    print("e45=" + bool_str(graph_add_edge(&mut g, 4, 5)));
+
+    print("dag_nodes=" + to_string(graph_node_count(&g)));
+    print("dag_edges=" + to_string(graph_edge_count(&g)));
+    print("dag_cycle=" + bool_str(graph_has_cycle(&g)));
+
+    let bfs0 = graph_bfs(&g, 0);
+    print_vec("dag_bfs0", &bfs0);
+    let dfs0 = graph_dfs(&g, 0);
+    print_vec("dag_dfs0", &dfs0);
+    let bfs_oob = graph_bfs(&g, 99);
+    print_vec("bfs_oob", &bfs_oob);
+    let dfs_oob = graph_dfs(&g, -1);
+    print_vec("dfs_oob", &dfs_oob);
+
+    print("sp_0_0=" + opt_str(graph_shortest_path_len(&g, 0, 0)));
+    print("sp_0_5=" + opt_str(graph_shortest_path_len(&g, 0, 5)));
+    print("sp_2_5=" + opt_str(graph_shortest_path_len(&g, 2, 5)));
+    print("sp_5_0=" + opt_str(graph_shortest_path_len(&g, 5, 0)));
+    print("sp_oob=" + opt_str(graph_shortest_path_len(&g, 0, 6)));
+
+    print("back_edge=" + bool_str(graph_add_edge(&mut g, 5, 1)));
+    print("cyclic=" + bool_str(graph_has_cycle(&g)));
+    print("sp_5_4=" + opt_str(graph_shortest_path_len(&g, 5, 4)));
+
+    var sl = graph_new(2);
+    print("sl_add=" + bool_str(graph_add_edge(&mut sl, 1, 1)));
+    print("sl_cycle=" + bool_str(graph_has_cycle(&sl)));
+
+    var ug = graph_new(4);
+    print("ug_oob=" + bool_str(graph_add_undirected(&mut ug, 0, 4)));
+    print("ug01=" + bool_str(graph_add_undirected(&mut ug, 0, 1)));
+    print("ug12=" + bool_str(graph_add_undirected(&mut ug, 1, 2)));
+    print("ug23=" + bool_str(graph_add_undirected(&mut ug, 2, 3)));
+    print("ug_edges=" + to_string(graph_edge_count(&ug)));
+    let ug_bfs = graph_bfs(&ug, 0);
+    print_vec("ug_bfs0", &ug_bfs);
+    print("ug_sp_3_0=" + opt_str(graph_shortest_path_len(&ug, 3, 0)));
+    print("ug_cycle=" + bool_str(graph_has_cycle(&ug)));
+}

@@ -1,0 +1,249 @@
+// std/core/graph.ae
+// Safe flat-vector adjacency-list graph over 0..n integer nodes.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Directed adjacency-list graph over `0..n` integer nodes backed by flat vectors.
+pub struct Graph {
+    n: i64,
+    edge_count: i64,
+    head: Vec[i64],
+    tail: Vec[i64],
+    to: Vec[i64],
+    next: Vec[i64],
+}
+
+/// Create an empty `Graph` with `node_count` nodes (`0..node_count`, clamped to >= 0).
+pub fn graph_new(node_count: i64) -> Graph {
+    var n = node_count;
+    if n < 0 {
+        n = 0;
+    }
+    var g = Graph {
+        n: n,
+        edge_count: 0,
+        head: vec[],
+        tail: vec[],
+        to: vec[],
+        next: vec[],
+    };
+    var i = 0;
+    while i < n {
+        push(g.head, -1);
+        push(g.tail, -1);
+        i += 1;
+    }
+    return g;
+}
+
+/// Add a directed edge `u -> v` to `g`. Returns `false` if either node is out of range.
+pub fn graph_add_edge(g: &mut Graph, u: i64, v: i64) -> bool {
+    if u < 0 || u >= g.n || v < 0 || v >= g.n {
+        return false;
+    }
+    let e = len(g.to);
+    push(g.to, v);
+    push(g.next, -1);
+    if g.head[u] < 0 {
+        g.head[u] = e;
+        g.tail[u] = e;
+    } else {
+        let prev_tail = g.tail[u];
+        g.next[prev_tail] = e;
+        g.tail[u] = e;
+    }
+    g.edge_count += 1;
+    return true;
+}
+
+/// Add an undirected edge between `u` and `v` (directed edges `u -> v` and `v -> u`).
+/// Returns `false` if either node is out of range.
+pub fn graph_add_undirected(g: &mut Graph, u: i64, v: i64) -> bool {
+    if u < 0 || u >= g.n || v < 0 || v >= g.n {
+        return false;
+    }
+    var k = 0;
+    while k < 2 {
+        var src = u;
+        var dst = v;
+        if k == 1 {
+            src = v;
+            dst = u;
+        }
+        let e = len(g.to);
+        push(g.to, dst);
+        push(g.next, -1);
+        if g.head[src] < 0 {
+            g.head[src] = e;
+            g.tail[src] = e;
+        } else {
+            let prev_tail = g.tail[src];
+            g.next[prev_tail] = e;
+            g.tail[src] = e;
+        }
+        g.edge_count += 1;
+        k += 1;
+    }
+    return true;
+}
+
+/// Return the number of nodes in `g`.
+pub fn graph_node_count(g: &Graph) -> i64 {
+    return g.n;
+}
+
+/// Return the number of directed edges in `g`.
+pub fn graph_edge_count(g: &Graph) -> i64 {
+    return g.edge_count;
+}
+
+/// Perform breadth-first search from `start`, returning visited node indices in visit order.
+/// Returns an empty vector if `start` is out of range.
+pub fn graph_bfs(g: &Graph, start: i64) -> Vec[i64] {
+    if start < 0 || start >= g.n {
+        let empty: Vec[i64] = vec[];
+        return empty;
+    }
+    var visited: Vec[bool] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(visited, false);
+        i += 1;
+    }
+    var queue: Vec[i64] = vec[start];
+    var order: Vec[i64] = vec[];
+    visited[start] = true;
+    var q_head = 0;
+    while q_head < len(queue) {
+        let u = queue[q_head];
+        q_head += 1;
+        push(order, u);
+        var e = g.head[u];
+        while e >= 0 {
+            let v = g.to[e];
+            if !visited[v] {
+                visited[v] = true;
+                push(queue, v);
+            }
+            e = g.next[e];
+        }
+    }
+    return order;
+}
+
+/// Perform depth-first search from `start`, returning visited node indices in pre-order.
+/// Returns an empty vector if `start` is out of range.
+pub fn graph_dfs(g: &Graph, start: i64) -> Vec[i64] {
+    if start < 0 || start >= g.n {
+        let empty: Vec[i64] = vec[];
+        return empty;
+    }
+    var visited: Vec[bool] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(visited, false);
+        i += 1;
+    }
+    var stack: Vec[i64] = vec[start];
+    var order: Vec[i64] = vec[];
+    while len(stack) > 0 {
+        let u = stack[len(stack) - 1];
+        pop(stack);
+        if !visited[u] {
+            visited[u] = true;
+            push(order, u);
+            var rev: Vec[i64] = vec[];
+            var e = g.head[u];
+            while e >= 0 {
+                let v = g.to[e];
+                if !visited[v] {
+                    push(rev, v);
+                }
+                e = g.next[e];
+            }
+            var j = len(rev) - 1;
+            while j >= 0 {
+                push(stack, rev[j]);
+                j -= 1;
+            }
+        }
+    }
+    return order;
+}
+
+/// Return the shortest-path edge count from `src` to `dst`, or `None` if unreachable.
+pub fn graph_shortest_path_len(g: &Graph, src: i64, dst: i64) -> Option[i64] {
+    if src < 0 || src >= g.n || dst < 0 || dst >= g.n {
+        return Option[i64]::None;
+    }
+    if src == dst {
+        return Option[i64]::Some(0);
+    }
+    var dist: Vec[i64] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(dist, -1);
+        i += 1;
+    }
+    dist[src] = 0;
+    var queue: Vec[i64] = vec[src];
+    var q_head = 0;
+    while q_head < len(queue) {
+        let u = queue[q_head];
+        q_head += 1;
+        let d = dist[u];
+        var e = g.head[u];
+        while e >= 0 {
+            let v = g.to[e];
+            if dist[v] < 0 {
+                dist[v] = d + 1;
+                if v == dst {
+                    return Option[i64]::Some(d + 1);
+                }
+                push(queue, v);
+            }
+            e = g.next[e];
+        }
+    }
+    return Option[i64]::None;
+}
+
+/// Return `true` if the directed graph `g` contains at least one cycle.
+pub fn graph_has_cycle(g: &Graph) -> bool {
+    var state: Vec[i64] = vec[];
+    var i = 0;
+    while i < g.n {
+        push(state, 0);
+        i += 1;
+    }
+    var start = 0;
+    while start < g.n {
+        if state[start] == 0 {
+            var stack_node: Vec[i64] = vec[start];
+            var stack_edge: Vec[i64] = vec[g.head[start]];
+            state[start] = 1;
+            while len(stack_node) > 0 {
+                let top = len(stack_node) - 1;
+                let e = stack_edge[top];
+                if e < 0 {
+                    let u = stack_node[top];
+                    state[u] = 2;
+                    pop(stack_node);
+                    pop(stack_edge);
+                } else {
+                    stack_edge[top] = g.next[e];
+                    let v = g.to[e];
+                    if state[v] == 1 {
+                        return true;
+                    }
+                    if state[v] == 0 {
+                        state[v] = 1;
+                        push(stack_node, v);
+                        push(stack_edge, g.head[v]);
+                    }
+                }
+            }
+        }
+        start += 1;
+    }
+    return false;
+}
