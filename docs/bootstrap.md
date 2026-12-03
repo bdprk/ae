@@ -1,0 +1,81 @@
+# Self-Hosted Compiler Bootstrap (P7.3)
+
+This document specifies the reproducible 3-stage bootstrap protocol for the
+self-hosted AE compiler stages under `selfhost/` and how to run it locally or in
+CI.
+
+## Overview
+
+The self-hosted compiler pipeline currently consists of six standalone stages
+written in AE:
+
+- `selfhost/lexer.ae` — lexical scanner
+- `selfhost/parser.ae` — recursive-descent parser
+- `selfhost/resolver.ae` — top-level item and local name resolution
+- `selfhost/typechecker.ae` — type inference and checking
+- `selfhost/mir.ae` — MIR lowering and move/borrow checking
+- `selfhost/codegen.ae` — C11 code generator
+
+`scripts/bootstrap.py` orchestrates a clean 3-stage verification pass using
+only the Python 3 standard library, the pinned Rust seed `ae` binary, and a
+C11 compiler (`AE_CC`, defaulting to `gcc -std=c11`).
+
+## 3-Stage Bootstrap Protocol
+
+1. **Stage 1 — Seed Compile**
+   - Locates the pinned Rust seed `ae` binary (`AE_SEED_BIN`, `target/debug/ae`,
+     or Cargo's `target_directory`) and records `git rev-parse HEAD` plus the
+     seed binary's SHA-256 digest.
+   - Compiles all six `selfhost/*.ae` stages into a clean temporary `stage1`
+     directory and records the SHA-256 digest of every Stage 1 executable.
+
+2. **Stage 2 — Stage Verification**
+   - Executes the five differential parity gates against the Rust reference
+     compiler:
+     - `scripts/parser_parity.py`
+     - `scripts/resolver_parity.py`
+     - `scripts/typechecker_parity.py`
+     - `scripts/mir_parity.py`
+     - `scripts/codegen_parity.py`
+   - Requires exit code `0` and `0 diverged` across all five gates.
+
+3. **Stage 3 — Deterministic Artifact Check**
+   - Compiles the curated AE corpus (`codegen_parity.CURATED_PROGRAMS`) twice
+     through the Stage 1 `codegen` executable in two clean, isolated temporary
+     directories (`stage3_run1` and `stage3_run2`).
+   - Asserts **bit-for-bit identical SHA-256 digests** for the emitted C11
+     outputs across both runs, compiles each C11 file with `AE_CC`, and
+     asserts identical native execution `stdout` and exit codes.
+
+## One-Command Rebuild and Verification
+
+Ensure the Rust seed compiler is built, then run `scripts/bootstrap.py`:
+
+```sh
+cargo build --bin ae
+python scripts/bootstrap.py
+```
+
+Optional flags and environment variables:
+
+- `--json <path>` — write a structured JSON report containing the seed commit,
+  Stage 1 executable SHA-256 digests, Stage 2 parity counts, and Stage 3
+  per-case C11 SHA-256 digests.
+- `--backend legacy|pure` — select the compiler backend used to build Stage 1
+  binaries and run Stage 2 parity (default: `legacy`).
+- `AE_SEED_BIN` — override the path to the Rust seed `ae` binary.
+- `AE_CC` — override the C11 compiler command (default: `gcc -std=c11`).
+
+On success, `scripts/bootstrap.py` exits `0` and prints:
+
+```text
+bootstrap: PASS (seed=<sha>, stage1=6/6 built, parity=5/5 green, stage3=bit-for-bit identical)
+```
+
+## Scope Boundaries
+
+The six `selfhost/*.ae` stages implement and differentially verify the
+documented self-hosting AE language subset (scalars, strings, control flow,
+functions, structs, enums, vectors, and the core borrow/MIR checks). Full 1.0
+self-compilation—compiling the entire AE compiler and `std` tree without the
+Rust seed—remains an incremental 1.x milestone.
