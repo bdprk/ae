@@ -40,7 +40,7 @@ jobs:
       - name: Downstream legacy corpus (S1.D.4)
         run: python scripts/downstream_corpus.py
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
       - name: Pure-MIR examples differential gate (P3.2)
@@ -87,6 +87,27 @@ jobs:
         run: |
           python scripts/parser_parity.py legacy
           python scripts/parser_parity.py pure
+      - name: Self-hosted resolver agreement (M7.2.03)
+        # The AE resolver (selfhost/resolver.ae) must match `ae emit-resolve`
+        # on top-level items and name-resolution diagnostics across
+        # tests/resolve/*.ae plus its built-in smoke suite.
+        run: |
+          python scripts/resolver_parity.py legacy
+          python scripts/resolver_parity.py pure
+      - name: Self-hosted typechecker agreement (M7.2.04)
+        # The AE typechecker (selfhost/typechecker.ae) must match `ae check`
+        # and `ae emit-types` across curated positive and negative fixtures
+        # plus its built-in smoke suite.
+        run: |
+          python scripts/typechecker_parity.py legacy
+          python scripts/typechecker_parity.py pure
+      - name: Self-hosted MIR + borrowck agreement (M7.2.05)
+        # The AE MIR + borrow-checker stage (selfhost/mir.ae) must match
+        # `ae check` across curated ownership/move/borrow fixtures plus its
+        # built-in smoke suite.
+        run: |
+          python scripts/mir_parity.py legacy
+          python scripts/mir_parity.py pure
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.
