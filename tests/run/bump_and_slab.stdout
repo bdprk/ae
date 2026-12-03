@@ -1,0 +1,3 @@
+bump: off2=16 rem2=48 hw=16
+slab: full=2 after_free=1
+mark: off=16 rewindable=2

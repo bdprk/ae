@@ -1,0 +1,3 @@
+backoff: d0=10 d3=50 clamped=50
+cow: v1=1 v3=3
+align: pow=4 pad13=3 pad1=15
