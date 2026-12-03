@@ -1,0 +1,78 @@
+// tests/run/ring_buffer_module.ae
+// Acceptance test for std/core/ring_buffer.ae across pure, --legacy, and interp.
+use "../../std/core/ring_buffer.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var zero = ring_new(0);
+    print("zero_cap=" + to_string(ring_capacity(&zero)));
+    print("zero_len=" + to_string(ring_len(&zero)));
+    print("zero_empty=" + bool_str(ring_is_empty(&zero)));
+    print("zero_full=" + bool_str(ring_is_full(&zero)));
+    print("zero_push=" + bool_str(ring_push(&mut zero, 1)));
+    print("zero_pop=" + opt_str(ring_pop(&mut zero)));
+
+    var neg = ring_new(-5);
+    print("neg_cap=" + to_string(ring_capacity(&neg)));
+    print("neg_push=" + bool_str(ring_push(&mut neg, 1)));
+
+    var rb = ring_new(4);
+    print("init_cap=" + to_string(ring_capacity(&rb)));
+    print("init_len=" + to_string(ring_len(&rb)));
+    print("init_empty=" + bool_str(ring_is_empty(&rb)));
+    print("init_full=" + bool_str(ring_is_full(&rb)));
+    print("init_peek=" + opt_str(ring_peek(&rb)));
+    print("init_pop=" + opt_str(ring_pop(&mut rb)));
+
+    print("p1=" + bool_str(ring_push(&mut rb, 10)));
+    print("p2=" + bool_str(ring_push(&mut rb, 20)));
+    print("p3=" + bool_str(ring_push(&mut rb, 30)));
+    print("p4=" + bool_str(ring_push(&mut rb, 40)));
+    print("p5=" + bool_str(ring_push(&mut rb, 50)));
+    print("full_len=" + to_string(ring_len(&rb)));
+    print("full_flag=" + bool_str(ring_is_full(&rb)));
+    print("full_peek=" + opt_str(ring_peek(&rb)));
+
+    print("pop1=" + opt_str(ring_pop(&mut rb)));
+    print("pop2=" + opt_str(ring_pop(&mut rb)));
+    print("mid_len=" + to_string(ring_len(&rb)));
+    print("mid_full=" + bool_str(ring_is_full(&rb)));
+
+    print("wrap_p1=" + bool_str(ring_push(&mut rb, 50)));
+    print("wrap_p2=" + bool_str(ring_push(&mut rb, 60)));
+    print("wrap_p3=" + bool_str(ring_push(&mut rb, 70)));
+    print("wrap_full=" + bool_str(ring_is_full(&rb)));
+    print("wrap_peek=" + opt_str(ring_peek(&rb)));
+
+    var drained = "drained:";
+    while !ring_is_empty(&rb) {
+        drained += " " + opt_str(ring_pop(&mut rb));
+    }
+    print(drained);
+    print("after_drain_len=" + to_string(ring_len(&rb)));
+    print("after_drain_pop=" + opt_str(ring_pop(&mut rb)));
+
+    print("pre_clear_p1=" + bool_str(ring_push(&mut rb, 100)));
+    print("pre_clear_p2=" + bool_str(ring_push(&mut rb, 200)));
+    ring_clear(&mut rb);
+    print("clear_len=" + to_string(ring_len(&rb)));
+    print("clear_cap=" + to_string(ring_capacity(&rb)));
+    print("clear_empty=" + bool_str(ring_is_empty(&rb)));
+    print("clear_peek=" + opt_str(ring_peek(&rb)));
+    print("clear_pop=" + opt_str(ring_pop(&mut rb)));
+    print("post_clear_p=" + bool_str(ring_push(&mut rb, 300)));
+    print("post_clear_pop=" + opt_str(ring_pop(&mut rb)));
+}
