@@ -1,0 +1,51 @@
+// tests/run/bloom_filter_module.ae
+// Acceptance test for std/core/bloom_filter.ae across pure, --legacy, and interp.
+use "../../std/core/bloom_filter.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn main() {
+    var clamped = bloom_new(0, 0);
+    print("clamped_bits=" + to_string(bloom_bit_count(&clamped)));
+    print("clamped_count=" + to_string(bloom_count(&clamped)));
+    print("clamped_before=" + bool_str(bloom_might_contain(&clamped, "x")));
+    bloom_insert(&mut clamped, "x");
+    print("clamped_after=" + bool_str(bloom_might_contain(&clamped, "x")));
+    print("clamped_count_after=" + to_string(bloom_count(&clamped)));
+
+    var bf = bloom_new(256, 4);
+    print("init_bits=" + to_string(bloom_bit_count(&bf)));
+    print("init_count=" + to_string(bloom_count(&bf)));
+    print("init_apple=" + bool_str(bloom_might_contain(&bf, "apple")));
+    print("init_empty_str=" + bool_str(bloom_might_contain(&bf, "")));
+
+    bloom_insert(&mut bf, "apple");
+    bloom_insert(&mut bf, "banana");
+    bloom_insert(&mut bf, "cherry");
+    bloom_insert(&mut bf, "delta");
+    bloom_insert(&mut bf, "epsilon");
+    bloom_insert(&mut bf, "");
+
+    print("count=" + to_string(bloom_count(&bf)));
+    print("has_apple=" + bool_str(bloom_might_contain(&bf, "apple")));
+    print("has_banana=" + bool_str(bloom_might_contain(&bf, "banana")));
+    print("has_cherry=" + bool_str(bloom_might_contain(&bf, "cherry")));
+    print("has_delta=" + bool_str(bloom_might_contain(&bf, "delta")));
+    print("has_epsilon=" + bool_str(bloom_might_contain(&bf, "epsilon")));
+    print("has_empty=" + bool_str(bloom_might_contain(&bf, "")));
+
+    print("miss_pear=" + bool_str(bloom_might_contain(&bf, "pear")));
+    print("miss_mango=" + bool_str(bloom_might_contain(&bf, "mango")));
+    print("miss_zeta=" + bool_str(bloom_might_contain(&bf, "zeta")));
+    print("miss_apricot=" + bool_str(bloom_might_contain(&bf, "apricot")));
+
+    // Re-inserting existing key increments insertion count and preserves membership
+    bloom_insert(&mut bf, "apple");
+    print("reinsert_count=" + to_string(bloom_count(&bf)));
+    print("reinsert_apple=" + bool_str(bloom_might_contain(&bf, "apple")));
+}
