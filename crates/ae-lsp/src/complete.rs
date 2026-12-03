@@ -12,7 +12,7 @@ use crate::nav::{
 use crate::position::{LineIndex, Position};
 use crate::symbols::LspSymbolKind;
 
-const AE_KEYWORDS: &[&str] = &[
+pub(crate) const AE_KEYWORDS: &[&str] = &[
     "fn", "let", "mut", "struct", "enum", "trait", "impl", "if", "else", "while", "for", "match",
     "return", "pub", "use", "true", "false",
 ];
@@ -148,7 +148,7 @@ fn symbol_completion_meta(kind: LspSymbolKind, parent: Option<&str>) -> Option<(
     }
 }
 
-fn find_identifier_occurrences(text: &str, target: &str) -> Vec<std::ops::Range<usize>> {
+pub(crate) fn find_identifier_occurrences(text: &str, target: &str) -> Vec<std::ops::Range<usize>> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
