@@ -1,0 +1,122 @@
+// std/core/rational.ae
+// Exact reduced rational arithmetic with GCD normalization and positive denominator invariant.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Exact reduced rational number `num / den` with `den > 0`.
+pub struct Rational {
+    num: i64,
+    den: i64,
+}
+
+fn abs_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -x;
+    }
+    return x;
+}
+
+fn gcd_i64(a: i64, b: i64) -> i64 {
+    var x = abs_i64(a);
+    var y = abs_i64(b);
+    while y != 0 {
+        let t = x % y;
+        x = y;
+        y = t;
+    }
+    if x == 0 {
+        return 1;
+    }
+    return x;
+}
+
+/// Construct a reduced `Rational` from `num` and `den` (`den != 0`).
+pub fn rat_new(num: i64, den: i64) -> Rational {
+    assert(den != 0);
+    if num == 0 {
+        return Rational { num: 0, den: 1 };
+    }
+    var n = num;
+    var d = den;
+    if d < 0 {
+        n = -n;
+        d = -d;
+    }
+    let g = gcd_i64(n, d);
+    return Rational { num: n / g, den: d / g };
+}
+
+/// Construct a `Rational` representing the integer `n / 1`.
+pub fn rat_from_int(n: i64) -> Rational {
+    return Rational { num: n, den: 1 };
+}
+
+/// Return the numerator of `r`.
+pub fn rat_num(r: &Rational) -> i64 {
+    return r.num;
+}
+
+/// Return the positive denominator of `r`.
+pub fn rat_den(r: &Rational) -> i64 {
+    return r.den;
+}
+
+/// Return the negation `-r`.
+pub fn rat_neg(r: &Rational) -> Rational {
+    return Rational { num: -r.num, den: r.den };
+}
+
+/// Return the reduced sum `a + b`.
+pub fn rat_add(a: &Rational, b: &Rational) -> Rational {
+    let g = gcd_i64(a.den, b.den);
+    let da = a.den / g;
+    let db = b.den / g;
+    let num = a.num * db + b.num * da;
+    let den = da * b.den;
+    return rat_new(num, den);
+}
+
+/// Return the reduced difference `a - b`.
+pub fn rat_sub(a: &Rational, b: &Rational) -> Rational {
+    let neg_b = rat_neg(b);
+    return rat_add(a, &neg_b);
+}
+
+/// Return the reduced product `a * b`.
+pub fn rat_mul(a: &Rational, b: &Rational) -> Rational {
+    let g1 = gcd_i64(a.num, b.den);
+    let g2 = gcd_i64(b.num, a.den);
+    let num = (a.num / g1) * (b.num / g2);
+    let den = (a.den / g2) * (b.den / g1);
+    return rat_new(num, den);
+}
+
+/// Return the reduced quotient `a / b` (`b != 0`).
+pub fn rat_div(a: &Rational, b: &Rational) -> Rational {
+    assert(b.num != 0);
+    var num = b.den;
+    var den = b.num;
+    if den < 0 {
+        num = -num;
+        den = -den;
+    }
+    let inv = Rational { num: num, den: den };
+    return rat_mul(a, &inv);
+}
+
+/// Compare `a` and `b`, returning `-1` if `a < b`, `0` if `a == b`, or `1` if `a > b`.
+pub fn rat_cmp(a: &Rational, b: &Rational) -> i64 {
+    let lhs = a.num * b.den;
+    let rhs = b.num * a.den;
+    if lhs < rhs {
+        return -1;
+    }
+    if lhs > rhs {
+        return 1;
+    }
+    return 0;
+}
+
+/// Return `true` if `a` and `b` represent the same rational value.
+pub fn rat_eq(a: &Rational, b: &Rational) -> bool {
+    return a.num == b.num && a.den == b.den;
+}

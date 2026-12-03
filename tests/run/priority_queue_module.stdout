@@ -1,0 +1,24 @@
+init_len=0
+init_empty=true
+init_peek_p=None
+init_peek_v=None
+init_pop=None
+single_len=1
+single_empty=false
+single_peek_p=Some(10)
+single_peek_v=Some(100)
+single_pop=Some(100)
+after_single_empty=true
+loaded_len=6
+loaded_peek_p=Some(-10)
+loaded_peek_v=Some(999)
+drained: Some(-10):Some(999) Some(-2):Some(200) Some(0):Some(10) Some(3):Some(300) Some(5):Some(500) Some(8):Some(800)
+drained_len=0
+drained_pop=None
+interleave_pop1=Some(1)
+interleave_peek_p=Some(5)
+interleave_peek_v=Some(55)
+interleave_pop2=Some(55)
+interleave_pop3=Some(155)
+interleave_pop4=Some(2)
+final_empty=true
