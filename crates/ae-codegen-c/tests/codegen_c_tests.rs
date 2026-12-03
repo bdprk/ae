@@ -732,3 +732,16 @@ fn prunes_unused_runtime_helpers_while_keeping_referenced_ones() {
         );
     }
 }
+
+#[test]
+fn pool_runtime_unit_retains_ae_task_entry_fn_typedef() {
+    let mut body = Body::new("main", 0);
+    body.locals = vec![
+        LocalDecl::new(TyKind::Int(IntTy::I64), Mutability::Mut, LocalKind::ReturnPlace),
+        LocalDecl::new(TyKind::Pool, Mutability::Not, LocalKind::Temp),
+    ];
+    body.basic_blocks = vec![BasicBlockData::new(vec![], Some(Terminator::new(TerminatorKind::Return)))];
+    let c_src = emit_body_c(&body, &EmitConfig::default()).expect("emit pool local");
+    assert!(c_src.contains("typedef void (*ae_task_entry_fn)(void *);"));
+    assert!(c_src.contains("ae_pool_task"));
+}
