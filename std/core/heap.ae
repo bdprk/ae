@@ -1,0 +1,83 @@
+// std/core/heap.ae
+// Binary min-heap over i64 backed by a flat Vec[i64].
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Binary min-heap storing `i64` values.
+pub struct MinHeap {
+    data: Vec[i64],
+}
+
+/// Create an empty `MinHeap`.
+pub fn heap_new() -> MinHeap {
+    return MinHeap { data: Vec[] };
+}
+
+/// Return the number of elements in `h`.
+pub fn heap_len(h: &MinHeap) -> i64 {
+    return len(h.data);
+}
+
+/// Return `true` if `h` contains no elements.
+pub fn heap_is_empty(h: &MinHeap) -> bool {
+    return len(h.data) == 0;
+}
+
+/// Return the smallest element in `h` without removing it, or `None` if empty.
+pub fn heap_peek(h: &MinHeap) -> Option[i64] {
+    if len(h.data) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(h.data[0]);
+}
+
+/// Insert `val` into `h`, maintaining the min-heap property.
+pub fn heap_push(h: &mut MinHeap, val: i64) {
+    push(h.data, val);
+    var i = len(h.data) - 1;
+    while i > 0 {
+        let parent = (i - 1) / 2;
+        if h.data[i] < h.data[parent] {
+            let tmp = h.data[parent];
+            h.data[parent] = h.data[i];
+            h.data[i] = tmp;
+            i = parent;
+        } else {
+            return;
+        }
+    }
+}
+
+/// Remove and return the smallest element in `h`, or `None` if empty.
+pub fn heap_pop(h: &mut MinHeap) -> Option[i64] {
+    let n = len(h.data);
+    if n == 0 {
+        return Option[i64]::None;
+    }
+    let min_val = h.data[0];
+    let last = h.data[n - 1];
+    pop(h.data);
+    let new_n = n - 1;
+    if new_n > 0 {
+        h.data[0] = last;
+        var i = 0;
+        while true {
+            let left = 2 * i + 1;
+            let right = 2 * i + 2;
+            var smallest = i;
+            if left < new_n && h.data[left] < h.data[smallest] {
+                smallest = left;
+            }
+            if right < new_n && h.data[right] < h.data[smallest] {
+                smallest = right;
+            }
+            if smallest == i {
+                break;
+            }
+            let tmp = h.data[i];
+            h.data[i] = h.data[smallest];
+            h.data[smallest] = tmp;
+            i = smallest;
+        }
+    }
+    return Option[i64]::Some(min_val);
+}

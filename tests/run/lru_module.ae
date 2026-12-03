@@ -1,0 +1,74 @@
+// tests/run/lru_module.ae
+// Acceptance test for std/core/lru.ae across pure, --legacy, and interp.
+use "../../std/core/lru.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[string]) -> string {
+    match v {
+        Option::Some(s) => { return "Some(" + s + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var c = lru_new(3);
+    print("cap=" + to_string(lru_capacity(&c)));
+    print("init_len=" + to_string(lru_len(&c)));
+    print("init_contains_a=" + bool_str(lru_contains(&c, "a")));
+    print("init_get_a=" + opt_str(lru_get(&mut c, "a")));
+
+    lru_put(&mut c, "a", "1");
+    lru_put(&mut c, "b", "2");
+    lru_put(&mut c, "c", "3");
+    print("full_len=" + to_string(lru_len(&c)));
+
+    // contains must not promote recency ("a" stays LRU)
+    print("contains_a=" + bool_str(lru_contains(&c, "a")));
+    // get promotes "a" to MRU, so "b" becomes LRU
+    print("get_a=" + opt_str(lru_get(&mut c, "a")));
+
+    lru_put(&mut c, "d", "4");
+    print("after_d_len=" + to_string(lru_len(&c)));
+    print("has_a=" + bool_str(lru_contains(&c, "a")));
+    print("has_b=" + bool_str(lru_contains(&c, "b")));
+    print("has_c=" + bool_str(lru_contains(&c, "c")));
+    print("has_d=" + bool_str(lru_contains(&c, "d")));
+    print("get_b=" + opt_str(lru_get(&mut c, "b")));
+
+    // Update existing key "c" -> promotes "c", leaves "a" as LRU
+    lru_put(&mut c, "c", "30");
+    print("get_c=" + opt_str(lru_get(&mut c, "c")));
+    lru_put(&mut c, "e", "5");
+    print("after_e_has_a=" + bool_str(lru_contains(&c, "a")));
+    print("after_e_has_c=" + bool_str(lru_contains(&c, "c")));
+    print("after_e_has_d=" + bool_str(lru_contains(&c, "d")));
+    print("after_e_has_e=" + bool_str(lru_contains(&c, "e")));
+
+    // Re-insert previously evicted key "b" (evicts "d")
+    lru_put(&mut c, "b", "20");
+    print("reinsert_b=" + opt_str(lru_get(&mut c, "b")));
+    print("after_b_has_d=" + bool_str(lru_contains(&c, "d")));
+
+    // Capacity 1 edge case
+    var c1 = lru_new(1);
+    lru_put(&mut c1, "x", "1");
+    lru_put(&mut c1, "x", "2");
+    print("c1_len=" + to_string(lru_len(&c1)));
+    print("c1_get_x=" + opt_str(lru_get(&mut c1, "x")));
+    lru_put(&mut c1, "y", "3");
+    print("c1_has_x=" + bool_str(lru_contains(&c1, "x")));
+    print("c1_get_y=" + opt_str(lru_get(&mut c1, "y")));
+
+    // Zero / negative capacity edge case
+    var c0 = lru_new(-2);
+    print("c0_cap=" + to_string(lru_capacity(&c0)));
+    lru_put(&mut c0, "k", "v");
+    print("c0_len=" + to_string(lru_len(&c0)));
+    print("c0_get_k=" + opt_str(lru_get(&mut c0, "k")));
+}
