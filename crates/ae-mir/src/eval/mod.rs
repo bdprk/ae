@@ -4,18 +4,20 @@
 //! of per-local initialization and moved state, checked integer arithmetic,
 //! assertion checks, and a configurable step-limit guard.
 
+mod module;
 mod ops;
 mod place;
 mod step;
 mod value;
 
-pub use value::{DEFAULT_STEP_LIMIT, MirEvalError, MirValue};
+pub use module::{eval_module, eval_module_with_limit};
+pub use value::{DEFAULT_CALL_DEPTH_LIMIT, DEFAULT_STEP_LIMIT, MirEvalError, MirValue};
 
 use crate::ir::{BasicBlockId, Body, LocalId, Place, TerminatorKind};
 use crate::validate::validate;
 
 use ops::eval_operand;
-use place::{drop_place, read_place};
+use place::{drop_place, read_place, write_place};
 use step::{exec_statement, format_assert_message, value_to_switch_key};
 
 #[derive(Clone, Debug)]
@@ -40,6 +42,27 @@ pub fn eval_body_with_limit(
         return Err(MirEvalError::InvalidBody(errs));
     }
 
+    let mut steps = 0usize;
+    eval_frame(body, args, &mut steps, step_limit, &mut |block, _, _, _| {
+        Err(MirEvalError::UnsupportedFeature {
+            block,
+            detail: "TerminatorKind::Call is not supported in single-body pure MIR eval"
+                .to_string(),
+        })
+    })
+}
+
+/// Executes a validated `body` frame, delegating `TerminatorKind::Call` to `on_call`.
+pub(super) fn eval_frame<F>(
+    body: &Body,
+    args: &[MirValue],
+    steps: &mut usize,
+    step_limit: usize,
+    on_call: &mut F,
+) -> Result<MirValue, MirEvalError>
+where
+    F: FnMut(BasicBlockId, MirValue, Vec<MirValue>, &mut usize) -> Result<MirValue, MirEvalError>,
+{
     if args.len() != body.arg_count {
         return Err(MirEvalError::ArgCountMismatch {
             expected: body.arg_count,
@@ -53,21 +76,20 @@ pub fn eval_body_with_limit(
     }
 
     let mut current_bb = BasicBlockId::ENTRY;
-    let mut steps = 0usize;
 
     loop {
         let bb = &body.basic_blocks[current_bb.index()];
 
         for stmt in &bb.statements {
-            steps += 1;
-            if steps > step_limit {
+            *steps += 1;
+            if *steps > step_limit {
                 return Err(MirEvalError::StepLimitExceeded { limit: step_limit });
             }
             exec_statement(current_bb, &stmt.kind, &mut slots)?;
         }
 
-        steps += 1;
-        if steps > step_limit {
+        *steps += 1;
+        if *steps > step_limit {
             return Err(MirEvalError::StepLimitExceeded { limit: step_limit });
         }
 
@@ -122,12 +144,23 @@ pub fn eval_body_with_limit(
             TerminatorKind::Unreachable => {
                 return Err(MirEvalError::UnreachableExecuted { block: current_bb });
             }
-            TerminatorKind::Call { .. } => {
-                return Err(MirEvalError::UnsupportedFeature {
-                    block: current_bb,
-                    detail: "TerminatorKind::Call is not supported in single-body pure MIR eval"
-                        .to_string(),
-                });
+            TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                target,
+            } => {
+                let func_val = eval_operand(current_bb, func, &mut slots)?;
+                let mut arg_vals = Vec::with_capacity(args.len());
+                for arg in args {
+                    arg_vals.push(eval_operand(current_bb, arg, &mut slots)?);
+                }
+                let ret_val = on_call(current_bb, func_val, arg_vals, steps)?;
+                write_place(current_bb, destination, ret_val, &mut slots)?;
+                match target {
+                    Some(next_bb) => current_bb = *next_bb,
+                    None => return Err(MirEvalError::UnreachableExecuted { block: current_bb }),
+                }
             }
         }
     }

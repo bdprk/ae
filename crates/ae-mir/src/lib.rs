@@ -13,7 +13,10 @@ pub mod validate;
 
 pub use analysis::{Cfg, InitAnalysis, InitState, LivenessAnalysis};
 pub use borrowck::{BorrowError, BorrowErrorKind, Loan, Location, check_body};
-pub use eval::{DEFAULT_STEP_LIMIT, MirEvalError, MirValue, eval_body, eval_body_with_limit};
+pub use eval::{
+    DEFAULT_CALL_DEPTH_LIMIT, DEFAULT_STEP_LIMIT, MirEvalError, MirValue, eval_body,
+    eval_body_with_limit, eval_module, eval_module_with_limit,
+};
 pub use fmt::{format_body, format_ty};
 pub use ir::{
     AggregateKind, AssertMessage, BasicBlockData, BasicBlockId, BinOp, Body, BorrowKind, CastKind,

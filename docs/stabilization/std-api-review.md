@@ -1,7 +1,7 @@
 # Standard-library API review (S4.3)
 
 > Status audit as of 2026-12-02. The stable surface is deliberately small:
-> **26 of 166 std files**. `stable 1.0` means the module is inside the
+> **26 of 167 std files**. `stable 1.0` means the module is inside the
 > ADR-0248 compatibility promise; `unstable` means usable but able to change
 > before 1.0; `internal` means not a user-facing surface; `delete/deprecate`
 > means the module should leave the tree before 1.0 or shortly after.
@@ -9,7 +9,7 @@
 ## 1. Scope and method
 
 - Inventory: every `pub fn`/`struct`/`enum`/`trait` across `std/**/*.ae`
-  (166 files: `alloc` 11, `core` 123, `net` 3, `std` 29; 8,300+ lines;
+  (167 files: `alloc` 11, `core` 124, `net` 3, `std` 29; 8,300+ lines;
   650+ public functions including inherent methods, 85 structs, 20 enums,
   19 traits). `std/alloc/bridge.ae` has no ordinary public item; its two
   `pub extern "C"` allocator declarations are plumbing.
@@ -24,7 +24,7 @@
 
 ## 2. Inventory summary
 
-- **Status split:** 26 `stable 1.0`, 24 `unstable`, 115 `internal`, 1
+- **Status split:** 26 `stable 1.0`, 26 `unstable`, 114 `internal`, 1
   `delete/deprecate`.
 - **No fixture coverage:** the dead `Option`/`Result` copies were removed in
   the 1.0.1 cleanup; the batch-only core imports are tracked by SA-12.
@@ -65,7 +65,7 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/alloc/heap.ae` | `AllocHeader`, `alloc_header_create`, `alloc_is_aligned`, `alloc_payload_size` | internal | Header arithmetic model; not a user allocation API. |
 | `std/alloc/bridge.ae` | `ae_std_alloc`, `ae_std_free` externs | internal | Runtime bridge shared by `box.ae`/`rc.ae`. |
 
-### 3.2 `std/core` (123 files)
+### 3.2 `std/core` (124 files)
 
 | Module | Public surface | Status | Notes |
 |---|---|---|---|
@@ -85,12 +85,14 @@ Status values: `stable 1.0`, `unstable`, `internal`, `delete/deprecate`.
 | `std/core/url.ae` | `Url`, `UrlResult`, `parse_url`, `url_is_valid`, `percent_encode`, `percent_decode`, `url_query_get` | unstable | Roadmap §5.2 pure RFC 3986 URL parser, percent-codec, and query lookup; no alloc/OS dependency. |
 | `std/core/semver.ae` | `SemVer`, `semver_parse`, `semver_is_valid`, `semver_compare`, `semver_satisfies_caret`, `semver_format` | unstable | Pure Semantic Versioning 2.0.0 parser, comparator, and caret matcher; no alloc/OS dependency. |
 | `std/core/stats.ae` | `stats_sum`, `stats_mean`, `stats_min`, `stats_max`, `stats_variance`, `stats_stddev`, `stats_median` | unstable | Pure descriptive statistics over `&Vec[f64]`; no alloc/OS dependency. |
+| `std/core/glob.ae` | `glob_match`, `glob_filter` | unstable | Pure linear-bounded glob pattern matcher (`*`, `?`, `[...]`, `[!...]`) and list filter; no alloc/OS dependency. |
+| `std/core/uuid.ae` | `Uuid`, `uuid_nil`, `uuid_from_parts`, `uuid_from_raw`, `uuid_is_nil`, `uuid_parse`, `uuid_is_valid`, `uuid_format`, `uuid_version`, `uuid_eq` | unstable | Pure 128-bit UUID representation, canonical `8-4-4-4-12` parser, formatter, and version inspector; no alloc/OS dependency. |
 | `std/core/atomic.ae` | `AtomicI64`, `atomic_new`, `atomic_load_relaxed`, `atomic_store_relaxed`, `atomic_add_relaxed` | delete/deprecate | **Actually atomic** after the 2026-12-02 fix: the value wraps the `atomic`/`cell_*` handle, so it is thread-safe. It remains a duplicate of the builtin surface (SA-4). |
 | `std/core/arena.ae`, `std/core/arena_budget.ae`, `std/core/arena_freelist.ae`, `std/core/arena_guard.ae`, `std/core/arena_layout.ae`, `std/core/arena_mark.ae`, `std/core/arena_recycle.ae`, `std/core/arena_slab.ae`, `std/core/alignment_mask.ae`, `std/core/bit_reader.ae`, `std/core/bloom.ae`, `std/core/buffer.ae`, `std/core/builder_cap.ae`, `std/core/bump_alloc.ae`, `std/core/byte_tag.ae`, `std/core/cow_state.ae`, `std/core/fixed_point.ae`, `std/core/io_adapter.ae`, `std/core/pool_alloc.ae`, `std/core/queue.ae`, `std/core/rc_header.ae`, `std/core/ref.ae`, `std/core/ring.ae`, `std/core/slot_map.ae`, `std/core/stack.ae`, `std/core/uninit_guard.ae` | Arena/allocator/layout state models; `std/core/io_adapter.ae` is a fake I/O completion model | internal | Prototype implementation helpers; none is a user-facing 1.0 API. Consolidate `std/core/io_adapter.ae` with `std/std/test/fake_io.ae` (SA-16). |
 | `std/core/base64.ae`, `std/core/checksum.ae`, `std/core/chunk_wire.ae`, `std/core/crc.ae`, `std/core/crc16.ae`, `std/core/crc8.ae`, `std/core/fnv1a.ae`, `std/core/hash_chain.ae`, `std/core/hash_combine.ae`, `std/core/hash_mask.ae`, `std/core/hash_tombstone.ae`, `std/core/hex.ae`, `std/core/hex_printer.ae`, `std/core/int_formatter.ae`, `std/core/leb128_decode.ae`, `std/core/load_factor.ae`, `std/core/murmur3.ae`, `std/core/probe.ae`, `std/core/radix.ae`, `std/core/varint.ae`, `std/core/varint_zigzag.ae` | Hash/checksum/encoding primitives | internal | Implementation details for hash tables, wire framing and printers; not part of the std promise. |
 | `std/core/ascii.ae`, `std/core/ascii_case.ae`, `std/core/ascii_table.ae`, `std/core/char_escape.ae`, `std/core/char_predicate.ae`, `std/core/cursor.ae`, `std/core/escape.ae`, `std/core/interval.ae`, `std/core/list.ae`, `std/core/search.ae`, `std/core/slice.ae`, `std/core/sliding_window.ae`, `std/core/sort.ae`, `std/core/strview.ae`, `std/core/tuple.ae` | Text/collection primitives (`std/core/search.ae`/`std/core/sort.ae` are fixed 8-element helpers) | internal | Prototype helpers; consolidate the three ASCII tables and the two sort/search helpers. |
 | `std/core/bitwise.ae`, `std/core/cell.ae`, `std/core/clone.ae`, `std/core/cmp.ae`, `std/core/convert.ae`, `std/core/hash.ae`, `std/core/num.ae`, `std/core/ops.ae`, `std/core/order.ae`, `std/core/sync.ae` | Language-trait prototypes (`BitAnd`, `Cell`, `Clone`, `PartialEq`, `IntoI64`, `Hash`, `SignedMagnitude`, `Plus`, `Ordering`, `Send`/`Sync`) | internal | The compiler's own trait set is authoritative; these files are a partial mirror, not a stable std surface. |
-| `std/core/backoff.ae`, `std/core/clock_ticks.ae`, `std/core/clz_ctz.ae`, `std/core/color.ae`, `std/core/counter.ae`, `std/core/endian.ae`, `std/core/endian_safe.ae`, `std/core/exponential_decay.ae`, `std/core/flags.ae`, `std/core/header.ae`, `std/core/ip.ae`, `std/core/log.ae`, `std/core/math.ae`, `std/core/maybe.ae`, `std/core/metric.ae`, `std/core/mime.ae`, `std/core/path_parser.ae`, `std/core/path_utils.ae`, `std/core/percentile.ae`, `std/core/priority.ae`, `std/core/saturating.ae`, `std/core/state.ae`, `std/core/status.ae`, `std/core/stream.ae`, `std/core/stream_chunk.ae`, `std/core/throttle.ae`, `std/core/uri.ae`, `std/core/uuid.ae`, `std/core/version.ae`, `std/core/wrapping_math.ae` | System/web/telemetry/arithmetic helpers | internal | Prototype helpers; `std/core/clock_ticks.ae` duplicates `Duration`, `endian*.ae`/`path_parser.ae`/`path_utils.ae` duplicate other modules' rules, `std/core/math.ae` duplicates builtins. |
+| `std/core/backoff.ae`, `std/core/clock_ticks.ae`, `std/core/clz_ctz.ae`, `std/core/color.ae`, `std/core/counter.ae`, `std/core/endian.ae`, `std/core/endian_safe.ae`, `std/core/exponential_decay.ae`, `std/core/flags.ae`, `std/core/header.ae`, `std/core/ip.ae`, `std/core/log.ae`, `std/core/math.ae`, `std/core/maybe.ae`, `std/core/metric.ae`, `std/core/mime.ae`, `std/core/path_parser.ae`, `std/core/path_utils.ae`, `std/core/percentile.ae`, `std/core/priority.ae`, `std/core/saturating.ae`, `std/core/state.ae`, `std/core/status.ae`, `std/core/stream.ae`, `std/core/stream_chunk.ae`, `std/core/throttle.ae`, `std/core/uri.ae`, `std/core/version.ae`, `std/core/wrapping_math.ae` | System/web/telemetry/arithmetic helpers | internal | Prototype helpers; `std/core/clock_ticks.ae` duplicates `Duration`, `endian*.ae`/`path_parser.ae`/`path_utils.ae` duplicate other modules' rules, `std/core/math.ae` duplicates builtins. |
 | `std/core/simd_compare.ae`, `std/core/simd_dot.ae`, `std/core/simd_lane.ae`, `std/core/simd_shuffle.ae` | Four-lane scalar SIMD state models | internal | Conceptual scalar models, not hardware SIMD; no stable contract. |
 
 ### 3.3 `std/net` (3 files)
