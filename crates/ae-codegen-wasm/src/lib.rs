@@ -8,6 +8,7 @@
 mod arith;
 pub mod encode;
 pub mod lower;
+mod mem;
 pub mod wat;
 
 use std::fmt;

@@ -7,6 +7,33 @@ use crate::encode::{BlockType, WasmFunc, WasmInstr, WasmModule};
 /// Formats a [`WasmModule`] into deterministic, indented WAT text.
 pub fn format_wat(module: &WasmModule) -> String {
     let mut out = String::from("(module\n");
+    if let Some(mem) = &module.memory {
+        out.push_str("  (memory");
+        if let Some(name) = &mem.export_name {
+            let escaped = escape_wat_string(name);
+            let _ = write!(out, " (export \"{escaped}\")");
+        }
+        let _ = write!(out, " {}", mem.initial_pages);
+        if let Some(max) = mem.max_pages {
+            let _ = write!(out, " {max}");
+        }
+        out.push_str(")\n");
+    }
+    for (idx, g) in module.globals.iter().enumerate() {
+        let name = g
+            .name
+            .as_deref()
+            .map(sanitize_ident)
+            .unwrap_or_else(|| format!("g{idx}"));
+        let ty = if g.mutable {
+            format!("(mut {})", g.val_type.wat_name())
+        } else {
+            g.val_type.wat_name().to_owned()
+        };
+        let _ = write!(out, "  (global ${name} {ty} (");
+        format_simple_instr(&g.init, &mut out);
+        out.push_str("))\n");
+    }
     for (idx, func) in module.funcs.iter().enumerate() {
         format_func(func, idx, &mut out);
     }
@@ -117,6 +144,26 @@ fn format_simple_instr(instr: &WasmInstr, out: &mut String) {
         WasmInstr::LocalTee(idx) => {
             let _ = write!(out, "local.tee {idx}");
         }
+        WasmInstr::GlobalGet(idx) => {
+            let _ = write!(out, "global.get {idx}");
+        }
+        WasmInstr::GlobalSet(idx) => {
+            let _ = write!(out, "global.set {idx}");
+        }
+        WasmInstr::I32Load { align, offset } => format_mem_op("i32.load", *align, 2, *offset, out),
+        WasmInstr::I64Load { align, offset } => format_mem_op("i64.load", *align, 3, *offset, out),
+        WasmInstr::F32Load { align, offset } => format_mem_op("f32.load", *align, 2, *offset, out),
+        WasmInstr::F64Load { align, offset } => format_mem_op("f64.load", *align, 3, *offset, out),
+        WasmInstr::I32Load8S { align, offset } => format_mem_op("i32.load8_s", *align, 0, *offset, out),
+        WasmInstr::I32Load8U { align, offset } => format_mem_op("i32.load8_u", *align, 0, *offset, out),
+        WasmInstr::I32Load16S { align, offset } => format_mem_op("i32.load16_s", *align, 1, *offset, out),
+        WasmInstr::I32Load16U { align, offset } => format_mem_op("i32.load16_u", *align, 1, *offset, out),
+        WasmInstr::I32Store { align, offset } => format_mem_op("i32.store", *align, 2, *offset, out),
+        WasmInstr::I64Store { align, offset } => format_mem_op("i64.store", *align, 3, *offset, out),
+        WasmInstr::F32Store { align, offset } => format_mem_op("f32.store", *align, 2, *offset, out),
+        WasmInstr::F64Store { align, offset } => format_mem_op("f64.store", *align, 3, *offset, out),
+        WasmInstr::I32Store8 { align, offset } => format_mem_op("i32.store8", *align, 0, *offset, out),
+        WasmInstr::I32Store16 { align, offset } => format_mem_op("i32.store16", *align, 1, *offset, out),
         WasmInstr::I32Const(v) => {
             let _ = write!(out, "i32.const {v}");
         }
@@ -132,6 +179,16 @@ fn format_simple_instr(instr: &WasmInstr, out: &mut String) {
         _ => {
             out.push_str(mnemonic(instr));
         }
+    }
+}
+
+fn format_mem_op(op: &str, align: u32, natural_align: u32, offset: u32, out: &mut String) {
+    out.push_str(op);
+    if offset != 0 {
+        let _ = write!(out, " offset={offset}");
+    }
+    if align != natural_align {
+        let _ = write!(out, " align={}", 1u64 << align);
     }
 }
 
