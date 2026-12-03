@@ -1,0 +1,60 @@
+// tests/run/heap_module.ae
+// Acceptance test for std/core/heap.ae across pure, --legacy, and interp.
+use "../../std/core/heap.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var h = heap_new();
+    print("init_len=" + to_string(heap_len(&h)));
+    print("init_empty=" + bool_str(heap_is_empty(&h)));
+    print("init_peek=" + opt_str(heap_peek(&h)));
+    print("init_pop=" + opt_str(heap_pop(&mut h)));
+
+    heap_push(&mut h, 42);
+    print("single_len=" + to_string(heap_len(&h)));
+    print("single_empty=" + bool_str(heap_is_empty(&h)));
+    print("single_peek=" + opt_str(heap_peek(&h)));
+    print("single_pop=" + opt_str(heap_pop(&mut h)));
+    print("after_single_empty=" + bool_str(heap_is_empty(&h)));
+
+    let vals = vec[15, -3, 8, 15, 0, -12, 4, 23, 1];
+    var i = 0;
+    while i < len(vals) {
+        heap_push(&mut h, vals[i]);
+        i += 1;
+    }
+    print("loaded_len=" + to_string(heap_len(&h)));
+    print("loaded_peek=" + opt_str(heap_peek(&h)));
+
+    var sorted = "sorted:";
+    while !heap_is_empty(&h) {
+        sorted += " " + opt_str(heap_pop(&mut h));
+    }
+    print(sorted);
+    print("drained_len=" + to_string(heap_len(&h)));
+    print("drained_pop=" + opt_str(heap_pop(&mut h)));
+
+    heap_push(&mut h, 10);
+    heap_push(&mut h, 5);
+    print("interleave_pop1=" + opt_str(heap_pop(&mut h)));
+    heap_push(&mut h, 2);
+    heap_push(&mut h, 7);
+    print("interleave_peek=" + opt_str(heap_peek(&h)));
+    print("interleave_pop2=" + opt_str(heap_pop(&mut h)));
+    print("interleave_pop3=" + opt_str(heap_pop(&mut h)));
+    print("interleave_pop4=" + opt_str(heap_pop(&mut h)));
+    print("final_empty=" + bool_str(heap_is_empty(&h)));
+}

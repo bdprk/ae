@@ -303,7 +303,7 @@ fn unified_json_rpc_router_dispatches_all_methods_and_returns_method_not_found()
 
     // 4. Unknown method -> -32601 MethodNotFound
     let unknown_req =
-        JsonValue::parse(r#"{"jsonrpc":"2.0","id":4,"method":"textDocument/completion"}"#)
+        JsonValue::parse(r#"{"jsonrpc":"2.0","id":4,"method":"textDocument/unknownMethod"}"#)
             .unwrap();
     let unknown_resp = session.handle_request(&unknown_req, &cancel);
     assert_eq!(
