@@ -74,11 +74,30 @@ pub struct WasmFunc {
     pub body: Vec<WasmInstr>,
 }
 
+/// WebAssembly 1.0 linear memory definition.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WasmMemory {
+    pub initial_pages: u32,
+    pub max_pages: Option<u32>,
+    pub export_name: Option<String>,
+}
+
+/// WebAssembly 1.0 global variable definition.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WasmGlobal {
+    pub name: Option<String>,
+    pub val_type: ValType,
+    pub mutable: bool,
+    pub init: WasmInstr,
+}
+
 /// Complete WebAssembly 1.0 module.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WasmModule {
     pub types: Vec<FuncType>,
     pub funcs: Vec<WasmFunc>,
+    pub memory: Option<WasmMemory>,
+    pub globals: Vec<WasmGlobal>,
     pub exports: Vec<WasmExport>,
 }
 
@@ -102,6 +121,22 @@ pub enum WasmInstr {
     LocalGet(u32),
     LocalSet(u32),
     LocalTee(u32),
+    GlobalGet(u32),
+    GlobalSet(u32),
+    I32Load { align: u32, offset: u32 },
+    I64Load { align: u32, offset: u32 },
+    F32Load { align: u32, offset: u32 },
+    F64Load { align: u32, offset: u32 },
+    I32Load8S { align: u32, offset: u32 },
+    I32Load8U { align: u32, offset: u32 },
+    I32Load16S { align: u32, offset: u32 },
+    I32Load16U { align: u32, offset: u32 },
+    I32Store { align: u32, offset: u32 },
+    I64Store { align: u32, offset: u32 },
+    F32Store { align: u32, offset: u32 },
+    F64Store { align: u32, offset: u32 },
+    I32Store8 { align: u32, offset: u32 },
+    I32Store16 { align: u32, offset: u32 },
     I32Const(i32),
     I64Const(i64),
     F32Const(f32),
@@ -299,15 +334,50 @@ pub fn encode_module(module: &WasmModule) -> Vec<u8> {
         write_section(3, &payload, &mut out);
     }
 
-    if !module.exports.is_empty() {
+    if let Some(mem) = &module.memory {
         let mut payload = Vec::new();
-        encode_uleb128(module.exports.len() as u64, &mut payload);
+        encode_uleb128(1, &mut payload);
+        if let Some(max) = mem.max_pages {
+            payload.push(0x01);
+            encode_uleb128(u64::from(mem.initial_pages), &mut payload);
+            encode_uleb128(u64::from(max), &mut payload);
+        } else {
+            payload.push(0x00);
+            encode_uleb128(u64::from(mem.initial_pages), &mut payload);
+        }
+        write_section(5, &payload, &mut out);
+    }
+
+    if !module.globals.is_empty() {
+        let mut payload = Vec::new();
+        encode_uleb128(module.globals.len() as u64, &mut payload);
+        for g in &module.globals {
+            payload.push(g.val_type.byte());
+            payload.push(if g.mutable { 0x01 } else { 0x00 });
+            encode_instr(&g.init, &mut payload);
+            payload.push(0x0B);
+        }
+        write_section(6, &payload, &mut out);
+    }
+
+    let mem_export = module.memory.as_ref().and_then(|m| m.export_name.as_deref());
+    let total_exports = module.exports.len() + usize::from(mem_export.is_some());
+    if total_exports > 0 {
+        let mut payload = Vec::new();
+        encode_uleb128(total_exports as u64, &mut payload);
         for exp in &module.exports {
             let name_bytes = exp.name.as_bytes();
             encode_uleb128(name_bytes.len() as u64, &mut payload);
             payload.extend_from_slice(name_bytes);
             payload.push(0x00); // export kind: func
             encode_uleb128(u64::from(exp.func_index), &mut payload);
+        }
+        if let Some(mem_name) = mem_export {
+            let name_bytes = mem_name.as_bytes();
+            encode_uleb128(name_bytes.len() as u64, &mut payload);
+            payload.extend_from_slice(name_bytes);
+            payload.push(0x02); // export kind: memory
+            encode_uleb128(0, &mut payload);
         }
         write_section(7, &payload, &mut out);
     }
@@ -411,6 +481,28 @@ fn encode_instr(instr: &WasmInstr, out: &mut Vec<u8>) {
             out.push(0x22);
             encode_uleb128(u64::from(*idx), out);
         }
+        WasmInstr::GlobalGet(idx) => {
+            out.push(0x23);
+            encode_uleb128(u64::from(*idx), out);
+        }
+        WasmInstr::GlobalSet(idx) => {
+            out.push(0x24);
+            encode_uleb128(u64::from(*idx), out);
+        }
+        WasmInstr::I32Load { align, offset } => encode_mem_op(0x28, *align, *offset, out),
+        WasmInstr::I64Load { align, offset } => encode_mem_op(0x29, *align, *offset, out),
+        WasmInstr::F32Load { align, offset } => encode_mem_op(0x2A, *align, *offset, out),
+        WasmInstr::F64Load { align, offset } => encode_mem_op(0x2B, *align, *offset, out),
+        WasmInstr::I32Load8S { align, offset } => encode_mem_op(0x2C, *align, *offset, out),
+        WasmInstr::I32Load8U { align, offset } => encode_mem_op(0x2D, *align, *offset, out),
+        WasmInstr::I32Load16S { align, offset } => encode_mem_op(0x2E, *align, *offset, out),
+        WasmInstr::I32Load16U { align, offset } => encode_mem_op(0x2F, *align, *offset, out),
+        WasmInstr::I32Store { align, offset } => encode_mem_op(0x36, *align, *offset, out),
+        WasmInstr::I64Store { align, offset } => encode_mem_op(0x37, *align, *offset, out),
+        WasmInstr::F32Store { align, offset } => encode_mem_op(0x38, *align, *offset, out),
+        WasmInstr::F64Store { align, offset } => encode_mem_op(0x39, *align, *offset, out),
+        WasmInstr::I32Store8 { align, offset } => encode_mem_op(0x3A, *align, *offset, out),
+        WasmInstr::I32Store16 { align, offset } => encode_mem_op(0x3B, *align, *offset, out),
         WasmInstr::I32Const(v) => {
             out.push(0x41);
             encode_sleb128(i64::from(*v), out);
@@ -429,6 +521,12 @@ fn encode_instr(instr: &WasmInstr, out: &mut Vec<u8>) {
         }
         _ => unreachable!("handled by simple_opcode"),
     }
+}
+
+fn encode_mem_op(opcode: u8, align: u32, offset: u32, out: &mut Vec<u8>) {
+    out.push(opcode);
+    encode_uleb128(u64::from(align), out);
+    encode_uleb128(u64::from(offset), out);
 }
 
 const fn simple_opcode(instr: &WasmInstr) -> Option<u8> {
