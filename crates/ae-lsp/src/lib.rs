@@ -9,6 +9,7 @@
 pub mod json;
 pub mod position;
 pub mod session;
+pub mod symbols;
 
 pub use json::{JsonError, JsonErrorKind, JsonValue};
 pub use position::{LineIndex, Position, Range};
@@ -16,3 +17,4 @@ pub use session::{
     CancelToken, LspDiagnostic, LspDocumentSymbol, LspSession, LspSymbolKind, SessionError,
     TextDocumentContentChangeEvent,
 };
+pub use symbols::symbols_to_lsp_json;

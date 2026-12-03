@@ -1,5 +1,9 @@
 //! Exact UTF-8 byte offset <-> LSP UTF-16 `(line, character)` conversion.
 
+use std::collections::BTreeMap;
+
+use crate::json::JsonValue;
+
 /// Zero-based LSP position using UTF-16 code units for `character`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Position {
@@ -12,6 +16,29 @@ impl Position {
     #[must_use]
     pub const fn new(line: u32, character: u32) -> Self {
         Self { line, character }
+    }
+
+    /// Serialize this position to an LSP JSON object `{"line": ..., "character": ...}`.
+    #[must_use]
+    pub fn to_json(self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert("line".to_owned(), JsonValue::Number(f64::from(self.line)));
+        obj.insert(
+            "character".to_owned(),
+            JsonValue::Number(f64::from(self.character)),
+        );
+        JsonValue::Object(obj)
+    }
+
+    /// Parse an LSP JSON position object `{"line": u32, "character": u32}`.
+    #[must_use]
+    pub fn from_json(value: &JsonValue) -> Option<Self> {
+        let line = value.get("line").and_then(JsonValue::as_u64)?;
+        let character = value.get("character").and_then(JsonValue::as_u64)?;
+        Some(Self {
+            line: u32::try_from(line).ok()?,
+            character: u32::try_from(character).ok()?,
+        })
     }
 }
 
@@ -27,6 +54,23 @@ impl Range {
     #[must_use]
     pub const fn new(start: Position, end: Position) -> Self {
         Self { start, end }
+    }
+
+    /// Serialize this range to an LSP JSON object `{"start": ..., "end": ...}`.
+    #[must_use]
+    pub fn to_json(self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert("start".to_owned(), self.start.to_json());
+        obj.insert("end".to_owned(), self.end.to_json());
+        JsonValue::Object(obj)
+    }
+
+    /// Parse an LSP JSON range object `{"start": ..., "end": ...}`.
+    #[must_use]
+    pub fn from_json(value: &JsonValue) -> Option<Self> {
+        let start = Position::from_json(value.get("start")?)?;
+        let end = Position::from_json(value.get("end")?)?;
+        Some(Self { start, end })
     }
 }
 
@@ -69,9 +113,9 @@ impl LineIndex {
         let col_start = self.line_starts[line];
         let line_end = self.line_end(text, line);
         let col_end = clamped.min(line_end);
-        let character = text[col_start..col_end].encode_utf16().count() as u32;
+        let character = u32::try_from(text[col_start..col_end].encode_utf16().count()).unwrap_or(u32::MAX);
         Position {
-            line: line as u32,
+            line: u32::try_from(line).unwrap_or(u32::MAX),
             character,
         }
     }
