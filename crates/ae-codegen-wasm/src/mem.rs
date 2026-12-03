@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use ae_layout::{Layout, StructLayout, align_to, array_layout, layout_of, struct_layout};
+use ae_layout::{EnumLayout, Layout, StructLayout, align_to, array_layout, enum_layout, layout_of, struct_layout};
 use ae_mir::{AggregateKind, Body, Place, ProjectionElem, Rvalue, StatementKind};
 use ae_ty::{FloatTy, IntTy, TyKind, TypeInterner};
 
@@ -16,6 +16,7 @@ pub(crate) const INITIAL_STACK_POINTER: i32 = 65_536;
 pub(crate) struct ModuleLayoutInfo {
     pub array_elems: BTreeMap<usize, TyKind>,
     pub struct_layouts: BTreeMap<usize, Vec<TyKind>>,
+    pub enum_layouts: BTreeMap<usize, Vec<Vec<TyKind>>>,
     pub uses_linear_memory: bool,
 }
 
@@ -23,11 +24,15 @@ impl ModuleLayoutInfo {
     pub fn from_bodies(bodies: &[Body]) -> Self {
         let mut array_elems = BTreeMap::new();
         let mut struct_layouts = BTreeMap::new();
+        let mut enum_layouts = BTreeMap::new();
         let mut uses_linear_memory = false;
 
         for body in bodies {
             for (&id, fields) in &body.struct_layouts {
                 struct_layouts.entry(id).or_insert_with(|| fields.clone());
+            }
+            for (&id, variants) in &body.enum_layouts {
+                enum_layouts.entry(id).or_insert_with(|| variants.clone());
             }
             for decl in &body.locals {
                 if is_aggregate_ty(decl.ty) {
@@ -44,7 +49,7 @@ impl ModuleLayoutInfo {
                                 array_elems.entry(elem_id).or_insert(elem_ty);
                                 uses_linear_memory = true;
                             }
-                            AggregateKind::Struct(_) => {
+                            AggregateKind::Struct(_) | AggregateKind::Enum(..) => {
                                 uses_linear_memory = true;
                             }
                             _ => {}
@@ -57,6 +62,7 @@ impl ModuleLayoutInfo {
         Self {
             array_elems,
             struct_layouts,
+            enum_layouts,
             uses_linear_memory,
         }
     }
@@ -98,6 +104,42 @@ impl ModuleLayoutInfo {
         Ok((layout, fields))
     }
 
+    pub fn enum_variants(
+        &self,
+        body_name: &str,
+        enum_id: usize,
+    ) -> Result<&[Vec<TyKind>], WasmEmitError> {
+        self.enum_layouts
+            .get(&enum_id)
+            .map(Vec::as_slice)
+            .ok_or_else(|| WasmEmitError::UnsupportedType {
+                body_name: body_name.to_owned(),
+                detail: format!("missing enum_layouts entry for Enum({enum_id})"),
+            })
+    }
+
+    pub fn enum_layout_of(
+        &self,
+        body_name: &str,
+        enum_id: usize,
+    ) -> Result<(EnumLayout, Vec<Vec<TyKind>>), WasmEmitError> {
+        let variants = self.enum_variants(body_name, enum_id)?.to_vec();
+        let mut variant_field_layouts = Vec::with_capacity(variants.len());
+        for fields in &variants {
+            let mut field_layouts = Vec::with_capacity(fields.len());
+            for &field_ty in fields {
+                field_layouts.push(self.ty_layout(body_name, field_ty)?);
+            }
+            variant_field_layouts.push(field_layouts);
+        }
+        let slices: Vec<&[Layout]> = variant_field_layouts.iter().map(Vec::as_slice).collect();
+        let layout = enum_layout(&slices, WASM_TARGET).map_err(|e| WasmEmitError::UnsupportedType {
+            body_name: body_name.to_owned(),
+            detail: format!("Enum({enum_id}) layout error: {e}"),
+        })?;
+        Ok((layout, variants))
+    }
+
     pub fn ty_layout(&self, body_name: &str, ty: TyKind) -> Result<Layout, WasmEmitError> {
         match ty {
             TyKind::ArrayOf(elem_id, len) => {
@@ -109,6 +151,7 @@ impl ModuleLayoutInfo {
                 })
             }
             TyKind::Struct(struct_id) => Ok(self.struct_layout_of(body_name, struct_id)?.0.layout),
+            TyKind::Enum(_, enum_id) => Ok(self.enum_layout_of(body_name, enum_id)?.0.layout),
             other => layout_of(&other, &TypeInterner::new(), WASM_TARGET).map_err(|e| {
                 WasmEmitError::UnsupportedType {
                     body_name: body_name.to_owned(),
@@ -120,7 +163,7 @@ impl ModuleLayoutInfo {
 }
 
 pub(crate) const fn is_aggregate_ty(ty: TyKind) -> bool {
-    matches!(ty, TyKind::ArrayOf(..) | TyKind::Struct(..))
+    matches!(ty, TyKind::ArrayOf(..) | TyKind::Struct(..) | TyKind::Enum(..))
 }
 
 pub(crate) fn align_u32(value: u32, align: u32) -> Result<u32, WasmEmitError> {
@@ -262,9 +305,36 @@ pub(crate) fn place_ty(
             body_name: body.name.clone(),
             detail: format!("invalid local _{}", place.local.0),
         })?;
+    let mut active_variant: Option<usize> = None;
     for elem in &place.projection {
         cur = match (cur, *elem) {
+            (TyKind::Enum(_, _), ProjectionElem::Downcast(variant_idx)) => {
+                active_variant = Some(variant_idx);
+                cur
+            }
+            (TyKind::Enum(_, eid), ProjectionElem::Field(idx)) => {
+                let variant_idx = active_variant.take().ok_or_else(|| {
+                    WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("field index {idx} on Enum({eid}) without Downcast"),
+                    }
+                })?;
+                let variants = layout_info.enum_variants(&body.name, eid)?;
+                let fields = variants.get(variant_idx).ok_or_else(|| {
+                    WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("variant {variant_idx} out of bounds for Enum({eid})"),
+                    }
+                })?;
+                *fields.get(idx).ok_or_else(|| WasmEmitError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: format!(
+                        "field index {idx} out of bounds for Enum({eid}) variant {variant_idx}"
+                    ),
+                })?
+            }
             (TyKind::Struct(sid), ProjectionElem::Field(idx)) => {
+                active_variant = None;
                 let fields = layout_info.struct_fields(&body.name, sid)?;
                 *fields.get(idx).ok_or_else(|| WasmEmitError::UnsupportedFeature {
                     body_name: body.name.clone(),
@@ -272,6 +342,7 @@ pub(crate) fn place_ty(
                 })?
             }
             (TyKind::ArrayOf(elem_id, _), ProjectionElem::Index(_)) => {
+                active_variant = None;
                 layout_info.array_elem_ty(&body.name, elem_id)?
             }
             (_, other) => {
@@ -309,11 +380,53 @@ pub(crate) fn emit_place_addr(
     })?;
     let mut cur_ty = body.locals[place.local.index()].ty;
     let mut const_offset = base_offset;
+    let mut active_variant: Option<usize> = None;
     instrs.push(WasmInstr::LocalGet(fp));
 
     for elem in &place.projection {
         match (cur_ty, *elem) {
+            (TyKind::Enum(_, _), ProjectionElem::Downcast(variant_idx)) => {
+                active_variant = Some(variant_idx);
+            }
+            (TyKind::Enum(_, eid), ProjectionElem::Field(idx)) => {
+                let variant_idx = active_variant.take().ok_or_else(|| {
+                    WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("field index {idx} on Enum({eid}) without Downcast"),
+                    }
+                })?;
+                let (el, variants) = layout_info.enum_layout_of(&body.name, eid)?;
+                let v_layout = el.variant_layouts.get(variant_idx).ok_or_else(|| {
+                    WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("variant {variant_idx} out of bounds for Enum({eid})"),
+                    }
+                })?;
+                let rel_off = *v_layout.field_offsets.get(idx).ok_or_else(|| {
+                    WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!(
+                            "field index {idx} out of bounds for Enum({eid}) variant {variant_idx}"
+                        ),
+                    }
+                })?;
+                let field_off = el
+                    .payload_offset
+                    .checked_add(rel_off)
+                    .ok_or_else(|| WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: "enum field offset overflowed u64".to_owned(),
+                    })?;
+                const_offset = const_offset
+                    .checked_add(field_off as u32)
+                    .ok_or_else(|| WasmEmitError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: "field offset overflowed u32".to_owned(),
+                    })?;
+                cur_ty = variants[variant_idx][idx];
+            }
             (TyKind::Struct(sid), ProjectionElem::Field(idx)) => {
+                active_variant = None;
                 let (sl, fields) = layout_info.struct_layout_of(&body.name, sid)?;
                 let field_off = *sl.field_offsets.get(idx).ok_or_else(|| {
                     WasmEmitError::UnsupportedFeature {
@@ -330,6 +443,7 @@ pub(crate) fn emit_place_addr(
                 cur_ty = fields[idx];
             }
             (TyKind::ArrayOf(elem_id, len), ProjectionElem::Index(idx_local)) => {
+                active_variant = None;
                 let elem_ty = layout_info.array_elem_ty(&body.name, elem_id)?;
                 let elem_layout = layout_info.ty_layout(&body.name, elem_ty)?;
                 let stride = elem_layout.stride().map_err(|e| WasmEmitError::UnsupportedType {

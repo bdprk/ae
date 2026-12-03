@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 
 use ae_mir::{
-    AggregateKind, BasicBlockId, BinOp, Body, CastKind, ConstValue, LocalId, Operand, Place,
-    Rvalue, StatementKind, TerminatorKind, UnOp, validate,
+    BasicBlockId, BinOp, Body, CastKind, ConstValue, LocalId, Operand, Place, Rvalue,
+    StatementKind, TerminatorKind, UnOp, validate,
 };
 use ae_ty::{DefId, FloatTy, TyKind};
 
@@ -18,8 +18,8 @@ use crate::encode::{
     WasmModule,
 };
 use crate::mem::{
-    INITIAL_STACK_POINTER, ModuleLayoutInfo, align_u32, emit_memcpy, emit_stack_epilogue,
-    emit_stack_prologue, is_aggregate_ty, load_instr_for_scalar, place_ty, store_instr_for_scalar,
+    INITIAL_STACK_POINTER, ModuleLayoutInfo, align_u32, emit_stack_epilogue, emit_stack_prologue,
+    is_aggregate_ty, load_instr_for_scalar, place_ty, store_instr_for_scalar,
 };
 
 /// Lowers a slice of MIR bodies into a [`WasmModule`].
@@ -130,11 +130,11 @@ fn ty_to_valtype(body_name: &str, ty: TyKind) -> Result<Option<ValType>, WasmEmi
     }
 }
 
-struct LowerCtx<'a> {
-    body: &'a Body,
+pub(crate) struct LowerCtx<'a> {
+    pub(crate) body: &'a Body,
     fn_map: &'a BTreeMap<DefId, u32>,
     all_bodies: &'a [Body],
-    layout_info: &'a ModuleLayoutInfo,
+    pub(crate) layout_info: &'a ModuleLayoutInfo,
     local_map: Vec<Option<u32>>,
     frame_offsets: Vec<Option<u32>>,
     fp_local: Option<u32>,
@@ -144,15 +144,15 @@ struct LowerCtx<'a> {
     next_wasm_local: u32,
     scratch_i32: [Option<u32>; 3],
     scratch_i64: [Option<u32>; 3],
-    instrs: Vec<WasmInstr>,
+    pub(crate) instrs: Vec<WasmInstr>,
 }
 
 impl<'a> LowerCtx<'a> {
-    fn emit(&mut self, instr: WasmInstr) {
+    pub(crate) fn emit(&mut self, instr: WasmInstr) {
         self.instrs.push(instr);
     }
 
-    fn scratch_local(&mut self, val_ty: ValType, slot: usize) -> u32 {
+    pub(crate) fn scratch_local(&mut self, val_ty: ValType, slot: usize) -> u32 {
         let cache = match val_ty {
             ValType::I32 => &mut self.scratch_i32[slot],
             ValType::I64 => &mut self.scratch_i64[slot],
@@ -168,7 +168,7 @@ impl<'a> LowerCtx<'a> {
         idx
     }
 
-    fn err_feature(&self, detail: impl Into<String>) -> WasmEmitError {
+    pub(crate) fn err_feature(&self, detail: impl Into<String>) -> WasmEmitError {
         WasmEmitError::UnsupportedFeature {
             body_name: self.body.name.clone(),
             detail: detail.into(),
@@ -189,7 +189,7 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    fn emit_place_addr(&mut self, place: &Place) -> Result<(u32, TyKind), WasmEmitError> {
+    pub(crate) fn emit_place_addr(&mut self, place: &Place) -> Result<(u32, TyKind), WasmEmitError> {
         crate::mem::emit_place_addr(
             self.body,
             self.layout_info,
@@ -201,7 +201,7 @@ impl<'a> LowerCtx<'a> {
         )
     }
 
-    fn lower_operand(&mut self, op: &Operand) -> Result<(), WasmEmitError> {
+    pub(crate) fn lower_operand(&mut self, op: &Operand) -> Result<(), WasmEmitError> {
         match op {
             Operand::Copy(place) | Operand::Move(place) => {
                 if place.projection.is_empty() && self.frame_offsets[place.local.index()].is_none() {
@@ -333,9 +333,13 @@ impl<'a> LowerCtx<'a> {
         match stmt {
             StatementKind::Assign(place, rvalue) => self.lower_assign(place, rvalue),
             StatementKind::StorageLive(_) | StatementKind::StorageDead(_) | StatementKind::Nop => Ok(()),
-            StatementKind::Drop(_) => Err(self.err_feature("statement Drop is not supported")),
-            StatementKind::SetDiscriminant { .. } => {
-                Err(self.err_feature("SetDiscriminant is not supported"))
+            StatementKind::Drop(place) => {
+                let ty = place_ty(self.body, self.layout_info, place)?;
+                let _ = self.layout_info.ty_layout(&self.body.name, ty)?;
+                Ok(())
+            }
+            StatementKind::SetDiscriminant { place, variant_index } => {
+                self.lower_set_discriminant(place, *variant_index)
             }
         }
     }
@@ -350,27 +354,15 @@ impl<'a> LowerCtx<'a> {
                 Rvalue::Use(Operand::Copy(p) | Operand::Move(p)) => p,
                 _ => return Err(self.err_feature(format!("unsupported aggregate assign: {rvalue:?}"))),
             };
-            let size = self.layout_info.ty_layout(&self.body.name, dst_ty)?.size as u32;
-            let dst_tmp = self.scratch_local(ValType::I32, 0);
-            let src_tmp = self.scratch_local(ValType::I32, 1);
-            let (dst_off, _) = self.emit_place_addr(place)?;
-            if dst_off != 0 {
-                self.emit(WasmInstr::I32Const(dst_off as i32));
-                self.emit(WasmInstr::I32Add);
-            }
-            self.emit(WasmInstr::LocalSet(dst_tmp));
-            let (src_off, _) = self.emit_place_addr(src_place)?;
-            if src_off != 0 {
-                self.emit(WasmInstr::I32Const(src_off as i32));
-                self.emit(WasmInstr::I32Add);
-            }
-            self.emit(WasmInstr::LocalSet(src_tmp));
-            emit_memcpy(dst_tmp, src_tmp, size, &mut self.instrs);
-            return Ok(());
+            return self.lower_aggregate_copy(place, src_place, dst_ty);
         }
         if !place.projection.is_empty() || self.frame_offsets[place.local.index()].is_some() {
             let (offset, leaf_ty) = self.emit_place_addr(place)?;
-            self.lower_rvalue(rvalue)?;
+            if let Rvalue::Discriminant(src_place) = rvalue {
+                self.lower_discriminant(src_place, dst_ty)?;
+            } else {
+                self.lower_rvalue(rvalue)?;
+            }
             if leaf_ty == TyKind::Unit {
                 self.emit(WasmInstr::Drop);
             } else {
@@ -379,71 +371,13 @@ impl<'a> LowerCtx<'a> {
             }
             return Ok(());
         }
-        self.lower_rvalue(rvalue)?;
+        if let Rvalue::Discriminant(src_place) = rvalue {
+            self.lower_discriminant(src_place, dst_ty)?;
+        } else {
+            self.lower_rvalue(rvalue)?;
+        }
         if let Some(wasm_idx) = self.local_map[place.local.index()] {
             self.emit(WasmInstr::LocalSet(wasm_idx));
-        }
-        Ok(())
-    }
-
-    fn lower_aggregate_assign(
-        &mut self,
-        place: &Place,
-        kind: AggregateKind,
-        ops: &[Operand],
-    ) -> Result<(), WasmEmitError> {
-        let (base_off, _) = self.emit_place_addr(place)?;
-        let base_tmp = self.scratch_local(ValType::I32, 2);
-        self.emit(WasmInstr::LocalSet(base_tmp));
-        let entries: Vec<(u32, TyKind)> = match kind {
-            AggregateKind::Array(elem_ty, _) => {
-                let elem_layout = self.layout_info.ty_layout(&self.body.name, elem_ty)?;
-                let stride = elem_layout.stride().map_err(|e| WasmEmitError::UnsupportedType {
-                    body_name: self.body.name.clone(),
-                    detail: format!("array stride error: {e}"),
-                })? as u32;
-                (0..ops.len()).map(|i| (i as u32 * stride, elem_ty)).collect()
-            }
-            AggregateKind::Struct(sid) => {
-                let (sl, fields) = self.layout_info.struct_layout_of(&self.body.name, sid)?;
-                sl.field_offsets.into_iter().map(|o| o as u32).zip(fields).collect()
-            }
-            _ => return Err(self.err_feature(format!("unsupported aggregate kind: {kind:?}"))),
-        };
-        if ops.len() != entries.len() {
-            return Err(self.err_feature("aggregate operand count mismatch"));
-        }
-        for (op, (rel_off, elem_ty)) in ops.iter().zip(entries) {
-            let total_off = base_off + rel_off;
-            if is_aggregate_ty(elem_ty) {
-                let src_place = match op {
-                    Operand::Copy(p) | Operand::Move(p) => p,
-                    _ => return Err(self.err_feature("nested aggregate operand must be a place")),
-                };
-                let size = self.layout_info.ty_layout(&self.body.name, elem_ty)?.size as u32;
-                let dst_tmp = self.scratch_local(ValType::I32, 0);
-                let src_tmp = self.scratch_local(ValType::I32, 1);
-                self.emit(WasmInstr::LocalGet(base_tmp));
-                if total_off != 0 {
-                    self.emit(WasmInstr::I32Const(total_off as i32));
-                    self.emit(WasmInstr::I32Add);
-                }
-                self.emit(WasmInstr::LocalSet(dst_tmp));
-                let (src_off, _) = self.emit_place_addr(src_place)?;
-                if src_off != 0 {
-                    self.emit(WasmInstr::I32Const(src_off as i32));
-                    self.emit(WasmInstr::I32Add);
-                }
-                self.emit(WasmInstr::LocalSet(src_tmp));
-                emit_memcpy(dst_tmp, src_tmp, size, &mut self.instrs);
-            } else if elem_ty == TyKind::Unit {
-                self.lower_operand(op)?;
-            } else {
-                self.emit(WasmInstr::LocalGet(base_tmp));
-                self.lower_operand(op)?;
-                let store = store_instr_for_scalar(&self.body.name, elem_ty, total_off)?;
-                self.emit(store);
-            }
         }
         Ok(())
     }
