@@ -47,6 +47,22 @@ LSP positions use zero-based `(line, character)` coordinates where `character` c
 - `read_lsp_message<R: BufRead>` reads `\r\n`-terminated headers (with an 8192-byte per-line cap), parses `Content-Length` case-insensitively while ignoring extra headers (such as `Content-Type`), reads the exact UTF-8 byte length of the JSON-RPC body, returns `Ok(None)` on a clean EOF between messages, and reports structured `TransportError` variants on truncated or malformed frames.
 - `write_lsp_message<W: Write>` writes `Content-Length: <utf8_byte_len>\r\n\r\n<body>` and flushes the stream.
 
+## Running the Standalone Server
+
+Build the standalone `ae-lsp` stdio server binary:
+
+```sh
+cargo build --bin ae-lsp --locked
+```
+
+Launch the server directly (or via `cargo run --bin ae-lsp --locked`):
+
+```sh
+./target/debug/ae-lsp
+```
+
+The binary reads `Content-Length`-framed JSON-RPC 2.0 messages from `stdin` and writes framed responses and `textDocument/publishDiagnostics` notifications to `stdout`, exiting with code `0` on a clean `exit` notification or EOF and code `1` (with an error message on `stderr`) if a transport framing or I/O error occurs.
+
 ## Design & Testing
 
 `ae-lsp` is built with `#![forbid(unsafe_code)]` and zero third-party crate dependencies (including its own UTF-16-aware RFC 8259 JSON parser in [`json.rs`](../crates/ae-lsp/src/json.rs)).
