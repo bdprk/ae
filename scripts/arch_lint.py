@@ -37,6 +37,7 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
     "ae-mir": {"ae-span", "ae-ty"},
     "ae-hir": {"ae-span", "ae-syntax", "ae-resolve"},
     "ae-codegen-c": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
+    "ae-codegen-wasm": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-lsp": {"ae-span", "ae-syntax", "ae-query"},
     "ae-compiler": {
         "ae-span",
