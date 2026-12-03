@@ -115,6 +115,10 @@ jobs:
         run: |
           python scripts/codegen_parity.py legacy
           python scripts/codegen_parity.py pure
+      - name: Self-hosted 3-stage bootstrap (P7.3)
+        run: |
+          cargo build --bin ae --locked
+          python scripts/bootstrap.py
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.

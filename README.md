@@ -82,7 +82,8 @@ breaking-change inventory is
 
 ## Backends
 
-Two C11 backends emit the same language semantics:
+Two C11 backends emit the same language semantics, alongside a standalone
+WebAssembly 1.0 backend:
 
 - the **pure-MIR backend** (the default for `build`/`run`/`test`, or
   `emit-pure-c` / `--pure`): a separate lowering with an independent C runtime.
@@ -91,7 +92,11 @@ Two C11 backends emit the same language semantics:
   spectralnorm 1.4× on the recorded host; see
   [the backend comparison](bench/reports/2026-11-27-pure-vs-legacy-windows.md));
 - the **legacy MIR backend** (`--legacy` or `AE_BACKEND=legacy`): the
-  rollback path.
+  rollback path;
+- the **WebAssembly 1.0 backend** (`--target=wasm32` or `emit-wat`): a
+  zero-dependency Pure-MIR to `.wasm`/WAT backend (`crates/ae-codegen-wasm`,
+  `#![forbid(unsafe_code)]`) requiring no C compiler; see
+  [the WebAssembly guide](docs/wasm.md).
 
 ## Usage
 
@@ -112,6 +117,8 @@ cargo run -- run examples/hello.ae --release                  # -O2
 cargo run -- test tests_demo/strings_test.ae
 cargo run -- emit-c examples/hello.ae
 cargo run -- emit-pure-c examples/hello.ae
+cargo run -- emit-wat examples/arithmetic.ae
+cargo run -- build examples/arithmetic.ae --target=wasm32 -o arithmetic.wasm
 cargo run -- fmt examples/hello.ae
 ```
 
@@ -149,9 +156,9 @@ without a flag.
 
 ## Docs
 
-- [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md)
-- [Language Specification](spec/README.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md)
-- [Tutorial](docs/tutorial.md) · [0.x → 1.0 Migration Guide](docs/migration-0.x-to-1.0.md) · [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md) · [Architecture Overview](docs/architecture/overview.md)
+- [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md) · [WebAssembly Target](docs/wasm.md) · [Self-Hosted Bootstrap](docs/bootstrap.md)
+- [Language Specification](spec/README.md) · [Compatibility Policy](docs/compatibility.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md) · [Unsafe Audit](docs/security/unsafe-audit.md)
+- [Tutorial](docs/tutorial.md) · [0.x → 1.0 Migration Guide](docs/migration-0x-to-1.0.md) · [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md) · [Architecture Overview](docs/architecture/overview.md)
 - [1.0.2 Release Notes](docs/releases/1.0.2.md) · [1.0.1 Release Notes](docs/releases/1.0.1.md) · [1.0.0 Release Notes](docs/releases/1.0.0.md) · [Release Train](docs/release-train.md) · [rc.2 Notes](docs/releases/1.0.0-rc.2.md) · [rc.1 Notes](docs/releases/1.0.0-rc.1.md)
 
 ## License
