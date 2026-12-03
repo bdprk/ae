@@ -107,6 +107,11 @@ fn ae_build_target_wasm32_writes_wasm_binary_without_c_compiler() {
         "expected WebAssembly 1.0 magic+version header, got: {:?}",
         &bytes[..bytes.len().min(8)]
     );
+    let summary = ae_codegen_wasm::validate_wasm_binary(&bytes)
+        .expect("wasm32 scalar loop binary must pass structural validation");
+    assert_eq!(summary.func_count, 2);
+    assert!(!summary.has_memory);
+    assert_eq!(summary.export_names, vec!["fn#0", "main"]);
 
     // Also accept space-separated `--target wasm32` and verify no-overwrite `create_new` rule.
     let out_space = dir.join("out_space.wasm");
@@ -269,7 +274,14 @@ fn main() {
 }
 ";
 
-fn assert_emit_wat_and_build_wasm(label: &str, filename: &str, source_text: &str) {
+fn assert_emit_wat_and_build_wasm(
+    label: &str,
+    filename: &str,
+    source_text: &str,
+    expected_func_count: usize,
+    expected_has_memory: bool,
+    expected_exports: &[&str],
+) {
     let dir = temp_dir(label);
     let source = dir.join(filename);
     let out_wasm = dir.join("out.wasm");
@@ -312,18 +324,39 @@ fn assert_emit_wat_and_build_wasm(label: &str, filename: &str, source_text: &str
         bytes.starts_with(b"\0asm\x01\0\0\0"),
         "expected WebAssembly 1.0 magic+version header for {label}"
     );
+    let summary = ae_codegen_wasm::validate_wasm_binary(&bytes)
+        .unwrap_or_else(|e| panic!("wasm32 {label} binary failed structural validation: {e}"));
+    assert_eq!(summary.func_count, expected_func_count);
+    assert_eq!(summary.has_memory, expected_has_memory);
+    let expected_export_names: Vec<String> =
+        expected_exports.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(summary.export_names, expected_export_names);
 
     let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn ae_emit_wat_and_build_wasm32_for_struct_and_fixed_array_program() {
-    assert_emit_wat_and_build_wasm("struct-array", "struct_array.ae", STRUCT_ARRAY_AE);
+    assert_emit_wat_and_build_wasm(
+        "struct-array",
+        "struct_array.ae",
+        STRUCT_ARRAY_AE,
+        2,
+        true,
+        &["fn#0", "main", "memory"],
+    );
 }
 
 #[test]
 fn ae_emit_wat_and_build_wasm32_for_enum_match_program() {
-    assert_emit_wat_and_build_wasm("enum-match", "enum_match.ae", ENUM_MATCH_AE);
+    assert_emit_wat_and_build_wasm(
+        "enum-match",
+        "enum_match.ae",
+        ENUM_MATCH_AE,
+        3,
+        true,
+        &["fn#0", "fn#1", "main", "memory"],
+    );
 }
 
 #[test]
@@ -353,6 +386,11 @@ fn ae_build_target_wasm32_wasi_writes_wasm_with_start_export_without_c_compiler(
         "expected WebAssembly 1.0 magic+version header, got: {:?}",
         &bytes[..bytes.len().min(8)]
     );
+    let summary = ae_codegen_wasm::validate_wasm_binary(&bytes)
+        .expect("wasm32-wasi scalar loop binary must pass structural validation");
+    assert_eq!(summary.func_count, 3);
+    assert!(!summary.has_memory);
+    assert_eq!(summary.export_names, vec!["fn#0", "main", "_start"]);
     assert!(
         bytes.windows(7).any(|w| w == b"\x06_start"),
         "expected length-prefixed `_start` export in wasm32-wasi binary"

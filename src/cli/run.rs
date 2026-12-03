@@ -220,6 +220,8 @@ pub(super) fn run_source_with_target(
         };
         let wasm = ae_codegen_wasm::emit_wasm_with_options(&tracked.bodies, options)
             .map_err(|e| format!("{e}"))?;
+        ae_codegen_wasm::validate_wasm_binary(&wasm)
+            .map_err(|e| format!("wasm structural validation failed: {e}"))?;
         write_new_artifact(&output, &wasm)?;
         if timings_enabled() {
             let target_name = match target {
