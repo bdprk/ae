@@ -6,9 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use ae_query::{CheckSummary, FileId, Fingerprint, QueryDb, QueryError, QueryKey, QueryKind, QueryStats};
-use ae_syntax::declaration::DeclarationKind;
 
+use crate::json::JsonValue;
 use crate::position::{LineIndex, Position, Range};
+use crate::symbols::{extract_document_symbols, symbols_to_lsp_json};
+pub use crate::symbols::{LspDocumentSymbol, LspSymbolKind};
 
 /// Cooperative cancellation token checked before and during LSP queries.
 #[derive(Debug, Clone, Default)]
@@ -103,24 +105,19 @@ pub struct LspDiagnostic {
     pub message: String,
 }
 
-/// Top-level declaration kind surfaced for LSP document symbols.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LspSymbolKind {
-    Function,
-    Struct,
-    Enum,
-    Trait,
-    Impl,
-}
-
-/// LSP document symbol with UTF-16 [`Range`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LspDocumentSymbol {
-    pub name: String,
-    pub kind: LspSymbolKind,
-    pub public: bool,
-    pub range: Range,
-    pub body_range: Option<Range>,
+impl LspDiagnostic {
+    /// Serialize this diagnostic into an LSP JSON object.
+    #[must_use]
+    pub fn to_json(&self) -> JsonValue {
+        let mut obj = BTreeMap::new();
+        obj.insert("range".to_owned(), self.range.to_json());
+        obj.insert("severity".to_owned(), JsonValue::Number(f64::from(self.severity)));
+        if let Some(code) = &self.code {
+            obj.insert("code".to_owned(), JsonValue::String(code.clone()));
+        }
+        obj.insert("message".to_owned(), JsonValue::String(self.message.clone()));
+        JsonValue::Object(obj)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -202,6 +199,11 @@ impl LspSession {
         let Some(doc) = self.documents.get_mut(uri) else {
             return Err(SessionError::UnknownDocument(uri.to_owned()));
         };
+
+        if changes.is_empty() {
+            doc.version = version;
+            return Ok(());
+        }
 
         for change in changes {
             match change.range {
@@ -365,30 +367,50 @@ impl LspSession {
         let parsed = self.db.parse_file(file_id)?;
 
         check_cancel(cancel)?;
-        let symbols = parsed
-            .declarations
-            .into_iter()
-            .map(|decl| {
-                let kind = match decl.kind {
-                    DeclarationKind::Function { .. } => LspSymbolKind::Function,
-                    DeclarationKind::Struct { .. } => LspSymbolKind::Struct,
-                    DeclarationKind::Enum { .. } => LspSymbolKind::Enum,
-                    DeclarationKind::Trait { .. } => LspSymbolKind::Trait,
-                    DeclarationKind::Impl { .. } => LspSymbolKind::Impl,
-                };
-                LspDocumentSymbol {
-                    name: decl.name,
-                    kind,
-                    public: decl.public,
-                    range: line_index.offsets_to_range(&text, decl.range),
-                    body_range: decl
-                        .body
-                        .map(|body| line_index.offsets_to_range(&text, body)),
-                }
-            })
-            .collect();
+        Ok(extract_document_symbols(
+            &text,
+            &line_index,
+            &parsed.declarations,
+        ))
+    }
 
-        Ok(symbols)
+    /// Compute LSP `DocumentSymbol[]` JSON for `uri` (`textDocument/documentSymbol` result).
+    pub fn document_symbols_json(
+        &mut self,
+        uri: &str,
+        cancel: &CancelToken,
+    ) -> Result<JsonValue, SessionError> {
+        let symbols = self.document_symbols(uri, cancel)?;
+        Ok(symbols_to_lsp_json(&symbols))
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `textDocument/documentSymbol` request and return a JSON-RPC response.
+    pub fn handle_document_symbol_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+            return json_rpc_error(id, -32600, "missing JSON-RPC method");
+        };
+        if method != "textDocument/documentSymbol" {
+            return json_rpc_error(id, -32601, format!("method not found: {method}"));
+        }
+        let Some(uri) = request
+            .get("params")
+            .and_then(|p| p.get("textDocument"))
+            .and_then(|td| td.get("uri"))
+            .and_then(JsonValue::as_str)
+        else {
+            return json_rpc_error(id, -32602, "missing params.textDocument.uri");
+        };
+
+        match self.document_symbols_json(uri, cancel) {
+            Ok(result) => json_rpc_result(id, result),
+            Err(SessionError::Cancelled) => json_rpc_error(id, -32800, "request cancelled"),
+            Err(err) => json_rpc_error(id, -32603, err.to_string()),
+        }
     }
 
     /// Compute and record the public-interface [`Fingerprint`] for `uri`.
@@ -444,4 +466,24 @@ fn check_cancel(cancel: &CancelToken) -> Result<(), SessionError> {
     } else {
         Ok(())
     }
+}
+
+fn json_rpc_result(id: JsonValue, result: JsonValue) -> JsonValue {
+    let mut obj = BTreeMap::new();
+    obj.insert("jsonrpc".to_owned(), JsonValue::String("2.0".to_owned()));
+    obj.insert("id".to_owned(), id);
+    obj.insert("result".to_owned(), result);
+    JsonValue::Object(obj)
+}
+
+fn json_rpc_error(id: JsonValue, code: i32, message: impl Into<String>) -> JsonValue {
+    let mut err = BTreeMap::new();
+    err.insert("code".to_owned(), JsonValue::Number(f64::from(code)));
+    err.insert("message".to_owned(), JsonValue::String(message.into()));
+
+    let mut obj = BTreeMap::new();
+    obj.insert("jsonrpc".to_owned(), JsonValue::String("2.0".to_owned()));
+    obj.insert("id".to_owned(), id);
+    obj.insert("error".to_owned(), JsonValue::Object(err));
+    JsonValue::Object(obj)
 }
