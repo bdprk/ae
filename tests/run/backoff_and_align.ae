@@ -1,0 +1,81 @@
+// tests/run/backoff_and_align.ae
+// Acceptance fixture for std/core/{backoff,cow_state,alignment_mask}.
+
+use "../../std/core/backoff.ae";
+use "../../std/core/cow_state.ae";
+use "../../std/core/alignment_mask.ae";
+
+fn main() {
+    // 1. BackoffPolicy: exponential doubling and max_ms clamping
+    assert(backoff_delay_ms(backoff_new(10, 50)) == 10);
+
+    let expected: Vec[i64] = vec[10, 20, 40, 50, 50];
+    var p = backoff_new(10, 50);
+    var d0 = 0;
+    var d3 = 0;
+    var step = 0;
+    for want in expected {
+        let cur = p.current_ms;
+        assert(cur == want);
+        if step == 0 {
+            d0 = cur;
+        }
+        if step == 3 {
+            d3 = cur;
+        }
+        let next_p = backoff_next(p);
+        p = next_p;
+        step = step + 1;
+    }
+
+    // Over-max initial delay clamps on next step
+    let clamped = backoff_next(backoff_new(100, 50));
+    let clamped_ms = backoff_delay_ms(clamped);
+    assert(clamped_ms == 50);
+    print("backoff: d0=" + to_string(d0) + " d3=" + to_string(d3) + " clamped=" + to_string(clamped_ms));
+
+    // 2. CowState: borrowed, owned, and copy-on-write version transitions
+    assert(cow_state_is_borrowed(cow_state_borrowed()));
+    assert(!cow_state_is_owned(cow_state_borrowed()));
+    assert(cow_state_version(cow_state_borrowed()) == 0);
+
+    assert(!cow_state_is_borrowed(cow_state_owned()));
+    assert(cow_state_is_owned(cow_state_owned()));
+    assert(cow_state_version(cow_state_owned()) == 1);
+
+    let s1 = cow_state_to_mut(cow_state_borrowed());
+    assert(cow_state_is_owned(CowState { is_owned: s1.is_owned, version: s1.version }));
+    let v1 = cow_state_version(s1);
+    assert(v1 == 1);
+
+    let s2 = cow_state_to_mut(CowState { is_owned: true, version: v1 });
+    let s3 = cow_state_to_mut(s2);
+    let v3 = cow_state_version(s3);
+    assert(v3 == 3);
+    print("cow: v1=" + to_string(v1) + " v3=" + to_string(v3));
+
+    // 3. AlignmentMask: power-of-two checks and padding calculation
+    let pow_inputs: Vec[i64] = vec[-4, 0, 1, 2, 3, 16, 18, 1024];
+    var pow_count = 0;
+    for v in pow_inputs {
+        if is_power_of_two(v) {
+            pow_count = pow_count + 1;
+        }
+    }
+    assert(pow_count == 4);
+    assert(!is_power_of_two(0));
+    assert(!is_power_of_two(-4));
+    assert(is_power_of_two(1));
+    assert(is_power_of_two(16));
+    assert(!is_power_of_two(18));
+
+    assert(alignment_padding_needed(7, 0) == 0);
+    assert(alignment_padding_needed(7, 1) == 0);
+    assert(alignment_padding_needed(0, 8) == 0);
+    assert(alignment_padding_needed(16, 8) == 0);
+    let pad13 = alignment_padding_needed(13, 8);
+    let pad1 = alignment_padding_needed(1, 16);
+    assert(pad13 == 3);
+    assert(pad1 == 15);
+    print("align: pow=" + to_string(pow_count) + " pad13=" + to_string(pad13) + " pad1=" + to_string(pad1));
+}

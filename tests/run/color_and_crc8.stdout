@@ -1,0 +1,3 @@
+color: half_a=128
+crc8: stream=25 ff=142
+bit_reader: c1=5 c2=16 end=32
