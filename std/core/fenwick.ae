@@ -1,0 +1,89 @@
+// std/core/fenwick.ae
+// Fenwick Tree (Binary Indexed Tree) over i64 supporting O(log n) point updates
+// and prefix/range sum queries.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Fenwick Tree (Binary Indexed Tree) storing `i64` values over `0..n`.
+pub struct FenwickTree {
+    tree: Vec[i64],
+    len: i64,
+}
+
+/// Create a `FenwickTree` of `n` elements initialized to `0` (clamped to >= 0).
+pub fn fenwick_new(n: i64) -> FenwickTree {
+    var count = n;
+    if count < 0 {
+        count = 0;
+    }
+    var f = FenwickTree {
+        tree: vec[],
+        len: count,
+    };
+    var i = 0;
+    while i <= count {
+        push(f.tree, 0);
+        i += 1;
+    }
+    return f;
+}
+
+/// Return the number of elements in `f`.
+pub fn fenwick_len(f: &FenwickTree) -> i64 {
+    return f.len;
+}
+
+/// Add `delta` to the element at 0-based `idx`.
+/// Returns `false` if `idx` is out of range.
+pub fn fenwick_add(f: &mut FenwickTree, idx: i64, delta: i64) -> bool {
+    if idx < 0 || idx >= f.len {
+        return false;
+    }
+    var i = idx + 1;
+    while i <= f.len {
+        f.tree[i] = f.tree[i] + delta;
+        i += i &(-i);
+    }
+    return true;
+}
+
+/// Return the sum of elements in the half-open prefix `[0, end)` (clamped to `0..=len`).
+pub fn fenwick_prefix_sum(f: &FenwickTree, end: i64) -> i64 {
+    var i = end;
+    if i <= 0 {
+        return 0;
+    }
+    if i > f.len {
+        i = f.len;
+    }
+    var sum = 0;
+    while i > 0 {
+        sum += f.tree[i];
+        i -= i &(-i);
+    }
+    return sum;
+}
+
+/// Return the sum of elements in the half-open range `[left, right)` (clamped to `0..=len`).
+/// Returns `0` if `left >= right`.
+pub fn fenwick_range_sum(f: &FenwickTree, left: i64, right: i64) -> i64 {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > f.len {
+        r = f.len;
+    }
+    if l >= r {
+        return 0;
+    }
+    return fenwick_prefix_sum(f, r) - fenwick_prefix_sum(f, l);
+}
+
+/// Return the value of the element at 0-based `idx`, or `None` if out of range.
+pub fn fenwick_get(f: &FenwickTree, idx: i64) -> Option[i64] {
+    if idx < 0 || idx >= f.len {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(fenwick_prefix_sum(f, idx + 1) - fenwick_prefix_sum(f, idx));
+}

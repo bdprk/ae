@@ -1,0 +1,78 @@
+// tests/run/fenwick_module.ae
+// Acceptance test for std/core/fenwick.ae across pure, --legacy, and interp.
+use "../../std/core/fenwick.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var empty = fenwick_new(0);
+    print("empty_len=" + to_string(fenwick_len(&empty)));
+    print("empty_add=" + bool_str(fenwick_add(&mut empty, 0, 5)));
+    print("empty_pref=" + to_string(fenwick_prefix_sum(&empty, 3)));
+    print("empty_range=" + to_string(fenwick_range_sum(&empty, 0, 1)));
+    print("empty_get=" + opt_str(fenwick_get(&empty, 0)));
+
+    var neg = fenwick_new(-4);
+    print("neg_len=" + to_string(fenwick_len(&neg)));
+
+    var ft = fenwick_new(8);
+    print("init_len=" + to_string(fenwick_len(&ft)));
+    print("init_sum=" + to_string(fenwick_prefix_sum(&ft, 8)));
+    print("oob_add_neg=" + bool_str(fenwick_add(&mut ft, -1, 10)));
+    print("oob_add_hi=" + bool_str(fenwick_add(&mut ft, 8, 10)));
+    print("oob_get_neg=" + opt_str(fenwick_get(&ft, -1)));
+    print("oob_get_hi=" + opt_str(fenwick_get(&ft, 8)));
+
+    let vals = vec[3, 1, 4, 1, 5, 9, 2, 6];
+    var i = 0;
+    while i < len(vals) {
+        let ok = fenwick_add(&mut ft, i, vals[i]);
+        if !ok {
+            print("add_err=" + to_string(i));
+        }
+        i += 1;
+    }
+
+    var prefs = "prefixes:";
+    var p = 0;
+    while p <= 8 {
+        prefs += " " + to_string(fenwick_prefix_sum(&ft, p));
+        p += 1;
+    }
+    print(prefs);
+    print("pref_neg=" + to_string(fenwick_prefix_sum(&ft, -2)));
+    print("pref_clamp=" + to_string(fenwick_prefix_sum(&ft, 100)));
+
+    print("range_0_8=" + to_string(fenwick_range_sum(&ft, 0, 8)));
+    print("range_2_5=" + to_string(fenwick_range_sum(&ft, 2, 5)));
+    print("range_5_2=" + to_string(fenwick_range_sum(&ft, 5, 2)));
+    print("range_3_3=" + to_string(fenwick_range_sum(&ft, 3, 3)));
+    print("range_clamp=" + to_string(fenwick_range_sum(&ft, -3, 20)));
+
+    print("upd_2=" + bool_str(fenwick_add(&mut ft, 2, -6)));
+    print("upd_5=" + bool_str(fenwick_add(&mut ft, 5, 1)));
+    print("after_get2=" + opt_str(fenwick_get(&ft, 2)));
+    print("after_get5=" + opt_str(fenwick_get(&ft, 5)));
+    print("after_range_2_6=" + to_string(fenwick_range_sum(&ft, 2, 6)));
+    print("after_total=" + to_string(fenwick_prefix_sum(&ft, 8)));
+
+    var gets = "gets:";
+    var g = 0;
+    while g < 8 {
+        gets += " " + opt_str(fenwick_get(&ft, g));
+        g += 1;
+    }
+    print(gets);
+}
