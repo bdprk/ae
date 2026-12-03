@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 ae-compiler = { path = "crates/ae-compiler" }
+ae-codegen-wasm = { path = "crates/ae-codegen-wasm" }
 ae-syntax = { path = "crates/ae-syntax" }
 ae-resolve = { path = "crates/ae-resolve" }
 ae-hir = { path = "crates/ae-hir" }

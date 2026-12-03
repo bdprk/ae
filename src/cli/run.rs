@@ -1,4 +1,4 @@
-use std::{env, ffi::OsString, fs, path::{Path, PathBuf}, process::Command, time::Instant};
+use std::{env, ffi::OsString, fs, io::Write, path::{Path, PathBuf}, process::Command, time::Instant};
 
 use ae_compiler::frontend;
 
@@ -25,6 +25,12 @@ pub(crate) enum ArtifactKind {
     Shared,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BuildTarget {
+    Native,
+    Wasm32,
+}
+
 pub(crate) struct RunRequest<'a> {
     pub(crate) cmd: &'a str,
     pub(crate) input: &'a Path,
@@ -38,7 +44,33 @@ pub(crate) struct RunRequest<'a> {
     pub(crate) lock: Option<package::PackageLock>,
 }
 
+fn write_new_artifact(output: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut dest = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)
+        .map_err(|e| {
+            format!(
+                "cannot create {} (existing files are not overwritten): {e}",
+                output.display()
+            )
+        })?;
+    if let Err(e) = dest.write_all(bytes) {
+        drop(dest);
+        let _ = fs::remove_file(output);
+        return Err(format!("writing {}: {e}", output.display()));
+    }
+    Ok(())
+}
+
 pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
+    run_source_with_target(request, BuildTarget::Native)
+}
+
+pub(super) fn run_source_with_target(
+    request: RunRequest<'_>,
+    target: BuildTarget,
+) -> Result<u8, String> {
     let RunRequest {
         cmd,
         input,
@@ -137,6 +169,14 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
         print!("{text}");
         return Ok(0);
     }
+    if cmd == "emit-wat" {
+        let bodies = ae_compiler::compile_path_pure_mir_bodies_with_imports(input, imports)
+            .map_err(|e| locate_message(input, &e))?;
+        let wat = ae_codegen_wasm::emit_module_wat(&bodies)
+            .map_err(|e| format!("{e}"))?;
+        print!("{wat}");
+        return Ok(0);
+    }
     if cmd == "emit-mir" {
         let mir = frontend::mir_path_with_imports(input, imports)?;
         print!("{mir}");
@@ -159,6 +199,22 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
         frontend::check_path_with_imports(input, imports)?;
         if timings_enabled() {
             eprintln!("ae timing: frontend_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
+        }
+        return Ok(0);
+    }
+    if cmd == "build" && target == BuildTarget::Wasm32 {
+        let output = output.ok_or_else(|| "build requires an output path (-o <output>)".to_owned())?;
+        let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(input, imports)
+            .map_err(|e| locate_message(input, &e))?;
+        if let Some(lock) = &lock {
+            lock.verify(&tracked.units)?;
+        }
+        let wasm = ae_codegen_wasm::emit_module_wasm(&tracked.bodies)
+            .map_err(|e| format!("{e}"))?;
+        write_new_artifact(&output, &wasm)?;
+        if timings_enabled() {
+            eprintln!("ae backend: pure MIR -> wasm32");
+            eprintln!("ae timing: frontend_and_codegen_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
         }
         return Ok(0);
     }

@@ -13,11 +13,12 @@ use super::pkg::{
 use super::tools::{
     cmd_bindgen, cmd_doc, cmd_explain, cmd_fix, cmd_lsp, cmd_release, cmd_test, cmd_version,
 };
+use super::run::{run_source_with_target, BuildTarget};
 use super::{
-    bench_command, run_source, ArtifactKind, Backend, Failure, Profile, RunRequest,
+    bench_command, ArtifactKind, Backend, Failure, Profile, RunRequest,
 };
 
-pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
+pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mir|emit-wat|emit-tree|emit-cfg|emit-mir|emit-resolve|emit-types|emit-hir|emit-ast> [source.ae|project]
        ae check --json [source.ae|project]
        ae check --render [source.ae|project]
        ae fmt [--check] <source.ae|directory>
@@ -28,7 +29,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae vendor [project] [--dir <vendor>]
        ae test [source.ae|project] [filter] [--pure|--legacy|--interp]
        ae run [source.ae|project] [--release|--interp] [--pure|--legacy] [-- <program args>]
-       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared]
+       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared] [--target=wasm32]
        ae cache [dir|clear|stats]
        ae fix --migrate <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
@@ -87,6 +88,45 @@ pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Backend {
     }
 }
 
+fn parse_build_target_value(value: &str) -> Result<BuildTarget, Failure> {
+    match value {
+        "wasm32" => Ok(BuildTarget::Wasm32),
+        other => Err(Failure::usage(format!(
+            "unsupported --target '{other}' (supported: wasm32)\n{USAGE}"
+        ))),
+    }
+}
+
+fn extract_build_target(args: &mut Vec<OsString>) -> Result<BuildTarget, Failure> {
+    let mut target = BuildTarget::Native;
+    let mut kept = Vec::with_capacity(args.len());
+    let mut iter = std::mem::take(args).into_iter();
+    if let Some(cmd) = iter.next() {
+        kept.push(cmd);
+    }
+    while let Some(arg) = iter.next() {
+        let Some(s) = arg.to_str() else {
+            kept.push(arg);
+            continue;
+        };
+        if s == "--target" {
+            let next = iter.next().ok_or_else(|| {
+                Failure::usage(format!("missing value for --target (supported: wasm32)\n{USAGE}"))
+            })?;
+            let val = next
+                .to_str()
+                .ok_or_else(|| Failure::usage("target must be UTF-8"))?;
+            target = parse_build_target_value(val)?;
+        } else if let Some(val) = s.strip_prefix("--target=") {
+            target = parse_build_target_value(val)?;
+        } else {
+            kept.push(arg);
+        }
+    }
+    *args = kept;
+    Ok(target)
+}
+
 pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() {
         return Err(Failure::usage(USAGE));
@@ -95,11 +135,12 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         .to_str()
         .ok_or(Failure::usage("command must be UTF-8"))?
         .to_owned();
-    const COMMANDS: [&str; 35] = [
+    const COMMANDS: [&str; 36] = [
         "check",
         "emit-c",
         "emit-pure-c",
         "emit-pure-mir",
+        "emit-wat",
         "emit-tree",
         "emit-cfg",
         "emit-mir",
@@ -218,10 +259,26 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
     args.retain(|a| a.to_str() != Some("--shared"));
 
+    let target = if cmd == "build" {
+        extract_build_target(&mut args)?
+    } else {
+        BuildTarget::Native
+    };
+    if target == BuildTarget::Wasm32 && has_legacy {
+        return Err(Failure::usage(format!(
+            "--target=wasm32 cannot be combined with --legacy\n{USAGE}"
+        )));
+    }
+    if target == BuildTarget::Wasm32 && shared {
+        return Err(Failure::usage(format!(
+            "--target=wasm32 cannot be combined with --shared\n{USAGE}"
+        )));
+    }
+
     let first = args.get(1).and_then(|arg| arg.to_str());
     let implicit_project = match cmd.as_str() {
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
-        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
         | "emit-tokens" => args.len() == 1,
         "run" => {
             args.len() == 1
@@ -283,8 +340,8 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         _ => level.unwrap_or(false),
     };
     let output = match cmd.as_str() {
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
-        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
         | "emit-tokens" | "run"
             if args.len() == 2 =>
         {
@@ -294,8 +351,8 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "build" if (args.len() == 4 || level.is_some()) && args[2] == "-o" => {
             Some(PathBuf::from(&args[3]))
         }
-        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-tree" | "emit-cfg"
-        | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
+        "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
+        | "emit-cfg" | "emit-mir" | "emit-resolve" | "emit-types" | "emit-hir" | "emit-ast"
         | "emit-tokens" | "run" | "build" => return Err(Failure::usage(USAGE)),
         _ => return Err(Failure::usage(format!("unknown command: {cmd}\n{USAGE}"))),
     };
@@ -305,17 +362,20 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         lock,
     } = package::entry_path_with(Path::new(&args[1]), entry_options)?;
     let import_key = sha256::hex(format!("{imports:?}").as_bytes());
-    run_source(RunRequest {
-        cmd: &cmd,
-        input: &input,
-        output,
-        program_args: &program_args,
-        profile: if release { Profile::Release } else { Profile::Debug },
-        backend,
-        artifact: if shared { ArtifactKind::Shared } else { ArtifactKind::Executable },
-        import_key: &import_key,
-        imports: &imports,
-        lock: lock.filter(|_| cmd == "build"),
-    })
+    run_source_with_target(
+        RunRequest {
+            cmd: &cmd,
+            input: &input,
+            output,
+            program_args: &program_args,
+            profile: if release { Profile::Release } else { Profile::Debug },
+            backend,
+            artifact: if shared { ArtifactKind::Shared } else { ArtifactKind::Executable },
+            import_key: &import_key,
+            imports: &imports,
+            lock: lock.filter(|_| cmd == "build"),
+        },
+        target,
+    )
     .map_err(Failure::from)
 }
