@@ -41,6 +41,7 @@ pub fn format_wat(module: &WasmModule) -> String {
         let escaped = escape_wat_string(&exp.name);
         let _ = writeln!(out, "  (export \"{escaped}\" (func {}))", exp.func_index);
     }
+    crate::data::format_data_segments(&module.data, &mut out);
     out.push_str(")\n");
     out
 }

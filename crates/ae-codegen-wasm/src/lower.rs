@@ -8,7 +8,7 @@ use ae_mir::{
 };
 use ae_ty::{DefId, FloatTy, TyKind};
 
-use crate::WasmEmitError;
+use crate::{WasmEmitError, WasmEmitOptions};
 use crate::arith::{
     emit_cast_op, emit_checked_int_binop, emit_int_const, emit_simple_binop, emit_unop_op,
     int_to_valtype,
@@ -22,8 +22,16 @@ use crate::mem::{
     is_aggregate_ty, load_instr_for_scalar, place_ty, store_instr_for_scalar,
 };
 
-/// Lowers a slice of MIR bodies into a [`WasmModule`].
+/// Lowers a slice of MIR bodies into a [`WasmModule`] using default options.
 pub fn lower_module(bodies: &[Body]) -> Result<WasmModule, WasmEmitError> {
+    lower_module_with_options(bodies, WasmEmitOptions::default())
+}
+
+/// Lowers a slice of MIR bodies into a [`WasmModule`] with explicit emission options.
+pub fn lower_module_with_options(
+    bodies: &[Body],
+    options: WasmEmitOptions,
+) -> Result<WasmModule, WasmEmitError> {
     if bodies.is_empty() {
         return Err(WasmEmitError::EmptyModule);
     }
@@ -64,12 +72,16 @@ pub fn lower_module(bodies: &[Body]) -> Result<WasmModule, WasmEmitError> {
         funcs.push(func);
     }
 
+    if options.wasi_start {
+        crate::wasi::maybe_append_wasi_start(&mut types, &mut funcs, &mut exports);
+    }
+
     let (memory, globals) = if layout_info.uses_linear_memory {
         (
             Some(WasmMemory {
                 initial_pages: 1,
                 max_pages: None,
-                export_name: Some("memory".to_owned()),
+                export_name: options.export_memory.then(|| "memory".to_owned()),
             }),
             vec![WasmGlobal {
                 name: Some("sp".to_owned()),
@@ -88,6 +100,7 @@ pub fn lower_module(bodies: &[Body]) -> Result<WasmModule, WasmEmitError> {
         memory,
         globals,
         exports,
+        data: Vec::new(),
     })
 }
 
