@@ -1,0 +1,68 @@
+// tests/run/trie_module.ae
+// Acceptance test for std/core/trie.ae across pure, --legacy, and interp.
+use "../../std/core/trie.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn print_words(label: &string, words: &Vec[string]) {
+    var line = to_string(label) + ":";
+    var i = 0;
+    while i < len(words) {
+        line += " " + words[i];
+        i += 1;
+    }
+    print(line);
+}
+
+fn main() {
+    var t = trie_new();
+    print("init_count=" + to_string(trie_count(&t)));
+    print("init_has_empty_prefix=" + bool_str(trie_has_prefix(&t, "")));
+    print("init_contains_a=" + bool_str(trie_contains(&t, "a")));
+
+    trie_insert(&mut t, "apple");
+    trie_insert(&mut t, "app");
+    trie_insert(&mut t, "application");
+    trie_insert(&mut t, "apt");
+    trie_insert(&mut t, "bat");
+    trie_insert(&mut t, "ball");
+    trie_insert(&mut t, "banana");
+    trie_insert(&mut t, "band");
+    trie_insert(&mut t, "app");
+
+    print("count=" + to_string(trie_count(&t)));
+    print("has_app=" + bool_str(trie_contains(&t, "app")));
+    print("has_apple=" + bool_str(trie_contains(&t, "apple")));
+    print("has_ap=" + bool_str(trie_contains(&t, "ap")));
+    print("has_ban=" + bool_str(trie_contains(&t, "ban")));
+    print("has_band=" + bool_str(trie_contains(&t, "band")));
+    print("has_cat=" + bool_str(trie_contains(&t, "cat")));
+
+    print("prefix_empty=" + bool_str(trie_has_prefix(&t, "")));
+    print("prefix_ap=" + bool_str(trie_has_prefix(&t, "ap")));
+    print("prefix_app=" + bool_str(trie_has_prefix(&t, "app")));
+    print("prefix_ban=" + bool_str(trie_has_prefix(&t, "ban")));
+    print("prefix_z=" + bool_str(trie_has_prefix(&t, "z")));
+
+    let w_app = trie_words_with_prefix(&t, "app");
+    print_words("w_app", &w_app);
+
+    let w_ap = trie_words_with_prefix(&t, "ap");
+    print_words("w_ap", &w_ap);
+
+    let w_ba = trie_words_with_prefix(&t, "ba");
+    print_words("w_ba", &w_ba);
+
+    let w_z = trie_words_with_prefix(&t, "z");
+    print("w_z_len=" + to_string(len(w_z)));
+
+    let w_all = trie_words_with_prefix(&t, "");
+    print_words("w_all", &w_all);
+
+    trie_insert(&mut t, "");
+    print("after_empty_count=" + to_string(trie_count(&t)));
+    print("contains_empty=" + bool_str(trie_contains(&t, "")));
+}

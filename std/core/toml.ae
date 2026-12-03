@@ -1,0 +1,323 @@
+// std/core/toml.ae
+// Minimal pure TOML subset parser and typed reader.
+// Supports [table] headers, string/int/bool values, escape sequences, and # comments.
+
+/// Parsed TOML document storing entries with table, key, type tag, and typed values.
+pub struct TomlDoc {
+    tables: Vec[string],
+    keys: Vec[string],
+    kinds: Vec[i64],
+    str_vals: Vec[string],
+    int_vals: Vec[i64],
+    bool_vals: Vec[bool],
+}
+
+fn is_ws(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 13;
+}
+
+fn skip_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
+    var i = start;
+    while i < end && is_ws(raw[i]) {
+        i += 1;
+    }
+    return i;
+}
+
+fn rtrim_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
+    var hi = end;
+    while hi > start && is_ws(raw[hi - 1]) {
+        hi -= 1;
+    }
+    return hi;
+}
+
+fn find_entry_index(doc: &TomlDoc, table: &string, key: &string) -> i64 {
+    let n = len(doc.keys);
+    var i = 0;
+    while i < n {
+        if doc.tables[i] == to_string(table) && doc.keys[i] == to_string(key) {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn set_entry(
+doc: &mut TomlDoc,
+table: string,
+key: string,
+kind: i64,
+sval: string,
+ival: i64,
+bval: bool
+) {
+    let n = len(doc.keys);
+    var found = -1;
+    var i = 0;
+    while i < n {
+        if doc.tables[i] == table && doc.keys[i] == key {
+            found = i;
+            break;
+        }
+        i += 1;
+    }
+    if found >= 0 {
+        doc.kinds[found] = kind;
+        doc.str_vals[found] = sval;
+        doc.int_vals[found] = ival;
+        doc.bool_vals[found] = bval;
+    } else {
+        push(doc.tables, table);
+        push(doc.keys, key);
+        push(doc.kinds, kind);
+        push(doc.str_vals, sval);
+        push(doc.int_vals, ival);
+        push(doc.bool_vals, bval);
+    }
+}
+
+fn parse_quoted_string(text: &string, raw: &Vec[i64], start: i64, end: i64) -> string {
+    var out = "";
+    var ok = false;
+    var i = start + 1;
+    var seg_start = i;
+    while i < end {
+        let b = raw[i];
+        if b == 34 {
+            out += to_string(slice(text, seg_start, i));
+            let tail = skip_ws(raw, i + 1, end);
+            if tail >= end || raw[tail] == 35 {
+                ok = true;
+            }
+            break;
+        }
+        if b == 92 {
+            out += to_string(slice(text, seg_start, i));
+            i += 1;
+            if i >= end {
+                break;
+            }
+            let esc = raw[i];
+            if esc == 34 {
+                out += "\"";
+            } else if esc == 92 {
+                out += "\\";
+            } else if esc == 110 {
+                out += "\n";
+            } else if esc == 116 {
+                out += "\t";
+            } else if esc == 114 {
+                out += "\r";
+            } else {
+                out += to_string(slice(text, i, i + 1));
+            }
+            i += 1;
+            seg_start = i;
+        } else {
+            i += 1;
+        }
+    }
+    if !ok {
+        return "";
+    }
+    return out;
+}
+
+fn has_valid_closing_quote(raw: &Vec[i64], start: i64, end: i64) -> bool {
+    var i = start + 1;
+    while i < end {
+        let b = raw[i];
+        if b == 34 {
+            let tail = skip_ws(raw, i + 1, end);
+            return tail >= end || raw[tail] == 35;
+        }
+        if b == 92 {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    return false;
+}
+
+fn parse_signed_int(raw: &Vec[i64], start: i64, end: i64) -> Vec[i64] {
+    var ok = true;
+    var val = 0;
+    if start >= end {
+        ok = false;
+    } else {
+        var i = start;
+        var neg = false;
+        if raw[i] == 45 {
+            neg = true;
+            i += 1;
+        } else if raw[i] == 43 {
+            i += 1;
+        }
+        if i >= end {
+            ok = false;
+        }
+        while ok && i < end {
+            let b = raw[i];
+            if b < 48 || b > 57 {
+                ok = false;
+                break;
+            }
+            let digit = b - 48;
+            if neg {
+                if val < (-9223372036854775807 - 1 + digit) / 10 {
+                    ok = false;
+                    break;
+                }
+                val = val * 10 - digit;
+            } else {
+                if val > (9223372036854775807 - digit) / 10 {
+                    ok = false;
+                    break;
+                }
+                val = val * 10 + digit;
+            }
+            i += 1;
+        }
+    }
+    var res: Vec[i64] = vec[];
+    if ok {
+        push(res, 1);
+        push(res, val);
+    } else {
+        push(res, 0);
+        push(res, 0);
+    }
+    return res;
+}
+
+/// Parse a minimal TOML document into a `TomlDoc`.
+/// Supports `[table]` headers, `key = "string"` (with `\"`, `\\`, `\n`, `\t`, `\r`),
+/// `key = <int>`, `key = true|false`, and `#` line or inline comments.
+pub fn toml_parse(text: &string) -> TomlDoc {
+    let raw = bytes(text);
+    let n = len(raw);
+    var doc = TomlDoc {
+        tables: vec[],
+        keys: vec[],
+        kinds: vec[],
+        str_vals: vec[],
+        int_vals: vec[],
+        bool_vals: vec[],
+    };
+    var current_table = "";
+    var line_start = 0;
+
+    while line_start < n {
+        var line_end = line_start;
+        while line_end < n && raw[line_end] != 10 {
+            line_end += 1;
+        }
+
+        let lo = skip_ws(&raw, line_start, line_end);
+        let hi = rtrim_ws(&raw, lo, line_end);
+
+        if lo < hi && raw[lo] != 35 {
+            if raw[lo] == 91 {
+                var close = lo + 1;
+                while close < hi && raw[close] != 93 {
+                    close += 1;
+                }
+                if close < hi {
+                    let tail = skip_ws(&raw, close + 1, hi);
+                    if tail >= hi || raw[tail] == 35 {
+                        let t_lo = skip_ws(&raw, lo + 1, close);
+                        let t_hi = rtrim_ws(&raw, t_lo, close);
+                        if t_lo < t_hi {
+                            current_table = to_string(slice(text, t_lo, t_hi));
+                        }
+                    }
+                }
+            } else {
+                var eq = lo;
+                while eq < hi && raw[eq] != 61 {
+                    eq += 1;
+                }
+                if eq < hi {
+                    let k_hi = rtrim_ws(&raw, lo, eq);
+                    let v_lo = skip_ws(&raw, eq + 1, hi);
+                    if lo < k_hi && v_lo < hi {
+                        let key = to_string(slice(text, lo, k_hi));
+                        if raw[v_lo] == 34 {
+                            if has_valid_closing_quote(&raw, v_lo, hi) {
+                                let sval = parse_quoted_string(text, &raw, v_lo, hi);
+                                set_entry(&mut doc, to_string(current_table), key, 0, sval, 0, false);
+                            }
+                        } else {
+                            var comment_at = v_lo;
+                            while comment_at < hi && raw[comment_at] != 35 {
+                                comment_at += 1;
+                            }
+                            let v_hi = rtrim_ws(&raw, v_lo, comment_at);
+                            if v_lo < v_hi {
+                                let tok = slice(text, v_lo, v_hi);
+                                if tok == "true" {
+                                    set_entry(&mut doc, to_string(current_table), key, 2, "", 0, true);
+                                } else if tok == "false" {
+                                    set_entry(&mut doc, to_string(current_table), key, 2, "", 0, false);
+                                } else {
+                                    let parsed = parse_signed_int(&raw, v_lo, v_hi);
+                                    if parsed[0] == 1 {
+                                        set_entry(&mut doc, to_string(current_table), key, 1, "", parsed[1], false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        line_start = line_end + 1;
+    }
+
+    return doc;
+}
+
+/// Return `true` if `doc` contains an entry for `key` under `table`.
+/// Use `""` for `table` to look up top-level keys outside any `[table]`.
+pub fn toml_has(doc: &TomlDoc, table: &string, key: &string) -> bool {
+    return find_entry_index(doc, table, key) >= 0;
+}
+
+/// Return the string value for `key` under `table`, or a copy of `fallback`
+/// when absent or when the entry is not a string.
+pub fn toml_get_str(doc: &TomlDoc, table: &string, key: &string, fallback: &string) -> string {
+    let idx = find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 0 {
+        return to_string(fallback);
+    }
+    return to_string(doc.str_vals[idx]);
+}
+
+/// Return the integer value for `key` under `table`, or `fallback`
+/// when absent or when the entry is not an integer.
+pub fn toml_get_int(doc: &TomlDoc, table: &string, key: &string, fallback: i64) -> i64 {
+    let idx = find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 1 {
+        return fallback;
+    }
+    return doc.int_vals[idx];
+}
+
+/// Return the boolean value for `key` under `table`, or `fallback`
+/// when absent or when the entry is not a boolean.
+pub fn toml_get_bool(doc: &TomlDoc, table: &string, key: &string, fallback: bool) -> bool {
+    let idx = find_entry_index(doc, table, key);
+    if idx < 0 || doc.kinds[idx] != 2 {
+        return fallback;
+    }
+    return doc.bool_vals[idx];
+}
+
+/// Return the total number of entries in `doc`.
+pub fn toml_count(doc: &TomlDoc) -> i64 {
+    return len(doc.keys);
+}
