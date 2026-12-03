@@ -96,3 +96,192 @@ pub fn text_or(config: &map[string, string], section: &string, key: &string, fal
         ReadResult::Err(_) => { return to_string(fallback); }
     }
 }
+
+/// Parsed INI configuration document storing section, key, and value entries.
+pub struct IniDoc {
+    sections: Vec[string],
+    keys: Vec[string],
+    values: Vec[string],
+}
+
+fn is_ws(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 13;
+}
+
+fn trim_bounds(raw: &Vec[i64], start: i64, end: i64) -> Vec[i64] {
+    var lo = start;
+    var hi = end;
+    while lo < hi && is_ws(raw[lo]) {
+        lo += 1;
+    }
+    while hi > lo && is_ws(raw[hi - 1]) {
+        hi -= 1;
+    }
+    var out: Vec[i64] = vec[];
+    push(out, lo);
+    push(out, hi);
+    return out;
+}
+
+fn find_entry_index(doc: &IniDoc, section: &string, key: &string) -> i64 {
+    let n = len(doc.keys);
+    var i = 0;
+    while i < n {
+        if doc.sections[i] == to_string(section) && doc.keys[i] == to_string(key) {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn set_entry(doc: &mut IniDoc, section: string, key: string, value: string) {
+    let n = len(doc.keys);
+    var found = -1;
+    var i = 0;
+    while i < n {
+        if doc.sections[i] == section && doc.keys[i] == key {
+            found = i;
+            break;
+        }
+        i += 1;
+    }
+    if found >= 0 {
+        doc.values[found] = value;
+    } else {
+        push(doc.sections, section);
+        push(doc.keys, key);
+        push(doc.values, value);
+    }
+}
+
+/// Parse INI configuration text into an `IniDoc`.
+/// Supports `[section]` headers, `key = value` pairs, `#` and `;` full-line
+/// comments, and leading/trailing whitespace trimming. Duplicate keys within
+/// the same section overwrite the earlier value.
+pub fn ini_parse(text: &string) -> IniDoc {
+    let raw = bytes(text);
+    let n = len(raw);
+    var doc = IniDoc {
+        sections: vec[],
+        keys: vec[],
+        values: vec[],
+    };
+    var current_section = "";
+    var line_start = 0;
+
+    while line_start < n {
+        var line_end = line_start;
+        while line_end < n && raw[line_end] != 10 {
+            line_end += 1;
+        }
+
+        let bounds = trim_bounds(&raw, line_start, line_end);
+        let lo = bounds[0];
+        let hi = bounds[1];
+
+        if lo < hi {
+            let first = raw[lo];
+            if first != 35 && first != 59 {
+                if first == 91 {
+                    var close = lo + 1;
+                    while close < hi && raw[close] != 93 {
+                        close += 1;
+                    }
+                    if close < hi {
+                        let sec_bounds = trim_bounds(&raw, lo + 1, close);
+                        current_section = to_string(slice(text, sec_bounds[0], sec_bounds[1]));
+                    }
+                } else {
+                    var eq = lo;
+                    while eq < hi && raw[eq] != 61 {
+                        eq += 1;
+                    }
+                    if eq < hi {
+                        let k_bounds = trim_bounds(&raw, lo, eq);
+                        let v_bounds = trim_bounds(&raw, eq + 1, hi);
+                        if k_bounds[0] < k_bounds[1] {
+                            let k = to_string(slice(text, k_bounds[0], k_bounds[1]));
+                            let v = to_string(slice(text, v_bounds[0], v_bounds[1]));
+                            set_entry(&mut doc, to_string(current_section), k, v);
+                        }
+                    }
+                }
+            }
+        }
+
+        line_start = line_end + 1;
+    }
+
+    return doc;
+}
+
+/// Return `true` if `doc` contains an entry for `key` in `section`.
+/// Use `""` for `section` to check top-level keys outside any `[section]`.
+pub fn ini_has(doc: &IniDoc, section: &string, key: &string) -> bool {
+    return find_entry_index(doc, section, key) >= 0;
+}
+
+/// Return the value for `key` in `section`, or `""` when not present.
+pub fn ini_get(doc: &IniDoc, section: &string, key: &string) -> string {
+    let idx = find_entry_index(doc, section, key);
+    if idx < 0 {
+        return "";
+    }
+    return to_string(doc.values[idx]);
+}
+
+/// Return the value for `key` in `section`, or a copy of `fallback` when absent.
+pub fn ini_get_or(doc: &IniDoc, section: &string, key: &string, fallback: &string) -> string {
+    let idx = find_entry_index(doc, section, key);
+    if idx < 0 {
+        return to_string(fallback);
+    }
+    return to_string(doc.values[idx]);
+}
+
+/// Return `true` if `doc` contains at least one entry in `section`.
+pub fn ini_has_section(doc: &IniDoc, section: &string) -> bool {
+    let n = len(doc.sections);
+    var i = 0;
+    while i < n {
+        if doc.sections[i] == to_string(section) {
+            return true;
+        }
+        i += 1;
+    }
+    return false;
+}
+
+/// Return the total number of key-value entries in `doc`.
+pub fn ini_count(doc: &IniDoc) -> i64 {
+    return len(doc.keys);
+}
+
+/// Return the number of key-value entries in `section`.
+pub fn ini_section_count(doc: &IniDoc, section: &string) -> i64 {
+    let n = len(doc.sections);
+    var count = 0;
+    var i = 0;
+    while i < n {
+        if doc.sections[i] == to_string(section) {
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+/// Return all keys in `section` in insertion order.
+pub fn ini_keys(doc: &IniDoc, section: &string) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let n = len(doc.sections);
+    var i = 0;
+    while i < n {
+        if doc.sections[i] == to_string(section) {
+            push(out, to_string(doc.keys[i]));
+        }
+        i += 1;
+    }
+    return out;
+}
