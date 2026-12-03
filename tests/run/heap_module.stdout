@@ -1,0 +1,20 @@
+init_len=0
+init_empty=true
+init_peek=None
+init_pop=None
+single_len=1
+single_empty=false
+single_peek=Some(42)
+single_pop=Some(42)
+after_single_empty=true
+loaded_len=9
+loaded_peek=Some(-12)
+sorted: Some(-12) Some(-3) Some(0) Some(1) Some(4) Some(8) Some(15) Some(15) Some(23)
+drained_len=0
+drained_pop=None
+interleave_pop1=Some(5)
+interleave_peek=Some(2)
+interleave_pop2=Some(2)
+interleave_pop3=Some(7)
+interleave_pop4=Some(10)
+final_empty=true

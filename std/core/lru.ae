@@ -1,0 +1,115 @@
+// std/core/lru.ae
+// Bounded-capacity LRU cache mapping string -> string.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Bounded-capacity least-recently-used (LRU) cache mapping `string` to `string`.
+/// Entries are ordered from most-recently-used (index 0) to least-recently-used.
+pub struct LruCache {
+    keys: Vec[string],
+    vals: Vec[string],
+    cap: i64,
+}
+
+fn find_index(c: &LruCache, key: &string) -> i64 {
+    let n = len(c.keys);
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+/// Create a new `LruCache` with maximum `capacity` entries (clamped to >= 0).
+pub fn lru_new(capacity: i64) -> LruCache {
+    var clamped = capacity;
+    if clamped < 0 {
+        clamped = 0;
+    }
+    return LruCache {
+        keys: Vec[],
+        vals: Vec[],
+        cap: clamped,
+    };
+}
+
+/// Return the number of entries currently stored in `c`.
+pub fn lru_len(c: &LruCache) -> i64 {
+    return len(c.keys);
+}
+
+/// Return the maximum capacity of `c`.
+pub fn lru_capacity(c: &LruCache) -> i64 {
+    return c.cap;
+}
+
+/// Return `true` if `key` is present in `c` without altering recency.
+pub fn lru_contains(c: &LruCache, key: &string) -> bool {
+    return find_index(c, key) >= 0;
+}
+
+/// Look up `key` in `c`, promoting it to most-recently-used if found.
+pub fn lru_get(c: &mut LruCache, key: &string) -> Option[string] {
+    let n = len(c.keys);
+    var idx = -1;
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            idx = i;
+            break;
+        }
+        i += 1;
+    }
+    if idx < 0 {
+        return Option[string]::None;
+    }
+    let found_val = to_string(c.vals[idx]);
+    var new_keys: Vec[string] = vec[to_string(c.keys[idx])];
+    var new_vals: Vec[string] = vec[to_string(c.vals[idx])];
+    var j = 0;
+    while j < n {
+        if j != idx {
+            push(new_keys, to_string(c.keys[j]));
+            push(new_vals, to_string(c.vals[j]));
+        }
+        j += 1;
+    }
+    c.keys = new_keys;
+    c.vals = new_vals;
+    return Option[string]::Some(found_val);
+}
+
+/// Insert or update `key` -> `val` in `c`, evicting the least-recently-used entry if full.
+pub fn lru_put(c: &mut LruCache, key: &string, val: &string) {
+    if c.cap <= 0 {
+        return;
+    }
+    let n = len(c.keys);
+    var idx = -1;
+    var i = 0;
+    while i < n {
+        if c.keys[i] == key {
+            idx = i;
+            break;
+        }
+        i += 1;
+    }
+    var new_keys: Vec[string] = vec[to_string(key)];
+    var new_vals: Vec[string] = vec[to_string(val)];
+    var limit = n;
+    if idx < 0 && n >= c.cap {
+        limit = c.cap - 1;
+    }
+    var j = 0;
+    while j < limit {
+        if j != idx {
+            push(new_keys, to_string(c.keys[j]));
+            push(new_vals, to_string(c.vals[j]));
+        }
+        j += 1;
+    }
+    c.keys = new_keys;
+    c.vals = new_vals;
+}
