@@ -1,0 +1,27 @@
+1.2.3: valid=true fmt=[1.2.3]
+0.0.0: valid=true fmt=[0.0.0]
+bad_empty: valid=false fmt=[]
+bad_short: valid=false fmt=[]
+bad_long: valid=false fmt=[]
+bad_lead0: valid=false fmt=[]
+bad_neg: valid=false fmt=[]
+bad_alpha: valid=false fmt=[]
+bad_dot: valid=false fmt=[]
+cmp(1.2.3,1.2.3)=0
+cmp(1.2.3,1.2.4)=-1
+cmp(1.2.4,1.2.3)=1
+cmp(1.9.0,2.0.0)=-1
+cmp(bad,1.2.3)=-1
+cmp(1.2.3,bad)=1
+cmp(bad,bad)=0
+caret ^1.2.3 @ 1.2.3=true
+caret ^1.2.3 @ 1.9.0=true
+caret ^1.2.3 @ 2.0.0=false
+caret ^1.2.3 @ 0.2.9=false
+caret ^0.2.3 @ 0.2.3=true
+caret ^0.2.3 @ 0.2.9=true
+caret ^0.2.3 @ 0.3.0=false
+caret ^0.0.3 @ 0.0.3=true
+caret ^0.0.3 @ 0.0.4=false
+caret ^0.0.0 @ 0.0.0=true
+caret bad=false

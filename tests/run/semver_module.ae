@@ -1,0 +1,70 @@
+// tests/run/semver_module.ae
+// Acceptance test for std/core/semver.ae across pure, --legacy, and --interp.
+use "../../std/core/semver.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn print_ver(label: &string, v: &SemVer) {
+    print(label + ": valid=" + bool_str(semver_is_valid(v)) + " fmt=[" + semver_format(v) + "]");
+}
+
+fn main() {
+    let v123 = semver_parse("1.2.3");
+    let v000 = semver_parse("0.0.0");
+    let v124 = semver_parse("1.2.4");
+    let v190 = semver_parse("1.9.0");
+    let v200 = semver_parse("2.0.0");
+    let v023 = semver_parse("0.2.3");
+    let v029 = semver_parse("0.2.9");
+    let v030 = semver_parse("0.3.0");
+    let v003 = semver_parse("0.0.3");
+    let v004 = semver_parse("0.0.4");
+
+    print_ver("1.2.3", &v123);
+    print_ver("0.0.0", &v000);
+
+    // Invalid parse edge cases
+    let bad_empty = semver_parse("");
+    let bad_short = semver_parse("1.2");
+    let bad_long = semver_parse("1.2.3.4");
+    let bad_lead0 = semver_parse("01.2.3");
+    let bad_neg = semver_parse("-1.2.3");
+    let bad_alpha = semver_parse("1.2.a");
+    let bad_dot = semver_parse("1..3");
+    print_ver("bad_empty", &bad_empty);
+    print_ver("bad_short", &bad_short);
+    print_ver("bad_long", &bad_long);
+    print_ver("bad_lead0", &bad_lead0);
+    print_ver("bad_neg", &bad_neg);
+    print_ver("bad_alpha", &bad_alpha);
+    print_ver("bad_dot", &bad_dot);
+
+    // Ordering
+    print("cmp(1.2.3,1.2.3)=" + to_string(semver_compare(&v123, &v123)));
+    print("cmp(1.2.3,1.2.4)=" + to_string(semver_compare(&v123, &v124)));
+    print("cmp(1.2.4,1.2.3)=" + to_string(semver_compare(&v124, &v123)));
+    print("cmp(1.9.0,2.0.0)=" + to_string(semver_compare(&v190, &v200)));
+    print("cmp(bad,1.2.3)=" + to_string(semver_compare(&bad_empty, &v123)));
+    print("cmp(1.2.3,bad)=" + to_string(semver_compare(&v123, &bad_empty)));
+    print("cmp(bad,bad)=" + to_string(semver_compare(&bad_empty, &bad_short)));
+
+    // Caret matching: major > 0
+    print("caret ^1.2.3 @ 1.2.3=" + bool_str(semver_satisfies_caret(&v123, &v123)));
+    print("caret ^1.2.3 @ 1.9.0=" + bool_str(semver_satisfies_caret(&v190, &v123)));
+    print("caret ^1.2.3 @ 2.0.0=" + bool_str(semver_satisfies_caret(&v200, &v123)));
+    print("caret ^1.2.3 @ 0.2.9=" + bool_str(semver_satisfies_caret(&v029, &v123)));
+
+    // Caret matching: major == 0, minor > 0
+    print("caret ^0.2.3 @ 0.2.3=" + bool_str(semver_satisfies_caret(&v023, &v023)));
+    print("caret ^0.2.3 @ 0.2.9=" + bool_str(semver_satisfies_caret(&v029, &v023)));
+    print("caret ^0.2.3 @ 0.3.0=" + bool_str(semver_satisfies_caret(&v030, &v023)));
+
+    // Caret matching: major == 0, minor == 0
+    print("caret ^0.0.3 @ 0.0.3=" + bool_str(semver_satisfies_caret(&v003, &v003)));
+    print("caret ^0.0.3 @ 0.0.4=" + bool_str(semver_satisfies_caret(&v004, &v003)));
+    print("caret ^0.0.0 @ 0.0.0=" + bool_str(semver_satisfies_caret(&v000, &v000)));
+    print("caret bad=" + bool_str(semver_satisfies_caret(&v123, &bad_empty)));
+}

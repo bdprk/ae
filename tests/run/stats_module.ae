@@ -1,0 +1,55 @@
+// tests/run/stats_module.ae
+// Acceptance test for std/core/stats.ae across pure, --legacy, and --interp.
+use "../../std/core/stats.ae";
+
+fn print_stats(label: &string, values: &Vec[f64]) {
+    print(
+    label
+    + ": sum="
+    + to_string(stats_sum(values))
+    + " mean="
+    + to_string(stats_mean(values))
+    + " min="
+    + to_string(stats_min(values))
+    + " max="
+    + to_string(stats_max(values))
+    + " var="
+    + to_string(stats_variance(values))
+    + " std="
+    + to_string(stats_stddev(values))
+    + " med="
+    + to_string(stats_median(values))
+    );
+}
+
+fn main() {
+    let empty: Vec[f64] = vec[];
+    print_stats("empty", &empty);
+
+    var single: Vec[f64] = vec[];
+    push(single, 42.5);
+    print_stats("single", &single);
+
+    // Classic dataset: [2, 4, 4, 4, 5, 5, 7, 9] -> mean=5, var=4, std=2, med=4.5
+    var sample: Vec[f64] = vec[];
+    push(sample, 9.0);
+    push(sample, 2.0);
+    push(sample, 5.0);
+    push(sample, 4.0);
+    push(sample, 7.0);
+    push(sample, 4.0);
+    push(sample, 5.0);
+    push(sample, 4.0);
+    print_stats("sample", &sample);
+    // Ensure stats_median did not mutate sample
+    print("sample[0]=" + to_string(sample[0]) + " sample[7]=" + to_string(sample[7]));
+
+    // Odd count with negatives: [-10.0, 3.0, 0.0, -2.0, 9.0] -> sorted [-10, -2, 0, 3, 9], med=0
+    var negs: Vec[f64] = vec[];
+    push(negs, -10.0);
+    push(negs, 3.0);
+    push(negs, 0.0);
+    push(negs, -2.0);
+    push(negs, 9.0);
+    print_stats("negs", &negs);
+}
