@@ -7,11 +7,13 @@
 #![forbid(unsafe_code)]
 
 pub mod json;
+pub mod nav;
 pub mod position;
 pub mod session;
 pub mod symbols;
 
 pub use json::{JsonError, JsonErrorKind, JsonValue};
+pub use nav::{definition_at_position, extract_identifier_at, hover_at_position};
 pub use position::{LineIndex, Position, Range};
 pub use session::{
     CancelToken, LspDiagnostic, LspDocumentSymbol, LspSession, LspSymbolKind, SessionError,

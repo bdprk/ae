@@ -1,7 +1,10 @@
-//! CFG simplification passes: unreachable-block pruning and jump-chain compression.
+//! CFG simplification passes: unreachable-block pruning, jump-chain
+//! compression, and `SwitchInt` simplification.
 
-use crate::analysis::Cfg;
-use crate::ir::{BasicBlockId, Body, TerminatorKind};
+use std::collections::BTreeSet;
+
+use crate::analysis::{Cfg, InitAnalysis, InitState, LivenessAnalysis, transfer_init_stmt};
+use crate::ir::{BasicBlockId, Body, LocalId, Operand, TerminatorKind};
 
 /// Removes basic blocks unreachable from `bb0` and compacts `BasicBlockId`s.
 pub fn prune_unreachable_blocks(body: &mut Body) -> usize {
@@ -58,6 +61,72 @@ pub fn compress_goto_chains(body: &mut Body) -> usize {
         }
     }
     threaded
+}
+
+/// Prunes `SwitchInt` arms whose target equals `otherwise` and converts
+/// trivial `SwitchInt` terminators (0 remaining arms) into `Goto`.
+pub fn simplify_switches(body: &mut Body) -> usize {
+    if body.basic_blocks.is_empty() {
+        return 0;
+    }
+
+    let init = InitAnalysis::analyze(body);
+    let liveness = LivenessAnalysis::analyze(body);
+    let mut simplified = 0usize;
+
+    for bb_idx in 0..body.basic_blocks.len() {
+        let bb_id = BasicBlockId(bb_idx as u32);
+        let mut init_state = init.entry(bb_id).to_vec();
+        for stmt in &body.basic_blocks[bb_idx].statements {
+            transfer_init_stmt(&stmt.kind, &mut init_state);
+        }
+
+        let Some(term) = &mut body.basic_blocks[bb_idx].terminator else {
+            continue;
+        };
+        let TerminatorKind::SwitchInt { discr, targets } = &mut term.kind else {
+            continue;
+        };
+
+        let before = targets.cases.len();
+        let otherwise = targets.otherwise;
+        targets.cases.retain(|&(_, target)| target != otherwise);
+        let pruned_arms = targets.cases.len() < before;
+
+        let converted_to_goto = if targets.cases.is_empty()
+            && is_switch_discr_droppable(discr, &init_state, liveness.live_in(otherwise))
+        {
+            term.kind = TerminatorKind::Goto { target: otherwise };
+            true
+        } else {
+            false
+        };
+
+        if pruned_arms || converted_to_goto {
+            simplified += 1;
+        }
+    }
+
+    simplified
+}
+
+fn is_switch_discr_droppable(
+    discr: &Operand,
+    init_state: &[InitState],
+    otherwise_live_in: &BTreeSet<LocalId>,
+) -> bool {
+    match discr {
+        Operand::Constant(_) => true,
+        Operand::Copy(place) => {
+            place.projection.is_empty()
+                && init_state.get(place.local.index()) == Some(&InitState::Init)
+        }
+        Operand::Move(place) => {
+            place.projection.is_empty()
+                && init_state.get(place.local.index()) == Some(&InitState::Init)
+                && !otherwise_live_in.contains(&place.local)
+        }
+    }
 }
 
 fn resolve_goto_target(body: &Body, start: BasicBlockId) -> BasicBlockId {
