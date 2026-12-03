@@ -1,0 +1,17 @@
+nil: valid=true ver=0 fmt=[00000000-0000-0000-0000-000000000000]
+parts: valid=true ver=0 fmt=[00000000-0000-0000-0000-000000000001]
+eq(nil,parts)=false
+v4_lower: valid=true ver=4 fmt=[550e8400-e29b-41d4-a716-446655440000]
+v4_upper: valid=true ver=4 fmt=[550e8400-e29b-41d4-a716-446655440000]
+v1: valid=true ver=1 fmt=[6ba7b810-9dad-11d1-80b4-00c04fd430c8]
+v7: valid=true ver=7 fmt=[018f4230-a1b2-7c3d-8e4f-1234567890ab]
+max_hi: valid=true ver=4 fmt=[ffffffff-ffff-4fff-8fff-ffffffffffff]
+eq(lower,upper)=true
+eq(v4,v1)=false
+bad_empty: valid=false ver=-1 fmt=[]
+bad_short: valid=false ver=-1 fmt=[]
+bad_long: valid=false ver=-1 fmt=[]
+bad_no_dash: valid=false ver=-1 fmt=[]
+bad_dash_pos: valid=false ver=-1 fmt=[]
+bad_hex: valid=false ver=-1 fmt=[]
+eq(bad,bad)=false

@@ -1,15 +1,148 @@
 // std/core/uuid.ae
-// Core 128-bit Identifier Layout (M1.4 / M3.3)
+// Pure 128-bit UUID representation, canonical 8-4-4-4-12 parser, and formatter.
+// Zero OS or allocation-crate dependencies.
 
+/// 128-bit UUID split into two 64-bit halves (`hi` and `lo`) with a validity flag.
+/// When parsing fails, `valid` is `false` and both halves are `0`.
 pub struct Uuid {
-    high: i64,
-    low: i64,
+    hi: i64,
+    lo: i64,
+    valid: bool,
 }
 
+fn invalid_uuid() -> Uuid {
+    return Uuid { hi: 0, lo: 0, valid: false };
+}
+
+fn hex_nibble(b: i64) -> i64 {
+    if b >= 48 && b <= 57 {
+        return b - 48;
+    }
+    if b >= 97 && b <= 102 {
+        return b - 87;
+    }
+    if b >= 65 && b <= 70 {
+        return b - 55;
+    }
+    return -1;
+}
+
+fn parse_hex_range(raw: &Vec[i64], start: i64, end: i64, init: i64) -> i64 {
+    var acc = init;
+    var i = start;
+    while i < end {
+        let nib = hex_nibble(raw[i]);
+        if nib < 0 {
+            return -1;
+        }
+        acc = (acc << 4) | nib;
+        i += 1;
+    }
+    return acc;
+}
+
+fn check_hex_range(raw: &Vec[i64], start: i64, end: i64) -> bool {
+    var i = start;
+    while i < end {
+        if hex_nibble(raw[i]) < 0 {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn format_hex_64(val: i64, start_nibble: i64, count: i64) -> string {
+    let digits = "0123456789abcdef";
+    var out = "";
+    var i = 0;
+    while i < count {
+        let shift = (start_nibble - i) * 4;
+        let nib = (val >> shift) &15;
+        out += slice(digits, nib, nib + 1);
+        i += 1;
+    }
+    return out;
+}
+
+/// Return the nil UUID (`00000000-0000-0000-0000-000000000000`).
+pub fn uuid_nil() -> Uuid {
+    return Uuid { hi: 0, lo: 0, valid: true };
+}
+
+/// Construct a valid `Uuid` from its high and low 64-bit halves.
+pub fn uuid_from_parts(hi: i64, lo: i64) -> Uuid {
+    return Uuid { hi: hi, lo: lo, valid: true };
+}
+
+/// Construct a valid `Uuid` from raw high and low 64-bit halves.
 pub fn uuid_from_raw(high: i64, low: i64) -> Uuid {
-    return Uuid { high: high, low: low };
+    return Uuid { hi: high, lo: low, valid: true };
 }
 
+/// Return `true` when `u` is a valid nil UUID (all 128 bits zero).
 pub fn uuid_is_nil(u: Uuid) -> bool {
-    return u.high == 0 && u.low == 0;
+    return u.valid && u.hi == 0 && u.lo == 0;
+}
+
+/// Parse a canonical 36-character `8-4-4-4-12` hexadecimal UUID
+/// case-insensitively.
+/// Returns a `Uuid` with `valid: false` if the length, hyphen positions, or
+/// hex digits are invalid.
+pub fn uuid_parse(text: &string) -> Uuid {
+    let raw = bytes(text);
+    if len(raw) != 36 {
+        return invalid_uuid();
+    }
+    if raw[8] != 45 || raw[13] != 45 || raw[18] != 45 || raw[23] != 45 {
+        return invalid_uuid();
+    }
+    if !check_hex_range(&raw, 0, 8)
+    || !check_hex_range(&raw, 9, 13)
+    || !check_hex_range(&raw, 14, 18)
+    || !check_hex_range(&raw, 19, 23)
+    || !check_hex_range(&raw, 24, 36) {
+        return invalid_uuid();
+    }
+    var hi = parse_hex_range(&raw, 0, 8, 0);
+    hi = parse_hex_range(&raw, 9, 13, hi);
+    hi = parse_hex_range(&raw, 14, 18, hi);
+    var lo = parse_hex_range(&raw, 19, 23, 0);
+    lo = parse_hex_range(&raw, 24, 36, lo);
+    return Uuid { hi: hi, lo: lo, valid: true };
+}
+
+/// Return `true` when `u` represents a valid UUID.
+pub fn uuid_is_valid(u: &Uuid) -> bool {
+    return u.valid;
+}
+
+/// Format `u` as a canonical lowercase 36-character `8-4-4-4-12` UUID string,
+/// or `""` when `u` is invalid.
+pub fn uuid_format(u: &Uuid) -> string {
+    if !u.valid {
+        return "";
+    }
+    return format_hex_64(u.hi, 15, 8)
+    + "-"
+    + format_hex_64(u.hi, 7, 4)
+    + "-"
+    + format_hex_64(u.hi, 3, 4)
+    + "-"
+    + format_hex_64(u.lo, 15, 4)
+    + "-"
+    + format_hex_64(u.lo, 11, 12);
+}
+
+/// Return the 4-bit version field (`0..15`) of `u`, or `-1` when `u` is invalid.
+pub fn uuid_version(u: &Uuid) -> i64 {
+    if !u.valid {
+        return -1;
+    }
+    return (u.hi >> 12) &15;
+}
+
+/// Return `true` when both `a` and `b` are valid and have identical 128-bit values.
+pub fn uuid_eq(a: &Uuid, b: &Uuid) -> bool {
+    return a.valid && b.valid && a.hi == b.hi && a.lo == b.lo;
 }
