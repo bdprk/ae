@@ -1,0 +1,107 @@
+// std/core/bloom_filter.ae
+// Probabilistic bitset Bloom filter over string using deterministic double-hashing.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Probabilistic bitset Bloom filter over `string` keys.
+pub struct BloomFilter {
+    words: Vec[i64],
+    num_bits: i64,
+    num_hashes: i64,
+    count: i64,
+}
+
+fn hash_primary(key: &string) -> i64 {
+    let raw = bytes(key);
+    let n = len(raw);
+    var h = 5381;
+    var i = 0;
+    while i < n {
+        h = (h * 33 + raw[i] + 1) % 2147483647;
+        i += 1;
+    }
+    return h;
+}
+
+fn hash_secondary(key: &string) -> i64 {
+    let raw = bytes(key);
+    let n = len(raw);
+    var h = 16777619;
+    var i = 0;
+    while i < n {
+        h = (h * 131 + raw[i] + 7) % 2147483629;
+        i += 1;
+    }
+    if h == 0 {
+        return 1;
+    }
+    return h;
+}
+
+/// Create a `BloomFilter` with `num_bits` bits and `num_hashes` hash probes (both clamped to >= 1).
+pub fn bloom_new(num_bits: i64, num_hashes: i64) -> BloomFilter {
+    var bits = num_bits;
+    if bits < 1 {
+        bits = 1;
+    }
+    var hashes = num_hashes;
+    if hashes < 1 {
+        hashes = 1;
+    }
+    let num_words = (bits + 29) / 30;
+    var bf = BloomFilter {
+        words: vec[],
+        num_bits: bits,
+        num_hashes: hashes,
+        count: 0,
+    };
+    var i = 0;
+    while i < num_words {
+        push(bf.words, 0);
+        i += 1;
+    }
+    return bf;
+}
+
+/// Insert `key` into `bf`.
+pub fn bloom_insert(bf: &mut BloomFilter, key: &string) {
+    let h1 = hash_primary(key);
+    let h2 = hash_secondary(key);
+    var k = 0;
+    while k < bf.num_hashes {
+        let bit_idx = (h1 + k * h2) % bf.num_bits;
+        let word_idx = bit_idx / 30;
+        let bit_pos = bit_idx % 30;
+        let mask = 1 << bit_pos;
+        bf.words[word_idx] = bf.words[word_idx] | mask;
+        k += 1;
+    }
+    bf.count += 1;
+}
+
+/// Return `true` if `key` might be in `bf`, or `false` if it is definitely absent.
+pub fn bloom_might_contain(bf: &BloomFilter, key: &string) -> bool {
+    let h1 = hash_primary(key);
+    let h2 = hash_secondary(key);
+    var k = 0;
+    while k < bf.num_hashes {
+        let bit_idx = (h1 + k * h2) % bf.num_bits;
+        let word_idx = bit_idx / 30;
+        let bit_pos = bit_idx % 30;
+        let mask = 1 << bit_pos;
+        if (bf.words[word_idx] &mask) == 0 {
+            return false;
+        }
+        k += 1;
+    }
+    return true;
+}
+
+/// Return the number of insertions performed on `bf`.
+pub fn bloom_count(bf: &BloomFilter) -> i64 {
+    return bf.count;
+}
+
+/// Return the total number of bits in `bf`.
+pub fn bloom_bit_count(bf: &BloomFilter) -> i64 {
+    return bf.num_bits;
+}
