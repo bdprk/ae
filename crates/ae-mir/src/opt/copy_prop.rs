@@ -17,22 +17,22 @@ use crate::ir::{
 
 use super::const_fold::is_local_referenced_later;
 
-fn is_copy_scalar(ty: TyKind) -> bool {
+pub(super) fn is_copy_scalar(ty: TyKind) -> bool {
     matches!(
         ty,
         TyKind::Int(_) | TyKind::Float(_) | TyKind::Bool | TyKind::Char | TyKind::Unit
     )
 }
 
-struct LocalFacts {
+pub(super) struct LocalFacts {
     assign_count: Vec<usize>,
     read_count: Vec<usize>,
-    borrowed: Vec<bool>,
+    pub(super) borrowed: Vec<bool>,
     projected: Vec<bool>,
 }
 
 impl LocalFacts {
-    fn collect(body: &Body) -> Self {
+    pub(super) fn collect(body: &Body) -> Self {
         let n = body.locals.len();
         let mut facts = Self {
             assign_count: vec![0; n],
