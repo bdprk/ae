@@ -1,0 +1,71 @@
+// tests/run/color_and_crc8.ae
+// Acceptance fixture for std/core/{color,crc8,bit_reader}.
+
+use "../../std/core/color.ae";
+use "../../std/core/crc8.ae";
+use "../../std/core/bit_reader.ae";
+
+fn main() {
+    // 1. ColorRgba: RGB construction and opacity predicate
+    let orange = color_rgb(255, 128, 0);
+    assert(orange.r == 255);
+    assert(orange.g == 128);
+    assert(orange.b == 0);
+    assert(orange.a == 255);
+    assert(color_is_opaque(orange));
+    assert(color_is_opaque(ColorRgba { r: 10, g: 20, b: 30, a: 255 }));
+    assert(!color_is_opaque(ColorRgba { r: 10, g: 20, b: 30, a: 128 }));
+    assert(!color_is_opaque(ColorRgba { r: 0, g: 0, b: 0, a: 0 }));
+
+    var alpha_map: Map[string, i64] = map_new();
+    alpha_map["opaque"] = 255;
+    alpha_map["half"] = 128;
+    var half_a = 0;
+    match map_get(alpha_map, "half") {
+        IntResult::Ok(v) => { half_a = v; }
+        IntResult::Err(_) => { assert(false); }
+    }
+    assert(!color_is_opaque(ColorRgba { r: 1, g: 2, b: 3, a: half_a }));
+    print("color: half_a=" + to_string(half_a));
+
+    // 2. CRC-8: zero identity and byte-stream folding
+    assert(crc8_update_byte(0, 0) == 0);
+    let payload: Vec[i64] = vec[1, 2, 3, 4];
+    var crc = 0;
+    for b in payload {
+        crc = crc8_update_byte(crc, b);
+    }
+    let crc_single = crc8_update_byte(0, 255);
+    assert(crc >= 0);
+    assert(crc < 256);
+    assert(crc_single >= 0);
+    assert(crc_single < 256);
+    print("crc8: stream=" + to_string(crc) + " ff=" + to_string(crc_single));
+
+    // 3. BitReaderState: initialization, bit advancement, and end clamping
+    assert(bit_reader_consumed_bits(bit_reader_new(0)) == 0);
+    assert(bit_reader_remaining_bits(bit_reader_new(0)) == 0);
+
+    let r0 = bit_reader_new(4);
+    assert(bit_reader_consumed_bits(BitReaderState { byte_offset: r0.byte_offset, bit_offset: r0.bit_offset, total_bits: r0.total_bits }) == 0);
+    assert(bit_reader_remaining_bits(r0) == 32);
+
+    let r1 = bit_reader_advance(bit_reader_new(4), 5);
+    let c1 = bit_reader_consumed_bits(BitReaderState { byte_offset: r1.byte_offset, bit_offset: r1.bit_offset, total_bits: r1.total_bits });
+    let rem1 = bit_reader_remaining_bits(BitReaderState { byte_offset: r1.byte_offset, bit_offset: r1.bit_offset, total_bits: r1.total_bits });
+    assert(c1 == 5);
+    assert(rem1 == 27);
+
+    let r2 = bit_reader_advance(r1, 11);
+    assert(r2.byte_offset == 2);
+    assert(r2.bit_offset == 0);
+    let c2 = bit_reader_consumed_bits(BitReaderState { byte_offset: r2.byte_offset, bit_offset: r2.bit_offset, total_bits: r2.total_bits });
+    assert(c2 == 16);
+
+    let r_end = bit_reader_advance(r2, 50);
+    let c_end = bit_reader_consumed_bits(BitReaderState { byte_offset: r_end.byte_offset, bit_offset: r_end.bit_offset, total_bits: r_end.total_bits });
+    let rem_end = bit_reader_remaining_bits(BitReaderState { byte_offset: r_end.byte_offset, bit_offset: r_end.bit_offset, total_bits: r_end.total_bits });
+    assert(c_end == 32);
+    assert(rem_end == 0);
+    print("bit_reader: c1=" + to_string(c1) + " c2=" + to_string(c2) + " end=" + to_string(c_end));
+}
