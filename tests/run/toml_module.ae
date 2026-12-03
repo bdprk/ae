@@ -1,0 +1,63 @@
+// tests/run/toml_module.ae
+// Acceptance test for std/core/toml.ae across pure, --legacy, and interp.
+use "../../std/core/toml.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn main() {
+    let raw = "# top-level comment\n"
+    + "title = \"Aether \\\"Core\\\"\\nConfig\\tv1\\\\2\" # inline comment\n"
+    + "empty = \"\"\n"
+    + "hash_in_str = \"keep # hash\"\n"
+    + "retries = 3 # retries\n"
+    + "offset = -42\n"
+    + "enabled = true\n"
+    + "\r\n"
+    + "  [ server ]  # table comment\r\n"
+    + "host = \"127.0.0.1\"\r\n"
+    + "port = 8080\r\n"
+    + "port = 9090\r\n"
+    + "tls = false # no tls\r\n"
+    + "\n"
+    + "[feature.flags]\n"
+    + "zero = 0\n"
+    + "plus = +7\n"
+    + "beta = true\n";
+
+    let doc = toml_parse(raw);
+    print("count=" + to_string(toml_count(&doc)));
+
+    print("has_title=" + bool_str(toml_has(&doc, "", "title")));
+    print("has_missing=" + bool_str(toml_has(&doc, "", "missing")));
+    print("has_srv_port=" + bool_str(toml_has(&doc, "server", "port")));
+
+    print("title=" + toml_get_str(&doc, "", "title", "none"));
+    print("empty=[" + toml_get_str(&doc, "", "empty", "fallback") + "]");
+    print("hash_in_str=" + toml_get_str(&doc, "", "hash_in_str", "none"));
+    print("retries=" + to_string(toml_get_int(&doc, "", "retries", -1)));
+    print("offset=" + to_string(toml_get_int(&doc, "", "offset", 0)));
+    print("enabled=" + bool_str(toml_get_bool(&doc, "", "enabled", false)));
+
+    print("srv.host=" + toml_get_str(&doc, "server", "host", "none"));
+    print("srv.port=" + to_string(toml_get_int(&doc, "server", "port", -1)));
+    print("srv.tls=" + bool_str(toml_get_bool(&doc, "server", "tls", true)));
+
+    print("flags.zero=" + to_string(toml_get_int(&doc, "feature.flags", "zero", -1)));
+    print("flags.plus=" + to_string(toml_get_int(&doc, "feature.flags", "plus", -1)));
+    print("flags.beta=" + bool_str(toml_get_bool(&doc, "feature.flags", "beta", false)));
+
+    // Type mismatch and missing key fallbacks
+    print("mismatch_str=" + toml_get_str(&doc, "server", "port", "fallback_str"));
+    print("mismatch_int=" + to_string(toml_get_int(&doc, "server", "host", 999)));
+    print("mismatch_bool=" + bool_str(toml_get_bool(&doc, "server", "port", true)));
+    print("absent_str=" + toml_get_str(&doc, "missing", "k", "default"));
+    print("absent_int=" + to_string(toml_get_int(&doc, "missing", "k", 123)));
+    print("absent_bool=" + bool_str(toml_get_bool(&doc, "missing", "k", false)));
+
+    let empty_doc = toml_parse("");
+    print("empty_count=" + to_string(toml_count(&empty_doc)));
+    print("empty_has=" + bool_str(toml_has(&empty_doc, "", "a")));
+}

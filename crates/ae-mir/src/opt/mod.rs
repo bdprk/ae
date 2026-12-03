@@ -9,36 +9,42 @@ mod cfg_simplify;
 mod const_fold;
 mod copy_prop;
 mod cse;
+mod dce;
 
 use crate::ir::Body;
 
-pub use cfg_simplify::{compress_goto_chains, prune_unreachable_blocks};
+pub use cfg_simplify::{compress_goto_chains, prune_unreachable_blocks, simplify_switches};
 pub(crate) use const_fold::eval_int_binop;
 pub use const_fold::fold_constants_and_propagate;
 pub use copy_prop::{eliminate_dead_temps, propagate_local_copies};
 pub use cse::eliminate_common_subexpressions;
+pub use dce::eliminate_dead_stores;
 
 /// Summary statistics produced by [`optimize_body`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OptStats {
     pub blocks_pruned: usize,
     pub jumps_threaded: usize,
+    pub switches_simplified: usize,
     pub constants_folded: usize,
     pub algebraic_simplified: usize,
     pub cse_eliminated: usize,
     pub copies_propagated: usize,
     pub temps_eliminated: usize,
+    pub dead_stores_removed: usize,
 }
 
 impl OptStats {
     pub fn total_changes(&self) -> usize {
         self.blocks_pruned
             + self.jumps_threaded
+            + self.switches_simplified
             + self.constants_folded
             + self.algebraic_simplified
             + self.cse_eliminated
             + self.copies_propagated
             + self.temps_eliminated
+            + self.dead_stores_removed
     }
 }
 
@@ -80,9 +86,21 @@ pub fn optimize_body(body: &mut Body) -> OptStats {
             changed = true;
         }
 
+        let dead_stores = eliminate_dead_stores(body);
+        if dead_stores > 0 {
+            total.dead_stores_removed += dead_stores;
+            changed = true;
+        }
+
         let threaded = compress_goto_chains(body);
         if threaded > 0 {
             total.jumps_threaded += threaded;
+            changed = true;
+        }
+
+        let switches = simplify_switches(body);
+        if switches > 0 {
+            total.switches_simplified += switches;
             changed = true;
         }
 

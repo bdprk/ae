@@ -1,0 +1,150 @@
+// std/core/trie.ae
+// Flat vector-backed prefix trie using safe first-child / next-sibling indices.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Flat vector-backed prefix trie storing UTF-8 byte keys.
+pub struct Trie {
+    ch: Vec[i64],
+    first_child: Vec[i64],
+    next_sibling: Vec[i64],
+    is_word: Vec[bool],
+    word_at: Vec[string],
+    word_count: i64,
+}
+
+fn find_child(t: &Trie, node: i64, b: i64) -> i64 {
+    var cur = t.first_child[node];
+    while cur >= 0 {
+        if t.ch[cur] == b {
+            return cur;
+        }
+        cur = t.next_sibling[cur];
+    }
+    return -1;
+}
+
+fn walk_node(t: &Trie, text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var node = 0;
+    var i = 0;
+    while i < n {
+        node = find_child(t, node, raw[i]);
+        if node < 0 {
+            return -1;
+        }
+        i += 1;
+    }
+    return node;
+}
+
+fn collect_words(t: &Trie, start_node: i64) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    var stack: Vec[i64] = vec[start_node];
+    while len(stack) > 0 {
+        let node = stack[len(stack) - 1];
+        pop(stack);
+        if t.is_word[node] {
+            push(out, to_string(t.word_at[node]));
+        }
+        var rev: Vec[i64] = vec[];
+        var cur = t.first_child[node];
+        while cur >= 0 {
+            push(rev, cur);
+            cur = t.next_sibling[cur];
+        }
+        var j = len(rev) - 1;
+        while j >= 0 {
+            push(stack, rev[j]);
+            j -= 1;
+        }
+    }
+    return out;
+}
+
+/// Create an empty `Trie`.
+pub fn trie_new() -> Trie {
+    return Trie {
+        ch: vec[-1],
+        first_child: vec[-1],
+        next_sibling: vec[-1],
+        is_word: vec[false],
+        word_at: vec[""],
+        word_count: 0,
+    };
+}
+
+/// Insert `word` into `t`. Inserting an already-present word is a no-op.
+pub fn trie_insert(t: &mut Trie, word: &string) {
+    let raw = bytes(word);
+    let n = len(raw);
+    var node = 0;
+    var i = 0;
+    while i < n {
+        let b = raw[i];
+        var prev = -1;
+        var cur = t.first_child[node];
+        while cur >= 0 && t.ch[cur] < b {
+            prev = cur;
+            cur = t.next_sibling[cur];
+        }
+        if cur >= 0 && t.ch[cur] == b {
+            node = cur;
+        } else {
+            let idx = len(t.ch);
+            push(t.ch, b);
+            push(t.first_child, -1);
+            push(t.next_sibling, cur);
+            push(t.is_word, false);
+            push(t.word_at, "");
+            if prev < 0 {
+                t.first_child[node] = idx;
+            } else {
+                t.next_sibling[prev] = idx;
+            }
+            node = idx;
+        }
+        i += 1;
+    }
+    if !t.is_word[node] {
+        t.is_word[node] = true;
+        t.word_at[node] = to_string(word);
+        t.word_count += 1;
+    }
+}
+
+/// Return `true` if `word` was inserted into `t`.
+pub fn trie_contains(t: &Trie, word: &string) -> bool {
+    let node = walk_node(t, word);
+    if node < 0 {
+        return false;
+    }
+    return t.is_word[node];
+}
+
+/// Return `true` if any word in `t` starts with `prefix`.
+pub fn trie_has_prefix(t: &Trie, prefix: &string) -> bool {
+    if t.word_count == 0 {
+        return false;
+    }
+    return walk_node(t, prefix) >= 0;
+}
+
+/// Return the number of distinct words stored in `t`.
+pub fn trie_count(t: &Trie) -> i64 {
+    return t.word_count;
+}
+
+/// Return all words in `t` that start with `prefix`, in byte-lexicographical order.
+pub fn trie_words_with_prefix(t: &Trie, prefix: &string) -> Vec[string] {
+    if t.word_count == 0 {
+        let empty: Vec[string] = vec[];
+        return empty;
+    }
+    let node = walk_node(t, prefix);
+    if node < 0 {
+        let empty: Vec[string] = vec[];
+        return empty;
+    }
+    return collect_words(t, node);
+}
