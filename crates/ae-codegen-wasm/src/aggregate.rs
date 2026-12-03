@@ -36,13 +36,19 @@ impl<'a> LowerCtx<'a> {
         Ok(())
     }
 
-    /// Lowers `Rvalue::Aggregate` (array, struct, or enum) into linear memory.
+    /// Lowers `Rvalue::Aggregate` (array, tuple, struct, or enum) into linear memory.
     pub(crate) fn lower_aggregate_assign(
         &mut self,
         place: &Place,
         kind: AggregateKind,
         ops: &[Operand],
     ) -> Result<(), WasmEmitError> {
+        if kind == AggregateKind::Tuple && place_ty(self.body, self.layout_info, place)? == TyKind::Unit {
+            if ops.is_empty() {
+                return Ok(());
+            }
+            return Err(self.err_feature("non-empty Tuple aggregate assigned to Unit place"));
+        }
         let (base_off, _) = self.emit_place_addr(place)?;
         let base_tmp = self.scratch_local(ValType::I32, 2);
         self.emit(WasmInstr::LocalSet(base_tmp));
@@ -56,7 +62,19 @@ impl<'a> LowerCtx<'a> {
                 })? as u32;
                 (0..ops.len()).map(|i| (i as u32 * stride, elem_ty)).collect()
             }
-            AggregateKind::Struct(sid) => {
+            AggregateKind::Tuple | AggregateKind::Struct(_) => {
+                let sid = match kind {
+                    AggregateKind::Struct(sid) => sid,
+                    AggregateKind::Tuple => match place_ty(self.body, self.layout_info, place)? {
+                        TyKind::Struct(sid) => sid,
+                        other => {
+                            return Err(self.err_feature(format!(
+                                "Tuple aggregate requires Struct or Unit place, found {other:?}"
+                            )));
+                        }
+                    },
+                    _ => unreachable!(),
+                };
                 let (sl, fields) = self.layout_info.struct_layout_of(&self.body.name, sid)?;
                 sl.field_offsets
                     .into_iter()

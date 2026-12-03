@@ -1,0 +1,28 @@
+neg_dims=0x3
+neg_trace=None
+eye_dims=3x3
+eye[0]: 1 0 0
+eye[1]: 0 1 0
+eye[2]: 0 0 1
+eye_trace=Some(3)
+oob_get=0
+a_dims=2x3
+a[0]: 1 2 3
+a[1]: 4 5 6
+a_trace=None
+sum_dims=2x3
+sum[0]: 11 22 33
+sum[1]: 0 0 0
+bad_add_dims=0x0
+at_dims=3x2
+at[0]: 1 4
+at[1]: 2 5
+at[2]: 3 6
+a_at_dims=2x2
+a_at[0]: 14 32
+a_at[1]: 32 77
+a_at_trace=Some(91)
+a_eye_dims=2x3
+a_eye[0]: 1 2 3
+a_eye[1]: 4 5 6
+bad_mul_dims=0x0

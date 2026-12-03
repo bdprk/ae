@@ -1,0 +1,139 @@
+// std/core/matrix.ae
+// Dense 2D i64 matrix with bounds-checked access and basic linear algebra.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Dense 2D matrix storing `i64` elements in row-major order.
+pub struct Matrix {
+    rows: i64,
+    cols: i64,
+    data: Vec[i64],
+}
+
+/// Create a `rows` by `cols` zero-initialized `Matrix` (dimensions clamped to >= 0).
+pub fn mat_new(rows: i64, cols: i64) -> Matrix {
+    var r = rows;
+    var c = cols;
+    if r < 0 {
+        r = 0;
+    }
+    if c < 0 {
+        c = 0;
+    }
+    var m = Matrix { rows: r, cols: c, data: vec[] };
+    let total = r * c;
+    var i = 0;
+    while i < total {
+        push(m.data, 0);
+        i += 1;
+    }
+    return m;
+}
+
+/// Create a `size` by `size` identity `Matrix` (size clamped to >= 0).
+pub fn mat_identity(size: i64) -> Matrix {
+    var n = size;
+    if n < 0 {
+        n = 0;
+    }
+    var m = mat_new(n, n);
+    var i = 0;
+    while i < n {
+        m.data[i * n + i] = 1;
+        i += 1;
+    }
+    return m;
+}
+
+/// Return the number of rows in `m`.
+pub fn mat_rows(m: &Matrix) -> i64 {
+    return m.rows;
+}
+
+/// Return the number of columns in `m`.
+pub fn mat_cols(m: &Matrix) -> i64 {
+    return m.cols;
+}
+
+/// Return the element at `(r, c)`, or `0` if out of bounds.
+pub fn mat_get(m: &Matrix, r: i64, c: i64) -> i64 {
+    if r < 0 || r >= m.rows || c < 0 || c >= m.cols {
+        return 0;
+    }
+    return m.data[r * m.cols + c];
+}
+
+/// Set the element at `(r, c)` to `val`. Out-of-bounds indices are ignored.
+pub fn mat_set(m: &mut Matrix, r: i64, c: i64, val: i64) {
+    if r < 0 || r >= m.rows || c < 0 || c >= m.cols {
+        return;
+    }
+    m.data[r * m.cols + c] = val;
+}
+
+/// Return the element-wise sum `a + b`, or an empty `0x0` matrix if dimensions do not match.
+pub fn mat_add(a: &Matrix, b: &Matrix) -> Matrix {
+    if a.rows != b.rows || a.cols != b.cols {
+        return mat_new(0, 0);
+    }
+    var res = mat_new(a.rows, a.cols);
+    let total = a.rows * a.cols;
+    var i = 0;
+    while i < total {
+        res.data[i] = a.data[i] + b.data[i];
+        i += 1;
+    }
+    return res;
+}
+
+/// Return the matrix product `a * b`, or an empty `0x0` matrix if `a.cols != b.rows`.
+pub fn mat_mul(a: &Matrix, b: &Matrix) -> Matrix {
+    if a.cols != b.rows {
+        return mat_new(0, 0);
+    }
+    var res = mat_new(a.rows, b.cols);
+    var r = 0;
+    while r < a.rows {
+        var c = 0;
+        while c < b.cols {
+            var acc = 0;
+            var k = 0;
+            while k < a.cols {
+                acc += a.data[r * a.cols + k] * b.data[k * b.cols + c];
+                k += 1;
+            }
+            res.data[r * b.cols + c] = acc;
+            c += 1;
+        }
+        r += 1;
+    }
+    return res;
+}
+
+/// Return the transpose of `m`.
+pub fn mat_transpose(m: &Matrix) -> Matrix {
+    var res = mat_new(m.cols, m.rows);
+    var r = 0;
+    while r < m.rows {
+        var c = 0;
+        while c < m.cols {
+            res.data[c * m.rows + r] = m.data[r * m.cols + c];
+            c += 1;
+        }
+        r += 1;
+    }
+    return res;
+}
+
+/// Return the trace (sum of main diagonal elements) of `m`, or `None` if `m` is not square.
+pub fn mat_trace(m: &Matrix) -> Option[i64] {
+    if m.rows != m.cols {
+        return Option[i64]::None;
+    }
+    var sum = 0;
+    var i = 0;
+    while i < m.rows {
+        sum += m.data[i * m.cols + i];
+        i += 1;
+    }
+    return Option[i64]::Some(sum);
+}
