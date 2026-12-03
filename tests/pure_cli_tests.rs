@@ -125,7 +125,7 @@ fn ae_build_pure_repeat_hits_frontend_cache() {
 }
 
 #[test]
-fn ae_backend_env_selects_pure_and_legacy_overrides_it() {
+fn ae_backend_defaults_to_pure_and_supports_legacy_rollback() {
     let dir = temp_dir("env-toggle");
     let cache = dir.join("cache");
     let main_src = dir.join("main.ae");
@@ -133,41 +133,160 @@ fn ae_backend_env_selects_pure_and_legacy_overrides_it() {
     fs::write(&main_src, "fn main() { print(7); }\n").unwrap();
     fs::write(&test_src, "fn test_seven() -> i64 { return 0; }\n").unwrap();
 
-    // `AE_BACKEND=pure` selects the pure backend for `build`, `run`, and `test`.
-    let exe_pure = dir.join(if cfg!(windows) { "p.exe" } else { "p" });
-    let build_pure = Command::new(env!("CARGO_BIN_EXE_ae"))
+    // Default (no flag, no `AE_BACKEND`) selects the pure backend for `build`, `run`, and `test`.
+    let exe_default = dir.join(if cfg!(windows) { "d.exe" } else { "d" });
+    let build_default = Command::new(env!("CARGO_BIN_EXE_ae"))
         .env("AE_CACHE", &cache)
         .env("AE_TIMINGS", "1")
-        .env("AE_BACKEND", "pure")
+        .env_remove("AE_BACKEND")
+        .arg("build")
+        .arg(&main_src)
+        .arg("-o")
+        .arg(&exe_default)
+        .output()
+        .unwrap();
+    let build_default_err = String::from_utf8_lossy(&build_default.stderr);
+    assert!(build_default.status.success(), "{build_default_err}");
+    assert!(
+        build_default_err.contains("ae backend: pure MIR -> C11"),
+        "expected pure backend by default on build, got: {build_default_err}"
+    );
+
+    let run_default = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", dir.join("cache-run-default"))
+        .env("AE_TIMINGS", "1")
+        .env_remove("AE_BACKEND")
+        .arg("run")
+        .arg(&main_src)
+        .output()
+        .unwrap();
+    let run_default_err = String::from_utf8_lossy(&run_default.stderr);
+    assert!(run_default.status.success(), "{run_default_err}");
+    assert!(
+        run_default_err.contains("ae backend: pure MIR -> C11"),
+        "expected pure backend by default on run, got: {run_default_err}"
+    );
+    assert_eq!(String::from_utf8_lossy(&run_default.stdout).trim(), "7");
+
+    let test_default = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .env_remove("AE_BACKEND")
+        .arg("test")
+        .arg(&test_src)
+        .output()
+        .unwrap();
+    let test_default_err = String::from_utf8_lossy(&test_default.stderr);
+    assert!(test_default.status.success(), "{test_default_err}");
+    assert!(
+        test_default_err.contains("ae backend: pure MIR -> C11"),
+        "expected pure backend by default on test, got: {test_default_err}"
+    );
+
+    // `AE_BACKEND=legacy` selects the legacy backend for `build`, `run`, and `test`.
+    let exe_env_legacy = dir.join(if cfg!(windows) { "el.exe" } else { "el" });
+    let build_env_legacy = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .env("AE_BACKEND", "legacy")
+        .arg("build")
+        .arg(&main_src)
+        .arg("-o")
+        .arg(&exe_env_legacy)
+        .output()
+        .unwrap();
+    let build_env_legacy_err = String::from_utf8_lossy(&build_env_legacy.stderr);
+    assert!(build_env_legacy.status.success(), "{build_env_legacy_err}");
+    assert!(
+        !build_env_legacy_err.contains("ae backend: pure MIR -> C11"),
+        "expected legacy backend for AE_BACKEND=legacy build, got: {build_env_legacy_err}"
+    );
+
+    let run_env_legacy = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .env("AE_BACKEND", "legacy")
+        .arg("run")
+        .arg(&main_src)
+        .output()
+        .unwrap();
+    let run_env_legacy_err = String::from_utf8_lossy(&run_env_legacy.stderr);
+    assert!(run_env_legacy.status.success(), "{run_env_legacy_err}");
+    assert!(
+        !run_env_legacy_err.contains("ae backend: pure MIR -> C11"),
+        "expected legacy backend for AE_BACKEND=legacy run, got: {run_env_legacy_err}"
+    );
+    assert_eq!(String::from_utf8_lossy(&run_env_legacy.stdout).trim(), "7");
+
+    let test_env_legacy = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .env("AE_BACKEND", "legacy")
+        .arg("test")
+        .arg(&test_src)
+        .output()
+        .unwrap();
+    let test_env_legacy_err = String::from_utf8_lossy(&test_env_legacy.stderr);
+    assert!(test_env_legacy.status.success(), "{test_env_legacy_err}");
+    assert!(
+        !test_env_legacy_err.contains("ae backend: pure MIR -> C11"),
+        "expected legacy backend for AE_BACKEND=legacy test, got: {test_env_legacy_err}"
+    );
+
+    // `--pure` overrides `AE_BACKEND=legacy` for `build`, `run`, and `test`.
+    let exe_pure = dir.join(if cfg!(windows) { "p.exe" } else { "p" });
+    let build_pure = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", dir.join("cache-build-pure"))
+        .env("AE_TIMINGS", "1")
+        .env("AE_BACKEND", "legacy")
         .arg("build")
         .arg(&main_src)
         .arg("-o")
         .arg(&exe_pure)
+        .arg("--pure")
         .output()
         .unwrap();
     let build_pure_err = String::from_utf8_lossy(&build_pure.stderr);
     assert!(build_pure.status.success(), "{build_pure_err}");
     assert!(
         build_pure_err.contains("ae backend: pure MIR -> C11"),
-        "expected pure backend for AE_BACKEND=pure build, got: {build_pure_err}"
+        "--pure should override AE_BACKEND=legacy on build, got: {build_pure_err}"
     );
 
-    let test_pure = Command::new(env!("CARGO_BIN_EXE_ae"))
-        .env("AE_CACHE", &cache)
+    let run_pure = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", dir.join("cache-run-pure"))
         .env("AE_TIMINGS", "1")
-        .env("AE_BACKEND", "pure")
+        .env("AE_BACKEND", "legacy")
+        .arg("run")
+        .arg(&main_src)
+        .arg("--pure")
+        .output()
+        .unwrap();
+    let run_pure_err = String::from_utf8_lossy(&run_pure.stderr);
+    assert!(run_pure.status.success(), "{run_pure_err}");
+    assert!(
+        run_pure_err.contains("ae backend: pure MIR -> C11"),
+        "--pure should override AE_BACKEND=legacy on run, got: {run_pure_err}"
+    );
+    assert_eq!(String::from_utf8_lossy(&run_pure.stdout).trim(), "7");
+
+    let test_pure = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", dir.join("cache-test-pure"))
+        .env("AE_TIMINGS", "1")
+        .env("AE_BACKEND", "legacy")
         .arg("test")
         .arg(&test_src)
+        .arg("--pure")
         .output()
         .unwrap();
     let test_pure_err = String::from_utf8_lossy(&test_pure.stderr);
     assert!(test_pure.status.success(), "{test_pure_err}");
     assert!(
         test_pure_err.contains("ae backend: pure MIR -> C11"),
-        "expected pure backend for AE_BACKEND=pure test, got: {test_pure_err}"
+        "--pure should override AE_BACKEND=legacy on test, got: {test_pure_err}"
     );
 
-    // `--legacy` overrides `AE_BACKEND=pure`.
+    // Explicit `--legacy` overrides `AE_BACKEND=pure` for `build`, `run`, and `test`.
     let exe_legacy = dir.join(if cfg!(windows) { "l.exe" } else { "l" });
     let build_legacy = Command::new(env!("CARGO_BIN_EXE_ae"))
         .env("AE_CACHE", &cache)

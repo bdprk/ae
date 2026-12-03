@@ -136,10 +136,12 @@ Duplicated semantic logic is a source of silent divergence.
    - *Stage 1 — Calibration & Parity Gates:* Every accepted corpus and example
      program lowers, validates, and borrow-checks in pure MIR with zero skips;
      negative diagnostics match error codes and spans.
-   - *Stage 2 — Route Switch:* `check`/`build`/`run` gate acceptance on the
-     pure MIR pipeline (`compile_path_pure_mir_bodies` -> optimize -> validate
-     -> borrowck). Legacy frontend move/borrow passes become debug-only parity
-     assertions.
+   - *Stage 2 — Route Switch:* `check`/`build`/`run`/`test` gate acceptance on
+     the pure MIR pipeline (`compile_path_pure_mir_bodies` -> optimize ->
+     validate -> borrowck), and `Backend::Pure` is the default backend for
+     `build`, `run`, and `test` (with `--legacy` / `AE_BACKEND=legacy` as the
+     rollback path). Legacy frontend move/borrow passes become debug-only
+     parity assertions.
    - *Stage 3 — Consumer Convergence:* `ae-codegen-c` and the interpreter
      consume `ae_mir::Body` directly, eliminating the need for `frontend/mir.rs`
      and legacy `frontend/codegen.rs` IR paths.

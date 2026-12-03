@@ -84,12 +84,14 @@ breaking-change inventory is
 
 Two C11 backends emit the same language semantics:
 
-- the **legacy MIR backend** (the default for `build`/`run`);
-- the **pure-MIR backend** (`emit-pure-c`, or `build --pure` / `run --pure`):
-  a separate lowering with an independent C runtime. It is at output parity on
-  the whole accepted corpus and the examples, and it is faster on
-  recursion/index-heavy code (fib 1.7×, fannkuch 2.9×, spectralnorm 1.4× on the
-  recorded host; see [the backend comparison](bench/reports/2026-11-27-pure-vs-legacy-windows.md)).
+- the **pure-MIR backend** (the default for `build`/`run`/`test`, or
+  `emit-pure-c` / `--pure`): a separate lowering with an independent C runtime.
+  It is at output parity on the whole accepted corpus and the examples, and it
+  is faster on recursion/index-heavy code (fib 1.7×, fannkuch 2.9×,
+  spectralnorm 1.4× on the recorded host; see
+  [the backend comparison](bench/reports/2026-11-27-pure-vs-legacy-windows.md));
+- the **legacy MIR backend** (`--legacy` or `AE_BACKEND=legacy`): the
+  rollback path.
 
 ## Usage
 
@@ -102,10 +104,10 @@ Verified natively on Windows (MinGW) and Linux.
 cargo test
 cargo run -- check examples/hello.ae
 cargo run -- check --json examples/hello.ae   # stdout is exactly a JSON array
-cargo run -- run examples/hello.ae
-cargo run -- run examples/hello.ae --pure                    # pure-MIR C backend
+cargo run -- run examples/hello.ae                           # pure-MIR C backend (default)
+cargo run -- run examples/hello.ae --legacy                  # legacy MIR rollback
 cargo run -- build examples/arithmetic.ae -o arithmetic.exe   # -O2 (add --debug for -O0)
-cargo run -- build examples/arithmetic.ae -o arithmetic.exe --pure
+cargo run -- build examples/arithmetic.ae -o arithmetic.exe --legacy
 cargo run -- run examples/hello.ae --release                  # -O2
 cargo run -- test tests_demo/strings_test.ae
 cargo run -- emit-c examples/hello.ae
@@ -113,13 +115,14 @@ cargo run -- emit-pure-c examples/hello.ae
 cargo run -- fmt examples/hello.ae
 ```
 
-`build` and `run` share a content-addressed cache (`AE_CACHE` overrides the
-location; `cache dir|clear|stats` manages it). The generated C keeps only the
-runtime functions the program reaches, so emitted size varies by program.
-`--pure` compiles through the pure-MIR backend and shares that cache
-(entries are partitioned by backend, so `legacy` and `pure` coexist cleanly,
-and both verify `ae.lock`); `--legacy` forces the default backend, and
-`AE_BACKEND=pure` / `AE_BACKEND=legacy` does the same without a flag.
+`build` and `run` default to the pure-MIR backend and share a
+content-addressed cache (`AE_CACHE` overrides the location;
+`cache dir|clear|stats` manages it). The generated C keeps only the runtime
+functions the program reaches, so emitted size varies by program. Entries are
+partitioned by backend, so `pure` and `legacy` coexist cleanly, and both
+verify `ae.lock`; `--legacy` selects the legacy MIR rollback path, `--pure`
+forces pure-MIR, and `AE_BACKEND=legacy` / `AE_BACKEND=pure` does the same
+without a flag.
 
 ## Limitations
 
