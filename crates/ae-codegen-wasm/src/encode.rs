@@ -99,6 +99,7 @@ pub struct WasmModule {
     pub memory: Option<WasmMemory>,
     pub globals: Vec<WasmGlobal>,
     pub exports: Vec<WasmExport>,
+    pub data: Vec<crate::data::WasmDataSegment>,
 }
 
 /// WebAssembly 1.0 instructions used by the Pure-MIR lowering pass.
@@ -391,6 +392,11 @@ pub fn encode_module(module: &WasmModule) -> Vec<u8> {
             payload.extend_from_slice(&body_bytes);
         }
         write_section(10, &payload, &mut out);
+    }
+
+    if !module.data.is_empty() {
+        let payload = crate::data::encode_data_section_payload(&module.data);
+        write_section(11, &payload, &mut out);
     }
 
     out

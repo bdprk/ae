@@ -27,9 +27,9 @@ cargo run -- emit-wat <file.ae>
 cargo run -- build <file.ae> --target=wasm32 -o <out.wasm>
 ```
 
-## Supported Features (MVP)
+## Supported Features
 
-The WebAssembly 1.0 backend currently lowers the scalar Pure-MIR subset:
+The WebAssembly 1.0 backend lowers the Pure-MIR subset:
 
 - **Scalar types**: `()` (unit), `bool`, `char`, signed and unsigned integers
   (`i8`, `u8`, `i16`, `u16`, `i32`, `u32`, `isize`, `usize`, `i64`, `u64`), and
@@ -40,11 +40,36 @@ The WebAssembly 1.0 backend currently lowers the scalar Pure-MIR subset:
   silently.
 - **Control flow**: structured lowering of MIR basic-block graphs (`if`/`else`,
   `while`/`for` loops, `break`/`continue`, `return`, and `br_table` switches).
+- **Linear memory & aggregate types**: structs, fixed-size arrays (`[T; N]`),
+  and unit/payload enums are laid out using `TargetSpec::Wasm32Unknown` in a
+  linear memory stack frame managed via a mutable `$sp` global (`i32.const`
+  initialized at or above `65536` and safely above any active static data).
+  Array indexing emits explicit bounds-check traps (`unreachable`).
 - **Direct calls & exports**: direct function calls between lowered bodies in
   the module, with each lowered function exported under its symbol/exposure name.
 - **Deterministic output**: both `emit_module_wasm` (binary `.wasm`) and
   `emit_module_wat` (WAT text) produce byte-for-byte deterministic output across
   runs.
+
+## ABI, WASI & Static Data Options
+
+`WasmEmitOptions` configures module-level ABI and WASI emission via
+`emit_module_wasm_with_options`, `emit_module_wat_with_options`,
+`emit_wasm_with_options`, `emit_wat_with_options`, and
+`lower_module_with_options`:
+
+- **`export_memory` (default: `true`)**: when linear memory is present, exports
+  memory `0` as `"memory"` (kind `0x02`, index `0`) in the binary Export section
+  and `(memory (export "memory") <pages>)` in WAT. Set to `false` to keep
+  linear memory private.
+- **`wasi_start` (default: `false`)**: when enabled and a zero-parameter `main`
+  function exists, emits and exports a WASI-compatible `_start () -> ()` wrapper
+  that calls `main` and drops any scalar return value.
+- **Active static Data section (`0x0B`)**: `StaticDataPool` and
+  `attach_static_data` place deduplicated, aligned byte/string slices at low
+  linear memory addresses (starting at `DEFAULT_DATA_BASE = 1024`), emit active
+  Data segments (`0x0B` in binary, `(data (i32.const <offset>) "...")` in WAT),
+  and initialize `$sp` and `memory.initial_pages` safely above all static data.
 
 Unsupported types or MIR constructs return a structured `WasmEmitError`
 (`InvalidMir`, `UnsupportedType`, `UnsupportedFeature`, `UnresolvedCall`, or
@@ -56,5 +81,5 @@ The following capabilities are planned for upcoming 1.x releases:
 
 - **WASI host imports**: importing and wiring WASI preview primitives (I/O,
   clock, exit, arguments) for standalone WASI runtimes.
-- **Linear-memory strings & vectors**: WebAssembly linear-memory allocation and
-  lowering for `string`, `Vec[T]`, `Bytes`, and aggregate types.
+- **Dynamic heap strings & vectors**: WebAssembly linear-memory allocation and
+  lowering for `string`, `Vec[T]`, and `Bytes`.
