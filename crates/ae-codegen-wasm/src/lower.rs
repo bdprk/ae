@@ -6,9 +6,13 @@ use ae_mir::{
     BasicBlockId, BinOp, Body, CastKind, ConstValue, LocalId, Operand, Place, Rvalue, StatementKind,
     TerminatorKind, UnOp, validate,
 };
-use ae_ty::{DefId, FloatTy, IntTy, TyKind};
+use ae_ty::{DefId, FloatTy, TyKind};
 
 use crate::WasmEmitError;
+use crate::arith::{
+    emit_checked_int_binop, emit_checked_int_neg, emit_int_const, emit_int_normalize, int_bits,
+    int_to_valtype,
+};
 use crate::encode::{BlockType, FuncType, ValType, WasmExport, WasmFunc, WasmInstr, WasmModule};
 
 /// Lowers a slice of MIR bodies into a [`WasmModule`].
@@ -97,20 +101,6 @@ fn ty_to_valtype(body_name: &str, ty: TyKind) -> Result<Option<ValType>, WasmEmi
     }
 }
 
-const fn int_to_valtype(int_ty: IntTy) -> ValType {
-    match int_ty {
-        IntTy::I8
-        | IntTy::I16
-        | IntTy::I32
-        | IntTy::U8
-        | IntTy::U16
-        | IntTy::U32
-        | IntTy::Isize
-        | IntTy::Usize => ValType::I32,
-        IntTy::I64 | IntTy::U64 => ValType::I64,
-    }
-}
-
 fn is_signed_ty(ty: TyKind) -> bool {
     match ty {
         TyKind::Int(int_ty) => int_ty.signed(),
@@ -124,12 +114,32 @@ struct LowerCtx<'a> {
     all_bodies: &'a [Body],
     local_map: Vec<Option<u32>>,
     pc_local: Option<u32>,
+    non_param_locals: Vec<ValType>,
+    next_wasm_local: u32,
+    scratch_i32: [Option<u32>; 3],
+    scratch_i64: [Option<u32>; 3],
     instrs: Vec<WasmInstr>,
 }
 
 impl<'a> LowerCtx<'a> {
     fn emit(&mut self, instr: WasmInstr) {
         self.instrs.push(instr);
+    }
+
+    fn scratch_local(&mut self, val_ty: ValType, slot: usize) -> u32 {
+        let cache = match val_ty {
+            ValType::I32 => &mut self.scratch_i32[slot],
+            ValType::I64 => &mut self.scratch_i64[slot],
+            _ => unreachable!("scratch_local only supports I32 and I64"),
+        };
+        if let Some(idx) = *cache {
+            return idx;
+        }
+        let idx = self.next_wasm_local;
+        self.next_wasm_local += 1;
+        self.non_param_locals.push(val_ty);
+        *cache = Some(idx);
+        idx
     }
 
     fn err_feature(&self, detail: impl Into<String>) -> WasmEmitError {
@@ -183,9 +193,8 @@ impl<'a> LowerCtx<'a> {
                     Ok(())
                 }
                 ConstValue::Int(val) => {
-                    match ty_to_valtype(&self.body.name, c.ty)? {
-                        Some(ValType::I64) => self.emit(WasmInstr::I64Const(*val as i64)),
-                        Some(ValType::I32) => self.emit(WasmInstr::I32Const(*val as i32)),
+                    match c.ty {
+                        TyKind::Int(int_ty) => emit_int_const(int_ty, *val, &mut self.instrs),
                         _ => return Err(self.err_feature("integer constant with non-integer type")),
                     }
                     Ok(())
@@ -218,18 +227,26 @@ impl<'a> LowerCtx<'a> {
         let lhs_ty = self.operand_ty(lhs)?;
         let val_ty = ty_to_valtype(&self.body.name, lhs_ty)?
             .ok_or_else(|| self.err_feature("binary op on unit type"))?;
+
+        if let TyKind::Int(int_ty) = lhs_ty
+            && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem)
+        {
+            let lhs_tmp = self.scratch_local(val_ty, 0);
+            let rhs_tmp = self.scratch_local(val_ty, 1);
+            let res_tmp = self.scratch_local(val_ty, 2);
+            self.lower_operand(lhs)?;
+            self.emit(WasmInstr::LocalSet(lhs_tmp));
+            self.lower_operand(rhs)?;
+            self.emit(WasmInstr::LocalSet(rhs_tmp));
+            emit_checked_int_binop(int_ty, op, lhs_tmp, rhs_tmp, res_tmp, &mut self.instrs);
+            return Ok(());
+        }
+
         let signed = is_signed_ty(lhs_ty);
         self.lower_operand(lhs)?;
         self.lower_operand(rhs)?;
 
         let instr = match (val_ty, op) {
-            (ValType::I32, BinOp::Add) => WasmInstr::I32Add,
-            (ValType::I32, BinOp::Sub) => WasmInstr::I32Sub,
-            (ValType::I32, BinOp::Mul) => WasmInstr::I32Mul,
-            (ValType::I32, BinOp::Div) if signed => WasmInstr::I32DivS,
-            (ValType::I32, BinOp::Div) => WasmInstr::I32DivU,
-            (ValType::I32, BinOp::Rem) if signed => WasmInstr::I32RemS,
-            (ValType::I32, BinOp::Rem) => WasmInstr::I32RemU,
             (ValType::I32, BinOp::BitXor) => WasmInstr::I32Xor,
             (ValType::I32, BinOp::BitAnd) => WasmInstr::I32And,
             (ValType::I32, BinOp::BitOr) => WasmInstr::I32Or,
@@ -247,13 +264,6 @@ impl<'a> LowerCtx<'a> {
             (ValType::I32, BinOp::Ge) if signed => WasmInstr::I32GeS,
             (ValType::I32, BinOp::Ge) => WasmInstr::I32GeU,
 
-            (ValType::I64, BinOp::Add) => WasmInstr::I64Add,
-            (ValType::I64, BinOp::Sub) => WasmInstr::I64Sub,
-            (ValType::I64, BinOp::Mul) => WasmInstr::I64Mul,
-            (ValType::I64, BinOp::Div) if signed => WasmInstr::I64DivS,
-            (ValType::I64, BinOp::Div) => WasmInstr::I64DivU,
-            (ValType::I64, BinOp::Rem) if signed => WasmInstr::I64RemS,
-            (ValType::I64, BinOp::Rem) => WasmInstr::I64RemU,
             (ValType::I64, BinOp::BitXor) => WasmInstr::I64Xor,
             (ValType::I64, BinOp::BitAnd) => WasmInstr::I64And,
             (ValType::I64, BinOp::BitOr) => WasmInstr::I64Or,
@@ -296,6 +306,11 @@ impl<'a> LowerCtx<'a> {
             _ => return Err(self.err_feature(format!("unsupported binary op {op:?} on {val_ty:?}"))),
         };
         self.emit(instr);
+        if op == BinOp::Shl
+            && let TyKind::Int(int_ty) = lhs_ty
+        {
+            emit_int_normalize(int_ty, &mut self.instrs);
+        }
         Ok(())
     }
 
@@ -304,15 +319,11 @@ impl<'a> LowerCtx<'a> {
         let val_ty = ty_to_valtype(&self.body.name, op_ty)?
             .ok_or_else(|| self.err_feature("unary op on unit type"))?;
         match (op, op_ty, val_ty) {
-            (UnOp::Neg, _, ValType::I32) => {
-                self.emit(WasmInstr::I32Const(0));
+            (UnOp::Neg, TyKind::Int(int_ty), _) => {
+                let val_tmp = self.scratch_local(val_ty, 0);
                 self.lower_operand(operand)?;
-                self.emit(WasmInstr::I32Sub);
-            }
-            (UnOp::Neg, _, ValType::I64) => {
-                self.emit(WasmInstr::I64Const(0));
-                self.lower_operand(operand)?;
-                self.emit(WasmInstr::I64Sub);
+                self.emit(WasmInstr::LocalSet(val_tmp));
+                emit_checked_int_neg(int_ty, val_tmp, &mut self.instrs);
             }
             (UnOp::Neg, _, ValType::F32) => {
                 self.lower_operand(operand)?;
@@ -330,6 +341,12 @@ impl<'a> LowerCtx<'a> {
                 self.lower_operand(operand)?;
                 self.emit(WasmInstr::I32Const(-1));
                 self.emit(WasmInstr::I32Xor);
+                if let TyKind::Int(int_ty) = op_ty
+                    && !int_ty.signed()
+                    && int_bits(int_ty) < 32
+                {
+                    emit_int_normalize(int_ty, &mut self.instrs);
+                }
             }
             (UnOp::Not, _, ValType::I64) => {
                 self.lower_operand(operand)?;
@@ -355,15 +372,42 @@ impl<'a> LowerCtx<'a> {
 
         self.lower_operand(operand)?;
         match (kind, src_val, dst_val) {
-            (CastKind::IntToInt, ValType::I32, ValType::I64) => self.emit(if is_signed_ty(src_ty) { WasmInstr::I64ExtendI32S } else { WasmInstr::I64ExtendI32U }),
-            (CastKind::IntToInt, ValType::I64, ValType::I32) => self.emit(WasmInstr::I32WrapI64),
-            (CastKind::IntToInt, a, b) if a == b => {}
+            (CastKind::IntToInt, ValType::I32, ValType::I64) => {
+                self.emit(if is_signed_ty(src_ty) {
+                    WasmInstr::I64ExtendI32S
+                } else {
+                    WasmInstr::I64ExtendI32U
+                });
+            }
+            (CastKind::IntToInt, ValType::I64, ValType::I32) => {
+                self.emit(WasmInstr::I32WrapI64);
+                if let TyKind::Int(dst_int) = target_ty {
+                    emit_int_normalize(dst_int, &mut self.instrs);
+                }
+            }
+            (CastKind::IntToInt, a, b) if a == b => {
+                if src_ty != target_ty
+                    && let TyKind::Int(dst_int) = target_ty
+                {
+                    emit_int_normalize(dst_int, &mut self.instrs);
+                }
+            }
             (CastKind::IntToFloat, ValType::I32, ValType::F32) => self.emit(if is_signed_ty(src_ty) { WasmInstr::F32ConvertI32S } else { WasmInstr::F32ConvertI32U }),
             (CastKind::IntToFloat, ValType::I32, ValType::F64) => self.emit(if is_signed_ty(src_ty) { WasmInstr::F64ConvertI32S } else { WasmInstr::F64ConvertI32U }),
             (CastKind::IntToFloat, ValType::I64, ValType::F32) => self.emit(if is_signed_ty(src_ty) { WasmInstr::F32ConvertI64S } else { WasmInstr::F32ConvertI64U }),
             (CastKind::IntToFloat, ValType::I64, ValType::F64) => self.emit(if is_signed_ty(src_ty) { WasmInstr::F64ConvertI64S } else { WasmInstr::F64ConvertI64U }),
-            (CastKind::FloatToInt, ValType::F32, ValType::I32) => self.emit(if is_signed_ty(target_ty) { WasmInstr::I32TruncF32S } else { WasmInstr::I32TruncF32U }),
-            (CastKind::FloatToInt, ValType::F64, ValType::I32) => self.emit(if is_signed_ty(target_ty) { WasmInstr::I32TruncF64S } else { WasmInstr::I32TruncF64U }),
+            (CastKind::FloatToInt, ValType::F32, ValType::I32) => {
+                self.emit(if is_signed_ty(target_ty) { WasmInstr::I32TruncF32S } else { WasmInstr::I32TruncF32U });
+                if let TyKind::Int(dst_int) = target_ty {
+                    emit_int_normalize(dst_int, &mut self.instrs);
+                }
+            }
+            (CastKind::FloatToInt, ValType::F64, ValType::I32) => {
+                self.emit(if is_signed_ty(target_ty) { WasmInstr::I32TruncF64S } else { WasmInstr::I32TruncF64U });
+                if let TyKind::Int(dst_int) = target_ty {
+                    emit_int_normalize(dst_int, &mut self.instrs);
+                }
+            }
             (CastKind::FloatToInt, ValType::F32, ValType::I64) => self.emit(if is_signed_ty(target_ty) { WasmInstr::I64TruncF32S } else { WasmInstr::I64TruncF32U }),
             (CastKind::FloatToInt, ValType::F64, ValType::I64) => self.emit(if is_signed_ty(target_ty) { WasmInstr::I64TruncF64S } else { WasmInstr::I64TruncF64U }),
             (CastKind::FloatToFloat, ValType::F64, ValType::F32) => self.emit(WasmInstr::F32DemoteF64),
@@ -373,7 +417,11 @@ impl<'a> LowerCtx<'a> {
                 self.emit(WasmInstr::I32Const(0));
                 self.emit(WasmInstr::I32Ne);
             }
-            (CastKind::Misc, ValType::I32, ValType::I32) => {}
+            (CastKind::Misc, ValType::I32, ValType::I32) => {
+                if let TyKind::Int(dst_int) = target_ty {
+                    emit_int_normalize(dst_int, &mut self.instrs);
+                }
+            }
             (CastKind::Misc, ValType::I32, ValType::I64) => self.emit(WasmInstr::I64ExtendI32U),
             _ => return Err(self.err_feature(format!("unsupported cast {kind:?} from {src_ty:?} to {target_ty:?}"))),
         }
@@ -557,6 +605,7 @@ fn lower_body(
     let pc_local = if use_dispatch {
         let idx = next_wasm_local;
         non_param_locals.push(ValType::I32);
+        next_wasm_local += 1;
         Some(idx)
     } else {
         None
@@ -568,6 +617,10 @@ fn lower_body(
         all_bodies,
         local_map,
         pc_local,
+        non_param_locals,
+        next_wasm_local,
+        scratch_i32: [None; 3],
+        scratch_i64: [None; 3],
         instrs: Vec::new(),
     };
 
@@ -616,7 +669,7 @@ fn lower_body(
         type_index,
         params,
         results,
-        locals: non_param_locals,
+        locals: ctx.non_param_locals,
         body: ctx.instrs,
     })
 }
