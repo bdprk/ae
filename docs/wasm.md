@@ -16,15 +16,23 @@ module:
 # Emit deterministic WebAssembly Text (WAT) to stdout
 ae emit-wat <file.ae>
 
+# Emit WAT with WASI `_start` and `"memory"` exports
+ae emit-wat --wasi <file.ae>
+
 # Compile directly to a WebAssembly 1.0 binary module
 ae build <file.ae> --target=wasm32 -o <out.wasm>
+
+# Compile to a WASI-compatible WebAssembly 1.0 module exporting `_start`
+ae build <file.ae> --target=wasm32-wasi -o <out.wasm>
 ```
 
 When running from a source checkout via Cargo:
 
 ```sh
 cargo run -- emit-wat <file.ae>
+cargo run -- emit-wat --wasi <file.ae>
 cargo run -- build <file.ae> --target=wasm32 -o <out.wasm>
+cargo run -- build <file.ae> --target=wasm32-wasi -o <out.wasm>
 ```
 
 ## Supported Features

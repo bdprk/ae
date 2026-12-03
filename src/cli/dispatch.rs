@@ -29,7 +29,8 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae vendor [project] [--dir <vendor>]
        ae test [source.ae|project] [filter] [--pure|--legacy|--interp]
        ae run [source.ae|project] [--release|--interp] [--pure|--legacy] [-- <program args>]
-       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared] [--target=wasm32]
+       ae emit-wat [--wasi] [source.ae|project]
+       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared] [--target=wasm32|wasm32-wasi]
        ae cache [dir|clear|stats]
        ae fix --migrate <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
@@ -91,8 +92,9 @@ pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Backend {
 fn parse_build_target_value(value: &str) -> Result<BuildTarget, Failure> {
     match value {
         "wasm32" => Ok(BuildTarget::Wasm32),
+        "wasm32-wasi" => Ok(BuildTarget::Wasm32Wasi),
         other => Err(Failure::usage(format!(
-            "unsupported --target '{other}' (supported: wasm32)\n{USAGE}"
+            "unsupported --target '{other}' (supported: wasm32, wasm32-wasi)\n{USAGE}"
         ))),
     }
 }
@@ -111,7 +113,9 @@ fn extract_build_target(args: &mut Vec<OsString>) -> Result<BuildTarget, Failure
         };
         if s == "--target" {
             let next = iter.next().ok_or_else(|| {
-                Failure::usage(format!("missing value for --target (supported: wasm32)\n{USAGE}"))
+                Failure::usage(format!(
+                    "missing value for --target (supported: wasm32, wasm32-wasi)\n{USAGE}"
+                ))
             })?;
             let val = next
                 .to_str()
@@ -259,20 +263,34 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
     args.retain(|a| a.to_str() != Some("--shared"));
 
+    let wasi = cmd == "emit-wat" && args.iter().any(|a| a.to_str() == Some("--wasi"));
+    if cmd == "emit-wat" {
+        args.retain(|a| a.to_str() != Some("--wasi"));
+    }
+
     let target = if cmd == "build" {
         extract_build_target(&mut args)?
+    } else if wasi {
+        BuildTarget::Wasm32Wasi
     } else {
         BuildTarget::Native
     };
-    if target == BuildTarget::Wasm32 && has_legacy {
-        return Err(Failure::usage(format!(
-            "--target=wasm32 cannot be combined with --legacy\n{USAGE}"
-        )));
-    }
-    if target == BuildTarget::Wasm32 && shared {
-        return Err(Failure::usage(format!(
-            "--target=wasm32 cannot be combined with --shared\n{USAGE}"
-        )));
+    let target_flag = match target {
+        BuildTarget::Native => None,
+        BuildTarget::Wasm32 => Some("wasm32"),
+        BuildTarget::Wasm32Wasi => Some("wasm32-wasi"),
+    };
+    if let Some(target_name) = target_flag {
+        if has_legacy {
+            return Err(Failure::usage(format!(
+                "--target={target_name} cannot be combined with --legacy\n{USAGE}"
+            )));
+        }
+        if shared {
+            return Err(Failure::usage(format!(
+                "--target={target_name} cannot be combined with --shared\n{USAGE}"
+            )));
+        }
     }
 
     let first = args.get(1).and_then(|arg| arg.to_str());
