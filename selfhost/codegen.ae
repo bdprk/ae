@@ -1,0 +1,903 @@
+// selfhost/codegen.ae
+// The AE C11 code generation stage (M7.2.06):
+// compiles a core subset of AE (functions, i64/bool/string locals,
+// arithmetic, comparisons, booleans, if/else, while, break/continue,
+// return, function calls, print, len, assert, exit) into standalone C11.
+//
+// Usage:
+//   ae run selfhost/codegen.ae -- <file.ae>   # emit C11 to stdout
+//   ae run selfhost/codegen.ae                # run built-in smoke suite
+
+// ------------------------------------------------------------------ token kinds
+
+fn tk_eof() -> i64 { return 0; }
+fn tk_ident() -> i64 { return 1; }
+fn tk_int() -> i64 { return 2; }
+fn tk_text() -> i64 { return 3; }
+fn tk_kw_fn() -> i64 { return 4; }
+fn tk_kw_let() -> i64 { return 5; }
+fn tk_kw_var() -> i64 { return 6; }
+fn tk_kw_if() -> i64 { return 7; }
+fn tk_kw_else() -> i64 { return 8; }
+fn tk_kw_while() -> i64 { return 9; }
+fn tk_kw_return() -> i64 { return 10; }
+fn tk_kw_break() -> i64 { return 11; }
+fn tk_kw_continue() -> i64 { return 12; }
+fn tk_kw_true() -> i64 { return 13; }
+fn tk_kw_false() -> i64 { return 14; }
+fn tk_lparen() -> i64 { return 15; }
+fn tk_rparen() -> i64 { return 16; }
+fn tk_lbrace() -> i64 { return 17; }
+fn tk_rbrace() -> i64 { return 18; }
+fn tk_comma() -> i64 { return 19; }
+fn tk_colon() -> i64 { return 20; }
+fn tk_semi() -> i64 { return 21; }
+fn tk_eq() -> i64 { return 22; }
+fn tk_arrow() -> i64 { return 23; }
+fn tk_plus() -> i64 { return 24; }
+fn tk_minus() -> i64 { return 25; }
+fn tk_star() -> i64 { return 26; }
+fn tk_slash() -> i64 { return 27; }
+fn tk_percent() -> i64 { return 28; }
+fn tk_bang() -> i64 { return 29; }
+fn tk_eqeq() -> i64 { return 30; }
+fn tk_neq() -> i64 { return 31; }
+fn tk_lt() -> i64 { return 32; }
+fn tk_le() -> i64 { return 33; }
+fn tk_gt() -> i64 { return 34; }
+fn tk_ge() -> i64 { return 35; }
+fn tk_andand() -> i64 { return 36; }
+fn tk_oror() -> i64 { return 37; }
+fn tk_pluseq() -> i64 { return 38; }
+fn tk_minuseq() -> i64 { return 39; }
+fn tk_stareq() -> i64 { return 40; }
+fn tk_slasheq() -> i64 { return 41; }
+fn tk_percenteq() -> i64 { return 42; }
+fn tk_amp() -> i64 { return 43; }
+fn tk_punct() -> i64 { return 44; }
+
+// ------------------------------------------------------------------ types
+
+fn ty_void() -> i64 { return 0; }
+fn ty_i64() -> i64 { return 1; }
+fn ty_bool() -> i64 { return 2; }
+fn ty_string() -> i64 { return 3; }
+
+fn c_type_name(ty: i64) -> string {
+    if ty == ty_void() { return "void"; }
+    if ty == ty_i64() { return "int64_t"; }
+    if ty == ty_bool() { return "bool"; }
+    if ty == ty_string() { return "const char*"; }
+    return "int64_t";
+}
+
+fn parse_type_str(s: &string) -> i64 {
+    if s == "i64" { return ty_i64(); }
+    if s == "bool" { return ty_bool(); }
+    if s == "string" { return ty_string(); }
+    if s == "&string" { return ty_string(); }
+    return ty_i64();
+}
+
+// ------------------------------------------------------------------ scanner
+
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit(b);
+}
+
+fn is_space(b: i64) -> bool {
+    return b == 32 || b == 9 || b == 13 || b == 11 || b == 12;
+}
+
+fn classify_keyword(name: &string) -> i64 {
+    if name == "fn" { return tk_kw_fn(); }
+    if name == "let" { return tk_kw_let(); }
+    if name == "var" { return tk_kw_var(); }
+    if name == "if" { return tk_kw_if(); }
+    if name == "else" { return tk_kw_else(); }
+    if name == "while" { return tk_kw_while(); }
+    if name == "return" { return tk_kw_return(); }
+    if name == "break" { return tk_kw_break(); }
+    if name == "continue" { return tk_kw_continue(); }
+    if name == "true" { return tk_kw_true(); }
+    if name == "false" { return tk_kw_false(); }
+    return tk_ident();
+}
+
+fn tok_count(tk: &Vec[i64]) -> i64 { return len(tk) / 3; }
+fn tok_kind(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 3]; }
+fn tok_start(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 3 + 1]; }
+fn tok_end(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 3 + 2]; }
+
+fn tok_text(source: &string, tk: &Vec[i64], i: i64) -> string {
+    return slice(source, tok_start(tk, i), tok_end(tk, i));
+}
+
+fn scan_tokens(source: &string) -> Vec[i64] {
+    var tk: Vec[i64] = Vec[];
+    let raw = bytes(source);
+    let n = len(raw);
+    var i = 0;
+
+    while i < n {
+        let b = raw[i];
+        if b == 10 || is_space(b) {
+            i += 1;
+            continue;
+        }
+        // Line comment
+        if b == 47 && i + 1 < n && raw[i + 1] == 47 {
+            i += 2;
+            while i < n && raw[i] != 10 {
+                i += 1;
+            }
+            continue;
+        }
+        // Block comment
+        if b == 47 && i + 1 < n && raw[i + 1] == 42 {
+            var depth = 1;
+            i += 2;
+            while i < n && depth > 0 {
+                if raw[i] == 47 && i + 1 < n && raw[i + 1] == 42 {
+                    depth += 1;
+                    i += 2;
+                } else if raw[i] == 42 && i + 1 < n && raw[i + 1] == 47 {
+                    depth -= 1;
+                    i += 2;
+                } else {
+                    i += 1;
+                }
+            }
+            continue;
+        }
+
+        let start = i;
+
+        // String literal
+        if b == 34 {
+            i += 1;
+            while i < n {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    continue;
+                }
+                if raw[i] == 34 {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            push(tk, tk_text()); push(tk, start); push(tk, i);
+            continue;
+        }
+
+        // Identifier / keyword
+        if is_ident_start(b) {
+            i += 1;
+            while i < n && is_ident_cont(raw[i]) {
+                i += 1;
+            }
+            let word = slice(source, start, i);
+            let k = classify_keyword(word);
+            push(tk, k); push(tk, start); push(tk, i);
+            continue;
+        }
+
+        // Integer literal
+        if is_digit(b) {
+            i += 1;
+            while i < n && (is_digit(raw[i]) || raw[i] == 95) {
+                i += 1;
+            }
+            push(tk, tk_int()); push(tk, start); push(tk, i);
+            continue;
+        }
+
+        // Two-character operators
+        if i + 1 < n {
+            let b2 = raw[i + 1];
+            if b == 45 && b2 == 62 { push(tk, tk_arrow()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 61 && b2 == 61 { push(tk, tk_eqeq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 33 && b2 == 61 { push(tk, tk_neq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 60 && b2 == 61 { push(tk, tk_le()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 62 && b2 == 61 { push(tk, tk_ge()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 38 && b2 == 38 { push(tk, tk_andand()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 124 && b2 == 124 { push(tk, tk_oror()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 43 && b2 == 61 { push(tk, tk_pluseq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 45 && b2 == 61 { push(tk, tk_minuseq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 42 && b2 == 61 { push(tk, tk_stareq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 47 && b2 == 61 { push(tk, tk_slasheq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+            if b == 37 && b2 == 61 { push(tk, tk_percenteq()); push(tk, start); push(tk, i + 2); i += 2; continue; }
+        }
+
+        // Single-character tokens
+        var sk = tk_punct();
+        if b == 40 { sk = tk_lparen(); }
+        else if b == 41 { sk = tk_rparen(); }
+        else if b == 123 { sk = tk_lbrace(); }
+        else if b == 125 { sk = tk_rbrace(); }
+        else if b == 44 { sk = tk_comma(); }
+        else if b == 58 { sk = tk_colon(); }
+        else if b == 59 { sk = tk_semi(); }
+        else if b == 61 { sk = tk_eq(); }
+        else if b == 43 { sk = tk_plus(); }
+        else if b == 45 { sk = tk_minus(); }
+        else if b == 42 { sk = tk_star(); }
+        else if b == 47 { sk = tk_slash(); }
+        else if b == 37 { sk = tk_percent(); }
+        else if b == 33 { sk = tk_bang(); }
+        else if b == 60 { sk = tk_lt(); }
+        else if b == 62 { sk = tk_gt(); }
+        else if b == 38 { sk = tk_amp(); }
+        push(tk, sk); push(tk, start); push(tk, i + 1);
+        i += 1;
+    }
+    push(tk, tk_eof()); push(tk, n); push(tk, n);
+    return tk;
+}
+
+// ------------------------------------------------------------------ symbol tables
+
+struct FnTable {
+    names: Vec[string],
+    param_starts: Vec[i64],
+    param_counts: Vec[i64],
+    param_names: Vec[string],
+    param_types: Vec[i64],
+    ret_types: Vec[i64],
+    body_starts: Vec[i64],
+    body_ends: Vec[i64],
+}
+
+fn find_fn(fns: &FnTable, name: &string) -> i64 {
+    var i = 0;
+    let n = len(fns.names);
+    while i < n {
+        if fns.names[i] == name { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn lookup_var_type(var_names: &Vec[string], var_types: &Vec[i64], name: &string) -> i64 {
+    var i = len(var_names) - 1;
+    while i >= 0 {
+        if var_names[i] == name {
+            return var_types[i];
+        }
+        i -= 1;
+    }
+    return ty_i64();
+}
+
+fn skip_balanced_braces(tk: &Vec[i64], pos: i64) -> i64 {
+    let total = tok_count(tk);
+    var p = pos + 1;
+    var d = 1;
+    while p < total && d > 0 {
+        let k = tok_kind(tk, p);
+        if k == tk_lbrace() { d += 1; }
+        else if k == tk_rbrace() { d -= 1; }
+        p += 1;
+    }
+    return p;
+}
+
+fn collect_functions(source: &string, tk: &Vec[i64]) -> FnTable {
+    var fns = FnTable {
+        names: Vec[],
+        param_starts: Vec[],
+        param_counts: Vec[],
+        param_names: Vec[],
+        param_types: Vec[],
+        ret_types: Vec[],
+        body_starts: Vec[],
+        body_ends: Vec[],
+    };
+    let total = tok_count(tk);
+    var p = 0;
+    while p < total {
+        if tok_kind(tk, p) != tk_kw_fn() {
+            p += 1;
+            continue;
+        }
+        p += 1;
+        if p >= total || tok_kind(tk, p) != tk_ident() { continue; }
+        let fn_name = tok_text(source, tk, p);
+        p += 1;
+
+        let p_start = len(fns.param_names);
+        var p_count = 0;
+        if p < total && tok_kind(tk, p) == tk_lparen() {
+            p += 1;
+            while p < total && tok_kind(tk, p) != tk_rparen() {
+                if tok_kind(tk, p) == tk_comma() {
+                    p += 1;
+                    continue;
+                }
+                if tok_kind(tk, p) == tk_ident() {
+                    let pname = tok_text(source, tk, p);
+                    p += 1;
+                    var pty = ty_i64();
+                    if p < total && tok_kind(tk, p) == tk_colon() {
+                        p += 1;
+                        var ty_str = "";
+                        if p < total && tok_kind(tk, p) == tk_amp() {
+                            ty_str = "&";
+                            p += 1;
+                        }
+                        if p < total && tok_kind(tk, p) == tk_ident() {
+                            ty_str += tok_text(source, tk, p);
+                            p += 1;
+                        }
+                        pty = parse_type_str(ty_str);
+                    }
+                    push(fns.param_names, pname);
+                    push(fns.param_types, pty);
+                    p_count += 1;
+                } else {
+                    p += 1;
+                }
+            }
+            if p < total && tok_kind(tk, p) == tk_rparen() { p += 1; }
+        }
+
+        var ret_ty = ty_void();
+        if p < total && tok_kind(tk, p) == tk_arrow() {
+            p += 1;
+            if p < total && tok_kind(tk, p) == tk_ident() {
+                let rt = tok_text(source, tk, p);
+                ret_ty = parse_type_str(rt);
+                p += 1;
+            }
+        }
+
+        while p < total && tok_kind(tk, p) != tk_lbrace() && tok_kind(tk, p) != tk_eof() {
+            p += 1;
+        }
+        if p < total && tok_kind(tk, p) == tk_lbrace() {
+            let b_start = p;
+            let b_end = skip_balanced_braces(tk, p) - 1;
+            push(fns.names, fn_name);
+            push(fns.param_starts, p_start);
+            push(fns.param_counts, p_count);
+            push(fns.ret_types, ret_ty);
+            push(fns.body_starts, b_start);
+            push(fns.body_ends, b_end);
+            p = b_end + 1;
+        }
+    }
+    return fns;
+}
+
+// ------------------------------------------------------------------ expression codegen
+
+struct ExprOut {
+    code: string,
+    ty: i64,
+    pos: i64,
+}
+
+fn clean_int_lit(raw_lit: &string) -> string {
+    let b = bytes(raw_lit);
+    var out = "";
+    var i = 0;
+    while i < len(b) {
+        if b[i] != 95 {
+            out += slice(raw_lit, i, i + 1);
+        }
+        i += 1;
+    }
+    return "INT64_C(" + out + ")";
+}
+
+fn emit_primary(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    let k = tok_kind(tk, pos);
+    if k == tk_lparen() {
+        let inner = emit_expr(source, tk, fns, vnames, vtypes, pos + 1);
+        var next_p = inner.pos;
+        if tok_kind(tk, next_p) == tk_rparen() { next_p += 1; }
+        return ExprOut { code: "(" + slice(inner.code, 0, len(inner.code)) + ")", ty: inner.ty, pos: next_p };
+    }
+    if k == tk_kw_true() {
+        return ExprOut { code: "true", ty: ty_bool(), pos: pos + 1 };
+    }
+    if k == tk_kw_false() {
+        return ExprOut { code: "false", ty: ty_bool(), pos: pos + 1 };
+    }
+    if k == tk_int() {
+        let lit = tok_text(source, tk, pos);
+        return ExprOut { code: clean_int_lit(lit), ty: ty_i64(), pos: pos + 1 };
+    }
+    if k == tk_text() {
+        let lit = tok_text(source, tk, pos);
+        return ExprOut { code: lit, ty: ty_string(), pos: pos + 1 };
+    }
+    if k == tk_ident() {
+        let name = tok_text(source, tk, pos);
+        if tok_kind(tk, pos + 1) == tk_lparen() {
+            var p = pos + 2;
+            var args_code = "";
+            var argc = 0;
+            while tok_kind(tk, p) != tk_rparen() && tok_kind(tk, p) != tk_eof() {
+                if tok_kind(tk, p) == tk_comma() {
+                    p += 1;
+                    continue;
+                }
+                let arg = emit_expr(source, tk, fns, vnames, vtypes, p);
+                if argc > 0 { args_code += ", "; }
+                args_code += slice(arg.code, 0, len(arg.code));
+                argc += 1;
+                p = arg.pos;
+            }
+            if tok_kind(tk, p) == tk_rparen() { p += 1; }
+            if name == "len" {
+                return ExprOut { code: "ae_str_len(" + slice(args_code, 0, len(args_code)) + ")", ty: ty_i64(), pos: p };
+            }
+            let fidx = find_fn(fns, name);
+            var rty = ty_i64();
+            if fidx >= 0 { rty = fns.ret_types[fidx]; }
+            return ExprOut { code: "ae_fn_" + slice(name, 0, len(name)) + "(" + slice(args_code, 0, len(args_code)) + ")", ty: rty, pos: p };
+        }
+        let vty = lookup_var_type(vnames, vtypes, name);
+        return ExprOut { code: "ae_v_" + slice(name, 0, len(name)), ty: vty, pos: pos + 1 };
+    }
+    return ExprOut { code: "0", ty: ty_i64(), pos: pos + 1 };
+}
+
+fn emit_unary(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    let k = tok_kind(tk, pos);
+    if k == tk_minus() {
+        let rhs = emit_unary(source, tk, fns, vnames, vtypes, pos + 1);
+        return ExprOut { code: "(-(" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_i64(), pos: rhs.pos };
+    }
+    if k == tk_bang() {
+        let rhs = emit_unary(source, tk, fns, vnames, vtypes, pos + 1);
+        return ExprOut { code: "(!(" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+    }
+    return emit_primary(source, tk, fns, vnames, vtypes, pos);
+}
+
+fn emit_mul(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_unary(source, tk, fns, vnames, vtypes, pos);
+    while true {
+        let k = tok_kind(tk, lhs.pos);
+        if k == tk_star() {
+            let rhs = emit_unary(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") * (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_i64(), pos: rhs.pos };
+        } else if k == tk_slash() {
+            let rhs = emit_unary(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "ae_div_i64(" + slice(lhs.code, 0, len(lhs.code)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ")", ty: ty_i64(), pos: rhs.pos };
+        } else if k == tk_percent() {
+            let rhs = emit_unary(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "ae_mod_i64(" + slice(lhs.code, 0, len(lhs.code)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ")", ty: ty_i64(), pos: rhs.pos };
+        } else {
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn emit_add(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_mul(source, tk, fns, vnames, vtypes, pos);
+    while true {
+        let k = tok_kind(tk, lhs.pos);
+        if k == tk_plus() {
+            let rhs = emit_mul(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            if lhs.ty == ty_string() {
+                lhs = ExprOut { code: "ae_str_concat(" + slice(lhs.code, 0, len(lhs.code)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ")", ty: ty_string(), pos: rhs.pos };
+            } else {
+                lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") + (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_i64(), pos: rhs.pos };
+            }
+        } else if k == tk_minus() {
+            let rhs = emit_mul(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") - (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_i64(), pos: rhs.pos };
+        } else {
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn emit_cmp(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_add(source, tk, fns, vnames, vtypes, pos);
+    while true {
+        let k = tok_kind(tk, lhs.pos);
+        if k == tk_lt() {
+            let rhs = emit_add(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") < (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+        } else if k == tk_le() {
+            let rhs = emit_add(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") <= (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+        } else if k == tk_gt() {
+            let rhs = emit_add(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") > (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+        } else if k == tk_ge() {
+            let rhs = emit_add(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") >= (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+        } else {
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn emit_eq(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_cmp(source, tk, fns, vnames, vtypes, pos);
+    while true {
+        let k = tok_kind(tk, lhs.pos);
+        if k == tk_eqeq() {
+            let rhs = emit_cmp(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            if lhs.ty == ty_string() {
+                lhs = ExprOut { code: "ae_str_eq(" + slice(lhs.code, 0, len(lhs.code)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ")", ty: ty_bool(), pos: rhs.pos };
+            } else {
+                lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") == (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+            }
+        } else if k == tk_neq() {
+            let rhs = emit_cmp(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+            if lhs.ty == ty_string() {
+                lhs = ExprOut { code: "(!ae_str_eq(" + slice(lhs.code, 0, len(lhs.code)) + ", " + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+            } else {
+                lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") != (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+            }
+        } else {
+            break;
+        }
+    }
+    return lhs;
+}
+
+fn emit_and(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_eq(source, tk, fns, vnames, vtypes, pos);
+    while tok_kind(tk, lhs.pos) == tk_andand() {
+        let rhs = emit_eq(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+        lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") && (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+    }
+    return lhs;
+}
+
+fn emit_expr(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], pos: i64) -> ExprOut {
+    var lhs = emit_and(source, tk, fns, vnames, vtypes, pos);
+    while tok_kind(tk, lhs.pos) == tk_oror() {
+        let rhs = emit_and(source, tk, fns, vnames, vtypes, lhs.pos + 1);
+        lhs = ExprOut { code: "((" + slice(lhs.code, 0, len(lhs.code)) + ") || (" + slice(rhs.code, 0, len(rhs.code)) + "))", ty: ty_bool(), pos: rhs.pos };
+    }
+    return lhs;
+}
+
+// ------------------------------------------------------------------ statement & block codegen
+
+struct StmtOut {
+    code: string,
+    pos: i64,
+}
+
+fn indent_str(depth: i64) -> string {
+    var out = "";
+    var i = 0;
+    while i < depth {
+        out += "    ";
+        i += 1;
+    }
+    return out;
+}
+
+fn emit_block(source: &string, tk: &Vec[i64], fns: &FnTable, in_names: &Vec[string], in_types: &Vec[i64], depth: i64, pos: i64) -> StmtOut {
+    var vnames: Vec[string] = Vec[];
+    var vtypes: Vec[i64] = Vec[];
+    var vi = 0;
+    while vi < len(in_names) {
+        push(vnames, slice(in_names[vi], 0, len(in_names[vi])));
+        push(vtypes, in_types[vi]);
+        vi += 1;
+    }
+
+    var p = pos;
+    if tok_kind(tk, p) == tk_lbrace() { p += 1; }
+    let bdepth = depth + 1;
+    let ind = indent_str(bdepth);
+    var out = "";
+    while tok_kind(tk, p) != tk_rbrace() && tok_kind(tk, p) != tk_eof() {
+        let k = tok_kind(tk, p);
+        if k == tk_kw_let() || k == tk_kw_var() {
+            p += 1;
+            let vname = tok_text(source, tk, p);
+            p += 1;
+            var ann_ty = 0;
+            if tok_kind(tk, p) == tk_colon() {
+                p += 1;
+                if tok_kind(tk, p) == tk_ident() {
+                    ann_ty = parse_type_str(tok_text(source, tk, p));
+                    p += 1;
+                }
+            }
+            if tok_kind(tk, p) == tk_eq() { p += 1; }
+            let rhs = emit_expr(source, tk, fns, &vnames, &vtypes, p);
+            p = rhs.pos;
+            if tok_kind(tk, p) == tk_semi() { p += 1; }
+            var vty = rhs.ty;
+            if ann_ty != 0 { vty = ann_ty; }
+            push(vnames, slice(vname, 0, len(vname)));
+            push(vtypes, vty);
+            out += slice(ind, 0, len(ind)) + c_type_name(vty) + " ae_v_" + slice(vname, 0, len(vname)) + " = " + slice(rhs.code, 0, len(rhs.code)) + ";\n";
+        } else {
+            let st = emit_stmt(source, tk, fns, &vnames, &vtypes, bdepth, p);
+            out += slice(st.code, 0, len(st.code));
+            p = st.pos;
+        }
+    }
+    if tok_kind(tk, p) == tk_rbrace() { p += 1; }
+    return StmtOut { code: out, pos: p };
+}
+
+fn emit_stmt(source: &string, tk: &Vec[i64], fns: &FnTable, vnames: &Vec[string], vtypes: &Vec[i64], depth: i64, pos: i64) -> StmtOut {
+    let k = tok_kind(tk, pos);
+    let ind = indent_str(depth);
+
+    if k == tk_semi() {
+        return StmtOut { code: "", pos: pos + 1 };
+    }
+
+    if k == tk_kw_return() {
+        var p = pos + 1;
+        if tok_kind(tk, p) == tk_semi() {
+            return StmtOut { code: slice(ind, 0, len(ind)) + "return;\n", pos: p + 1 };
+        }
+        let val = emit_expr(source, tk, fns, vnames, vtypes, p);
+        p = val.pos;
+        if tok_kind(tk, p) == tk_semi() { p += 1; }
+        return StmtOut { code: slice(ind, 0, len(ind)) + "return " + slice(val.code, 0, len(val.code)) + ";\n", pos: p };
+    }
+
+    if k == tk_kw_break() {
+        var p = pos + 1;
+        if tok_kind(tk, p) == tk_semi() { p += 1; }
+        return StmtOut { code: slice(ind, 0, len(ind)) + "break;\n", pos: p };
+    }
+
+    if k == tk_kw_continue() {
+        var p = pos + 1;
+        if tok_kind(tk, p) == tk_semi() { p += 1; }
+        return StmtOut { code: slice(ind, 0, len(ind)) + "continue;\n", pos: p };
+    }
+
+    if k == tk_kw_if() {
+        let cond = emit_expr(source, tk, fns, vnames, vtypes, pos + 1);
+        let then_blk = emit_block(source, tk, fns, vnames, vtypes, depth, cond.pos);
+        var out = slice(ind, 0, len(ind)) + "if (" + slice(cond.code, 0, len(cond.code)) + ") {\n" + slice(then_blk.code, 0, len(then_blk.code)) + slice(ind, 0, len(ind)) + "}";
+        var p = then_blk.pos;
+        if tok_kind(tk, p) == tk_kw_else() {
+            p += 1;
+            if tok_kind(tk, p) == tk_kw_if() {
+                let elif_st = emit_stmt(source, tk, fns, vnames, vtypes, depth, p);
+                let trimmed = slice(elif_st.code, len(ind), len(elif_st.code));
+                out += " else " + slice(trimmed, 0, len(trimmed));
+                p = elif_st.pos;
+            } else {
+                let else_blk = emit_block(source, tk, fns, vnames, vtypes, depth, p);
+                out += " else {\n" + slice(else_blk.code, 0, len(else_blk.code)) + slice(ind, 0, len(ind)) + "}\n";
+                p = else_blk.pos;
+            }
+        } else {
+            out += "\n";
+        }
+        return StmtOut { code: out, pos: p };
+    }
+
+    if k == tk_kw_while() {
+        let cond = emit_expr(source, tk, fns, vnames, vtypes, pos + 1);
+        let body = emit_block(source, tk, fns, vnames, vtypes, depth, cond.pos);
+        let out = slice(ind, 0, len(ind)) + "while (" + slice(cond.code, 0, len(cond.code)) + ") {\n" + slice(body.code, 0, len(body.code)) + slice(ind, 0, len(ind)) + "}\n";
+        return StmtOut { code: out, pos: body.pos };
+    }
+
+    if k == tk_ident() {
+        let name = tok_text(source, tk, pos);
+        let next_k = tok_kind(tk, pos + 1);
+
+        if name == "print" && next_k == tk_lparen() {
+            let arg = emit_expr(source, tk, fns, vnames, vtypes, pos + 2);
+            var p = arg.pos;
+            if tok_kind(tk, p) == tk_rparen() { p += 1; }
+            if tok_kind(tk, p) == tk_semi() { p += 1; }
+            var helper = "ae_print_i64";
+            if arg.ty == ty_bool() { helper = "ae_print_bool"; }
+            else if arg.ty == ty_string() { helper = "ae_print_str"; }
+            return StmtOut { code: slice(ind, 0, len(ind)) + helper + "(" + slice(arg.code, 0, len(arg.code)) + ");\n", pos: p };
+        }
+
+        if name == "assert" && next_k == tk_lparen() {
+            let arg = emit_expr(source, tk, fns, vnames, vtypes, pos + 2);
+            var p = arg.pos;
+            if tok_kind(tk, p) == tk_rparen() { p += 1; }
+            if tok_kind(tk, p) == tk_semi() { p += 1; }
+            return StmtOut { code: slice(ind, 0, len(ind)) + "if (!(" + slice(arg.code, 0, len(arg.code)) + ")) { fprintf(stderr, \"assertion failed\\n\"); exit(1); }\n", pos: p };
+        }
+
+        if name == "exit" && next_k == tk_lparen() {
+            let arg = emit_expr(source, tk, fns, vnames, vtypes, pos + 2);
+            var p = arg.pos;
+            if tok_kind(tk, p) == tk_rparen() { p += 1; }
+            if tok_kind(tk, p) == tk_semi() { p += 1; }
+            return StmtOut { code: slice(ind, 0, len(ind)) + "fflush(stdout); exit((int)(" + slice(arg.code, 0, len(arg.code)) + "));\n", pos: p };
+        }
+
+        if next_k == tk_eq() || next_k == tk_pluseq() || next_k == tk_minuseq() || next_k == tk_stareq() || next_k == tk_slasheq() || next_k == tk_percenteq() {
+            let rhs = emit_expr(source, tk, fns, vnames, vtypes, pos + 2);
+            var p = rhs.pos;
+            if tok_kind(tk, p) == tk_semi() { p += 1; }
+            let lhs_c = "ae_v_" + slice(name, 0, len(name));
+            if next_k == tk_slasheq() {
+                return StmtOut { code: slice(ind, 0, len(ind)) + slice(lhs_c, 0, len(lhs_c)) + " = ae_div_i64(" + slice(lhs_c, 0, len(lhs_c)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ");\n", pos: p };
+            }
+            if next_k == tk_percenteq() {
+                return StmtOut { code: slice(ind, 0, len(ind)) + slice(lhs_c, 0, len(lhs_c)) + " = ae_mod_i64(" + slice(lhs_c, 0, len(lhs_c)) + ", " + slice(rhs.code, 0, len(rhs.code)) + ");\n", pos: p };
+            }
+            var op = "=";
+            if next_k == tk_pluseq() { op = "+="; }
+            else if next_k == tk_minuseq() { op = "-="; }
+            else if next_k == tk_stareq() { op = "*="; }
+            return StmtOut { code: slice(ind, 0, len(ind)) + slice(lhs_c, 0, len(lhs_c)) + " " + op + " " + slice(rhs.code, 0, len(rhs.code)) + ";\n", pos: p };
+        }
+    }
+
+    let expr = emit_expr(source, tk, fns, vnames, vtypes, pos);
+    var p = expr.pos;
+    if tok_kind(tk, p) == tk_semi() { p += 1; }
+    return StmtOut { code: slice(ind, 0, len(ind)) + slice(expr.code, 0, len(expr.code)) + ";\n", pos: p };
+}
+
+// ------------------------------------------------------------------ module codegen
+
+fn c11_preamble() -> string {
+    var out = "/* Generated by selfhost/codegen.ae (M7.2.06) */\n";
+    out += "#include <stdio.h>\n";
+    out += "#include <stdint.h>\n";
+    out += "#include <stdbool.h>\n";
+    out += "#include <stdlib.h>\n";
+    out += "#include <string.h>\n";
+    out += "#include <inttypes.h>\n\n";
+    out += "static void ae_print_i64(int64_t v) { printf(\"%\" PRId64 \"\\n\", v); }\n";
+    out += "static void ae_print_bool(bool v) { printf(\"%s\\n\", v ? \"true\" : \"false\"); }\n";
+    out += "static void ae_print_str(const char *s) { printf(\"%s\\n\", s ? s : \"\"); }\n\n";
+    out += "static int64_t ae_div_i64(int64_t a, int64_t b) {\n";
+    out += "    if (b == 0 || (a == INT64_MIN && b == -1)) {\n";
+    out += "        fprintf(stderr, \"runtime error: division by zero or overflow\\n\");\n";
+    out += "        exit(1);\n";
+    out += "    }\n";
+    out += "    return a / b;\n";
+    out += "}\n\n";
+    out += "static int64_t ae_mod_i64(int64_t a, int64_t b) {\n";
+    out += "    if (b == 0 || (a == INT64_MIN && b == -1)) {\n";
+    out += "        fprintf(stderr, \"runtime error: modulo by zero or overflow\\n\");\n";
+    out += "        exit(1);\n";
+    out += "    }\n";
+    out += "    return a % b;\n";
+    out += "}\n\n";
+    out += "static const char *ae_str_concat(const char *a, const char *b) {\n";
+    out += "    size_t la = a ? strlen(a) : 0;\n";
+    out += "    size_t lb = b ? strlen(b) : 0;\n";
+    out += "    char *out = (char *)malloc(la + lb + 1);\n";
+    out += "    if (!out) { fprintf(stderr, \"out of memory\\n\"); exit(1); }\n";
+    out += "    if (la) memcpy(out, a, la);\n";
+    out += "    if (lb) memcpy(out + la, b, lb);\n";
+    out += "    out[la + lb] = '\\0';\n";
+    out += "    return out;\n";
+    out += "}\n\n";
+    out += "static int64_t ae_str_len(const char *s) {\n";
+    out += "    return s ? (int64_t)strlen(s) : 0;\n";
+    out += "}\n\n";
+    out += "static bool ae_str_eq(const char *a, const char *b) {\n";
+    out += "    return strcmp(a ? a : \"\", b ? b : \"\") == 0;\n";
+    out += "}\n\n";
+    return out;
+}
+
+fn format_fn_sig(fns: &FnTable, idx: i64) -> string {
+    let fname = slice(fns.names[idx], 0, len(fns.names[idx]));
+    var sig = c_type_name(fns.ret_types[idx]) + " ae_fn_" + slice(fname, 0, len(fname)) + "(";
+    let ps = fns.param_starts[idx];
+    let pc = fns.param_counts[idx];
+    if pc == 0 {
+        sig += "void";
+    } else {
+        var pi = 0;
+        while pi < pc {
+            if pi > 0 { sig += ", "; }
+            let pname = slice(fns.param_names[ps + pi], 0, len(fns.param_names[ps + pi]));
+            sig += c_type_name(fns.param_types[ps + pi]) + " ae_v_" + pname;
+            pi += 1;
+        }
+    }
+    sig += ")";
+    return sig;
+}
+
+fn compile_to_c11(source: &string) -> string {
+    let tk = scan_tokens(source);
+    let fns = collect_functions(source, &tk);
+    var out = c11_preamble();
+
+    // Forward declarations
+    var fi = 0;
+    while fi < len(fns.names) {
+        out += format_fn_sig(&fns, fi) + ";\n";
+        fi += 1;
+    }
+    out += "\n";
+
+    // Function definitions
+    fi = 0;
+    while fi < len(fns.names) {
+        var vnames: Vec[string] = Vec[];
+        var vtypes: Vec[i64] = Vec[];
+        let ps = fns.param_starts[fi];
+        let pc = fns.param_counts[fi];
+        var pi = 0;
+        while pi < pc {
+            push(vnames, slice(fns.param_names[ps + pi], 0, len(fns.param_names[ps + pi])));
+            push(vtypes, fns.param_types[ps + pi]);
+            pi += 1;
+        }
+        let body = emit_block(source, &tk, &fns, &vnames, &vtypes, 0, fns.body_starts[fi]);
+        out += format_fn_sig(&fns, fi) + " {\n" + slice(body.code, 0, len(body.code)) + "}\n\n";
+        fi += 1;
+    }
+
+    // C entry point
+    out += "int main(void) {\n";
+    out += "    ae_fn_main();\n";
+    out += "    return 0;\n";
+    out += "}\n";
+    return out;
+}
+
+// ------------------------------------------------------------------ smoke suite & CLI
+
+fn run_smoke_suite() {
+    let src1 = "fn fib(n: i64) -> i64 {\n    if n <= 1 { return n; }\n    return fib(n - 1) + fib(n - 2);\n}\nfn main() {\n    print(fib(10));\n}\n";
+    let c1 = compile_to_c11(src1);
+    let src2 = "fn main() {\n    var i = 0;\n    var sum = 0;\n    while i < 5 {\n        sum += i;\n        i += 1;\n    }\n    let ok = sum == 10;\n    print(ok);\n    print(\"hi\" + \"!\");\n}\n";
+    let c2 = compile_to_c11(src2);
+
+    if !contains(c1, "#include <stdio.h>") { print("FAIL: missing stdio"); exit(1); }
+    if !contains(c1, "#include <stdint.h>") { print("FAIL: missing stdint"); exit(1); }
+    if !contains(c1, "int64_t ae_fn_fib(int64_t ae_v_n);") { print("FAIL: missing fib forward decl"); exit(1); }
+    if !contains(c1, "ae_print_i64(ae_fn_fib(INT64_C(10)));") { print("FAIL: missing fib call"); exit(1); }
+    if !contains(c2, "ae_print_bool(ae_v_ok);") { print("FAIL: missing bool print"); exit(1); }
+    if !contains(c2, "ae_str_concat(\"hi\", \"!\")") { print("FAIL: missing str concat"); exit(1); }
+    if !contains(c2, "int main(void)") { print("FAIL: missing main"); exit(1); }
+
+    print("selfhost/codegen.ae smoke: 2/2 passed");
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        run_smoke_suite();
+        return;
+    }
+    let path = slice(parts[1], 0, len(parts[1]));
+    let opened = try_read_file(path);
+    var text = "";
+    match opened {
+        ReadResult::Ok(body) => { text = slice(body, 0, len(body)); }
+        ReadResult::Err(reason) => {
+            print(slice(reason, 0, len(reason)));
+            exit(1);
+        }
+    }
+    let c_src = compile_to_c11(text);
+    print(c_src);
+}
