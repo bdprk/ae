@@ -1,0 +1,23 @@
+empty_len=0
+empty_ones=0
+empty_test=false
+init_len=10
+neg_test=false
+oob_test=false
+small_ones=3
+t0=true
+t4=false
+t5=true
+grown_len=126
+grown_ones=5
+t65=true
+t125=true
+after_clear_ones=3
+t5_after=false
+t65_after=false
+and_len=131 ones=2
+and_3=true and_70=true and_130=false
+or_len=131 ones=5
+or_1=true or_2=true or_130=true
+xor_len=131 ones=3
+xor_3=false xor_70=false xor_130=true

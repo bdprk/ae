@@ -1,0 +1,102 @@
+// std/core/priority_queue.ae
+// Keyed (priority: i64, value: i64) binary min-priority queue.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Keyed `(priority, value)` binary min-priority queue.
+pub struct PriorityQueue {
+    priorities: Vec[i64],
+    values: Vec[i64],
+}
+
+/// Create an empty `PriorityQueue`.
+pub fn pq_new() -> PriorityQueue {
+    return PriorityQueue { priorities: Vec[], values: Vec[] };
+}
+
+/// Return the number of entries in `pq`.
+pub fn pq_len(pq: &PriorityQueue) -> i64 {
+    return len(pq.priorities);
+}
+
+/// Return `true` if `pq` contains no entries.
+pub fn pq_is_empty(pq: &PriorityQueue) -> bool {
+    return len(pq.priorities) == 0;
+}
+
+/// Return the smallest priority in `pq` without removing it, or `None` if empty.
+pub fn pq_peek_priority(pq: &PriorityQueue) -> Option[i64] {
+    if len(pq.priorities) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(pq.priorities[0]);
+}
+
+/// Return the value associated with the smallest priority in `pq`, or `None` if empty.
+pub fn pq_peek_value(pq: &PriorityQueue) -> Option[i64] {
+    if len(pq.values) == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(pq.values[0]);
+}
+
+/// Insert `(priority, value)` into `pq`, maintaining the min-heap property on `priority`.
+pub fn pq_push(pq: &mut PriorityQueue, priority: i64, value: i64) {
+    push(pq.priorities, priority);
+    push(pq.values, value);
+    var i = len(pq.priorities) - 1;
+    while i > 0 {
+        let parent = (i - 1) / 2;
+        if pq.priorities[i] < pq.priorities[parent] {
+            let tp = pq.priorities[parent];
+            pq.priorities[parent] = pq.priorities[i];
+            pq.priorities[i] = tp;
+            let tv = pq.values[parent];
+            pq.values[parent] = pq.values[i];
+            pq.values[i] = tv;
+            i = parent;
+        } else {
+            return;
+        }
+    }
+}
+
+/// Remove and return the value with the smallest priority in `pq`, or `None` if empty.
+pub fn pq_pop_value(pq: &mut PriorityQueue) -> Option[i64] {
+    let n = len(pq.priorities);
+    if n == 0 {
+        return Option[i64]::None;
+    }
+    let top_val = pq.values[0];
+    let last_p = pq.priorities[n - 1];
+    let last_v = pq.values[n - 1];
+    pop(pq.priorities);
+    pop(pq.values);
+    let new_n = n - 1;
+    if new_n > 0 {
+        pq.priorities[0] = last_p;
+        pq.values[0] = last_v;
+        var i = 0;
+        while true {
+            let left = 2 * i + 1;
+            let right = 2 * i + 2;
+            var smallest = i;
+            if left < new_n && pq.priorities[left] < pq.priorities[smallest] {
+                smallest = left;
+            }
+            if right < new_n && pq.priorities[right] < pq.priorities[smallest] {
+                smallest = right;
+            }
+            if smallest == i {
+                break;
+            }
+            let tp = pq.priorities[i];
+            pq.priorities[i] = pq.priorities[smallest];
+            pq.priorities[smallest] = tp;
+            let tv = pq.values[i];
+            pq.values[i] = pq.values[smallest];
+            pq.values[smallest] = tv;
+            i = smallest;
+        }
+    }
+    return Option[i64]::Some(top_val);
+}

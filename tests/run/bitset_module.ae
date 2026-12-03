@@ -1,0 +1,68 @@
+// tests/run/bitset_module.ae
+// Acceptance test for std/core/bitset.ae across pure, --legacy, and interp.
+use "../../std/core/bitset.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn main() {
+    var empty = bitset_new(-4);
+    print("empty_len=" + to_string(bitset_len(&empty)));
+    print("empty_ones=" + to_string(bitset_count_ones(&empty)));
+    print("empty_test=" + bool_str(bitset_test(&empty, 0)));
+
+    var bs = bitset_new(10);
+    print("init_len=" + to_string(bitset_len(&bs)));
+    bitset_set(&mut bs, -1);
+    bitset_clear(&mut bs, -1);
+    bitset_clear(&mut bs, 50);
+    print("neg_test=" + bool_str(bitset_test(&bs, -1)));
+    print("oob_test=" + bool_str(bitset_test(&bs, 50)));
+
+    bitset_set(&mut bs, 0);
+    bitset_set(&mut bs, 5);
+    bitset_set(&mut bs, 9);
+    print("small_ones=" + to_string(bitset_count_ones(&bs)));
+    print("t0=" + bool_str(bitset_test(&bs, 0)));
+    print("t4=" + bool_str(bitset_test(&bs, 4)));
+    print("t5=" + bool_str(bitset_test(&bs, 5)));
+
+    bitset_set(&mut bs, 65);
+    bitset_toggle(&mut bs, 125);
+    print("grown_len=" + to_string(bitset_len(&bs)));
+    print("grown_ones=" + to_string(bitset_count_ones(&bs)));
+    print("t65=" + bool_str(bitset_test(&bs, 65)));
+    print("t125=" + bool_str(bitset_test(&bs, 125)));
+
+    bitset_toggle(&mut bs, 5);
+    bitset_clear(&mut bs, 65);
+    print("after_clear_ones=" + to_string(bitset_count_ones(&bs)));
+    print("t5_after=" + bool_str(bitset_test(&bs, 5)));
+    print("t65_after=" + bool_str(bitset_test(&bs, 65)));
+
+    var a = bitset_new(4);
+    bitset_set(&mut a, 1);
+    bitset_set(&mut a, 3);
+    bitset_set(&mut a, 70);
+
+    var b = bitset_new(8);
+    bitset_set(&mut b, 2);
+    bitset_set(&mut b, 3);
+    bitset_set(&mut b, 70);
+    bitset_set(&mut b, 130);
+
+    let c_and = bitset_and(&a, &b);
+    let c_or = bitset_or(&a, &b);
+    let c_xor = bitset_xor(&a, &b);
+
+    print("and_len=" + to_string(bitset_len(&c_and)) + " ones=" + to_string(bitset_count_ones(&c_and)));
+    print("and_3=" + bool_str(bitset_test(&c_and, 3)) + " and_70=" + bool_str(bitset_test(&c_and, 70)) + " and_130=" + bool_str(bitset_test(&c_and, 130)));
+    print("or_len=" + to_string(bitset_len(&c_or)) + " ones=" + to_string(bitset_count_ones(&c_or)));
+    print("or_1=" + bool_str(bitset_test(&c_or, 1)) + " or_2=" + bool_str(bitset_test(&c_or, 2)) + " or_130=" + bool_str(bitset_test(&c_or, 130)));
+    print("xor_len=" + to_string(bitset_len(&c_xor)) + " ones=" + to_string(bitset_count_ones(&c_xor)));
+    print("xor_3=" + bool_str(bitset_test(&c_xor, 3)) + " xor_70=" + bool_str(bitset_test(&c_xor, 70)) + " xor_130=" + bool_str(bitset_test(&c_xor, 130)));
+}
