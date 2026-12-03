@@ -1,0 +1,22 @@
+init_count=0
+init_has_empty_prefix=false
+init_contains_a=false
+count=8
+has_app=true
+has_apple=true
+has_ap=false
+has_ban=false
+has_band=true
+has_cat=false
+prefix_empty=true
+prefix_ap=true
+prefix_app=true
+prefix_ban=true
+prefix_z=false
+w_app: app apple application
+w_ap: app apple application apt
+w_ba: ball banana band bat
+w_z_len=0
+w_all: app apple application apt ball banana band bat
+after_empty_count=9
+contains_empty=true

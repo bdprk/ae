@@ -1,0 +1,25 @@
+count=12
+has_title=true
+has_missing=false
+has_srv_port=true
+title=Aether "Core"
+Config	v1\2
+empty=[]
+hash_in_str=keep # hash
+retries=3
+offset=-42
+enabled=true
+srv.host=127.0.0.1
+srv.port=9090
+srv.tls=false
+flags.zero=0
+flags.plus=7
+flags.beta=true
+mismatch_str=fallback_str
+mismatch_int=999
+mismatch_bool=true
+absent_str=default
+absent_int=123
+absent_bool=false
+empty_count=0
+empty_has=false
