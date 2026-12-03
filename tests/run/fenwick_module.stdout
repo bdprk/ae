@@ -1,0 +1,27 @@
+empty_len=0
+empty_add=false
+empty_pref=0
+empty_range=0
+empty_get=None
+neg_len=0
+init_len=8
+init_sum=0
+oob_add_neg=false
+oob_add_hi=false
+oob_get_neg=None
+oob_get_hi=None
+prefixes: 0 3 4 8 9 14 23 25 31
+pref_neg=0
+pref_clamp=31
+range_0_8=31
+range_2_5=10
+range_5_2=0
+range_3_3=0
+range_clamp=31
+upd_2=true
+upd_5=true
+after_get2=Some(-2)
+after_get5=Some(10)
+after_range_2_6=14
+after_total=26
+gets: Some(3) Some(1) Some(-2) Some(1) Some(5) Some(10) Some(2) Some(6)
