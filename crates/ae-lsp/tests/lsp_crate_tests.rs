@@ -294,8 +294,11 @@ fn position_empty_text_and_range_clamping_roundtrips() {
     let idx = LineIndex::new(text);
     let inverted = Range::new(Position::new(1, 1), Position::new(0, 1));
     assert_eq!(idx.range_to_offsets(text, inverted), 8..8);
+    // Intentional inverted range to verify offsets_to_range clamps without panicking.
+    #[allow(clippy::reversed_empty_ranges)]
+    let inverted_offsets = 6..1;
     assert_eq!(
-        idx.offsets_to_range(text, 6..1),
+        idx.offsets_to_range(text, inverted_offsets),
         Range::new(Position::new(0, 4), Position::new(0, 4))
     );
     // Round-trip every valid char boundary in text.
