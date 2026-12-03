@@ -10,6 +10,7 @@ mod const_fold;
 mod copy_prop;
 mod cse;
 mod dce;
+pub mod inline;
 
 use crate::ir::Body;
 
@@ -19,6 +20,7 @@ pub use const_fold::fold_constants_and_propagate;
 pub use copy_prop::{eliminate_dead_temps, propagate_local_copies};
 pub use cse::eliminate_common_subexpressions;
 pub use dce::eliminate_dead_stores;
+pub use inline::{InlineStats, inline_small_leaf_functions};
 
 /// Summary statistics produced by [`optimize_body`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
