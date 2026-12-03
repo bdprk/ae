@@ -1,0 +1,85 @@
+// tests/run/text_escape_and_flags.ae
+// Acceptance fixture for std/core/{escape,char_escape,flags}.
+
+use "../../std/core/escape.ae";
+use "../../std/core/char_escape.ae";
+use "../../std/core/flags.ae";
+
+fn main() {
+    // 1. ascii_needs_escape & ascii_escape_char
+    let must_escape: Vec[i64] = vec[0, 9, 10, 13, 31, 34, 92];
+    var esc_count = 0;
+    for b in must_escape {
+        assert(ascii_needs_escape(b));
+        esc_count = esc_count + 1;
+    }
+
+    let plain_bytes: Vec[i64] = vec[32, 65, 97, 126];
+    for b in plain_bytes {
+        assert(!ascii_needs_escape(b));
+    }
+
+    assert(ascii_escape_char(10) == 110);
+    assert(ascii_escape_char(13) == 114);
+    assert(ascii_escape_char(9) == 116);
+    assert(ascii_escape_char(34) == 34);
+    assert(ascii_escape_char(92) == 92);
+    assert(ascii_escape_char(31) == 0);
+    assert(ascii_escape_char(65) == 0);
+    print("escape: count=" + to_string(esc_count) + " nl=" + to_string(ascii_escape_char(10)));
+
+    // 2. escape_char_to_byte & is_valid_escape_char + roundtrips
+    let valid_codes: Vec[i64] = vec[110, 114, 116, 92, 34, 48];
+    var valid_count = 0;
+    for c in valid_codes {
+        assert(is_valid_escape_char(c));
+        valid_count = valid_count + 1;
+    }
+    assert(escape_char_to_byte(110) == 10);
+    assert(escape_char_to_byte(114) == 13);
+    assert(escape_char_to_byte(116) == 9);
+    assert(escape_char_to_byte(92) == 92);
+    assert(escape_char_to_byte(34) == 34);
+    assert(escape_char_to_byte(48) == 0);
+
+    let invalid_codes: Vec[i64] = vec[0, 65, 120];
+    for c in invalid_codes {
+        assert(!is_valid_escape_char(c));
+        assert(escape_char_to_byte(c) == -1);
+    }
+
+    let roundtrip_bytes: Vec[i64] = vec[9, 10, 13, 34, 92];
+    for b in roundtrip_bytes {
+        let esc = ascii_escape_char(b);
+        assert(is_valid_escape_char(esc));
+        assert(escape_char_to_byte(esc) == b);
+    }
+    print("char_escape: valid=" + to_string(valid_count) + " bad=" + to_string(escape_char_to_byte(120)));
+
+    // 3. Bitmask flag operations
+    assert(bitmask_raw(bitmask_new(0)) == 0);
+    assert(!bitmask_has_flag(bitmask_new(0), 1));
+    assert(!bitmask_has_flag(bitmask_new(0), 4));
+
+    let raw13 = bitmask_raw(bitmask_new(13));
+    assert(raw13 == 13);
+    assert(bitmask_has_flag(bitmask_new(13), 1));
+    assert(!bitmask_has_flag(bitmask_new(13), 2));
+    assert(bitmask_has_flag(bitmask_new(13), 4));
+    assert(bitmask_has_flag(bitmask_new(13), 8));
+    assert(!bitmask_has_flag(bitmask_new(13), 16));
+
+    assert(bitmask_has_flag(bitmask_new(1024), 1024));
+    assert(!bitmask_has_flag(bitmask_new(1024), 512));
+
+    var flag_map: Map[string, i64] = map_new();
+    flag_map["read"] = 1;
+    flag_map["write"] = 0;
+    flag_map["exec"] = 1;
+    assert(len(flag_map) == 3);
+    match map_get(flag_map, "exec") {
+        IntResult::Ok(v) => { assert(v == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    print("flags: raw=" + to_string(raw13) + " map_len=" + to_string(len(flag_map)));
+}

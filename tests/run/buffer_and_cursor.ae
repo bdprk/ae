@@ -1,0 +1,80 @@
+// tests/run/buffer_and_cursor.ae
+// Acceptance fixture for std/core/{buffer,cursor,counter}.
+
+use "../../std/core/buffer.ae";
+use "../../std/core/cursor.ae";
+use "../../std/core/counter.ae";
+
+fn main() {
+    // 1. FixedBuffer: creation, remaining space, full and over-capacity edges
+    assert(buffer_remaining(buffer_create(64)) == 64);
+    assert(!buffer_is_full(buffer_create(64)));
+    assert(buffer_remaining(buffer_create(0)) == 0);
+    assert(buffer_is_full(buffer_create(0)));
+
+    let rem_partial = buffer_remaining(FixedBuffer { capacity: 64, size: 24 });
+    assert(rem_partial == 40);
+    assert(!buffer_is_full(FixedBuffer { capacity: 64, size: 24 }));
+    assert(buffer_remaining(FixedBuffer { capacity: 64, size: 64 }) == 0);
+    assert(buffer_is_full(FixedBuffer { capacity: 64, size: 64 }));
+    let rem_over = buffer_remaining(FixedBuffer { capacity: 64, size: 80 });
+    assert(rem_over == -16);
+    assert(buffer_is_full(FixedBuffer { capacity: 64, size: 80 }));
+    print("buffer: rem=" + to_string(rem_partial) + " over=" + to_string(rem_over));
+
+    // 2. BufferCursor: clamping, advance, remaining, and reset
+    let neg_lim = cursor_new(-5);
+    assert(cursor_limit(neg_lim) == 0);
+    assert(cursor_pos(cursor_new(-5)) == 0);
+    assert(cursor_remaining(cursor_new(-5)) == 0);
+    assert(!cursor_has_remaining(cursor_new(-5)));
+
+    let c0 = cursor_new(100);
+    assert(cursor_limit(c0) == 100);
+    let c1 = cursor_advance(cursor_new(100), 35);
+    let pos1 = cursor_pos(c1);
+    assert(pos1 == 35);
+    assert(cursor_remaining(BufferCursor { pos: 35, limit: 100 }) == 65);
+    assert(cursor_has_remaining(BufferCursor { pos: 35, limit: 100 }));
+
+    // Negative advance clamps to 0; over-limit advance clamps to limit
+    let c_back = cursor_advance(BufferCursor { pos: 35, limit: 100 }, -100);
+    assert(cursor_pos(c_back) == 0);
+    let c_end = cursor_advance(BufferCursor { pos: 35, limit: 100 }, 200);
+    let pos_end = cursor_pos(c_end);
+    assert(pos_end == 100);
+    assert(!cursor_has_remaining(BufferCursor { pos: 100, limit: 100 }));
+    assert(cursor_remaining(BufferCursor { pos: 120, limit: 100 }) == 0);
+
+    let c_rst = cursor_reset(BufferCursor { pos: 100, limit: 100 });
+    assert(cursor_pos(c_rst) == 0);
+    assert(cursor_limit(BufferCursor { pos: 0, limit: 100 }) == 100);
+    print("cursor: pos1=" + to_string(pos1) + " end=" + to_string(pos_end));
+
+    // 3. EventCounter: empty div-by-zero guard, success/error recording, permille
+    assert(event_counter_total(event_counter_new()) == 0);
+    assert(event_counter_errors(event_counter_new()) == 0);
+    assert(event_counter_error_rate_permille(event_counter_new()) == 0);
+
+    var ec = event_counter_new();
+    let outcomes: Vec[i64] = vec[1, 1, 1, 0, 1, 1, 1, 1];
+    for ok in outcomes {
+        if ok == 1 {
+            let next_ec = event_counter_record_success(ec);
+            ec = next_ec;
+        } else {
+            let next_ec = event_counter_record_error(ec);
+            ec = next_ec;
+        }
+    }
+    let total = event_counter_total(ec);
+    let errors = event_counter_errors(EventCounter { total: total, errors: 1 });
+    let rate = event_counter_error_rate_permille(EventCounter { total: total, errors: errors });
+    assert(total == 8);
+    assert(errors == 1);
+    assert(rate == 125);
+
+    let all_err = event_counter_record_error(event_counter_record_error(event_counter_new()));
+    assert(event_counter_error_rate_permille(all_err) == 1000);
+    print("counter: total=" + to_string(total) + " err=" + to_string(errors) + " permille=" + to_string(rate));
+}
