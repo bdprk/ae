@@ -1,0 +1,4 @@
+arena: rem=56
+budget: rem=1024 over=0
+bitwise: 48,252,204
+endian: le=(52,18) be=(18,52)

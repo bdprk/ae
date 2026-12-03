@@ -1,0 +1,111 @@
+// tests/run/arena_and_bits.ae
+// Acceptance fixture for std/core/{arena,arena_budget,bitwise,endian,endian_safe}.
+
+use "../../std/core/arena.ae";
+use "../../std/core/arena_budget.ae";
+use "../../std/core/bitwise.ae";
+use "../../std/core/endian.ae";
+use "../../std/core/endian_safe.ae";
+
+fn and_of[T: BitAnd](a: T, b: T) -> T {
+    return bit_and(a, b);
+}
+
+fn or_of[T: BitOr](a: T, b: T) -> T {
+    return bit_or(a, b);
+}
+
+fn xor_of[T: BitXor](a: T, b: T) -> T {
+    return bit_xor(a, b);
+}
+
+fn main() {
+    // 1. ArenaChunk: normal + boundary space checks
+    assert(arena_chunk_remaining(arena_chunk_new(256)) == 256);
+    assert(arena_chunk_has_space(arena_chunk_new(256), 0));
+    assert(arena_chunk_has_space(arena_chunk_new(256), 256));
+    assert(!arena_chunk_has_space(arena_chunk_new(256), 257));
+
+    assert(arena_chunk_remaining(ArenaChunk { offset: 200, limit: 256 }) == 56);
+    assert(arena_chunk_has_space(ArenaChunk { offset: 200, limit: 256 }, 56));
+    assert(!arena_chunk_has_space(ArenaChunk { offset: 200, limit: 256 }, 57));
+    let rem_partial = arena_chunk_remaining(ArenaChunk { offset: 200, limit: 256 });
+    print("arena: rem=" + to_string(rem_partial));
+
+    // 2. MemoryBudget: allocation, over-budget edge, and clamped free
+    assert(memory_budget_limit(memory_budget_new(1024)) == 1024);
+    assert(memory_budget_allocated(memory_budget_new(1024)) == 0);
+    assert(memory_budget_remaining(memory_budget_new(1024)) == 1024);
+    assert(memory_budget_can_allocate(memory_budget_new(1024), 512));
+
+    let b_alloc = memory_budget_record_alloc(memory_budget_new(1024), 700);
+    assert(memory_budget_allocated(b_alloc) == 700);
+    assert(memory_budget_remaining(MemoryBudget { limit_bytes: 1024, allocated_bytes: 700 }) == 324);
+    assert(!memory_budget_can_allocate(MemoryBudget { limit_bytes: 1024, allocated_bytes: 700 }, 325));
+    assert(memory_budget_can_allocate(MemoryBudget { limit_bytes: 1024, allocated_bytes: 700 }, 324));
+
+    // Freeing more than allocated clamps to 0
+    let b_freed = memory_budget_record_free(MemoryBudget { limit_bytes: 1024, allocated_bytes: 700 }, 999);
+    assert(memory_budget_allocated(b_freed) == 0);
+    let rem_freed = memory_budget_remaining(MemoryBudget { limit_bytes: 1024, allocated_bytes: 0 });
+    assert(rem_freed == 1024);
+
+    // Over-limit edge clamps remaining to 0
+    let over = memory_budget_record_alloc(memory_budget_new(1024), 1200);
+    let rem_over = memory_budget_remaining(over);
+    assert(rem_over == 0);
+    print("budget: rem=" + to_string(rem_freed) + " over=" + to_string(rem_over));
+
+    // 3. Bitwise traits on i64 and bool
+    let pairs: Vec[i64] = vec[240, 60, 0, -1];
+    let a = pairs[0];
+    let b = pairs[1];
+    let and_ab = and_of[i64](a, b);
+    let or_ab = or_of[i64](a, b);
+    let xor_ab = xor_of[i64](a, b);
+    assert(and_ab == 48);
+    assert(or_ab == 252);
+    assert(xor_ab == 204);
+    assert(and_of[i64](pairs[2], pairs[3]) == 0);
+    assert(or_of[bool](false, true));
+    assert(!or_of[bool](false, false));
+    print("bitwise: " + to_string(and_ab) + "," + to_string(or_ab) + "," + to_string(xor_ab));
+
+    // 4. Endianness & endian_safe U16 roundtrips
+    assert(endian_is_native_little());
+    let native_e = Endianness::Little;
+    let net_e = Endianness::Big;
+    assert(swap_bytes_i64(42) == 42);
+    var labels: Map[string, i64] = map_new();
+    match native_e {
+        Endianness::Little => { labels["le"] = 1; }
+        Endianness::Big => { labels["le"] = 0; }
+    }
+    match net_e {
+        Endianness::Little => { labels["be"] = 0; }
+        Endianness::Big => { labels["be"] = 1; }
+    }
+    assert(len(labels) == 2);
+    match map_get(labels, "le") {
+        IntResult::Ok(v) => { assert(v == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match map_get(labels, "be") {
+        IntResult::Ok(v) => { assert(v == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
+
+    // 4660 (0x1234) -> LE (52, 18), BE (18, 52); edge values 0 and 65535
+    let val = 4660;
+    let le0 = u16_bytes_b0(u16_to_le_bytes(val));
+    let le1 = u16_bytes_b1(u16_to_le_bytes(val));
+    let be0 = u16_bytes_b0(u16_to_be_bytes(val));
+    let be1 = u16_bytes_b1(u16_to_be_bytes(val));
+    assert(le0 == 52 && le1 == 18);
+    assert(be0 == 18 && be1 == 52);
+    assert(u16_from_le_bytes(le0, le1) == val);
+    assert(u16_from_be_bytes(be0, be1) == val);
+    assert(u16_from_le_bytes(u16_bytes_b0(u16_to_le_bytes(0)), u16_bytes_b1(u16_to_le_bytes(0))) == 0);
+    assert(u16_from_be_bytes(u16_bytes_b0(u16_to_be_bytes(65535)), u16_bytes_b1(u16_to_be_bytes(65535))) == 65535);
+    print("endian: le=(" + to_string(le0) + "," + to_string(le1) + ") be=(" + to_string(be0) + "," + to_string(be1) + ")");
+}

@@ -1,0 +1,85 @@
+// tests/run/bloom_and_checksum.ae
+// Acceptance fixture for std/core/{bloom,checksum,crc16}.
+
+use "../../std/core/bloom.ae";
+use "../../std/core/checksum.ae";
+use "../../std/core/crc16.ae";
+
+fn main() {
+    // 1. BloomFilter64: empty, set/check, idempotence, and out-of-range edges
+    assert(bloom_filter64_is_empty(bloom_filter64_new()));
+    assert(bloom_filter64_bits(bloom_filter64_new()) == 0);
+
+    var bf = bloom_filter64_new();
+    let indices: Vec[i64] = vec[0, 3, 10, 61];
+    var i = 0;
+    while i < len(indices) {
+        let next_bf = bloom_filter64_set_bit(bf, indices[i]);
+        bf = next_bf;
+        i = i + 1;
+    }
+
+    // Re-setting an already-set bit is idempotent
+    let bits_before = bloom_filter64_bits(bf);
+    let bf_dup = bloom_filter64_set_bit(BloomFilter64 { bits: bits_before }, 3);
+    let bits_after = bloom_filter64_bits(bf_dup);
+    assert(bits_before == bits_after);
+    assert(!bloom_filter64_is_empty(BloomFilter64 { bits: bits_after }));
+
+    // Check set bits, unset bit, and out-of-range edges (-1, 62, 100)
+    assert(bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 0));
+    assert(bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 3));
+    assert(bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 10));
+    assert(bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 61));
+    assert(!bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 4));
+    assert(!bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, -1));
+    assert(!bloom_filter64_check_bit(BloomFilter64 { bits: bits_after }, 62));
+
+    let bf_oob = bloom_filter64_set_bit(BloomFilter64 { bits: bits_after }, 62);
+    assert(bloom_filter64_bits(bf_oob) == bits_after);
+    let bf_neg = bloom_filter64_set_bit(BloomFilter64 { bits: bits_after }, -1);
+    assert(bloom_filter64_bits(bf_neg) == bits_after);
+    print("bloom: bits=" + to_string(bits_after));
+
+    // 2. ChecksumAcc (Fletcher-16): empty, multi-byte stream, and mod-255 edge
+    assert(checksum_digest(checksum_new()) == 0);
+    let payload: Vec[i64] = vec[65, 66, 67];
+    var acc = checksum_new();
+    var j = 0;
+    while j < len(payload) {
+        let next_acc = checksum_update(acc, payload[j]);
+        acc = next_acc;
+        j = j + 1;
+    }
+    let d1 = checksum_digest(acc);
+    // sum1 = (65+66+67)%255 = 198, sum2 = (65+131+198)%255 = 394%255 = 139 -> 139*256 + 198 = 35782
+    assert(d1 == 35782);
+
+    // Updating with 255 wraps mod 255 to 0 for sum1, and 0 leaves sum1 unchanged
+    let acc255 = checksum_update(checksum_new(), 255);
+    assert(checksum_digest(acc255) == 0);
+    let acc0 = checksum_update(ChecksumAcc { sum1: 10, sum2: 20 }, 0);
+    // sum1 = 10, sum2 = (20+10)%255 = 30 -> 30*256 + 10 = 7690
+    let d_zero = checksum_digest(acc0);
+    assert(d_zero == 7690);
+    print("checksum: d1=" + to_string(d1) + " d_zero=" + to_string(d_zero));
+
+    // 3. CRC-16: zero edge, multi-byte stream, and non-zero seed
+    assert(crc16_update_byte(0, 0) == 0);
+    let msg: Vec[i64] = vec[49, 50, 51, 52];
+    var crc_zero = 0;
+    var crc_ffff = 65535;
+    var k = 0;
+    while k < len(msg) {
+        crc_zero = crc16_update_byte(crc_zero, msg[k]);
+        crc_ffff = crc16_update_byte(crc_ffff, msg[k]);
+        k = k + 1;
+    }
+    var digests: Map[string, i64] = map_new();
+    digests["z"] = crc_zero;
+    digests["f"] = crc_ffff;
+    assert(len(digests) == 2);
+    assert(crc_zero != crc_ffff);
+    assert(crc16_update_byte(65535, 255) >= 0 && crc16_update_byte(65535, 255) < 65536);
+    print("crc16: z=" + to_string(crc_zero) + " f=" + to_string(crc_ffff));
+}
