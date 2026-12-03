@@ -222,3 +222,104 @@ fn ae_backend_env_selects_pure_and_legacy_overrides_it() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ae_build_shared_pure_omits_main_wrapper_and_caches_separately() {
+    let dir = temp_dir("shared-pure");
+    let cache = dir.join("cache");
+    let source = dir.join("lib.ae");
+    fs::write(
+        &source,
+        "#[no_mangle]\npub extern \"C\" fn pure_add(a: i64, b: i64) -> i64 { return a + b; }\nfn main() { print(pure_add(1, 2)); }\n",
+    )
+    .unwrap();
+
+    // First build as executable with `--pure`: misses `"pure"` cache.
+    let exe_out = dir.join(if cfg!(windows) { "prog.exe" } else { "prog" });
+    let exe_build = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .arg("build")
+        .arg(&source)
+        .arg("-o")
+        .arg(&exe_out)
+        .arg("--pure")
+        .output()
+        .unwrap();
+    let exe_err = String::from_utf8_lossy(&exe_build.stderr);
+    assert!(exe_build.status.success(), "exe build failed: {exe_err}");
+    assert!(
+        exe_err.contains("ae frontend-cache: miss"),
+        "expected cache miss on initial exe build, got: {exe_err}"
+    );
+
+    // Building the same source with `--shared --pure` must NOT hit the `"pure"` executable cache.
+    let artifact_name = if cfg!(windows) { "libpure1.dll" } else { "libpure1.so" };
+    let shared1 = dir.join(artifact_name);
+    let shared_first = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .arg("build")
+        .arg("--shared")
+        .arg("--pure")
+        .arg(&source)
+        .arg("-o")
+        .arg(&shared1)
+        .output()
+        .unwrap();
+    let shared_first_err = String::from_utf8_lossy(&shared_first.stderr);
+    assert!(shared_first.status.success(), "shared build failed: {shared_first_err}");
+    assert!(
+        shared_first_err.contains("ae frontend-cache: miss"),
+        "expected cache miss on initial --shared --pure build, got: {shared_first_err}"
+    );
+    assert!(shared1.is_file(), "shared artifact missing: {}", shared1.display());
+
+    // Repeat `ae build --shared --pure` hits the `"pure-shared"` cache.
+    let artifact2_name = if cfg!(windows) { "libpure2.dll" } else { "libpure2.so" };
+    let shared2 = dir.join(artifact2_name);
+    let shared_second = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .env("AE_TIMINGS", "1")
+        .arg("build")
+        .arg("--shared")
+        .arg("--pure")
+        .arg(&source)
+        .arg("-o")
+        .arg(&shared2)
+        .output()
+        .unwrap();
+    let shared_second_err = String::from_utf8_lossy(&shared_second.stderr);
+    assert!(shared_second.status.success(), "repeat shared build failed: {shared_second_err}");
+    assert!(
+        shared_second_err.contains("ae frontend-cache: hit"),
+        "expected cache hit on repeat --shared --pure build, got: {shared_second_err}"
+    );
+
+    // Link a C host with its own `main()` against the shared library to prove no duplicate `main()`.
+    let host_c = dir.join("host.c");
+    fs::write(
+        &host_c,
+        "#include <stdint.h>\n#include <stdio.h>\nextern int64_t pure_add(int64_t a, int64_t b);\nint main(void) { printf(\"%lld\\n\", (long long)pure_add(20, 22)); return 0; }\n",
+    )
+    .unwrap();
+    let cc = std::env::var_os("AE_CC").unwrap_or_else(|| "gcc".into());
+    let host_exe = dir.join(if cfg!(windows) { "host.exe" } else { "host" });
+    let mut compile = Command::new(&cc);
+    compile.current_dir(&dir).arg("-std=c11").arg("host.c").arg(artifact2_name);
+    if !cfg!(windows) {
+        compile.arg("-Wl,-rpath,$ORIGIN");
+    }
+    compile.arg("-o").arg(&host_exe);
+    let compiled = compile.output().unwrap();
+    assert!(
+        compiled.status.success(),
+        "host compile failed: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    let run = Command::new(&host_exe).output().unwrap();
+    assert!(run.status.success(), "host run failed: {}", String::from_utf8_lossy(&run.stderr));
+    assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "42");
+
+    let _ = fs::remove_dir_all(&dir);
+}
