@@ -11,6 +11,7 @@ mod place;
 mod stmt;
 mod types;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ae_mir::{Body, format_body, validate};
@@ -58,9 +59,34 @@ pub fn compile_path_pure_mir_tracked_with_imports(
     Ok(TrackedPureMir { bodies, units })
 }
 
-fn optimize_and_check_bodies(bodies: &mut [Body]) -> Result<(), String> {
-    for body in bodies {
+fn optimize_and_check_bodies(bodies: &mut Vec<Body>) -> Result<(), String> {
+    for body in bodies.iter_mut() {
         ae_mir::opt::optimize_body(body);
+    }
+
+    if bodies.len() > 1 {
+        let unique_names: BTreeSet<&str> = bodies.iter().map(|b| b.name.as_str()).collect();
+        if unique_names.len() == bodies.len() {
+            let order: Vec<String> = bodies.iter().map(|b| b.name.clone()).collect();
+            let mut body_map = BTreeMap::new();
+            for body in bodies.drain(..) {
+                body_map.insert(body.name.clone(), body);
+            }
+            let inline_stats = ae_mir::opt::inline_small_leaf_functions(&mut body_map);
+            for name in order {
+                if let Some(body) = body_map.remove(&name) {
+                    bodies.push(body);
+                }
+            }
+            if inline_stats.calls_inlined > 0 {
+                for body in bodies.iter_mut() {
+                    ae_mir::opt::optimize_body(body);
+                }
+            }
+        }
+    }
+
+    for body in bodies.iter() {
         if let Err(errors) = validate(body) {
             let formatted = errors
                 .iter()

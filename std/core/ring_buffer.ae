@@ -1,0 +1,90 @@
+// std/core/ring_buffer.ae
+// Fixed-capacity circular ring buffer over i64 with wrap-around indexing.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Fixed-capacity circular ring buffer storing `i64` values.
+pub struct RingBuffer {
+    data: Vec[i64],
+    head: i64,
+    tail: i64,
+    len: i64,
+    cap: i64,
+}
+
+/// Create an empty `RingBuffer` with the given `capacity` (clamped to >= 0).
+pub fn ring_new(capacity: i64) -> RingBuffer {
+    var cap = capacity;
+    if cap < 0 {
+        cap = 0;
+    }
+    var rb = RingBuffer {
+        data: vec[],
+        head: 0,
+        tail: 0,
+        len: 0,
+        cap: cap,
+    };
+    var i = 0;
+    while i < cap {
+        push(rb.data, 0);
+        i += 1;
+    }
+    return rb;
+}
+
+/// Push `val` to the back of `rb`. Returns `false` if `rb` is full.
+pub fn ring_push(rb: &mut RingBuffer, val: i64) -> bool {
+    if rb.len >= rb.cap {
+        return false;
+    }
+    rb.data[rb.tail] = val;
+    rb.tail = (rb.tail + 1) % rb.cap;
+    rb.len += 1;
+    return true;
+}
+
+/// Remove and return the front element of `rb`, or `None` if empty.
+pub fn ring_pop(rb: &mut RingBuffer) -> Option[i64] {
+    if rb.len == 0 {
+        return Option[i64]::None;
+    }
+    let val = rb.data[rb.head];
+    rb.head = (rb.head + 1) % rb.cap;
+    rb.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Return the front element of `rb` without removing it, or `None` if empty.
+pub fn ring_peek(rb: &RingBuffer) -> Option[i64] {
+    if rb.len == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(rb.data[rb.head]);
+}
+
+/// Return the number of elements currently stored in `rb`.
+pub fn ring_len(rb: &RingBuffer) -> i64 {
+    return rb.len;
+}
+
+/// Return the maximum capacity of `rb`.
+pub fn ring_capacity(rb: &RingBuffer) -> i64 {
+    return rb.cap;
+}
+
+/// Return `true` if `rb` contains no elements.
+pub fn ring_is_empty(rb: &RingBuffer) -> bool {
+    return rb.len == 0;
+}
+
+/// Return `true` if `rb` has reached its capacity.
+pub fn ring_is_full(rb: &RingBuffer) -> bool {
+    return rb.len >= rb.cap;
+}
+
+/// Remove all elements from `rb`, resetting it to empty while keeping its capacity.
+pub fn ring_clear(rb: &mut RingBuffer) {
+    rb.head = 0;
+    rb.tail = 0;
+    rb.len = 0;
+}
