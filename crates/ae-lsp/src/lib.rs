@@ -12,6 +12,7 @@ pub mod lifecycle;
 pub mod nav;
 pub mod position;
 pub mod refactor;
+pub mod server;
 pub mod session;
 mod session_types;
 pub mod symbols;
@@ -25,6 +26,7 @@ pub use position::{LineIndex, Position, Range};
 pub use refactor::{
     is_valid_identifier_name, prepare_rename_json, rename_json, workspace_symbols_json,
 };
+pub use server::{ServerStats, serve_stdio};
 pub use session::{
     CancelToken, LspDiagnostic, LspDocumentSymbol, LspSession, LspSymbolKind, SessionError,
     TextDocumentContentChangeEvent,
