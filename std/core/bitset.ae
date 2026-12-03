@@ -1,0 +1,152 @@
+// std/core/bitset.ae
+// Growable bitset backed by 60-bit words in Vec[i64].
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Growable bitset storing bits in 60-bit `i64` words.
+pub struct BitSet {
+    words: Vec[i64],
+    num_bits: i64,
+}
+
+fn bitset_binop(a: &BitSet, b: &BitSet, op: i64) -> BitSet {
+    var max_bits = a.num_bits;
+    if b.num_bits > max_bits {
+        max_bits = b.num_bits;
+    }
+    var out = bitset_new(max_bits);
+    let num_words = len(out.words);
+    let a_words = len(a.words);
+    let b_words = len(b.words);
+    var i = 0;
+    while i < num_words {
+        var wa = 0;
+        if i < a_words {
+            wa = a.words[i];
+        }
+        var wb = 0;
+        if i < b_words {
+            wb = b.words[i];
+        }
+        if op == 0 {
+            out.words[i] = wa &wb;
+        } else if op == 1 {
+            out.words[i] = wa | wb;
+        } else {
+            out.words[i] = wa ^ wb;
+        }
+        i += 1;
+    }
+    return out;
+}
+
+/// Create a `BitSet` with `num_bits` bits initialized to zero (clamped to >= 0).
+pub fn bitset_new(num_bits: i64) -> BitSet {
+    var n = num_bits;
+    if n < 0 {
+        n = 0;
+    }
+    let num_words = (n + 59) / 60;
+    var bs = BitSet { words: vec[], num_bits: n };
+    var i = 0;
+    while i < num_words {
+        push(bs.words, 0);
+        i += 1;
+    }
+    return bs;
+}
+
+/// Return the logical bit length of `bs`.
+pub fn bitset_len(bs: &BitSet) -> i64 {
+    return bs.num_bits;
+}
+
+/// Set bit `idx` to `1`, growing `bs` if `idx >= bitset_len(bs)`. Negative indices are ignored.
+pub fn bitset_set(bs: &mut BitSet, idx: i64) {
+    if idx < 0 {
+        return;
+    }
+    if idx + 1 > bs.num_bits {
+        bs.num_bits = idx + 1;
+        let needed = (bs.num_bits + 59) / 60;
+        while len(bs.words) < needed {
+            push(bs.words, 0);
+        }
+    }
+    let word_idx = idx / 60;
+    let bit_pos = idx % 60;
+    let mask = 1 << bit_pos;
+    bs.words[word_idx] = bs.words[word_idx] | mask;
+}
+
+/// Clear bit `idx` to `0`. Out-of-bounds indices are ignored.
+pub fn bitset_clear(bs: &mut BitSet, idx: i64) {
+    if idx < 0 || idx >= bs.num_bits {
+        return;
+    }
+    let word_idx = idx / 60;
+    let bit_pos = idx % 60;
+    let mask = 1 << bit_pos;
+    if (bs.words[word_idx] &mask) != 0 {
+        bs.words[word_idx] = bs.words[word_idx] ^ mask;
+    }
+}
+
+/// Return `true` if bit `idx` is set, or `false` if unset or out of bounds.
+pub fn bitset_test(bs: &BitSet, idx: i64) -> bool {
+    if idx < 0 || idx >= bs.num_bits {
+        return false;
+    }
+    let word_idx = idx / 60;
+    let bit_pos = idx % 60;
+    let mask = 1 << bit_pos;
+    return (bs.words[word_idx] &mask) != 0;
+}
+
+/// Flip bit `idx`, growing `bs` if `idx >= bitset_len(bs)`. Negative indices are ignored.
+pub fn bitset_toggle(bs: &mut BitSet, idx: i64) {
+    if idx < 0 {
+        return;
+    }
+    if idx + 1 > bs.num_bits {
+        bs.num_bits = idx + 1;
+        let needed = (bs.num_bits + 59) / 60;
+        while len(bs.words) < needed {
+            push(bs.words, 0);
+        }
+    }
+    let word_idx = idx / 60;
+    let bit_pos = idx % 60;
+    let mask = 1 << bit_pos;
+    bs.words[word_idx] = bs.words[word_idx] ^ mask;
+}
+
+/// Return the total number of set bits in `bs`.
+pub fn bitset_count_ones(bs: &BitSet) -> i64 {
+    var count = 0;
+    let n = len(bs.words);
+    var i = 0;
+    while i < n {
+        var w = bs.words[i];
+        while w != 0 {
+            w = w &(w - 1);
+            count += 1;
+        }
+        i += 1;
+    }
+    return count;
+}
+
+/// Return a new `BitSet` containing the bitwise AND of `a` and `b`.
+pub fn bitset_and(a: &BitSet, b: &BitSet) -> BitSet {
+    return bitset_binop(a, b, 0);
+}
+
+/// Return a new `BitSet` containing the bitwise OR of `a` and `b`.
+pub fn bitset_or(a: &BitSet, b: &BitSet) -> BitSet {
+    return bitset_binop(a, b, 1);
+}
+
+/// Return a new `BitSet` containing the bitwise XOR of `a` and `b`.
+pub fn bitset_xor(a: &BitSet, b: &BitSet) -> BitSet {
+    return bitset_binop(a, b, 2);
+}

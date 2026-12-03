@@ -1,0 +1,58 @@
+// tests/run/rational_module.ae
+// Acceptance test for std/core/rational.ae across pure, --legacy, and interp.
+use "../../std/core/rational.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn rat_str(r: &Rational) -> string {
+    return to_string(rat_num(r)) + "/" + to_string(rat_den(r));
+}
+
+fn main() {
+    let z1 = rat_new(0, 7);
+    let z2 = rat_new(0, -5);
+    print("z1=" + rat_str(&z1) + " z2=" + rat_str(&z2) + " eq=" + bool_str(rat_eq(&z1, &z2)));
+
+    let r1 = rat_new(6, -8);
+    let r2 = rat_new(-9, -12);
+    let r3 = rat_from_int(5);
+    print("r1=" + rat_str(&r1) + " r2=" + rat_str(&r2) + " r3=" + rat_str(&r3));
+
+    let a = rat_new(1, 2);
+    let b = rat_new(1, 3);
+    let c = rat_new(2, 6);
+    print("b_eq_c=" + bool_str(rat_eq(&b, &c)));
+    print("a_eq_b=" + bool_str(rat_eq(&a, &b)));
+
+    let s_add = rat_add(&a, &b);
+    let s_sub = rat_sub(&a, &b);
+    let s_sub_neg = rat_sub(&b, &a);
+    let m1 = rat_new(3, 4);
+    let m2 = rat_new(8, 9);
+    let s_mul = rat_mul(&m1, &m2);
+    let d2 = rat_new(-9, 8);
+    let s_div = rat_div(&m1, &d2);
+    let s_neg = rat_neg(&r1);
+    print("add=" + rat_str(&s_add));
+    print("sub=" + rat_str(&s_sub));
+    print("sub_neg=" + rat_str(&s_sub_neg));
+    print("mul=" + rat_str(&s_mul));
+    print("div=" + rat_str(&s_div));
+    print("neg=" + rat_str(&s_neg));
+
+    print("cmp_gt=" + to_string(rat_cmp(&a, &b)));
+    print("cmp_lt=" + to_string(rat_cmp(&b, &a)));
+    print("cmp_eq=" + to_string(rat_cmp(&b, &c)));
+    let n1 = rat_new(-2, 3);
+    let n2 = rat_new(-1, 2);
+    print("cmp_neg=" + to_string(rat_cmp(&n1, &n2)));
+
+    let x1 = rat_new(1, 6);
+    let sum = rat_add(&x1, &b);
+    print("half_check=" + bool_str(rat_eq(&sum, &a)));
+}
