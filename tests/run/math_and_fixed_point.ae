@@ -1,0 +1,77 @@
+// tests/run/math_and_fixed_point.ae
+// Acceptance fixture for std/core/{fixed_point,clz_ctz,exponential_decay}.
+
+use "../../std/core/fixed_point.ae";
+use "../../std/core/clz_ctz.ae";
+use "../../std/core/exponential_decay.ae";
+
+fn main() {
+    // 1. Fixed16: integer conversions, arithmetic, fractional and negative cases
+    assert(fixed16_to_int(fixed16_from_int(0)) == 0);
+    assert(fixed16_to_int(fixed16_from_int(7)) == 7);
+    assert(fixed16_to_int(fixed16_from_int(-5)) == -5);
+
+    let sum = fixed16_add(fixed16_from_int(3), fixed16_from_int(4));
+    assert(fixed16_to_int(sum) == 7);
+    let diff = fixed16_sub(fixed16_from_int(10), fixed16_from_int(3));
+    assert(fixed16_to_int(diff) == 7);
+    let prod = fixed16_mul(fixed16_from_int(6), fixed16_from_int(7));
+    let prod_val = fixed16_to_int(prod);
+    assert(prod_val == 42);
+
+    let neg_prod = fixed16_mul(fixed16_from_int(-3), fixed16_from_int(4));
+    let neg_val = fixed16_to_int(neg_prod);
+    assert(neg_val == -12);
+
+    // Fractional Q16.16: 1.5 * 2.0 = 3.0, and 0.5 + 0.5 = 1.0
+    let frac_mul = fixed16_mul(Fixed16 { raw: 98304 }, Fixed16 { raw: 131072 });
+    let frac_mul_i = fixed16_to_int(frac_mul);
+    assert(frac_mul_i == 3);
+    let half_sum = fixed16_add(Fixed16 { raw: 32768 }, Fixed16 { raw: 32768 });
+    assert(fixed16_to_int(half_sum) == 1);
+    print("fixed16: prod=" + to_string(prod_val) + " neg=" + to_string(neg_val) + " frac=" + to_string(frac_mul_i));
+
+    // 2. count_leading_zeros_i64 / count_trailing_zeros_i64
+    let edge_inputs: Vec[i64] = vec[0, -1, -42];
+    for x in edge_inputs {
+        assert(count_leading_zeros_i64(x) == 64);
+        assert(count_trailing_zeros_i64(x) == 64);
+    }
+
+    assert(count_leading_zeros_i64(1) == 61);
+    assert(count_trailing_zeros_i64(1) == 0);
+    assert(count_leading_zeros_i64(8) == 58);
+    assert(count_trailing_zeros_i64(8) == 3);
+    assert(count_leading_zeros_i64(1024) == 51);
+    assert(count_trailing_zeros_i64(1024) == 10);
+    assert(count_leading_zeros_i64(2305843009213693952) == 0);
+    assert(count_trailing_zeros_i64(2305843009213693952) == 61);
+
+    let clz_12 = count_leading_zeros_i64(12);
+    let ctz_12 = count_trailing_zeros_i64(12);
+    assert(clz_12 == 58);
+    assert(ctz_12 == 2);
+    print("bits12: clz=" + to_string(clz_12) + " ctz=" + to_string(ctz_12));
+
+    // 3. EmaEstimator: alpha clamping, cold start, and decay updates
+    assert(ema_value(ema_new(50)) == 0);
+    let e_low_clamp = ema_update(ema_update(ema_new(0), 100), 200);
+    // alpha clamped to 1: (200 * 1 + 100 * 99) / 100 = 101
+    let low_val = ema_value(e_low_clamp);
+    assert(low_val == 101);
+
+    let e_high_clamp = ema_update(ema_update(ema_new(150), 40), 90);
+    // alpha clamped to 100: (90 * 100 + 40 * 0) / 100 = 90
+    let high_val = ema_value(e_high_clamp);
+    assert(high_val == 90);
+
+    var est = ema_new(50);
+    let samples: Vec[i64] = vec[100, 200, 50];
+    for s in samples {
+        let next_est = ema_update(est, s);
+        est = next_est;
+    }
+    let final_ema = ema_value(est);
+    assert(final_ema == 100);
+    print("ema: low=" + to_string(low_val) + " high=" + to_string(high_val) + " seq=" + to_string(final_ema));
+}

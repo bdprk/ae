@@ -1,0 +1,3 @@
+buffer: rem=40 over=-16
+cursor: pos1=35 end=100
+counter: total=8 err=1 permille=125

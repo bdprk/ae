@@ -1,0 +1,3 @@
+fixed16: prod=42 neg=-12 frac=3
+bits12: clz=58 ctz=2
+ema: low=101 high=90 seq=100
