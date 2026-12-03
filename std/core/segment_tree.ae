@@ -1,0 +1,97 @@
+// std/core/segment_tree.ae
+// Iterative range-sum segment tree over i64.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Iterative range-sum segment tree storing `i64` values.
+pub struct SegTree {
+    n: i64,
+    tree: Vec[i64],
+}
+
+/// Create a `SegTree` of `size` elements initialized to zero (clamped to >= 0).
+pub fn segtree_new(size: i64) -> SegTree {
+    var n = size;
+    if n < 0 {
+        n = 0;
+    }
+    var st = SegTree { n: n, tree: vec[] };
+    var i = 0;
+    let total = 2 * n;
+    while i < total {
+        push(st.tree, 0);
+        i += 1;
+    }
+    return st;
+}
+
+/// Return the number of leaf elements in `st`.
+pub fn segtree_len(st: &SegTree) -> i64 {
+    return st.n;
+}
+
+/// Return the value at `idx`, or `0` if `idx` is out of bounds.
+pub fn segtree_get(st: &SegTree, idx: i64) -> i64 {
+    if idx < 0 || idx >= st.n {
+        return 0;
+    }
+    return st.tree[st.n + idx];
+}
+
+/// Set the element at `idx` to `val`. Out-of-bounds indices are ignored.
+pub fn segtree_update(st: &mut SegTree, idx: i64, val: i64) {
+    if idx < 0 || idx >= st.n {
+        return;
+    }
+    var pos = st.n + idx;
+    st.tree[pos] = val;
+    while pos > 1 {
+        let parent = pos / 2;
+        st.tree[parent] = st.tree[parent * 2] + st.tree[parent * 2 + 1];
+        pos = parent;
+    }
+}
+
+/// Add `delta` to the element at `idx`. Out-of-bounds indices are ignored.
+pub fn segtree_add(st: &mut SegTree, idx: i64, delta: i64) {
+    if idx < 0 || idx >= st.n {
+        return;
+    }
+    var pos = st.n + idx;
+    st.tree[pos] = st.tree[pos] + delta;
+    while pos > 1 {
+        let parent = pos / 2;
+        st.tree[parent] = st.tree[parent * 2] + st.tree[parent * 2 + 1];
+        pos = parent;
+    }
+}
+
+/// Return the sum of elements in the half-open range `[left, right)`.
+pub fn segtree_query_sum(st: &SegTree, left: i64, right: i64) -> i64 {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > st.n {
+        r = st.n;
+    }
+    if l >= r {
+        return 0;
+    }
+    l += st.n;
+    r += st.n;
+    var sum = 0;
+    while l < r {
+        if l % 2 == 1 {
+            sum += st.tree[l];
+            l += 1;
+        }
+        if r % 2 == 1 {
+            r -= 1;
+            sum += st.tree[r];
+        }
+        l = l / 2;
+        r = r / 2;
+    }
+    return sum;
+}

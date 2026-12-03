@@ -1,0 +1,76 @@
+// tests/run/matrix_module.ae
+// Acceptance test for std/core/matrix.ae across pure, --legacy, and interp.
+use "../../std/core/matrix.ae";
+
+fn opt_i64_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn print_matrix(label: &string, m: &Matrix) {
+    print(to_string(label) + "_dims=" + to_string(mat_rows(m)) + "x" + to_string(mat_cols(m)));
+    var r = 0;
+    while r < mat_rows(m) {
+        var row_str = to_string(label) + "[" + to_string(r) + "]:";
+        var c = 0;
+        while c < mat_cols(m) {
+            row_str += " " + to_string(mat_get(m, r, c));
+            c += 1;
+        }
+        print(row_str);
+        r += 1;
+    }
+}
+
+fn main() {
+    var neg = mat_new(-2, 3);
+    print("neg_dims=" + to_string(mat_rows(&neg)) + "x" + to_string(mat_cols(&neg)));
+    print("neg_trace=" + opt_i64_str(mat_trace(&neg)));
+
+    let eye = mat_identity(3);
+    print_matrix("eye", &eye);
+    print("eye_trace=" + opt_i64_str(mat_trace(&eye)));
+
+    var a = mat_new(2, 3);
+    mat_set(&mut a, 0, 0, 1);
+    mat_set(&mut a, 0, 1, 2);
+    mat_set(&mut a, 0, 2, 3);
+    mat_set(&mut a, 1, 0, 4);
+    mat_set(&mut a, 1, 1, 5);
+    mat_set(&mut a, 1, 2, 6);
+    // Out-of-bounds set/get
+    mat_set(&mut a, -1, 0, 99);
+    mat_set(&mut a, 2, 0, 99);
+    print("oob_get=" + to_string(mat_get(&a, 2, 1)));
+    print_matrix("a", &a);
+    print("a_trace=" + opt_i64_str(mat_trace(&a)));
+
+    var b = mat_new(2, 3);
+    mat_set(&mut b, 0, 0, 10);
+    mat_set(&mut b, 0, 1, 20);
+    mat_set(&mut b, 0, 2, 30);
+    mat_set(&mut b, 1, 0, -4);
+    mat_set(&mut b, 1, 1, -5);
+    mat_set(&mut b, 1, 2, -6);
+
+    let sum = mat_add(&a, &b);
+    print_matrix("sum", &sum);
+
+    let bad_add = mat_add(&a, &eye);
+    print("bad_add_dims=" + to_string(mat_rows(&bad_add)) + "x" + to_string(mat_cols(&bad_add)));
+
+    let at = mat_transpose(&a);
+    print_matrix("at", &at);
+
+    let prod = mat_mul(&a, &at);
+    print_matrix("a_at", &prod);
+    print("a_at_trace=" + opt_i64_str(mat_trace(&prod)));
+
+    let ae = mat_mul(&a, &eye);
+    print_matrix("a_eye", &ae);
+
+    let bad_mul = mat_mul(&a, &b);
+    print("bad_mul_dims=" + to_string(mat_rows(&bad_mul)) + "x" + to_string(mat_cols(&bad_mul)));
+}

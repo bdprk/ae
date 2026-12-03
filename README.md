@@ -156,7 +156,7 @@ without a flag.
 
 ## Docs
 
-- [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md) · [WebAssembly Target](docs/wasm.md) · [Self-Hosted Bootstrap](docs/bootstrap.md)
+- [Historical Prototype Notes](docs/current-language.md) · [Resource Model](docs/resource-model.md) · [WebAssembly Target](docs/wasm.md) · [Language Server](docs/lsp.md) · [Self-Hosted Bootstrap](docs/bootstrap.md)
 - [Language Specification](spec/README.md) · [Compatibility Policy](docs/compatibility.md) · [1.0 Breaking Changes](docs/stabilization/breaking-changes.md) · [Unsafe Audit](docs/security/unsafe-audit.md)
 - [Tutorial](docs/tutorial.md) · [0.x → 1.0 Migration Guide](docs/migration-0x-to-1.0.md) · [Conformance Registry](docs/conformance.md) · [Code Style](docs/code-style.md) · [Architecture Overview](docs/architecture/overview.md)
 - [1.0.2 Release Notes](docs/releases/1.0.2.md) · [1.0.1 Release Notes](docs/releases/1.0.1.md) · [1.0.0 Release Notes](docs/releases/1.0.0.md) · [Release Train](docs/release-train.md) · [rc.2 Notes](docs/releases/1.0.0-rc.2.md) · [rc.1 Notes](docs/releases/1.0.0-rc.1.md)
