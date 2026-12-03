@@ -10,6 +10,9 @@ use crate::validate::MirValidationError;
 /// Default maximum number of execution steps before [`MirEvalError::StepLimitExceeded`].
 pub const DEFAULT_STEP_LIMIT: usize = 100_000;
 
+/// Default maximum call stack depth before [`MirEvalError::CallDepthExceeded`].
+pub const DEFAULT_CALL_DEPTH_LIMIT: usize = 128;
+
 /// Runtime value produced and consumed by the MIR reference evaluator.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MirValue {
@@ -84,6 +87,8 @@ pub enum MirEvalError {
     AssertionFailed { block: BasicBlockId, message: String },
     UnreachableExecuted { block: BasicBlockId },
     StepLimitExceeded { limit: usize },
+    CallDepthExceeded { limit: usize },
+    UnknownFunction { block: BasicBlockId, name: String },
     IndexOutOfBounds { block: BasicBlockId, index: i128, len: usize },
     InvalidProjection { block: BasicBlockId, detail: String },
     TypeMismatch { block: BasicBlockId, detail: String },
@@ -116,6 +121,12 @@ impl fmt::Display for MirEvalError {
             }
             Self::StepLimitExceeded { limit } => {
                 write!(f, "MIR evaluator exceeded step limit of {limit}")
+            }
+            Self::CallDepthExceeded { limit } => {
+                write!(f, "MIR evaluator exceeded call depth limit of {limit}")
+            }
+            Self::UnknownFunction { block, name } => {
+                write!(f, "bb{}: unknown function `{name}`", block.0)
             }
             Self::IndexOutOfBounds { block, index, len } => {
                 write!(f, "bb{}: index {index} out of bounds for length {len}", block.0)
