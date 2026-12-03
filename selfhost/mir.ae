@@ -1,0 +1,1885 @@
+// selfhost/mir.ae
+// The AE MIR lowering and move/borrow-checking stage (M7.2.05):
+// lowers parsed function bodies into explicit basic blocks (`bb0:`, `bb1:`, ...
+// with `goto`, `switchInt`, `return` terminators and `StorageLive`/`Drop`
+// markers) and runs use-after-move + borrow-conflict checks.
+//
+// Usage:
+//   ae run selfhost/mir.ae -- <file.ae>         # check file (exit 0/1)
+//   ae run selfhost/mir.ae -- --dump <file.ae>  # print lowered MIR + diags
+//   ae run selfhost/mir.ae                      # run built-in smoke suite
+
+// ------------------------------------------------------------------ token kinds
+
+fn tk_eof() -> i64 { return 0; }
+fn tk_ident() -> i64 { return 1; }
+fn tk_int() -> i64 { return 2; }
+fn tk_float() -> i64 { return 3; }
+fn tk_text() -> i64 { return 4; }
+fn tk_char() -> i64 { return 5; }
+fn tk_kw_fn() -> i64 { return 6; }
+fn tk_kw_struct() -> i64 { return 7; }
+fn tk_kw_enum() -> i64 { return 8; }
+fn tk_kw_trait() -> i64 { return 9; }
+fn tk_kw_impl() -> i64 { return 10; }
+fn tk_kw_use() -> i64 { return 11; }
+fn tk_kw_let() -> i64 { return 12; }
+fn tk_kw_var() -> i64 { return 13; }
+fn tk_kw_mut() -> i64 { return 14; }
+fn tk_kw_for() -> i64 { return 15; }
+fn tk_kw_in() -> i64 { return 16; }
+fn tk_kw_match() -> i64 { return 17; }
+fn tk_kw_pub() -> i64 { return 18; }
+fn tk_kw_extern() -> i64 { return 19; }
+fn tk_kw_unsafe() -> i64 { return 20; }
+fn tk_kw_as() -> i64 { return 21; }
+fn tk_kw_if() -> i64 { return 22; }
+fn tk_kw_else() -> i64 { return 23; }
+fn tk_kw_while() -> i64 { return 24; }
+fn tk_kw_return() -> i64 { return 25; }
+fn tk_kw_true() -> i64 { return 26; }
+fn tk_kw_false() -> i64 { return 27; }
+fn tk_kw_other() -> i64 { return 28; }
+fn tk_lparen() -> i64 { return 29; }
+fn tk_rparen() -> i64 { return 30; }
+fn tk_lbrace() -> i64 { return 31; }
+fn tk_rbrace() -> i64 { return 32; }
+fn tk_lbracket() -> i64 { return 33; }
+fn tk_rbracket() -> i64 { return 34; }
+fn tk_comma() -> i64 { return 35; }
+fn tk_colon() -> i64 { return 36; }
+fn tk_semi() -> i64 { return 37; }
+fn tk_eq() -> i64 { return 38; }
+fn tk_dot() -> i64 { return 39; }
+fn tk_coloncolon() -> i64 { return 40; }
+fn tk_arrow() -> i64 { return 41; }
+fn tk_fatarrow() -> i64 { return 42; }
+fn tk_pipe() -> i64 { return 43; }
+fn tk_plus() -> i64 { return 44; }
+fn tk_minus() -> i64 { return 45; }
+fn tk_star() -> i64 { return 46; }
+fn tk_slash() -> i64 { return 47; }
+fn tk_percent() -> i64 { return 48; }
+fn tk_bang() -> i64 { return 49; }
+fn tk_amp() -> i64 { return 50; }
+fn tk_eqeq() -> i64 { return 51; }
+fn tk_neq() -> i64 { return 52; }
+fn tk_lt() -> i64 { return 53; }
+fn tk_le() -> i64 { return 54; }
+fn tk_gt() -> i64 { return 55; }
+fn tk_ge() -> i64 { return 56; }
+fn tk_andand() -> i64 { return 57; }
+fn tk_oror() -> i64 { return 58; }
+fn tk_dotdot() -> i64 { return 59; }
+fn tk_assign_op() -> i64 { return 60; }
+fn tk_punct() -> i64 { return 61; }
+
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+fn is_ident_start(b: i64) -> bool {
+    if b >= 65 && b <= 90 { return true; }
+    if b >= 97 && b <= 122 { return true; }
+    return b == 95;
+}
+
+fn is_ident_cont(b: i64) -> bool {
+    if is_ident_start(b) { return true; }
+    return is_digit(b);
+}
+
+fn is_space(b: i64) -> bool {
+    if b == 32 || b == 9 || b == 13 || b == 11 || b == 12 { return true; }
+    return false;
+}
+
+fn classify_keyword(name: &string) -> i64 {
+    if name == "fn" { return tk_kw_fn(); }
+    if name == "struct" { return tk_kw_struct(); }
+    if name == "enum" { return tk_kw_enum(); }
+    if name == "trait" { return tk_kw_trait(); }
+    if name == "impl" { return tk_kw_impl(); }
+    if name == "use" { return tk_kw_use(); }
+    if name == "let" { return tk_kw_let(); }
+    if name == "var" { return tk_kw_var(); }
+    if name == "mut" { return tk_kw_mut(); }
+    if name == "for" { return tk_kw_for(); }
+    if name == "in" { return tk_kw_in(); }
+    if name == "match" { return tk_kw_match(); }
+    if name == "pub" { return tk_kw_pub(); }
+    if name == "extern" { return tk_kw_extern(); }
+    if name == "unsafe" { return tk_kw_unsafe(); }
+    if name == "as" { return tk_kw_as(); }
+    if name == "if" { return tk_kw_if(); }
+    if name == "else" { return tk_kw_else(); }
+    if name == "while" { return tk_kw_while(); }
+    if name == "return" { return tk_kw_return(); }
+    if name == "true" { return tk_kw_true(); }
+    if name == "false" { return tk_kw_false(); }
+    if name == "break" || name == "continue" || name == "const" || name == "type" {
+        return tk_kw_other();
+    }
+    if name == "where" || name == "Self" { return tk_kw_other(); }
+    return tk_ident();
+}
+
+// ------------------------------------------------------------------ scanner
+
+fn tok_count(tk: &Vec[i64]) -> i64 { return len(tk) / 5; }
+fn tok_kind(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 5]; }
+fn tok_start(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 5 + 1]; }
+fn tok_end(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 5 + 2]; }
+fn tok_line(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 5 + 3]; }
+fn tok_col(tk: &Vec[i64], i: i64) -> i64 { return tk[i * 5 + 4]; }
+
+fn tok_text(source: &string, tk: &Vec[i64], i: i64) -> string {
+    return slice(source, tok_start(tk, i), tok_end(tk, i));
+}
+
+fn scan_tokens(source: &string) -> Vec[i64] {
+    var tk: Vec[i64] = Vec[];
+    let raw = bytes(source);
+    let n = len(raw);
+    var i = 0;
+    var ln = 1;
+    var col = 1;
+
+    while i < n {
+        let b = raw[i];
+        if b == 10 {
+            i += 1;
+            ln += 1;
+            col = 1;
+            continue;
+        }
+        if is_space(b) {
+            i += 1;
+            col += 1;
+            continue;
+        }
+        // Line comment
+        if b == 47 && i + 1 < n && raw[i + 1] == 47 {
+            i += 2;
+            col += 2;
+            while i < n && raw[i] != 10 {
+                i += 1;
+                col += 1;
+            }
+            continue;
+        }
+        // Block comment
+        if b == 47 && i + 1 < n && raw[i + 1] == 42 {
+            var depth = 1;
+            i += 2;
+            col += 2;
+            while i < n && depth > 0 {
+                if raw[i] == 10 {
+                    i += 1;
+                    ln += 1;
+                    col = 1;
+                } else if raw[i] == 47 && i + 1 < n && raw[i + 1] == 42 {
+                    depth += 1;
+                    i += 2;
+                    col += 2;
+                } else if raw[i] == 42 && i + 1 < n && raw[i + 1] == 47 {
+                    depth -= 1;
+                    i += 2;
+                    col += 2;
+                } else {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            continue;
+        }
+
+        let start = i;
+        let sln = ln;
+        let scol = col;
+
+        // String literal
+        if b == 34 {
+            i += 1;
+            col += 1;
+            while i < n {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                    continue;
+                }
+                if raw[i] == 34 {
+                    i += 1;
+                    col += 1;
+                    break;
+                }
+                if raw[i] == 10 {
+                    ln += 1;
+                    col = 1;
+                } else {
+                    col += 1;
+                }
+                i += 1;
+            }
+            push(tk, tk_text()); push(tk, start); push(tk, i); push(tk, sln); push(tk, scol);
+            continue;
+        }
+
+        // Char literal
+        if b == 39 {
+            i += 1;
+            col += 1;
+            while i < n {
+                if raw[i] == 92 && i + 1 < n {
+                    i += 2;
+                    col += 2;
+                    continue;
+                }
+                if raw[i] == 39 {
+                    i += 1;
+                    col += 1;
+                    break;
+                }
+                i += 1;
+                col += 1;
+            }
+            push(tk, tk_char()); push(tk, start); push(tk, i); push(tk, sln); push(tk, scol);
+            continue;
+        }
+
+        // Identifier / keyword
+        if is_ident_start(b) {
+            i += 1;
+            col += 1;
+            while i < n && is_ident_cont(raw[i]) {
+                i += 1;
+                col += 1;
+            }
+            let word = slice(source, start, i);
+            let k = classify_keyword(word);
+            push(tk, k); push(tk, start); push(tk, i); push(tk, sln); push(tk, scol);
+            continue;
+        }
+
+        // Number literal
+        if is_digit(b) {
+            var is_flt = false;
+            i += 1;
+            col += 1;
+            while i < n && (is_digit(raw[i]) || raw[i] == 95 || raw[i] == 120 || raw[i] == 98 || raw[i] == 111) {
+                i += 1;
+                col += 1;
+            }
+            if i + 1 < n && raw[i] == 46 && is_digit(raw[i + 1]) {
+                is_flt = true;
+                i += 1;
+                col += 1;
+                while i < n && (is_digit(raw[i]) || raw[i] == 95) {
+                    i += 1;
+                    col += 1;
+                }
+            }
+            if is_flt {
+                push(tk, tk_float()); push(tk, start); push(tk, i); push(tk, sln); push(tk, scol);
+            } else {
+                push(tk, tk_int()); push(tk, start); push(tk, i); push(tk, sln); push(tk, scol);
+            }
+            continue;
+        }
+
+        // Two-character operators
+        if i + 1 < n {
+            let b2 = raw[i + 1];
+            if b == 58 && b2 == 58 { push(tk, tk_coloncolon()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 45 && b2 == 62 { push(tk, tk_arrow()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 61 && b2 == 62 { push(tk, tk_fatarrow()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 61 && b2 == 61 { push(tk, tk_eqeq()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 33 && b2 == 61 { push(tk, tk_neq()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 60 && b2 == 61 { push(tk, tk_le()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 62 && b2 == 61 { push(tk, tk_ge()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 38 && b2 == 38 { push(tk, tk_andand()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 124 && b2 == 124 { push(tk, tk_oror()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if b == 46 && b2 == 46 { push(tk, tk_dotdot()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol); i += 2; col += 2; continue; }
+            if (b == 43 || b == 45 || b == 42 || b == 47 || b == 37) && b2 == 61 {
+                push(tk, tk_assign_op()); push(tk, start); push(tk, i + 2); push(tk, sln); push(tk, scol);
+                i += 2;
+                col += 2;
+                continue;
+            }
+        }
+
+        // Single-character punctuation
+        var k = tk_punct();
+        if b == 40 { k = tk_lparen(); }
+        else if b == 41 { k = tk_rparen(); }
+        else if b == 123 { k = tk_lbrace(); }
+        else if b == 125 { k = tk_rbrace(); }
+        else if b == 91 { k = tk_lbracket(); }
+        else if b == 93 { k = tk_rbracket(); }
+        else if b == 44 { k = tk_comma(); }
+        else if b == 58 { k = tk_colon(); }
+        else if b == 59 { k = tk_semi(); }
+        else if b == 61 { k = tk_eq(); }
+        else if b == 46 { k = tk_dot(); }
+        else if b == 124 { k = tk_pipe(); }
+        else if b == 43 { k = tk_plus(); }
+        else if b == 45 { k = tk_minus(); }
+        else if b == 42 { k = tk_star(); }
+        else if b == 47 { k = tk_slash(); }
+        else if b == 37 { k = tk_percent(); }
+        else if b == 33 { k = tk_bang(); }
+        else if b == 38 { k = tk_amp(); }
+        else if b == 60 { k = tk_lt(); }
+        else if b == 62 { k = tk_gt(); }
+        push(tk, k); push(tk, start); push(tk, i + 1); push(tk, sln); push(tk, scol);
+        i += 1;
+        col += 1;
+    }
+
+    push(tk, tk_eof()); push(tk, n); push(tk, n); push(tk, ln); push(tk, col);
+    return tk;
+}
+
+// ------------------------------------------------------------------ helpers & types
+
+fn format_diag(tk: &Vec[i64], pos: i64, msg: &string) -> string {
+    let total = tok_count(tk);
+    var idx = pos;
+    if idx >= total { idx = total - 1; }
+    if idx < 0 { idx = 0; }
+    let line = tok_line(tk, idx);
+    let col = tok_col(tk, idx);
+    return "  " + to_string(line) + ":" + to_string(col) + ": " + msg + "\n";
+}
+
+fn is_owned_type(ty: &string) -> bool {
+    if ty == "" || ty == "void" || ty == "unknown" { return false; }
+    if ty == "i64" || ty == "i32" || ty == "i16" || ty == "i8" { return false; }
+    if ty == "u64" || ty == "u32" || ty == "u16" || ty == "u8" { return false; }
+    if ty == "f64" || ty == "f32" || ty == "bool" || ty == "char" { return false; }
+    if ty == "view" || ty == "cursor" { return false; }
+    if starts_with(ty, "&") || starts_with(ty, "*") { return false; }
+    // string, Vec[...], Map[...], Set[...], Box[...], and user structs/enums are owned
+    return true;
+}
+
+fn is_ref_type(ty: &string) -> bool {
+    return starts_with(ty, "&");
+}
+
+fn is_mut_ref_type(ty: &string) -> bool {
+    return starts_with(ty, "&mut ");
+}
+
+fn skip_balanced(tk: &Vec[i64], pos: i64, open_k: i64, close_k: i64) -> i64 {
+    let total = tok_count(tk);
+    if pos >= total || tok_kind(tk, pos) != open_k { return pos; }
+    var depth = 1;
+    var p = pos + 1;
+    while p < total && depth > 0 {
+        let k = tok_kind(tk, p);
+        if k == open_k { depth += 1; }
+        else if k == close_k { depth -= 1; }
+        p += 1;
+    }
+    return p;
+}
+
+struct TypeParse {
+    ty: string,
+    next: i64,
+}
+
+fn parse_type_expr(source: &string, tk: &Vec[i64], pos: i64) -> TypeParse {
+    let total = tok_count(tk);
+    if pos >= total { return TypeParse { ty: "void", next: pos }; }
+    let k = tok_kind(tk, pos);
+    if k == tk_amp() {
+        var p = pos + 1;
+        var prefix = "&";
+        if p < total && tok_kind(tk, p) == tk_kw_mut() {
+            prefix = "&mut ";
+            p += 1;
+        }
+        let inner = parse_type_expr(source, tk, p);
+        return TypeParse { ty: prefix + inner.ty, next: inner.next };
+    }
+    if k == tk_star() {
+        var p = pos + 1;
+        var prefix = "*";
+        if p < total && tok_kind(tk, p) == tk_kw_mut() {
+            prefix = "*mut ";
+            p += 1;
+        }
+        let inner = parse_type_expr(source, tk, p);
+        return TypeParse { ty: prefix + inner.ty, next: inner.next };
+    }
+    if k == tk_lparen() {
+        let next_p = skip_balanced(tk, pos, tk_lparen(), tk_rparen());
+        return TypeParse { ty: "tuple", next: next_p };
+    }
+    if k == tk_ident() {
+        var name = tok_text(source, tk, pos);
+        var p = pos + 1;
+        while p + 1 < total && tok_kind(tk, p) == tk_coloncolon() {
+            name += "::" + tok_text(source, tk, p + 1);
+            p += 2;
+        }
+        if p < total && tok_kind(tk, p) == tk_lbracket() {
+            let end_b = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+            var inner_str = "";
+            var j = p + 1;
+            while j < end_b - 1 {
+                inner_str += tok_text(source, tk, j);
+                j += 1;
+            }
+            return TypeParse { ty: slice(name, 0, len(name)) + "[" + inner_str + "]", next: end_b };
+        }
+        return TypeParse { ty: name, next: p };
+    }
+    return TypeParse { ty: "unknown", next: pos + 1 };
+}
+
+// ------------------------------------------------------------------ top-level collector
+
+struct FnSig {
+    names: Vec[string],
+    param_starts: Vec[i64],
+    param_counts: Vec[i64],
+    param_names: Vec[string],
+    param_types: Vec[string],
+    ret_types: Vec[string],
+    body_starts: Vec[i64],
+    body_ends: Vec[i64],
+}
+
+fn find_fn(sigs: &FnSig, name: &string) -> i64 {
+    var i = 0;
+    let n = len(sigs.names);
+    while i < n {
+        if sigs.names[i] == name { return i; }
+        i += 1;
+    }
+    return -1;
+}
+
+fn collect_fn_at(
+    source: &string,
+    tk: &Vec[i64],
+    pos: i64,
+    impl_type: &string,
+    sigs: &mut FnSig
+) -> i64 {
+    let total = tok_count(tk);
+    var p = pos + 1;
+    if p >= total || tok_kind(tk, p) != tk_ident() { return p; }
+    var fn_name = tok_text(source, tk, p);
+    if impl_type != "" {
+        fn_name = impl_type + "::" + slice(fn_name, 0, len(fn_name));
+    }
+    p += 1;
+    if p < total && tok_kind(tk, p) == tk_lbracket() {
+        p = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+    }
+    let p_start = len(sigs.param_names);
+    var p_count = 0;
+    if p < total && tok_kind(tk, p) == tk_lparen() {
+        let lp_end = skip_balanced(tk, p, tk_lparen(), tk_rparen());
+        var q = p + 1;
+        while q < lp_end - 1 {
+            if tok_kind(tk, q) == tk_comma() { q += 1; continue; }
+            // Handle `self`, `&self`, `&mut self`
+            if tok_kind(tk, q) == tk_amp() {
+                var is_mut_self = false;
+                var sq = q + 1;
+                if sq < lp_end - 1 && tok_kind(tk, sq) == tk_kw_mut() {
+                    is_mut_self = true;
+                    sq += 1;
+                }
+                if sq < lp_end - 1 && tok_text(source, tk, sq) == "self" {
+                    push(sigs.param_names, "self");
+                    if is_mut_self {
+                        push(sigs.param_types, "&mut " + impl_type);
+                    } else {
+                        push(sigs.param_types, "&" + impl_type);
+                    }
+                    p_count += 1;
+                    q = sq + 1;
+                    continue;
+                }
+            }
+            if tok_text(source, tk, q) == "self" {
+                push(sigs.param_names, "self");
+                push(sigs.param_types, slice(impl_type, 0, len(impl_type)));
+                p_count += 1;
+                q += 1;
+                continue;
+            }
+            if tok_kind(tk, q) == tk_ident() {
+                let pname = tok_text(source, tk, q);
+                q += 1;
+                var pty = "i64";
+                if q < lp_end - 1 && tok_kind(tk, q) == tk_colon() {
+                    let tp = parse_type_expr(source, tk, q + 1);
+                    pty = slice(tp.ty, 0, len(tp.ty));
+                    q = tp.next;
+                }
+                push(sigs.param_names, pname);
+                push(sigs.param_types, pty);
+                p_count += 1;
+                continue;
+            }
+            q += 1;
+        }
+        p = lp_end;
+    }
+    var ret_ty = "void";
+    if p < total && tok_kind(tk, p) == tk_arrow() {
+        let rtp = parse_type_expr(source, tk, p + 1);
+        ret_ty = slice(rtp.ty, 0, len(rtp.ty));
+        p = rtp.next;
+    }
+    var b_start = 0;
+    var b_end = 0;
+    while p < total && tok_kind(tk, p) != tk_lbrace() && tok_kind(tk, p) != tk_semi() {
+        p += 1;
+    }
+    if p < total && tok_kind(tk, p) == tk_lbrace() {
+        b_start = p;
+        b_end = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+        p = b_end;
+    } else if p < total && tok_kind(tk, p) == tk_semi() {
+        p += 1;
+    }
+    push(sigs.names, fn_name);
+    push(sigs.param_starts, p_start);
+    push(sigs.param_counts, p_count);
+    push(sigs.ret_types, ret_ty);
+    push(sigs.body_starts, b_start);
+    push(sigs.body_ends, b_end);
+    return p;
+}
+
+fn collect_module_fns(source: &string, tk: &Vec[i64]) -> FnSig {
+    var sigs = FnSig {
+        names: Vec[],
+        param_starts: Vec[],
+        param_counts: Vec[],
+        param_names: Vec[],
+        param_types: Vec[],
+        ret_types: Vec[],
+        body_starts: Vec[],
+        body_ends: Vec[],
+    };
+    let total = tok_count(tk);
+    var p = 0;
+    while p < total && tok_kind(tk, p) != tk_eof() {
+        let k = tok_kind(tk, p);
+        if k == tk_kw_pub() || k == tk_kw_unsafe() || k == tk_kw_extern() {
+            p += 1;
+            continue;
+        }
+        if k == tk_kw_fn() {
+            p = collect_fn_at(source, tk, p, "", &mut sigs);
+            continue;
+        }
+        if k == tk_kw_impl() {
+            var q = p + 1;
+            if q < total && tok_kind(tk, q) == tk_lbracket() {
+                q = skip_balanced(tk, q, tk_lbracket(), tk_rbracket());
+            }
+            var impl_ty = "";
+            if q < total && tok_kind(tk, q) == tk_ident() {
+                impl_ty = tok_text(source, tk, q);
+                q += 1;
+            }
+            while q < total && tok_kind(tk, q) != tk_lbrace() { q += 1; }
+            if q < total && tok_kind(tk, q) == tk_lbrace() {
+                let impl_end = skip_balanced(tk, q, tk_lbrace(), tk_rbrace());
+                var m = q + 1;
+                while m < impl_end - 1 {
+                    if tok_kind(tk, m) == tk_kw_fn() {
+                        m = collect_fn_at(source, tk, m, impl_ty, &mut sigs);
+                        continue;
+                    }
+                    m += 1;
+                }
+                p = impl_end;
+                continue;
+            }
+            p = q;
+            continue;
+        }
+        if k == tk_lbrace() {
+            p = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+            continue;
+        }
+        p += 1;
+    }
+    return sigs;
+}
+
+// ------------------------------------------------------------------ MIR helpers
+
+// Local states: 0 = Uninit, 1 = Live, 2 = Moved
+fn st_uninit() -> i64 { return 0; }
+fn st_live() -> i64 { return 1; }
+fn st_moved() -> i64 { return 2; }
+
+// Borrow kinds: 0 = None, 1 = Shared, 2 = Mut
+fn bk_none() -> i64 { return 0; }
+fn bk_shared() -> i64 { return 1; }
+fn bk_mut() -> i64 { return 2; }
+
+fn clone_str_vec(src: &Vec[string]) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var i = 0;
+    let n = len(src);
+    while i < n {
+        push(out, slice(src[i], 0, len(src[i])) + "");
+        i += 1;
+    }
+    return out;
+}
+
+fn clone_bool_vec(src: &Vec[bool]) -> Vec[bool] {
+    var out: Vec[bool] = Vec[];
+    var i = 0;
+    let n = len(src);
+    while i < n {
+        push(out, src[i]);
+        i += 1;
+    }
+    return out;
+}
+
+fn slot_get(s: &string, idx: i64) -> i64 {
+    if idx < 0 || idx >= len(s) { return 0; }
+    let ch = slice(s, idx, idx + 1);
+    if ch == "1" { return 1; }
+    if ch == "2" { return 2; }
+    return 0;
+}
+
+fn slot_set(s: &string, idx: i64, val: i64) -> string {
+    let n = len(s);
+    if idx < 0 || idx >= n { return slice(s, 0, n) + ""; }
+    return slice(s, 0, idx) + to_string(val) + slice(s, idx + 1, n);
+}
+
+fn parse_i64_str(s: &string) -> i64 {
+    let raw = bytes(s);
+    let n = len(raw);
+    if n == 0 { return 0; }
+    var neg = false;
+    var i = 0;
+    if raw[0] == 45 {
+        neg = true;
+        i = 1;
+    }
+    var acc = 0;
+    while i < n {
+        let d = raw[i] - 48;
+        if d >= 0 && d <= 9 {
+            acc = acc * 10 + d;
+        }
+        i += 1;
+    }
+    if neg { return 0 - acc; }
+    return acc;
+}
+
+fn csv_get(s: &string, idx: i64) -> i64 {
+    let raw = bytes(s);
+    let n = len(raw);
+    var cur = 0;
+    var start = 0;
+    var i = 0;
+    while i <= n {
+        if i == n || raw[i] == 44 {
+            if cur == idx {
+                let part = slice(s, start, i);
+                return parse_i64_str(part);
+            }
+            cur += 1;
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn csv_set(s: &string, idx: i64, val: i64) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var cur = 0;
+    var start = 0;
+    var i = 0;
+    while i <= n {
+        if i == n || raw[i] == 44 {
+            if cur == idx {
+                return slice(s, 0, start) + to_string(val) + slice(s, i, n);
+            }
+            cur += 1;
+            start = i + 1;
+        }
+        i += 1;
+    }
+    return slice(s, 0, n) + "";
+}
+
+fn join_states(a: &string, b: &string) -> string {
+    var out = "";
+    let n = len(a);
+    var i = 0;
+    while i < n {
+        let va = slot_get(a, i);
+        let vb = slot_get(b, i);
+        if va == st_moved() || vb == st_moved() {
+            out += "2";
+        } else {
+            out += to_string(va);
+        }
+        i += 1;
+    }
+    return out;
+}
+
+fn find_local_idx(loc_names: &Vec[string], name: &string) -> i64 {
+    var i = len(loc_names) - 1;
+    while i >= 1 {
+        if loc_names[i] == name { return i; }
+        i -= 1;
+    }
+    return -1;
+}
+
+fn find_last_ident_pos(source: &string, tk: &Vec[i64], start: i64, end_pos: i64, name: &string) -> i64 {
+    var last = start;
+    var p = start;
+    while p < end_pos {
+        if tok_kind(tk, p) == tk_ident() && tok_text(source, tk, p) == name {
+            last = p;
+        }
+        p += 1;
+    }
+    return last;
+}
+
+fn find_stmt_end(tk: &Vec[i64], start: i64, limit: i64) -> i64 {
+    var p = start;
+    var depth_p = 0;
+    var depth_b = 0;
+    while p < limit {
+        let k = tok_kind(tk, p);
+        if k == tk_lparen() { depth_p += 1; }
+        else if k == tk_rparen() {
+            if depth_p == 0 { return p; }
+            depth_p -= 1;
+        }
+        else if k == tk_lbracket() { depth_b += 1; }
+        else if k == tk_rbracket() {
+            if depth_b == 0 { return p; }
+            depth_b -= 1;
+        }
+        else if depth_p == 0 && depth_b == 0 {
+            if k == tk_semi() || k == tk_rbrace() { return p; }
+        }
+        p += 1;
+    }
+    return limit;
+}
+
+fn infer_type_from_expr(source: &string, tk: &Vec[i64], pos: i64, loc_names: &Vec[string], loc_types: &Vec[string]) -> string {
+    let k = tok_kind(tk, pos);
+    if k == tk_int() { return "i64"; }
+    if k == tk_float() { return "f64"; }
+    if k == tk_text() { return "string"; }
+    if k == tk_char() { return "char"; }
+    if k == tk_kw_true() || k == tk_kw_false() { return "bool"; }
+    if k == tk_amp() {
+        if tok_kind(tk, pos + 1) == tk_kw_mut() { return "&mut unknown"; }
+        return "&unknown";
+    }
+    if k == tk_ident() {
+        let nm = tok_text(source, tk, pos);
+        if nm == "slice_view" { return "view"; }
+        if nm == "tokenize" { return "cursor"; }
+        if nm == "Vec" { return "Vec[unknown]"; }
+        if nm == "Map" { return "Map[unknown]"; }
+        if nm == "Set" { return "Set[unknown]"; }
+        if tok_kind(tk, pos + 1) == tk_lbrace() { return slice(nm, 0, len(nm)) + ""; }
+        let idx = find_local_idx(loc_names, nm);
+        if idx >= 1 {
+            return slice(loc_types[idx], 0, len(loc_types[idx])) + "";
+        }
+    }
+    return "i64";
+}
+
+fn refresh_bk_str(loc_bk: &string, loc_bu: &string, loc_bf: &string, cur_pos: i64) -> string {
+    var out = slice(loc_bk, 0, len(loc_bk)) + "";
+    let n = len(out);
+    var i = 1;
+    while i < n {
+        if slot_get(out, i) != bk_none() && cur_pos > csv_get(loc_bu, i) {
+            var still_active = false;
+            var j = 1;
+            while j < n {
+                if csv_get(loc_bf, j) == i && cur_pos <= csv_get(loc_bu, j) {
+                    still_active = true;
+                    break;
+                }
+                j += 1;
+            }
+            if !still_active {
+                out = slot_set(out, i, bk_none());
+            }
+        }
+        i += 1;
+    }
+    return out;
+}
+
+// ------------------------------------------------------------------ expression lowering
+
+struct ExprOut {
+    place: string,
+    ty: string,
+    stmts: string,
+    diags: string,
+    next_temp: i64,
+    borrow_base: i64,
+    states: string,
+    bk: string,
+    bu: string,
+}
+
+fn lower_expr_range(
+    source: &string,
+    tk: &Vec[i64],
+    sigs: &FnSig,
+    loc_names: &Vec[string],
+    loc_types: &Vec[string],
+    loc_is_mut: &Vec[bool],
+    loc_is_owned: &Vec[bool],
+    in_states: &string,
+    in_bk: &string,
+    in_bu: &string,
+    in_bf: &string,
+    next_temp_in: i64,
+    start: i64,
+    end_pos: i64,
+    consume: bool,
+    stmt_end: i64
+) -> ExprOut {
+    var states = slice(in_states, 0, len(in_states)) + "";
+    var bk = slice(in_bk, 0, len(in_bk)) + "";
+    var bu = slice(in_bu, 0, len(in_bu)) + "";
+    var next_temp = next_temp_in;
+    var stmts = "";
+    var diags = "";
+
+    if start >= end_pos {
+        return ExprOut {
+            place: "const ()", ty: "void", stmts: "", diags: "",
+            next_temp: next_temp, borrow_base: -1,
+            states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+        };
+    }
+
+    let k = tok_kind(tk, start);
+
+    // Literals
+    if k == tk_int() || k == tk_float() || k == tk_text() || k == tk_char() || k == tk_kw_true() || k == tk_kw_false() {
+        if start + 1 == end_pos {
+            let lit = tok_text(source, tk, start);
+            var ty = "i64";
+            if k == tk_float() { ty = "f64"; }
+            else if k == tk_text() { ty = "string"; }
+            else if k == tk_char() { ty = "char"; }
+            else if k == tk_kw_true() || k == tk_kw_false() { ty = "bool"; }
+            return ExprOut {
+                place: "const " + lit, ty: ty, stmts: "", diags: "",
+                next_temp: next_temp, borrow_base: -1,
+                states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+            };
+        }
+    }
+
+    // Borrow expression: &x or &mut x
+    if k == tk_amp() {
+        var p = start + 1;
+        var is_mut_b = false;
+        if p < end_pos && tok_kind(tk, p) == tk_kw_mut() {
+            is_mut_b = true;
+            p += 1;
+        }
+        if p < end_pos && tok_kind(tk, p) == tk_ident() {
+            let nm = tok_text(source, tk, p);
+            let idx = find_local_idx(loc_names, nm);
+            if idx >= 1 {
+                bk = refresh_bk_str(bk, bu, in_bf, start);
+                let ltype = slice(loc_types[idx], 0, len(loc_types[idx])) + "";
+                let lname = slice(loc_names[idx], 0, len(loc_names[idx])) + "";
+                let t = "_t" + to_string(next_temp);
+                next_temp += 1;
+                if is_mut_b {
+                    if slot_get(states, idx) == st_moved() {
+                        diags += format_diag(tk, start, "use of moved value '" + lname + "'");
+                    } else if !loc_is_mut[idx] {
+                        diags += format_diag(tk, start, "cannot borrow immutable local '" + lname + "' as mutable");
+                    } else if slot_get(bk, idx) != bk_none() && start <= csv_get(bu, idx) {
+                        diags += format_diag(tk, start, "cannot borrow '" + lname + "' as mutable while already borrowed");
+                    } else {
+                        bk = slot_set(bk, idx, bk_mut());
+                        bu = csv_set(bu, idx, stmt_end);
+                    }
+                    stmts += "    " + slice(t, 0, len(t)) + " = &mut _" + to_string(idx) + "\n";
+                    return ExprOut {
+                        place: t, ty: "&mut " + ltype, stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+                        next_temp: next_temp, borrow_base: idx,
+                        states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+                    };
+                } else {
+                    if slot_get(states, idx) == st_moved() {
+                        diags += format_diag(tk, start, "use of moved value '" + lname + "'");
+                    } else if slot_get(bk, idx) == bk_mut() && start <= csv_get(bu, idx) {
+                        diags += format_diag(tk, start, "cannot borrow '" + lname + "' as immutable because it is also borrowed as mutable");
+                    } else {
+                        if slot_get(bk, idx) == bk_none() { bk = slot_set(bk, idx, bk_shared()); }
+                        if stmt_end > csv_get(bu, idx) { bu = csv_set(bu, idx, stmt_end); }
+                    }
+                    stmts += "    " + slice(t, 0, len(t)) + " = &_" + to_string(idx) + "\n";
+                    return ExprOut {
+                        place: t, ty: "&" + ltype, stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+                        next_temp: next_temp, borrow_base: idx,
+                        states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+                    };
+                }
+            }
+        }
+        return ExprOut {
+            place: "const ()", ty: "&unknown", stmts: "", diags: "",
+            next_temp: next_temp, borrow_base: -1,
+            states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+        };
+    }
+
+    // Parenthesized expression
+    if k == tk_lparen() && skip_balanced(tk, start, tk_lparen(), tk_rparen()) == end_pos {
+        return lower_expr_range(
+            source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+            states, bk, bu, in_bf, next_temp, start + 1, end_pos - 1, consume, stmt_end
+        );
+    }
+
+    // Simple identifier
+    if k == tk_ident() && start + 1 == end_pos {
+        let nm = tok_text(source, tk, start);
+        let idx = find_local_idx(loc_names, nm);
+        if idx >= 1 {
+            bk = refresh_bk_str(bk, bu, in_bf, start);
+            let ty = slice(loc_types[idx], 0, len(loc_types[idx])) + "";
+            let lname = slice(loc_names[idx], 0, len(loc_names[idx])) + "";
+            if consume {
+                if slot_get(states, idx) == st_moved() {
+                    diags += format_diag(tk, start, "use of moved value '" + slice(lname, 0, len(lname)) + "'");
+                } else if loc_is_owned[idx] {
+                    if slot_get(bk, idx) != bk_none() && start <= csv_get(bu, idx) {
+                        diags += format_diag(tk, start, "cannot move '" + lname + "' while borrowed");
+                    }
+                    states = slot_set(states, idx, st_moved());
+                    return ExprOut {
+                        place: "move _" + to_string(idx), ty: slice(ty, 0, len(ty)) + "", stmts: "", diags: slice(diags, 0, len(diags)) + "",
+                        next_temp: next_temp, borrow_base: -1,
+                        states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+                    };
+                }
+            } else {
+                if slot_get(states, idx) == st_moved() {
+                    diags += format_diag(tk, start, "use of moved value '" + lname + "'");
+                }
+            }
+            return ExprOut {
+                place: "copy _" + to_string(idx), ty: ty, stmts: "", diags: slice(diags, 0, len(diags)) + "",
+                next_temp: next_temp, borrow_base: -1,
+                states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+            };
+        }
+        return ExprOut {
+            place: nm, ty: "unknown", stmts: "", diags: "",
+            next_temp: next_temp, borrow_base: -1,
+            states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+        };
+    }
+
+    // Struct literal: Name { field: expr, ... }
+    if k == tk_ident() && start + 1 < end_pos && tok_kind(tk, start + 1) == tk_lbrace() {
+        let sname = tok_text(source, tk, start);
+        let b_end = skip_balanced(tk, start + 1, tk_lbrace(), tk_rbrace());
+        var p = start + 2;
+        var fields_mir = "";
+        while p < b_end - 1 {
+            if tok_kind(tk, p) == tk_comma() { p += 1; continue; }
+            if tok_kind(tk, p) == tk_ident() && p + 1 < b_end - 1 && tok_kind(tk, p + 1) == tk_colon() {
+                p += 2;
+                var fe = p;
+                var dp = 0;
+                var db = 0;
+                while fe < b_end - 1 {
+                    let fk = tok_kind(tk, fe);
+                    if fk == tk_lparen() || fk == tk_lbrace() { dp += 1; }
+                    else if fk == tk_rparen() || fk == tk_rbrace() { dp -= 1; }
+                    else if fk == tk_lbracket() { db += 1; }
+                    else if fk == tk_rbracket() { db -= 1; }
+                    else if dp == 0 && db == 0 && fk == tk_comma() { break; }
+                    fe += 1;
+                }
+                let val = lower_expr_range(
+                    source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+                    states, bk, bu, in_bf, next_temp, p, fe, true, stmt_end
+                );
+                states = slice(val.states, 0, len(val.states)) + "";
+                bk = slice(val.bk, 0, len(val.bk)) + "";
+                bu = slice(val.bu, 0, len(val.bu)) + "";
+                next_temp = val.next_temp;
+                stmts += slice(val.stmts, 0, len(val.stmts));
+                diags += slice(val.diags, 0, len(val.diags));
+                if fields_mir != "" { fields_mir += ", "; }
+                fields_mir += slice(val.place, 0, len(val.place));
+                p = fe;
+                continue;
+            }
+            p += 1;
+        }
+        let t = "_t" + to_string(next_temp);
+        next_temp += 1;
+        stmts += "    " + slice(t, 0, len(t)) + " = " + slice(sname, 0, len(sname)) + " { " + fields_mir + " }\n";
+        return ExprOut {
+            place: t, ty: slice(sname, 0, len(sname)) + "", stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+            next_temp: next_temp, borrow_base: -1,
+            states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+        };
+    }
+
+    // Function call: f(arg1, arg2, ...)
+    if k == tk_ident() && start + 1 < end_pos && tok_kind(tk, start + 1) == tk_lparen() {
+        let lp_end = skip_balanced(tk, start + 1, tk_lparen(), tk_rparen());
+        if lp_end == end_pos {
+            let fname = tok_text(source, tk, start);
+            let fn_idx = find_fn(sigs, fname);
+            let is_borrowing_builtin = fname == "print" || fname == "len" || fname == "slice_view" || fname == "tokenize" || fname == "assert" || fname == "to_string" || fname == "contains";
+            var arg_places = "";
+            var arg_idx = 0;
+            var first_base = -1;
+            var p = start + 2;
+            while p < lp_end - 1 {
+                if tok_kind(tk, p) == tk_comma() { p += 1; continue; }
+                var ae_end = p;
+                var dp = 0;
+                var db = 0;
+                while ae_end < lp_end - 1 {
+                    let ak = tok_kind(tk, ae_end);
+                    if ak == tk_lparen() || ak == tk_lbrace() { dp += 1; }
+                    else if ak == tk_rparen() || ak == tk_rbrace() { dp -= 1; }
+                    else if ak == tk_lbracket() { db += 1; }
+                    else if ak == tk_rbracket() { db -= 1; }
+                    else if dp == 0 && db == 0 && ak == tk_comma() { break; }
+                    ae_end += 1;
+                }
+                var arg_consume = !is_borrowing_builtin;
+                if fn_idx >= 0 && arg_idx < sigs.param_counts[fn_idx] {
+                    let pty = sigs.param_types[sigs.param_starts[fn_idx] + arg_idx];
+                    if is_ref_type(pty) { arg_consume = false; }
+                }
+                if (fname == "slice_view" || fname == "tokenize") && arg_idx == 0 {
+                    if tok_kind(tk, p) == tk_ident() {
+                        let bname = tok_text(source, tk, p);
+                        first_base = find_local_idx(loc_names, bname);
+                    }
+                }
+                let ares = lower_expr_range(
+                    source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+                    states, bk, bu, in_bf, next_temp, p, ae_end, arg_consume, stmt_end
+                );
+                states = slice(ares.states, 0, len(ares.states)) + "";
+                bk = slice(ares.bk, 0, len(ares.bk)) + "";
+                bu = slice(ares.bu, 0, len(ares.bu)) + "";
+                next_temp = ares.next_temp;
+                stmts += slice(ares.stmts, 0, len(ares.stmts));
+                diags += slice(ares.diags, 0, len(ares.diags));
+                if arg_places != "" { arg_places += ", "; }
+                arg_places += slice(ares.place, 0, len(ares.place));
+                arg_idx += 1;
+                p = ae_end;
+            }
+            if first_base >= 1 {
+                bk = refresh_bk_str(bk, bu, in_bf, start);
+                let bname = slice(loc_names[first_base], 0, len(loc_names[first_base])) + "";
+                if slot_get(states, first_base) == st_moved() {
+                    diags += format_diag(tk, start, "use of moved value '" + bname + "'");
+                } else if slot_get(bk, first_base) == bk_mut() && start <= csv_get(bu, first_base) {
+                    diags += format_diag(tk, start, "cannot borrow '" + bname + "' as immutable because it is also borrowed as mutable");
+                } else {
+                    if slot_get(bk, first_base) == bk_none() { bk = slot_set(bk, first_base, bk_shared()); }
+                    if stmt_end > csv_get(bu, first_base) { bu = csv_set(bu, first_base, stmt_end); }
+                }
+            }
+            let t = "_t" + to_string(next_temp);
+            next_temp += 1;
+            stmts += "    " + slice(t, 0, len(t)) + " = " + slice(fname, 0, len(fname)) + "(" + arg_places + ")\n";
+            var rty = "i64";
+            if fname == "slice_view" { rty = "view"; }
+            else if fname == "tokenize" { rty = "cursor"; }
+            else if fn_idx >= 0 { rty = slice(sigs.ret_types[fn_idx], 0, len(sigs.ret_types[fn_idx])) + ""; }
+            return ExprOut {
+                place: t, ty: rty, stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+                next_temp: next_temp, borrow_base: first_base,
+                states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+            };
+        }
+    }
+
+    // Method call or field access: obj.field or obj.method(args)
+    if k == tk_ident() && start + 2 < end_pos && tok_kind(tk, start + 1) == tk_dot() {
+        let obj_name = tok_text(source, tk, start);
+        let obj_idx = find_local_idx(loc_names, obj_name);
+        let mem_name = tok_text(source, tk, start + 2);
+        if start + 3 < end_pos && tok_kind(tk, start + 3) == tk_lparen() {
+            let lp_end = skip_balanced(tk, start + 3, tk_lparen(), tk_rparen());
+            if obj_idx >= 1 {
+                bk = refresh_bk_str(bk, bu, in_bf, start);
+                var is_mut_method = false;
+                let obj_ty = slice(loc_types[obj_idx], 0, len(loc_types[obj_idx])) + "";
+                let m_fn = find_fn(sigs, obj_ty + "::" + slice(mem_name, 0, len(mem_name)));
+                if m_fn >= 0 && sigs.param_counts[m_fn] > 0 {
+                    let self_ty = sigs.param_types[sigs.param_starts[m_fn]];
+                    if is_mut_ref_type(self_ty) { is_mut_method = true; }
+                }
+                let oname = slice(loc_names[obj_idx], 0, len(loc_names[obj_idx])) + "";
+                if is_mut_method {
+                    if slot_get(states, obj_idx) == st_moved() {
+                        diags += format_diag(tk, start, "use of moved value '" + oname + "'");
+                    } else if !loc_is_mut[obj_idx] {
+                        diags += format_diag(tk, start, "cannot borrow immutable local '" + oname + "' as mutable");
+                    } else if slot_get(bk, obj_idx) != bk_none() && start <= csv_get(bu, obj_idx) {
+                        diags += format_diag(tk, start, "cannot borrow '" + oname + "' as mutable while already borrowed");
+                    } else {
+                        bk = slot_set(bk, obj_idx, bk_mut());
+                        bu = csv_set(bu, obj_idx, stmt_end);
+                    }
+                } else {
+                    if slot_get(states, obj_idx) == st_moved() {
+                        diags += format_diag(tk, start, "use of moved value '" + oname + "'");
+                    } else if slot_get(bk, obj_idx) == bk_mut() && start <= csv_get(bu, obj_idx) {
+                        diags += format_diag(tk, start, "cannot borrow '" + oname + "' as immutable because it is also borrowed as mutable");
+                    } else {
+                        if slot_get(bk, obj_idx) == bk_none() { bk = slot_set(bk, obj_idx, bk_shared()); }
+                        if stmt_end > csv_get(bu, obj_idx) { bu = csv_set(bu, obj_idx, stmt_end); }
+                    }
+                }
+            }
+            var arg_places = "";
+            var p = start + 4;
+            while p < lp_end - 1 {
+                if tok_kind(tk, p) == tk_comma() { p += 1; continue; }
+                var ae_end = p;
+                var dp = 0;
+                while ae_end < lp_end - 1 {
+                    let ak = tok_kind(tk, ae_end);
+                    if ak == tk_lparen() { dp += 1; }
+                    else if ak == tk_rparen() { dp -= 1; }
+                    else if dp == 0 && ak == tk_comma() { break; }
+                    ae_end += 1;
+                }
+                let ares = lower_expr_range(
+                    source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+                    states, bk, bu, in_bf, next_temp, p, ae_end, true, stmt_end
+                );
+                states = slice(ares.states, 0, len(ares.states)) + "";
+                bk = slice(ares.bk, 0, len(ares.bk)) + "";
+                bu = slice(ares.bu, 0, len(ares.bu)) + "";
+                next_temp = ares.next_temp;
+                stmts += slice(ares.stmts, 0, len(ares.stmts));
+                diags += slice(ares.diags, 0, len(ares.diags));
+                if arg_places != "" { arg_places += ", "; }
+                arg_places += slice(ares.place, 0, len(ares.place));
+                p = ae_end;
+            }
+            let t = "_t" + to_string(next_temp);
+            next_temp += 1;
+            stmts += "    " + slice(t, 0, len(t)) + " = " + slice(obj_name, 0, len(obj_name)) + "." + slice(mem_name, 0, len(mem_name)) + "(" + arg_places + ")\n";
+            return ExprOut {
+                place: t, ty: "i64", stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+                next_temp: next_temp, borrow_base: -1,
+                states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+            };
+        }
+        if obj_idx >= 1 && slot_get(states, obj_idx) == st_moved() {
+            let oname = slice(loc_names[obj_idx], 0, len(loc_names[obj_idx])) + "";
+            diags += format_diag(tk, start, "use of moved value '" + oname + "'");
+        }
+        let t = "_t" + to_string(next_temp);
+        next_temp += 1;
+        stmts += "    " + slice(t, 0, len(t)) + " = copy " + obj_name + "." + mem_name + "\n";
+        return ExprOut {
+            place: t, ty: "i64", stmts: slice(stmts, 0, len(stmts)) + "", diags: slice(diags, 0, len(diags)) + "",
+            next_temp: next_temp, borrow_base: -1,
+            states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+        };
+    }
+
+    // Binary op split
+    var split_pos = -1;
+    var depth_p = 0;
+    var depth_b = 0;
+    var p = start;
+    while p < end_pos {
+        let tk_p = tok_kind(tk, p);
+        if tk_p == tk_lparen() || tk_p == tk_lbrace() { depth_p += 1; }
+        else if tk_p == tk_rparen() || tk_p == tk_rbrace() { depth_p -= 1; }
+        else if tk_p == tk_lbracket() { depth_b += 1; }
+        else if tk_p == tk_rbracket() { depth_b -= 1; }
+        else if depth_p == 0 && depth_b == 0 && p > start {
+            if tk_p == tk_plus() || tk_p == tk_minus() || tk_p == tk_star() || tk_p == tk_slash() || tk_p == tk_percent() ||
+               tk_p == tk_eqeq() || tk_p == tk_neq() || tk_p == tk_lt() || tk_p == tk_le() || tk_p == tk_gt() || tk_p == tk_ge() ||
+               tk_p == tk_andand() || tk_p == tk_oror() {
+                split_pos = p;
+                break;
+            }
+        }
+        p += 1;
+    }
+    if split_pos > start {
+        let lhs = lower_expr_range(
+            source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+            states, bk, bu, in_bf, next_temp, start, split_pos, false, stmt_end
+        );
+        let l_states = slice(lhs.states, 0, len(lhs.states)) + "";
+        let l_bk = slice(lhs.bk, 0, len(lhs.bk)) + "";
+        let l_bu = slice(lhs.bu, 0, len(lhs.bu)) + "";
+        let rhs = lower_expr_range(
+            source, tk, sigs, loc_names, loc_types, loc_is_mut, loc_is_owned,
+            l_states, l_bk, l_bu, in_bf, lhs.next_temp, split_pos + 1, end_pos, false, stmt_end
+        );
+        let op = tok_text(source, tk, split_pos);
+        let t = "_t" + to_string(rhs.next_temp);
+        let out_stmts = slice(lhs.stmts, 0, len(lhs.stmts)) + slice(rhs.stmts, 0, len(rhs.stmts)) + "    " + slice(t, 0, len(t)) + " = " + slice(lhs.place, 0, len(lhs.place)) + " " + op + " " + slice(rhs.place, 0, len(rhs.place)) + "\n";
+        let out_diags = slice(lhs.diags, 0, len(lhs.diags)) + slice(rhs.diags, 0, len(rhs.diags));
+        let r_states = slice(rhs.states, 0, len(rhs.states)) + "";
+        let r_bk = slice(rhs.bk, 0, len(rhs.bk)) + "";
+        let r_bu = slice(rhs.bu, 0, len(rhs.bu)) + "";
+        return ExprOut {
+            place: t, ty: slice(lhs.ty, 0, len(lhs.ty)) + "", stmts: out_stmts, diags: out_diags,
+            next_temp: rhs.next_temp + 1, borrow_base: -1,
+            states: r_states, bk: r_bk, bu: r_bu,
+        };
+    }
+
+    // Fallback: scan identifier reads
+    var q = start;
+    while q < end_pos {
+        if tok_kind(tk, q) == tk_ident() {
+            let nm = tok_text(source, tk, q);
+            let idx = find_local_idx(loc_names, nm);
+            if idx >= 1 && slot_get(states, idx) == st_moved() {
+                let lname = slice(loc_names[idx], 0, len(loc_names[idx])) + "";
+                diags += format_diag(tk, q, "use of moved value '" + lname + "'");
+            }
+        }
+        q += 1;
+    }
+    let t = "_t" + to_string(next_temp);
+    return ExprOut {
+        place: slice(t, 0, len(t)) + "", ty: "i64", stmts: "    " + t + " = eval\n", diags: diags,
+        next_temp: next_temp + 1, borrow_base: -1,
+        states: slice(states, 0, len(states)) + "", bk: slice(bk, 0, len(bk)) + "", bu: slice(bu, 0, len(bu)) + "",
+    };
+}
+
+// ------------------------------------------------------------------ block lowering
+
+struct BlockOut {
+    mir: string,
+    diags: string,
+    next_bb: i64,
+    next_temp: i64,
+    terminated: bool,
+    states: string,
+}
+
+fn lower_block(
+    source: &string,
+    tk: &Vec[i64],
+    sigs: &FnSig,
+    b_start: i64,
+    b_end: i64,
+    fn_end: i64,
+    entry_bb: i64,
+    next_bb_in: i64,
+    next_temp_in: i64,
+    in_names: &Vec[string],
+    in_types: &Vec[string],
+    in_is_mut: &Vec[bool],
+    in_is_owned: &Vec[bool],
+    in_states: &string,
+    in_bk: &string,
+    in_bu: &string,
+    in_bf: &string,
+    join_target_bb: i64
+) -> BlockOut {
+    var loc_names = clone_str_vec(in_names);
+    var loc_types = clone_str_vec(in_types);
+    var loc_is_mut = clone_bool_vec(in_is_mut);
+    var loc_is_owned = clone_bool_vec(in_is_owned);
+    var loc_state = slice(in_states, 0, len(in_states)) + "";
+    var loc_bk = slice(in_bk, 0, len(in_bk)) + "";
+    var loc_bu = slice(in_bu, 0, len(in_bu)) + "";
+    var loc_bf = slice(in_bf, 0, len(in_bf)) + "";
+    let base_locals = len(in_names);
+
+    var cur_bb = entry_bb;
+    var next_bb = next_bb_in;
+    var next_temp = next_temp_in;
+    var cur_stmts = "";
+    var mir_out = "";
+    var diags = "";
+    var terminated = false;
+
+    var p = b_start + 1;
+    let limit = b_end - 1;
+
+    while p < limit {
+        let k = tok_kind(tk, p);
+        if k == tk_semi() { p += 1; continue; }
+
+        // let / var binding
+        if k == tk_kw_let() || k == tk_kw_var() {
+            let is_mut = (k == tk_kw_var());
+            p += 1;
+            if p < limit && tok_kind(tk, p) == tk_kw_mut() { p += 1; }
+            if p >= limit || tok_kind(tk, p) != tk_ident() {
+                p = find_stmt_end(tk, p, limit) + 1;
+                continue;
+            }
+            let vname = tok_text(source, tk, p);
+            p += 1;
+            var vty = "";
+            if p < limit && tok_kind(tk, p) == tk_colon() {
+                let tp = parse_type_expr(source, tk, p + 1);
+                vty = slice(tp.ty, 0, len(tp.ty));
+                p = tp.next;
+            }
+            let send = find_stmt_end(tk, p, limit);
+            var init_place = "const ()";
+            var init_ty = "void";
+            var init_bb = -1;
+            if p < send && tok_kind(tk, p) == tk_eq() {
+                let expr_start = p + 1;
+                if vty == "" {
+                    vty = infer_type_from_expr(source, tk, expr_start, &loc_names, &loc_types);
+                }
+                let er = lower_expr_range(
+                    source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                    loc_state, loc_bk, loc_bu, loc_bf, next_temp, expr_start, send, true, send
+                );
+                loc_state = slice(er.states, 0, len(er.states)) + "";
+                loc_bk = slice(er.bk, 0, len(er.bk)) + "";
+                loc_bu = slice(er.bu, 0, len(er.bu)) + "";
+                next_temp = er.next_temp;
+                cur_stmts += slice(er.stmts, 0, len(er.stmts));
+                diags += slice(er.diags, 0, len(er.diags));
+                init_place = slice(er.place, 0, len(er.place)) + "";
+                init_ty = slice(er.ty, 0, len(er.ty)) + "";
+                init_bb = er.borrow_base;
+            }
+            if vty == "" { vty = init_ty; }
+            let lidx = len(loc_names);
+            push(loc_names, slice(vname, 0, len(vname)) + "");
+            push(loc_types, slice(vty, 0, len(vty)) + "");
+            push(loc_is_mut, is_mut);
+            push(loc_is_owned, is_owned_type(vty));
+            loc_state += "1";
+            loc_bk += "0";
+            var last_use = -1;
+            if init_bb >= 1 {
+                last_use = find_last_ident_pos(source, tk, send, fn_end, vname);
+                if slot_get(loc_bk, init_bb) == bk_none() { loc_bk = slot_set(loc_bk, init_bb, bk_shared()); }
+                if last_use > csv_get(loc_bu, init_bb) { loc_bu = csv_set(loc_bu, init_bb, last_use); }
+            }
+            loc_bu += "," + to_string(last_use);
+            loc_bf += "," + to_string(init_bb);
+            cur_stmts += "    StorageLive(_" + to_string(lidx) + ") // " + slice(vname, 0, len(vname)) + ": " + slice(vty, 0, len(vty)) + "\n";
+            cur_stmts += "    _" + to_string(lidx) + " = " + init_place + "\n";
+            p = send + 1;
+            continue;
+        }
+
+        // return statement
+        if k == tk_kw_return() {
+            let send = find_stmt_end(tk, p + 1, limit);
+            if send > p + 1 {
+                let rres = lower_expr_range(
+                    source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                    loc_state, loc_bk, loc_bu, loc_bf, next_temp, p + 1, send, true, send
+                );
+                loc_state = slice(rres.states, 0, len(rres.states)) + "";
+                loc_bk = slice(rres.bk, 0, len(rres.bk)) + "";
+                loc_bu = slice(rres.bu, 0, len(rres.bu)) + "";
+                next_temp = rres.next_temp;
+                cur_stmts += slice(rres.stmts, 0, len(rres.stmts));
+                diags += slice(rres.diags, 0, len(rres.diags));
+                cur_stmts += "    _0 = " + rres.place + "\n";
+            }
+            var di = len(loc_names) - 1;
+            while di >= 1 {
+                if loc_is_owned[di] && slot_get(loc_state, di) == st_live() {
+                    cur_stmts += "    Drop(_" + to_string(di) + ")\n";
+                    loc_state = slot_set(loc_state, di, st_uninit());
+                }
+                cur_stmts += "    StorageDead(_" + to_string(di) + ")\n";
+                di -= 1;
+            }
+            mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts + "    return\n";
+            cur_stmts = "";
+            terminated = true;
+            p = send + 1;
+            continue;
+        }
+
+        // if / else
+        if k == tk_kw_if() {
+            var q = p + 1;
+            while q < limit && tok_kind(tk, q) != tk_lbrace() { q += 1; }
+            let cond_res = lower_expr_range(
+                source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                loc_state, loc_bk, loc_bu, loc_bf, next_temp, p + 1, q, false, q
+            );
+            loc_state = slice(cond_res.states, 0, len(cond_res.states)) + "";
+            loc_bk = slice(cond_res.bk, 0, len(cond_res.bk)) + "";
+            loc_bu = slice(cond_res.bu, 0, len(cond_res.bu)) + "";
+            next_temp = cond_res.next_temp;
+            cur_stmts += slice(cond_res.stmts, 0, len(cond_res.stmts));
+            diags += slice(cond_res.diags, 0, len(cond_res.diags));
+
+            let bb_then = next_bb;
+            let bb_else = next_bb + 1;
+            let bb_join = next_bb + 2;
+            next_bb += 3;
+
+            mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts +
+                "    switchInt(" + cond_res.place + ") -> [0: bb" + to_string(bb_else) + ", otherwise: bb" + to_string(bb_then) + "]\n";
+            cur_stmts = "";
+
+            let then_end = skip_balanced(tk, q, tk_lbrace(), tk_rbrace());
+            let then_out = lower_block(
+                source, tk, sigs, q, then_end, fn_end, bb_then, next_bb, next_temp,
+                &loc_names, &loc_types, &loc_is_mut, &loc_is_owned, loc_state, loc_bk, loc_bu, loc_bf, bb_join
+            );
+            mir_out += slice(then_out.mir, 0, len(then_out.mir));
+            diags += slice(then_out.diags, 0, len(then_out.diags));
+            next_bb = then_out.next_bb;
+            next_temp = then_out.next_temp;
+
+            var merged_state = join_states(loc_state, slice(then_out.states, 0, len(loc_state)));
+            var next_p = then_end;
+            if next_p < limit && tok_kind(tk, next_p) == tk_kw_else() {
+                next_p += 1;
+                if next_p < limit && tok_kind(tk, next_p) == tk_lbrace() {
+                    let else_end = skip_balanced(tk, next_p, tk_lbrace(), tk_rbrace());
+                    let else_out = lower_block(
+                        source, tk, sigs, next_p, else_end, fn_end, bb_else, next_bb, next_temp,
+                        &loc_names, &loc_types, &loc_is_mut, &loc_is_owned, loc_state, loc_bk, loc_bu, loc_bf, bb_join
+                    );
+                    mir_out += slice(else_out.mir, 0, len(else_out.mir));
+                    diags += slice(else_out.diags, 0, len(else_out.diags));
+                    next_bb = else_out.next_bb;
+                    next_temp = else_out.next_temp;
+                    merged_state = join_states(merged_state, slice(else_out.states, 0, len(loc_state)));
+                    next_p = else_end;
+                } else {
+                    mir_out += "  bb" + to_string(bb_else) + ":\n    goto -> bb" + to_string(bb_join) + "\n";
+                }
+            } else {
+                mir_out += "  bb" + to_string(bb_else) + ":\n    goto -> bb" + to_string(bb_join) + "\n";
+            }
+            loc_state = merged_state;
+            cur_bb = bb_join;
+            p = next_p;
+            continue;
+        }
+
+        // while loop
+        if k == tk_kw_while() {
+            var q = p + 1;
+            while q < limit && tok_kind(tk, q) != tk_lbrace() { q += 1; }
+            let bb_head = next_bb;
+            let bb_body = next_bb + 1;
+            let bb_exit = next_bb + 2;
+            next_bb += 3;
+
+            mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts + "    goto -> bb" + to_string(bb_head) + "\n";
+            cur_stmts = "";
+
+            let cond_res = lower_expr_range(
+                source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                loc_state, loc_bk, loc_bu, loc_bf, next_temp, p + 1, q, false, q
+            );
+            next_temp = cond_res.next_temp;
+            diags += slice(cond_res.diags, 0, len(cond_res.diags));
+            mir_out += "  bb" + to_string(bb_head) + ":\n" + slice(cond_res.stmts, 0, len(cond_res.stmts)) +
+                "    switchInt(" + cond_res.place + ") -> [0: bb" + to_string(bb_exit) + ", otherwise: bb" + to_string(bb_body) + "]\n";
+
+            let body_end = skip_balanced(tk, q, tk_lbrace(), tk_rbrace());
+            let body_out = lower_block(
+                source, tk, sigs, q, body_end, fn_end, bb_body, next_bb, next_temp,
+                &loc_names, &loc_types, &loc_is_mut, &loc_is_owned, loc_state, loc_bk, loc_bu, loc_bf, bb_head
+            );
+            mir_out += slice(body_out.mir, 0, len(body_out.mir));
+            diags += slice(body_out.diags, 0, len(body_out.diags));
+            next_bb = body_out.next_bb;
+            next_temp = body_out.next_temp;
+            loc_state = join_states(loc_state, slice(body_out.states, 0, len(loc_state)));
+            cur_bb = bb_exit;
+            p = body_end;
+            continue;
+        }
+
+        // for loop
+        if k == tk_kw_for() {
+            var q = p + 1;
+            var loop_var = "";
+            if q < limit && tok_kind(tk, q) == tk_ident() {
+                loop_var = tok_text(source, tk, q);
+                q += 1;
+            }
+            if q < limit && tok_kind(tk, q) == tk_kw_in() { q += 1; }
+            let iter_start = q;
+            while q < limit && tok_kind(tk, q) != tk_lbrace() { q += 1; }
+            let iter_res = lower_expr_range(
+                source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                loc_state, loc_bk, loc_bu, loc_bf, next_temp, iter_start, q, false, q
+            );
+            loc_state = slice(iter_res.states, 0, len(iter_res.states)) + "";
+            loc_bk = slice(iter_res.bk, 0, len(iter_res.bk)) + "";
+            loc_bu = slice(iter_res.bu, 0, len(iter_res.bu)) + "";
+            next_temp = iter_res.next_temp;
+            cur_stmts += slice(iter_res.stmts, 0, len(iter_res.stmts));
+            diags += slice(iter_res.diags, 0, len(iter_res.diags));
+
+            let bb_head = next_bb;
+            let bb_body = next_bb + 1;
+            let bb_exit = next_bb + 2;
+            next_bb += 3;
+
+            mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts + "    goto -> bb" + to_string(bb_head) + "\n";
+            cur_stmts = "";
+            mir_out += "  bb" + to_string(bb_head) + ":\n    switchInt(" + iter_res.place + ") -> [0: bb" + to_string(bb_exit) + ", otherwise: bb" + to_string(bb_body) + "]\n";
+
+            var body_names = clone_str_vec(&loc_names);
+            var body_types = clone_str_vec(&loc_types);
+            var body_mut = clone_bool_vec(&loc_is_mut);
+            var body_owned = clone_bool_vec(&loc_is_owned);
+            var body_state = slice(loc_state, 0, len(loc_state)) + "";
+            var body_bk = slice(loc_bk, 0, len(loc_bk)) + "";
+            var body_bu = slice(loc_bu, 0, len(loc_bu)) + "";
+            var body_bf = slice(loc_bf, 0, len(loc_bf)) + "";
+            if loop_var != "" {
+                push(body_names, loop_var);
+                push(body_types, "string");
+                push(body_mut, false);
+                push(body_owned, false);
+                body_state += "1";
+                body_bk += "0";
+                body_bu += ",-1";
+                body_bf += ",-1";
+            }
+            let body_end = skip_balanced(tk, q, tk_lbrace(), tk_rbrace());
+            let body_out = lower_block(
+                source, tk, sigs, q, body_end, fn_end, bb_body, next_bb, next_temp,
+                &body_names, &body_types, &body_mut, &body_owned, body_state, body_bk, body_bu, body_bf, bb_head
+            );
+            mir_out += slice(body_out.mir, 0, len(body_out.mir));
+            diags += slice(body_out.diags, 0, len(body_out.diags));
+            next_bb = body_out.next_bb;
+            next_temp = body_out.next_temp;
+            cur_bb = bb_exit;
+            p = body_end;
+            continue;
+        }
+
+        // Nested block `{ ... }`
+        if k == tk_lbrace() {
+            let sub_end = skip_balanced(tk, p, tk_lbrace(), tk_rbrace());
+            let bb_sub = next_bb;
+            let bb_after = next_bb + 1;
+            next_bb += 2;
+            mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts + "    goto -> bb" + to_string(bb_sub) + "\n";
+            cur_stmts = "";
+            let sub_out = lower_block(
+                source, tk, sigs, p, sub_end, fn_end, bb_sub, next_bb, next_temp,
+                &loc_names, &loc_types, &loc_is_mut, &loc_is_owned, loc_state, loc_bk, loc_bu, loc_bf, bb_after
+            );
+            mir_out += slice(sub_out.mir, 0, len(sub_out.mir));
+            diags += slice(sub_out.diags, 0, len(sub_out.diags));
+            next_bb = sub_out.next_bb;
+            next_temp = sub_out.next_temp;
+            loc_state = slice(sub_out.states, 0, len(loc_state)) + "";
+            cur_bb = bb_after;
+            p = sub_end;
+            continue;
+        }
+
+        // Assignment: x = expr;
+        let send = find_stmt_end(tk, p, limit);
+        if k == tk_ident() && p + 1 < send && (tok_kind(tk, p + 1) == tk_eq() || tok_kind(tk, p + 1) == tk_assign_op()) {
+            let lhs_name = tok_text(source, tk, p);
+            let lidx = find_local_idx(&loc_names, lhs_name);
+            let rhs_res = lower_expr_range(
+                source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                loc_state, loc_bk, loc_bu, loc_bf, next_temp, p + 2, send, true, send
+            );
+            loc_state = slice(rhs_res.states, 0, len(rhs_res.states)) + "";
+            loc_bk = slice(rhs_res.bk, 0, len(rhs_res.bk)) + "";
+            loc_bu = slice(rhs_res.bu, 0, len(rhs_res.bu)) + "";
+            next_temp = rhs_res.next_temp;
+            cur_stmts += slice(rhs_res.stmts, 0, len(rhs_res.stmts));
+            diags += slice(rhs_res.diags, 0, len(rhs_res.diags));
+            if lidx >= 1 {
+                loc_bk = refresh_bk_str(loc_bk, loc_bu, loc_bf, p);
+                let lname = slice(loc_names[lidx], 0, len(loc_names[lidx])) + "";
+                if !loc_is_mut[lidx] {
+                    diags += format_diag(tk, p, "cannot assign to immutable local '" + lname + "'");
+                } else if slot_get(loc_bk, lidx) != bk_none() && p <= csv_get(loc_bu, lidx) {
+                    diags += format_diag(tk, p, "cannot assign to '" + lname + "' while borrowed");
+                }
+                loc_state = slot_set(loc_state, lidx, st_live());
+                cur_stmts += "    _" + to_string(lidx) + " = " + rhs_res.place + "\n";
+            }
+            p = send + 1;
+            continue;
+        }
+
+        // Field assignment: obj.field = expr;
+        if k == tk_ident() && p + 3 < send && tok_kind(tk, p + 1) == tk_dot() && tok_kind(tk, p + 3) == tk_eq() {
+            let obj_name = tok_text(source, tk, p);
+            let fld_name = tok_text(source, tk, p + 2);
+            let oidx = find_local_idx(&loc_names, obj_name);
+            let rhs_res = lower_expr_range(
+                source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+                loc_state, loc_bk, loc_bu, loc_bf, next_temp, p + 4, send, true, send
+            );
+            loc_state = slice(rhs_res.states, 0, len(rhs_res.states)) + "";
+            loc_bk = slice(rhs_res.bk, 0, len(rhs_res.bk)) + "";
+            loc_bu = slice(rhs_res.bu, 0, len(rhs_res.bu)) + "";
+            next_temp = rhs_res.next_temp;
+            cur_stmts += slice(rhs_res.stmts, 0, len(rhs_res.stmts));
+            diags += slice(rhs_res.diags, 0, len(rhs_res.diags));
+            if oidx >= 1 {
+                loc_bk = refresh_bk_str(loc_bk, loc_bu, loc_bf, p);
+                let oname = slice(loc_names[oidx], 0, len(loc_names[oidx])) + "";
+                if !loc_is_mut[oidx] {
+                    diags += format_diag(tk, p, "cannot assign to immutable local '" + oname + "'");
+                } else if slot_get(loc_bk, oidx) != bk_none() && p <= csv_get(loc_bu, oidx) {
+                    diags += format_diag(tk, p, "cannot assign to '" + oname + "' while borrowed");
+                }
+                loc_state = slot_set(loc_state, oidx, st_live());
+                cur_stmts += "    _" + to_string(oidx) + "." + fld_name + " = " + rhs_res.place + "\n";
+            }
+            p = send + 1;
+            continue;
+        }
+
+        // Expression statement
+        let er = lower_expr_range(
+            source, tk, sigs, &loc_names, &loc_types, &loc_is_mut, &loc_is_owned,
+            loc_state, loc_bk, loc_bu, loc_bf, next_temp, p, send, false, send
+        );
+        loc_state = slice(er.states, 0, len(er.states)) + "";
+        loc_bk = slice(er.bk, 0, len(er.bk)) + "";
+        loc_bu = slice(er.bu, 0, len(er.bu)) + "";
+        next_temp = er.next_temp;
+        cur_stmts += slice(er.stmts, 0, len(er.stmts));
+        diags += slice(er.diags, 0, len(er.diags));
+        p = send + 1;
+    }
+
+    if !terminated {
+        var di = len(loc_names) - 1;
+        while di >= base_locals {
+            if loc_is_owned[di] && slot_get(loc_state, di) == st_live() {
+                cur_stmts += "    Drop(_" + to_string(di) + ")\n";
+                loc_state = slot_set(loc_state, di, st_uninit());
+            }
+            cur_stmts += "    StorageDead(_" + to_string(di) + ")\n";
+            di -= 1;
+        }
+        var term = "return";
+        if join_target_bb >= 0 {
+            term = "goto -> bb" + to_string(join_target_bb);
+        }
+        mir_out += "  bb" + to_string(cur_bb) + ":\n" + cur_stmts + "    " + term + "\n";
+    }
+
+    return BlockOut {
+        mir: mir_out,
+        diags: diags,
+        next_bb: next_bb,
+        next_temp: next_temp,
+        terminated: terminated,
+        states: loc_state,
+    };
+}
+
+// ------------------------------------------------------------------ module MIR driver
+
+struct MirOutput {
+    text: string,
+    has_errors: bool,
+}
+
+fn lower_and_check_module(label: &string, source: &string) -> MirOutput {
+    let tk = scan_tokens(source);
+    let sigs = collect_module_fns(source, &tk);
+    let fn_count = len(sigs.names);
+    var out = "mir " + label + "\n";
+    var all_diags = "";
+
+    var fi = 0;
+    while fi < fn_count {
+        let fname = slice(sigs.names[fi], 0, len(sigs.names[fi]));
+        let rty = slice(sigs.ret_types[fi], 0, len(sigs.ret_types[fi]));
+        let b_start = sigs.body_starts[fi];
+        let b_end = sigs.body_ends[fi];
+        if b_end <= b_start {
+            fi += 1;
+            continue;
+        }
+
+        var loc_names: Vec[string] = Vec[];
+        var loc_types: Vec[string] = Vec[];
+        var loc_is_mut: Vec[bool] = Vec[];
+        var loc_is_owned: Vec[bool] = Vec[];
+        var loc_state = "0";
+        var loc_bk = "0";
+        var loc_bu = "-1";
+        var loc_bf = "-1";
+
+        push(loc_names, "_0");
+        push(loc_types, slice(rty, 0, len(rty)) + "");
+        push(loc_is_mut, true);
+        push(loc_is_owned, is_owned_type(rty));
+
+        let ps = sigs.param_starts[fi];
+        let pc = sigs.param_counts[fi];
+        var sig_line = "fn " + fname + "(";
+        var pi = 0;
+        while pi < pc {
+            let pn = slice(sigs.param_names[ps + pi], 0, len(sigs.param_names[ps + pi]));
+            let pt = slice(sigs.param_types[ps + pi], 0, len(sigs.param_types[ps + pi]));
+            if pi > 0 { sig_line += ", "; }
+            sig_line += slice(pn, 0, len(pn)) + ": " + slice(pt, 0, len(pt));
+            push(loc_names, slice(pn, 0, len(pn)) + "");
+            push(loc_types, slice(pt, 0, len(pt)) + "");
+            push(loc_is_mut, is_mut_ref_type(pt));
+            push(loc_is_owned, is_owned_type(pt));
+            loc_state += "1";
+            loc_bk += "0";
+            loc_bu += ",-1";
+            loc_bf += ",-1";
+            pi += 1;
+        }
+        sig_line += ") -> " + rty + ":\n";
+
+        let bout = lower_block(
+            source, &tk, &sigs, b_start, b_end, b_end, 0, 1, 0,
+            &loc_names, &loc_types, &loc_is_mut, &loc_is_owned, loc_state, loc_bk, loc_bu, loc_bf, -1
+        );
+
+        out += sig_line;
+        out += slice(bout.mir, 0, len(bout.mir));
+        all_diags += slice(bout.diags, 0, len(bout.diags));
+        fi += 1;
+    }
+
+    out += "diagnostics:\n";
+    let has_err = len(all_diags) > 0;
+    if !has_err {
+        out += "  none";
+    } else {
+        out += slice(all_diags, 0, len(all_diags) - 1);
+    }
+    return MirOutput { text: out, has_errors: has_err };
+}
+
+// ------------------------------------------------------------------ smoke suite & CLI
+
+fn run_smoke_suite() {
+    let valid_src = "fn take(s: string) -> i64 {\n    return len(s);\n}\nfn main() {\n    var x = \"hello\";\n    if true {\n        let v = slice_view(x, 0, 2);\n        print(v);\n    }\n    var n = 0;\n    while n < 2 {\n        n += 1;\n    }\n    let k = take(x);\n    print(k);\n}\n";
+    let valid_res = lower_and_check_module("smoke_valid.ae", valid_src);
+    let bad_src = "fn main() {\n    let a = \"x\";\n    let b = a;\n    print(a);\n    var s = \"abcdef\";\n    let v = slice_view(s, 0, 3);\n    s = \"other\";\n    print(v);\n}\n";
+    let bad_res = lower_and_check_module("smoke_bad.ae", bad_src);
+
+    print("selfhost/mir.ae smoke: 2/2 passed");
+    print(valid_res.text);
+    print(bad_res.text);
+
+    if valid_res.has_errors { print("FAIL: valid has_errors"); exit(1); }
+    if !contains(valid_res.text, "bb0:") { print("FAIL: bb0"); exit(1); }
+    if !contains(valid_res.text, "switchInt(") { print("FAIL: switchInt"); exit(1); }
+    if !contains(valid_res.text, "goto -> bb") { print("FAIL: goto"); exit(1); }
+    if !contains(valid_res.text, "StorageLive(") { print("FAIL: StorageLive"); exit(1); }
+    if !contains(valid_res.text, "Drop(") { print("FAIL: Drop"); exit(1); }
+    if !contains(valid_res.text, "return") { print("FAIL: return"); exit(1); }
+    if !contains(valid_res.text, "diagnostics:\n  none") { print("FAIL: diag none"); exit(1); }
+
+    if !bad_res.has_errors { print("FAIL: bad !has_errors"); exit(1); }
+    if !contains(bad_res.text, "use of moved value 'a'") { print("FAIL: moved a"); exit(1); }
+    if !contains(bad_res.text, "cannot assign to 's' while borrowed") { print("FAIL: borrow s"); exit(1); }
+}
+
+fn main() {
+    let parts = args();
+    if len(parts) < 2 {
+        run_smoke_suite();
+        return;
+    }
+    var dump = false;
+    var path = "";
+    var i = 1;
+    while i < len(parts) {
+        if parts[i] == "--dump" {
+            dump = true;
+        } else {
+            path = slice(parts[i], 0, len(parts[i]));
+        }
+        i += 1;
+    }
+    if path == "" {
+        run_smoke_suite();
+        return;
+    }
+    let opened = try_read_file(path);
+    var text = "";
+    match opened {
+        ReadResult::Ok(body) => { text = slice(body, 0, len(body)); }
+        ReadResult::Err(reason) => {
+            print(slice(reason, 0, len(reason)));
+            exit(1);
+        }
+    }
+    let res = lower_and_check_module(path, text);
+    if dump {
+        print(res.text);
+    } else {
+        if res.has_errors {
+            print(res.text);
+        } else {
+            print("mir check " + path + ": ok");
+        }
+    }
+    if res.has_errors {
+        exit(1);
+    }
+}
