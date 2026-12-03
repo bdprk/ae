@@ -1,0 +1,128 @@
+// std/core/glob.ae
+// Pure byte-oriented glob pattern matcher and filter.
+// Zero OS or allocation-crate dependencies.
+
+fn parse_class_end(pat: &Vec[i64], start: i64, plen: i64) -> i64 {
+    var i = start + 1;
+    if i < plen && pat[i] == 33 {
+        i += 1;
+    }
+    if i < plen && pat[i] == 93 {
+        i += 1;
+    }
+    while i < plen {
+        if pat[i] == 93 {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+
+fn class_matches(pat: &Vec[i64], start: i64, end: i64, c: i64) -> bool {
+    var i = start + 1;
+    var negated = false;
+    if i < end && pat[i] == 33 {
+        negated = true;
+        i += 1;
+    }
+    var matched = false;
+    while i < end {
+        let lo = pat[i];
+        if i + 2 < end && pat[i + 1] == 45 {
+            let hi = pat[i + 2];
+            if c >= lo && c <= hi {
+                matched = true;
+            }
+            i += 3;
+        } else {
+            if c == lo {
+                matched = true;
+            }
+            i += 1;
+        }
+    }
+    if negated {
+        return !matched;
+    }
+    return matched;
+}
+
+/// Match `text` against glob `pattern` in linear-bounded time without
+/// exponential backtracking.
+/// Supports `*` (zero or more bytes), `?` (any single byte), and character
+/// classes `[abc]`, `[a-z]`, and `[!a-z]`.
+pub fn glob_match(pattern: &string, text: &string) -> bool {
+    let pat = bytes(pattern);
+    let txt = bytes(text);
+    let plen = len(pat);
+    let tlen = len(txt);
+    var pi = 0;
+    var ti = 0;
+    var star_pi = -1;
+    var star_ti = -1;
+
+    while ti < tlen {
+        if pi < plen && pat[pi] == 42 {
+            star_pi = pi;
+            star_ti = ti;
+            pi += 1;
+        } else if pi < plen && pat[pi] == 63 {
+            pi += 1;
+            ti += 1;
+        } else if pi < plen && pat[pi] == 91 {
+            let end = parse_class_end(&pat, pi, plen);
+            if end >= 0 {
+                if class_matches(&pat, pi, end, txt[ti]) {
+                    pi = end + 1;
+                    ti += 1;
+                } else if star_pi >= 0 {
+                    star_ti += 1;
+                    ti = star_ti;
+                    pi = star_pi + 1;
+                } else {
+                    return false;
+                }
+            } else if txt[ti] == 91 {
+                pi += 1;
+                ti += 1;
+            } else if star_pi >= 0 {
+                star_ti += 1;
+                ti = star_ti;
+                pi = star_pi + 1;
+            } else {
+                return false;
+            }
+        } else if pi < plen && pat[pi] == txt[ti] {
+            pi += 1;
+            ti += 1;
+        } else if star_pi >= 0 {
+            star_ti += 1;
+            ti = star_ti;
+            pi = star_pi + 1;
+        } else {
+            return false;
+        }
+    }
+
+    while pi < plen && pat[pi] == 42 {
+        pi += 1;
+    }
+    return pi == plen;
+}
+
+/// Return a new vector containing every entry in `items` that matches
+/// `pattern`, preserving their original order.
+pub fn glob_filter(pattern: &string, items: &Vec[string]) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let n = len(items);
+    var i = 0;
+    while i < n {
+        let item = items[i];
+        if glob_match(pattern, item) {
+            push(out, item);
+        }
+        i += 1;
+    }
+    return out;
+}

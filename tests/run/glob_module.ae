@@ -1,0 +1,67 @@
+// tests/run/glob_module.ae
+// Acceptance test for std/core/glob.ae across pure, --legacy, and --interp.
+use "../../std/core/glob.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn check(pattern: &string, text: &string) {
+    print("[" + pattern + "] ~ [" + text + "] = " + bool_str(glob_match(pattern, text)));
+}
+
+fn main() {
+    // Empty and wildcard basics
+    check("", "");
+    check("", "a");
+    check("*", "");
+    check("*", "anything");
+    check("***", "abc");
+    check("?", "");
+    check("?", "a");
+    check("?", "ab");
+
+    // Prefix / suffix / middle stars
+    check("*.ae", "glob.ae");
+    check("*.ae", "glob.rs");
+    check("std/*/glob.ae", "std/core/glob.ae");
+    check("a*b*c", "axxxbyyyc");
+    check("a*b*c", "abc");
+    check("a*b*c", "axxxbyyy");
+
+    // Character classes: [abc], [a-z], [!a-z], ] as first, unclosed [
+    check("[abc]", "b");
+    check("[abc]", "d");
+    check("[a-z][0-9]?", "k7x");
+    check("[a-z][0-9]?", "K7x");
+    check("[!0-9]*", "abc123");
+    check("[!0-9]*", "1abc");
+    check("[]a]", "]");
+    check("[!]a]", "b");
+    check("[!]a]", "]");
+    check("[abc", "[abc");
+
+    // Linear-bounded matching on backtracking-heavy input
+    check("a*a*a*a*a*a*a*a*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+
+    // glob_filter preserves order
+    var files: Vec[string] = vec[];
+    push(files, "src/main.ae");
+    push(files, "std/core/glob.ae");
+    push(files, "README.md");
+    push(files, "std/core/uuid.ae");
+    push(files, "tests/run/glob_module.ae");
+
+    let core_files = glob_filter("std/core/*.ae", &files);
+    print("filter count=" + to_string(len(core_files)));
+    var i = 0;
+    while i < len(core_files) {
+        print("match=" + core_files[i]);
+        i += 1;
+    }
+
+    let empty_list: Vec[string] = vec[];
+    let none_matched = glob_filter("*.xyz", &empty_list);
+    print("empty filter count=" + to_string(len(none_matched)));
+}

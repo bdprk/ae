@@ -1,0 +1,61 @@
+// tests/run/uuid_module.ae
+// Acceptance test for std/core/uuid.ae across pure, --legacy, and --interp.
+use "../../std/core/uuid.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn print_uuid(label: &string, u: &Uuid) {
+    print(
+    label
+    + ": valid="
+    + bool_str(uuid_is_valid(u))
+    + " ver="
+    + to_string(uuid_version(u))
+    + " fmt=["
+    + uuid_format(u)
+    + "]"
+    );
+}
+
+fn main() {
+    let nil = uuid_nil();
+    print_uuid("nil", &nil);
+
+    let from_parts = uuid_from_parts(0, 1);
+    print_uuid("parts", &from_parts);
+    print("eq(nil,parts)=" + bool_str(uuid_eq(&nil, &from_parts)));
+
+    // Valid canonical UUIDs (lowercase, uppercase, high-bit set, versions 1/4/7)
+    let v4_lower = uuid_parse("550e8400-e29b-41d4-a716-446655440000");
+    let v4_upper = uuid_parse("550E8400-E29B-41D4-A716-446655440000");
+    let v1 = uuid_parse("6ba7b810-9dad-11d1-80b4-00c04fd430c8");
+    let v7 = uuid_parse("018f4230-a1b2-7c3d-8e4f-1234567890ab");
+    let max_hi = uuid_parse("ffffffff-ffff-4fff-8fff-ffffffffffff");
+
+    print_uuid("v4_lower", &v4_lower);
+    print_uuid("v4_upper", &v4_upper);
+    print_uuid("v1", &v1);
+    print_uuid("v7", &v7);
+    print_uuid("max_hi", &max_hi);
+    print("eq(lower,upper)=" + bool_str(uuid_eq(&v4_lower, &v4_upper)));
+    print("eq(v4,v1)=" + bool_str(uuid_eq(&v4_lower, &v1)));
+
+    // Invalid parse cases
+    let bad_empty = uuid_parse("");
+    let bad_short = uuid_parse("550e8400-e29b-41d4-a716-44665544000");
+    let bad_long = uuid_parse("550e8400-e29b-41d4-a716-4466554400000");
+    let bad_no_dash = uuid_parse("550e8400e29b41d4a716446655440000");
+    let bad_dash_pos = uuid_parse("550e840-0e29b-41d4-a716-446655440000");
+    let bad_hex = uuid_parse("550e8400-e29b-41d4-a716-44665544000g");
+
+    print_uuid("bad_empty", &bad_empty);
+    print_uuid("bad_short", &bad_short);
+    print_uuid("bad_long", &bad_long);
+    print_uuid("bad_no_dash", &bad_no_dash);
+    print_uuid("bad_dash_pos", &bad_dash_pos);
+    print_uuid("bad_hex", &bad_hex);
+    print("eq(bad,bad)=" + bool_str(uuid_eq(&bad_empty, &bad_short)));
+}
