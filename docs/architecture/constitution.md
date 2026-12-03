@@ -50,7 +50,7 @@ Layer 0 (Primitives)                  ae-span
 | 4 | `ae-codegen-wasm` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | Pure-MIR WebAssembly 1.0 binary & WAT emission |
 | 4 | `ae-lsp` | `ae-span`, `ae-syntax`, `ae-query` | Language Server Protocol transport, JSON-RPC, editor adapters |
 | 5 | `ae-compiler` | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-layout`, `ae-mir`, `ae-codegen-c`, `ae-hir` | Frontend lowering, interpreter, compiler driver |
-| 6 | `ae` (`src/`) | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-hir`, `ae-compiler` | CLI verbs, package manager, lockfile, release tooling |
+| 6 | `ae` (`src/`) | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-hir`, `ae-compiler`, `ae-codegen-wasm` | CLI verbs, package manager, lockfile, release tooling |
 
 Rules:
 - Adding a new workspace crate requires assigning it a layer and registering

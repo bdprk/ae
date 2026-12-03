@@ -1,0 +1,112 @@
+// std/core/stats.ae
+// Pure descriptive statistics over &Vec[f64].
+// Zero OS or allocation-crate dependencies.
+
+/// Return the sum of all elements in `values`, or `0.0` when `values` is empty.
+pub fn stats_sum(values: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    var i = 0;
+    let n = len(values);
+    while i < n {
+        total = total + values[i];
+        i += 1;
+    }
+    return total;
+}
+
+/// Return the arithmetic mean of `values`, or `0.0` when `values` is empty.
+pub fn stats_mean(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    return stats_sum(values) / (n as f64);
+}
+
+/// Return the minimum element in `values`, or `0.0` when `values` is empty.
+pub fn stats_min(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var best = values[0];
+    var i = 1;
+    while i < n {
+        if values[i] < best {
+            best = values[i];
+        }
+        i += 1;
+    }
+    return best;
+}
+
+/// Return the maximum element in `values`, or `0.0` when `values` is empty.
+pub fn stats_max(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var best = values[0];
+    var i = 1;
+    while i < n {
+        if values[i] > best {
+            best = values[i];
+        }
+        i += 1;
+    }
+    return best;
+}
+
+/// Return the population variance of `values` (`sum((x - mean)^2) / n`),
+/// or `0.0` when `values` is empty.
+pub fn stats_variance(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    let avg = stats_mean(values);
+    var acc = 0.0;
+    var i = 0;
+    while i < n {
+        let diff = values[i] - avg;
+        acc = acc + diff * diff;
+        i += 1;
+    }
+    return acc / (n as f64);
+}
+
+/// Return the population standard deviation of `values` (`sqrt(variance)`),
+/// or `0.0` when `values` is empty.
+pub fn stats_stddev(values: &Vec[f64]) -> f64 {
+    return sqrt(stats_variance(values));
+}
+
+/// Return the median of `values` without mutating the input vector,
+/// or `0.0` when `values` is empty.
+pub fn stats_median(values: &Vec[f64]) -> f64 {
+    let n = len(values);
+    if n == 0 {
+        return 0.0;
+    }
+    var sorted: Vec[f64] = vec[];
+    var i = 0;
+    while i < n {
+        push(sorted, values[i]);
+        i += 1;
+    }
+    var step = 1;
+    while step < n {
+        let key = sorted[step];
+        var j = step - 1;
+        while j >= 0 && sorted[j] > key {
+            sorted[j + 1] = sorted[j];
+            j -= 1;
+        }
+        sorted[j + 1] = key;
+        step += 1;
+    }
+    if n % 2 == 1 {
+        return sorted[n / 2];
+    }
+    return (sorted[n / 2 - 1] + sorted[n / 2]) / 2.0;
+}
