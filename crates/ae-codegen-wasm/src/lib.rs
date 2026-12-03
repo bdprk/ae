@@ -11,6 +11,7 @@ pub mod data;
 pub mod encode;
 pub mod lower;
 mod mem;
+pub mod validate;
 mod wasi;
 pub mod wat;
 
@@ -28,6 +29,7 @@ pub use crate::encode::{
     WasmModule, decode_sleb128, decode_uleb128, encode_module, encode_sleb128, encode_uleb128,
 };
 pub use crate::lower::{lower_module, lower_module_with_options};
+pub use crate::validate::{WasmSummary, validate_wasm_binary};
 pub use crate::wat::format_wat;
 
 /// Target specification used by the WebAssembly 1.0 backend.
