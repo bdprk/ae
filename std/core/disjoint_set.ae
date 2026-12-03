@@ -1,0 +1,149 @@
+// std/core/disjoint_set.ae
+// Disjoint Set Union (Union-Find) with iterative path compression and union by size.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Disjoint Set Union (Union-Find) structure over `0..n` integer elements.
+pub struct DisjointSet {
+    parent: Vec[i64],
+    size: Vec[i64],
+    components: i64,
+}
+
+/// Create a `DisjointSet` with `n` singleton sets `0..n` (clamped to >= 0).
+pub fn dsu_new(n: i64) -> DisjointSet {
+    var count = n;
+    if count < 0 {
+        count = 0;
+    }
+    var d = DisjointSet {
+        parent: vec[],
+        size: vec[],
+        components: count,
+    };
+    var i = 0;
+    while i < count {
+        push(d.parent, i);
+        push(d.size, 1);
+        i += 1;
+    }
+    return d;
+}
+
+/// Return the total number of elements in `d`.
+pub fn dsu_len(d: &DisjointSet) -> i64 {
+    return len(d.parent);
+}
+
+/// Return the current number of disjoint components in `d`.
+pub fn dsu_components(d: &DisjointSet) -> i64 {
+    return d.components;
+}
+
+/// Find and return the representative root of `x` with iterative path compression,
+/// or `None` if `x` is out of range.
+pub fn dsu_find(d: &mut DisjointSet, x: i64) -> Option[i64] {
+    if x < 0 || x >= len(d.parent) {
+        return Option[i64]::None;
+    }
+    var root = x;
+    while d.parent[root] != root {
+        root = d.parent[root];
+    }
+    var cur = x;
+    while d.parent[cur] != root {
+        let nxt = d.parent[cur];
+        d.parent[cur] = root;
+        cur = nxt;
+    }
+    return Option[i64]::Some(root);
+}
+
+/// Merge the sets containing `a` and `b` using union by size.
+/// Returns `true` if `a` and `b` were in different sets, or `false` if already
+/// connected or if either index is out of range.
+pub fn dsu_union(d: &mut DisjointSet, a: i64, b: i64) -> bool {
+    let n = len(d.parent);
+    if a < 0 || a >= n || b < 0 || b >= n {
+        return false;
+    }
+    var ra = a;
+    while d.parent[ra] != ra {
+        ra = d.parent[ra];
+    }
+    var cur_a = a;
+    while d.parent[cur_a] != ra {
+        let nxt = d.parent[cur_a];
+        d.parent[cur_a] = ra;
+        cur_a = nxt;
+    }
+    var rb = b;
+    while d.parent[rb] != rb {
+        rb = d.parent[rb];
+    }
+    var cur_b = b;
+    while d.parent[cur_b] != rb {
+        let nxt = d.parent[cur_b];
+        d.parent[cur_b] = rb;
+        cur_b = nxt;
+    }
+    if ra == rb {
+        return false;
+    }
+    if d.size[ra] < d.size[rb] {
+        let tmp = ra;
+        ra = rb;
+        rb = tmp;
+    }
+    d.parent[rb] = ra;
+    d.size[ra] = d.size[ra] + d.size[rb];
+    d.components -= 1;
+    return true;
+}
+
+/// Return `true` if `a` and `b` are valid indices in the same set.
+pub fn dsu_connected(d: &mut DisjointSet, a: i64, b: i64) -> bool {
+    let n = len(d.parent);
+    if a < 0 || a >= n || b < 0 || b >= n {
+        return false;
+    }
+    var ra = a;
+    while d.parent[ra] != ra {
+        ra = d.parent[ra];
+    }
+    var cur_a = a;
+    while d.parent[cur_a] != ra {
+        let nxt = d.parent[cur_a];
+        d.parent[cur_a] = ra;
+        cur_a = nxt;
+    }
+    var rb = b;
+    while d.parent[rb] != rb {
+        rb = d.parent[rb];
+    }
+    var cur_b = b;
+    while d.parent[cur_b] != rb {
+        let nxt = d.parent[cur_b];
+        d.parent[cur_b] = rb;
+        cur_b = nxt;
+    }
+    return ra == rb;
+}
+
+/// Return the number of elements in the component containing `x`,
+/// or `0` if `x` is out of range.
+pub fn dsu_size(d: &mut DisjointSet, x: i64) -> i64 {
+    if x < 0 || x >= len(d.parent) {
+        return 0;
+    }
+    var root = x;
+    while d.parent[root] != root {
+        root = d.parent[root];
+    }
+    var cur = x;
+    while d.parent[cur] != root {
+        let nxt = d.parent[cur];
+        d.parent[cur] = root;
+        cur = nxt;
+    }
+    return d.size[root];
+}
