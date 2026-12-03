@@ -1,0 +1,84 @@
+// tests/run/bump_and_slab.ae
+// Acceptance fixture for std/core/{bump_alloc,arena_slab,arena_mark}.
+
+use "../../std/core/bump_alloc.ae";
+use "../../std/core/arena_slab.ae";
+use "../../std/core/arena_mark.ae";
+
+fn main() {
+    // 1. BumpAlloc: aligned allocations, OOM guard, reset, and high watermark
+    let b0 = bump_alloc_new(64);
+    assert(bump_alloc_offset(BumpAlloc { offset: b0.offset, capacity: b0.capacity, high_watermark: b0.high_watermark }) == 0);
+    assert(bump_alloc_capacity(BumpAlloc { offset: b0.offset, capacity: b0.capacity, high_watermark: b0.high_watermark }) == 64);
+    assert(bump_alloc_remaining(b0) == 64);
+
+    let b1 = bump_alloc_allocate(bump_alloc_new(64), 5, 1);
+    assert(b1.offset == 5);
+    let b2 = bump_alloc_allocate(b1, 8, 8);
+    let off2 = bump_alloc_offset(BumpAlloc { offset: b2.offset, capacity: b2.capacity, high_watermark: b2.high_watermark });
+    let rem2 = bump_alloc_remaining(BumpAlloc { offset: b2.offset, capacity: b2.capacity, high_watermark: b2.high_watermark });
+    assert(off2 == 16);
+    assert(rem2 == 48);
+    assert(b2.high_watermark == 16);
+
+    // OOM allocation keeps existing offset and high_watermark
+    let b_oom = bump_alloc_allocate(b2, 60, 4);
+    assert(b_oom.offset == 16);
+    assert(b_oom.high_watermark == 16);
+
+    // Reset zeros offset while preserving capacity and high_watermark
+    let b_rst = bump_alloc_reset(b_oom);
+    assert(b_rst.offset == 0);
+    assert(b_rst.capacity == 64);
+    assert(b_rst.high_watermark == 16);
+
+    let b3 = bump_alloc_allocate(b_rst, 10, 4);
+    let hw3 = b3.high_watermark;
+    assert(b3.offset == 10);
+    assert(hw3 == 16);
+    print("bump: off2=" + to_string(off2) + " rem2=" + to_string(rem2) + " hw=" + to_string(hw3));
+
+    // 2. SlabBin: slot alloc/free, underflow/overflow guards, and full predicate
+    let sb0 = slab_bin_new(32, 2);
+    assert(slab_bin_slot_size(SlabBin { slot_size: sb0.slot_size, capacity: sb0.capacity, allocated: sb0.allocated }) == 32);
+    assert(slab_bin_capacity(SlabBin { slot_size: sb0.slot_size, capacity: sb0.capacity, allocated: sb0.allocated }) == 2);
+    assert(slab_bin_allocated(SlabBin { slot_size: sb0.slot_size, capacity: sb0.capacity, allocated: sb0.allocated }) == 0);
+    assert(!slab_bin_is_full(sb0));
+
+    // Free at 0 is a no-op
+    let sb_under = slab_bin_free_slot(slab_bin_new(32, 2));
+    assert(sb_under.allocated == 0);
+
+    let sb1 = slab_bin_alloc_slot(sb_under);
+    let sb2 = slab_bin_alloc_slot(sb1);
+    assert(slab_bin_is_full(SlabBin { slot_size: sb2.slot_size, capacity: sb2.capacity, allocated: sb2.allocated }));
+
+    // Alloc when full is a no-op
+    let sb_over = slab_bin_alloc_slot(sb2);
+    let alloc_full = slab_bin_allocated(SlabBin { slot_size: sb_over.slot_size, capacity: sb_over.capacity, allocated: sb_over.allocated });
+    assert(alloc_full == 2);
+
+    let sb_freed = slab_bin_free_slot(sb_over);
+    let alloc_after = slab_bin_allocated(SlabBin { slot_size: sb_freed.slot_size, capacity: sb_freed.capacity, allocated: sb_freed.allocated });
+    assert(alloc_after == 1);
+    assert(!slab_bin_is_full(sb_freed));
+    print("slab: full=" + to_string(alloc_full) + " after_free=" + to_string(alloc_after));
+
+    // 3. ArenaWatermark: checkpoint offset and rewind eligibility
+    let mark = arena_watermark_new(16);
+    let mark_off = arena_watermark_offset(mark);
+    assert(mark_off == 16);
+
+    let offsets: Vec[i64] = vec[8, 16, 32];
+    var rewindable = 0;
+    for cur in offsets {
+        if arena_watermark_can_rewind(arena_watermark_new(16), cur) {
+            rewindable = rewindable + 1;
+        }
+    }
+    assert(rewindable == 2);
+    assert(!arena_watermark_can_rewind(arena_watermark_new(16), 8));
+    assert(arena_watermark_can_rewind(arena_watermark_new(16), 16));
+    assert(arena_watermark_can_rewind(arena_watermark_new(16), 32));
+    print("mark: off=" + to_string(mark_off) + " rewindable=" + to_string(rewindable));
+}
