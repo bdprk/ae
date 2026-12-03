@@ -12,6 +12,7 @@ mod cse;
 mod dce;
 pub mod inline;
 mod jump_thread;
+pub mod prune_funcs;
 
 use crate::ir::Body;
 
@@ -24,6 +25,7 @@ pub use dce::eliminate_dead_stores;
 pub use inline::{InlineStats, inline_small_leaf_functions};
 pub use jump_thread::{fold_constant_asserts, thread_conditional_jumps};
 use jump_thread::thread_conditional_jumps_pass;
+pub use prune_funcs::{PruneStats, prune_unreachable_functions};
 
 /// Summary statistics produced by [`optimize_body`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
