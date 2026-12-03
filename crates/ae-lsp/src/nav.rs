@@ -12,13 +12,13 @@ use crate::position::{LineIndex, Position, Range};
 use crate::symbols::LspSymbolKind;
 
 #[derive(Debug, Clone)]
-struct NavSymbol {
-    name: String,
-    parent_name: Option<String>,
-    kind: LspSymbolKind,
+pub(crate) struct NavSymbol {
+    pub(crate) name: String,
+    pub(crate) parent_name: Option<String>,
+    pub(crate) kind: LspSymbolKind,
     priority: u8,
-    selection_range: Range,
-    selection_bytes: std::ops::Range<usize>,
+    pub(crate) selection_range: Range,
+    pub(crate) selection_bytes: std::ops::Range<usize>,
     hover_markdown: String,
 }
 
@@ -124,15 +124,15 @@ pub fn extract_identifier_at<'a>(
     Some((ident, start..end, range))
 }
 
-fn is_ident_start(ch: char) -> bool {
+pub(crate) fn is_ident_start(ch: char) -> bool {
     ch == '_' || ch.is_alphabetic()
 }
 
-fn is_ident_continue(ch: char) -> bool {
+pub(crate) fn is_ident_continue(ch: char) -> bool {
     ch == '_' || ch.is_alphanumeric()
 }
 
-fn resolve_symbol<'a>(
+pub(crate) fn resolve_symbol<'a>(
     symbols: &'a [NavSymbol],
     text: &str,
     ident: &str,
@@ -192,7 +192,7 @@ fn trailing_ident(s: &str) -> Option<&str> {
     is_ident_start(first).then_some(ident)
 }
 
-fn collect_nav_symbols(
+pub(crate) fn collect_nav_symbols(
     text: &str,
     line_index: &LineIndex,
     declarations: &[Declaration],
