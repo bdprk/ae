@@ -3418,6 +3418,8 @@ static inline ae_command_result ae_run_command_value(ae_str program, ae_vec *arg
 #ifndef _WIN32
 #include <threads.h>
 #endif
+// unit: ae_task_entry_fn
+typedef void (*ae_task_entry_fn)(void *);
 // unit: ae_exec ae_task_node ae_exec_state ae_task_sched_fiber ae_task_in_task ae_task_current
 #ifdef _WIN32
 extern void *ConvertThreadToFiber(void *param);
@@ -3426,7 +3428,6 @@ extern void SwitchToFiber(void *fiber);
 extern void DeleteFiber(void *fiber);
 extern int ConvertFiberToThread(void);
 #endif
-typedef void (*ae_task_entry_fn)(void *);
 typedef struct { void *state; } ae_exec;
 typedef struct ae_task_node {
     ae_task_entry_fn entry;
