@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ae_query::{CheckSummary, FileId, Fingerprint, QueryDb, QueryError, QueryKey, QueryKind, QueryStats};
 
 use crate::json::JsonValue;
+use crate::nav::{definition_at_position, hover_at_position};
 use crate::position::{LineIndex, Position, Range};
 use crate::symbols::{extract_document_symbols, symbols_to_lsp_json};
 pub use crate::symbols::{LspDocumentSymbol, LspSymbolKind};
@@ -397,19 +398,126 @@ impl LspSession {
         if method != "textDocument/documentSymbol" {
             return json_rpc_error(id, -32601, format!("method not found: {method}"));
         }
-        let Some(uri) = request
-            .get("params")
-            .and_then(|p| p.get("textDocument"))
-            .and_then(|td| td.get("uri"))
-            .and_then(JsonValue::as_str)
-        else {
+        let Some(uri) = extract_text_document_uri(request) else {
             return json_rpc_error(id, -32602, "missing params.textDocument.uri");
         };
 
-        match self.document_symbols_json(uri, cancel) {
-            Ok(result) => json_rpc_result(id, result),
-            Err(SessionError::Cancelled) => json_rpc_error(id, -32800, "request cancelled"),
-            Err(err) => json_rpc_error(id, -32603, err.to_string()),
+        let result = self.document_symbols_json(uri, cancel);
+        dispatch_session_result(id, result)
+    }
+
+    /// Compute LSP `Hover` JSON for `uri` at UTF-16 `position`, or `JsonValue::Null`.
+    pub fn hover_json(
+        &mut self,
+        uri: &str,
+        position: Position,
+        cancel: &CancelToken,
+    ) -> Result<JsonValue, SessionError> {
+        check_cancel(cancel)?;
+        let (file_id, text, line_index) = {
+            let doc = self
+                .documents
+                .get(uri)
+                .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
+            (doc.file_id, doc.text.clone(), doc.line_index.clone())
+        };
+
+        check_cancel(cancel)?;
+        let parsed = self.db.parse_file(file_id)?;
+
+        check_cancel(cancel)?;
+        Ok(hover_at_position(
+            &text,
+            &line_index,
+            &parsed.declarations,
+            position,
+        ))
+    }
+
+    /// Compute LSP `Location` JSON for `uri` at UTF-16 `position`, or `JsonValue::Null`.
+    pub fn definition_json(
+        &mut self,
+        uri: &str,
+        position: Position,
+        cancel: &CancelToken,
+    ) -> Result<JsonValue, SessionError> {
+        check_cancel(cancel)?;
+        let (file_id, text, line_index) = {
+            let doc = self
+                .documents
+                .get(uri)
+                .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
+            (doc.file_id, doc.text.clone(), doc.line_index.clone())
+        };
+
+        check_cancel(cancel)?;
+        let parsed = self.db.parse_file(file_id)?;
+
+        check_cancel(cancel)?;
+        Ok(definition_at_position(
+            uri,
+            &text,
+            &line_index,
+            &parsed.declarations,
+            position,
+        ))
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `textDocument/hover` request and return a JSON-RPC response.
+    pub fn handle_hover_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+            return json_rpc_error(id, -32600, "missing JSON-RPC method");
+        };
+        if method != "textDocument/hover" {
+            return json_rpc_error(id, -32601, format!("method not found: {method}"));
+        }
+        let (uri, position) = match extract_uri_and_position(request) {
+            Ok(pair) => pair,
+            Err(msg) => return json_rpc_error(id, -32602, msg),
+        };
+
+        let result = self.hover_json(uri, position, cancel);
+        dispatch_session_result(id, result)
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `textDocument/definition` request and return a JSON-RPC response.
+    pub fn handle_definition_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+            return json_rpc_error(id, -32600, "missing JSON-RPC method");
+        };
+        if method != "textDocument/definition" {
+            return json_rpc_error(id, -32601, format!("method not found: {method}"));
+        }
+        let (uri, position) = match extract_uri_and_position(request) {
+            Ok(pair) => pair,
+            Err(msg) => return json_rpc_error(id, -32602, msg),
+        };
+
+        let result = self.definition_json(uri, position, cancel);
+        dispatch_session_result(id, result)
+    }
+
+    /// Unified JSON-RPC 2.0 request router for supported LSP methods.
+    pub fn handle_request(&mut self, request: &JsonValue, cancel: &CancelToken) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+            return json_rpc_error(id, -32600, "missing JSON-RPC method");
+        };
+        match method {
+            "textDocument/documentSymbol" => self.handle_document_symbol_request(request, cancel),
+            "textDocument/hover" => self.handle_hover_request(request, cancel),
+            "textDocument/definition" => self.handle_definition_request(request, cancel),
+            _ => json_rpc_error(id, -32601, format!("method not found: {method}")),
         }
     }
 
@@ -465,6 +573,32 @@ fn check_cancel(cancel: &CancelToken) -> Result<(), SessionError> {
         Err(SessionError::Cancelled)
     } else {
         Ok(())
+    }
+}
+
+fn extract_text_document_uri(request: &JsonValue) -> Option<&str> {
+    request
+        .get("params")
+        .and_then(|p| p.get("textDocument"))
+        .and_then(|td| td.get("uri"))
+        .and_then(JsonValue::as_str)
+}
+
+fn extract_uri_and_position(request: &JsonValue) -> Result<(&str, Position), &'static str> {
+    let uri = extract_text_document_uri(request).ok_or("missing params.textDocument.uri")?;
+    let pos_val = request
+        .get("params")
+        .and_then(|p| p.get("position"))
+        .ok_or("missing params.position")?;
+    let position = Position::from_json(pos_val).ok_or("invalid params.position")?;
+    Ok((uri, position))
+}
+
+fn dispatch_session_result(id: JsonValue, result: Result<JsonValue, SessionError>) -> JsonValue {
+    match result {
+        Ok(value) => json_rpc_result(id, value),
+        Err(SessionError::Cancelled) => json_rpc_error(id, -32800, "request cancelled"),
+        Err(err) => json_rpc_error(id, -32603, err.to_string()),
     }
 }
 
