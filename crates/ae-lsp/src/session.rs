@@ -6,6 +6,7 @@ use ae_query::{CheckSummary, FileId, Fingerprint, QueryDb, QueryKey, QueryKind, 
 
 use crate::complete::{completion_at_position, references_at_position};
 use crate::json::JsonValue;
+use crate::lifecycle::{formatting_edits_json, initialize_result_json};
 use crate::nav::{definition_at_position, hover_at_position};
 use crate::position::{LineIndex, Position, Range};
 use crate::refactor::{prepare_rename_json, rename_json, workspace_symbols_json};
@@ -527,6 +528,62 @@ impl LspSession {
         dispatch_session_result(id, result)
     }
 
+    /// Compute LSP `TextEdit[]` JSON for `textDocument/formatting`.
+    pub fn formatting_json(
+        &mut self,
+        uri: &str,
+        cancel: &CancelToken,
+    ) -> Result<JsonValue, SessionError> {
+        check_cancel(cancel)?;
+        let doc = self
+            .documents
+            .get(uri)
+            .ok_or_else(|| SessionError::UnknownDocument(uri.to_owned()))?;
+        Ok(formatting_edits_json(&doc.text, &doc.line_index))
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `initialize` request and return a JSON-RPC response.
+    pub fn handle_initialize_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let result = check_cancel(cancel).map(|()| initialize_result_json());
+        dispatch_session_result(id, result)
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `shutdown` request and return a JSON-RPC response.
+    pub fn handle_shutdown_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let result = check_cancel(cancel).map(|()| JsonValue::Null);
+        dispatch_session_result(id, result)
+    }
+
+    /// Dispatch a JSON-RPC 2.0 `textDocument/formatting` request and return a JSON-RPC response.
+    pub fn handle_formatting_request(
+        &mut self,
+        request: &JsonValue,
+        cancel: &CancelToken,
+    ) -> JsonValue {
+        let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+        let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+            return json_rpc_error(id, -32600, "missing JSON-RPC method");
+        };
+        if method != "textDocument/formatting" {
+            return json_rpc_error(id, -32601, format!("method not found: {method}"));
+        }
+        let Some(uri) = extract_text_document_uri(request) else {
+            return json_rpc_error(id, -32602, "missing params.textDocument.uri");
+        };
+        let result = self.formatting_json(uri, cancel);
+        dispatch_session_result(id, result)
+    }
+
     fn dispatch_position_request(
         &mut self,
         request: &JsonValue,
@@ -549,6 +606,8 @@ impl LspSession {
             return json_rpc_error(id, -32600, "missing JSON-RPC method");
         };
         match method {
+            "initialize" => self.handle_initialize_request(request, cancel),
+            "shutdown" => self.handle_shutdown_request(request, cancel),
             "textDocument/documentSymbol" => self.handle_document_symbol_request(request, cancel),
             "textDocument/hover" => self.handle_hover_request(request, cancel),
             "textDocument/definition" => self.handle_definition_request(request, cancel),
@@ -556,6 +615,7 @@ impl LspSession {
             "textDocument/completion" => self.handle_completion_request(request, cancel),
             "textDocument/prepareRename" => self.handle_prepare_rename_request(request, cancel),
             "textDocument/rename" => self.handle_rename_request(request, cancel),
+            "textDocument/formatting" => self.handle_formatting_request(request, cancel),
             "workspace/symbol" => self.handle_workspace_symbol_request(request, cancel),
             _ => json_rpc_error(id, -32601, format!("method not found: {method}")),
         }
