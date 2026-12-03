@@ -12248,7 +12248,10 @@ fn main() {
     );
     assert!(text.contains("ae_str_take(&"), "a move must leave the source slot empty: {text}");
     assert!(text.contains("ae_str_release(&"), "an owned value must be released: {text}");
-    assert!(text.contains("ae_str_concat("), "{text}");
+    assert!(
+        text.contains("ae_str_concat(") || text.contains("ae_str_concat_at("),
+        "{text}"
+    );
 
     let c_path = dir.join("program.c");
     let exe_path = dir.join(if cfg!(windows) { "program.exe" } else { "program" });
@@ -13301,7 +13304,7 @@ fn deprecated_functions_warn_once_at_the_call_site() {
         "#[deprecated]\nfn old_api(x: i64) -> i64 {\n    return x + 1;\n}\nfn main() {\n    print(old_api(41));\n    print(old_api(1));\n}\n",
     )
     .unwrap();
-    for flags in [&[][..], &["--pure"][..]] {
+    for flags in [&["--legacy"][..], &["--pure"][..]] {
         let out = Command::new(env!("CARGO_BIN_EXE_ae"))
             .arg("run")
             .args(flags)

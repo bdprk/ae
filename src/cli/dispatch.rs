@@ -26,9 +26,9 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae bench [source.ae|project]
        ae publish [project] --registry <dir>
        ae vendor [project] [--dir <vendor>]
-       ae test [source.ae|project] [filter] [--pure|--interp]
-       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
-       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared]
+       ae test [source.ae|project] [filter] [--pure|--legacy|--interp]
+       ae run [source.ae|project] [--release|--interp] [--pure|--legacy] [-- <program args>]
+       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared]
        ae cache [dir|clear|stats]
        ae fix --migrate <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
@@ -73,15 +73,17 @@ pub(crate) fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(),
 }
 
 /// Select the compilation backend from explicit CLI flags (`--pure`, `--legacy`)
-/// and the `AE_BACKEND` environment variable. Explicit `--legacy` always wins
-/// over `AE_BACKEND=pure`.
+/// and the `AE_BACKEND` environment variable. Pure-MIR is the default;
+/// explicit flags always override `AE_BACKEND`.
 pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Backend {
     if has_legacy {
         Backend::Legacy
-    } else if has_pure || std::env::var("AE_BACKEND").as_deref() == Ok("pure") {
+    } else if has_pure {
         Backend::Pure
-    } else {
+    } else if std::env::var("AE_BACKEND").as_deref() == Ok("legacy") {
         Backend::Legacy
+    } else {
+        Backend::Pure
     }
 }
 
@@ -201,9 +203,9 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(run_check_render(source, entry_options));
     }
 
-    // `build --pure` / `run --pure` / `test --pure` compile through the
-    // pure-MIR C backend (ADR-0237); `--legacy` forces the default legacy MIR
-    // backend, and `AE_BACKEND=pure|legacy` selects the same thing without a flag.
+    // `build` / `run` / `test` default to the pure-MIR C backend (ADR-0237);
+    // `--legacy` forces the legacy MIR backend, `--pure` forces pure-MIR, and
+    // `AE_BACKEND=legacy|pure` selects the same thing without a flag.
     let has_pure = args.iter().any(|a| a.to_str() == Some("--pure"));
     let has_legacy = args.iter().any(|a| a.to_str() == Some("--legacy"));
     let backend = if matches!(cmd.as_str(), "build" | "run") {
