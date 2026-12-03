@@ -167,9 +167,10 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
     // `check` always run the frontend, because their output *is* the
     // frontend's answer.
     let cacheable = matches!(cmd, "build" | "run");
-    let backend_name = match backend {
-        Backend::Legacy => "legacy",
-        Backend::Pure => "pure",
+    let backend_name = match (backend, artifact) {
+        (Backend::Legacy, _) => "legacy",
+        (Backend::Pure, ArtifactKind::Shared) => "pure-shared",
+        (Backend::Pure, ArtifactKind::Executable) => "pure",
     };
     let c = match if cacheable {
         frontend_cache::lookup(&cache_root(), backend_name, input, import_key)
@@ -190,7 +191,7 @@ pub(crate) fn run_source(request: RunRequest<'_>) -> Result<u8, String> {
             // imports are resolved through the same map the frontend uses.
             let config = ae_compiler::ae_codegen_c::EmitConfig {
                 target: ae_compiler::ae_layout::TargetSpec::host(),
-                emit_main_wrapper: true,
+                emit_main_wrapper: !shared,
             };
             let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(input, imports)?;
             if let Some(lock) = &lock { lock.verify(&tracked.units)?; }
