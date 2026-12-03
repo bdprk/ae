@@ -103,21 +103,10 @@ pub fn fold_constants_and_propagate(body: &mut Body) -> (usize, usize) {
                         folded += 1;
                     }
                 }
-                TerminatorKind::Assert {
-                    cond,
-                    expected,
-                    target,
-                    ..
-                } => {
+                TerminatorKind::Assert { cond, .. } => {
                     let mut inv = Vec::new();
                     propagated +=
                         propagate_operand(cond, &const_env, &[], None, live_out, &mut inv);
-                    if let Operand::Constant(c) = cond
-                        && c.value == ConstValue::Bool(*expected)
-                    {
-                        term.kind = TerminatorKind::Goto { target: *target };
-                        folded += 1;
-                    }
                 }
                 TerminatorKind::Call { func, args, .. } => {
                     let mut inv = Vec::new();
@@ -293,7 +282,7 @@ pub(super) fn term_references_local(kind: &TerminatorKind, local: LocalId) -> bo
     }
 }
 
-fn const_switch_key(c: &Constant) -> Option<u128> {
+pub(super) fn const_switch_key(c: &Constant) -> Option<u128> {
     match c.value {
         ConstValue::Bool(b) => Some(u128::from(b)),
         ConstValue::Char(ch) => Some(ch as u128),

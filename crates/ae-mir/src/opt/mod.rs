@@ -11,6 +11,7 @@ mod copy_prop;
 mod cse;
 mod dce;
 pub mod inline;
+mod jump_thread;
 
 use crate::ir::Body;
 
@@ -21,12 +22,15 @@ pub use copy_prop::{eliminate_dead_temps, propagate_local_copies};
 pub use cse::eliminate_common_subexpressions;
 pub use dce::eliminate_dead_stores;
 pub use inline::{InlineStats, inline_small_leaf_functions};
+pub use jump_thread::{fold_constant_asserts, thread_conditional_jumps};
+use jump_thread::thread_conditional_jumps_pass;
 
 /// Summary statistics produced by [`optimize_body`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct OptStats {
     pub blocks_pruned: usize,
     pub jumps_threaded: usize,
+    pub asserts_folded: usize,
     pub switches_simplified: usize,
     pub constants_folded: usize,
     pub algebraic_simplified: usize,
@@ -40,6 +44,7 @@ impl OptStats {
     pub fn total_changes(&self) -> usize {
         self.blocks_pruned
             + self.jumps_threaded
+            + self.asserts_folded
             + self.switches_simplified
             + self.constants_folded
             + self.algebraic_simplified
@@ -91,6 +96,18 @@ pub fn optimize_body(body: &mut Body) -> OptStats {
         let dead_stores = eliminate_dead_stores(body);
         if dead_stores > 0 {
             total.dead_stores_removed += dead_stores;
+            changed = true;
+        }
+
+        let asserts = fold_constant_asserts(body);
+        if asserts > 0 {
+            total.asserts_folded += asserts;
+            changed = true;
+        }
+
+        let cond_threaded = thread_conditional_jumps_pass(body);
+        if cond_threaded > 0 {
+            total.jumps_threaded += cond_threaded;
             changed = true;
         }
 
