@@ -1,0 +1,66 @@
+// tests/run/priority_queue_module.ae
+// Acceptance test for std/core/priority_queue.ae across pure, --legacy, and interp.
+use "../../std/core/priority_queue.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var pq = pq_new();
+    print("init_len=" + to_string(pq_len(&pq)));
+    print("init_empty=" + bool_str(pq_is_empty(&pq)));
+    print("init_peek_p=" + opt_str(pq_peek_priority(&pq)));
+    print("init_peek_v=" + opt_str(pq_peek_value(&pq)));
+    print("init_pop=" + opt_str(pq_pop_value(&mut pq)));
+
+    pq_push(&mut pq, 10, 100);
+    print("single_len=" + to_string(pq_len(&pq)));
+    print("single_empty=" + bool_str(pq_is_empty(&pq)));
+    print("single_peek_p=" + opt_str(pq_peek_priority(&pq)));
+    print("single_peek_v=" + opt_str(pq_peek_value(&pq)));
+    print("single_pop=" + opt_str(pq_pop_value(&mut pq)));
+    print("after_single_empty=" + bool_str(pq_is_empty(&pq)));
+
+    pq_push(&mut pq, 5, 500);
+    pq_push(&mut pq, -2, 200);
+    pq_push(&mut pq, 8, 800);
+    pq_push(&mut pq, 0, 10);
+    pq_push(&mut pq, -10, 999);
+    pq_push(&mut pq, 3, 300);
+    print("loaded_len=" + to_string(pq_len(&pq)));
+    print("loaded_peek_p=" + opt_str(pq_peek_priority(&pq)));
+    print("loaded_peek_v=" + opt_str(pq_peek_value(&pq)));
+
+    var drained = "drained:";
+    while !pq_is_empty(&pq) {
+        let p = opt_str(pq_peek_priority(&pq));
+        let v = opt_str(pq_pop_value(&mut pq));
+        drained += " " + p + ":" + v;
+    }
+    print(drained);
+    print("drained_len=" + to_string(pq_len(&pq)));
+    print("drained_pop=" + opt_str(pq_pop_value(&mut pq)));
+
+    pq_push(&mut pq, 20, 2);
+    pq_push(&mut pq, 10, 1);
+    print("interleave_pop1=" + opt_str(pq_pop_value(&mut pq)));
+    pq_push(&mut pq, 5, 55);
+    pq_push(&mut pq, 15, 155);
+    print("interleave_peek_p=" + opt_str(pq_peek_priority(&pq)));
+    print("interleave_peek_v=" + opt_str(pq_peek_value(&pq)));
+    print("interleave_pop2=" + opt_str(pq_pop_value(&mut pq)));
+    print("interleave_pop3=" + opt_str(pq_pop_value(&mut pq)));
+    print("interleave_pop4=" + opt_str(pq_pop_value(&mut pq)));
+    print("final_empty=" + bool_str(pq_is_empty(&pq)));
+}
