@@ -462,7 +462,7 @@ impl<'a> RegistryPass<'a> {
         &self,
         previous: &std::collections::HashMap<String, RegistrySelection>,
     ) -> Result<(std::collections::HashMap<String, RegistrySelection>, bool), String> {
-        let mut next = previous.clone();
+        let mut next = std::collections::HashMap::new();
         for (alias, requirements) in &self.requirements {
             if let Some(locked) = self.locked(alias) {
                 next.insert(alias.clone(), RegistrySelection {
@@ -492,7 +492,8 @@ impl<'a> RegistryPass<'a> {
             };
             next.insert(alias.clone(), selection.clone());
         }
-        Ok((next.clone(), next != *previous))
+        let changed = next != *previous;
+        Ok((next, changed))
     }
 }
 
@@ -522,6 +523,7 @@ pub(super) fn scan_directory_candidates(alias: &str, registries: &[PathBuf]) -> 
             });
         }
     }
+    candidates.sort_by(|a, b| a.version.cmp(&b.version).then_with(|| a.archive_path.cmp(&b.archive_path)));
     Ok(candidates)
 }
 
