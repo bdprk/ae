@@ -79,6 +79,39 @@ impl fmt::Display for WasmEmitError {
 
 impl std::error::Error for WasmEmitError {}
 
+/// Structured error returned by checked WebAssembly 1.0 emission.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WasmCodegenError {
+    /// MIR lowering or encoding failed.
+    Emit(WasmEmitError),
+    /// Encoded WebAssembly binary failed structural validation.
+    Validation(String),
+}
+
+impl fmt::Display for WasmCodegenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Emit(err) => write!(f, "{err}"),
+            Self::Validation(msg) => write!(f, "wasm binary validation failed: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for WasmCodegenError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Emit(err) => Some(err),
+            Self::Validation(_) => None,
+        }
+    }
+}
+
+impl From<WasmEmitError> for WasmCodegenError {
+    fn from(err: WasmEmitError) -> Self {
+        Self::Emit(err)
+    }
+}
+
 /// Options controlling WebAssembly ABI exports and WASI entry-point generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WasmEmitOptions {
@@ -165,4 +198,21 @@ pub fn emit_wat_with_options(
     options: WasmEmitOptions,
 ) -> Result<String, WasmEmitError> {
     emit_module_wat_with_options(bodies, options)
+}
+
+/// Lowers, encodes, and structurally validates a slice of [`Body`] functions into
+/// WebAssembly 1.0 binary bytes and a [`WasmSummary`].
+pub fn emit_wasm_checked(bodies: &[Body]) -> Result<(Vec<u8>, WasmSummary), WasmCodegenError> {
+    emit_wasm_checked_with_options(bodies, WasmEmitOptions::default())
+}
+
+/// Lowers, encodes, and structurally validates a slice of [`Body`] functions with
+/// options into WebAssembly 1.0 binary bytes and a [`WasmSummary`].
+pub fn emit_wasm_checked_with_options(
+    bodies: &[Body],
+    options: WasmEmitOptions,
+) -> Result<(Vec<u8>, WasmSummary), WasmCodegenError> {
+    let bytes = emit_module_wasm_with_options(bodies, options)?;
+    let summary = validate_wasm_binary(&bytes).map_err(WasmCodegenError::Validation)?;
+    Ok((bytes, summary))
 }
