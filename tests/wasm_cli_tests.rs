@@ -161,41 +161,47 @@ fn ae_build_rejects_unknown_and_conflicting_targets_with_exit_2() {
     assert_eq!(unknown.status.code(), Some(2));
     let unknown_err = String::from_utf8_lossy(&unknown.stderr);
     assert!(
-        unknown_err.contains("foo") && unknown_err.contains("wasm32"),
+        unknown_err.contains("foo")
+            && unknown_err.contains("wasm32")
+            && unknown_err.contains("wasm32-wasi"),
         "expected clear unsupported target error, got: {unknown_err}"
     );
 
-    let legacy_conflict = Command::new(env!("CARGO_BIN_EXE_ae"))
-        .arg("build")
-        .arg(&source)
-        .arg("--target=wasm32")
-        .arg("--legacy")
-        .arg("-o")
-        .arg(&out_wasm)
-        .output()
-        .unwrap();
-    assert_eq!(legacy_conflict.status.code(), Some(2));
-    let legacy_err = String::from_utf8_lossy(&legacy_conflict.stderr);
-    assert!(
-        legacy_err.contains("--target=wasm32") && legacy_err.contains("--legacy"),
-        "expected --legacy conflict error, got: {legacy_err}"
-    );
+    for (target_flag, target_val) in [("wasm32", "wasm32"), ("wasm32-wasi", "wasm32-wasi")] {
+        let legacy_conflict = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("build")
+            .arg(&source)
+            .arg(format!("--target={target_val}"))
+            .arg("--legacy")
+            .arg("-o")
+            .arg(&out_wasm)
+            .output()
+            .unwrap();
+        assert_eq!(legacy_conflict.status.code(), Some(2));
+        let legacy_err = String::from_utf8_lossy(&legacy_conflict.stderr);
+        assert!(
+            legacy_err.contains(&format!("--target={target_flag}"))
+                && legacy_err.contains("--legacy"),
+            "expected --legacy conflict error for {target_flag}, got: {legacy_err}"
+        );
 
-    let shared_conflict = Command::new(env!("CARGO_BIN_EXE_ae"))
-        .arg("build")
-        .arg(&source)
-        .arg("--target=wasm32")
-        .arg("--shared")
-        .arg("-o")
-        .arg(&out_wasm)
-        .output()
-        .unwrap();
-    assert_eq!(shared_conflict.status.code(), Some(2));
-    let shared_err = String::from_utf8_lossy(&shared_conflict.stderr);
-    assert!(
-        shared_err.contains("--target=wasm32") && shared_err.contains("--shared"),
-        "expected --shared conflict error, got: {shared_err}"
-    );
+        let shared_conflict = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("build")
+            .arg(&source)
+            .arg(format!("--target={target_val}"))
+            .arg("--shared")
+            .arg("-o")
+            .arg(&out_wasm)
+            .output()
+            .unwrap();
+        assert_eq!(shared_conflict.status.code(), Some(2));
+        let shared_err = String::from_utf8_lossy(&shared_conflict.stderr);
+        assert!(
+            shared_err.contains(&format!("--target={target_flag}"))
+                && shared_err.contains("--shared"),
+            "expected --shared conflict error for {target_flag}, got: {shared_err}"
+        );
+    }
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -318,4 +324,84 @@ fn ae_emit_wat_and_build_wasm32_for_struct_and_fixed_array_program() {
 #[test]
 fn ae_emit_wat_and_build_wasm32_for_enum_match_program() {
     assert_emit_wat_and_build_wasm("enum-match", "enum_match.ae", ENUM_MATCH_AE);
+}
+
+#[test]
+fn ae_build_target_wasm32_wasi_writes_wasm_with_start_export_without_c_compiler() {
+    let dir = temp_dir("build-wasm32-wasi");
+    let source = dir.join("loop_sum.ae");
+    let out_wasm = dir.join("out.wasm");
+    fs::write(&source, SCALAR_LOOP_AE).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CC", "nonexistent_cc_binary")
+        .arg("build")
+        .arg(&source)
+        .arg("--target=wasm32-wasi")
+        .arg("-o")
+        .arg(&out_wasm)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "ae build --target=wasm32-wasi failed: {stderr}"
+    );
+    let bytes = fs::read(&out_wasm).unwrap();
+    assert!(
+        bytes.starts_with(b"\0asm\x01\0\0\0"),
+        "expected WebAssembly 1.0 magic+version header, got: {:?}",
+        &bytes[..bytes.len().min(8)]
+    );
+    assert!(
+        bytes.windows(7).any(|w| w == b"\x06_start"),
+        "expected length-prefixed `_start` export in wasm32-wasi binary"
+    );
+
+    let out_space = dir.join("out_space.wasm");
+    let space = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CC", "nonexistent_cc_binary")
+        .arg("build")
+        .arg(&source)
+        .arg("--target")
+        .arg("wasm32-wasi")
+        .arg("-o")
+        .arg(&out_space)
+        .output()
+        .unwrap();
+    assert!(
+        space.status.success(),
+        "ae build --target wasm32-wasi failed: {}",
+        String::from_utf8_lossy(&space.stderr)
+    );
+    assert_eq!(fs::read(&out_space).unwrap(), bytes);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ae_emit_wat_wasi_exports_start_and_memory() {
+    let dir = temp_dir("emit-wat-wasi");
+    let source = dir.join("struct_array.ae");
+    fs::write(&source, STRUCT_ARRAY_AE).unwrap();
+
+    let wat_out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("emit-wat")
+        .arg("--wasi")
+        .arg(&source)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&wat_out.stderr);
+    assert!(wat_out.status.success(), "emit-wat --wasi failed: {stderr}");
+    let wat = String::from_utf8(wat_out.stdout).unwrap();
+    assert!(
+        wat.contains("(export \"_start\""),
+        "expected `(export \"_start\" ...)` in WAT, got:\n{wat}"
+    );
+    assert!(
+        wat.contains("(export \"memory\""),
+        "expected `(export \"memory\" ...)` in WAT when memory is used, got:\n{wat}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
 }

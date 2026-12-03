@@ -29,6 +29,7 @@ pub(crate) enum ArtifactKind {
 pub(super) enum BuildTarget {
     Native,
     Wasm32,
+    Wasm32Wasi,
 }
 
 pub(crate) struct RunRequest<'a> {
@@ -172,7 +173,11 @@ pub(super) fn run_source_with_target(
     if cmd == "emit-wat" {
         let bodies = ae_compiler::compile_path_pure_mir_bodies_with_imports(input, imports)
             .map_err(|e| locate_message(input, &e))?;
-        let wat = ae_codegen_wasm::emit_module_wat(&bodies)
+        let options = ae_codegen_wasm::WasmEmitOptions {
+            export_memory: true,
+            wasi_start: target == BuildTarget::Wasm32Wasi,
+        };
+        let wat = ae_codegen_wasm::emit_wat_with_options(&bodies, options)
             .map_err(|e| format!("{e}"))?;
         print!("{wat}");
         return Ok(0);
@@ -202,18 +207,27 @@ pub(super) fn run_source_with_target(
         }
         return Ok(0);
     }
-    if cmd == "build" && target == BuildTarget::Wasm32 {
+    if cmd == "build" && matches!(target, BuildTarget::Wasm32 | BuildTarget::Wasm32Wasi) {
         let output = output.ok_or_else(|| "build requires an output path (-o <output>)".to_owned())?;
         let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(input, imports)
             .map_err(|e| locate_message(input, &e))?;
         if let Some(lock) = &lock {
             lock.verify(&tracked.units)?;
         }
-        let wasm = ae_codegen_wasm::emit_module_wasm(&tracked.bodies)
+        let options = ae_codegen_wasm::WasmEmitOptions {
+            export_memory: true,
+            wasi_start: target == BuildTarget::Wasm32Wasi,
+        };
+        let wasm = ae_codegen_wasm::emit_wasm_with_options(&tracked.bodies, options)
             .map_err(|e| format!("{e}"))?;
         write_new_artifact(&output, &wasm)?;
         if timings_enabled() {
-            eprintln!("ae backend: pure MIR -> wasm32");
+            let target_name = match target {
+                BuildTarget::Wasm32 => "wasm32",
+                BuildTarget::Wasm32Wasi => "wasm32-wasi",
+                BuildTarget::Native => unreachable!(),
+            };
+            eprintln!("ae backend: pure MIR -> {target_name}");
             eprintln!("ae timing: frontend_and_codegen_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
         }
         return Ok(0);
