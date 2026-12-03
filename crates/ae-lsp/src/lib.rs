@@ -6,12 +6,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod complete;
 pub mod json;
 pub mod nav;
 pub mod position;
 pub mod session;
 pub mod symbols;
 
+pub use complete::{completion_at_position, references_at_position};
 pub use json::{JsonError, JsonErrorKind, JsonValue};
 pub use nav::{definition_at_position, extract_identifier_at, hover_at_position};
 pub use position::{LineIndex, Position, Range};
