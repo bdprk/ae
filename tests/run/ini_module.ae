@@ -1,0 +1,45 @@
+// tests/run/ini_module.ae
+// Acceptance test for std/core/ini.ae across pure, --legacy, and --interp.
+use "../../std/core/ini.ae";
+
+fn bool_str(b: bool) -> string {
+    if b { return "true"; }
+    return "false";
+}
+
+fn main() {
+    let raw = "# global comment\n; another comment\napp = aether\n\n  [ server ]  \n  host = 127.0.0.1 \r\nport=8080\nport = 9090\nempty =\n\n[database]\n; db settings\nhost = db.internal\nuser = admin\n[broken\n= missing_key\njust_a_line_without_equals\n";
+
+    let doc = ini_parse(raw);
+    print("total=" + to_string(ini_count(&doc)));
+    print("sec_global=" + to_string(ini_section_count(&doc, "")));
+    print("sec_server=" + to_string(ini_section_count(&doc, "server")));
+    print("sec_db=" + to_string(ini_section_count(&doc, "database")));
+    print("sec_none=" + to_string(ini_section_count(&doc, "missing")));
+
+    print("has_sec_server=" + bool_str(ini_has_section(&doc, "server")));
+    print("has_sec_missing=" + bool_str(ini_has_section(&doc, "missing")));
+
+    print("global.app=" + ini_get(&doc, "", "app"));
+    print("server.host=" + ini_get(&doc, "server", "host"));
+    print("server.port=" + ini_get(&doc, "server", "port"));
+    print("server.empty=[" + ini_get(&doc, "server", "empty") + "]");
+    print("has_server_empty=" + bool_str(ini_has(&doc, "server", "empty")));
+    print("has_server_missing=" + bool_str(ini_has(&doc, "server", "missing")));
+    print("db.host=" + ini_get(&doc, "database", "host"));
+    print("db.user=" + ini_get(&doc, "database", "user"));
+    print("fallback=" + ini_get_or(&doc, "database", "pass", "secret"));
+    print("present_or=" + ini_get_or(&doc, "database", "user", "guest"));
+
+    let skeys = ini_keys(&doc, "server");
+    print("server_keys_len=" + to_string(len(skeys)));
+    var i = 0;
+    while i < len(skeys) {
+        print("skey=" + skeys[i]);
+        i += 1;
+    }
+
+    let empty_doc = ini_parse("");
+    print("empty_count=" + to_string(ini_count(&empty_doc)));
+    print("empty_has=" + bool_str(ini_has(&empty_doc, "", "a")));
+}

@@ -8,6 +8,7 @@
 mod cfg_simplify;
 mod const_fold;
 mod copy_prop;
+mod cse;
 
 use crate::ir::Body;
 
@@ -15,6 +16,7 @@ pub use cfg_simplify::{compress_goto_chains, prune_unreachable_blocks};
 pub(crate) use const_fold::eval_int_binop;
 pub use const_fold::fold_constants_and_propagate;
 pub use copy_prop::{eliminate_dead_temps, propagate_local_copies};
+pub use cse::eliminate_common_subexpressions;
 
 /// Summary statistics produced by [`optimize_body`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,6 +24,8 @@ pub struct OptStats {
     pub blocks_pruned: usize,
     pub jumps_threaded: usize,
     pub constants_folded: usize,
+    pub algebraic_simplified: usize,
+    pub cse_eliminated: usize,
     pub copies_propagated: usize,
     pub temps_eliminated: usize,
 }
@@ -31,6 +35,8 @@ impl OptStats {
         self.blocks_pruned
             + self.jumps_threaded
             + self.constants_folded
+            + self.algebraic_simplified
+            + self.cse_eliminated
             + self.copies_propagated
             + self.temps_eliminated
     }
@@ -52,6 +58,13 @@ pub fn optimize_body(body: &mut Body) -> OptStats {
         if folded > 0 || propagated > 0 {
             total.constants_folded += folded;
             total.copies_propagated += propagated;
+            changed = true;
+        }
+
+        let (algebraic, cse) = eliminate_common_subexpressions(body);
+        if algebraic > 0 || cse > 0 {
+            total.algebraic_simplified += algebraic;
+            total.cse_eliminated += cse;
             changed = true;
         }
 

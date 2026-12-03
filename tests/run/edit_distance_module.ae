@@ -1,0 +1,36 @@
+// tests/run/edit_distance_module.ae
+// Acceptance test for std/core/edit_distance.ae across pure, --legacy, and --interp.
+use "../../std/core/edit_distance.ae";
+
+fn main() {
+    // Levenshtein distance
+    print("lev(, )=" + to_string(levenshtein("", "")));
+    print("lev(abc, )=" + to_string(levenshtein("abc", "")));
+    print("lev(, xyz)=" + to_string(levenshtein("", "xyz")));
+    print("lev(same, same)=" + to_string(levenshtein("same", "same")));
+    print("lev(kitten, sitting)=" + to_string(levenshtein("kitten", "sitting")));
+    print("lev(saturday, sunday)=" + to_string(levenshtein("saturday", "sunday")));
+    print("lev(flaw, lawn)=" + to_string(levenshtein("flaw", "lawn")));
+    print("lev(abcdef, azced)=" + to_string(levenshtein("abcdef", "azced")));
+
+    // Hamming distance
+    print("ham(, )=" + to_string(hamming_distance("", "")));
+    print("ham(abc, abc)=" + to_string(hamming_distance("abc", "abc")));
+    print("ham(karolin, kathrin)=" + to_string(hamming_distance("karolin", "kathrin")));
+    print("ham(1011101, 1001001)=" + to_string(hamming_distance("1011101", "1001001")));
+    print("ham(ab, abc)=" + to_string(hamming_distance("ab", "abc")));
+
+    // Common prefix
+    print("cpref_len(flower, flow)=" + to_string(common_prefix_len("flower", "flow")));
+    print("cpref(flower, flow)=[" + common_prefix("flower", "flow") + "]");
+    print("cpref_len(abc, xyz)=" + to_string(common_prefix_len("abc", "xyz")));
+    print("cpref(abc, xyz)=[" + common_prefix("abc", "xyz") + "]");
+    print("cpref(same, same)=[" + common_prefix("same", "same") + "]");
+
+    // Common suffix
+    print("csuf_len(running, jogging)=" + to_string(common_suffix_len("running", "jogging")));
+    print("csuf(running, jogging)=[" + common_suffix("running", "jogging") + "]");
+    print("csuf_len(abc, xyz)=" + to_string(common_suffix_len("abc", "xyz")));
+    print("csuf(abc, xyz)=[" + common_suffix("abc", "xyz") + "]");
+    print("csuf(test.ae, glob.ae)=[" + common_suffix("test.ae", "glob.ae") + "]");
+}

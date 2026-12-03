@@ -5,6 +5,7 @@
 //! into WebAssembly 1.0 binary modules and deterministic WAT text without external
 //! dependencies.
 
+mod aggregate;
 mod arith;
 pub mod encode;
 pub mod lower;
