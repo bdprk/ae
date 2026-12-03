@@ -40,7 +40,7 @@ jobs:
       - name: Downstream legacy corpus (S1.D.4)
         run: python scripts/downstream_corpus.py
       - name: Clippy
-        run: cargo clippy --workspace --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
       - name: Pure-MIR examples differential gate (P3.2)
@@ -108,6 +108,13 @@ jobs:
         run: |
           python scripts/mir_parity.py legacy
           python scripts/mir_parity.py pure
+      - name: Self-hosted codegen agreement (M7.2.06)
+        # The AE C11 codegen stage (selfhost/codegen.ae) must compile its
+        # built-in smoke suite and curated programs to C11/native with
+        # identical stdout and exit code to the Rust seed compiler.
+        run: |
+          python scripts/codegen_parity.py legacy
+          python scripts/codegen_parity.py pure
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.
