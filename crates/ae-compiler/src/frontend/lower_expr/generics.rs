@@ -102,6 +102,15 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
+            // A bare generic enum variant has no type of its own; the
+            // instantiated parameter type supplies it after inference, in
+            // `lower_value_arguments_with` (`fixed(Option::None)`). Leaving it
+            // prelowered here would report the missing annotation before the
+            // parameter type is known.
+            if is_bare_generic_variant(argument, &self.tables.generics.names) {
+                continue;
+            }
+
             let (mut expr, mut ty) = self.lower_scalar_body_expression(argument, slots)?;
             match pattern {
                 ParamPattern::Value(tp) => {
@@ -319,6 +328,25 @@ impl ParamPattern {
             Self::Fixed => false,
         }
     }
+}
+
+/// Whether the expression is a bare generic-enum variant (`Option::None`,
+/// `Result::Ok(..)`) whose type arguments come from its expected type. An
+/// explicit instantiation (`Option[i64]::None`) is not one: its base is not a
+/// bare identifier and it lowers normally.
+fn is_bare_generic_variant(
+    expression: &ae_syntax::expression::Expression,
+    generic_names: &HashMap<String, usize>,
+) -> bool {
+    use ae_syntax::expression::ExpressionKind;
+    let callee = match &expression.kind {
+        ExpressionKind::Qualified { .. } => expression,
+        ExpressionKind::Call { callee, .. } => callee,
+        _ => return false,
+    };
+    let ExpressionKind::Qualified { base, .. } = &callee.kind else { return false };
+    let ExpressionKind::Atom(Kind::Ident(base_name)) = &base.kind else { return false };
+    generic_names.contains_key(base_name)
 }
 
 fn classify_generic_param_pattern(

@@ -465,7 +465,12 @@ impl<'a> Parser<'a> {
                 let (line, column) = self.position();
                 (Expr::VecLit(Vec::new(), *field, line, column), *field)
             } else {
-                self.lower_scalar_body_expression(argument, slots)?
+                // A nested bare variant takes its type from the payload
+                // declaration: `Option::Some(Option::None)`.
+                match self.lower_annotation_enum_construction(argument, *field, slots)? {
+                    Some(pair) => pair,
+                    None => self.lower_scalar_body_expression(argument, slots)?,
+                }
             };
             let (value, actual) = self.coerce_to_fn(
                 raw,
@@ -481,7 +486,7 @@ impl<'a> Parser<'a> {
                     def.name,
                     vname,
                     field.name(self.tables.ctx)
-                )));
+                )).with_code("E0212"));
             }
             if self.is_owned(actual)
                 && matches!(&argument.kind, ExpressionKind::Field { .. })

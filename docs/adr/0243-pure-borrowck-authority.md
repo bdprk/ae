@@ -103,7 +103,7 @@ stage 3 lands.
   `tests/pure_negative_parity.rs` runs every `tests/ui` negative through the
   authoritative `check` route and the pure `emit-pure-c` route and requires
   both to reject with the same positioned `ae: …` line. The current corpus is
-  131 negatives with zero mismatches and zero programs the pure route accepts.
+  132 negatives with zero mismatches and zero programs the pure route accepts.
 - **Remaining for stages 3–4:** a shape the frontend currently accepts but the
   MIR checker rejects still surfaces as an internal string (no structured
   `Diagnostic`), so the route switch and the legacy decision-point retirement

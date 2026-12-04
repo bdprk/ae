@@ -1,8 +1,10 @@
 //! Statement and match-pattern resolution.
 
 use ae_syntax::declaration::DeclarationKind;
+use ae_syntax::expression::{Expression, ExpressionKind};
 use ae_syntax::pattern::{Pattern, PatternKind};
 use ae_syntax::statement::{ElseBranch, Statement, StatementKind};
+use ae_syntax::Kind;
 
 use crate::types::{classify, SpellingEntry, SpellingRole, TypeSpelling};
 use crate::{DefKind, Occurrence, Role};
@@ -176,6 +178,7 @@ impl Walker<'_> {
                 {
                     let returned = self.infer_expression(value);
                     if let Some(returned) = returned
+                        && !self.bare_variant_return_matches(value, &declared)
                         && returned != declared
                     {
                         self.diagnostics.push(ae_syntax::diagnostic_range(
@@ -187,6 +190,25 @@ impl Walker<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// A bare generic enum variant (`Option::None`, `Result::Ok(..)`) spells
+    /// no type arguments; its concrete shape comes from the expected type, so
+    /// a return of one agrees with a declared instantiation of the same enum.
+    fn bare_variant_return_matches(&self, value: &Expression, declared: &TypeSpelling) -> bool {
+        let callee = match &value.kind {
+            ExpressionKind::Qualified { .. } => value,
+            ExpressionKind::Call { callee, .. } => callee,
+            _ => return false,
+        };
+        let ExpressionKind::Qualified { base, .. } = &callee.kind else { return false };
+        let ExpressionKind::Atom(Kind::Ident(base_name)) = &base.kind else { return false };
+        match declared {
+            TypeSpelling::Prelude { name, .. } => *name == base_name.as_str(),
+            TypeSpelling::Named { def }
+            | TypeSpelling::GenericInstance { def, .. } => self.items.get(base_name) == Some(def),
+            _ => false,
         }
     }
 
