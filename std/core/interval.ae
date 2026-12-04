@@ -23,6 +23,21 @@ pub fn interval_new(start: i64, end: i64) -> Interval {
     return Interval { start: end, end: start };
 }
 
+/// Return the lower bound of `iv`.
+pub fn interval_start(iv: Interval) -> i64 {
+    return iv.start;
+}
+
+/// Return the upper bound of `iv`.
+pub fn interval_end(iv: Interval) -> i64 {
+    return iv.end;
+}
+
+/// Return the span of `iv` (`end - start`); see `interval_len` for the element count.
+pub fn interval_length(iv: Interval) -> i64 {
+    return iv.end - iv.start;
+}
+
 /// Return the number of integers contained in `iv` (`end - start + 1`).
 pub fn interval_len(iv: Interval) -> i64 {
     return iv.end - iv.start + 1;
