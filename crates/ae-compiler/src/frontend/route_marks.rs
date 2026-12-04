@@ -106,6 +106,9 @@ pub(super) fn plain_drop_struct(ty: Type, structs: &[StructDef]) -> bool {
             || matches!(ty, Type::Ptr(_) | Type::PtrMut(_) | Type::Fn(_)
                 | Type::String | Type::Atomic | Type::Shared(_) | Type::Mutex
                 | Type::Vector(_) | Type::MapOf(_))
+            // An enum field releases its active payload through the generated
+            // release, before or after the user's drop (c_output layouts).
+            || matches!(ty, Type::Enum(..))
             || owned_plain_struct(*ty, structs)
             || owned_field_struct(*ty, structs)
             || plain_drop_struct(*ty, structs)))
@@ -120,6 +123,11 @@ pub(super) fn owned_field_struct(ty: Type, structs: &[StructDef]) -> bool {
             // construction moves the value in and the exit free releases it.
             || matches!(ty, Type::String | Type::Atomic | Type::Shared(_) | Type::Mutex
                 | Type::Vector(_) | Type::MapOf(_) | Type::Fn(_))
+            // An enum field owns its payload (`Option[string]`, `Result[T, E]`);
+            // the generated struct release calls `ae_e{k}_release`, which
+            // releases the active variant's payload (a Copy enum releases
+            // nothing, so the same shape is safe).
+            || matches!(ty, Type::Enum(..))
             // A nested struct carries its own release routine; the generated
             // release recurses into every struct field (c_output).
             || owned_plain_struct(*ty, structs)

@@ -208,6 +208,9 @@ def run():
         # Generic enums: Option[string] and Option[i64] are separate layouts,
         # and a moved-in payload is released with the value.
         ("maybe.ae", b"longest line: three\nlongest line: (none)\nfirst number: 42\nfirst number: (none)", True),
+        # A drop-carrying struct with an Option[string] field: the user's
+        # drop runs and the active enum payload releases exactly once.
+        ("tests/run/drop_option_field.ae", b"1\ndrop", True),
         # Two modules and a private helper: only `pub` items are reachable, and
         # the import graph is resolved relative to the entry file.
         ("modules/main.ae", b"a=3\nb=2\nc=1\n3 entries, 6 words", True),

@@ -1,0 +1,17 @@
+// A drop-carrying struct with an enum field: the generated release runs the
+// user's drop and releases the active Option payload (Phase 1 route fix).
+struct Holder {
+    label: Option[string],
+}
+
+impl Holder {
+    fn drop(&mut self) {
+        print("drop");
+    }
+}
+
+fn main() {
+    let held = Holder { label: Option[string]::Some("payload") };
+    let _keep = held;
+    print(1);
+}
