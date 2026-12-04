@@ -1,0 +1,6 @@
+// E0601: a builtin receives a value that is not the handle it needs. The
+// unknown name supplies a second diagnostic for the JSON snapshot.
+fn main() {
+    print(missing);
+    chan_send(1, 2);
+}

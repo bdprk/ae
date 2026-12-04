@@ -28,7 +28,7 @@ impl<'a> Parser<'a> {
             let (handle, handle_ty) = self.lower_scalar_body_expression(argument, slots)?;
             if handle_ty != Type::Chan {
                 self.seek_scalar_offset(argument.range.end);
-                return Err(self.fail("chan_close expects a chan handle"));
+                return Err(self.fail("chan_close expects a chan handle").with_code("E0601"));
             }
             self.seek_scalar_offset(call.range.end);
             self.take(Kind::Semi)?;
@@ -43,7 +43,7 @@ impl<'a> Parser<'a> {
         if builtin == "cell_store" {
             if handle_ty != Type::Atomic {
                 self.seek_scalar_offset(arguments[0].range.end);
-                return Err(self.fail("cell_store expects an atomic handle"));
+                return Err(self.fail("cell_store expects an atomic handle").with_code("E0601"));
             }
             let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
             if value_ty != Type::Int(IntTy::I64) {
@@ -60,7 +60,7 @@ impl<'a> Parser<'a> {
             Type::Shared(sid) => sid,
             _ => {
                 self.seek_scalar_offset(arguments[0].range.end);
-                return Err(self.fail("shared_set expects a shared handle"));
+                return Err(self.fail("shared_set expects a shared handle").with_code("E0601"));
             }
         };
         let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
@@ -72,7 +72,7 @@ impl<'a> Parser<'a> {
         self.seek_scalar_offset(call.range.end);
         self.take(Kind::Semi)?;
         if !self.live_owned().iter().any(|(_, ty)| *ty == Type::Guard) {
-            return Err(self.fail("shared_set requires a live mutex guard in scope; call mutex_lock(...) first"));
+            return Err(self.fail("shared_set requires a live mutex guard in scope; call mutex_lock(...) first").with_code("E0601"));
         }
         Ok(Statement::SharedSet(Box::new(handle), Box::new(value), sid))
     }

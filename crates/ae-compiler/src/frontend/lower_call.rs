@@ -38,7 +38,7 @@ impl<'a> Parser<'a> {
         };
         if ex_ty != expected_ty {
             let art = if name == "task_spawn" { "an" } else { "a" };
-            return Err(self.fail(&format!("{name} expects {art} {} handle as its first argument", expected_ty.name(self.tables.ctx))));
+            return Err(self.fail(&format!("{name} expects {art} {} handle as its first argument", expected_ty.name(self.tables.ctx))).with_code("E0601"));
         }
         self.take(Kind::Comma)?;
         let (callable, callable_ty) = self.spawn_callable_with(arguments.get(1), slots)?;
