@@ -1,0 +1,25 @@
+init_len=0
+init_empty=true
+init_pf=None
+init_pb=None
+init_popf=None
+init_popb=None
+after4_len=4
+after4_empty=false
+after4_pf=Some(1)
+after4_pb=Some(20)
+grow_len=9
+grow_pf=Some(-10)
+grow_pb=Some(50)
+pop_f1=Some(-10)
+pop_b1=Some(50)
+pop_f2=Some(-5)
+pop_b2=Some(40)
+mid_len=5
+drained: Some(1) Some(5) Some(10) Some(20) Some(30)
+end_len=0
+end_empty=true
+end_popf=None
+reuse_pb=Some(100)
+reuse_pf=Some(99)
+reuse_empty=true

@@ -1,0 +1,15 @@
+empty_len=0
+empty_q=None
+single_len=1
+single_q=Some(42)
+single_oob=None
+len=9
+q_0_9=Some(-3)
+q_0_3=Some(2)
+q_0_1=Some(5)
+q_4_7=Some(1)
+q_6_9=Some(-3)
+q_3_4=Some(-3)
+q_empty=None
+q_inv=None
+q_clamped=Some(-3)

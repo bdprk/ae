@@ -1,0 +1,19 @@
+a=[1,5] len=5
+b=[2,5] len=4
+pt=[7,7] len=1
+contains_0=false
+contains_1=true
+contains_3=true
+contains_5=true
+contains_6=false
+ov_ab=true
+ov_ac=true
+ov_ad=false
+merge_ab=Some([1,5])
+merge_ac=Some([1,8])
+merge_ad=None
+int_ab=Some([2,5])
+int_ac=Some([5,5])
+int_ad=None
+merged_empty_len=0
+merged: [-4,0] [1,6] [8,10] [15,18]
