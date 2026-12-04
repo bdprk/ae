@@ -269,12 +269,14 @@ fn main() {
 
     let bodies = compile_path_pure_mir_bodies(&ae_path)
         .expect("compile_path_pure_mir_bodies multi_fn");
-    assert_eq!(bodies.len(), 4);
-
-    // Leaf helper `add_scaled` has no calls, so single-body MIR eval can verify it directly.
-    let add_scaled_val = eval_body(&bodies[1], &[MirValue::i64(3), MirValue::i64(4), MirValue::i64(2)])
-        .expect("eval add_scaled");
-    assert_eq!(add_scaled_val, MirValue::i64(14));
+    // The pure pipeline inlines the small private leaf helper `add_scaled`
+    // (source function #1) into `compute` (#0) and then prunes the
+    // now-unreachable body, so only `compute`, the recursive `fib` (#2) and
+    // `main` remain. The C execution below still proves the surviving
+    // `compute -> fib` graph returns 14 + 13.
+    let mut names: Vec<&str> = bodies.iter().map(|body| body.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["fn#0", "fn#2", "main"]);
 
     let mut c_src = compile_path_pure_mir_to_c(&ae_path, &config_no_main())
         .expect("compile_path_pure_mir_to_c multi_fn");
