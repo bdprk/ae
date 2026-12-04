@@ -1,0 +1,1 @@
+ae: $DIR/pointer_contract.ae:4:20: cannot take a mutable pointer to an immutable binding; declare it with 'var'

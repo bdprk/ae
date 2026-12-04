@@ -369,7 +369,7 @@ impl Parser<'_> {
             let binding = self.bindings.names.values().find(|slot| slot.0 == id)
                 .ok_or_else(|| self.fail("internal: pointer operand vanished"))?;
             if !binding.1 {
-                return Err(self.fail("cannot take a mutable pointer to an immutable binding; declare it with 'var'"));
+                return Err(self.fail("cannot take a mutable pointer to an immutable binding; declare it with 'var'").with_code("E0702"));
             }
         }
         Ok(())
@@ -384,7 +384,7 @@ impl Parser<'_> {
         // Raw pointer borrows are untracked, so moving an owned pointee
         // would let safe code leave the pointer dangling.
         if self.is_owned(ty) {
-            return Err(self.fail("a pointer to an owned value is not supported yet; its borrow is not tracked, so safe code could dangle it by moving the value"));
+            return Err(self.fail("a pointer to an owned value is not supported yet; its borrow is not tracked, so safe code could dangle it by moving the value").with_code("E0702"));
         }
         let id = self.tables.ctx.intern_pointee(ty);
         let pointer = if mutable { Type::PtrMut(id) } else { Type::Ptr(id) };

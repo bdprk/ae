@@ -1,0 +1,6 @@
+// E0702: a mutable pointer needs a mutable binding.
+fn main() {
+    let x = 1;
+    let p = &mut x as *mut i64;
+    print(p.is_null());
+}

@@ -325,7 +325,7 @@ impl<'a> Parser<'a> {
             // token that follows it (the `(`), so the span lands
             // there.
             self.seek_scalar_offset(callee.range.end);
-            return Err(self.fail(&format!("pointers have no method '{method_name}'")));
+            return Err(self.fail(&format!("pointers have no method '{method_name}'")).with_code("E0702"));
         }
         self.check_pointer_deref(method_offset)?;
         self.seek_scalar_offset(expression.range.end);
