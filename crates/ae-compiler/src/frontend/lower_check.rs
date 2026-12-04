@@ -13,7 +13,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn check_view_binding(&self, mutable: bool, ty: Type) -> Result<(), ae_span::Diagnostic> {
         if mutable && matches!(ty, Type::StrView | Type::Tokens) {
-            return Err(self.fail("a view binding cannot be mutable; declare it with 'let'"));
+            return Err(self.fail("a view binding cannot be mutable; declare it with 'let'").with_code("E0209"));
         }
         Ok(())
     }

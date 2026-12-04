@@ -1,0 +1,1 @@
+ae: $DIR/binding_contract.ae:3:12: the annotation says i64, but the initializer is f64
