@@ -46,6 +46,10 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                         || matches!(field.value.kind, ExpressionKind::Atom(Kind::Text(_)))
                         || matches!(&field.value.kind, ExpressionKind::Closure { body, .. }
                             if resolved.scalar_bodies.contains_key(&body.start))
+                        // A variant value in a field (`P { y: Option[i64]::None }`):
+                        // the shared scan marks every qualified variant path, and
+                        // the lowering's enum-construction arm owns its checks.
+                        || resolved.enum_constructors.contains(&field.value.range.start)
                         || matches!(&field.value.kind, ExpressionKind::Atom(Kind::Ident(name))
                             if name != "self" && resolved.scalar_reads.get(&field.value.range.start)
                                 .is_some_and(|id| resolved.owned_text_bindings.contains(id)

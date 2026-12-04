@@ -393,6 +393,14 @@ impl<'a> Parser<'a> {
                                         ShapeArg::Value(Type::String | Type::StrView) => {
                                             expressions.struct_field_views.insert(expression.range.start);
                                         }
+                                        // An enum field (`p.y: Option[i64]`) reads as
+                                        // a value: a match subject materializes it,
+                                        // and a Copy enum copies. The lowering owns
+                                        // the move/copy decision and the payload
+                                        // release.
+                                        ShapeArg::Value(Type::Enum(..)) => {
+                                            expressions.struct_field_reads.insert(expression.range.start);
+                                        }
                                         ShapeArg::Value(Type::Atomic | Type::Shared(_) | Type::Mutex) => {
                                             // A copy-semantics handle field: only
                                             // a handle consumer may read it.

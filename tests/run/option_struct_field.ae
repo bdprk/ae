@@ -1,0 +1,29 @@
+// A struct field of enum type: construction, scalar payload match and an
+// owned string payload. Pins the Phase 1 route fix for `Option` fields.
+struct Reading {
+    id: i64,
+    label: Option[string],
+    score: Option[i64],
+}
+
+fn main() {
+    let a = Reading { id: 1, label: Option[string]::Some("ok"), score: Option[i64]::Some(7) };
+    print(a.id);
+    match a.score {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(0); }
+    }
+
+    let b = Reading { id: 2, label: Option[string]::None, score: Option[i64]::None };
+    print(b.id);
+    match b.score {
+        Option::Some(v) => { print(v); }
+        Option::None => { print(-1); }
+    }
+
+    let label: Option[string] = Option[string]::Some("text");
+    match label {
+        Option::Some(s) => { print(s); }
+        Option::None => { print("none"); }
+    }
+}
