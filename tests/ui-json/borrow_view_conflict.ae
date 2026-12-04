@@ -1,0 +1,10 @@
+// E0105: a move while a view of the same value is read later. The unknown
+// name supplies a second diagnostic so the JSON snapshot carries the array.
+fn main() {
+    print(missing);
+    var s = "abcdef";
+    let a = slice_view(s, 0, 3);
+    let t = s;
+    print(t);
+    print(a);
+}
