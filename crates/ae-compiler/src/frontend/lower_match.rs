@@ -22,7 +22,7 @@ impl<'a> Parser<'a> {
             && def.variants[0].0 == "Some" && def.variants[1].0 == "None"
             && def.variants[1].1.is_empty() && def.variants[0].1.len() == 1;
         if !result_shaped && !option_shaped {
-            return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(string) }} or {{ Some(T), None }}, and '{}' is not one", def.name)));
+            return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(string) }} or {{ Some(T), None }}, and '{}' is not one", def.name)).with_code("E0210"));
         }
         if self.sig.in_main || self.sig.return_type != ty {
             return Err(self.fail(&format!("'?' needs the enclosing function to return {}, so the failure can be handed on", def.name)));
@@ -31,7 +31,7 @@ impl<'a> Parser<'a> {
         let bound = match binding {
             Some(id) => {
                 if fields.len() == 1 && fields[0] == Type::Unit {
-                    return Err(self.fail(&format!("'{}::{}' carries no value; use a bare `?`", def.name, def.variants[0].0)));
+                    return Err(self.fail(&format!("'{}::{}' carries no value; use a bare `?`", def.name, def.variants[0].0)).with_code("E0210"));
                 }
                 if fields.len() != 1 {
                     return Err(self.fail(&format!("'{}::{}' carries {} values; a binding `let` needs exactly one (use a bare statement to discard)", def.name, def.variants[0].0, fields.len())));

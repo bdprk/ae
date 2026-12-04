@@ -109,7 +109,7 @@ impl Parser<'_> {
                             }
                             receiver = Some(self.sig.impl_self.expect("an impl block always has a target"));
                         } else if matches!(target, ImplTarget::Enum(_)) {
-                            return Err(self.fail(&format!("enum methods take their receiver by value in this version; write 'self', not '{}'", if mutable_borrow { "&mut self" } else { "&self" })));
+                            return Err(self.fail(&format!("enum methods take their receiver by value in this version; write 'self', not '{}'", if mutable_borrow { "&mut self" } else { "&self" })).with_code("E0301"));
                         } else if mutable_borrow {
                             receiver = Some(Type::StructMut(sid_of(&target)));
                         } else {
@@ -254,7 +254,7 @@ impl Parser<'_> {
                         }
                         receiver = Some(ReceiverKind::ByValue);
                     } else if !is_struct {
-                        return Err(self.fail(&format!("enum methods take their receiver by value in this version; write 'self', not '{}'", if mutable_borrow { "&mut self" } else { "&self" })));
+                        return Err(self.fail(&format!("enum methods take their receiver by value in this version; write 'self', not '{}'", if mutable_borrow { "&mut self" } else { "&self" })).with_code("E0301"));
                     } else if mutable_borrow {
                         receiver = Some(ReceiverKind::Mutable);
                     } else {

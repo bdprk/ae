@@ -112,7 +112,7 @@ impl Parser<'_> {
         // program that spells one would reach an internal failure. Reject it
         // with an actionable message; a recursive enum uses `Box[T]` today.
         if *self.current() == Kind::Star {
-            return Err(self.fail("enum variant payloads do not support raw pointers yet; use Box[T] or an owned type"));
+            return Err(self.fail("enum variant payloads do not support raw pointers yet; use Box[T] or an owned type").with_code("E0402"));
         }
         let fty = self.named_type()?;
         // Payloads may carry scalars, strings, vectors, function pointers,

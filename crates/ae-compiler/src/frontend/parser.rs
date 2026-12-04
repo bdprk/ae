@@ -288,7 +288,7 @@ impl<'a> Parser<'a> {
             Ok(()) => { self.legacy_borrow.deferred_borrow_spawns.clear(); Ok(()) }
             Err(message) => {
                 let (_, _, offset) = self.legacy_borrow.deferred_borrow_spawns[0];
-                Err(self.error_at(offset, &message))
+                Err(self.error_at(offset, &message).with_code("E0501"))
             }
         }
     }

@@ -422,7 +422,7 @@ impl<'a> Checker<'a> {
                     self.fn_name, method_name, param_name, bounds_desc, method_name
                 )
             };
-            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg));
+            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg).with_code("E0502"));
         }
 
         if matches.len() > 1 {
@@ -446,7 +446,7 @@ impl<'a> Checker<'a> {
                     self.fn_name, method_name, param_name, trait_names, method_name
                 )
             };
-            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg));
+            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg).with_code("E0502"));
         }
 
         let (tid, method) = matches[0];
@@ -460,7 +460,7 @@ impl<'a> Checker<'a> {
                 "generic function '{}' calls trait method '{}::{}' on type parameter '{}' with {} argument(s), expected {}",
                 self.fn_name, self.traits[tid].name, method_name, param_name, actual_args, expected_args
             );
-            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg));
+            return Err(ae_syntax::diagnostic_range(self.file, self.source, range, &msg).with_code("E0502"));
         }
 
         Ok(())

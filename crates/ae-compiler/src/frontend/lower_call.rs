@@ -328,7 +328,7 @@ impl<'a> Parser<'a> {
             // A read-only receiver cannot grant a mutable borrow; the pinned
             // diagnostic reads exactly like the typed route's.
             if matches!(base_ty, Type::StructRef(_)) {
-                return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")));
+                return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")).with_code("E0105"));
             }
             let mutable = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(_, (_, mutable, _))| *mutable).unwrap_or(false);
             if !mutable {
