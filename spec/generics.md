@@ -9,6 +9,7 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 2. **One Argument List, One Layout**: `Pair[string, i64]` is the same type everywhere — freely assignable, passable, returnable. Different argument lists are different types and never interchangeable.
 3. **Check at Declaration and Instantiation**: declaration-site checks validate built-in constraint tightening and trait method calls on `T` (even for unused generics), and every generic body is fully type-checked *after* substitution with the actual arguments; errors point at expressions in the generic body itself.
 4. **No Recursive Layouts**: struct and enum names are not registered inside their own bodies, so `struct Node[T] { next: Node[T] }` is rejected — self-referential sizes cannot exist. [R:generics.layout-and-checks]
+5. **Annotated Bare Variants**: a bare prelude variant (`Option::None`, `Result::Ok(..)`) used as a value takes its type arguments from the expected enum type — a `let`/`var` binding annotation or a struct field's declared type — and its payload is checked against the instantiated variant. Without an expected type the program is rejected with E0502 and the annotation remedy. [R:generics.annotated-variant]
 
 ### Non-Goals (this version):
 - No user-defined traits as constraints: the four built-in constraint names are fixed and not extensible.

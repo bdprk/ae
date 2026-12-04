@@ -140,6 +140,11 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(field.value.range.start);
                 let (line, column) = self.position();
                 (Expr::VecLit(Vec::new(), expected, line, column), expected)
+            } else if let Some(pair) = self.lower_annotation_enum_construction(&field.value, expected, slots)? {
+                // A bare prelude variant in a field (`P { y: Option::None }`)
+                // takes its type arguments from the declared field type.
+                self.seek_scalar_offset(field.value.range.end);
+                pair
             } else {
                 self.lower_scalar_body_expression(&field.value, slots)?
             };

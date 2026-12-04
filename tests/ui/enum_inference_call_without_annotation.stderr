@@ -1,0 +1,1 @@
+ae: $DIR/enum_inference_call_without_annotation.ae:1:21: cannot infer the type arguments of 'Result'; annotate the binding, e.g. 'let x: Result[i64, string] = Result::Ok'

@@ -1,0 +1,25 @@
+// covers: R:generics.annotated-variant
+// A bare prelude variant takes its type arguments from the binding annotation
+// or the struct field's declared type; the payload checks are the explicit
+// constructor's.
+struct P {
+    x: i64,
+    y: Option[i64],
+}
+
+fn main() {
+    let a: Option[i64] = Option::None;
+    match a { Option::None => { print("none"); } Option::Some(v) => { print(v); } }
+    let b: Option[i64] = Option::Some(7);
+    match b { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    let c: Result[i64, string] = Result::Ok(9);
+    match c { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    let d: Result[i64, string] = Result::Err("bad");
+    match d { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    let e = P { x: 1, y: Option::None };
+    print(e.x);
+    match e.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    let f = P { x: 2, y: Option::Some(3) };
+    print(f.x);
+    match f.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+}

@@ -217,7 +217,16 @@ impl<'a> Parser<'a> {
                 // moves `pos` to the declaration site.
                 let saved_pos = self.cursor.pos;
                 let annotated = match annotation {
-                    Some(ann) => self.lower_annotation_generic_call(initializer, ann, slots)?,
+                    Some(ann) => {
+                        let call = self.lower_annotation_generic_call(initializer, ann, slots)?;
+                        if call.is_some() {
+                            call
+                        } else {
+                            // A bare prelude variant with a known enum type:
+                            // `let n: Option[i64] = Option::None;`.
+                            self.lower_annotation_enum_construction(initializer, ann, slots)?
+                        }
+                    }
                     None => None,
                 };
                 if annotated.is_none() {
@@ -376,5 +385,124 @@ impl<'a> Parser<'a> {
                 .push((slot, ty));
         }
         Ok(statement)
+    }
+
+    /// A bare prelude variant with a known enum type: `let n: Option[i64] =
+    /// Option::None;` or `let r: Result[i64, string] = Result::Ok(7);`. The
+    /// annotation supplies the type arguments the bare spelling omits; the
+    /// payload checks are the explicit constructor's, so the accepted-program
+    /// meaning is identical to `Option[i64]::None` / `Result[i64,
+    /// string]::Ok(7)`.
+    pub(in crate::frontend) fn lower_annotation_enum_construction(
+        &mut self,
+        initializer: &ae_syntax::expression::Expression,
+        annotation: Type,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
+        use ae_syntax::expression::ExpressionKind;
+        let Type::Enum(_, eid) = annotation else { return Ok(None); };
+        let (callee, arguments): (
+            &ae_syntax::expression::Expression,
+            &[ae_syntax::expression::Expression],
+        ) = match &initializer.kind {
+            ExpressionKind::Qualified { .. } => (initializer, &[]),
+            ExpressionKind::Call { callee, arguments }
+                if matches!(callee.kind, ExpressionKind::Qualified { .. }) =>
+            {
+                (callee, arguments.as_slice())
+            }
+            _ => return Ok(None),
+        };
+        let ExpressionKind::Qualified { base, name: vname } = &callee.kind else {
+            return Ok(None);
+        };
+        let ExpressionKind::Atom(Kind::Ident(base_name)) = &base.kind else {
+            return Ok(None);
+        };
+        let def = self.tables.enums[eid].clone();
+        if def.pattern != *base_name
+            && !def.aliases.contains(&base_name.as_str())
+        {
+            return Ok(None);
+        }
+        let Some((vidx, fields)) = def.variant_payload(vname) else {
+            return Ok(None);
+        };
+        self.require_public("enum", def.name, &def.file, def.public)?;
+        if arguments.len() > fields.len() {
+            self.seek_scalar_offset(arguments[fields.len()].range.start);
+            return Err(self.fail(&format!(
+                "variant '{}::{}' takes {} payload value(s)",
+                def.name,
+                vname,
+                fields.len()
+            )));
+        }
+        let mut values = Vec::with_capacity(fields.len());
+        for (index, field) in fields.iter().enumerate() {
+            let Some(argument) = arguments.get(index) else {
+                // A unit payload may be omitted, exactly as in the explicit
+                // constructor.
+                if fields.len() == 1 && *field == Type::Unit {
+                    values.push(Expr::Unit);
+                    continue;
+                }
+                self.seek_scalar_offset(initializer.range.end);
+                return Err(self.fail(&format!(
+                    "variant '{}::{}' needs {} payload value(s)",
+                    def.name,
+                    vname,
+                    fields.len()
+                )));
+            };
+            // An empty vector payload takes its element type from the
+            // variant's declared payload type (the same B2 rule).
+            let (raw, raw_ty) = if let ExpressionKind::Vector(elements) = &argument.kind
+                && elements.is_empty()
+                && let Type::Vector(_) = *field
+            {
+                self.seek_scalar_offset(argument.range.start);
+                let (line, column) = self.position();
+                (Expr::VecLit(Vec::new(), *field, line, column), *field)
+            } else {
+                self.lower_scalar_body_expression(argument, slots)?
+            };
+            let (value, actual) = self.coerce_to_fn(
+                raw,
+                raw_ty,
+                *field,
+                &format!("payload {} of '{}::{}'", index + 1, def.name, vname),
+            )?;
+            if !self.matches_value_type(*field, actual, Some(&argument.range)) {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self.fail(&format!(
+                    "payload {} of '{}::{}' must be {}",
+                    index + 1,
+                    def.name,
+                    vname,
+                    field.name(self.tables.ctx)
+                )));
+            }
+            if self.is_owned(actual)
+                && matches!(&argument.kind, ExpressionKind::Field { .. })
+            {
+                self.seek_scalar_offset(argument.range.end);
+                return Err(self
+                    .fail("cannot move a field out of a struct; use it where a borrow works")
+                    .with_code("E0106"));
+            }
+            if self.is_owned(actual)
+                && let Expr::Variable(slot, ..) = &value
+            {
+                self.check_variable_move(*slot)?;
+                self.legacy_borrow.moved.insert(*slot);
+            }
+            values.push(value);
+        }
+        self.seek_scalar_offset(initializer.range.end);
+        Ok(Some((
+            Expr::EnumLit(def.name, eid, vidx, values),
+            Type::Enum(def.name, eid),
+        )))
     }
 }

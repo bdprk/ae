@@ -1,0 +1,1 @@
+fn main() { let r = Result::Ok(1); print(1); }

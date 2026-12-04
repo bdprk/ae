@@ -33,6 +33,40 @@ impl<'a> Parser<'a> {
         Err(self.fail("this expression is not supported by the resolved route yet"))
     }
 
+    /// The diagnostic for a bare generic-enum variant used without its type
+    /// arguments (`Option::None`, `Result::Ok(1)`): the example lists one
+    /// sample argument per declared parameter, so `Option` suggests `[i64]`
+    /// and `Result` suggests `[i64, string]`.
+    pub(in crate::frontend) fn generic_enum_inference_error(
+        &self,
+        base_name: &str,
+        variant: &str,
+        offset: usize,
+    ) -> ae_span::Diagnostic {
+        let example = match self.tables.generics.names.get(base_name) {
+            Some(&gid) => {
+                let args: Vec<&str> = self.tables.generics.defs[gid]
+                    .params
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| if index == 0 { "i64" } else { "string" })
+                    .collect();
+                format!(
+                    "let x: {base_name}[{}] = {base_name}::{variant}",
+                    args.join(", ")
+                )
+            }
+            None => format!("let x: {base_name} = {base_name}::{variant}"),
+        };
+        self.error_at(
+            offset,
+            &format!(
+                "cannot infer the type arguments of '{base_name}'; annotate the binding, e.g. '{example}'"
+            ),
+        )
+        .with_code("E0502")
+    }
+
     /// Whether a propagation operand is a shape the shared route can lower:
     /// a direct call (marked by the scan), a pure builtin call, or a variant
     /// construction. Anything else keeps the typed token parse.

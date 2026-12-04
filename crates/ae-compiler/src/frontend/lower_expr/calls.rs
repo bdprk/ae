@@ -49,6 +49,16 @@ impl<'a> Parser<'a> {
             && let Some((value, ty)) = self.lower_shared_enum_construction(callee, arguments, slots)? {
                 return Ok((value, ty));
             }
+        // A bare generic-enum variant with a payload (`Result::Ok(1)`): the
+        // spelling omits the type arguments, so the expected type must name
+        // the enum. The payload-free form reports the same diagnostic from the
+        // scalar dispatcher.
+        if let ExpressionKind::Qualified { base, name } = &callee.kind
+            && let ExpressionKind::Atom(Kind::Ident(base_name)) = &base.kind
+            && self.tables.generics.names.contains_key(base_name)
+        {
+            return Err(self.generic_enum_inference_error(base_name, name, callee.range.start));
+        }
         // An associated call on a plain type (`Point::new(1)`,
         // `Shape::circle(2)`, `Self::circle(..)`) or a generic
         // instance (`Wrapper[i64]::new(..)`): the impl template
