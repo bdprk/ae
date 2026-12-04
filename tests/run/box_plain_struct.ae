@@ -1,0 +1,22 @@
+// covers: R:unsafe.natural-layout
+// A Box of an ordinary (non-#[repr(C)]) struct: c_size_of/c_align_of answer
+// the compilation's natural layout for allocation, and the box releases at
+// scope exit. The nested struct exercises the recursive natural layout.
+use "../../std/alloc/box.ae";
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+struct Segment {
+    start: Point,
+    length: i64,
+}
+
+fn main() {
+    let p = box_new[Point](Point { x: 3, y: 4 });
+    print(box_get(&p).x + box_get(&p).y);
+    let s = box_new[Segment](Segment { start: Point { x: 1, y: 2 }, length: 5 });
+    print(box_get(&s).length);
+}

@@ -207,6 +207,36 @@ impl StructDef {
         let size = (offset + max_align - 1) / max_align * max_align;
         Some((size, max_align, offsets))
     }
+
+    /// The compilation's own natural layout for an ordinary struct, used as
+    /// an allocation size (`Box[Node]` needs the number of bytes the C emitter
+    /// will actually reserve). Unlike [`c_layout`] this is not a C-ABI
+    /// promise: it only has to agree with what this compilation emits, and a
+    /// later compiler version may choose a different layout. Scalars, raw
+    /// pointers and nested natural structs are answered; an owned field
+    /// (string/vector/map/enum) has its own runtime layout and returns None
+    /// until that layout is modelled here.
+    pub(in crate::frontend) fn natural_layout(&self, structs: &[StructDef]) -> Option<(i64, i64, Vec<i64>)> {
+        let (mut offset, mut max_align) = (0i64, 1i64);
+        let mut offsets = Vec::with_capacity(self.fields.len());
+        for (_, ty) in &self.fields {
+            let (size, align) = match ty {
+                Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char => ty.scalar_c_layout()?,
+                Type::Struct(k) => {
+                    let (inner_size, inner_align, _) = structs.get(*k)?.natural_layout(structs)?;
+                    (inner_size, inner_align)
+                }
+                Type::Ptr(_) | Type::PtrMut(_) => (8, 8),
+                _ => return None,
+            };
+            offset = (offset + align - 1) / align * align;
+            offsets.push(offset);
+            offset += size;
+            max_align = max_align.max(align);
+        }
+        let size = (offset + max_align - 1) / max_align * max_align;
+        Some((size, max_align, offsets))
+    }
 }
 // Enum layouts are closed: variants carry a fixed field list, and the first
 // version restricts payload fields to i64/bool/string so no enum can contain

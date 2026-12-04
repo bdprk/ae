@@ -82,8 +82,10 @@
   C-ABI-shaped signatures (M7.1.04).
 - Extern calls are `unsafe`; `#[no_mangle]` exports link under their own name;
   `extern "C"` declarations without bodies rely on the host's linker.
-- Layout queries (`c_size_of`/`c_offset_of`) agree with a compiled C probe for
-  mixed-width structs (M7.1.02 test).
+- Layout queries: `c_size_of`/`c_offset_of` agree with a compiled C probe for
+  `#[repr(C)]` mixed-width structs (M7.1.02 test); the natural layout of an
+  ordinary struct agrees with the struct the C emitter defines for this
+  compilation (`tests/run/box_plain_struct.ae`).
 
 ## 8. Conformance case map
 
