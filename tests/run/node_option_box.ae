@@ -1,0 +1,18 @@
+// The plan's L1 linked-list shape: a struct field of `Option[Box[Node]]`.
+// The enum's type argument is a generic struct instance; the recursive layout
+// terminates through the Box's pointer. The value side uses `None`.
+use "../../std/alloc/box.ae";
+
+struct Node {
+    value: i64,
+    next: Option[Box[Node]],
+}
+
+fn main() {
+    let n = Node { value: 1, next: Option[Box[Node]]::None };
+    print(n.value);
+    match n.next {
+        Option::Some(_box) => { print("some"); }
+        Option::None => { print("none"); }
+    }
+}
