@@ -284,13 +284,11 @@ fn main() {
         String::from_utf8_lossy(&c_out.stderr)
     );
     let c_src = String::from_utf8(c_out.stdout).unwrap();
+    // User functions are emitted as `ae_fn_fn_<id>` (the source spelling is
+    // not in the C text), so the assertion is on the definitions, not names.
     assert!(
-        !c_src.contains("unreachable_dead_helper"),
-        "expected unreachable helper to be pruned from Pure-MIR C11, got:\n{c_src}"
-    );
-    assert!(
-        !c_src.contains("inlined_leaf_helper"),
-        "expected fully-inlined private leaf helper to be pruned from Pure-MIR C11, got:\n{c_src}"
+        !c_src.lines().any(|line| line.starts_with("int64_t ae_fn_fn_")),
+        "expected the unreachable and fully-inlined helpers to be pruned from Pure-MIR C11, got:\n{c_src}"
     );
 
     let wat_source = dir.join("prune_helpers_wat.ae");
@@ -326,13 +324,73 @@ fn main() {
         wat.contains("(func $main") && wat.contains("(export \"main\""),
         "expected lowered main function and export in WAT, got:\n{wat}"
     );
+    // Helper bodies are `$fn_<id>` in WAT; only the exported `$main` remains.
     assert!(
-        !wat.contains("unreachable_dead_helper"),
-        "expected unreachable helper to be pruned from WAT, got:\n{wat}"
+        !wat.contains("(func $fn_"),
+        "expected the unreachable and fully-inlined helpers to be pruned from WAT, got:\n{wat}"
     );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn function_value_references_survive_pruning() {
+    let dir = temp_dir("prune-callback");
+    let source = dir.join("prune_callback.ae");
+    fs::write(
+        &source,
+        "\
+fn triple(x: i64) -> i64 {
+    return x * 3;
+}
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x);
+}
+
+fn main() {
+    print(apply(triple, 14));
+}
+",
+    )
+    .unwrap();
+
+    let pure_run = run_ae(&["run", "--pure"], &source);
     assert!(
-        !wat.contains("inlined_leaf_helper"),
-        "expected fully-inlined private leaf helper to be pruned from WAT, got:\n{wat}"
+        pure_run.status.success(),
+        "ae run --pure failed: {}",
+        String::from_utf8_lossy(&pure_run.stderr)
+    );
+
+    let legacy_run = run_ae(&["run", "--legacy"], &source);
+    assert!(
+        legacy_run.status.success(),
+        "ae run --legacy failed: {}",
+        String::from_utf8_lossy(&legacy_run.stderr)
+    );
+
+    let pure_stdout = String::from_utf8_lossy(&pure_run.stdout);
+    let legacy_stdout = String::from_utf8_lossy(&legacy_run.stdout);
+    assert_eq!(pure_stdout, legacy_stdout);
+    assert_eq!(pure_stdout.trim(), "42");
+
+    // `triple` is referenced only as a function value, so the pruning pass
+    // must keep its body; a pruned body would leave `apply` with a dangling
+    // function pointer and fail the run above.
+    let c_out = run_ae(&["emit-pure-c"], &source);
+    assert!(
+        c_out.status.success(),
+        "ae emit-pure-c failed: {}",
+        String::from_utf8_lossy(&c_out.stderr)
+    );
+    let c_src = String::from_utf8(c_out.stdout).unwrap();
+    let definitions = c_src
+        .lines()
+        .filter(|line| line.starts_with("int64_t ae_fn_fn_") && line.ends_with(" {"))
+        .count();
+    assert_eq!(
+        definitions, 2,
+        "expected the callback and its caller to survive pruning, got:\n{c_src}"
     );
 
     let _ = fs::remove_dir_all(&dir);

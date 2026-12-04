@@ -39,10 +39,12 @@ through `ae_mir::opt::optimize_body` (a fixed-point loop over `const_fold`,
 `dce` dead-store elimination, and `cfg_simplify` including `SwitchInt`
 simplification, jump-chain threading, and unreachable-block pruning), followed
 by module-level leaf inlining (`inline_small_leaf_functions` in `opt::inline`)
-and a post-inline `optimize_body` pass when calls are inlined. Every pass
-preserves `ae_mir::validate`. The reference evaluator (`eval_module` and
-`eval_module_with_limit` in `ae_mir::eval`) executes multi-body Pure-MIR modules
-for optimization-equivalence testing.
+and a post-inline `optimize_body` pass when calls are inlined. A final
+`prune_unreachable_functions` pass keeps only the bodies reachable from `main`
+and exposed functions, following direct calls, function-value constants and
+drop glue. Every pass preserves `ae_mir::validate`. The reference evaluator
+(`eval_module` and `eval_module_with_limit` in `ae_mir::eval`) executes
+multi-body Pure-MIR modules for optimization-equivalence testing.
 
 ### Layer 4 WebAssembly backend (`ae-codegen-wasm`)
 
