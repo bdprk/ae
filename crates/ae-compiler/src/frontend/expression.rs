@@ -336,10 +336,10 @@ impl Parser<'_> {
 
     pub(super) fn check_variable_move(&mut self, id: usize) -> Result<(), ae_span::Diagnostic> {
         if self.legacy_borrow.partial_moves.is_partial(id) {
-            return Err(self.fail("cannot move a partially moved value; reassign it or move the remaining fields individually"));
+            return Err(self.fail("cannot move a partially moved value; reassign it or move the remaining fields individually").with_code("E0102"));
         }
         let defer = self.variable_move_needs_deferral(id)
-            .ok_or_else(|| self.fail("cannot move a value while it is borrowed"))?;
+            .ok_or_else(|| self.fail("cannot move a value while it is borrowed").with_code("E0105"))?;
         if defer {
             let offset = self.cursor.tokens.get(self.cursor.pos.saturating_sub(1)).map(|token| token.offset).unwrap_or(0);
             self.record_deferred_move(id, offset);
