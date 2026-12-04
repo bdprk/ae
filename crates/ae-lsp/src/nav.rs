@@ -400,7 +400,7 @@ fn collect_declaration(
     }
 }
 
-fn format_fn_signature(
+pub(crate) fn format_fn_signature(
     text: &str,
     base_offset: usize,
     decl: &Declaration,
@@ -491,36 +491,51 @@ fn format_type_params(params: &[TypeParameter], out: &mut String) {
     out.push('>');
 }
 
-fn format_params(text: &str, base_offset: usize, params: &[TypedName], out: &mut String) {
+pub(crate) fn format_params(
+    text: &str,
+    base_offset: usize,
+    params: &[TypedName],
+    out: &mut String,
+) {
     for (idx, param) in params.iter().enumerate() {
         if idx > 0 {
             out.push_str(", ");
         }
-        let ty_bytes = shift_range(&param.ty, base_offset, text.len());
-        let ty_str = slice_trimmed(text, ty_bytes).unwrap_or("");
-        if ty_str.is_empty() {
-            if param.mutable && param.name != "self" {
-                out.push_str("mut ");
-            }
-            out.push_str(&param.name);
-        } else {
-            if param.mutable {
-                out.push_str("mut ");
-            }
-            out.push_str(&param.name);
-            out.push_str(": ");
-            out.push_str(ty_str);
-        }
+        out.push_str(&format_single_param(text, base_offset, param));
     }
 }
 
-fn shift_range(range: &std::ops::Range<usize>, offset: usize, max_len: usize) -> std::ops::Range<usize> {
+pub(crate) fn format_single_param(text: &str, base_offset: usize, param: &TypedName) -> String {
+    let mut out = String::new();
+    let ty_bytes = shift_range(&param.ty, base_offset, text.len());
+    let ty_str = slice_trimmed(text, ty_bytes).unwrap_or("");
+    if ty_str.is_empty() {
+        if param.mutable && param.name != "self" {
+            out.push_str("mut ");
+        }
+        out.push_str(&param.name);
+    } else {
+        if param.mutable {
+            out.push_str("mut ");
+        }
+        out.push_str(&param.name);
+        out.push_str(": ");
+        out.push_str(ty_str);
+    }
+    out
+}
+
+pub(crate) fn shift_range(
+    range: &std::ops::Range<usize>,
+    offset: usize,
+    max_len: usize,
+) -> std::ops::Range<usize> {
     let start = range.start.saturating_add(offset).min(max_len);
     let end = range.end.saturating_add(offset).min(max_len).max(start);
     start..end
 }
 
-fn slice_trimmed(text: &str, range: std::ops::Range<usize>) -> Option<&str> {
+pub(crate) fn slice_trimmed(text: &str, range: std::ops::Range<usize>) -> Option<&str> {
     let start = text.floor_char_boundary(range.start.min(text.len()));
     let end = text.floor_char_boundary(range.end.min(text.len())).max(start);
     Some(text[start..end].trim())

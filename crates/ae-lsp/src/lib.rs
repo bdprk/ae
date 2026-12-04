@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod actions;
 pub mod complete;
 pub mod json;
 pub mod lifecycle;
@@ -18,6 +19,7 @@ mod session_types;
 pub mod symbols;
 pub mod transport;
 
+pub use actions::{code_actions_for_document, signature_help_at_position};
 pub use complete::{completion_at_position, references_at_position};
 pub use json::{JsonError, JsonErrorKind, JsonValue};
 pub use lifecycle::{format_document_text, formatting_edits_json, initialize_result_json};

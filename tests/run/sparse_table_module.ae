@@ -1,0 +1,36 @@
+// tests/run/sparse_table_module.ae
+// Acceptance test for std/core/sparse_table.ae across pure, --legacy, and interp.
+use "../../std/core/sparse_table.ae";
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var empty_vec: Vec[i64] = vec[];
+    let empty_st = st_new(&empty_vec);
+    print("empty_len=" + to_string(st_len(&empty_st)));
+    print("empty_q=" + opt_str(st_query_min(&empty_st, 0, 1)));
+
+    var single_vec: Vec[i64] = vec[42];
+    let single_st = st_new(&single_vec);
+    print("single_len=" + to_string(st_len(&single_st)));
+    print("single_q=" + opt_str(st_query_min(&single_st, 0, 1)));
+    print("single_oob=" + opt_str(st_query_min(&single_st, 1, 2)));
+
+    var vals: Vec[i64] = vec[5, 2, 8, -3, 7, 1, 9, -3, 4];
+    let st = st_new(&vals);
+    print("len=" + to_string(st_len(&st)));
+    print("q_0_9=" + opt_str(st_query_min(&st, 0, 9)));
+    print("q_0_3=" + opt_str(st_query_min(&st, 0, 3)));
+    print("q_0_1=" + opt_str(st_query_min(&st, 0, 1)));
+    print("q_4_7=" + opt_str(st_query_min(&st, 4, 7)));
+    print("q_6_9=" + opt_str(st_query_min(&st, 6, 9)));
+    print("q_3_4=" + opt_str(st_query_min(&st, 3, 4)));
+    print("q_empty=" + opt_str(st_query_min(&st, 3, 3)));
+    print("q_inv=" + opt_str(st_query_min(&st, 5, 2)));
+    print("q_clamped=" + opt_str(st_query_min(&st, -4, 99)));
+}

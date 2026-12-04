@@ -1,0 +1,102 @@
+// std/core/sparse_table.ae
+// Static O(1) Range Minimum Query sparse table over Vec[i64].
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Static O(1) Range Minimum Query sparse table over `i64` values.
+pub struct SparseTable {
+    n: i64,
+    table: Vec[i64],
+    logs: Vec[i64],
+    pow2: Vec[i64],
+}
+
+/// Build a `SparseTable` from `values` in O(n log n) time.
+pub fn st_new(values: &Vec[i64]) -> SparseTable {
+    let n = len(values);
+    var st = SparseTable {
+        n: n,
+        table: vec[],
+        logs: vec[],
+        pow2: vec[],
+    };
+
+    if n > 0 {
+        push(st.logs, 0);
+        push(st.logs, 0);
+        var i = 2;
+        while i <= n {
+            push(st.logs, st.logs[i / 2] + 1);
+            i += 1;
+        }
+
+        let max_log = st.logs[n];
+        var p = 1;
+        var k = 0;
+        while k <= max_log {
+            push(st.pow2, p);
+            p = p * 2;
+            k += 1;
+        }
+
+        i = 0;
+        while i < n {
+            push(st.table, values[i]);
+            i += 1;
+        }
+
+        k = 1;
+        while k <= max_log {
+            let half = st.pow2[k - 1];
+            let prev_base = (k - 1) * n;
+            i = 0;
+            while i < n {
+                let a = st.table[prev_base + i];
+                if i + half < n {
+                    let b = st.table[prev_base + i + half];
+                    if b < a {
+                        push(st.table, b);
+                    } else {
+                        push(st.table, a);
+                    }
+                } else {
+                    push(st.table, a);
+                }
+                i += 1;
+            }
+            k += 1;
+        }
+    }
+
+    return st;
+}
+
+/// Return the number of elements covered by `st`.
+pub fn st_len(st: &SparseTable) -> i64 {
+    return st.n;
+}
+
+/// Return the minimum value in the half-open range `[left, right)`,
+/// clamping to `[0, st_len(st))`, or `None` if the clamped range is empty.
+pub fn st_query_min(st: &SparseTable, left: i64, right: i64) -> Option[i64] {
+    var l = left;
+    var r = right;
+    if l < 0 {
+        l = 0;
+    }
+    if r > st.n {
+        r = st.n;
+    }
+    if l >= r {
+        return Option[i64]::None;
+    }
+    let span_len = r - l;
+    let k = st.logs[span_len];
+    let step = st.pow2[k];
+    let base = k * st.n;
+    let a = st.table[base + l];
+    let b = st.table[base + r - step];
+    if b < a {
+        return Option[i64]::Some(b);
+    }
+    return Option[i64]::Some(a);
+}
