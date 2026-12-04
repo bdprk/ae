@@ -1,11 +1,12 @@
 # Release train
 
-Status: `1.0.2` ultimate polished patch, tagged `v1.0.2` on 2026-12-02.
-`1.0.0` is the compatibility release; `1.0.1` removed dead internal/unstable
-modules and split the frontend; `1.0.2` finishes the second behavior-preserving
-architecture pass. The maintainer waived the six-week observation window before
-the 1.0.0 tag; that decision is recorded here rather than hidden. ADR-0248 is
-the authority for 1.0 scope and the compatibility promise.
+Status: `1.0.2` technology preview, tagged `v1.0.2` on 2026-12-02. The
+`v1.0.0`–`v1.0.2` tags are previews; the final 1.0 compatibility promise is not
+closed (see [known-issues](stabilization/known-issues.md)). `1.0.0` was cut from
+the rc.2 line; `1.0.1`/`1.0.2` are behavior-preserving architecture passes. The
+maintainer waived the six-week observation window before the `1.0.0` tag; that
+decision is recorded here rather than hidden. ADR-0248 is the authority for the
+intended 1.0 scope; the final 1.0 gates below remain the release criterion.
 
 ## Channels
 

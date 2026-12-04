@@ -8,12 +8,17 @@ keeping CPU, memory and disk footprint small. Safety and correctness are non-neg
 runtime cost, compile speed and binary size are optimized jointly against benchmark
 budgets. A broad ecosystem is a long-term but secondary goal.
 
-Status: **1.0.2 final** (ultimate polished patch, tagged 2026-12-02). The
-language, standard-library, package-format and CLI surfaces are implemented and
-frozen.
+Status: **1.0.2 technology preview** (tagged 2026-12-02), not the final 1.0
+compatibility promise. The language, standard-library, package-format and CLI
+surfaces exist and are tested, but the user-visible 1.0 surface is still being
+closed: generic containers, a single borrow-checker authority, a real
+`std/alloc`, and the last inference/lifetime rules. The open gates are tracked in
+[docs/stabilization/known-issues.md](docs/stabilization/known-issues.md) and
+[docs/stabilization/breaking-changes.md](docs/stabilization/breaking-changes.md);
+the `v1.0.x` tags are previews until those gates are green.
 It is not yet a
 formally proven memory-safe language (no formal safety proof). Exact rules live
-in the [language specification](spec/README.md); the promise is
+in the [language specification](spec/README.md); the intended promise is
 [spec/stability.md](spec/stability.md) and
 [ADR-0248](docs/adr/0248-1.0-scope-and-compatibility.md). The user-visible
 breaking-change inventory is
