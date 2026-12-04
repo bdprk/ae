@@ -1,38 +1,131 @@
 // std/core/interval.ae
-// Closed interval [start, end] numeric range primitives for ae core.
+// Closed integer interval arithmetic and merging.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
 
+/// Closed integer interval `[start, end]` with `start <= end`.
+#[derive(Copy)]
 pub struct Interval {
     start: i64,
     end: i64,
 }
 
+/// Optional `Interval` returned by `interval_merge` and `interval_intersect`.
+pub enum IntervalOption {
+    None,
+    Some(Interval),
+}
+
+/// Create a closed `Interval` from `start` and `end`, normalizing so `start <= end`.
 pub fn interval_new(start: i64, end: i64) -> Interval {
-    var s = start;
-    var e = end;
-    if s > e {
-        let tmp = s;
-        s = e;
-        e = tmp;
+    if start <= end {
+        return Interval { start: start, end: end };
     }
-    return Interval { start: s, end: e };
+    return Interval { start: end, end: start };
 }
 
-pub fn interval_start(iv: Interval) -> i64 {
-    return iv.start;
+/// Return the number of integers contained in `iv` (`end - start + 1`).
+pub fn interval_len(iv: Interval) -> i64 {
+    return iv.end - iv.start + 1;
 }
 
-pub fn interval_end(iv: Interval) -> i64 {
-    return iv.end;
+/// Return `true` if `x` lies within `iv` (`start <= x && x <= end`).
+pub fn interval_contains(iv: Interval, x: i64) -> bool {
+    return iv.start <= x && x <= iv.end;
 }
 
-pub fn interval_length(iv: Interval) -> i64 {
-    return iv.end - iv.start;
-}
-
-pub fn interval_contains(iv: Interval, val: i64) -> bool {
-    return val >= iv.start && val <= iv.end;
-}
-
+/// Return `true` if `a` and `b` share at least one integer.
 pub fn interval_overlaps(a: Interval, b: Interval) -> bool {
     return a.start <= b.end && b.start <= a.end;
+}
+
+/// Merge `a` and `b` into their bounding interval if they overlap, or `None` if disjoint.
+pub fn interval_merge(a: Interval, b: Interval) -> IntervalOption {
+    if !interval_overlaps(a, b) {
+        return IntervalOption::None;
+    }
+    var lo = a.start;
+    if b.start < lo {
+        lo = b.start;
+    }
+    var hi = a.end;
+    if b.end > hi {
+        hi = b.end;
+    }
+    return IntervalOption::Some(Interval { start: lo, end: hi });
+}
+
+/// Return the intersection of `a` and `b`, or `None` if they are disjoint.
+pub fn interval_intersect(a: Interval, b: Interval) -> IntervalOption {
+    var lo = a.start;
+    if b.start > lo {
+        lo = b.start;
+    }
+    var hi = a.end;
+    if b.end < hi {
+        hi = b.end;
+    }
+    if lo > hi {
+        return IntervalOption::None;
+    }
+    return IntervalOption::Some(Interval { start: lo, end: hi });
+}
+
+fn interval_less(a: Interval, b: Interval) -> bool {
+    if a.start != b.start {
+        return a.start < b.start;
+    }
+    return a.end < b.end;
+}
+
+/// Sort and merge all overlapping intervals in `intervals` into disjoint sorted intervals.
+pub fn intervals_merge_all(intervals: &Vec[Interval]) -> Vec[Interval] {
+    let n = len(intervals);
+    if n == 0 {
+        var empty_res: Vec[Interval] = vec[];
+        return empty_res;
+    }
+    var result: Vec[Interval] = vec[];
+
+    var sorted: Vec[Interval] = vec[];
+    var i = 0;
+    while i < n {
+        push(sorted, intervals[i]);
+        i += 1;
+    }
+
+    // Insertion sort by (start, end) ascending.
+    var step = 1;
+    while step < n {
+        let key = sorted[step];
+        var j = step - 1;
+        while j >= 0 {
+            if interval_less(key, sorted[j]) {
+                sorted[j + 1] = sorted[j];
+                j -= 1;
+            } else {
+                break;
+            }
+        }
+        sorted[j + 1] = key;
+        step += 1;
+    }
+
+    var cur_start = sorted[0].start;
+    var cur_end = sorted[0].end;
+    i = 1;
+    while i < n {
+        let next = sorted[i];
+        if next.start <= cur_end {
+            if next.end > cur_end {
+                cur_end = next.end;
+            }
+        } else {
+            push(result, Interval { start: cur_start, end: cur_end });
+            cur_start = next.start;
+            cur_end = next.end;
+        }
+        i += 1;
+    }
+    push(result, Interval { start: cur_start, end: cur_end });
+    return result;
 }

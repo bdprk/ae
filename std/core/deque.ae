@@ -1,0 +1,121 @@
+// std/core/deque.ae
+// Growable double-ended queue over i64 backed by a circular Vec[i64] buffer.
+// Zero raw pointers and zero OS or allocation-crate dependencies.
+
+/// Growable double-ended queue storing `i64` values.
+pub struct Deque {
+    data: Vec[i64],
+    head: i64,
+    tail: i64,
+    len: i64,
+    cap: i64,
+}
+
+/// Create an empty `Deque`.
+pub fn deque_new() -> Deque {
+    return Deque {
+        data: vec[],
+        head: 0,
+        tail: 0,
+        len: 0,
+        cap: 0,
+    };
+}
+
+fn deque_realloc(data: &Vec[i64], head: i64, count: i64, cap: i64, new_cap: i64) -> Vec[i64] {
+    var new_data: Vec[i64] = vec[];
+    var i = 0;
+    while i < count {
+        let idx = (head + i) % cap;
+        push(new_data, data[idx]);
+        i += 1;
+    }
+    while i < new_cap {
+        push(new_data, 0);
+        i += 1;
+    }
+    return new_data;
+}
+
+/// Push `val` to the front of `d`.
+pub fn deque_push_front(d: &mut Deque, val: i64) {
+    if d.len == d.cap {
+        var new_cap = 4;
+        if d.cap > 0 {
+            new_cap = d.cap * 2;
+        }
+        d.data = deque_realloc(&d.data, d.head, d.len, d.cap, new_cap);
+        d.head = 0;
+        d.tail = d.len;
+        d.cap = new_cap;
+    }
+    d.head = (d.head - 1 + d.cap) % d.cap;
+    d.data[d.head] = val;
+    d.len += 1;
+}
+
+/// Push `val` to the back of `d`.
+pub fn deque_push_back(d: &mut Deque, val: i64) {
+    if d.len == d.cap {
+        var new_cap = 4;
+        if d.cap > 0 {
+            new_cap = d.cap * 2;
+        }
+        d.data = deque_realloc(&d.data, d.head, d.len, d.cap, new_cap);
+        d.head = 0;
+        d.tail = d.len;
+        d.cap = new_cap;
+    }
+    d.data[d.tail] = val;
+    d.tail = (d.tail + 1) % d.cap;
+    d.len += 1;
+}
+
+/// Remove and return the front element of `d`, or `None` if empty.
+pub fn deque_pop_front(d: &mut Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    let val = d.data[d.head];
+    d.head = (d.head + 1) % d.cap;
+    d.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Remove and return the back element of `d`, or `None` if empty.
+pub fn deque_pop_back(d: &mut Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    d.tail = (d.tail - 1 + d.cap) % d.cap;
+    let val = d.data[d.tail];
+    d.len -= 1;
+    return Option[i64]::Some(val);
+}
+
+/// Return the front element of `d` without removing it, or `None` if empty.
+pub fn deque_peek_front(d: &Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    return Option[i64]::Some(d.data[d.head]);
+}
+
+/// Return the back element of `d` without removing it, or `None` if empty.
+pub fn deque_peek_back(d: &Deque) -> Option[i64] {
+    if d.len == 0 {
+        return Option[i64]::None;
+    }
+    let idx = (d.tail - 1 + d.cap) % d.cap;
+    return Option[i64]::Some(d.data[idx]);
+}
+
+/// Return the number of elements currently stored in `d`.
+pub fn deque_len(d: &Deque) -> i64 {
+    return d.len;
+}
+
+/// Return `true` if `d` contains no elements.
+pub fn deque_is_empty(d: &Deque) -> bool {
+    return d.len == 0;
+}
