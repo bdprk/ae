@@ -232,6 +232,9 @@ def run():
         # Implicit Box drop: scalar and string pointees release at scope exit
         # without an explicit box_free.
         ("tests/run/box_auto_drop.ae", b"42", True),
+        # A Box of an ordinary struct: the natural layout sizes the slot and
+        # the box releases at scope exit.
+        ("tests/run/box_plain_struct.ae", b"7\n5", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned

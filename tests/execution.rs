@@ -5514,7 +5514,14 @@ fn c_alignment_matches_the_native_c_compiler() {
         assert!(run.status.success(), "{mode:?}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), String::from_utf8_lossy(&native.stdout).replace("\r\n", "\n"));
     }
-    for (index, text) in ["struct Plain { a: i64 } fn main() { print(c_align_of[Plain]()); }", "fn main() { print(c_align_of[Missing]()); }"].iter().enumerate() {
+    // An ordinary struct answers the compilation's natural layout (the
+    // allocation path `Box[Plain]` uses); an unknown type still has none.
+    let plain = dir.join("plain_layout.ae");
+    fs::write(&plain, "struct Plain { a: i64 } fn main() { print(c_size_of[Plain]()); print(c_align_of[Plain]()); }").unwrap();
+    let plain_run = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&plain).output().unwrap();
+    assert!(plain_run.status.success(), "{}", String::from_utf8_lossy(&plain_run.stderr));
+    assert_eq!(String::from_utf8_lossy(&plain_run.stdout).replace("\r\n", "\n"), "8\n8\n");
+    for (index, text) in ["fn main() { print(c_align_of[Missing]()); }"].iter().enumerate() {
         let path = dir.join(format!("bad{index}.ae"));
         fs::write(&path, text).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("check").arg(&path).output().unwrap();
@@ -5607,8 +5614,8 @@ fn repr_c_attribute_guards_and_extern_struct_rejections() {
          "owns storage, so the struct cannot claim a C layout"),
         ("struct Plain { a: i64 } extern \"C\" fn take(p: Plain) -> i64; fn main() {}",
          "cannot cross the C ABI"),
-        ("struct Plain { a: i64 } fn main() { print(c_size_of[Plain]()); }",
-         "its layout is the compiler's choice"),
+        ("struct Plain { a: i64 } fn main() { print(c_offset_of[Plain](\"a\")); }",
+         "field offsets are the compiler's choice"),
         ("#[repr(C)] struct P { a: i64 } fn main() { print(c_offset_of[P](\"missing\")); }",
          "has no field"),
     ];

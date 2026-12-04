@@ -115,7 +115,23 @@ impl Parser<'_> {
                     return Err(self.fail(&format!("'{}' is not a struct; the layout queries name concrete structs", type_name)));
                 };
                 if !self.tables.structs[sid].repr_c {
-                    return Err(self.fail(&format!("'{}' has no '#[repr(C)]', so its layout is the compiler's choice; the queries pin promised layouts only", type_name)));
+                    if name == "c_offset_of" {
+                        return Err(self.fail(&format!("'{}' has no '#[repr(C)]', so its field offsets are the compiler's choice; c_offset_of pins promised layouts only", type_name)));
+                    }
+                    // `c_size_of`/`c_align_of` answer the compilation's own
+                    // natural layout for an ordinary struct: a `Box[Node]`
+                    // allocation needs the size the C emitter reserves. Only a
+                    // `#[repr(C)]` layout is a stable C-ABI promise.
+                    self.take(Kind::RBracket)?;
+                    self.take(Kind::LParen)?;
+                    if *self.current() != Kind::RParen {
+                        return Err(self.fail(&format!("{name} takes no arguments; write {name}[Struct]()")));
+                    }
+                    self.cursor.pos += 1;
+                    let Some((size, align, _)) = self.tables.structs[sid].natural_layout(self.tables.structs) else {
+                        return Err(self.fail(&format!("'{}' has an owned field; its allocation layout is not answered by the layout query yet", type_name)));
+                    };
+                    return Ok(self.value_number(if name == "c_align_of" { align } else { size }));
                 }
                 self.take(Kind::RBracket)?;
                 self.take(Kind::LParen)?;
