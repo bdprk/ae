@@ -1,0 +1,1 @@
+[{"file":"$DIR/concurrency_handles.ae","line":4,"column":11,"message":"unknown variable 'missing'","byte_start":164,"byte_end":171,"code":"E0101","suggestions":[],"secondary":[]},{"file":"$DIR/concurrency_handles.ae","line":5,"column":16,"message":"chan_send expects a chan handle","byte_start":189,"byte_end":190,"code":"E0601","suggestions":[],"secondary":[]}]

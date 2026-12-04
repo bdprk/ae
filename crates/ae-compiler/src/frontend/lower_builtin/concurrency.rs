@@ -26,7 +26,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Atomic {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("cell_load expects an atomic handle"));
+                        return Err(self.fail("cell_load expects an atomic handle").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::AtomicLoad(Box::new(handle)), Type::Int(IntTy::I64)))
@@ -36,7 +36,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Atomic {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("cell_add expects an atomic handle"));
+                        return Err(self.fail("cell_add expects an atomic handle").with_code("E0601"));
                     }
                     let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     if value_ty != Type::Int(IntTy::I64) {
@@ -51,7 +51,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Atomic {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("cell_cas expects an atomic handle"));
+                        return Err(self.fail("cell_cas expects an atomic handle").with_code("E0601"));
                     }
                     let (expect, expect_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     if expect_ty != Type::Int(IntTy::I64) {
@@ -71,11 +71,11 @@ impl<'a> Parser<'a> {
                     let (value, value_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if matches!(value_ty, Type::Shared(_)) {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("shared_new cannot wrap another shared handle (no handle towers)"));
+                        return Err(self.fail("shared_new cannot wrap another shared handle (no handle towers)").with_code("E0601"));
                     }
                     if !matches!(value_ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::Atomic) {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("shared_new in v1 expects a copy-semantics value (i64, bool, f64, or atomic)"));
+                        return Err(self.fail("shared_new in v1 expects a copy-semantics value (i64, bool, f64, or atomic)").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     let sid = self.tables.ctx.intern_shared(value_ty);
@@ -88,7 +88,7 @@ impl<'a> Parser<'a> {
                         Type::Shared(sid) => sid,
                         _ => {
                             self.seek_scalar_offset(arguments[0].range.end);
-                            return Err(self.fail("shared_get expects a shared handle"));
+                            return Err(self.fail("shared_get expects a shared handle").with_code("E0601"));
                         }
                     };
                     self.seek_scalar_offset(expression.range.end);
@@ -104,7 +104,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Mutex {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("mutex_lock expects a mutex handle"));
+                        return Err(self.fail("mutex_lock expects a mutex handle").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::MutexLock(Box::new(handle)), Type::Guard))
@@ -124,7 +124,7 @@ impl<'a> Parser<'a> {
                     let (channel, channel_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if channel_ty != Type::Chan {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail(&format!("{name} expects a chan handle")));
+                        return Err(self.fail(&format!("{name} expects a chan handle")).with_code("E0601"));
                     }
                     let (value, value_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     if value_ty != Type::Int(IntTy::I64) {
@@ -143,7 +143,7 @@ impl<'a> Parser<'a> {
                     let (channel, channel_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if channel_ty != Type::Chan {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("chan_recv expects a chan handle"));
+                        return Err(self.fail("chan_recv expects a chan handle").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ChanRecv(Box::new(channel)), Type::Int(IntTy::I64)))
@@ -153,12 +153,12 @@ impl<'a> Parser<'a> {
                     let (first, first_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if first_ty != Type::Chan {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("chan_select expects chan handles"));
+                        return Err(self.fail("chan_select expects chan handles").with_code("E0601"));
                     }
                     let (second, second_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
                     if second_ty != Type::Chan {
                         self.seek_scalar_offset(arguments[1].range.end);
-                        return Err(self.fail("chan_select expects chan handles"));
+                        return Err(self.fail("chan_select expects chan handles").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ChanSelect(Box::new(first), Box::new(second)), Type::Int(IntTy::I64)))
@@ -173,7 +173,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Exec {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("exec_run expects an exec handle"));
+                        return Err(self.fail("exec_run expects an exec handle").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ExecRun(Box::new(handle)), Type::Int(IntTy::I64)))
@@ -198,7 +198,7 @@ impl<'a> Parser<'a> {
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
                     if handle_ty != Type::Pool {
                         self.seek_scalar_offset(arguments[0].range.end);
-                        return Err(self.fail("pool_join expects a pool handle"));
+                        return Err(self.fail("pool_join expects a pool handle").with_code("E0601"));
                     }
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::PoolJoin(Box::new(handle)), Type::Int(IntTy::I64)))
@@ -233,7 +233,7 @@ impl<'a> Parser<'a> {
                         }
                     self.seek_scalar_offset(expression.range.end);
                     let Type::Thread(tid) = handle_ty else {
-                        return Err(self.fail("wait expects a thread handle"));
+                        return Err(self.fail("wait expects a thread handle").with_code("E0601"));
                     };
                     let ret = self.tables.generics.threads[tid];
                     Ok((Expr::Wait(Box::new(value), ret, line, column), ret))

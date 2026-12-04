@@ -75,6 +75,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0103" => "A binding declared with let is assigned or modified. Declare it with var if it is meant to change; parameters are also immutable.",
         "E0104" => "Two bindings with the same name exist in one scope. Rename one of them; inner blocks may shadow, but a scope cannot bind a name twice.",
         "E0105" => "A value is moved or modified while a borrow (a view binding) of it is still read later. End the borrow before the move or write, or restructure the code so the borrowed data is not touched while the view is live.",
+        "E0601" => "A concurrency builtin received a value that is not the handle its signature names (atomic, shared, mutex, chan, exec, pool, thread), or shared_set ran without a live mutex guard. Create the handle with the matching constructor, pass the handle itself, and lock the mutex before a guarded write.",
         "E0010" => "The parser expected a specific token and found another. The message names both; usually a missing or extra bracket, comma, or semicolon earlier in the line is the real cause.",
         "E0011" => "An expression was required but the parser found something that cannot start one. Check for a missing operand, a doubled operator, or a statement written where a value belongs.",
         "E0201" => "An index expression is not i64. Array and vector indices must be integers; convert an f64 with to_i64 instead of relying on truncation.",
