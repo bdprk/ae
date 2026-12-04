@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
                                 return Err(self.error_at(
                                     argument.range.start,
                                     &format!("closure does not satisfy '{}({})' constraint", req_kind.name(), name),
-                                ));
+                                ).with_code("E0501"));
                             }
                             expr = struct_lit;
                             ty = Type::Struct(env_info.env_sid);

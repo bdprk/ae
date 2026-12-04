@@ -65,7 +65,7 @@ impl Parser<'_> {
             if mutated_names.contains(&name) {
                 if !*mutable || !is_copy_type(*ty, self.tables.structs, self.tables.enums) {
                     return Err(self.error_at(lit_offset, &format!(
-                        "a closure cannot mutate captured variable '{name}' in this version: captures are by value or read-only, so write the loop or the update in the enclosing scope")));
+                        "a closure cannot mutate captured variable '{name}' in this version: captures are by value or read-only, so write the loop or the update in the enclosing scope")).with_code("E0501"));
                 }
                 if self.legacy_borrow.moved.contains(outer_id) {
                     return Err(moved_value_hint(self.binding_label(self.error_at(lit_offset, &format!("cannot capture '{name}' because it was moved")).with_code("E0102"), *outer_id)));

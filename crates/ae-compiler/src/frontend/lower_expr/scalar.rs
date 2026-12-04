@@ -52,7 +52,7 @@ impl<'a> Parser<'a> {
                                 return Err(self.error_at(expression.range.start, &format!("function '{name}' is private to {}", function.file)));
                             }
                             if function.extern_c || self.tables.ctx.is_unsafe_fn(function.id) {
-                                return Err(self.error_at(expression.range.start, &format!("function '{name}' cannot be passed as a safe function value")));
+                                return Err(self.error_at(expression.range.start, &format!("function '{name}' cannot be passed as a safe function value")).with_code("E0501"));
                             }
                             if matches!(function.ret, Type::StructRef(_) | Type::StructMut(_)) {
                                 return Err(self.error_at(expression.range.start, "a function value cannot return a borrow"));

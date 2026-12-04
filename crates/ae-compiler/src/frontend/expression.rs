@@ -186,7 +186,7 @@ impl Parser<'_> {
                     // values have no byte layout to package; owned scalars,
                     // strings, vectors, maps, structs, and enums move.
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
-                        return Err(self.fail("spawn moves its captures into the thread; this capture's storage cannot cross"));
+                        return Err(self.fail("spawn moves its captures into the thread; this capture's storage cannot cross").with_code("E0501"));
                     }
                     if self.legacy_borrow.moved.contains(outer_id) {
                         return Err(moved_value_hint(self.error_at(at, "cannot spawn a closure that captures a moved variable").with_code("E0102")));
