@@ -128,8 +128,8 @@ impl Parser<'_> {
                         return Err(self.fail(&format!("{name} takes no arguments; write {name}[Struct]()")));
                     }
                     self.cursor.pos += 1;
-                    let Some((size, align, _)) = self.tables.structs[sid].natural_layout(self.tables.structs) else {
-                        return Err(self.fail(&format!("'{}' has an owned field; its allocation layout is not answered by the layout query yet", type_name)));
+                    let Some((size, align, _)) = self.tables.structs[sid].natural_layout(self.tables.structs, self.tables.enums) else {
+                        return Err(self.fail(&format!("'{}' has a field type whose allocation layout is not modelled yet", type_name)));
                     };
                     return Ok(self.value_number(if name == "c_align_of" { align } else { size }));
                 }

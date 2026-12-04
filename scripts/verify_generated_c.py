@@ -235,6 +235,15 @@ def run():
         # A Box of an ordinary struct: the natural layout sizes the slot and
         # the box releases at scope exit.
         ("tests/run/box_plain_struct.ae", b"7\n5", True),
+        # A recursive node with an owned Option[Box[Node]] field: the natural
+        # layout sizes the slot and the chain releases at scope exit.
+        ("tests/run/box_recursive_node.ae", b"1", True),
+        # A pointer-linked node chain over Box slots: both nodes release at
+        # scope exit and the raw next walk releases nothing.
+        ("tests/run/linked_list_pointers.ae", b"3", True),
+        # A drop-carrying struct includes the liveness flag in its layout; the
+        # allocation query sizes the slot for it and the user drop runs once.
+        ("tests/run/box_drop_struct_layout.ae", b"24\n3\ndrop", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned

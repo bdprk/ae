@@ -1,0 +1,17 @@
+// A recursive node list over Box slots and raw pointers: each Box owns one
+// node, the raw `next` walks the chain, and both boxes release at scope exit.
+use "../../std/alloc/box.ae";
+struct Node { value: i64, next: *mut Node }
+fn main() {
+    let tail = box_new[Node](Node { value: 2, next: ptr::null[Node]() });
+    let head = box_new[Node](Node { value: 1, next: box_slot(&tail) });
+    var acc = 0;
+    var cur = box_slot(&head);
+    unsafe {
+        while !cur.is_null() {
+            acc = acc + cur.deref().value;
+            cur = cur.deref().next;
+        }
+    }
+    print(acc);
+}
