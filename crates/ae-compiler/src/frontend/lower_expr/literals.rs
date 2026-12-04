@@ -221,11 +221,12 @@ impl<'a> Parser<'a> {
                         }
                         parsed
                     };
-                    // The typed route admits only the flat payload-capable
-                    // arguments for a generic enum; a struct or enum argument
-                    // is a diagnostic, not an instantiation.
-                    if let Some((index, _)) = args.iter().enumerate().find(|(_, ty)| !matches!(ty, Type::Int(_) | Type::Bool | Type::Float(FloatTy::F64) | Type::Char | Type::Unit | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..))) {
-                        return Err(self.error_at(arguments[index].start, "type arguments must be i64, bool, f64, char, string, vec, vec[string], fn(...), or ()"));
+                    // A generic enum's type argument names a payload-capable
+                    // type. A struct argument (`Option[Box[Node]]`) is an owned
+                    // payload too; the recursive-shape guard is the
+                    // instantiation trace, not this list.
+                    if let Some((index, _)) = args.iter().enumerate().find(|(_, ty)| !matches!(ty, Type::Int(_) | Type::Bool | Type::Float(FloatTy::F64) | Type::Char | Type::Unit | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..) | Type::Struct(_))) {
+                        return Err(self.error_at(arguments[index].start, "type arguments must be a scalar, string, vec, fn(...), (), enum, or struct"));
                     }
                     self.instantiate_enum(gid, args, base.range.start)?
                 }
