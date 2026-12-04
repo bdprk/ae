@@ -1,0 +1,5 @@
+// E0208: an integer literal that does not fit the target width.
+fn main() {
+    let x = 128 as i8;
+    print(x);
+}
