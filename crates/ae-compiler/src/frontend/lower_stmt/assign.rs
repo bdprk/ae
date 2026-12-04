@@ -97,7 +97,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(root_node.range.end);
                 return Err(self.fail(&format!(
                     "cannot write through '{root_name}': struct borrows are read-only in this version"
-                )));
+                )).with_code("E0105"));
             }
             if matches!(root_ty, Type::Struct(_)) && !self.bindings.names[&root_name].1 {
                 self.seek_scalar_offset(target.range.start);
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(target.range.end);
             return Err(self.fail(&format!(
                 "cannot assign to '{name}' itself through a '&mut' borrow; write its fields instead"
-            )));
+            )).with_code("E0105"));
         }
         // Writing an owned value while a view of it may still be read
         // frees the bytes the view points at. A string's view
@@ -175,7 +175,7 @@ impl<'a> Parser<'a> {
         if self.is_owned(ty) && self.is_borrowed(slot) {
             if !(matches!(ty, Type::String) && self.all_borrows_are_views(slot)) {
                 self.seek_scalar_offset(target.range.end);
-                return Err(self.fail(&format!("cannot assign to '{name}' while it is borrowed")));
+                return Err(self.fail(&format!("cannot assign to '{name}' while it is borrowed")).with_code("E0105"));
             }
             self.legacy_borrow.deferred_write_conflicts
                 .push((slot, target.range.start, name.clone(), "assign to", None));

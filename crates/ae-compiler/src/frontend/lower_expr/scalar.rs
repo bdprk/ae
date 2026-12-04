@@ -431,11 +431,11 @@ impl<'a> Parser<'a> {
             if self.legacy_borrow.partial_moves.is_partial(slot) {
                 if self.legacy_borrow.partial_moves.path_conflicts(slot, &path) {
                     let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                    return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")));
+                    return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));
                 }
                 if self.is_owned(current) && !self.legacy_borrow.field_move_probe {
                     let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                    return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")));
+                    return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")).with_code("E0102"));
                 }
             }
             let (line, column) = self.position();

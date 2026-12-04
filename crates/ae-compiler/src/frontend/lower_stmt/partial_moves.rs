@@ -111,7 +111,7 @@ impl<'a> Parser<'a> {
         }
         if self.legacy_borrow.partial_moves.path_conflicts(source, path) {
             let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or("field");
-            return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")));
+            return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));
         }
         if !self.legacy_borrow.partial_moves.is_partial(source) {
             self.check_variable_move(source)?;
@@ -221,11 +221,11 @@ impl<'a> Parser<'a> {
         }
         match index {
             Expr::Number(index) if self.legacy_borrow.partial_moves.element_moved(source, *index) => {
-                Err(self.fail("cannot use a vector element because it was moved"))
+                Err(self.fail("cannot use a vector element because it was moved").with_code("E0102"))
             }
             Expr::Number(_) if self.legacy_borrow.partial_moves.dynamic_element_moved(source) => Err(self.fail(
                 "cannot read a vector element after a dynamic element move; the slot cannot be proven distinct",
-            )),
+            ).with_code("E0102")),
             Expr::Number(_) => Ok(()),
             _ => Err(self.fail(
                 "cannot read a vector element through a dynamic index after an element move; the slot cannot be proven distinct",
