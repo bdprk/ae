@@ -52,10 +52,10 @@ impl Parser<'_> {
             let method = self.identifier()?;
             if method == "drop" {
                 if is_pub {
-                    return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it"));
+                    return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it").with_code("E0302"));
                 }
                 if !matches!(target, ImplTarget::Struct(_)) {
-                    return Err(self.fail("destructor 'drop' is only supported on structs in this version"));
+                    return Err(self.fail("destructor 'drop' is only supported on structs in this version").with_code("E0302"));
                 }
             }
             if method == "main" { return Err(self.fail("a method cannot be named main")); }
@@ -142,7 +142,7 @@ impl Parser<'_> {
             }
             if method == "drop"
                 && (!matches!(receiver, Some(Type::StructMut(_))) || types.len() != 1 || (ret != Type::Unit && ret != Type::Int(IntTy::I64))) {
-                    return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                    return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
                 }
             self.tables.generics.next_fn_id = self.tables.generics.next_fn_id.max(*next_id);
             let id = self.tables.generics.next_fn_id;
@@ -151,10 +151,10 @@ impl Parser<'_> {
             if method == "drop" {
                 let sid = sid_of(&target);
                 if self.tables.structs[sid].is_copy {
-                    return Err(self.fail(&format!("cannot implement 'drop' for Copy struct '{}'", self.tables.structs[sid].name)));
+                    return Err(self.fail(&format!("cannot implement 'drop' for Copy struct '{}'", self.tables.structs[sid].name)).with_code("E0302"));
                 }
                 if self.tables.structs[sid].drop_fn.is_some() {
-                    return Err(self.fail(&format!("duplicate destructor 'drop' for '{}'", self.tables.structs[sid].name)));
+                    return Err(self.fail(&format!("duplicate destructor 'drop' for '{}'", self.tables.structs[sid].name)).with_code("E0302"));
                 }
                 self.tables.structs[sid].drop_fn = Some(id);
                 self.tables.structs[sid].drop_returns_unit = ret == Type::Unit;
@@ -208,10 +208,10 @@ impl Parser<'_> {
             let method = self.identifier()?;
             if method == "drop" {
                 if is_pub {
-                    return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it"));
+                    return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it").with_code("E0302"));
                 }
                 if !is_struct {
-                    return Err(self.fail("destructor 'drop' is only supported on structs in this version"));
+                    return Err(self.fail("destructor 'drop' is only supported on structs in this version").with_code("E0302"));
                 }
             }
             if method == "main" { return Err(self.fail("a method cannot be named main")); }
@@ -279,7 +279,7 @@ impl Parser<'_> {
         }
         let ty = self.parameter_type()?;
         let Type::Struct(sid) = ty else {
-            return Err(self.fail("destructor 'drop' is only supported on structs in this version"));
+            return Err(self.fail("destructor 'drop' is only supported on structs in this version").with_code("E0302"));
         };
         let type_name = self.tables.structs[sid].name.clone();
         if self.tables.structs[sid].file != self.cursor.file {
@@ -289,10 +289,10 @@ impl Parser<'_> {
             )));
         }
         if self.tables.structs[sid].is_copy {
-            return Err(self.fail(&format!("cannot implement 'drop' for Copy struct '{type_name}'")));
+            return Err(self.fail(&format!("cannot implement 'drop' for Copy struct '{type_name}'")).with_code("E0302"));
         }
         if self.tables.structs[sid].drop_fn.is_some() {
-            return Err(self.fail(&format!("duplicate destructor 'drop' for '{type_name}'")));
+            return Err(self.fail(&format!("duplicate destructor 'drop' for '{type_name}'")).with_code("E0302"));
         }
         self.sig.impl_self = Some(ty);
         self.sig.inherent_impl = true;
@@ -308,27 +308,27 @@ impl Parser<'_> {
                 return Err(self.fail(&format!("trait 'Drop' has no method '{method}'")).with_code("E0301"));
             }
             if public {
-                return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it"));
+                return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it").with_code("E0302"));
             }
             let key = format!("{type_name}#drop");
             if self.tables.structs[sid].drop_fn.is_some() || self.tables.generics.inherent.contains_key(&key) {
-                return Err(self.fail(&format!("duplicate destructor 'drop' for '{type_name}'")));
+                return Err(self.fail(&format!("duplicate destructor 'drop' for '{type_name}'")).with_code("E0302"));
             }
             self.take(Kind::LParen)?;
             if *self.current() != Kind::Amp {
-                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
             }
             self.cursor.pos += 1;
             if *self.current() != Kind::Mut {
-                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
             }
             self.cursor.pos += 1;
             if !matches!(self.current(), Kind::Ident(text) if text.as_str() == "self") {
-                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
             }
             self.cursor.pos += 1;
             if *self.current() != Kind::RParen {
-                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
             }
             self.cursor.pos += 1;
             let ret = if *self.current() == Kind::Arrow {
@@ -338,7 +338,7 @@ impl Parser<'_> {
                 Type::Unit
             };
             if ret != Type::Unit && ret != Type::Int(IntTy::I64) {
-                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'"));
+                return Err(self.fail("destructor 'drop' must have signature 'fn drop(&mut self)'").with_code("E0302"));
             }
             self.tables.generics.next_fn_id = self.tables.generics.next_fn_id.max(*next_id);
             let id = self.tables.generics.next_fn_id;

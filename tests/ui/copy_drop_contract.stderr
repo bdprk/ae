@@ -1,0 +1,1 @@
+ae: $DIR/copy_drop_contract.ae:14:5: destructor 'drop' cannot be called directly

@@ -126,7 +126,7 @@ impl Parser<'_> {
                             return Err(self.fail(&format!(
                                 "cannot derive Copy for enum '{}': variant '{}' payload of type {} is not Copy",
                                 name, vname, ty.name(self.tables.ctx),
-                            )));
+                            )).with_code("E0302"));
                         }
                     }
                 }
@@ -235,7 +235,7 @@ impl Parser<'_> {
                     return Err(self.error_at(name_offset, &format!(
                         "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
                         name, fname, ty.name(self.tables.ctx),
-                    )));
+                    )).with_code("E0302"));
                 }
                 concrete.push((fname, ty));
             }

@@ -64,7 +64,7 @@ impl<'a> Parser<'a> {
         // by the following operator, like a chained method receiver.
         if let ExpressionKind::Qualified { name: method_name, .. } = &callee.kind {
             if method_name == "drop" {
-                return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
+                return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly").with_code("E0302"));
             }
             self.seek_scalar_offset(expression.range.start);
             let parsed = self.unsupported_expression()?;

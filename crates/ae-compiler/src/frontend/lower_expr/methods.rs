@@ -15,7 +15,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         };
         if method_name == "drop" {
-            return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly"));
+            return Err(self.error_at(callee.range.start, "destructor 'drop' cannot be called directly").with_code("E0302"));
         }
         // A borrow argument (`pair.combine(&mut pair)`): an alias
         // of the receiver slot with a mutable borrow in the same

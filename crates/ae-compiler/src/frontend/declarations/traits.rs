@@ -29,7 +29,7 @@ impl Parser<'_> {
         self.cursor.pos += 1; // trait
         let name = self.identifier()?;
         if name == "Drop" {
-            return Err(self.fail("'Drop' is a built-in trait and cannot be redeclared"));
+            return Err(self.fail("'Drop' is a built-in trait and cannot be redeclared").with_code("E0302"));
         }
         if self.tables.generics.trait_names.contains_key(&name) {
             return Err(self.fail(&format!("duplicate trait '{name}'")));
