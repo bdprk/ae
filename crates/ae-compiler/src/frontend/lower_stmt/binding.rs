@@ -46,7 +46,7 @@ impl<'a> Parser<'a> {
                 if *self.current() == Kind::Amp {
                     return Err(self.fail(
                         "a local binding cannot hold a borrow; borrows exist as parameters and match bindings",
-                    ));
+                    ).with_code("E0209"));
                 }
                 Some(self.named_type()?)
             }
@@ -361,7 +361,7 @@ impl<'a> Parser<'a> {
                     "the annotation says {}, but the initializer is {}",
                     self.type_spelling(expected),
                     self.type_spelling(ty),
-                )));
+                )).with_code("E0209"));
             }
             (Some(expected), _) => expected,
             (None, _) => ty,

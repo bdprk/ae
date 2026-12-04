@@ -1,0 +1,5 @@
+// E0209: the annotation and the initializer's type disagree.
+fn main() {
+    let x: i64 = 1.5;
+    print(x);
+}
