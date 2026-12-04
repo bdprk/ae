@@ -1,0 +1,1 @@
+ae: $DIR/cast_contract.ae:3:20: integer literal 128 is out of range for 'i8' (-128..=127)

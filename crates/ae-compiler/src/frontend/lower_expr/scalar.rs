@@ -181,7 +181,7 @@ impl<'a> Parser<'a> {
                 };
                 if !valid {
                     self.seek_scalar_offset(target.start);
-                    return Err(self.fail(&format!("conversion from {} to {name} is not allowed", from.name(self.tables.ctx))));
+                    return Err(self.fail(&format!("conversion from {} to {name} is not allowed", from.name(self.tables.ctx))).with_code("E0208"));
                 }
                 if let Type::Int(target_int) = to
                     && let Some(value) = constant_int_literal(&operand)
@@ -192,7 +192,7 @@ impl<'a> Parser<'a> {
                     return Err(self.fail(&format!(
                         "integer literal {value} is out of range for '{}' ({min}..={max})",
                         target_int.name(),
-                    )));
+                    )).with_code("E0208"));
                 }
                 if from == to {
                     return Ok((operand, to));
