@@ -46,7 +46,11 @@ pub(in crate::frontend) fn prelude_enum_pieces(enums: &[EnumDef], eid: usize, st
     // A union needs at least one member; enums without payloads get a
     // placeholder so the initializer form stays uniform.
     if members.is_empty() { members.push_str("        char ae_empty;\n"); }
-    let _ = writeln!(typedef, "typedef struct {{\n    ae_e{eid}_tag tag;\n    union {{\n{members}    }} u;\n}} ae_e{eid};");
+    // A tagged typedef, not an anonymous one: a recursive type spells its
+    // enum pointee as `struct ae_e{k} *` inside another struct's definition,
+    // before this typedef appears. The tag is forward-declarable; an anonymous
+    // struct would give that pointer a distinct, incompatible type.
+    let _ = writeln!(typedef, "typedef struct ae_e{eid} {{\n    ae_e{eid}_tag tag;\n    union {{\n{members}    }} u;\n}} ae_e{eid};");
     let mut release = String::new();
     let mut forfeit = String::new();
     let _ = writeln!(release, "static void ae_e{eid}_release(ae_e{eid} *v) {{");

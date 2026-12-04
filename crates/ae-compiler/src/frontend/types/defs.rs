@@ -59,6 +59,29 @@ impl Parser<'_> {
         if self.tables.enum_names.contains_key(&name) || self.tables.generics.names.contains_key(&name) { return Err(self.fail(&format!("duplicate enum '{}'", name))); }
         let params = self.type_params()?;
         self.take(Kind::LBrace)?;
+        // A NON-generic enum reserves its id and registers its name before the
+        // variants: a payload may reference the enum itself through a generic
+        // container (`Cons(i64, Box[List])`), and the slot must already be
+        // occupied so the payload reader can name it. The definition is patched
+        // into the same slot below; a generic declaration keeps its deferred
+        // shape branch (the instantiation resolves the self-name later).
+        let id = if params.is_empty() {
+            let reserved = self.tables.enums.len();
+            let interned: &'static str = Box::leak(name.clone().into_boxed_str());
+            self.tables.enum_names.insert(name.clone(), reserved);
+            self.tables.enums.push(EnumDef {
+                name: interned,
+                variants: Vec::new(),
+                file: self.cursor.file.clone(),
+                public,
+                pattern: name.clone(),
+                aliases: Vec::new(),
+                is_copy,
+            });
+            Some(reserved)
+        } else {
+            None
+        };
         let mut variants: Vec<(String, Vec<Payload>)> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         while *self.current() != Kind::RBrace {
@@ -91,12 +114,7 @@ impl Parser<'_> {
         self.take(Kind::RBrace)?;
         if variants.is_empty() { return Err(self.fail(&format!("enum '{}' needs at least one variant", name))); }
         if variants.len() > 256 { return Err(self.fail("enum variant limit exceeded (256)")); }
-        if params.is_empty() {
-            let id = self.tables.enums.len();
-            // Type names are interned once per declaration so Type stays Copy and
-            // diagnostics can print the declared name.
-            let interned: &'static str = Box::leak(name.clone().into_boxed_str());
-            self.tables.enum_names.insert(name.clone(), id);
+        if let Some(id) = id {
             let concrete: Vec<(String, Vec<Type>)> = variants.into_iter().map(|(vname, fields)| (vname, fields.into_iter().map(|p| match p {
                 Payload::Concrete(ty) => ty,
                 Payload::Param(_) | Payload::Nested(_) | Payload::PointerParam { .. } => unreachable!("a non-generic enum has no type parameters"),
@@ -113,7 +131,9 @@ impl Parser<'_> {
                     }
                 }
             }
-            self.tables.enums.push(EnumDef { name: interned, variants: concrete, file: self.cursor.file.clone(), public, pattern: name, aliases: Vec::new(), is_copy });
+            // The reserved slot carries the declaration's name and attributes;
+            // only the payloads were unknown while the variants were read.
+            self.tables.enums[id].variants = concrete;
         } else {
             let gid = self.tables.generics.defs.len();
             self.tables.generics.names.insert(name.clone(), gid);

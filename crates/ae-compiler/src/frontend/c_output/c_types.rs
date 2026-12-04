@@ -101,6 +101,8 @@ pub(in crate::frontend) fn c_type_field(ty: Type, ctx: &CompileContext) -> Strin
         // name is not complete until the closing brace.
         Type::Ptr(id) => match ctx.ptr_pointee(id) {
             Type::Struct(k) => format!("const struct ae_t{k} *"),
+            // The enum layout is a tagged `typedef struct ae_e{k}` (layouts),
+            // so the tag form is forward-declarable inside another type.
             Type::Enum(_, k) => format!("const struct ae_e{k} *"),
             other => format!("const {} *", c_type_field(other, ctx)),
         },

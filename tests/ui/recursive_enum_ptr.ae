@@ -1,0 +1,11 @@
+// A raw pointer enum payload is rejected with an actionable diagnostic until
+// the union slot and the pattern-binding path agree on the pointer layout.
+enum List {
+    Nil,
+    Cons(i64, *mut List),
+}
+
+fn main() {
+    let xs = List::Nil;
+    let _ = xs;
+}

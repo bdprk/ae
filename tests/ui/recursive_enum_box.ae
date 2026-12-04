@@ -1,0 +1,13 @@
+// The plan's L1 shape: a recursive enum whose payload is a generic Box.
+// `check` must accept the self-reference; construction/release of the Box
+// payload is separate (Box owned read-back is still unstable).
+use "../../std/alloc/box.ae";
+
+enum List {
+    Nil,
+    Cons(i64, Box[List]),
+}
+
+fn main() {
+    let _ = 1;
+}
