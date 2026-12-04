@@ -472,9 +472,24 @@ impl<'a> LowerCtx<'a> {
                     },
                     _ => return Err(self.err_feature("indirect function call is not supported")),
                 };
-                let &callee_idx = self.fn_map.get(&callee_def).ok_or_else(|| WasmEmitError::UnresolvedCall {
-                    body_name: self.body.name.clone(),
-                    def_id: callee_def,
+                let &callee_idx = self.fn_map.get(&callee_def).ok_or_else(|| {
+                    if let Some(name) = self
+                        .body
+                        .intrinsics
+                        .get(&callee_def)
+                        .or_else(|| self.body.externs.get(&callee_def))
+                    {
+                        return WasmEmitError::UnsupportedFeature {
+                            body_name: self.body.name.clone(),
+                            detail: format!(
+                                "intrinsic `{name}` is not available in the WebAssembly backend"
+                            ),
+                        };
+                    }
+                    WasmEmitError::UnresolvedCall {
+                        body_name: self.body.name.clone(),
+                        def_id: callee_def,
+                    }
                 })?;
                 for arg in args {
                     self.lower_operand(arg)?;

@@ -399,6 +399,34 @@ fn unsupported_constructs_return_structured_errors() {
         })
     );
 
+    // 5. A call to a registered intrinsic names the intrinsic instead of
+    // reporting an anonymous unresolved DefId.
+    let mut intrinsic_body = Body::new("bad_intrinsic", 0);
+    intrinsic_body.locals = vec![local(TyKind::Unit, LocalKind::ReturnPlace)];
+    intrinsic_body.intrinsics.insert(DefId(777), "print".into());
+    intrinsic_body.basic_blocks = vec![
+        BasicBlockData::new(
+            Vec::new(),
+            Some(Terminator::new(TerminatorKind::Call {
+                func: Operand::Constant(Constant::new(
+                    TyKind::Fn(0),
+                    ConstValue::FnDef(DefId(777)),
+                )),
+                args: Vec::new(),
+                destination: Place::from_local(LocalId(0)),
+                target: Some(BasicBlockId(1)),
+            })),
+        ),
+        BasicBlockData::new(Vec::new(), Some(Terminator::new(TerminatorKind::Return))),
+    ];
+    assert!(
+        matches!(
+            emit_body_wasm(&intrinsic_body),
+            Err(WasmEmitError::UnsupportedFeature { detail, .. }) if detail.contains("print")
+        ),
+        "expected an unsupported-intrinsic diagnostic naming `print`"
+    );
+
     // 5. Invalid MIR (no basic blocks)
     let mut invalid = Body::new("empty_cfg", 0);
     invalid.locals = vec![local(TyKind::Unit, LocalKind::ReturnPlace)];
