@@ -242,15 +242,49 @@ impl<'a> Parser<'a> {
             ExpressionKind::Call { .. } => self.lower_scalar_call(expression, slots)?,
             ExpressionKind::Qualified { .. } => {
                 // A payload-free variant path (`Shape::Empty`) lowers from the
-                // shared node; any other qualified value keeps the typed
-                // parser (an associated function used as a value).
+                // shared node. A generic prelude variant without its type
+                // arguments (`Option::None`) cannot be instantiated here: the
+                // annotation names the enum. An associated function used as a
+                // value is a call-form error, not an enum inference one.
                 if let Some((value, ty)) = self.lower_shared_enum_construction(expression, &[], slots)? {
                     return Ok((value, ty));
                 }
+                let (base_name, variant) = match &expression.kind {
+                    ExpressionKind::Qualified { base, name } => {
+                        let base_name = match &base.kind {
+                            ExpressionKind::Atom(Kind::Ident(name)) => Some(name.clone()),
+                            ExpressionKind::Specialization { base: inner, .. }
+                            | ExpressionKind::BracketedCallTarget { base: inner, .. } => {
+                                match &inner.kind {
+                                    ExpressionKind::Atom(Kind::Ident(name)) => Some(name.clone()),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        };
+                        (base_name, Some(name.clone()))
+                    }
+                    _ => (None, None),
+                };
                 self.seek_scalar_offset(expression.range.start);
-                let parsed = self.unsupported_expression()?;
-                self.seek_scalar_offset(expression.range.end);
-                return Ok(parsed);
+                if let (Some(base_name), Some(variant)) = (&base_name, &variant)
+                    && self.tables.generics.names.contains_key(base_name)
+                {
+                    return Err(self.generic_enum_inference_error(
+                        base_name,
+                        variant,
+                        expression.range.start,
+                    ));
+                }
+                let shown = match (&base_name, &variant) {
+                    (Some(base), Some(variant)) => format!("'{base}::{variant}'"),
+                    _ => "this qualified path".to_owned(),
+                };
+                return Err(self
+                    .fail(&format!(
+                        "{shown} is not a value here; call it ('{shown}(...)') or construct the enum with its type arguments"
+                    ))
+                    .with_code("E0207"));
             }
             ExpressionKind::Specialization { .. } => self.lower_scalar_specialization(expression, slots)?,
             ExpressionKind::Index { .. } => self.lower_scalar_index(expression, slots)?,

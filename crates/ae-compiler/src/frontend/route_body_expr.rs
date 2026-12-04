@@ -457,6 +457,11 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                         if resolved.scalar_bodies.contains_key(&body.start)))
         }
         ExpressionKind::Closure { body, .. } if resolved.scalar_bodies.contains_key(&body.start) => true,
+        // A bare variant path as a value (`Option::None` in an annotated
+        // binding): the shared scan marks every qualified variant path; the
+        // lowering resolves it against the binding's expected enum type or
+        // reports the missing type argument.
+        ExpressionKind::Qualified { .. } => resolved.enum_constructors.contains(&expression.range.start),
         _ => false,
     }
 }

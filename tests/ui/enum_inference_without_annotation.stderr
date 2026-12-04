@@ -1,0 +1,1 @@
+ae: $DIR/enum_inference_without_annotation.ae:1:21: cannot infer the type arguments of 'Option'; annotate the binding, e.g. 'let x: Option[i64] = Option::None'
