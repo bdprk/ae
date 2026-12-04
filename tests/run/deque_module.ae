@@ -1,0 +1,68 @@
+// tests/run/deque_module.ae
+// Acceptance test for std/core/deque.ae across pure, --legacy, and interp.
+use "../../std/core/deque.ae";
+
+fn bool_str(b: bool) -> string {
+    if b {
+        return "true";
+    }
+    return "false";
+}
+
+fn opt_str(v: Option[i64]) -> string {
+    match v {
+        Option::Some(x) => { return "Some(" + to_string(x) + ")"; }
+        Option::None => { return "None"; }
+    }
+}
+
+fn main() {
+    var d = deque_new();
+    print("init_len=" + to_string(deque_len(&d)));
+    print("init_empty=" + bool_str(deque_is_empty(&d)));
+    print("init_pf=" + opt_str(deque_peek_front(&d)));
+    print("init_pb=" + opt_str(deque_peek_back(&d)));
+    print("init_popf=" + opt_str(deque_pop_front(&mut d)));
+    print("init_popb=" + opt_str(deque_pop_back(&mut d)));
+
+    deque_push_back(&mut d, 10);
+    deque_push_front(&mut d, 5);
+    deque_push_back(&mut d, 20);
+    deque_push_front(&mut d, 1);
+    print("after4_len=" + to_string(deque_len(&d)));
+    print("after4_empty=" + bool_str(deque_is_empty(&d)));
+    print("after4_pf=" + opt_str(deque_peek_front(&d)));
+    print("after4_pb=" + opt_str(deque_peek_back(&d)));
+
+    // Trigger growth beyond initial capacity 4 while head != 0
+    deque_push_front(&mut d, -5);
+    deque_push_back(&mut d, 30);
+    deque_push_front(&mut d, -10);
+    deque_push_back(&mut d, 40);
+    deque_push_back(&mut d, 50);
+    print("grow_len=" + to_string(deque_len(&d)));
+    print("grow_pf=" + opt_str(deque_peek_front(&d)));
+    print("grow_pb=" + opt_str(deque_peek_back(&d)));
+
+    print("pop_f1=" + opt_str(deque_pop_front(&mut d)));
+    print("pop_b1=" + opt_str(deque_pop_back(&mut d)));
+    print("pop_f2=" + opt_str(deque_pop_front(&mut d)));
+    print("pop_b2=" + opt_str(deque_pop_back(&mut d)));
+    print("mid_len=" + to_string(deque_len(&d)));
+
+    var drained = "drained:";
+    while !deque_is_empty(&d) {
+        drained += " " + opt_str(deque_pop_front(&mut d));
+    }
+    print(drained);
+    print("end_len=" + to_string(deque_len(&d)));
+    print("end_empty=" + bool_str(deque_is_empty(&d)));
+    print("end_popf=" + opt_str(deque_pop_front(&mut d)));
+
+    // Reuse after drain
+    deque_push_front(&mut d, 99);
+    deque_push_back(&mut d, 100);
+    print("reuse_pb=" + opt_str(deque_pop_back(&mut d)));
+    print("reuse_pf=" + opt_str(deque_pop_front(&mut d)));
+    print("reuse_empty=" + bool_str(deque_is_empty(&d)));
+}
