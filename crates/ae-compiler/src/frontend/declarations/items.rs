@@ -367,7 +367,7 @@ impl Parser<'_> {
         let Some(mdef) = def.methods.iter().find(|m| m.name == method).cloned() else {
             let mut names: Vec<String> = def.methods.iter().map(|m| m.name.clone()).collect();
             names.sort();
-            return Err(self.error_at(offset, &format!("the impl for '{impl_name}' has no method '{method}'; it has {}", names.join(", "))));
+            return Err(self.error_at(offset, &format!("the impl for '{impl_name}' has no method '{method}'; it has {}", names.join(", "))).with_code("E0301"));
         };
         let key = format!("{gid}#{method}#{}", args.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(","));
         if let Some(instance) = self.tables.generics.generic_impl_done.get(&key) { return Ok(instance.clone()); }

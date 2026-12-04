@@ -64,7 +64,7 @@ impl Parser<'_> {
             }
             if let ImplTarget::Struct(sid) = target
                 && self.tables.structs[sid].fields.iter().any(|(name, _)| *name == method) {
-                    return Err(self.fail(&format!("method '{method}' collides with the field of the same name on '{type_name}'; 'value.{method}' has to mean one thing, so rename one")));
+                    return Err(self.fail(&format!("method '{method}' collides with the field of the same name on '{type_name}'; 'value.{method}' has to mean one thing, so rename one")).with_code("E0301"));
                 }
             let key = format!("{type_name}#{method}");
             if self.tables.generics.inherent.contains_key(&key) {
@@ -196,7 +196,7 @@ impl Parser<'_> {
             return Err(self.fail(&format!("a generic impl for '{type_name}' must be in the file that declares it ({def_file})")));
         }
         if self.tables.generics.generic_impls.contains_key(&type_name) {
-            return Err(self.fail(&format!("duplicate generic impl for '{type_name}'")));
+            return Err(self.fail(&format!("duplicate generic impl for '{type_name}'")).with_code("E0301"));
         }
         let params = self.type_params()?;
         self.take(Kind::LBrace)?;
@@ -224,7 +224,7 @@ impl Parser<'_> {
             // Field collisions: `value.name` must mean one thing, and for an
             // instantiation the fields are exactly the declaration's fields.
             if is_struct && self.tables.generics.struct_defs[gid].fields.iter().any(|(name, _)| *name == method) {
-                return Err(self.fail(&format!("method '{method}' collides with the field of the same name on '{type_name}'; 'value.{method}' has to mean one thing, so rename one")));
+                return Err(self.fail(&format!("method '{method}' collides with the field of the same name on '{type_name}'; 'value.{method}' has to mean one thing, so rename one")).with_code("E0301"));
             }
             // Only the receiver spelling is read here; the rest of the
             // signature and the body are stored as a token range and parsed
@@ -305,7 +305,7 @@ impl Parser<'_> {
             self.take(Kind::Fn)?;
             let method = self.identifier()?;
             if method != "drop" {
-                return Err(self.fail(&format!("trait 'Drop' has no method '{method}'")));
+                return Err(self.fail(&format!("trait 'Drop' has no method '{method}'")).with_code("E0301"));
             }
             if public {
                 return Err(self.fail("destructor 'drop' cannot be marked 'pub'; only compiler-generated drop glue may invoke it"));
@@ -385,7 +385,7 @@ impl Parser<'_> {
         }
         let trait_name = first;
         let tid = *self.tables.generics.trait_names.get(&trait_name)
-            .ok_or_else(|| self.fail(&format!("impl names unknown trait '{trait_name}'")))?;
+            .ok_or_else(|| self.fail(&format!("impl names unknown trait '{trait_name}'")).with_code("E0301"))?;
         self.take(Kind::For)?;
         if let Kind::Ident(text) = self.current()
             && text == "T" { return Err(self.fail("an impl names the concrete type, not the trait's parameter T")); }
@@ -420,7 +420,7 @@ impl Parser<'_> {
             let method = self.identifier()?;
             if method == "main" { return Err(self.fail("an impl method cannot be named main")); }
             let mid = self.tables.generics.traits[tid].methods.iter().position(|m| m.name == method)
-                .ok_or_else(|| self.fail(&format!("trait '{trait_name}' has no method '{method}'")))?;
+                .ok_or_else(|| self.fail(&format!("trait '{trait_name}' has no method '{method}'")).with_code("E0301"))?;
             let expected = self.tables.generics.traits[tid].methods[mid].clone();
             let substitute = |payload: &Payload| match payload {
                 Payload::Param(0) => ty,

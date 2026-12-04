@@ -1,0 +1,9 @@
+// E0301: a method that the type does not declare. The unknown name supplies
+// a second diagnostic for the JSON snapshot.
+struct Point { x: i64 }
+
+fn main() {
+    print(missing);
+    let p = Point { x: 1 };
+    p.nope();
+}

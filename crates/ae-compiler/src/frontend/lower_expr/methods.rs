@@ -49,7 +49,7 @@ impl<'a> Parser<'a> {
             };
             let Type::Int(width) = receiver_ty else {
                 self.seek_scalar_offset(callee.range.end);
-                return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.tables.ctx))));
+                return Err(self.fail(&format!("type {} has no method '{method_name}'", receiver_ty.name(self.tables.ctx))).with_code("E0301"));
             };
             if int_method == IntMethodKind::CheckedNeg && !width.signed() {
                 self.seek_scalar_offset(callee.range.end);
@@ -211,19 +211,19 @@ impl<'a> Parser<'a> {
                                 self.tables.generics.struct_defs[gid].name.clone()
                             };
                             let Some(gimpl) = self.tables.generics.generic_impls.get(&template).cloned() else {
-                                return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'")));
+                                return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'")).with_code("E0301"));
                             };
                             let mut names: Vec<String> = gimpl.methods.iter().map(|m| m.name.clone()).collect();
                             names.sort();
                             let Some(mdef) = gimpl.methods.iter().find(|m| m.name == *method_name) else {
-                                return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'; it has {}", names.join(", "))));
+                                return Err(self.error_at(callee.range.end, &format!("the impl for '{template}' has no method '{method_name}'; it has {}", names.join(", "))).with_code("E0301"));
                             };
                             if mdef.receiver.is_some() {
                                 let (id, params, ret) = self.instantiate_impl_method(&template, method_name, sid, gid, &origin_args, expression.range.start)?;
                                 let signature = Signature { id, params, ret, file: self.cursor.file.clone(), public: true, extern_c: false };
                                 return self.lower_method_call(method_name, slot, ty, signature, expression, arguments, slots).map(Some);
                             }
-                            return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")));
+                            return Err(self.error_at(callee.range.end, &format!("'{template}::{method_name}' is an associated function, so it takes no receiver")).with_code("E0301"));
                         }
                         // A method spelled on a constrained parameter
                         // (`c.bump()` where `c` is `&mut T`, `T: Bump`)
@@ -254,7 +254,7 @@ impl<'a> Parser<'a> {
                         if self.tables.generics.inherent.get(&format!("{type_name}#{method_name}"))
                             .is_some_and(|definition| definition.receiver.is_none())
                         {
-                            return Err(self.error_at(callee.range.end, &format!("'{type_name}::{method_name}' is an associated function, so it takes no receiver; call it as '{type_name}::{method_name}(...)'")));
+                            return Err(self.error_at(callee.range.end, &format!("'{type_name}::{method_name}' is an associated function, so it takes no receiver; call it as '{type_name}::{method_name}(...)'")).with_code("E0301"));
                         }
                         let mut names: Vec<String> = self.tables.generics.inherent.keys()
                             .filter(|key| key.starts_with(&format!("{type_name}#")))
@@ -262,9 +262,9 @@ impl<'a> Parser<'a> {
                             .collect();
                         names.sort();
                         if names.is_empty() {
-                            return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")));
+                            return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")).with_code("E0301"));
                         }
-                        return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no method '{method_name}'; it has {}", names.join(", "))));
+                        return Err(self.error_at(callee.range.end, &format!("type '{type_name}' has no method '{method_name}'; it has {}", names.join(", "))).with_code("E0301"));
                     }
                     return Err(self.fail(&format!("type {} has no fields or methods", ty.name(self.tables.ctx))));
                 }
