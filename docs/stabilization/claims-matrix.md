@@ -32,7 +32,7 @@ Status values:
 | C13 | Packages: `ae.toml` v1, `ae.lock` v1, MVS, local/HTTP registries, offline/vendor (`spec/manifest.md`, `spec/lockfile.md`) | `tests/package_mvs_tests.rs`, `tests/package_integrity_m3307.rs`, `tests/execution.rs` offline tests | works for the documented v1 surface; HTTPS/TLS/git deps are `1.x` |
 | C14 | Spec traceability: every rule has a fixture and vice versa (`spec/README.md`) | `scripts/spec_coverage.py --check` (118 rules, 91 fixtures, 0 unpaired) | works |
 | C15 | Editions: `0.1`/`0.2`/`2026`, deprecation warnings, idempotent `ae fix --migrate` (`spec/stability.md`) | `tests/run/legacy`, `tests/execution.rs` edition tests | works |
-| C16 | Dual platform: Windows x86-64 + Linux x86-64 (`README`, `docs/support-windows.md`) | CI `Test` workflow on both hosts | works in CI; the remote Linux run in the current session is blocked by the sandbox connection, so this matrix relies on the recorded CI evidence |
+| C16 | Dual platform: Windows x86-64 + Linux x86-64 (`README`, `docs/support-windows.md`) | CI `Test` workflow on both hosts | works in CI; the repository's recorded Windows/Linux `Test` runs are the platform evidence |
 | C17 | 1.0 compatibility promise: the stable surface is frozen (`README`, ADR-0248) | `docs/stabilization/known-issues.md`, this matrix | **gap** — F1 (container internals), F4 (single borrowck), F5 (runtime leaks), F6 (real `std/alloc`) remain 1.0 gates; `v1.0.x` is a technology preview |
 
 ## How to update
