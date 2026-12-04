@@ -1,0 +1,14 @@
+// E0401: a non-exhaustive match. The unknown name supplies a second
+// diagnostic for the JSON snapshot.
+enum E {
+    A,
+    B,
+}
+
+fn main() {
+    print(missing);
+    let e = E::A;
+    match e {
+        E::A => { print(1); }
+    }
+}

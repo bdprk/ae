@@ -66,7 +66,7 @@ impl<'a> Parser<'a> {
             if matches!(self.current(), Kind::Ident(name) if name != "_")
                 && self.cursor.tokens.get(self.cursor.pos + 1).is_some_and(|token| token.kind != Kind::ColonColon)
             {
-                return Err(self.fail(&format!("pattern must name the matched enum ('{}::Variant')", def.pattern)));
+                return Err(self.fail(&format!("pattern must name the matched enum ('{}::Variant')", def.pattern)).with_code("E0401"));
             }
             let offset = self.cursor.tokens[self.cursor.pos].offset;
             let (tree, end) = if let Some(pattern) = self.resolved_expressions().match_patterns.get(&offset).cloned() {
@@ -77,7 +77,7 @@ impl<'a> Parser<'a> {
             };
             self.cursor.pos = end;
             if seen_wildcard {
-                return Err(self.error_at(tree.range.start, "unreachable match arm after wildcard '_'"));
+                return Err(self.error_at(tree.range.start, "unreachable match arm after wildcard '_'").with_code("E0401"));
             }
             self.bindings.scopes.push(Vec::new());
             let borrow_base = self.legacy_borrow.borrows.len();
@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(
                             tree.range.start,
                             "wildcard '_' is redundant: all variants are already covered",
-                        ));
+                        ).with_code("E0401"));
                     }
                     seen_wildcard = true;
                 }
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(
                             vstart,
                             &format!("unreachable match arm: '{}::{}' is already covered", def.name, vname),
-                        ));
+                        ).with_code("E0401"));
                     }
                 }
                 CompiledPattern::Binding => {}
@@ -143,7 +143,7 @@ impl<'a> Parser<'a> {
         if arms.is_empty() || is_useful(&seen_matrix, &[&CompiledPattern::Wildcard], self.tables.enums) {
             let missing = missing_witness(&seen_matrix, eid, self.tables.enums)
                 .unwrap_or_else(|| format!("{}::{}", def.name, def.variants[0].0));
-            return Err(self.fail(&format!("match is not exhaustive: '{missing}' is not handled")));
+            return Err(self.fail(&format!("match is not exhaustive: '{missing}' is not handled")).with_code("E0401"));
         }
         Ok(Statement::Match(sid, subject_ty, arms))
     }
@@ -213,7 +213,7 @@ impl<'a> Parser<'a> {
                         return Err(self.error_at(
                             pattern.range.start,
                             "pattern payloads must be plain names",
-                        ));
+                        ).with_code("E0401"));
                     }
                 };
                 let def = self.tables.enums[eid].clone();
@@ -225,7 +225,7 @@ impl<'a> Parser<'a> {
                     return Err(self.error_at(
                         pattern.range.start,
                         &format!("pattern must name the matched enum ('{}::Variant')", def.pattern),
-                    ));
+                    ).with_code("E0401"));
                 }
                 let vidx = def.variants.iter().position(|(n, _)| *n == *vname)
                     .ok_or_else(|| self.error_at(

@@ -1,0 +1,1 @@
+[{"file":"$DIR/pattern_contract.ae","line":9,"column":11,"message":"unknown variable 'missing'","byte_start":154,"byte_end":161,"code":"E0101","suggestions":[],"secondary":[]},{"file":"$DIR/pattern_contract.ae","line":14,"column":1,"message":"match is not exhaustive: 'E::B' is not handled","byte_start":232,"byte_end":233,"code":"E0401","suggestions":[],"secondary":[]}]
