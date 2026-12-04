@@ -218,10 +218,9 @@ pub(super) fn run_source_with_target(
             export_memory: true,
             wasi_start: target == BuildTarget::Wasm32Wasi,
         };
-        let wasm = ae_codegen_wasm::emit_wasm_with_options(&tracked.bodies, options)
-            .map_err(|e| format!("{e}"))?;
-        ae_codegen_wasm::validate_wasm_binary(&wasm)
-            .map_err(|e| format!("wasm structural validation failed: {e}"))?;
+        let (wasm, _summary) =
+            ae_codegen_wasm::emit_wasm_checked_with_options(&tracked.bodies, options)
+                .map_err(|e| format!("{e}"))?;
         write_new_artifact(&output, &wasm)?;
         if timings_enabled() {
             let target_name = match target {
