@@ -43,7 +43,8 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae remove <name>
        ae update [project]
        ae lsp
-       ae version [--json]";
+       ae version [--json]
+       ae --version [--json]";
 
 /// Every `.ae` file under `dir`, recursively. Hidden directories, `target`,
 /// `worktrees` and `_cache` are skipped: they are build outputs, not source.
@@ -134,6 +135,14 @@ fn extract_build_target(args: &mut Vec<OsString>) -> Result<BuildTarget, Failure
 pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     if args.is_empty() {
         return Err(Failure::usage(USAGE));
+    }
+    // `ae --version` / `ae -V` is the conventional spelling of `ae version`;
+    // `ae --version --json` maps to `ae version --json`.
+    if args.first().is_some_and(|arg| arg == "--version" || arg == "-V") {
+        let mut mapped = Vec::with_capacity(args.len());
+        mapped.push(OsString::from("version"));
+        mapped.extend(args.into_iter().skip(1));
+        return cmd_version(&mapped);
     }
     let cmd = args[0]
         .to_str()

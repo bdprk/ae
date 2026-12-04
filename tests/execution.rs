@@ -1156,6 +1156,29 @@ fn version_json_reports_stable_fields() {
 }
 
 #[test]
+fn version_flag_is_an_alias_for_the_version_command() {
+    let command = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("version")
+        .output()
+        .unwrap();
+    assert!(command.status.success(), "{}", String::from_utf8_lossy(&command.stderr));
+    for spelling in [["--version"], ["-V"]] {
+        let flag = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .args(spelling)
+            .output()
+            .unwrap();
+        assert!(flag.status.success(), "{}", String::from_utf8_lossy(&flag.stderr));
+        assert_eq!(flag.stdout, command.stdout, "{spelling:?} prints the version line");
+    }
+    let json = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["--version", "--json"])
+        .output()
+        .unwrap();
+    assert!(json.status.success(), "{}", String::from_utf8_lossy(&json.stderr));
+    assert!(String::from_utf8_lossy(&json.stdout).contains("\"name\":\"ae\""));
+}
+
+#[test]
 fn for_loops_iterate_ranges_with_break_and_continue() {
     // continue must still advance the counter; break exits early.
     let source = "fn main() { var total = 0; for i in 0..10 { if i % 2 == 0 { continue; } if i > 7 { break; } total = total + i; } print(total); for i in 3..3 { print(999); } for i in 0..3 { for j in 0..2 { total = total + 1; } } print(total); }";
