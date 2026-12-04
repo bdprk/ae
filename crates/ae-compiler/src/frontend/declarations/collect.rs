@@ -135,7 +135,7 @@ impl Parser<'_> {
                             Type::Struct(sid) => self.tables.structs[*sid].name.clone(),
                             _ => ty.name(self.tables.ctx),
                         };
-                        return Err(self.error_at(sig_offset, &format!("'{shown}' cannot cross the C ABI; scalars, '#[repr(C)]' structs, and '*const T'/'*mut T' can")));
+                        return Err(self.error_at(sig_offset, &format!("'{shown}' cannot cross the C ABI; scalars, '#[repr(C)]' structs, and '*const T'/'*mut T' can")).with_code("E0702"));
                     }
                 }
                 if name == "main" { return Err(self.fail("main cannot be an extern declaration")); }
