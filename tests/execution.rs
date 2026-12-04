@@ -3892,7 +3892,7 @@ fn invalid_generic_enums_are_rejected() {
     for (source, expected) in [
         ("fn main() { let a = Option; }", "'Option' is a generic enum"),
         ("fn main() { let a = Option[i64, i64]::Some(1); }", "takes 1 type argument(s), found 2"),
-        ("struct P { x: i64 }\nfn main() { let a = Option[P]::None; }", "type arguments must be i64"),
+        ("fn main() { let a = Option[map[string, i64]]::None; }", "type arguments must be a scalar"),
         ("struct B[T, T] { v: i64 }\nfn main() { print(1); }", "duplicate type parameter"),
         ("enum P[t] { A(t) }\nfn main() { print(1); }", "type parameters are single uppercase letters"),
         ("enum Option { Here, Gone }\nfn main() { print(1); }", "duplicate enum 'Option'"),

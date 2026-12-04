@@ -1,0 +1,8 @@
+// A Box releases its pointee and slot at scope exit: no explicit box_free.
+use "../../std/alloc/box.ae";
+
+fn main() {
+    let a: Box[i64] = box_new[i64](41);
+    print(box_get(&a) + 1);
+    let _s: Box[string] = box_new[string]("payload");
+}
