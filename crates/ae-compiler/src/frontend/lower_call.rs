@@ -336,7 +336,7 @@ impl<'a> Parser<'a> {
             }
             if self.is_borrowed(slot) {
                 if !self.only_view_borrows_active(slot) {
-                    return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")));
+                    return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
                 }
                 let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
                 // The typed route records the conflict at the last token
@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
             self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref {
             if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
-                return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")));
+                return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
             }
             if !self.is_borrowed(slot) {
                 self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));

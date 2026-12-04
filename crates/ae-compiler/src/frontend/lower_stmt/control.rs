@@ -140,7 +140,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(value.range.end);
                     return Err(self.fail(
                         "cannot move a field out of a struct; use it where a borrow works",
-                    ));
+                    ).with_code("E0106"));
                 }
             }
         } else {

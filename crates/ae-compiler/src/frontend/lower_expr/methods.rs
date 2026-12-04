@@ -367,7 +367,7 @@ impl<'a> Parser<'a> {
                 return Ok(None);
             }
             self.seek_scalar_offset(expression.range.end);
-            return Err(self.fail(&format!("'{method}' borrows its receiver, so the receiver must be a bare struct variable; bind the value to a variable first")));
+            return Err(self.fail(&format!("'{method}' borrows its receiver, so the receiver must be a bare struct variable; bind the value to a variable first")).with_code("E0106"));
         }
         if !matches!(receiver, Some(ty) if ty == receiver_ty) {
             return Ok(None);

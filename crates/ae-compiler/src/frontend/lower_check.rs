@@ -23,7 +23,7 @@ impl<'a> Parser<'a> {
             return Err(self.fail("cannot store a borrowed vector in a variable; pass it directly to a parameter that borrows"));
         }
         if matches!(ty, Type::StructRef(_) | Type::StructMut(_)) {
-            return Err(self.fail("cannot store a borrowed struct in a variable; pass it directly to a parameter that borrows"));
+            return Err(self.fail("cannot store a borrowed struct in a variable; pass it directly to a parameter that borrows").with_code("E0106"));
         }
         Ok(())
     }
@@ -125,7 +125,7 @@ impl<'a> Parser<'a> {
         if self.matches_value_type(target, value, range) {
             return Ok(());
         }
-        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", value.name(self.tables.ctx), target.name(self.tables.ctx))))
+        Err(self.fail(&format!("cannot assign a {} value to {} variable '{name}'", value.name(self.tables.ctx), target.name(self.tables.ctx))).with_code("E0106"))
     }
 
 }

@@ -56,17 +56,17 @@ impl<'a> Parser<'a> {
                 return Err(self.error_at(
                     offset,
                     "cannot move a field out of a struct: a borrow cannot transfer ownership",
-                ));
+                ).with_code("E0106"));
             }
             _ => {
                 return Err(self.error_at(
                     offset,
                     "cannot move a field out of a struct; use it where a borrow works",
-                ));
+                ).with_code("E0106"));
             }
         };
         if self.tables.structs[root_sid].drop_fn.is_some() {
-            return Err(self.error_at(offset, "cannot move a field out of a struct with a Drop impl"));
+            return Err(self.error_at(offset, "cannot move a field out of a struct with a Drop impl").with_code("E0106"));
         }
         for (index, (_, fty)) in path.iter().enumerate() {
             if index + 1 == path.len() {
@@ -74,7 +74,7 @@ impl<'a> Parser<'a> {
                     return Err(self.error_at(
                         offset,
                         "cannot move a field out of a struct; use it where a borrow works",
-                    ));
+                    ).with_code("E0106"));
                 }
                 break;
             }
@@ -82,20 +82,20 @@ impl<'a> Parser<'a> {
                 Type::Struct(sid) if self.tables.structs[*sid].drop_fn.is_none() => {}
                 Type::Struct(_) => {
                     return Err(
-                        self.error_at(offset, "cannot move a field out of a struct with a Drop impl")
+                        self.error_at(offset, "cannot move a field out of a struct with a Drop impl").with_code("E0106")
                     );
                 }
                 Type::StructRef(_) | Type::StructMut(_) => {
                     return Err(self.error_at(
                         offset,
                         "cannot move a field out of a struct: a borrow cannot transfer ownership",
-                    ));
+                    ).with_code("E0106"));
                 }
                 _ => {
                     return Err(self.error_at(
                         offset,
                         "cannot move a field out of a struct; use it where a borrow works",
-                    ));
+                    ).with_code("E0106"));
                 }
             }
         }

@@ -1,0 +1,7 @@
+// E0106: a string view cannot be assigned to an owned string variable.
+fn main() {
+    var s = "abc";
+    let v = slice_view(s, 0, 2);
+    s = v;
+    print(s);
+}
