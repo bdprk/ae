@@ -1,0 +1,1 @@
+ae: $DIR/recursive_type_infinite.ae:3:11: field 'next' of 'Node' would contain itself; a recursive field needs a pointer, Box[T], or an enum wrapper

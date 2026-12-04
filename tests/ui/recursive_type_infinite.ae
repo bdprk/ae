@@ -1,0 +1,8 @@
+// A directly self-containing struct has no finite layout.
+struct Node {
+    next: Node,
+}
+
+fn main() {
+    print(1);
+}

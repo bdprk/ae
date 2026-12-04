@@ -1,0 +1,8 @@
+// A directly self-containing enum payload has no finite layout.
+enum L {
+    C(L),
+}
+
+fn main() {
+    print(1);
+}

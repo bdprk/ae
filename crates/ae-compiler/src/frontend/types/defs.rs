@@ -100,7 +100,27 @@ impl Parser<'_> {
                 if *self.current() != Kind::RParen {
                     loop {
                         if fields.len() >= 16 { return Err(self.fail("variant payload limit exceeded (16)")); }
+                        let ty_offset = self.cursor.tokens[self.cursor.pos].offset;
                         let fty = self.variant_payload(&params)?;
+                        if let Some(id) = id
+                            && let Payload::Concrete(ty) = fty
+                            && type_contains_self(
+                                ty,
+                                Type::Enum(self.tables.enums[id].name, id),
+                                self.tables.structs,
+                                self.tables.enums,
+                                self.tables.ctx,
+                                &mut std::collections::HashSet::new(),
+                                0,
+                            )
+                        {
+                            return Err(self
+                                .error_at(ty_offset, &format!(
+                                    "variant '{}' of '{}' would contain itself; a recursive payload needs a pointer, Box[T], or an indirection",
+                                    vname, name,
+                                ))
+                                .with_code("E0303"));
+                        }
                         fields.push(fty);
                         if *self.current() != Kind::Comma { break; }
                         self.cursor.pos += 1;
@@ -197,7 +217,27 @@ impl Parser<'_> {
             };
             if !seen.insert(fname.clone()) { return Err(self.fail(&format!("duplicate field '{}' in struct '{}'", fname, name))); }
             self.take(Kind::Colon)?;
+            let ty_offset = self.cursor.tokens[self.cursor.pos].offset;
             let fty = self.field_type(&params)?;
+            if let Some(id) = id
+                && let Payload::Concrete(ty) = fty
+                && type_contains_self(
+                    ty,
+                    Type::Struct(id),
+                    self.tables.structs,
+                    self.tables.enums,
+                    self.tables.ctx,
+                    &mut std::collections::HashSet::new(),
+                    0,
+                )
+            {
+                return Err(self
+                    .error_at(ty_offset, &format!(
+                        "field '{}' of '{}' would contain itself; a recursive field needs a pointer, Box[T], or an enum wrapper",
+                        fname, name,
+                    ))
+                    .with_code("E0303"));
+            }
             if repr_c {
                 let owned = match &fty {
                     Payload::Concrete(Type::Struct(sid)) if self.tables.structs[*sid].repr_c => false,
@@ -251,5 +291,48 @@ impl Parser<'_> {
             self.tables.generics.struct_defs.push(GenericStruct { name, params, fields, file: self.cursor.file.clone(), public, is_copy });
         }
         Ok(())
+    }
+}
+
+/// Whether `ty` contains `self_ty` inline: a struct field, an enum payload, and
+/// an array element are stored in place, so a type that reaches itself through
+/// those edges needs an infinite layout. A pointer, slice, string, vector, map,
+/// function value or handle is an indirection and stops the walk. `visited`
+/// bounds a walk through an unrelated cyclic type, and the depth guard is a
+/// final backstop.
+fn type_contains_self(
+    ty: Type,
+    self_ty: Type,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    ctx: &crate::frontend::CompileContext,
+    visited: &mut std::collections::HashSet<(bool, usize)>,
+    depth: u32,
+) -> bool {
+    if depth > 64 { return false; }
+    if ty == self_ty { return true; }
+    match ty {
+        Type::Struct(k) => {
+            if !visited.insert((true, k)) { return false; }
+            structs.get(k).is_some_and(|defn| {
+                defn.fields.iter().any(|(_, field)| {
+                    type_contains_self(*field, self_ty, structs, enums, ctx, visited, depth + 1)
+                })
+            })
+        }
+        Type::Enum(_, eid) => {
+            if !visited.insert((false, eid)) { return false; }
+            enums.get(eid).is_some_and(|defn| {
+                defn.variants.iter().any(|(_, fields)| {
+                    fields.iter().any(|field| {
+                        type_contains_self(*field, self_ty, structs, enums, ctx, visited, depth + 1)
+                    })
+                })
+            })
+        }
+        Type::ArrayOf(elem, _) => {
+            type_contains_self(ctx.array_elem(elem), self_ty, structs, enums, ctx, visited, depth + 1)
+        }
+        _ => false,
     }
 }

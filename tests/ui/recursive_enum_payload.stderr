@@ -1,0 +1,1 @@
+ae: $DIR/recursive_enum_payload.ae:3:7: variant 'C' of 'L' would contain itself; a recursive payload needs a pointer, Box[T], or an indirection
