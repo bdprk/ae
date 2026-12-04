@@ -273,7 +273,7 @@ impl<'a> Parser<'a> {
             Ok(()) => { self.legacy_borrow.deferred_write_conflicts.clear(); }
             Err(message) => {
                 let (_, offset, _, _, _) = self.legacy_borrow.deferred_write_conflicts[0];
-                return Err(self.error_at(offset, &message));
+                return Err(self.error_at(offset, &message).with_code("E0105"));
             }
         }
         // ADR-0215: the deferred spawn-escape proofs run on the same graph.
