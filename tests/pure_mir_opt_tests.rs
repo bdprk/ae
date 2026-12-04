@@ -234,3 +234,106 @@ fn main() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn unreachable_and_fully_inlined_helpers_are_pruned_from_c_and_wat() {
+    let dir = temp_dir("prune-helpers");
+    let source = dir.join("prune_helpers.ae");
+    fs::write(
+        &source,
+        "\
+fn unreachable_dead_helper(x: i64) -> i64 {
+    return x * 17 + 3;
+}
+
+fn inlined_leaf_helper(x: i64) -> i64 {
+    return x + 1;
+}
+
+fn main() {
+    let a: i64 = inlined_leaf_helper(41);
+    print(a);
+}
+",
+    )
+    .unwrap();
+
+    let pure_run = run_ae(&["run", "--pure"], &source);
+    assert!(
+        pure_run.status.success(),
+        "ae run --pure failed: {}",
+        String::from_utf8_lossy(&pure_run.stderr)
+    );
+
+    let legacy_run = run_ae(&["run", "--legacy"], &source);
+    assert!(
+        legacy_run.status.success(),
+        "ae run --legacy failed: {}",
+        String::from_utf8_lossy(&legacy_run.stderr)
+    );
+
+    let pure_stdout = String::from_utf8_lossy(&pure_run.stdout);
+    let legacy_stdout = String::from_utf8_lossy(&legacy_run.stdout);
+    assert_eq!(pure_stdout, legacy_stdout);
+    assert_eq!(pure_stdout.trim(), "42");
+
+    let c_out = run_ae(&["emit-pure-c"], &source);
+    assert!(
+        c_out.status.success(),
+        "ae emit-pure-c failed: {}",
+        String::from_utf8_lossy(&c_out.stderr)
+    );
+    let c_src = String::from_utf8(c_out.stdout).unwrap();
+    assert!(
+        !c_src.contains("unreachable_dead_helper"),
+        "expected unreachable helper to be pruned from Pure-MIR C11, got:\n{c_src}"
+    );
+    assert!(
+        !c_src.contains("inlined_leaf_helper"),
+        "expected fully-inlined private leaf helper to be pruned from Pure-MIR C11, got:\n{c_src}"
+    );
+
+    let wat_source = dir.join("prune_helpers_wat.ae");
+    fs::write(
+        &wat_source,
+        "\
+fn unreachable_dead_helper(x: i64) -> i64 {
+    return x * 17 + 3;
+}
+
+fn inlined_leaf_helper(x: i64) -> i64 {
+    return x + 1;
+}
+
+fn main() {
+    let a: i64 = inlined_leaf_helper(41);
+    if a == 42 {
+        return;
+    }
+}
+",
+    )
+    .unwrap();
+
+    let wat_out = run_ae(&["emit-wat"], &wat_source);
+    assert!(
+        wat_out.status.success(),
+        "ae emit-wat failed: {}",
+        String::from_utf8_lossy(&wat_out.stderr)
+    );
+    let wat = String::from_utf8(wat_out.stdout).unwrap();
+    assert!(
+        wat.contains("(func $main") && wat.contains("(export \"main\""),
+        "expected lowered main function and export in WAT, got:\n{wat}"
+    );
+    assert!(
+        !wat.contains("unreachable_dead_helper"),
+        "expected unreachable helper to be pruned from WAT, got:\n{wat}"
+    );
+    assert!(
+        !wat.contains("inlined_leaf_helper"),
+        "expected fully-inlined private leaf helper to be pruned from WAT, got:\n{wat}"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -73,14 +73,23 @@ fn optimize_and_check_bodies(bodies: &mut Vec<Body>) -> Result<(), String> {
                 body_map.insert(body.name.clone(), body);
             }
             let inline_stats = ae_mir::opt::inline_small_leaf_functions(&mut body_map);
+            if inline_stats.calls_inlined > 0 {
+                for body in body_map.values_mut() {
+                    ae_mir::opt::optimize_body(body);
+                }
+            }
+            if body_map.contains_key("main") {
+                let roots: Vec<String> = body_map
+                    .iter()
+                    .filter(|(name, body)| name.as_str() == "main" || body.exposure.is_some())
+                    .map(|(name, _)| name.clone())
+                    .collect();
+                let root_refs: Vec<&str> = roots.iter().map(String::as_str).collect();
+                ae_mir::opt::prune_unreachable_functions(&mut body_map, &root_refs);
+            }
             for name in order {
                 if let Some(body) = body_map.remove(&name) {
                     bodies.push(body);
-                }
-            }
-            if inline_stats.calls_inlined > 0 {
-                for body in bodies.iter_mut() {
-                    ae_mir::opt::optimize_body(body);
                 }
             }
         }
