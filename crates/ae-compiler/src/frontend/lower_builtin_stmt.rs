@@ -208,7 +208,7 @@ impl<'a> Parser<'a> {
             if self.is_owned(elem_ty) && elem_ty != Type::String {
                 if matches!(&arguments[2].kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
                     self.seek_scalar_offset(arguments[2].range.end);
-                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works").with_code("E0106"));
                 }
                 if let Expr::Variable(source, ..) = &lowered {
                     if *source == slot {
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
             if self.is_owned(elem_ty) && elem_ty != Type::String {
                 if matches!(&value.kind, ae_syntax::expression::ExpressionKind::Field { .. }) {
                     self.seek_scalar_offset(value.range.end);
-                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works"));
+                    return Err(self.fail("cannot move a field out of a struct; use it where a borrow works").with_code("E0106"));
                 }
                 if let Expr::Variable(source, ..) = &lowered {
                     if *source == slot {

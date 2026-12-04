@@ -123,7 +123,7 @@ impl<'a> Parser<'a> {
                 }
                 if self.is_borrowed(slot) {
                     if !self.only_view_borrows_active(slot) {
-                        return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")));
+                        return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")).with_code("E0106"));
                     }
                     self.legacy_borrow.deferred_write_conflicts.push((slot, name_range.start, borrowed.clone(), "mutate", None));
                 }
@@ -456,7 +456,7 @@ impl<'a> Parser<'a> {
                         // active the conflict defers to the
                         // graph's ordered adjudication.
                         if !self.only_view_borrows_active(slot) {
-                            return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")));
+                            return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")).with_code("E0106"));
                         }
                         // The conflict points at the borrowed name, the token the
                         // typed parser's cursor ends on (col of `d`
