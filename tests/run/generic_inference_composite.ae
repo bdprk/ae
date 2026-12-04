@@ -5,6 +5,7 @@
 // exercised with struct and scalar instances, bare calls included.
 use "../../std/alloc/box.ae";
 
+#[derive(Copy)]
 #[repr(C)]
 pub struct Point {
     x: i64,

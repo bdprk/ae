@@ -1,0 +1,1 @@
+ae: $DIR/box_get_owned_payload.ae:5:11: type argument 'string' for 'box_get' does not satisfy 'Copy'; that constraint allows a Copy type (primitive scalar, raw pointer, shared reference, fn, atomic, shared, or #[derive(Copy)] struct/enum)

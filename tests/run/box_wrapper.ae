@@ -1,5 +1,6 @@
 use "../../std/alloc/box.ae";
 
+#[derive(Copy)]
 #[repr(C)]
 pub struct Wrapped {
     n: i64,
