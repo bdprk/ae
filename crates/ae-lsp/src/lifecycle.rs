@@ -15,6 +15,15 @@ pub fn initialize_result_json() -> JsonValue {
     let mut rename_opts = BTreeMap::new();
     rename_opts.insert("prepareProvider".to_owned(), JsonValue::Bool(true));
 
+    let mut sig_help_opts = BTreeMap::new();
+    sig_help_opts.insert(
+        "triggerCharacters".to_owned(),
+        JsonValue::Array(vec![
+            JsonValue::String("(".to_owned()),
+            JsonValue::String(",".to_owned()),
+        ]),
+    );
+
     let mut capabilities = BTreeMap::new();
     capabilities.insert("textDocumentSync".to_owned(), JsonValue::Object(sync_opts));
     capabilities.insert("documentSymbolProvider".to_owned(), JsonValue::Bool(true));
@@ -25,6 +34,11 @@ pub fn initialize_result_json() -> JsonValue {
         "completionProvider".to_owned(),
         JsonValue::Object(BTreeMap::new()),
     );
+    capabilities.insert(
+        "signatureHelpProvider".to_owned(),
+        JsonValue::Object(sig_help_opts),
+    );
+    capabilities.insert("codeActionProvider".to_owned(), JsonValue::Bool(true));
     capabilities.insert("renameProvider".to_owned(), JsonValue::Object(rename_opts));
     capabilities.insert("workspaceSymbolProvider".to_owned(), JsonValue::Bool(true));
     capabilities.insert(

@@ -158,6 +158,73 @@ pub(crate) fn validate_position_request<'a>(
     }
 }
 
+pub(crate) fn validate_uri_request<'a>(
+    request: &'a JsonValue,
+    expected_method: &str,
+) -> Result<(JsonValue, &'a str), JsonValue> {
+    let id = request.get("id").cloned().unwrap_or(JsonValue::Null);
+    let Some(method) = request.get("method").and_then(JsonValue::as_str) else {
+        return Err(json_rpc_error(id, -32600, "missing JSON-RPC method"));
+    };
+    if method != expected_method {
+        return Err(json_rpc_error(
+            id,
+            -32601,
+            format!("method not found: {method}"),
+        ));
+    }
+    let Some(uri) = extract_text_document_uri(request) else {
+        return Err(json_rpc_error(id, -32602, "missing params.textDocument.uri"));
+    };
+    Ok((id, uri))
+}
+
+pub(crate) fn extract_include_declaration(request: &JsonValue) -> bool {
+    request
+        .get("params")
+        .and_then(|p| p.get("context"))
+        .and_then(|c| c.get("includeDeclaration"))
+        .and_then(JsonValue::as_bool)
+        .unwrap_or(true)
+}
+
+pub(crate) fn extract_new_name(request: &JsonValue) -> Option<&str> {
+    request
+        .get("params")
+        .and_then(|p| p.get("newName"))
+        .and_then(JsonValue::as_str)
+}
+
+pub(crate) fn extract_workspace_query(request: &JsonValue) -> Result<&str, &'static str> {
+    match request.get("params").and_then(|p| p.get("query")) {
+        None => Ok(""),
+        Some(v) => v.as_str().ok_or("invalid params.query"),
+    }
+}
+
+pub(crate) fn convert_diagnostics(
+    text: &str,
+    line_index: &crate::position::LineIndex,
+    parsed: ae_query::ParseSummary,
+) -> Vec<LspDiagnostic> {
+    parsed
+        .diagnostics
+        .into_iter()
+        .map(|diag| {
+            let range = diag.primary.as_ref().map_or_else(
+                || Range::new(Position::new(0, 0), Position::new(0, 0)),
+                |label| line_index.offsets_to_range(text, label.span.range.clone()),
+            );
+            LspDiagnostic {
+                range,
+                severity: 1,
+                code: diag.code,
+                message: diag.message,
+            }
+        })
+        .collect()
+}
+
 fn extract_uri_and_position(request: &JsonValue) -> Result<(&str, Position), &'static str> {
     let uri = extract_text_document_uri(request).ok_or("missing params.textDocument.uri")?;
     let pos_val = request
