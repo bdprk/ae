@@ -137,7 +137,7 @@ impl Parser<'_> {
                 // method bodies.
                 if param == "self" {
                     let Some(receiver) = self.sig.receiver else {
-                        return Err(self.fail("'self' is only available as the first parameter of an inherent impl method"));
+                        return Err(self.fail("'self' is only available as the first parameter of an inherent impl method").with_code("E0107"));
                     };
                     if !params.is_empty() { return Err(self.fail("'self' must be the first parameter")); }
                     let var_id = self.bindings.next_var; self.bindings.next_var += 1;
@@ -475,7 +475,7 @@ impl Parser<'_> {
                         return Err(self.fail(&format!("function '{name}' cannot be passed as a safe function value")).with_code("E0501"));
                     }
                     if function.params != params || function.ret != returns {
-                        return Err(self.fail(&format!("argument {position} to '{callee}' requires a function of type {}, but '{name}' has a different signature", expected.name(self.tables.ctx))));
+                        return Err(self.fail(&format!("argument {position} to '{callee}' requires a function of type {}, but '{name}' has a different signature", expected.name(self.tables.ctx))).with_code("E0501"));
                     }
                     let id = function.id;
                     self.cursor.pos += 1;

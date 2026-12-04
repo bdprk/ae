@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     return Ok((call_expr, call_ret));
                 }
-                return Err(self.error_at(callee.range.start, &format!("'{name}' is a generic function; write its type arguments, e.g. {name}[i64](...)")));
+                return Err(self.error_at(callee.range.start, &format!("'{name}' is a generic function; write its type arguments, e.g. {name}[i64](...)")).with_code("E0502"));
             }
             // Not a plain function: a trait method of one of this
             // instance's constrained parameters. The substitution picks

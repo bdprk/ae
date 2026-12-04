@@ -194,7 +194,7 @@ impl Parser<'_> {
                     // `Self` (ADR-0186) stands for the type the enclosing impl
                     // block targets; outside one, there is nothing to stand for.
                     return self.sig.impl_self.ok_or_else(|| {
-                        self.fail("'Self' is only available inside an impl block")
+                        self.fail("'Self' is only available inside an impl block").with_code("E0107")
                     });
                 }
                 match self.tables.struct_names.get(other) {

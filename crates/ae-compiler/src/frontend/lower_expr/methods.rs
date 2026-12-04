@@ -53,12 +53,12 @@ impl<'a> Parser<'a> {
             };
             if int_method == IntMethodKind::CheckedNeg && !width.signed() {
                 self.seek_scalar_offset(callee.range.end);
-                return Err(self.fail("checked_neg is only defined for signed integer types"));
+                return Err(self.fail("checked_neg is only defined for signed integer types").with_code("E0211"));
             }
             let expected_arity = if int_method.is_unary() { 0 } else { 1 };
             if arguments.len() != expected_arity {
                 self.seek_scalar_offset(callee.range.end);
-                return Err(self.fail(&format!("'{method_name}' takes {expected_arity} argument(s), found {}", arguments.len())));
+                return Err(self.fail(&format!("'{method_name}' takes {expected_arity} argument(s), found {}", arguments.len())).with_code("E0211"));
             }
             let arg_expr = if int_method.is_unary() {
                 None
@@ -72,7 +72,7 @@ impl<'a> Parser<'a> {
                         "argument to '{method_name}' must be {}, found {}",
                         self.type_spelling(receiver_ty),
                         self.type_spelling(arg_ty),
-                    )));
+                    )).with_code("E0211"));
                 }
                 Some(Box::new(arg_val))
             };

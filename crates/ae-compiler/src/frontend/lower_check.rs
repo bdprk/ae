@@ -96,7 +96,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, expected.name(self.tables.ctx))))
+        Err(self.fail(&format!("argument {} to '{name}' must be {}", index + 1, expected.name(self.tables.ctx))).with_code("E0212"))
     }
 
     pub(super) fn check_field_value_type(
@@ -112,7 +112,7 @@ impl<'a> Parser<'a> {
         if let Some(range) = range {
             self.seek_scalar_offset(range.end);
         }
-        Err(self.fail(&format!("field '{name}' must be {}", expected.name(self.tables.ctx))))
+        Err(self.fail(&format!("field '{name}' must be {}", expected.name(self.tables.ctx))).with_code("E0212"))
     }
 
     pub(super) fn check_assignment_type(
