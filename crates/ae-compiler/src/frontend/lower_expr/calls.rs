@@ -454,7 +454,7 @@ impl<'a> Parser<'a> {
         let key = format!("{type_name}#{method}");
         match self.tables.generics.inherent.get(&key).cloned() {
             Some(def) if def.receiver.is_some() => Err(self.error_at(callee.range.start, &format!(
-                "'{type_name}::{method}' takes a receiver; call it as 'value.{method}(...)' instead"))),
+                "'{type_name}::{method}' takes a receiver; call it as 'value.{method}(...)' instead")).with_code("E0301")),
             Some(def) if !def.signature.public => Ok(None),
             Some(def) => {
                 let params = def.signature.params.clone();
@@ -477,11 +477,11 @@ impl<'a> Parser<'a> {
                 names.sort();
                 if names.is_empty() {
                     return Err(self.error_at(callee.range.end, &format!(
-                        "type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")));
+                        "type '{type_name}' has no methods; declare one in 'impl {type_name} {{ ... }}'")).with_code("E0301"));
                 }
                 Err(self.error_at(callee.range.end, &format!(
                     "type '{type_name}' has no associated function '{method}'; it has {}",
-                    names.join(", "))))
+                    names.join(", "))).with_code("E0301"))
             }
         }
     }
