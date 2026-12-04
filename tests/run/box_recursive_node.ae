@@ -1,0 +1,26 @@
+// covers: R:unsafe.natural-layout
+// A recursive node with an owned `Option[Box[Node]]` field: the natural
+// layout sizes the slot through the enum's payload, construction moves the
+// chain in, and the box drop releases the whole chain at scope exit. An owned
+// payload is read through an unsafe `box_slot` view (`box_get` is Copy-only).
+use "../../std/alloc/box.ae";
+
+struct Node {
+    value: i64,
+    next: Option[Box[Node]],
+}
+
+fn cons(value: i64, next: Option[Box[Node]]) -> Option[Box[Node]] {
+    let node = Node { value: value, next: next };
+    return Option[Box[Node]]::Some(box_new[Node](node));
+}
+
+fn main() {
+    let list = cons(1, cons(2, Option[Box[Node]]::None));
+    match list {
+        Option::Some(b) => {
+            unsafe { print(box_slot(&b).deref().value); }
+        }
+        Option::None => { print(0); }
+    }
+}

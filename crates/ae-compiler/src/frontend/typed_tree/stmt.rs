@@ -213,27 +213,31 @@ impl StructDef {
     /// will actually reserve). Unlike [`c_layout`] this is not a C-ABI
     /// promise: it only has to agree with what this compilation emits, and a
     /// later compiler version may choose a different layout. Scalars, raw
-    /// pointers and nested natural structs are answered; an owned field
-    /// (string/vector/map/enum) has its own runtime layout and returns None
-    /// until that layout is modelled here.
-    pub(in crate::frontend) fn natural_layout(&self, structs: &[StructDef]) -> Option<(i64, i64, Vec<i64>)> {
+    /// pointers, nested structs, strings, containers, enums and function
+    /// values are answered; the constants are the pure runtime's (a legacy
+    /// field may be smaller, so the allocation is never short), and a struct
+    /// with a drop routine adds the backend's trailing liveness flag. A field
+    /// type with no modelled layout returns None.
+    pub(in crate::frontend) fn natural_layout(&self, structs: &[StructDef], enums: &[EnumDef]) -> Option<(i64, i64, Vec<i64>)> {
+        self.natural_layout_at(structs, enums, 0)
+    }
+
+    fn natural_layout_at(&self, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64, Vec<i64>)> {
+        if depth > 64 { return None; }
         let (mut offset, mut max_align) = (0i64, 1i64);
         let mut offsets = Vec::with_capacity(self.fields.len());
         for (_, ty) in &self.fields {
-            let (size, align) = match ty {
-                Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char => ty.scalar_c_layout()?,
-                Type::Struct(k) => {
-                    let (inner_size, inner_align, _) = structs.get(*k)?.natural_layout(structs)?;
-                    (inner_size, inner_align)
-                }
-                Type::Ptr(_) | Type::PtrMut(_) => (8, 8),
-                _ => return None,
-            };
+            let (size, align) = natural_ty_layout(*ty, structs, enums, depth + 1)?;
             offset = (offset + align - 1) / align * align;
             offsets.push(offset);
             offset += size;
             max_align = max_align.max(align);
         }
+        // Both C backends emit a trailing `bool ae_live` in a struct that has
+        // a drop routine (a move-out clears it so the drop is skipped). It is
+        // one byte at the end, before the final padding, and part of the
+        // allocated size.
+        if self.drop_fn.is_some() { offset += 1; }
         let size = (offset + max_align - 1) / max_align * max_align;
         Some((size, max_align, offsets))
     }
@@ -289,6 +293,56 @@ impl EnumDef {
         let union_offset = (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
         let total_size = (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
         (total_size, total_align)
+    }
+
+    /// The enum's natural layout for allocation sizing: tag + the largest
+    /// variant payload, at the payload's alignment. Payload types use the
+    /// same [`natural_ty_layout`] constants as a struct field, so a recursive
+    /// `Option[Box[Node]]` field sizes the box the emitter actually writes.
+    fn natural_layout_at(&self, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64)> {
+        if depth > 64 { return None; }
+        let (tag_size, tag_align) = (4i64, 4i64);
+        let mut max_payload_size = 0i64;
+        let mut max_payload_align = 1i64;
+        for (_, fields) in &self.variants {
+            let (mut v_offset, mut v_max_align) = (0i64, 1i64);
+            for ty in fields {
+                let (sz, al) = natural_ty_layout(*ty, structs, enums, depth + 1)?;
+                v_offset = (v_offset + al - 1) / al * al;
+                v_offset += sz;
+                v_max_align = v_max_align.max(al);
+            }
+            let v_size = (v_offset + v_max_align - 1) / v_max_align * v_max_align;
+            max_payload_size = max_payload_size.max(v_size);
+            max_payload_align = max_payload_align.max(v_max_align);
+        }
+        if max_payload_size == 0 { max_payload_size = 1; }
+        let total_align = tag_align.max(max_payload_align);
+        let union_offset = (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
+        let total_size = (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
+        Some((total_size, total_align))
+    }
+}
+
+/// One value's natural layout: the constants the pure runtime uses for the
+/// owned families, machine-scalar widths, pointer-sized handles, and a
+/// recursive struct/enum lookup bounded by depth. A type with no modelled
+/// layout answers None (the allocation query reports that instead of
+/// guessing a short size).
+fn natural_ty_layout(ty: Type, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64)> {
+    if depth > 64 { return None; }
+    match ty {
+        Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char => ty.scalar_c_layout(),
+        Type::Unit => Some((0, 1)),
+        Type::Ptr(_) | Type::PtrMut(_) | Type::Fn(_) | Type::Atomic | Type::Shared(_) | Type::Mutex
+        | Type::Guard | Type::Chan | Type::Exec | Type::TaskScope | Type::Pool | Type::Thread(_) => Some((8, 8)),
+        Type::String => Some((24, 8)),
+        Type::StrView | Type::Slice(_) | Type::SliceMut(_) => Some((16, 8)),
+        Type::Vector(_) | Type::VectorRef(_) => Some((48, 8)),
+        Type::MapOf(_) | Type::MapRef(_) => Some((40, 8)),
+        Type::Struct(k) => structs.get(k)?.natural_layout_at(structs, enums, depth + 1).map(|(s, a, _)| (s, a)),
+        Type::Enum(_, eid) => enums.get(eid)?.natural_layout_at(structs, enums, depth + 1),
+        _ => None,
     }
 }
 // A payload type in a generic declaration: either fixed, or one of the

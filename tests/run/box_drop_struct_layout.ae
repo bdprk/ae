@@ -1,0 +1,22 @@
+// covers: R:unsafe.natural-layout
+// A drop-carrying struct's emitted layout includes the backend's liveness
+// flag; the allocation query sizes the box for it, and the user drop runs at
+// scope exit.
+use "../../std/alloc/box.ae";
+
+struct D {
+    a: i64,
+    b: i64,
+}
+
+impl D {
+    fn drop(&mut self) {
+        print("drop");
+    }
+}
+
+fn main() {
+    print(c_size_of[D]());
+    let bx = box_new[D](D { a: 1, b: 2 });
+    unsafe { print(box_slot(&bx).deref().a + box_slot(&bx).deref().b); }
+}

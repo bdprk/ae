@@ -176,8 +176,16 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 Type::String => format!("(ae_str_release({}), (int64_t)0)", p.text),
                 Type::Vector(id) => format!("({}_release({}), (int64_t)0)", c_output::vector_family(ctx, *id), p.text),
                 Type::MapOf(id) => format!("({}_release({}), (int64_t)0)", c_output::map_family(ctx, *id), p.text),
-                Type::Struct(sid) => format!("(ae_t{sid}_release((ae_t{sid} *)({})), (int64_t)0)", p.text),
-                Type::Enum(_, eid) => format!("(ae_e{eid}_release((ae_e{eid} *)({})), (int64_t)0)", p.text),
+                // A Copy struct/enum owns nothing: the emitter prunes its
+                // release routine (there is nothing to release), so a drop
+                // through a pointer must be the same no-op instead of a call
+                // to a function that was never written.
+                Type::Struct(sid) if !ctx.structs.get(*sid).is_some_and(|defn| defn.is_copy) => {
+                    format!("(ae_t{sid}_release((ae_t{sid} *)({})), (int64_t)0)", p.text)
+                }
+                Type::Enum(_, eid) if !ctx.enums.get(*eid).is_some_and(|defn| defn.is_copy) => {
+                    format!("(ae_e{eid}_release((ae_e{eid} *)({})), (int64_t)0)", p.text)
+                }
                 _ => format!("((void)({}), (int64_t)0)", p.text),
             };
             let result = *next; *next += 1;
