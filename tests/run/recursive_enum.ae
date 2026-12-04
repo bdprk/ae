@@ -1,0 +1,18 @@
+// A recursive enum: the payload names the enum itself through `Box[List]`.
+// The enum slot is reserved before the variants are read, so the self-name
+// resolves; the value side uses `Nil` (the Box payload is owned by the
+// unstable std wrapper and is pinned by the accepted-program check).
+use "../../std/alloc/box.ae";
+
+enum List {
+    Nil,
+    Cons(i64, Box[List]),
+}
+
+fn main() {
+    let xs = List::Nil;
+    match xs {
+        List::Nil => { print("nil"); }
+        List::Cons(head, _tail) => { print(head); }
+    }
+}

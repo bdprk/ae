@@ -88,11 +88,17 @@ impl Parser<'_> {
             return Ok(self.value_number(if name == "c_align_of" { align } else { size }));
         }
         Ok({
+            // An enum substitution (`box_new[List]`'s `c_size_of[T]()`) names
+            // the instantiated enum, not the type parameter spelling.
+            let substituted_enum = match self.sig.subst.get(&type_name) {
+                Some(Type::Enum(_, eid)) => Some(*eid),
+                _ => None,
+            };
             let type_name = match self.sig.subst.get(&type_name) {
                 Some(Type::Struct(sid)) => self.tables.structs[*sid].name.clone(),
                 _ => type_name,
             };
-            if let Some(&eid) = self.tables.enum_names.get(&type_name) {
+            if let Some(eid) = substituted_enum.or_else(|| self.tables.enum_names.get(&type_name).copied()) {
                 if name == "c_offset_of" {
                     return Err(self.fail(&format!("'{}' is not a struct; c_offset_of names concrete structs", type_name)));
                 }

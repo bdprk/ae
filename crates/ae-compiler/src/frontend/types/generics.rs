@@ -107,14 +107,21 @@ impl Parser<'_> {
                 self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
+        // A raw pointer payload is not a supported layout yet: the union slot
+        // and the pattern-binding path do not agree on the pointer type, and a
+        // program that spells one would reach an internal failure. Reject it
+        // with an actionable message; a recursive enum uses `Box[T]` today.
+        if *self.current() == Kind::Star {
+            return Err(self.fail("enum variant payloads do not support raw pointers yet; use Box[T] or an owned type"));
+        }
         let fty = self.named_type()?;
         // Payloads may carry scalars, strings, vectors, function pointers,
-        // previously declared enums, and (S4.2/B5) a direct owned struct.
-        // Struct payloads stay flat: a payload names a complete type, not a
-        // recursive/generic layout, and declaration order makes self-containing
-        // cycles impossible.
-        if !matches!(fty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..) | Type::Struct(_)) {
-            return Err(self.fail("enum variant payloads must be i64, bool, f64, string, vec, vec[string], enum, struct, or a type parameter"));
+        // raw pointers, previously declared enums, and (S4.2/B5) a direct
+        // owned struct. Struct payloads stay flat: a payload names a complete
+        // type, not a recursive layout; a self-containing cycle spells through
+        // a pointer (the form above).
+        if !matches!(fty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::Vector(_) | Type::Fn(_) | Type::Enum(..) | Type::Struct(_) | Type::Ptr(_) | Type::PtrMut(_)) {
+            return Err(self.fail("enum variant payloads must be i64, bool, f64, string, vec, vec[string], enum, struct, *const T, *mut T, or a type parameter"));
         }
         Ok(Payload::Concrete(fty))
     }
