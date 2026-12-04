@@ -69,11 +69,11 @@ print(apply(doubled, 5));   // argument is the closure literal's name
 |---|---|---|
 | `cannot capture '<name>' because it was moved` | E0102 | The literal names a moved variable |
 | `cannot call '<name>' again because a value capture was already moved by the first call` | E0102 | Second call of a value-capturing closure |
-| `a closure cannot mutate captured variable '<name>' in this version` | — | Body writes through a capture |
-| `a closure cannot be returned: it has no storage, and its captures live in this frame` | — | `return` of a closure |
-| `cannot assign to '<name>' while it is borrowed` | — | Write to a borrow-captured variable while the closure is live |
+| `a closure cannot mutate captured variable '<name>' in this version` | E0501 | Body writes through a capture |
+| `a closure cannot be returned: it has no storage, and its captures live in this frame` | E0501 | `return` of a closure |
+| `cannot assign to '<name>' while it is borrowed` | E0105 | Write to a borrow-captured variable while the closure is live |
 
-Codes are assigned only where classified; the human-readable message is not a stable identifier (see `spec/diagnostics.md`).
+The code is the stable identifier; the human-readable message is not (see `spec/diagnostics.md`).
 
 ## 5. Test Matrix
 

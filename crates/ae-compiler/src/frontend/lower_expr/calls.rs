@@ -571,7 +571,7 @@ impl<'a> Parser<'a> {
         };
         let def = &self.tables.generics.closures[cid];
         if !def.value_captures.is_empty() || !def.borrow_captures.is_empty() {
-            return Err(self.fail("a closure with captures cannot be passed as a function value; make it parameter-only or bind its inputs as arguments"));
+            return Err(self.fail("a closure with captures cannot be passed as a function value; make it parameter-only or bind its inputs as arguments").with_code("E0501"));
         }
         let (params, returns) = self.tables.ctx.fn_sig(sig);
         if def.params != params || def.ret != returns {

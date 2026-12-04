@@ -472,7 +472,7 @@ impl Parser<'_> {
                         return Err(self.fail(&format!("function '{name}' is private to {}", function.file)));
                     }
                     if function.extern_c || self.tables.ctx.is_unsafe_fn(function.id) {
-                        return Err(self.fail(&format!("function '{name}' cannot be passed as a safe function value")));
+                        return Err(self.fail(&format!("function '{name}' cannot be passed as a safe function value")).with_code("E0501"));
                     }
                     if function.params != params || function.ret != returns {
                         return Err(self.fail(&format!("argument {position} to '{callee}' requires a function of type {}, but '{name}' has a different signature", expected.name(self.tables.ctx))));
@@ -506,15 +506,15 @@ impl Parser<'_> {
         }
         let cid = match (value, ty) {
             (Expr::ClosureLit(cid), _) | (Expr::Variable(..), Type::Closure(cid)) => cid,
-            _ => return Err(self.fail(&format!("argument {position} to '{callee}' requires a function value or non-capturing closure of type {}, found {}", expected.name(self.tables.ctx), ty.name(self.tables.ctx)))),
+            _ => return Err(self.fail(&format!("argument {position} to '{callee}' requires a function value or non-capturing closure of type {}, found {}", expected.name(self.tables.ctx), ty.name(self.tables.ctx))).with_code("E0501")),
         };
         let def = &self.tables.generics.closures[cid];
         if !def.value_captures.is_empty() || !def.borrow_captures.is_empty() {
-            return Err(self.fail("a closure with captures cannot be passed as a function value; make it parameter-only or bind its inputs as arguments"));
+            return Err(self.fail("a closure with captures cannot be passed as a function value; make it parameter-only or bind its inputs as arguments").with_code("E0501"));
         }
         if def.params != params || def.ret != returns {
             let got = format!("fn({}) -> {}", def.params.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "), def.ret.name(self.tables.ctx));
-            return Err(self.fail(&format!("argument {position} to '{callee}' must be a closure of type {}, found {}", expected.name(self.tables.ctx), got)));
+            return Err(self.fail(&format!("argument {position} to '{callee}' must be a closure of type {}, found {}", expected.name(self.tables.ctx), got)).with_code("E0501"));
         }
         Ok(Argument::FnPtr(def.fn_id, sig))
     }

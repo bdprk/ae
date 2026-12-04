@@ -28,7 +28,7 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(statement.range.end);
             return Err(self.fail(
                 "a closure cannot be returned: it has no storage, and its captures live in this frame",
-            ));
+            ).with_code("E0501"));
         }
         // B2: a returned empty vector literal takes its element type
         // from the declared return type (`fn f() -> Vec[string] { return Vec[]; }`).
