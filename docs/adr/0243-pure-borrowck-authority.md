@@ -1,6 +1,6 @@
 # ADR-0243: The pure MIR move/borrow checker becomes the authority
 
-- Status: Proposed
+- Status: Partially implemented (stages 1–2 gated; route switch pending)
 - Date: 2026-11-27
 - Associated Milestone: P3.3 (unified move/borrow checking)
 
@@ -92,3 +92,20 @@ stage 3 lands.
   future native backend consumes; P6 does not re-implement it.
 - Rollback: keep the legacy passes dormant (stage 3's debug assertions) for
   one release; re-enabling them is a configuration change, not a rewrite.
+
+## Evidence (2026-12-04)
+
+- **Stage 1 (zero skips):** `tests/pure_borrowck_calibration.rs` lowers,
+  validates and borrow-checks every accepted `tests/run` fixture with zero
+  skips; the ADR-0237 skip allowance is retired and a new unsupported shape
+  fails the gate instead of being allowlisted.
+- **Stage 2 (negative message/position parity):**
+  `tests/pure_negative_parity.rs` runs every `tests/ui` negative through the
+  authoritative `check` route and the pure `emit-pure-c` route and requires
+  both to reject with the same positioned `ae: …` line. The current corpus is
+  127 negatives with zero mismatches and zero programs the pure route accepts.
+- **Remaining for stages 3–4:** a shape the frontend currently accepts but the
+  MIR checker rejects still surfaces as an internal string (no structured
+  `Diagnostic`), so the route switch and the legacy decision-point retirement
+  wait for a structured MIR diagnostic surface; the calibration and parity
+  gates above are the preconditions.
