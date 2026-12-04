@@ -1,10 +1,58 @@
 // covers: R:generics.annotated-variant
-// A bare prelude variant takes its type arguments from the binding annotation
-// or the struct field's declared type; the payload checks are the explicit
-// constructor's.
+// A bare prelude variant takes its type arguments from the binding annotation,
+// the struct field's declared type, the call parameter, or the declared return
+// type; the payload checks are the explicit constructor's.
 struct P {
     x: i64,
     y: Option[i64],
+}
+
+fn takes_option(n: Option[i64]) -> i64 {
+    match n { Option::None => { return 0; } Option::Some(v) => { return v; } }
+}
+
+fn takes_result(r: Result[i64, string]) -> i64 {
+    match r {
+        Result::Ok(v) => { return v; }
+        Result::Err(e) => { print(e); return -1; }
+    }
+}
+
+fn maybe(flag: bool) -> Option[i64] {
+    if flag { return Option::Some(11); }
+    return Option::None;
+}
+
+fn early(flag: bool) -> Result[i64, string] {
+    if flag { return Result::Err("early"); }
+    return Result::Ok(12);
+}
+
+fn nested(flag: bool) -> Option[Option[i64]] {
+    if flag { return Option::Some(Option::Some(5)); }
+    return Option::Some(Option::None);
+}
+
+fn takes_nested(n: Option[Option[i64]]) -> i64 {
+    match n {
+        Option::None => { return 0; }
+        Option::Some(inner) => {
+            match inner { Option::None => { return 1; } Option::Some(v) => { return v; } }
+        }
+    }
+}
+
+fn keep[T](x: T, n: Option[i64]) -> T {
+    match n { Option::None => { return x; } Option::Some(v) => { print(v); return x; } }
+}
+
+fn wrap[T](x: T) -> Option[T] {
+    return Option::Some(x);
+}
+
+fn empty_or[T](flag: bool, x: T) -> Option[T] {
+    if flag { return Option::Some(x); }
+    return Option::None;
 }
 
 fn main() {
@@ -16,10 +64,27 @@ fn main() {
     match c { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
     let d: Result[i64, string] = Result::Err("bad");
     match d { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
-    let e = P { x: 1, y: Option::None };
-    print(e.x);
-    match e.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
-    let f = P { x: 2, y: Option::Some(3) };
-    print(f.x);
-    match f.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    let g = P { x: 1, y: Option::None };
+    print(g.x);
+    match g.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    let h = P { x: 2, y: Option::Some(3) };
+    print(h.x);
+    match h.y { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    print(takes_option(Option::Some(4)));
+    print(takes_option(Option::None));
+    print(takes_result(Result::Ok(5)));
+    print(takes_result(Result::Err("nope")));
+    match maybe(true) { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    match maybe(false) { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    match early(true) { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    match early(false) { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    match nested(true) { Option::None => { print(0); } Option::Some(x) => { match x { Option::None => { print(1); } Option::Some(v) => { print(v); } } } }
+    match nested(false) { Option::None => { print(0); } Option::Some(x) => { match x { Option::None => { print(1); } Option::Some(v) => { print(v); } } } }
+    print(takes_nested(Option::Some(Option::Some(8))));
+    print(takes_nested(Option::Some(Option::None)));
+    print(keep(6, Option::Some(2)));
+    print(keep(7, Option::None));
+    match wrap(3) { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    match empty_or(true, 4) { Option::None => { print(0); } Option::Some(v) => { print(v); } }
+    match empty_or(false, 5) { Option::None => { print(0); } Option::Some(v) => { print(v); } }
 }

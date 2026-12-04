@@ -46,7 +46,14 @@ impl<'a> Parser<'a> {
         }
         let previous_probe = self.legacy_borrow.field_move_probe;
         self.legacy_borrow.field_move_probe = true;
-        let lowered = self.lower_scalar_body_expression(value, slots);
+        // A bare prelude variant takes its type arguments from the declared
+        // return type: `return Option::None;`.
+        let annotated = self.lower_annotation_enum_construction(value, self.sig.return_type, slots);
+        let lowered = match annotated {
+            Ok(Some(pair)) => Ok(pair),
+            Ok(None) => self.lower_scalar_body_expression(value, slots),
+            Err(error) => Err(error),
+        };
         self.legacy_borrow.field_move_probe = previous_probe;
         let (lowered, ty) = lowered?;
         if let Some(impl_fn_id) = self.sig.impl_fn_id

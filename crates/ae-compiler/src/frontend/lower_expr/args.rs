@@ -233,7 +233,19 @@ impl<'a> Parser<'a> {
             }
             let (value, actual) = match prelowered.get_mut(index).and_then(Option::take) {
                 Some(pair) => pair,
-                None => self.lower_scalar_body_expression(argument, slots)?,
+                None => {
+                    // A bare prelude variant takes its type arguments from the
+                    // parameter's declared enum type: `take(Option::None)`.
+                    let annotated = if matches!(expected, Type::Enum(..)) {
+                        self.lower_annotation_enum_construction(argument, expected, slots)?
+                    } else {
+                        None
+                    };
+                    match annotated {
+                        Some(pair) => pair,
+                        None => self.lower_scalar_body_expression(argument, slots)?,
+                    }
+                }
             };
             // A `&string` parameter is a read-only view: the argument
             // lowers as `Argument::View` and nothing moves (the typed

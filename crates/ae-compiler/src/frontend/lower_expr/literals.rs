@@ -274,7 +274,7 @@ impl<'a> Parser<'a> {
             let (value, actual) = self.coerce_to_fn(raw, raw_ty, *field, &format!("payload {} of '{}::{}'", index + 1, def.name, vname))?;
             if !self.matches_value_type(*field, actual, Some(&argument.range)) {
                 self.seek_scalar_offset(argument.range.end);
-                return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.tables.ctx))));
+                return Err(self.fail(&format!("payload {} of '{}::{}' must be {}", index + 1, def.name, vname, field.name(self.tables.ctx))).with_code("E0212"));
             }
             // An owned field cannot be moved out of its struct into a
             // payload: the struct owns its fields as a whole, and the payload

@@ -1,0 +1,5 @@
+fn takes(n: Option[i64]) -> i64 {
+    match n { Option::None => { return 0; } Option::Some(v) => { return v; } }
+}
+
+fn main() { print(takes(Option::Some("x"))); }
