@@ -443,3 +443,95 @@ fn ae_emit_wat_wasi_exports_start_and_memory() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+const COMBINED_WASI_AE: &str = "\
+struct Point {
+    x: f64,
+    y: f64,
+}
+
+enum Transform {
+    Identity,
+    Scale(f64),
+    Translate(f64, f64),
+}
+
+fn dot_coords(ax: f64, ay: f64, bx: f64, by: f64) -> f64 {
+    return ax * bx + ay * by;
+}
+
+fn transform_offset(kind: i64, a: f64, b: f64) -> f64 {
+    var t: Transform = Transform::Identity;
+    if kind == 1 {
+        t = Transform::Scale(a);
+    } else if kind == 2 {
+        t = Transform::Translate(a, b);
+    }
+    match t {
+        Transform::Identity => { return 1.0; }
+        Transform::Scale(s) => { return s * 2.0; }
+        Transform::Translate(dx, dy) => { return dx + dy; }
+    }
+}
+
+fn evaluate(x: f64, y: f64) -> f64 {
+    let base: Point = Point { x: x, y: y };
+    var factors = [1.0, 2.0, 3.0];
+    factors[1] = transform_offset(1, 2.5, 0.0);
+    let delta: f64 = transform_offset(2, 0.5, 1.5);
+    return dot_coords(base.x, base.y, factors[1], delta) + factors[2];
+}
+
+fn main() {
+    let score: f64 = evaluate(2.0, 4.0);
+    if score > 0.0 {
+        return;
+    }
+}
+";
+
+#[test]
+fn ae_build_target_wasm32_wasi_combined_program_exports_start_and_memory() {
+    let dir = temp_dir("build-wasm32-wasi-combined");
+    let source = dir.join("combined.ae");
+    let out_wasm = dir.join("out.wasm");
+    fs::write(&source, COMBINED_WASI_AE).unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CC", "nonexistent_cc_binary")
+        .arg("build")
+        .arg(&source)
+        .arg("--target=wasm32-wasi")
+        .arg("-o")
+        .arg(&out_wasm)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "ae build --target=wasm32-wasi failed: {stderr}"
+    );
+
+    let bytes = fs::read(&out_wasm).unwrap();
+    assert!(
+        bytes.starts_with(b"\0asm\x01\0\0\0"),
+        "expected WebAssembly 1.0 magic+version header, got: {:?}",
+        &bytes[..bytes.len().min(8)]
+    );
+    let summary = ae_codegen_wasm::validate_wasm_binary(&bytes)
+        .expect("combined wasm32-wasi binary must pass structural validation");
+    assert!(summary.has_memory, "expected linear memory in combined binary");
+    assert!(
+        summary.export_names.iter().any(|n| n == "_start"),
+        "expected `_start` export, got: {:?}",
+        summary.export_names
+    );
+    assert!(
+        summary.export_names.iter().any(|n| n == "memory"),
+        "expected `memory` export, got: {:?}",
+        summary.export_names
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
