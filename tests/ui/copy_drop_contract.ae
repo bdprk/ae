@@ -1,0 +1,15 @@
+// E0302: a direct call to the destructor; only drop glue may invoke it.
+struct Guard {
+    n: i64,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        print(self.n);
+    }
+}
+
+fn main() {
+    let g = Guard { n: 1 };
+    g.drop();
+}

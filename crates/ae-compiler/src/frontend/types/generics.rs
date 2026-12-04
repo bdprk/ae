@@ -166,7 +166,7 @@ impl Parser<'_> {
                         return Err(self.error_at(offset, &format!(
                             "cannot derive Copy for enum '{}': variant '{}' payload of type {} is not Copy",
                             def.name, vname, ty.name(self.tables.ctx),
-                        )));
+                        )).with_code("E0302"));
                     }
                 }
             }
@@ -437,11 +437,11 @@ impl Parser<'_> {
                     return Err(self.error_at(offset, &format!(
                         "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
                         def.name, fname, ty.name(self.tables.ctx),
-                    )));
+                    )).with_code("E0302"));
                 }
             }
             if self.tables.generics.generic_impls.get(&def.name).is_some_and(|imp| imp.methods.iter().any(|m| m.name == "drop")) {
-                return Err(self.error_at(offset, &format!("cannot implement 'drop' for Copy struct '{}'", def.name)));
+                return Err(self.error_at(offset, &format!("cannot implement 'drop' for Copy struct '{}'", def.name)).with_code("E0302"));
             }
         }
         let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "));
