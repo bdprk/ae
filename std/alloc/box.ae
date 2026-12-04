@@ -44,9 +44,12 @@ pub fn box_new[T](val: T) -> Box[T] {
     }
 }
 
-// Read the boxed value. A Copy `T` copies; an owned `T` reads through the
-// slot as a view (fields can never move out of the box).
-pub fn box_get[T](b: &Box[T]) -> T {
+// Read the boxed value by copy. Only a `Copy` payload is admitted: a shallow
+// copy of an owned payload (a string header, a vector or an enum with an
+// owned slot) would hand out a second owner and double-release it. Owned
+// payloads read through `box_slot(&b).deref()` as views (ADR-0245) or move
+// out with `box_take(b)`.
+pub fn box_get[T: Copy](b: &Box[T]) -> T {
     unsafe {
         return b.ptr.deref();
     }

@@ -269,7 +269,7 @@ impl Parser<'_> {
                 if !bound.allows_with_generics(args[index], self.tables.structs, self.tables.enums, self.tables.generics) {
                     return Err(self.error_at(offset, &format!(
                         "type argument '{}' for '{}' does not satisfy '{}'; that constraint allows {}",
-                        args[index].name(self.tables.ctx), def.name, bound.name(), bound.allowed_types())));
+                        args[index].name(self.tables.ctx), def.name, bound.name(), bound.allowed_types())).with_code("E0502"));
                 }
             }
         }

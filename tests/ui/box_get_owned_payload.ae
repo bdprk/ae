@@ -1,0 +1,6 @@
+use "../../std/alloc/box.ae";
+
+fn main() {
+    let b = box_new[string]("hi");
+    print(box_get(&b));
+}

@@ -4,11 +4,13 @@
 // scope exit. The nested struct exercises the recursive natural layout.
 use "../../std/alloc/box.ae";
 
+#[derive(Copy)]
 struct Point {
     x: i64,
     y: i64,
 }
 
+#[derive(Copy)]
 struct Segment {
     start: Point,
     length: i64,
