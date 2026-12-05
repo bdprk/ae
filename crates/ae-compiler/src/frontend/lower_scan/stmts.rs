@@ -414,13 +414,26 @@ impl<'a> Parser<'a> {
                                     // segment's type exists only at lowering, so the
                                     // marks are permissive and the lowering validates
                                     // (scalar read or a further chain).
-                                    if let Some(root) = field_chain_root(expression)
-                                        && expressions.scalar_reads.get(&root.range.start)
-                                            .is_some_and(|id| expressions.generic_call_bindings.contains(id))
-                                        {
-                                            expressions.struct_field_chains.insert(expression.range.start);
-                                            expressions.struct_field_reads.insert(expression.range.start);
+                                    // A match payload binding is the same shape: its
+                                    // type comes from the matched enum's variant
+                                    // (`Option::Some(p) => p.x`), which the lowering
+                                    // knows once the arm declares the binding.
+                                    let pattern_binding = match field_chain_root(expression).map(|root| &root.kind) {
+                                        Some(ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))) => {
+                                            expressions.match_patterns.values().any(|pattern| {
+                                                pattern_binds_name(pattern, name)
+                                            })
                                         }
+                                        _ => false,
+                                    };
+                                    if let Some(root) = field_chain_root(expression)
+                                        && (pattern_binding
+                                            || expressions.scalar_reads.get(&root.range.start)
+                                                .is_some_and(|id| expressions.generic_call_bindings.contains(id)))
+                                    {
+                                        expressions.struct_field_chains.insert(expression.range.start);
+                                        expressions.struct_field_reads.insert(expression.range.start);
+                                    }
                                 }
                             }
                             // A construction of a file-local, non-generic struct joins the

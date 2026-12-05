@@ -202,6 +202,19 @@ impl<'a> Parser<'a> {
                         expressions.vector_definitions.insert(id);
                         expressions.owned_vectors.insert(id);
                     }
+                    // A struct payload binding is a place root for field
+                    // reads (`Option::Some(p) => print(p.x)`): record the
+                    // struct identity so the field gate answers by slot type.
+                    if let Type::Struct(sid) = *ty
+                        && let Some(&id) = expressions.scalar_definitions.get(&subpat.range.start)
+                    {
+                        expressions.struct_definition_names
+                            .entry(id)
+                            .or_insert_with(|| self.tables.structs[sid].name.clone());
+                        if !self.tables.structs[sid].is_copy {
+                            expressions.owned_struct_bindings.insert(id);
+                        }
+                    }
                 }
                 ae_syntax::pattern::PatternKind::Variant { .. } => {
                     self.mark_pattern_vector_bindings(subpat, expressions);

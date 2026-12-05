@@ -278,6 +278,21 @@ pub(super) fn field_chain_is_bare(expression: &ae_syntax::expression::Expression
     matches!(expression.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)))
 }
 
+/// Whether `pattern` (or a nested variant payload pattern) binds `name`.
+/// A payload binding's type comes from the matched enum, so a field read on
+/// it (`Option::Some(p) => p.x`) is admitted permissively and the lowering's
+/// slot table answers the field type.
+pub(super) fn pattern_binds_name(pattern: &ae_syntax::pattern::Pattern, name: &str) -> bool {
+    use ae_syntax::pattern::PatternKind;
+    match &pattern.kind {
+        PatternKind::Binding(bound) => bound == name,
+        PatternKind::Variant { payload: Some(subpatterns), .. } => {
+            subpatterns.iter().any(|subpattern| pattern_binds_name(subpattern, name))
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn receiver_value(expression: &ae_syntax::expression::Expression) -> Option<&ae_syntax::expression::Expression> {
     use ae_syntax::expression::ExpressionKind;
     match &expression.kind {

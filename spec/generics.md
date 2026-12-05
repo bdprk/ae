@@ -26,16 +26,16 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 
 `struct Pair[K, V] { left: K, right: V }` — the declaration produces no layout; only an instantiation (`Pair[string, i64] { left: "a", right: 1 }`) is a concrete struct.
 
-- Type arguments may be any nameable type: scalars, `string`, `vec`, `vec[string]`, `map[string, i64]`, structs, enums, or nested instantiations (`Pair[string, Pair[string, string]]`). This is more lenient than generic enums — enum payloads accept only flat types (no mutable layouts), while struct fields naturally hold nested structs.
+- Type arguments may be any nameable type: scalars, `string`, `vec`, `vec[string]`, `map[string, i64]`, structs, enums, or nested instantiations (`Pair[string, Pair[string, string]]`). Enum payloads accept the same value types (scalars, `string`, vectors, plain and owned structs, nested enums); raw pointers are rejected with E0402.
 - Field access, field assignment, move, and drop rules are the concrete ones per instantiation: an owned field of a local struct with no `Drop` impl may be moved out under the ADR-0250 partial-move rule (the moved field is forfeited in place and disjoint fields stay readable); `p.right = value;` releases the old value first and **owns** the written value afterwards (an owned variable on the right side is consumed); scope exit releases the fields that remain initialized, according to the instantiated types. [R:generics.struct-instantiation]
 - `pub struct Pair[K, V]` imports like any `pub` item; each program supports at most 256 struct types (regular + all instantiations).
 
 ## 4. Generic Enums
 
-`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` — same parameter rules as structs; payloads may be type parameters or fixed flat types. `()` is a valid payload and carries no value, so a variant whose only payload is unit is written without bindings (`Result::Ok =>`); `Result[(), string]` is exactly the `StatusResult` family (ADR-0233). [R:generics.enum-payloads]
+`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` — same parameter rules as structs; payloads may be type parameters or fixed value types (scalars, `string`, vectors, plain and owned structs, nested enums). `()` is a valid payload and carries no value, so a variant whose only payload is unit is written without bindings (`Result::Ok =>`); `Result[(), string]` is exactly the `StatusResult` family (ADR-0233). [R:generics.enum-payloads]
 
 - Construction names the instantiation: `Option[string]::Some("x")`, `Either[string, i64]::Both("n", 3)`.
-- `match` uses the **declaration name** (`Option::Some(v)`); the binding's actual type comes from the matched value (see `spec/patterns.md`).
+- `match` uses the **declaration name** (`Option::Some(v)`); the binding's actual type comes from the matched value (see `spec/patterns.md`). A struct payload binding is a read-only `&Struct` place, so its fields read normally.
 - The predefined `Option[T] { Some(T), None }` and
   `Result[T, E] { Ok(T), Err(E) }` are public to all files. At most 256 enum
   types per program (built-in + fully instantiated), reported at the
@@ -121,5 +121,6 @@ No dedicated E-codes are assigned in this version; move-related rejections reuse
 | G16 | Unknown / duplicate constraint | Rejected at the declaration site |
 | G17 | Unused generic calling missing/unbounded/ambiguous/wrong-arity trait method | Rejected at the declaration site |
 | G18 | Bare `Option`/`Result` variants annotated by binding, struct field, call parameter, or return type | Runs, including nested bare payloads |
+| G19 | Struct payloads in `Option`/`Result`, payload field reads, and owned-struct payload release | Runs; fields read; leak-clean |
 
-See `examples/generic_fn.ae`, `examples/generic_owned.ae`, `examples/generic_borrow.ae`, `examples/generic_impl.ae`, `examples/nested_generics.ae`, `examples/constraints.ae`, `examples/generic_constraints.ae`, `tests/run/generic_impl.ae`, `tests/run/generic_inference_p25.ae`, `tests/run/enum_generic_impls.ae`, `tests/run/nested_generics.ae`, `tests/run/annotated_enum_inference.ae`, `tests/generic_inference_p25.rs`, `tests/generic_trait_check_p25.rs`, and the corresponding `ui` snapshots.
+See `examples/generic_fn.ae`, `examples/generic_owned.ae`, `examples/generic_borrow.ae`, `examples/generic_impl.ae`, `examples/nested_generics.ae`, `examples/constraints.ae`, `examples/generic_constraints.ae`, `tests/run/generic_impl.ae`, `tests/run/generic_inference_p25.ae`, `tests/run/enum_generic_impls.ae`, `tests/run/nested_generics.ae`, `tests/run/annotated_enum_inference.ae`, `tests/run/enum_struct_payloads.ae`, `tests/generic_inference_p25.rs`, `tests/generic_trait_check_p25.rs`, and the corresponding `ui` snapshots.

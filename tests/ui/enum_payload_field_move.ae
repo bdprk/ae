@@ -1,0 +1,5 @@
+struct Named { name: string, n: i64 }
+fn main() {
+    let a: Option[Named] = Option::Some(Named { name: "x", n: 1 });
+    match a { Option::None => { print(0); } Option::Some(p) => { let s = p.name; print(s); } }
+}

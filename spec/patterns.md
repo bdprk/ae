@@ -19,7 +19,7 @@ Status: describes the implemented language (2026-11-26). Wildcard `_` arms/paylo
 enum Shape { Circle(i64), Rect(i64, i64), Empty }
 enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }
 ```
-- Variants carry 0–16 positional payloads; non-generic payload types are limited to `i64`, `bool`, `string`, `vec`, and `vec[string]`. Generic enums may also carry their type parameters. Enums cannot be self-contained — recursive layouts do not exist.
+- Variants carry 0–16 positional payloads. A payload type may be a scalar, `string`, a vector, a plain or owned struct, or a nested enum; raw pointers are rejected (E0402) because the union slot and the pattern-binding path do not agree on a pointer type. Generic enums may also carry their type parameters. Enums cannot be self-contained — recursive layouts do not exist (E0303).
 - Variant names are unique within an enum; enum names conflict with structs, other enums, and built-ins like any top-level name.
 - Enums are owned values: assignment, pass-by-value, and `return` move the entire enum; use after move is rejected at compile time; scope exit, early returns, and jump paths release payloads according to the *current variant*; assigning a new value releases the old payload first. `string` payloads are neither leaked nor double-freed.
 - Enums cannot be `print`ed whole or compared as a whole (`==`/`!=` are rejected on enum-typed operands). [R:patterns.enum-rules]
@@ -31,7 +31,7 @@ Shape::Circle(3)          // positional payloads, count and types must match
 Option[string]::Some("x") // generic instantiation names its type arguments
 Option[i64]::None
 ```
-- The number of payloads must match the declaration; `string` payloads are passed by move.
+- The number of payloads must match the declaration; `string` and owned-struct payloads are passed by move.
 - Generic enums require explicit type arguments; one argument list produces one layout (`Option[string]` is the same type everywhere), different arguments are different types (`Option[string]` and `Option[i64]` are not interchangeable).
 - `::` is shallow on an enum: the name after it decides — a variant name is a variant path; anything else reaches the enum's impl associated functions (ADR-0186).
 
@@ -45,7 +45,7 @@ match at {
 ```
 - The subject must be a **bare enum variable**. Every variant (and nested variant combination) must be covered: missing variants/combinations (`match is not exhaustive: 'Outer::Wrap(Inner::B)' is not handled`), duplicate arms, wrong-enum variants, unreachable arms after `_` or an earlier nested wildcard (`unreachable match arm after wildcard '_'`), and redundant `_` when all cases are already covered (`wildcard '_' is redundant: all variants are already covered`) are rejected.
 - **Wildcards and nested patterns (P2.5.3)**: `_` matches any remaining variant (`_ => { ... }`) or ignores an individual payload (`Color::Custom(r, _)`). Enum payloads can be destructured recursively (`Outer::Wrap(Inner::Val(n))`, `Holder::Full(Option::Some(v))`).
-- **Bindings are read-only**: `i64`/`bool`/`f64` payloads are copied by value; `string` payloads are bound as `string` views; `vec` as `&vec`; `vec[string]` as `&vec[string]`. Directly-bound non-Copy enum payloads (`Outer::Wrap(inner)`) are borrowed for the arm and cannot be moved into a call or returned (`while it is borrowed`), though they can be `match`ed on inside the arm. None can be moved out of the enum.
+- **Bindings are read-only**: `i64`/`bool`/`f64` payloads are copied by value; `string` payloads are bound as `string` views; `vec` as `&vec`; `vec[string]` as `&vec[string]`; a struct payload binds as a read-only `&Struct` place, so `p.x` reads a field but no payload field moves out of the enum. Directly-bound non-Copy enum payloads (`Outer::Wrap(inner)`) are borrowed for the arm and cannot be moved into a call or returned (`while it is borrowed`), though they can be `match`ed on inside the arm. None can be moved out of the enum.
 - Views bound this way follow the view rules (`len`/`contains`/`slice`/`==`/`print`/`+`); borrowed vectors support `len`/indexing/`for-in`/further borrowing.
 - The subject is borrowed for the duration of the `match`: it cannot be moved or reassigned as a whole inside the arms.
 - `break`/`continue` inside an arm apply to the innermost *loop*, not the `match`.
@@ -64,7 +64,7 @@ Propagation requires one of two variant shapes, with fixed variant names and ord
 
 ## 6. Diagnostics Summary
 
-Exhaustiveness, duplicate arms, unknown variants, wrong subject shape, whole-enum `print`/comparison, moved-subject use, and payload move-out attempts are compile-time rejections; the human-readable messages are not stable identifiers and no dedicated E-codes are assigned in this version (move-related rejections reuse E0102, see `spec/diagnostics.md`).
+Exhaustiveness, duplicate arms, unknown variants, wrong subject shape, and unreachable arms are compile-time rejections with E0401; a raw-pointer payload is E0402; a payload move-out attempt reuses the move/borrow codes (E0102/E0106). The human-readable messages are not stable identifiers (see `spec/diagnostics.md`).
 
 ## 7. Test Matrix
 

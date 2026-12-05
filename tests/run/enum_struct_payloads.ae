@@ -1,0 +1,35 @@
+// covers: R:generics.enum-payloads
+// A prelude enum's payload may be any value type, including a file-local
+// struct: construction and match payload bindings carry the struct type, and
+// a payload binding's fields read through the normal field surface.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn describe(o: Option[Point]) -> i64 {
+    match o {
+        Option::None => { return 0; }
+        Option::Some(p) => { return p.x + p.y; }
+    }
+}
+
+fn main() {
+    let a: Option[Point] = Option::Some(Point { x: 3, y: 4 });
+    print(describe(a));
+    let b: Result[Point, string] = Result::Ok(Point { x: 5, y: 6 });
+    match b {
+        Result::Ok(p) => { print(p.x * p.y); }
+        Result::Err(e) => { print(e); }
+    }
+    let c: Result[string, Point] = Result::Err(Point { x: 7, y: 8 });
+    match c {
+        Result::Ok(s) => { print(s); }
+        Result::Err(p) => { print(p.x + p.y); }
+    }
+    let d: Option[Point] = Option::Some(Point { x: 9, y: 10 });
+    match d {
+        Option::None => { print(0); }
+        Option::Some(p) => { print(p.x); print(p.y); }
+    }
+}
