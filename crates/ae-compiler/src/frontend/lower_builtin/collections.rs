@@ -178,13 +178,14 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::Bool))
                 }
-                "map_new" | "f64map_new" | "strmap_new" | "imap_new" | "istrmap_new" => {
+                "map_new" | "f64map_new" | "strmap_new" | "imap_new" | "istrmap_new" | "imapf_new" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     let (kind, key_ty, val_ty) = match name {
                         "f64map_new" => (MapKind::Float, Type::String, Type::Float(FloatTy::F64)),
                         "strmap_new" => (MapKind::Str, Type::String, Type::String),
                         "imap_new" => (MapKind::IInt, Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
                         "istrmap_new" => (MapKind::IStr, Type::Int(IntTy::I64), Type::String),
+                        "imapf_new" => (MapKind::IFloat, Type::Int(IntTy::I64), Type::Float(FloatTy::F64)),
                         _ => (MapKind::Int, Type::String, Type::Int(IntTy::I64)),
                     };
                     let ty = Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty));
@@ -286,7 +287,7 @@ impl<'a> Parser<'a> {
                         // runtime makes; ReadResult is the same
                         // Result[string, string] shape read_file returns.
                         "map_get" if matches!(kind, MapKind::Str | MapKind::IStr) => self.prelude_type("ReadResult"),
-                        "map_get" => self.prelude_type(if kind == MapKind::Float { "FloatResult" } else { "IntResult" }),
+                        "map_get" => self.prelude_type(if matches!(kind, MapKind::Float | MapKind::IFloat) { "FloatResult" } else { "IntResult" }),
                         _ => Type::Bool,
                     };
                     let value = match name {

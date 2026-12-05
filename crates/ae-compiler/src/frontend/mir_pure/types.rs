@@ -429,6 +429,7 @@ pub(super) fn map_kind_ty(kind: &MapKind, ctx: &CompileContext) -> TyKind {
         MapKind::Str => (Type::String, Type::String),
         MapKind::IInt => (Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
         MapKind::IStr => (Type::Int(IntTy::I64), Type::String),
+        MapKind::IFloat => (Type::Int(IntTy::I64), Type::Float(FloatTy::F64)),
     };
     TyKind::MapOf(ctx.find_map_types(key, value).unwrap_or(0))
 }

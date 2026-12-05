@@ -1590,6 +1590,19 @@ static void ae_imaps_forfeit(ae_imaps *m) {
     m->len = 0;
     m->used = 0;
 }
+static AE_FLOAT_RESULT ae_imapf_get(const ae_imap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    int64_t bits = 0;
+    if (!ae_imap_lookup(m, key, &bits)) {
+        ae_string reason = { (char *)ae_missing_key_text, (int64_t)(sizeof ae_missing_key_text - 1) };
+        AE_FLOAT_RESULT out = { AE_FLOAT_ERR, { .v1 = { reason } } };
+        return out;
+    }
+    double value = 0.0;
+    memcpy(&value, &bits, sizeof value);
+    AE_FLOAT_RESULT out = { AE_FLOAT_OK, { .v0 = { value } } };
+    return out;
+}
 static ae_strvec ae_imaps_values(const ae_imaps *m, size_t line, size_t column) {
     ae_strvec out;
     out.len = 0;

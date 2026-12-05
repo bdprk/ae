@@ -266,6 +266,7 @@ def run():
         ("tests/run/vector_of_maps.ae", b"2\n1\nx\n1\ny", True),
         # A vector literal of empty maps releases each map header at scope exit.
         ("tests/run/vector_map_literal.ae", b"2\n0", True),
+        ("tests/run/int_float_map.ae", b"2\n1.5\nfalse\n3.0\n1\n2\n1.5\n3.0\ntrue", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned

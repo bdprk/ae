@@ -166,9 +166,6 @@ impl Parser<'_> {
                     "string" => Type::String,
                     _ => return Err(self.fail("map values must be i64, f64 or string")),
                 };
-                if matches!(key_ty, Type::Int(_)) && matches!(val_ty, Type::Float(_)) {
-                    return Err(self.fail("map values must be i64 or string when the key is i64"));
-                }
                 Ok(Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty)))
             }
             other => {

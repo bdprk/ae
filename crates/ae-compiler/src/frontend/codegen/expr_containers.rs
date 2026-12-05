@@ -137,6 +137,7 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapKind::Int => ("ae_map", "ae_map_new", Type::String, Type::Int(IntTy::I64)),
                 MapKind::IInt => ("ae_imap", "ae_imap_new", Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
                 MapKind::IStr => ("ae_imaps", "ae_imaps_new", Type::Int(IntTy::I64), Type::String),
+                MapKind::IFloat => ("ae_imapf", "ae_imapf_new", Type::Int(IntTy::I64), Type::Float(FloatTy::F64)),
             };
             let ty = Type::MapOf(ctx.find_map_types(key_ty, val_ty).expect("pre-interned map types"));
             out.push_str(&format!("    {c_ty} t{id} = {new_fn}({line}, {col});\n"));
@@ -153,6 +154,7 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapKind::Int => "ae_map_get",
                 MapKind::IInt => "ae_imap_get",
                 MapKind::IStr => "ae_imaps_get",
+                MapKind::IFloat => "ae_imapf_get",
             };
             // A borrow-typed place already is the pointer (ADR-0245); a
             // value place takes the address. An unbound deref chain lowers
@@ -230,6 +232,7 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapKind::Float => ("ae_gvec", Type::Float(FloatTy::F64)),
                 MapKind::Str | MapKind::IStr => ("ae_strvec", Type::String),
                 MapKind::Int | MapKind::IInt => ("ae_gvec", Type::Int(IntTy::I64)),
+                MapKind::IFloat => ("ae_gvec", Type::Float(FloatTy::F64)),
             };
             out.push_str(&format!("    {c_ty} t{id} = {values_fn}({recv}, {line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty: vector_type(ctx, elem), owned: true, moves: Vec::new(), materialized: true }
@@ -254,7 +257,9 @@ fn emit_map_inc_expr(
         let id = *next; *next += 1;
         // The reader rejects map_inc on a string-valued map, so only the
         // two additive families reach the emitter.
-        let (inc_fn, c_ty, ty) = if place.f64_value() {
+        let (inc_fn, c_ty, ty) = if place.kind() == MapKind::IFloat {
+            ("ae_imapf_inc_f64", "double", Type::Float(FloatTy::F64))
+        } else if place.f64_value() {
             ("ae_mapf_inc", "double", Type::Float(FloatTy::F64))
         } else if place.kind() == MapKind::IInt {
             ("ae_imap_inc", "int64_t", Type::Int(IntTy::I64))

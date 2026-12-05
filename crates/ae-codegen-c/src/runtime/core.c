@@ -2066,6 +2066,42 @@ static inline ae_imaps ae_imaps_take(ae_imaps *m) {
     m->used = 0;
     return out;
 }
+
+// The i64-keyed f64 map is the i64-key table with IEEE-754 bits in the value
+// slot; these wrappers are the names the pure backend's family dispatch uses.
+typedef ae_imap ae_imapf;
+static inline ae_imapf ae_imapf_new(void) { return ae_imap_new(); }
+static inline void ae_imapf_put(ae_imapf *m, int64_t key, int64_t bits) { ae_imap_put(m, key, bits); }
+static inline bool ae_imapf_lookup(const ae_imapf *m, int64_t key, int64_t *out) { return ae_imap_lookup(m, key, out); }
+static inline double ae_imapf_inc_f64(ae_imapf *m, int64_t key, double delta) {
+    int64_t bits = 0;
+    double current = 0.0;
+    if (ae_imap_lookup(m, key, &bits)) memcpy(&current, &bits, sizeof current);
+    current += delta;
+    memcpy(&bits, &current, sizeof bits);
+    ae_imap_put(m, key, bits);
+    return current;
+}
+static inline ae_vec ae_imapf_keys(const ae_imapf *m) { return ae_imap_keys(m); }
+static inline ae_vec ae_imapf_values_f64(const ae_imapf *m) {
+    ae_vec out = ae_vec_new((int64_t)sizeof(double), NULL);
+    ae_vec keys = ae_imap_keys(m);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t bits = 0;
+        double value = 0.0;
+        const int64_t key = *(const int64_t *)ae_vec_at(&keys, i, 0, 0);
+        if (ae_imap_lookup(m, key, &bits)) memcpy(&value, &bits, sizeof value);
+        ae_vec_push(&out, &value);
+    }
+    ae_vec_release(&keys);
+    return out;
+}
+static inline bool ae_imapf_has(const ae_imapf *m, int64_t key) { return ae_imap_has(m, key); }
+static inline bool ae_imapf_remove(ae_imapf *m, int64_t key) { return ae_imap_remove(m, key); }
+static inline int64_t ae_imapf_len(const ae_imapf *m) { return ae_imap_len(m); }
+static inline void ae_imapf_release(ae_imapf *m) { ae_imap_release(m); }
+static inline ae_imapf ae_imapf_take(ae_imapf *m) { return ae_imap_take(m); }
+static inline void ae_imapf_release_elem(void *p) { ae_imapf_release((ae_imapf *)p); }
 static inline void ae_imaps_release_elem(void *p) { ae_imaps_release((ae_imaps *)p); }
 
 static inline ae_vec ae_imap_values(const ae_imap *m) {

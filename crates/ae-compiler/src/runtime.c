@@ -2123,6 +2123,46 @@ static void ae_imap_forfeit(ae_imap *m) {
     m->used = 0;
 }
 
+// ---- Hash map: i64 keys -> f64 values ---------------------------------------
+// The i64-key table with IEEE-754 doubles stored as their 64-bit image in the
+// shared int64 slot; the get/values wrappers convert back on the way out.
+typedef ae_imap ae_imapf;
+static ae_imapf ae_imapf_new(size_t line, size_t column) { return ae_imap_new(line, column); }
+static void ae_imapf_put(ae_imapf *m, int64_t key, double value, size_t line, size_t column) {
+    int64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    ae_imap_put(m, key, bits, line, column);
+}
+static double ae_imapf_inc_f64(ae_imapf *m, int64_t key, double delta, size_t line, size_t column) {
+    int64_t bits = 0;
+    double current = 0.0;
+    if (ae_imap_lookup(m, key, &bits)) memcpy(&current, &bits, sizeof current);
+    current += delta;
+    memcpy(&bits, &current, sizeof bits);
+    ae_imap_put(m, key, bits, line, column);
+    return current;
+}
+static ae_gvec ae_imapf_values_f64(const ae_imapf *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(double), NULL, line, column);
+    ae_gvec keys = ae_imap_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t bits = 0;
+        double value = 0.0;
+        const int64_t key = *(const int64_t *)ae_gvec_at(&keys, i, line, column);
+        if (ae_imap_lookup(m, key, &bits)) memcpy(&value, &bits, sizeof value);
+        ae_gvec_push(&out, &value, line, column);
+    }
+    ae_gvec_release(&keys);
+    return out;
+}
+static ae_gvec ae_imapf_keys(const ae_imapf *m, size_t line, size_t column) { return ae_imap_keys(m, line, column); }
+static bool ae_imapf_has(const ae_imapf *m, int64_t key, size_t line, size_t column) { return ae_imap_has(m, key, line, column); }
+static bool ae_imapf_remove(ae_imapf *m, int64_t key, size_t line, size_t column) { return ae_imap_remove(m, key, line, column); }
+static int64_t ae_imapf_len(const ae_imapf *m, size_t line, size_t column) { return ae_imap_len(m, line, column); }
+static ae_gvec ae_imapf_values(const ae_imapf *m, size_t line, size_t column) { return ae_imapf_values_f64(m, line, column); }
+static void ae_imapf_release(ae_imapf *m) { ae_imap_release(m); }
+static void ae_imapf_forfeit(ae_imapf *m) { ae_imap_forfeit(m); }
+
 // unit: ae_thread_entry_fn
 // ---- Threads (ADR-0214) ------------------------------------------------------
 // One spelling per primitive: spawn runs a void fn(void *ctx) on an operating

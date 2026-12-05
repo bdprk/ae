@@ -1,0 +1,17 @@
+// covers: R:generics.containers
+// An i64-keyed f64 map: construction, get/has/inc, numeric key order,
+// value iteration and removal use the same builtin surface.
+fn main() {
+    var m: map[i64, f64] = imapf_new();
+    m[1] = 1.5;
+    m[2] = 2.5;
+    print(len(m));
+    match map_get(m, 1) { FloatResult::Ok(v) => { print(v); } FloatResult::Err(e) => { print(e); } }
+    print(map_has(m, 3));
+    print(map_inc(m, 2, 0.5));
+    let ks = keys(m);
+    for k in ks { print(k); }
+    let vs = map_values(m);
+    for v in vs { print(v); }
+    print(map_remove(m, 1));
+}

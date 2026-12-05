@@ -67,6 +67,8 @@ enum Val {
     // returning i64 values instead of strings.
     IMap(HashMap<String, i64>),
     IMapS(HashMap<String, String>),
+    // An i64-keyed f64 map: the same decimal-key stand-in, float values.
+    IMapF(HashMap<String, f64>),
     Tokens { base: Rc<str>, sep: Rc<str> },
     Struct(#[allow(dead_code)] usize, HashMap<String, Val>),
     Enum(#[allow(dead_code)] usize, usize, Vec<Val>),
@@ -193,5 +195,6 @@ enum MapVal<'a> {
     MapS(&'a mut HashMap<String, String>),
     IMapI(&'a mut HashMap<String, i64>),
     IMapS(&'a mut HashMap<String, String>),
+    IMapF(&'a mut HashMap<String, f64>),
     Missing,
 }
