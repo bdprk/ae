@@ -335,6 +335,17 @@ fn map_place_operand(place: &MapPlace, bindings: &mut Vec<MirBinding>, lowering:
     match place {
         MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => MirOperand::Place(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))),
         MapPlace::Field(id, name, kind) | MapPlace::FieldPtr(id, name, kind) => MirOperand::Place(MirPlace::Field(Box::new(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))), name.clone(), map_kind_type(kind, lowering.ctx))),
+        // A nested map field: the legacy MIR projection keeps only the field
+        // names (the C emitter renders the chain), with the map type on the
+        // final step.
+        MapPlace::FieldPath(id, path, _, kind) => {
+            let map_ty = map_kind_type(kind, lowering.ctx);
+            let mut place = MirPlace::Local(*id, map_ty);
+            for name in path {
+                place = MirPlace::Field(Box::new(place), name.clone(), map_ty);
+            }
+            MirOperand::Place(place)
+        }
         // An unbound deref chain (ADR-0245 rung 5): the deref expression
         // lowers as the operand (its own intrinsic renders the borrow).
         MapPlace::Pointer(expr, _) => lower_operand(expr, bindings, lowering),

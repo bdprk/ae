@@ -384,6 +384,7 @@ impl<'a> TreePrinter<'a> {
         match place {
             MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => format!("v{}[{}]", id, kind.label()),
             MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => format!("v{}.{}[{}]", id, fname, kind.label()),
+            MapPlace::FieldPath(id, path, _, kind) => format!("v{}.{}[{}]", id, path.join("."), kind.label()),
             MapPlace::Pointer(..) => "*map".to_owned(),
         }
     }

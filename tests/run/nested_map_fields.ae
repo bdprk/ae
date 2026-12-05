@@ -1,0 +1,48 @@
+// covers: R:generics.containers
+// Map places follow a nested struct field chain: stores, reads, has/len and
+// borrowed receivers all resolve the path (`t.mid.leaf.counts`, including
+// through `&self`/`&mut self` methods).
+struct Leaf {
+    counts: map[i64, i64],
+}
+
+struct Mid {
+    leaf: Leaf,
+}
+
+struct Outer {
+    inner: Mid,
+    names: map[string, i64],
+}
+
+impl Outer {
+    fn fill(&mut self) -> i64 {
+        self.inner.leaf.counts[1] = 10;
+        self.inner.leaf.counts[2] = 20;
+        self.names["a"] = 7;
+        return 0;
+    }
+    fn count(&self) -> i64 {
+        return len(self.inner.leaf.counts) + len(self.names);
+    }
+    fn name(&self, key: &string) -> i64 {
+        match map_get(self.names, key) {
+            IntResult::Ok(v) => { return v; }
+            IntResult::Err(e) => { return -1; }
+        }
+    }
+}
+
+fn main() {
+    var o = Outer { inner: Mid { leaf: Leaf { counts: imap_new() } }, names: map_new() };
+    print(o.fill());
+    print(o.count());
+    print(o.name("a"));
+    print(o.name("zzz"));
+    match map_get(o.inner.leaf.counts, 2) {
+        IntResult::Ok(v) => { print(v); }
+        IntResult::Err(e) => { print(e); }
+    }
+    print(map_has(o.inner.leaf.counts, 9));
+    print(map_has(o.names, "a"));
+}

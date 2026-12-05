@@ -142,7 +142,7 @@ impl MapKind {
 // the local's C form is the `const ae_map *` pointer, so the map calls take
 // it bare instead of by address).
 #[derive(Debug, Clone)]
-pub(in crate::frontend) enum MapPlace { Var(usize, MapKind), Field(usize, String, MapKind), FieldPtr(usize, String, MapKind), VarBorrow(usize, MapKind), Pointer(Box<Expr>, MapKind) }
+pub(in crate::frontend) enum MapPlace { Var(usize, MapKind), Field(usize, String, MapKind), FieldPtr(usize, String, MapKind), VarBorrow(usize, MapKind), Pointer(Box<Expr>, MapKind), FieldPath(usize, Vec<String>, bool, MapKind) }
 impl MapPlace {
     pub(in crate::frontend) fn text(&self) -> String {
         match self {
@@ -151,6 +151,12 @@ impl MapPlace {
             // A `&mut self` receiver is the C pointer: field access goes
             // through `->`.
             MapPlace::FieldPtr(id, name, _) => format!("v{id}->{name}"),
+            // A nested field chain: `v{id}.a.b.c`, or `v{id}->a.b.c` through a
+            // borrowed receiver.
+            MapPlace::FieldPath(id, path, pointer_root, _) => {
+                let sep = if *pointer_root { "->" } else { "." };
+                format!("v{id}{sep}{}", path.join("."))
+            }
             // The pointer form renders through the emitter (its C text is a
             // materialized temp); the call sites branch before calling this.
             MapPlace::Pointer(..) => String::new(),
@@ -163,17 +169,17 @@ impl MapPlace {
     }
     pub(in crate::frontend) fn slot(&self) -> usize {
         match self {
-            MapPlace::Var(id, _) | MapPlace::Field(id, _, _) | MapPlace::FieldPtr(id, _, _) | MapPlace::VarBorrow(id, _) => *id,
+            MapPlace::Var(id, _) | MapPlace::Field(id, _, _) | MapPlace::FieldPtr(id, _, _) | MapPlace::VarBorrow(id, _) | MapPlace::FieldPath(id, _, _, _) => *id,
             MapPlace::Pointer(..) => usize::MAX,
         }
     }
     pub(in crate::frontend) fn f64_value(&self) -> bool {
-        matches!(self, MapPlace::Var(_, MapKind::Float) | MapPlace::Field(_, _, MapKind::Float) | MapPlace::FieldPtr(_, _, MapKind::Float) | MapPlace::VarBorrow(_, MapKind::Float) | MapPlace::Pointer(_, MapKind::Float))
+        matches!(self, MapPlace::Var(_, MapKind::Float) | MapPlace::Field(_, _, MapKind::Float) | MapPlace::FieldPtr(_, _, MapKind::Float) | MapPlace::VarBorrow(_, MapKind::Float) | MapPlace::Pointer(_, MapKind::Float) | MapPlace::FieldPath(_, _, _, MapKind::Float))
     }
     /// The stored value kind; the C call sites select their family from it.
     pub(in crate::frontend) fn kind(&self) -> MapKind {
         match self {
-            MapPlace::Var(_, kind) | MapPlace::Field(_, _, kind) | MapPlace::FieldPtr(_, _, kind) | MapPlace::VarBorrow(_, kind) | MapPlace::Pointer(_, kind) => *kind,
+            MapPlace::Var(_, kind) | MapPlace::Field(_, _, kind) | MapPlace::FieldPtr(_, _, kind) | MapPlace::VarBorrow(_, kind) | MapPlace::Pointer(_, kind) | MapPlace::FieldPath(_, _, _, kind) => *kind,
         }
     }
     /// Whether the map holds string values (the `ae_maps`/`ae_imaps` families).

@@ -253,6 +253,9 @@ def run():
         # A field read on a nested vector element moves nothing; the nested
         # headers release at scope exit.
         ("tests/run/nested_vector_fields.ae", b"1\n4\n6", True),
+        # Nested map fields release their headers and values at scope exit,
+        # including maps reached through borrowed receivers.
+        ("tests/run/nested_map_fields.ae", b"0\n3\n7\n-1\n20\nfalse\ntrue", True),
         # An i64-keyed map releases its slot array and its string values at
         # scope exit; the moved map releases exactly once.
         ("tests/run/int_keyed_map.ae", b"30\n2\ntrue\nfalse\n3\ntrue\n3\n5\n30\n3\nseven\n2\n7\ntwo", True),

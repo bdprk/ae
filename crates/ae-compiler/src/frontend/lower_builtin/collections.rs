@@ -226,17 +226,13 @@ impl<'a> Parser<'a> {
                         // ADR-0245 rung 5): the expression travels to the
                         // emitters, which materialize the borrow pointer.
                         (_, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind),
-                        (Expr::Field(base, fname, t), _) if matches!(*t, Type::MapOf(_)) => match **base {
-                            // A `&self`/`&mut self` receiver's C form is
-                            // the struct pointer: its field access goes
-                            // through `->`.
-                            Expr::Variable(id, Type::StructMut(_) | Type::StructRef(_), ..) => MapPlace::FieldPtr(id, fname.clone(), kind),
-                            Expr::Variable(id, ..) => MapPlace::Field(id, fname.clone(), kind),
-                            _ => {
+                        (Expr::Field(..), _) if matches!(map_ty, Type::MapOf(_)) => {
+                            let Some(place) = map_field_place(&map, kind) else {
                                 self.seek_scalar_offset(arguments[0].range.end);
                                 return Err(self.fail(&format!("{name} needs a map variable or a field of one")));
-                            }
-                        },
+                            };
+                            place
+                        }
                         _ => {
                             self.seek_scalar_offset(arguments[0].range.end);
                             return Err(self.fail(&format!("{name} expects a map variable or a field of one")));
@@ -304,5 +300,39 @@ impl<'a> Parser<'a> {
             _ => return Ok(None),
         };
         Ok(Some(result?))
+    }
+}
+
+/// The map place a field chain names: one field keeps `Field`/`FieldPtr`, a
+/// deeper chain (`a.m.counts`) becomes a `FieldPath` whose C text joins the
+/// names. A borrowed root (`&self`/`&mut self`, a `&Struct` parameter) uses
+/// `->` for the first hop.
+fn map_field_place(expr: &Expr, kind: MapKind) -> Option<MapPlace> {
+    let mut names = Vec::new();
+    let mut current = expr;
+    loop {
+        match current {
+            Expr::Field(base, name, _) => {
+                names.push(name.clone());
+                current = base.as_ref();
+            }
+            Expr::Variable(id, ty, ..) => {
+                if names.is_empty() {
+                    return None;
+                }
+                names.reverse();
+                let pointer_root = matches!(*ty, Type::StructMut(_) | Type::StructRef(_));
+                if names.len() == 1 {
+                    let name = names.pop().expect("one field");
+                    return Some(if pointer_root {
+                        MapPlace::FieldPtr(*id, name, kind)
+                    } else {
+                        MapPlace::Field(*id, name, kind)
+                    });
+                }
+                return Some(MapPlace::FieldPath(*id, names, pointer_root, kind));
+            }
+            _ => return None,
+        }
     }
 }

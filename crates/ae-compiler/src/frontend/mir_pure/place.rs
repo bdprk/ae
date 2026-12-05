@@ -277,6 +277,28 @@ impl PureMirBuilder<'_> {
                 }
                 Operand::Copy(p)
             }
+            // A nested map field (`a.m.counts`): project every struct field
+            // from the root, starting with a deref when the root is a borrow.
+            MapPlace::FieldPath(id, path, _, kind) => {
+                let ty = map_kind_ty(kind, self.ctx);
+                let (local, mut current) = self.ensure_var(*id, ty);
+                let mut p = Place::from_local(local);
+                if let TyKind::StructRef(sid) | TyKind::StructMut(sid) = current {
+                    p.projection.push(ProjectionElem::Deref);
+                    current = TyKind::Struct(sid);
+                }
+                for fname in path {
+                    let TyKind::Struct(sid) = current else { break };
+                    p.projection
+                        .push(ProjectionElem::Field(self.resolve_field_index(sid, fname)));
+                    current = self
+                        .structs
+                        .get(sid)
+                        .and_then(|def| def.fields.iter().find(|(n, _)| n == fname).map(|(_, ty)| *ty))
+                        .unwrap_or(TyKind::Unit);
+                }
+                Operand::Copy(p)
+            }
         }
     }
 
