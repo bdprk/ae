@@ -82,7 +82,7 @@ pub(super) fn specialize_result_variants(def: &GenericEnum, args: &[Type; 2]) ->
         let fields = fields.iter().map(|payload| match payload {
             Payload::Param(index) => args[*index],
             Payload::Concrete(ty) => *ty,
-            Payload::Nested(_) | Payload::PointerParam { .. } => unreachable!("the prelude Result has no nested payloads"),
+            Payload::Nested(_) | Payload::Vector(_) | Payload::PointerParam { .. } => unreachable!("the prelude Result has no nested payloads"),
         }).collect();
         (name.clone(), fields)
     }).collect()

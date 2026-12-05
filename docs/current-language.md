@@ -453,7 +453,7 @@ Enums are owned values: assignment, pass-by-value, and `return` move the entire 
 
 ## Generic Enums and `Option[T]`
 
-`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` declares a generic enum: type parameters are written as `[T, U]` after the name, limited to single uppercase letters (`T`, `U`, `K`, `V`), with a maximum of 8. Payload types can be type parameters or fixed types. Generic **declarations** do not generate any layout; only instantiation does.
+`enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }` declares a generic enum: type parameters are written as `[T, U]` after the name, limited to single uppercase letters (`T`, `U`, `K`, `V`), with a maximum of 8. Payload types can be type parameters or fixed types, including `Vec[T]` (`enum Bag[T] { Empty, Full(Vec[T]) }`). Generic **declarations** do not generate any layout; only instantiation does.
 
 When using, type arguments must be specified: `Option[string]::Some("x")`, `Option[i64]::None`, `Either[string, i64]::Both("n", 3)`. Type arguments are limited to `i64`, `bool`, `string`, `vec`, and `vec[string]`—consistent with payload limitations, thus preventing recursive layouts. **A single argument list produces only one layout** (e.g., `Option[string]` is the same type everywhere and can be freely assigned, passed, or returned); different arguments result in different types (e.g., `Option[string]` and `Option[i64]` are not interchangeable, as their `Some` payload types differ).
 
@@ -465,7 +465,7 @@ Each program supports a maximum of 256 enum types (including built-in and fully 
 
 ## Generic Structs
 
-`struct Pair[K, V] { left: K, right: V }` declares a generic struct. The type parameter rules are identical to those of generic enums (single uppercase letter, maximum of 8, no duplicates). The declaration itself does not produce a layout; a concrete struct type is produced only upon instantiation, such as `Pair[string, i64] { left: "a", right: 1 }`.
+`struct Pair[K, V] { left: K, right: V }` declares a generic struct. The type parameter rules are identical to those of generic enums (single uppercase letter, maximum of 8, no duplicates). The declaration itself does not produce a layout; a concrete struct type is produced only upon instantiation, such as `Pair[string, i64] { left: "a", right: 1 }`. A generic declaration may store a `Vec[T]` field (`struct Wrap[T] { items: Vec[T] }`) or a `Vec[T]` enum payload (`enum Bag[T] { Empty, Full(Vec[T]) }`); the concrete vector family is interned per instantiation.
 
 - The same argument list produces only a single layout: `Pair[string, i64]` is the same type everywhere, can be assigned to each other, and can be passed to functions as the same parameter type. `Pair[i64, i64]` is a different type, and mixing them will result in a type mismatch error at the call site.
 - Type arguments can be any nameable type: `i64`, `bool`, `string`, `vec`, `vec[string]`, `map[string, i64]`, another struct, an enum, or an instantiated generic (`Pair[string, Pair[string, string]]`). This is more lenient than generic enums—enum payloads only accept flat types because enums lack mutable layouts, whereas struct fields naturally allow nested structs.

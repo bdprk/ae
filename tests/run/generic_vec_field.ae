@@ -1,0 +1,31 @@
+// covers: R:generics.struct-instantiation
+// A generic declaration may store a Vec[T] field or a Vec[T] enum payload;
+// the concrete vector family is interned per instantiation.
+struct Wrap[T] {
+    items: Vec[T],
+}
+
+impl Wrap[T] {
+    fn len_of(&self) -> i64 {
+        return len(self.items);
+    }
+}
+
+enum Bag[T] {
+    Empty,
+    Full(Vec[T]),
+}
+
+fn main() {
+    var w: Wrap[i64] = Wrap[i64] { items: Vec[1, 2] };
+    print(len(w.items));
+    push(w.items, 3);
+    print(w.len_of());
+    let s: Wrap[string] = Wrap[string] { items: Vec["a", "b"] };
+    print(len(s.items));
+    let b: Bag[i64] = Bag[i64]::Full(Vec[4, 5, 6]);
+    match b {
+        Bag::Empty => { print(0); }
+        Bag::Full(v) => { print(len(v)); }
+    }
+}
