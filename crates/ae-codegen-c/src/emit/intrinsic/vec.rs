@@ -8,8 +8,8 @@ use ae_ty::{FloatTy, IntTy, TyKind};
 
 use super::IntrinsicCall;
 use crate::emit::expr::{
-    emit_operand, emit_owned_operand, emit_place, finish_value, slice_operand,
-    slice_view_of_place, string_temp_releases, vector_operand,
+    emit_operand, emit_owned_operand, emit_place, finish_value, map_family,
+    slice_operand, slice_view_of_place, string_temp_releases, vector_operand,
 };
 use crate::CodegenError;
 use crate::types::ModuleTypes;
@@ -230,6 +230,9 @@ pub(super) fn emit(
                     format!("((void *){access})")
                 }
                 (Some(TyKind::VectorRef(_)), _) => format!("((ae_vec *){access})"),
+                (Some(TyKind::MapRef(id)), TyKind::MapOf(_)) => {
+                    format!("(({} *){access})", map_family(types, id))
+                }
                 // A by-value read of a nested vector is a header copy used
                 // by a read-only consumer (len/slice); the outer vector keeps
                 // the storage and its release stays the only one.
@@ -335,6 +338,9 @@ pub(super) fn emit(
                     format!("((void *){access})")
                 }
                 (Some(TyKind::VectorRef(_)), _) => format!("((ae_vec *){access})"),
+                (Some(TyKind::MapRef(id)), TyKind::MapOf(_)) => {
+                    format!("(({} *){access})", map_family(types, id))
+                }
                 (Some(TyKind::Vector(_)), TyKind::Vector(_)) => {
                     format!("(*((ae_vec *){access}))")
                 }

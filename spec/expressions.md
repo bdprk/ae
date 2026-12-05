@@ -241,8 +241,9 @@ Rules:
   expected type (annotation, parameter, return, struct field, enum payload)
   supplies one.
 - Elements may be scalars, `bool`, `char`, function/raw-pointer values,
-  `#[derive(Copy)]` structs/enums, owned structs, `string`, or nested vectors
-  (`vec[vec]`, `vec[vec[f64]]`). Owned enum elements are not supported.
+  `#[derive(Copy)]` structs/enums, owned structs, owned maps, `string`, or
+  nested vectors (`vec[vec]`, `vec[vec[f64]]`). Owned enum elements are not
+  supported.
 - An owned element is moved into the vector; a string literal is an owned
   element; a string view is copied in. `v[i]` of an owned element is a
   read-only view, not a movable place. A chained index reads a nested

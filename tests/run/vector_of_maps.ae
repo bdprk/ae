@@ -1,0 +1,19 @@
+// covers: R:generics.containers
+// A vector whose elements are owned maps: push moves each map into the
+// generic vector, for-in binds the element as a read-only map view, and
+// scope exit releases every map header exactly once.
+fn main() {
+    var v: Vec[map[string, i64]] = vec[];
+    var a = map_new();
+    a["x"] = 1;
+    push(v, a);
+    var b = map_new();
+    b["y"] = 2;
+    push(v, b);
+    print(len(v));
+    for m in v {
+        print(len(m));
+        let ks = keys(m);
+        for k in ks { print(k); }
+    }
+}

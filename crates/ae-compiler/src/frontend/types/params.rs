@@ -58,13 +58,13 @@ impl Parser<'_> {
     }
 
     /// A `vec[T]` element may be a string (its own family), any Copy value
-    /// type, an owned struct (stored by value, released through the drop
-    /// hook), or a nested vector (ADR-0235 slices 4-5). Owned enums wait for
-    /// an opaque enum view shape.
+    /// type, an owned struct or map (stored by value, released through the
+    /// drop hook), or a nested vector (ADR-0235 slices 4-5). Owned enums wait
+    /// for an opaque enum view shape.
     pub(in crate::frontend) fn is_vector_element_type(&self, ty: Type) -> bool {
         ty == Type::String
             || self.is_array_element_type(ty)
-            || matches!(ty, Type::Vector(_))
+            || matches!(ty, Type::Vector(_) | Type::MapOf(_))
             || matches!(ty, Type::Struct(sid) if !self.tables.structs[sid].is_copy)
     }
 

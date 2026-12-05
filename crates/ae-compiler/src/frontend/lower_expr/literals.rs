@@ -359,6 +359,7 @@ pub(in crate::frontend) fn vector_element_read_type(element: Type, structs: &[St
     match element {
         Type::String => Type::StrView,
         Type::Vector(inner) => Type::VectorRef(inner),
+        Type::MapOf(id) => Type::MapRef(id),
         Type::Struct(sid) if !structs[sid].is_copy => Type::StructRef(sid),
         other => other,
     }

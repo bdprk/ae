@@ -262,6 +262,8 @@ def run():
         # Copy prelude instantiations release nothing; owned payloads still
         # release exactly once.
         ("tests/run/copy_prelude.ae", b"3\n3\n4\n4\nowned\nbad\n2\n5\n0", True),
+        # A vector of owned maps releases every element header at scope exit.
+        ("tests/run/vector_of_maps.ae", b"2\n1\nx\n1\ny", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned
