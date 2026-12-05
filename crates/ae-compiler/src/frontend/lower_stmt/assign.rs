@@ -335,10 +335,10 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(value.range.end);
             self.take(Kind::Semi)?;
             let place = match field_place {
-                // The map place carries one field name; a deeper
-                // chain has no lowering yet. A `&self`/`&mut
-                // self` receiver's C form is the struct pointer,
-                // so its field goes through `->`.
+                // A one-field map place keeps its dedicated C spelling. A
+                // deeper chain (`a.m.counts[k] = v`) is a field path: the
+                // lowering already resolved every step's declared type, and
+                // the C text joins the names (`v0.m.counts`).
                 Some(field)
                     if field.len() == 1
                         && matches!(field_base_ty, Some(Type::StructMut(_) | Type::StructRef(_))) =>
@@ -346,10 +346,9 @@ impl<'a> Parser<'a> {
                     MapPlace::FieldPtr(slot, field[0].0.clone(), kind)
                 }
                 Some(field) if field.len() == 1 => MapPlace::Field(slot, field[0].0.clone(), kind),
-                Some(_) => {
-                    return Err(
-                        self.error_at(base.range.start, "a nested map field store is not supported yet")
-                    );
+                Some(field) => {
+                    let pointer_root = matches!(field_base_ty, Some(Type::StructMut(_) | Type::StructRef(_)));
+                    MapPlace::FieldPath(slot, field.iter().map(|(name, _)| name.clone()).collect(), pointer_root, kind)
                 }
                 None => MapPlace::Var(slot, kind),
             };

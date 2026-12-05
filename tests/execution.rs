@@ -11432,11 +11432,6 @@ fn nested_field_receiver_writes_match_across_backends() {
             r#"struct C { cells: vec } struct B { c: C } struct A { b: B } fn main() { var a = A { b: B { c: C { cells: vec[1] } }, }; push(a.b.missing.cells, 2); }"#,
             "struct 'B' has no field 'missing'",
         ),
-        (
-            "nested map field store",
-            r#"struct M { counts: map[string, i64] } struct A { m: M } fn main() { var a = A { m: M { counts: map_new() } }; a.m.counts["k"] = 2; }"#,
-            "a nested map field store is not supported yet",
-        ),
     ] {
         let path = std::env::temp_dir().join(format!(
             "ae-nested-field-writes-bad-{}-{}.ae",
@@ -11456,6 +11451,37 @@ fn nested_field_receiver_writes_match_across_backends() {
             "{label}: expected '{needle}', got {}",
             String::from_utf8_lossy(&result.stderr)
         );
+    }
+}
+
+/// P2.4: a map place follows a nested struct-field chain (`a.m.counts`) for
+/// stores, reads, has/len and borrowed receivers.
+#[test]
+fn nested_map_fields_match_across_backends() {
+    fn lines(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
+    }
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("nested_map_fields.ae");
+    let expected = lines(&fs::read(fixture.with_extension("stdout")).unwrap());
+    for (label, codegen, interp) in [("mir", Some("mir"), false), ("tree", Some("tree"), false), ("default", None, false), ("interp", None, true)] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+        command.arg("run").arg(&fixture);
+        if let Some(codegen) = codegen {
+            command.env("AE_CODEGEN", codegen);
+        }
+        if interp {
+            command.arg("--interp");
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "mode {label} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(lines(&output.stdout), expected, "mode {label} output differs");
     }
 }
 

@@ -41,6 +41,40 @@ fn field_path_ref<'a>(container: &'a Val, path: &[(String, Type)]) -> Option<&'a
     Some(current)
 }
 
+/// Resolve a field path to a mutable place, following a `&mut` reference
+/// through the caller's frame (method receivers and `&mut` parameters).
+pub(super) fn field_place_get_mut<'a>(
+    locals: &'a mut HashMap<usize, Val>,
+    caller_locals: &'a mut Option<&mut HashMap<usize, Val>>,
+    slot: usize,
+    path: &[String],
+) -> Option<&'a mut Val> {
+    let target = match locals.get(&slot) {
+        Some(Val::Ref(target)) => Some(*target),
+        _ => None,
+    };
+    match target {
+        Some(target) => caller_locals
+            .as_deref_mut()?
+            .get_mut(&target)
+            .and_then(|root| field_path_mut(root, path)),
+        None => locals
+            .get_mut(&slot)
+            .and_then(|root| field_path_mut(root, path)),
+    }
+}
+
+fn field_path_mut<'a>(container: &'a mut Val, path: &[String]) -> Option<&'a mut Val> {
+    let mut current = container;
+    for name in path {
+        current = match current {
+            Val::Struct(_, fields) => fields.get_mut(name)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
 /// Write a struct field back; returns whether a struct storage was found.
 pub(super) fn field_place_put(
     locals: &mut HashMap<usize, Val>,
