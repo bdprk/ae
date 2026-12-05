@@ -43,7 +43,7 @@ Nine enums are public to all files (no import required), with fixed variant orde
 | Text | `parse_int`, `to_string` (→ `IntResult`), `find` (→ `IntResult`), `to_i64` (→ `IntResult`), `to_f64` (→ `FloatResult`) |
 | Environment | `env`, `cwd`, `read_stdin` (→ `ReadResult`), `set_cwd` (→ `StatusResult`) |
 | Process | `run_command` (→ `CommandResult`) |
-| Map | `map_get` (→ `IntResult` for `map[string, i64]`) |
+| Map | `map_get` (→ `IntResult`/`FloatResult`/`ReadResult` by key/value family) |
 
 Specifics pinned elsewhere in the docs: `env` distinguishes "exists but empty" (`Ok("")`) from "not set" (`Err`); `parse_int` is strict decimal with the full string consumed; `find` searches by byte index with an explicit length (embedded NULs are ordinary bytes); path algebra functions never touch the filesystem.
 

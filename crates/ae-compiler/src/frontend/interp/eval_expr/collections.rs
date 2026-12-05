@@ -232,6 +232,8 @@ pub(super) fn eval_collection_expr(
             Val::Map(m) => Ok(Val::Int(m.len() as i64)),
             Val::MapF(m) => Ok(Val::Int(m.len() as i64)),
             Val::MapS(m) => Ok(Val::Int(m.len() as i64)),
+            Val::IMap(m) => Ok(Val::Int(m.len() as i64)),
+            Val::IMapS(m) => Ok(Val::Int(m.len() as i64)),
             Val::Moved => Err(trap("use of moved value", *line, *col)),
             _ => Err(Flow::Trap("internal: len on unsupported value".to_owned())),
         },
@@ -239,41 +241,43 @@ pub(super) fn eval_collection_expr(
             MapKind::Int => Ok(Val::Map(HashMap::new())),
             MapKind::Float => Ok(Val::MapF(HashMap::new())),
             MapKind::Str => Ok(Val::MapS(HashMap::new())),
+            MapKind::IInt => Ok(Val::IMap(HashMap::new())),
+            MapKind::IStr => Ok(Val::IMapS(HashMap::new())),
         },
         Expr::MapHas(place, key, ..) => {
-            let key = match eval_expr(env, key, locals, caller_locals, false)? {
-                Val::Str(k) => k,
-                _ => return Err(Flow::Trap("internal: map key type".to_owned())),
-            };
+            let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
             match map_val_ref(place, locals, caller_locals)? {
                 MapVal::MapI(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::MapF(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::MapS(m) => Ok(Val::Bool(m.contains_key(&key))),
+                MapVal::IMapI(m) => Ok(Val::Bool(m.contains_key(&key))),
+                MapVal::IMapS(m) => Ok(Val::Bool(m.contains_key(&key))),
                 _ => Err(Flow::Trap("internal: map has on non-map".to_owned())),
             }
         }
         Expr::MapRemove(place, key, ..) => {
-            let key = match eval_expr(env, key, locals, caller_locals, false)? {
-                Val::Str(k) => k,
-                _ => return Err(Flow::Trap("internal: map key type".to_owned())),
-            };
+            let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
             match map_val_ref(place, locals, caller_locals)? {
                 MapVal::MapI(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::MapF(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::MapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
+                MapVal::IMapI(m) => Ok(Val::Bool(m.remove(&key).is_some())),
+                MapVal::IMapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 _ => Err(Flow::Trap("internal: map remove on non-map".to_owned())),
             }
         }
         Expr::MapGet(place, key, ty, ..) => {
-            let key = match eval_expr(env, key, locals, caller_locals, false)? {
-                Val::Str(k) => k,
-                _ => return Err(Flow::Trap("internal: map key type".to_owned())),
-            };
+            let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
             let _ = matches!(ty, Type::Enum(name, _) if *name == "FloatResult");
             let (result_name, ok_value) = match map_val_ref(place, locals, caller_locals)? {
                 MapVal::MapI(m) => ("IntResult", Val::Int(*m.get(&key).unwrap_or(&0))),
                 MapVal::MapF(m) => ("FloatResult", Val::Float(*m.get(&key).unwrap_or(&0.0))),
                 MapVal::MapS(m) => (
+                    "ReadResult",
+                    Val::Str(m.get(&key).cloned().unwrap_or_default()),
+                ),
+                MapVal::IMapI(m) => ("IntResult", Val::Int(*m.get(&key).unwrap_or(&0))),
+                MapVal::IMapS(m) => (
                     "ReadResult",
                     Val::Str(m.get(&key).cloned().unwrap_or_default()),
                 ),
@@ -292,10 +296,7 @@ pub(super) fn eval_collection_expr(
             }
         }
         Expr::MapInc(place, key, delta, ..) => {
-            let key = match eval_expr(env, key, locals, caller_locals, false)? {
-                Val::Str(k) => k,
-                _ => return Err(Flow::Trap("internal: map key type".to_owned())),
-            };
+            let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
             let int_delta = match eval_expr(env, delta, locals, caller_locals, false)? {
                 Val::Int(n) => Some(n),
                 Val::Float(_) => None,
@@ -324,6 +325,16 @@ pub(super) fn eval_collection_expr(
                     *entry += x;
                     Ok(Val::Float(*entry))
                 }
+                MapVal::IMapI(m) => {
+                    let Some(n) = int_delta else {
+                        return Err(Flow::Trap("internal: map inc type".to_owned()));
+                    };
+                    let slot = m.entry(key).or_insert(0);
+                    *slot = slot
+                        .checked_add(n)
+                        .ok_or_else(|| trap("integer overflow", 0, 0))?;
+                    Ok(Val::Int(*slot))
+                }
                 _ => Err(Flow::Trap("internal: map inc on non-map".to_owned())),
             }
         }
@@ -343,6 +354,16 @@ pub(super) fn eval_collection_expr(
                 keys.sort();
                 Ok(Val::VecS(keys))
             }
+            MapVal::IMapI(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecI(keys))
+            }
+            MapVal::IMapS(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecI(keys))
+            }
             _ => Err(Flow::Trap("internal: keys on non-map".to_owned())),
         },
         Expr::MapValues(place, ..) => match map_val_ref(place, locals, caller_locals)? {
@@ -360,6 +381,16 @@ pub(super) fn eval_collection_expr(
                 let mut keys: Vec<String> = m.keys().cloned().collect();
                 keys.sort();
                 Ok(Val::VecS(keys.iter().map(|k| m[k].clone()).collect()))
+            }
+            MapVal::IMapI(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecI(keys.iter().map(|k| m[&k.to_string()]).collect()))
+            }
+            MapVal::IMapS(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecS(keys.iter().map(|k| m[&k.to_string()].clone()).collect()))
             }
             _ => Err(Flow::Trap("internal: values on non-map".to_owned())),
         },
@@ -395,5 +426,15 @@ pub(super) fn eval_field_access(
             }
         }
         _ => Err(Flow::Trap("internal: field access on non-struct".to_owned())),
+    }
+}
+
+/// The map key as the interpreter stores it: a string key verbatim, an i64
+/// key in its decimal spelling (injective within one map).
+fn map_key(value: Val) -> Result<String, Flow> {
+    match value {
+        Val::Str(key) => Ok(key),
+        Val::Int(key) => Ok(key.to_string()),
+        _ => Err(Flow::Trap("internal: map key type".to_owned())),
     }
 }

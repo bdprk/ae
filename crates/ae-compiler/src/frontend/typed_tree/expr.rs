@@ -116,20 +116,25 @@ impl IntMethodKind {
         )
     }
 }
-// Which value type a map holds: the builtins dispatch on it (ADR-65).
+// Which key/value types a map holds: the builtins dispatch on it (ADR-65).
 // `Str` values are owned strings: the runtime copies a value on write and
 // copies it out on read (the result enum owns that copy), so no map-held
-// string is ever aliased into program storage.
+// string is ever aliased into program storage. The `I`-prefixed kinds carry
+// i64 keys (the `ae_imap`/`ae_imaps` families).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(in crate::frontend) enum MapKind { Int, Float, Str }
+pub(in crate::frontend) enum MapKind { Int, Float, Str, IInt, IStr }
 impl MapKind {
     /// The AE spelling the dumps print (`v1[i64]`, `v1[string]`, ...).
     pub(in crate::frontend) fn label(self) -> &'static str {
         match self {
-            MapKind::Int => "i64",
+            MapKind::Int | MapKind::IInt => "i64",
             MapKind::Float => "f64",
-            MapKind::Str => "string",
+            MapKind::Str | MapKind::IStr => "string",
         }
+    }
+    /// Whether the map's keys are i64 rather than strings.
+    pub(in crate::frontend) fn int_key(self) -> bool {
+        matches!(self, MapKind::IInt | MapKind::IStr)
     }
 }
 // A map reachable without a move: a variable slot, a field of one, or a
@@ -171,31 +176,33 @@ impl MapPlace {
             MapPlace::Var(_, kind) | MapPlace::Field(_, _, kind) | MapPlace::FieldPtr(_, _, kind) | MapPlace::VarBorrow(_, kind) | MapPlace::Pointer(_, kind) => *kind,
         }
     }
-    /// Whether the map holds string values (the `ae_maps` family).
-    pub(in crate::frontend) fn str_value(&self) -> bool { self.kind() == MapKind::Str }
+    /// Whether the map holds string values (the `ae_maps`/`ae_imaps` families).
+    pub(in crate::frontend) fn str_value(&self) -> bool { matches!(self.kind(), MapKind::Str | MapKind::IStr) }
     /// The C family that carries this map kind: `ae_map` (i64),
-    /// `ae_mapf` (f64) or `ae_maps` (string).
+    /// `ae_mapf` (f64), `ae_maps` (string), `ae_imap` (i64 key, i64 value)
+    /// or `ae_imaps` (i64 key, string value).
     pub(in crate::frontend) fn family(&self) -> &'static str { map_family_name(self.kind()) }
 }
 pub(in crate::frontend) fn map_kind_of(ty: Type, ctx: &CompileContext) -> MapKind {
     // A borrowed map (MapRef) names the same interned pair as its owner.
     if let Type::MapOf(id) | Type::MapRef(id) = ty {
-        return map_kind_from_type(ctx.map_types(id).1);
+        let (key, value) = ctx.map_types(id);
+        return map_kind_from_types(key, value);
     }
     MapKind::Int
 }
-pub(in crate::frontend) fn map_kind_from_type(value: Type) -> MapKind {
+pub(in crate::frontend) fn map_kind_from_types(key: Type, value: Type) -> MapKind {
     match value {
         Type::Float(FloatTy::F64) => MapKind::Float,
-        Type::String => MapKind::Str,
-        _ => MapKind::Int,
+        Type::String => if matches!(key, Type::Int(IntTy::I64)) { MapKind::IStr } else { MapKind::Str },
+        _ => if matches!(key, Type::Int(IntTy::I64)) { MapKind::IInt } else { MapKind::Int },
     }
 }
 pub(in crate::frontend) fn map_element_ty(kind: MapKind) -> Type {
     match kind {
-        MapKind::Int => Type::Int(IntTy::I64),
+        MapKind::Int | MapKind::IInt => Type::Int(IntTy::I64),
         MapKind::Float => Type::Float(FloatTy::F64),
-        MapKind::Str => Type::String,
+        MapKind::Str | MapKind::IStr => Type::String,
     }
 }
 pub(in crate::frontend) fn map_family_name(kind: MapKind) -> &'static str {
@@ -203,6 +210,8 @@ pub(in crate::frontend) fn map_family_name(kind: MapKind) -> &'static str {
         MapKind::Int => "ae_map",
         MapKind::Float => "ae_mapf",
         MapKind::Str => "ae_maps",
+        MapKind::IInt => "ae_imap",
+        MapKind::IStr => "ae_imaps",
     }
 }
 #[derive(Debug, Clone)]

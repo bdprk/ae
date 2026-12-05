@@ -456,6 +456,7 @@ fn eval_map_put(
 ) -> Flow {
     let key = match eval_expr(env, key_expr, locals, caller_locals, false) {
         Ok(Val::Str(k)) => k,
+        Ok(Val::Int(n)) => n.to_string(),
         Ok(_) => return Flow::Trap("internal: map key type".to_owned()),
         Err(f) => return f,
     };
@@ -510,6 +511,26 @@ fn eval_map_put(
                 _ => return Flow::Trap("internal: map put on non-map".to_owned()),
             }
         }
+        MapPlace::Var(id, MapKind::IInt) | MapPlace::VarBorrow(id, MapKind::IInt) => {
+            match locals.get_mut(id) {
+                Some(Val::IMap(m)) => {
+                    if let Some(n) = int_value {
+                        m.insert(key, n);
+                    }
+                }
+                _ => return Flow::Trap("internal: map put on non-map".to_owned()),
+            }
+        }
+        MapPlace::Var(id, MapKind::IStr) | MapPlace::VarBorrow(id, MapKind::IStr) => {
+            match locals.get_mut(id) {
+                Some(Val::IMapS(m)) => {
+                    if let Some(s) = string_value {
+                        m.insert(key, s);
+                    }
+                }
+                _ => return Flow::Trap("internal: map put on non-map".to_owned()),
+            }
+        }
         MapPlace::Field(id, fname, MapKind::Int) | MapPlace::FieldPtr(id, fname, MapKind::Int) => {
             match locals.get_mut(id) {
                 Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
@@ -539,6 +560,34 @@ fn eval_map_put(
             match locals.get_mut(id) {
                 Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
                     Some(Val::MapS(m)) => {
+                        if let Some(s) = string_value {
+                            m.insert(key, s);
+                        }
+                    }
+                    _ => return Flow::Trap("internal: map put on non-map field".to_owned()),
+                },
+                _ => return Flow::Trap("internal: map put on non-struct".to_owned()),
+            }
+        }
+        MapPlace::Field(id, fname, MapKind::IInt)
+        | MapPlace::FieldPtr(id, fname, MapKind::IInt) => {
+            match locals.get_mut(id) {
+                Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
+                    Some(Val::IMap(m)) => {
+                        if let Some(n) = int_value {
+                            m.insert(key, n);
+                        }
+                    }
+                    _ => return Flow::Trap("internal: map put on non-map field".to_owned()),
+                },
+                _ => return Flow::Trap("internal: map put on non-struct".to_owned()),
+            }
+        }
+        MapPlace::Field(id, fname, MapKind::IStr)
+        | MapPlace::FieldPtr(id, fname, MapKind::IStr) => {
+            match locals.get_mut(id) {
+                Some(Val::Struct(_, fields)) => match fields.get_mut(fname) {
+                    Some(Val::IMapS(m)) => {
                         if let Some(s) = string_value {
                             m.insert(key, s);
                         }

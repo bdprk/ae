@@ -423,12 +423,14 @@ pub(super) fn vector_ty(ctx: &CompileContext, elem: Type, borrowed: bool) -> TyK
 
 pub(super) fn map_kind_ty(kind: &MapKind, ctx: &CompileContext) -> TyKind {
     use ae_ty::{FloatTy, IntTy};
-    let value = match kind {
-        MapKind::Int => Type::Int(IntTy::I64),
-        MapKind::Float => Type::Float(FloatTy::F64),
-        MapKind::Str => Type::String,
+    let (key, value) = match kind {
+        MapKind::Int => (Type::String, Type::Int(IntTy::I64)),
+        MapKind::Float => (Type::String, Type::Float(FloatTy::F64)),
+        MapKind::Str => (Type::String, Type::String),
+        MapKind::IInt => (Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
+        MapKind::IStr => (Type::Int(IntTy::I64), Type::String),
     };
-    TyKind::MapOf(ctx.find_map_types(Type::String, value).unwrap_or(0))
+    TyKind::MapOf(ctx.find_map_types(key, value).unwrap_or(0))
 }
 
 fn remap_terminator(kind: &mut TerminatorKind, remap: &[BasicBlockId]) {

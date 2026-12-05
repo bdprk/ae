@@ -459,7 +459,8 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
                     },
                 };
                 let value_arg = if place.str_value() { format!("AE_VIEW({})", v.text) } else { v.text.clone() };
-                out.push_str(&format!("    {put_fn}({put_recv}, AE_VIEW({}), {value_arg}, {line}, {col});\n", k.text));
+                let key_arg = if place.kind().int_key() { k.text.clone() } else { format!("AE_VIEW({})", k.text) };
+                out.push_str(&format!("    {put_fn}({put_recv}, {key_arg}, {value_arg}, {line}, {col});\n"));
                 null_moves(out, &k.moves, ctx);
                 null_moves(out, &v.moves, ctx);
                 if k.owned { drop_owned_temp(out, &k, ctx); }

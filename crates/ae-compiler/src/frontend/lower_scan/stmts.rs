@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
                                                     expressions.vector_definitions.insert(id);
                                                     expressions.owned_vectors.insert(id);
                                                 }
-                                                if matches!(builtin.as_str(), "map_new" | "f64map_new" | "strmap_new") {
+                                                if matches!(builtin.as_str(), "map_new" | "f64map_new" | "strmap_new" | "imap_new" | "istrmap_new") {
                                                     // The resolver leaves a
                                                     // builtin-initialized
                                                     // binding's spelling open;

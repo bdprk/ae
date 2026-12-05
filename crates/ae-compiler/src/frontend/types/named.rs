@@ -148,10 +148,15 @@ impl Parser<'_> {
                 if name == "map" && self.tables.ctx.current_edition().requires_canonical_containers() {
                     return Err(self.fail("the lowercase 'map' spelling is not available in edition 2026; write 'Map[K, V]' (run `ae fix --migrate` to rewrite old sources)"));
                 }
-                // The key is always a string; the value is a scalar or, since
-                // the container ladder's string rung, an owned string.
+                // The key is a string or an i64 (the `ae_imap`/`ae_imaps`
+                // families); the value is a scalar or an owned string.
                 self.take(Kind::LBracket)?;
-                if self.identifier()? != "string" { return Err(self.fail("map keys must be string")); }
+                let key = self.identifier()?;
+                let key_ty = match key.as_str() {
+                    "string" => Type::String,
+                    "i64" => Type::Int(IntTy::I64),
+                    _ => return Err(self.fail("map keys must be string or i64")),
+                };
                 self.take(Kind::Comma)?;
                 let value = self.identifier()?;
                 self.take(Kind::RBracket)?;
@@ -161,7 +166,10 @@ impl Parser<'_> {
                     "string" => Type::String,
                     _ => return Err(self.fail("map values must be i64, f64 or string")),
                 };
-                Ok(Type::MapOf(self.tables.ctx.intern_map_types(Type::String, val_ty)))
+                if matches!(key_ty, Type::Int(_)) && matches!(val_ty, Type::Float(_)) {
+                    return Err(self.fail("map values must be i64 or string when the key is i64"));
+                }
+                Ok(Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty)))
             }
             other => {
                 if let Some(&gid) = self.tables.generics.names.get(other) {

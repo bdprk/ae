@@ -41,11 +41,15 @@ pub(in crate::frontend) fn gvec_drop_thunk(ctx: &CompileContext, elem: usize, st
 }
 
 /// ADR-0235 migration: a generic map's key/value pair maps onto the C family
-/// that currently carries it.
+/// that currently carries it. An i64 key selects the `ae_imap`/`ae_imaps`
+/// family; a string key keeps `ae_map`/`ae_mapf`/`ae_maps`.
 pub(in crate::frontend) fn map_family(ctx: &CompileContext, id: usize) -> &'static str {
-    match ctx.map_types(id).1 {
-        Type::Float(FloatTy::F64) => "ae_mapf",
-        Type::String => "ae_maps",
+    let (key, value) = ctx.map_types(id);
+    match (key, value) {
+        (_, Type::Float(FloatTy::F64)) => "ae_mapf",
+        (Type::String, Type::String) => "ae_maps",
+        (Type::Int(_), Type::String) => "ae_imaps",
+        (Type::Int(_), _) => "ae_imap",
         _ => "ae_map",
     }
 }

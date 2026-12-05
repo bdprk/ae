@@ -1961,6 +1961,168 @@ static void ae_map_forfeit(ae_map *m) {
     m->used = 0;
 }
 
+// ---- Hash map: i64 keys -> i64 values ---------------------------------------
+// The same open-addressing table as the string-keyed map, keyed by an int64.
+// keys() sorts numerically, matching the interpreter.
+typedef struct { int64_t key; int64_t value; } ae_imap_slot;
+typedef struct { ae_imap_slot *slots; unsigned char *states; int64_t cap; int64_t len; int64_t used; } ae_imap;
+
+static ae_imap ae_imap_new(size_t line, size_t column) {
+    (void)line; (void)column;
+    ae_imap m;
+    m.slots = NULL;
+    m.states = NULL;
+    m.cap = 0;
+    m.len = 0;
+    m.used = 0;
+    return m;
+}
+static uint64_t ae_imap_hash(int64_t key) {
+    uint64_t x = (uint64_t)key;
+    x ^= x >> 33;
+    x *= UINT64_C(0xff51afd7ed558ccd);
+    x ^= x >> 33;
+    x *= UINT64_C(0xc4ceb9fe1a85ec53);
+    x ^= x >> 33;
+    return x;
+}
+static int64_t ae_imap_slot_of(int64_t key, int64_t cap) {
+    return (int64_t)(ae_imap_hash(key) & (uint64_t)(cap - 1));
+}
+static int64_t ae_imap_find(const ae_imap *m, int64_t key) {
+    if (m->cap == 0) return -1;
+    int64_t at = ae_imap_slot_of(key, m->cap);
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && m->slots[at].key == key) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static void ae_imap_grow(ae_imap *m, size_t line, size_t column) {
+    int64_t cap = m->cap == 0 ? 8 : m->cap;
+    while ((m->len + 1) * 2 >= cap) {
+        if (cap > INT64_MAX / 4) ae_fail("map too large", line, column);
+        cap = cap * 2;
+    }
+    if (cap == m->cap && m->used == m->len) return;
+    ae_imap_slot *slots = ae_alloc((size_t)cap * sizeof(ae_imap_slot), line, column);
+    unsigned char *states = ae_alloc((size_t)cap, line, column);
+    memset(states, AE_MAP_EMPTY, (size_t)cap);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t at = ae_imap_slot_of(m->slots[i].key, cap);
+        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        slots[at] = m->slots[i];
+        states[at] = AE_MAP_FULL;
+    }
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = slots;
+    m->states = states;
+    m->cap = cap;
+    m->used = m->len;
+}
+static void ae_imap_put(ae_imap *m, int64_t key, int64_t value, size_t line, size_t column) {
+    ae_imap_grow(m, line, column);
+    int64_t at = ae_imap_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (m->slots[at].key == key) {
+            m->slots[at].value = value;
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used = m->used + 1;
+    m->slots[at].key = key;
+    m->slots[at].value = value;
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+}
+static int64_t ae_imap_inc(ae_imap *m, int64_t key, int64_t delta, size_t line, size_t column) {
+    ae_imap_grow(m, line, column);
+    int64_t at = ae_imap_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (m->slots[at].key == key) {
+            m->slots[at].value = m->slots[at].value + delta;
+            return m->slots[at].value;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used = m->used + 1;
+    m->slots[at].key = key;
+    m->slots[at].value = delta;
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+    return delta;
+}
+static bool ae_imap_lookup(const ae_imap *m, int64_t key, int64_t *out) {
+    const int64_t at = ae_imap_find(m, key);
+    if (at < 0) return false;
+    if (out) *out = m->slots[at].value;
+    return true;
+}
+static bool ae_imap_has(const ae_imap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    return ae_imap_find(m, key) >= 0;
+}
+static bool ae_imap_remove(ae_imap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    const int64_t at = ae_imap_find(m, key);
+    if (at < 0) return false;
+    m->slots[at].value = 0;
+    m->states[at] = AE_MAP_DELETED;
+    m->len = m->len - 1;
+    return true;
+}
+static int64_t ae_imap_len(const ae_imap *m, size_t line, size_t column) {
+    (void)line; (void)column;
+    return m->len;
+}
+static int ae_imap_cmp_key(const void *a, const void *b) {
+    const int64_t x = *(const int64_t *)a;
+    const int64_t y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+static ae_gvec ae_imap_keys(const ae_imap *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(int64_t), NULL, line, column);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        ae_gvec_push(&out, &m->slots[i].key, line, column);
+    }
+    if (out.len > 1) qsort(out.data, (size_t)out.len, sizeof(int64_t), ae_imap_cmp_key);
+    return out;
+}
+static void ae_imap_release(ae_imap *m) {
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static void ae_imap_forfeit(ae_imap *m) {
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+
 // unit: ae_thread_entry_fn
 // ---- Threads (ADR-0214) ------------------------------------------------------
 // One spelling per primitive: spawn runs a void fn(void *ctx) on an operating

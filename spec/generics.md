@@ -26,7 +26,7 @@ Status: describes the implemented language (2026-11-26). Generic monomorphizatio
 
 `struct Pair[K, V] { left: K, right: V }` — the declaration produces no layout; only an instantiation (`Pair[string, i64] { left: "a", right: 1 }`) is a concrete struct.
 
-- Type arguments may be any nameable type: scalars, `string`, `vec`, `vec[string]`, `map[string, i64]`, structs, enums, or nested instantiations (`Pair[string, Pair[string, string]]`). Enum payloads accept the same value types (scalars, `string`, vectors, plain and owned structs, nested enums); raw pointers are rejected with E0402.
+- Type arguments may be any nameable type: scalars, `string`, `vec`, `vec[string]`, `map[string, i64]`, `map[i64, string]`, structs, enums, or nested instantiations (`Pair[string, Pair[string, string]]`). Enum payloads accept the same value types (scalars, `string`, vectors, plain and owned structs, nested enums); raw pointers are rejected with E0402.
 - Field access, field assignment, move, and drop rules are the concrete ones per instantiation: an owned field of a local struct with no `Drop` impl may be moved out under the ADR-0250 partial-move rule (the moved field is forfeited in place and disjoint fields stay readable); `p.right = value;` releases the old value first and **owns** the written value afterwards (an owned variable on the right side is consumed); scope exit releases the fields that remain initialized, according to the instantiated types. [R:generics.struct-instantiation]
 - `pub struct Pair[K, V]` imports like any `pub` item; each program supports at most 256 struct types (regular + all instantiations).
 

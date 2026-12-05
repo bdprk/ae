@@ -295,8 +295,11 @@ impl ModuleTypes {
                 let _ = writeln!(out, "    ae_vec_release(&{accessor});");
             }
             TyKind::MapOf(id) => {
-                let family = match self.map_types.get(&id).map(|(_, value)| *value) {
-                    Some(TyKind::String) => "ae_maps",
+                let family = match self.map_types.get(&id) {
+                    Some((TyKind::String, TyKind::String)) => "ae_maps",
+                    Some((TyKind::String, _)) => "ae_map",
+                    Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                    Some((TyKind::Int(_), _)) => "ae_imap",
                     _ => "ae_map",
                 };
                 let _ = writeln!(out, "    {family}_release(&{accessor});");

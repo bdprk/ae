@@ -131,12 +131,14 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
         },
         Expr::MapNew(line, col, kind) => {
             let id = *next; *next += 1;
-            let (c_ty, new_fn, val_ty) = match kind {
-                MapKind::Float => ("ae_mapf", "ae_mapf_new", Type::Float(FloatTy::F64)),
-                MapKind::Str => ("ae_maps", "ae_maps_new", Type::String),
-                MapKind::Int => ("ae_map", "ae_map_new", Type::Int(IntTy::I64)),
+            let (c_ty, new_fn, key_ty, val_ty) = match kind {
+                MapKind::Float => ("ae_mapf", "ae_mapf_new", Type::String, Type::Float(FloatTy::F64)),
+                MapKind::Str => ("ae_maps", "ae_maps_new", Type::String, Type::String),
+                MapKind::Int => ("ae_map", "ae_map_new", Type::String, Type::Int(IntTy::I64)),
+                MapKind::IInt => ("ae_imap", "ae_imap_new", Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
+                MapKind::IStr => ("ae_imaps", "ae_imaps_new", Type::Int(IntTy::I64), Type::String),
             };
-            let ty = Type::MapOf(ctx.find_map_types(Type::String, val_ty).expect("pre-interned map types"));
+            let ty = Type::MapOf(ctx.find_map_types(key_ty, val_ty).expect("pre-interned map types"));
             out.push_str(&format!("    {c_ty} t{id} = {new_fn}({line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty, owned: true, moves: Vec::new(), materialized: true }
         }
@@ -149,6 +151,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapKind::Float => "ae_mapf_get",
                 MapKind::Str => "ae_maps_get",
                 MapKind::Int => "ae_map_get",
+                MapKind::IInt => "ae_imap_get",
+                MapKind::IStr => "ae_imaps_get",
             };
             // A borrow-typed place already is the pointer (ADR-0245); a
             // value place takes the address. An unbound deref chain lowers
@@ -157,7 +161,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
                 _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
             };
-            out.push_str(&format!("    {}t{id} = {get_fn}({recv}, AE_VIEW({}), {line}, {col});\n", ty.c_temp(ctx), k.text));
+            let key_arg = if place.kind().int_key() { k.text.clone() } else { format!("AE_VIEW({})", k.text) };
+            out.push_str(&format!("    {}t{id} = {get_fn}({recv}, {key_arg}, {line}, {col});\n", ty.c_temp(ctx)));
             if k.owned { drop_owned_temp(out, &k, ctx); }
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
@@ -169,7 +174,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
                 _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
             };
-            out.push_str(&format!("    bool t{id} = {has_fn}({recv}, AE_VIEW({}), {line}, {col});\n", k.text));
+            let key_arg = if place.kind().int_key() { k.text.clone() } else { format!("AE_VIEW({})", k.text) };
+            out.push_str(&format!("    bool t{id} = {has_fn}({recv}, {key_arg}, {line}, {col});\n"));
             if k.owned { drop_owned_temp(out, &k, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
         }
@@ -189,7 +195,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                     format!("({} *){}", place.family(), place.text())
                 },
             };
-            out.push_str(&format!("    bool t{id} = {remove_fn}({remove_recv}, AE_VIEW({}), {line}, {col});\n", k.text));
+            let key_arg = if place.kind().int_key() { k.text.clone() } else { format!("AE_VIEW({})", k.text) };
+            out.push_str(&format!("    bool t{id} = {remove_fn}({remove_recv}, {key_arg}, {line}, {col});\n"));
             if k.owned { drop_owned_temp(out, &k, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
         }
@@ -200,8 +207,15 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
                 MapPlace::Pointer(expr, _) => emit_expr(expr, out, next, false, ctx).text,
                 _ => if place.by_ref() { format!("&{}", place.text()) } else { place.text() },
             };
-            out.push_str(&format!("    ae_strvec t{id} = {keys_fn}({keys_recv}, {line}, {col});\n"));
-            Emitted { text: format!("t{id}"), ty: vector_type(ctx, Type::String), owned: true, moves: Vec::new(), materialized: true }
+            // String keys build an `ae_strvec`; i64 keys build the generic
+            // `ae_gvec` header (8-byte elements, no drop hook).
+            if place.kind().int_key() {
+                out.push_str(&format!("    ae_gvec t{id} = {keys_fn}({keys_recv}, {line}, {col});\n"));
+                Emitted { text: format!("t{id}"), ty: vector_type(ctx, Type::Int(IntTy::I64)), owned: true, moves: Vec::new(), materialized: true }
+            } else {
+                out.push_str(&format!("    ae_strvec t{id} = {keys_fn}({keys_recv}, {line}, {col});\n"));
+                Emitted { text: format!("t{id}"), ty: vector_type(ctx, Type::String), owned: true, moves: Vec::new(), materialized: true }
+            }
         }
         // `values(m)`: a fresh vector in key byte order; a string value is
         // copied out (the element-read rule: the table keeps its storage).
@@ -214,8 +228,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             };
             let (c_ty, elem) = match place.kind() {
                 MapKind::Float => ("ae_gvec", Type::Float(FloatTy::F64)),
-                MapKind::Str => ("ae_strvec", Type::String),
-                MapKind::Int => ("ae_gvec", Type::Int(IntTy::I64)),
+                MapKind::Str | MapKind::IStr => ("ae_strvec", Type::String),
+                MapKind::Int | MapKind::IInt => ("ae_gvec", Type::Int(IntTy::I64)),
             };
             out.push_str(&format!("    {c_ty} t{id} = {values_fn}({recv}, {line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty: vector_type(ctx, elem), owned: true, moves: Vec::new(), materialized: true }
@@ -242,6 +256,8 @@ fn emit_map_inc_expr(
         // two additive families reach the emitter.
         let (inc_fn, c_ty, ty) = if place.f64_value() {
             ("ae_mapf_inc", "double", Type::Float(FloatTy::F64))
+        } else if place.kind() == MapKind::IInt {
+            ("ae_imap_inc", "int64_t", Type::Int(IntTy::I64))
         } else {
             ("ae_map_inc", "int64_t", Type::Int(IntTy::I64))
         };
@@ -260,7 +276,8 @@ fn emit_map_inc_expr(
                 format!("({} *){}", place.family(), place.text())
             },
         };
-        out.push_str(&format!("    {c_ty} t{id} = {inc_fn}({inc_recv}, AE_VIEW({}), {}, {line}, {col});\n", k.text, d.text));
+        let key_arg = if place.kind().int_key() { k.text.clone() } else { format!("AE_VIEW({})", k.text) };
+        out.push_str(&format!("    {c_ty} t{id} = {inc_fn}({inc_recv}, {key_arg}, {}, {line}, {col});\n", d.text));
         if d.owned { drop_owned_temp(out, &d, ctx); }
         if k.owned { drop_owned_temp(out, &k, ctx); }
         Emitted { text: format!("t{id}"), ty, owned: false, moves: Vec::new(), materialized: true }

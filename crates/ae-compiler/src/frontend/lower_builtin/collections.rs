@@ -178,14 +178,16 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::Bool))
                 }
-                "map_new" | "f64map_new" | "strmap_new" => {
+                "map_new" | "f64map_new" | "strmap_new" | "imap_new" | "istrmap_new" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
-                    let (kind, val_ty) = match name {
-                        "f64map_new" => (MapKind::Float, Type::Float(FloatTy::F64)),
-                        "strmap_new" => (MapKind::Str, Type::String),
-                        _ => (MapKind::Int, Type::Int(IntTy::I64)),
+                    let (kind, key_ty, val_ty) = match name {
+                        "f64map_new" => (MapKind::Float, Type::String, Type::Float(FloatTy::F64)),
+                        "strmap_new" => (MapKind::Str, Type::String, Type::String),
+                        "imap_new" => (MapKind::IInt, Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
+                        "istrmap_new" => (MapKind::IStr, Type::Int(IntTy::I64), Type::String),
+                        _ => (MapKind::Int, Type::String, Type::Int(IntTy::I64)),
                     };
-                    let ty = Type::MapOf(self.tables.ctx.intern_map_types(Type::String, val_ty));
+                    let ty = Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty));
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::MapNew(line, column, kind), ty))
                 }
@@ -210,6 +212,10 @@ impl<'a> Parser<'a> {
                     let map_ty = crate::frontend::mir::expr_type(&map_argument, self.tables.ctx);
                     let map = map_argument;
                     let kind = map_kind_of(map_ty, self.tables.ctx);
+                    let declared_key = match map_ty {
+                        Type::MapOf(id) | Type::MapRef(id) => self.tables.ctx.map_types(id).0,
+                        _ => Type::String,
+                    };
                     let place = match (&map, map_ty) {
                         (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapOf(_)) => MapPlace::Var(*id, kind),
                         // A borrow-typed local (ADR-0245: `let view =
@@ -241,7 +247,7 @@ impl<'a> Parser<'a> {
                     }
                     if matches!(name, "keys") {
                         self.seek_scalar_offset(expression.range.end);
-                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
+                        let ty = Type::Vector(self.tables.ctx.intern_vector_elem(declared_key));
                         return Ok(Some((Expr::MapKeys(place, line, column), ty)));
                     }
                     // `map_values(m)`: a fresh vector of the stored values in key
@@ -253,15 +259,21 @@ impl<'a> Parser<'a> {
                         return Ok(Some((Expr::MapValues(place, line, column), ty)));
                     }
                     let (key, key_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
-                    if !matches!(key_ty, Type::String | Type::StrView) {
+                    let key_ok = match declared_key {
+                        Type::String => matches!(key_ty, Type::String | Type::StrView),
+                        Type::Int(IntTy::I64) => key_ty == Type::Int(IntTy::I64),
+                        _ => false,
+                    };
+                    if !key_ok {
                         self.seek_scalar_offset(arguments[1].range.end);
-                        let message = if matches!(name, "map_inc") { "map_inc expects a string key".to_owned() } else { format!("{name} expects a string key") };
+                        let expected = if matches!(declared_key, Type::Int(_)) { "i64" } else { "string" };
+                        let message = if matches!(name, "map_inc") { format!("map_inc expects an {expected} key") } else { format!("{name} expects an {expected} key") };
                         return Err(self.fail(&message));
                     }
                     if matches!(name, "map_inc") {
                         // A string value has no additive notion; the map's
                         // write form is `m[key] = value`.
-                        if kind == MapKind::Str {
+                        if matches!(kind, MapKind::Str | MapKind::IStr) {
                             self.seek_scalar_offset(arguments[2].range.end);
                             return Err(self.fail("map_inc is not supported for map[string, string]; assign through m[key] = value"));
                         }
@@ -277,7 +289,7 @@ impl<'a> Parser<'a> {
                         // A string read's Ok payload is the owned copy the
                         // runtime makes; ReadResult is the same
                         // Result[string, string] shape read_file returns.
-                        "map_get" if kind == MapKind::Str => self.prelude_type("ReadResult"),
+                        "map_get" if matches!(kind, MapKind::Str | MapKind::IStr) => self.prelude_type("ReadResult"),
                         "map_get" => self.prelude_type(if kind == MapKind::Float { "FloatResult" } else { "IntResult" }),
                         _ => Type::Bool,
                     };

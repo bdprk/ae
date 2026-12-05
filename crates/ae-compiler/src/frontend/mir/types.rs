@@ -3,12 +3,14 @@
 use crate::frontend::{CompileContext, Expr, FloatTy, IntTy, MapKind, Type, map_element_ty};
 
 pub(super) fn map_kind_type(kind: &MapKind, ctx: &CompileContext) -> Type {
-    let value = match kind {
-        MapKind::Int => Type::Int(IntTy::I64),
-        MapKind::Float => Type::Float(FloatTy::F64),
-        MapKind::Str => Type::String,
+    let (key, value) = match kind {
+        MapKind::Int => (Type::String, Type::Int(IntTy::I64)),
+        MapKind::Float => (Type::String, Type::Float(FloatTy::F64)),
+        MapKind::Str => (Type::String, Type::String),
+        MapKind::IInt => (Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
+        MapKind::IStr => (Type::Int(IntTy::I64), Type::String),
     };
-    Type::MapOf(ctx.find_map_types(Type::String, value).unwrap_or(0))
+    Type::MapOf(ctx.find_map_types(key, value).unwrap_or(0))
 }
 
 pub(super) fn vector_type(ctx: &CompileContext, elem: Type, borrowed: bool) -> Type {
@@ -65,7 +67,12 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MapHas(..) | Expr::MapRemove(..) => Type::Bool,
         Expr::SliceView(..) => Type::StrView,
         Expr::Tokens(..) => Type::Tokens,
-        Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) | Expr::MapKeys(..) => vector_type(ctx, Type::String, false),
+        Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) => vector_type(ctx, Type::String, false),
+        // keys(m) keeps the map's key kind: string or i64.
+        Expr::MapKeys(place, ..) => {
+            let elem = if place.kind().int_key() { Type::Int(IntTy::I64) } else { Type::String };
+            vector_type(ctx, elem, false)
+        }
         // values(m) keeps the map's value kind: i64, f64 or string.
         Expr::MapValues(place, ..) => vector_type(ctx, map_element_ty(place.kind()), false),
         Expr::F64VecNew(..) => vector_type(ctx, Type::Float(FloatTy::F64), false),

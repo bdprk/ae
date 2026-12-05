@@ -1,0 +1,45 @@
+// covers: R:generics.containers
+// An i64-keyed map uses the same builtin surface as a string-keyed one:
+// construction, get/has/remove/inc, numeric key iteration, values, a map
+// field, and a borrow through a &map parameter.
+struct Registry {
+    counts: map[i64, i64],
+}
+
+fn read_count(m: &map[i64, i64], key: i64) -> i64 {
+    match map_get(m, key) {
+        IntResult::Ok(v) => { return v; }
+        IntResult::Err(e) => { return -1; }
+    }
+}
+
+fn main() {
+    var r = Registry { counts: imap_new() };
+    r.counts[3] = 30;
+    r.counts[1] = 10;
+    print(read_count(&r.counts, 3));
+    print(len(r.counts));
+    print(map_has(r.counts, 3));
+    print(map_has(r.counts, 9));
+    print(map_inc(r.counts, 5, 3));
+    print(map_remove(r.counts, 1));
+    let ks = keys(r.counts);
+    for k in ks { print(k); }
+    let vs = map_values(r.counts);
+    for v in vs { print(v); }
+
+    var names = istrmap_new();
+    names[7] = "seven";
+    names[2] = "two";
+    match map_get(names, 7) {
+        ReadResult::Ok(v) => { print(v); }
+        ReadResult::Err(e) => { print(e); }
+    }
+    let nk = keys(names);
+    for k in nk { print(k); }
+    let moved = names;
+    match map_get(moved, 2) {
+        ReadResult::Ok(v) => { print(v); }
+        ReadResult::Err(e) => { print(e); }
+    }
+}
