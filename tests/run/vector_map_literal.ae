@@ -1,0 +1,8 @@
+// covers: R:generics.containers
+// A vector literal may build owned-map elements; the element type is the
+// concrete map family and the generic vector owns each header.
+fn main() {
+    let v = vec[map_new(), map_new()];
+    print(len(v));
+    print(len(v[0]));
+}
