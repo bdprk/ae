@@ -426,8 +426,23 @@ impl<'a> Parser<'a> {
                                         }
                                         _ => false,
                                     };
+                                    // A field read on a nested vector element
+                                    // (`rows[0][0].x`): the chain projects
+                                    // through indexes, so the element's struct
+                                    // type exists only at lowering. Admit it
+                                    // permissively; the field lowering answers
+                                    // the element field type and its checks.
+                                    let indexed_root = field_chain_has_index(expression)
+                                        && field_chain_root(expression).is_some_and(|root| {
+                                            expressions.scalar_reads.get(&root.range.start).is_some_and(|id| {
+                                                expressions.vector_definitions.contains(id)
+                                                    || expressions.array_definitions.contains(id)
+                                                    || expressions.slice_definitions.contains(id)
+                                            })
+                                        });
                                     if let Some(root) = field_chain_root(expression)
                                         && (pattern_binding
+                                            || indexed_root
                                             || expressions.scalar_reads.get(&root.range.start)
                                                 .is_some_and(|id| expressions.generic_call_bindings.contains(id)))
                                     {

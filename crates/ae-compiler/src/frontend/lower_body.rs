@@ -518,7 +518,8 @@ impl<'a> Parser<'a> {
                         // the lowering's FieldStore arm validates the receiver
                         // type, the field, and the binding's mutability.
                         || resolved.scalar_writes.contains_key(&root.range.start),
-                    ae_resolve::Role::Read => resolved.generic_call_bindings.contains(def)
+                    ae_resolve::Role::Read => resolved.struct_field_reads.contains(&expression.range.start)
+                        || resolved.generic_call_bindings.contains(def)
                         || matches!(&root.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name))
                             if local_structs.get(name).is_some_and(|&ty| !field_chain_is_bare(expression)
                                 && receiver_field_type(expression, ty, self.tables.structs, self.tables.ctx)
