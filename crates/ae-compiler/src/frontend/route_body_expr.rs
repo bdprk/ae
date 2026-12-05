@@ -162,6 +162,11 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                 // recursively and the lowering answers the element read by
                 // the view's element type.
                 ExpressionKind::Call { .. } => true,
+                // A chained index (`n[0][1]`): the inner index lowers to the
+                // element view and the lowering answers the outer read from it.
+                ExpressionKind::Index { .. } => {
+                    scalar_body_expression(base, resolved, supports_call, supports_field)
+                }
                 _ => false,
             };
             base_ok && scalar_body_expression(index, resolved, supports_call, supports_field)

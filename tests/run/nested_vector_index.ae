@@ -1,0 +1,12 @@
+// covers: R:generics.containers
+// A nested vector's element is itself a vector, so a chained index reads the
+// inner element (`n[0][1]`) and the outer read is the same `&vec` view the
+// single-index form gives.
+fn main() {
+    let n: Vec[Vec[i64]] = vec[vec[1, 2], vec[3, 4]];
+    print(n[0][1]);
+    print(n[1][0]);
+    var m: Vec[Vec[string]] = vec[vec["a", "b"], vec["c"]];
+    print(m[1][0]);
+    print(len(n[0]) + len(n[1]));
+}
