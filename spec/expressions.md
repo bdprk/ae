@@ -245,7 +245,9 @@ Rules:
   (`vec[vec]`, `vec[vec[f64]]`). Owned enum elements are not supported.
 - An owned element is moved into the vector; a string literal is an owned
   element; a string view is copied in. `v[i]` of an owned element is a
-  read-only view, not a movable place.
+  read-only view, not a movable place. A chained index reads a nested
+  element: `n[0][1]` on a `Vec[Vec[T]]` is the inner element (a copy for Copy
+  `T`, a view for owned `T`).
 - Literal length is at most 65536; an empty literal is `vec[]` (the `Vec[]`
   spelling is the canonical equivalent in edition 2026). [R:expressions.literals]
 
