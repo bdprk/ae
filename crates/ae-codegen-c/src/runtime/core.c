@@ -1632,6 +1632,8 @@ static inline ae_map ae_map_take(ae_map *m) {
     m->used = 0;
     return out;
 }
+static inline void ae_map_release_elem(void *p) { ae_map_release((ae_map *)p); }
+
 
 // ---- String-valued hash maps -------------------------------------------------
 // The same open-addressing table as the scalar map, with an owned ae_str in
@@ -1768,6 +1770,8 @@ static inline ae_maps ae_maps_take(ae_maps *m) {
     m->used = 0;
     return out;
 }
+static inline void ae_maps_release_elem(void *p) { ae_maps_release((ae_maps *)p); }
+
 
 // ---- i64-keyed hash maps ----------------------------------------------------
 // The same open-addressing table as the string-keyed families, with an int64
@@ -1933,6 +1937,8 @@ static inline ae_imap ae_imap_take(ae_imap *m) {
     m->used = 0;
     return out;
 }
+static inline void ae_imap_release_elem(void *p) { ae_imap_release((ae_imap *)p); }
+
 
 // ---- i64-keyed string-valued hash maps --------------------------------------
 typedef struct { int64_t key; ae_str value; } ae_imaps_slot;
@@ -2060,6 +2066,8 @@ static inline ae_imaps ae_imaps_take(ae_imaps *m) {
     m->used = 0;
     return out;
 }
+static inline void ae_imaps_release_elem(void *p) { ae_imaps_release((ae_imaps *)p); }
+
 static inline ae_vec ae_imap_values(const ae_imap *m) {
     ae_vec out = ae_vec_new((int64_t)sizeof(int64_t), NULL);
     ae_vec keys = ae_imap_keys(m);

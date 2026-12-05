@@ -87,6 +87,16 @@ impl ModuleTypes {
                 format!("ae_rel_enum_elem_{id}")
             }
             TyKind::Vector(_) => "ae_vec_release_elem".to_owned(),
+            TyKind::MapOf(id) => {
+                let family = match self.map_types.get(&id) {
+                    Some((TyKind::String, TyKind::String)) => "ae_maps",
+                    Some((TyKind::String, _)) => "ae_map",
+                    Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                    Some((TyKind::Int(_), _)) => "ae_imap",
+                    _ => "ae_map",
+                };
+                format!("{family}_release_elem")
+            }
             _ => "NULL".to_owned(),
         }
     }
@@ -97,8 +107,7 @@ impl ModuleTypes {
     pub fn elem_supported(&self, ty: TyKind) -> bool {
         !matches!(
             ty,
-            TyKind::MapOf(_)
-                | TyKind::ArrayOf(_, _)
+            TyKind::ArrayOf(_, _)
                 | TyKind::Thread(_)
                 | TyKind::Guard
                 | TyKind::TaskScope
