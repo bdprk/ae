@@ -11516,6 +11516,39 @@ fn copy_prelude_matches_across_backends() {
     }
 }
 
+/// P2.4: the newest map/container fixtures agree across legacy MIR, the
+/// structured tree emitter, pure MIR and the interpreter.
+#[test]
+fn container_map_fixtures_match_across_backends() {
+    fn lines(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
+    }
+    for name in ["int_float_map", "vector_of_maps"] {
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("run")
+            .join(format!("{name}.ae"));
+        let expected = lines(&fs::read(fixture.with_extension("stdout")).unwrap());
+        for (label, codegen, interp) in [("mir", Some("mir"), false), ("tree", Some("tree"), false), ("default", None, false), ("interp", None, true)] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+            command.arg("run").arg(&fixture);
+            if let Some(codegen) = codegen {
+                command.env("AE_CODEGEN", codegen);
+            }
+            if interp {
+                command.arg("--interp");
+            }
+            let output = command.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{name} mode {label} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert_eq!(lines(&output.stdout), expected, "{name} mode {label} output differs");
+        }
+    }
+}
+
 /// P2.4: field stores through a nested receiver. `o.m.inner.n = 5`,
 /// `o.m.inner.name = "beta"`, `o.m.inner.cells = vec[7, 8]` and a `&mut`
 /// helper's compound write all resolve the chain from the root binding; a
