@@ -1,0 +1,15 @@
+// covers: R:generics.struct-instantiation
+use "../../std/alloc/vector.ae";
+
+fn main() {
+    var v: Vector[i64] = Vector[i64]::new();
+    print(v.length());
+    v.add(1);
+    v.add(2);
+    print(v.length());
+    v.remove_last();
+    print(v.length());
+    var s: Vector[string] = Vector[string]::new();
+    s.add("a");
+    print(s.length());
+}
