@@ -374,7 +374,7 @@ impl Parser<'_> {
             Some(expected) => Err(self.fail(&format!("vector elements must all be {}; {} does not convert implicitly", expected.name(self.tables.ctx), actual.name(self.tables.ctx)))),
             None if actual == Type::String
                 || self.is_array_element_type(actual)
-                || matches!(actual, Type::Vector(_))
+                || matches!(actual, Type::Vector(_) | Type::MapOf(_))
                 || matches!(actual, Type::Struct(sid) if !self.tables.structs[sid].is_copy) => Ok(actual),
             None => Err(self.fail(&format!("vector literal elements must be a value type, found {}", actual.name(self.tables.ctx)))),
         }
