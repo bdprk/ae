@@ -259,6 +259,9 @@ def run():
         # An i64-keyed map releases its slot array and its string values at
         # scope exit; the moved map releases exactly once.
         ("tests/run/int_keyed_map.ae", b"30\n2\ntrue\nfalse\n3\ntrue\n3\n5\n30\n3\nseven\n2\n7\ntwo", True),
+        # Copy prelude instantiations release nothing; owned payloads still
+        # release exactly once.
+        ("tests/run/copy_prelude.ae", b"3\n3\n4\n4\nowned\nbad\n2\n5\n0", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned

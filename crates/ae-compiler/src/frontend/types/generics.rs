@@ -171,10 +171,18 @@ impl Parser<'_> {
                 }
             }
         }
+        // The prelude Option/Result are Copy when every instantiated payload
+        // is Copy: `Option[i64]` and `Result[i64, i64]` copy, while
+        // `Option[string]` and `Result[i64, string]` keep ownership.
+        let prelude_copy = matches!(def.name.as_str(), "Option" | "Result")
+            && variants.iter().all(|(_, fields)| {
+                fields.iter().all(|ty| is_copy_type(*ty, self.tables.structs, self.tables.enums))
+            });
+        let is_copy = def.is_copy || prelude_copy;
         let display = format!("{}[{}]", def.name, args.iter().map(|t| t.name(self.tables.ctx)).collect::<Vec<_>>().join(", "));
         let interned: &'static str = Box::leak(display.into_boxed_str());
         let eid = self.tables.enums.len();
-        self.tables.enums.push(EnumDef { name: interned, variants, file: def.file, public: def.public, pattern: def.name, aliases: Vec::new(), is_copy: def.is_copy });
+        self.tables.enums.push(EnumDef { name: interned, variants, file: def.file, public: def.public, pattern: def.name, aliases: Vec::new(), is_copy });
         self.tables.generics.done.insert(key, eid);
         // Method calls on the instantiation resolve through its generic impl
         // block (same machinery as generic structs, ADR-0187/0196).
