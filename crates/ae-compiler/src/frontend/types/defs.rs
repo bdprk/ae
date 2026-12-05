@@ -137,7 +137,7 @@ impl Parser<'_> {
         if let Some(id) = id {
             let concrete: Vec<(String, Vec<Type>)> = variants.into_iter().map(|(vname, fields)| (vname, fields.into_iter().map(|p| match p {
                 Payload::Concrete(ty) => ty,
-                Payload::Param(_) | Payload::Nested(_) | Payload::PointerParam { .. } => unreachable!("a non-generic enum has no type parameters"),
+                Payload::Param(_) | Payload::Nested(_) | Payload::Vector(_) | Payload::PointerParam { .. } => unreachable!("a non-generic enum has no type parameters"),
             }).collect())).collect();
             if is_copy {
                 for (vname, fields) in &concrete {
@@ -242,7 +242,7 @@ impl Parser<'_> {
                 let owned = match &fty {
                     Payload::Concrete(Type::Struct(sid)) if self.tables.structs[*sid].repr_c => false,
                     Payload::Concrete(ty) => ty.owned(),
-                    Payload::Nested(_) | Payload::PointerParam { .. } => false,
+                    Payload::Nested(_) | Payload::Vector(_) | Payload::PointerParam { .. } => false,
                     Payload::Param(_) => false,
                 };
                 if owned {
@@ -265,7 +265,7 @@ impl Parser<'_> {
             for (fname, payload) in fields {
                 let ty = match payload {
                     Payload::Concrete(ty) => ty,
-                    Payload::Nested(_) => self.resolve_payload(&payload, &[], name_offset)?,
+                    Payload::Nested(_) | Payload::Vector(_) => self.resolve_payload(&payload, &[], name_offset)?,
                     Payload::Param(_) | Payload::PointerParam { .. } => unreachable!("a non-generic struct has no type parameters"),
                 };
                 if repr_c && ty.owned() && !matches!(ty, Type::Struct(sid) if self.tables.structs[sid].repr_c) {

@@ -107,6 +107,20 @@ impl Parser<'_> {
                 self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
+        if let Kind::Ident(name) = self.current()
+            && matches!(name.as_str(), "vec" | "Vec")
+            && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 2;
+                let element = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(match element {
+                    Payload::Concrete(ty) => {
+                        let id = self.tables.ctx.intern_vector_elem(ty);
+                        Payload::Concrete(Type::Vector(id))
+                    }
+                    other => Payload::Vector(Box::new(other)),
+                });
+            }
         // A raw pointer payload is not a supported layout yet: the union slot
         // and the pattern-binding path do not agree on the pointer type, and a
         // program that spells one would reach an internal failure. Reject it
@@ -341,6 +355,23 @@ impl Parser<'_> {
                 self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
+            // A generic declaration may store a `Vec[T]` field: keep the
+            // element as a payload so the concrete vector type is interned
+            // only when the outer struct is instantiated.
+            if matches!(name.as_str(), "vec" | "Vec")
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 1; // the name
+                self.cursor.pos += 1; // '['
+                let element = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(match element {
+                    Payload::Concrete(ty) => {
+                        let id = self.tables.ctx.intern_vector_elem(ty);
+                        Payload::Concrete(Type::Vector(id))
+                    }
+                    other => Payload::Vector(Box::new(other)),
+                });
+            }
             let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
             let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
@@ -371,6 +402,19 @@ impl Parser<'_> {
                 self.cursor.pos += 1;
                 return Ok(Payload::Param(index));
             }
+            if matches!(name.as_str(), "vec" | "Vec")
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 2;
+                let element = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(match element {
+                    Payload::Concrete(ty) => {
+                        let id = self.tables.ctx.intern_vector_elem(ty);
+                        Payload::Concrete(Type::Vector(id))
+                    }
+                    other => Payload::Vector(Box::new(other)),
+                });
+            }
             let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
             let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
@@ -391,6 +435,10 @@ impl Parser<'_> {
             Payload::PointerParam { mutable, param } => {
                 let id = self.tables.ctx.intern_pointee(args[*param]);
                 Ok(if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
+            }
+            Payload::Vector(element) => {
+                let element = self.resolve_payload(element, args, offset)?;
+                Ok(Type::Vector(self.tables.ctx.intern_vector_elem(element)))
             }
             Payload::Nested(index) => {
                 let shape = self.tables.generics.nested_shapes[*index].clone();

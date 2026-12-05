@@ -348,11 +348,14 @@ fn natural_ty_layout(ty: Type, structs: &[StructDef], enums: &[EnumDef], depth: 
 // A payload type in a generic declaration: either fixed, or one of the
 // declaration's type parameters. Substitution replaces every Param with a
 // concrete argument, so Param never reaches code generation.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(in crate::frontend) enum Payload {
     Concrete(Type),
     Param(usize),
     Nested(usize),
+    // `Vec[T]` / `Vec[Name[T]]` inside a generic declaration: the element
+    // payload is resolved at instantiation and interned as the vector family.
+    Vector(Box<Payload>),
     // `*mut T` / `*const T` inside a generic declaration: the pointee is a
     // type parameter, so the pointer interning defers to instantiation
     // (P4.1: a `Box[T]` stores `*mut T`).
