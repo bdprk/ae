@@ -1,0 +1,21 @@
+// covers: R:generics.prelude-copy
+// Option/Result are Copy when every instantiated payload is Copy; an owned
+// payload keeps the move semantics.
+fn main() {
+    let a: Option[i64] = Option::Some(3);
+    let b = a;
+    match a { Option::Some(v) => { print(v); } Option::None => { print(0); } }
+    match b { Option::Some(v) => { print(v); } Option::None => { print(0); } }
+    let c: Result[i64, i64] = Result::Ok(4);
+    let d = c;
+    match c { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    match d { Result::Ok(v) => { print(v); } Result::Err(e) => { print(e); } }
+    let s_opt: Option[string] = Option::Some("owned");
+    match s_opt { Option::Some(v) => { print(v); } Option::None => { print(0); } }
+    let s_res: Result[i64, string] = Result::Err("bad");
+    match s_res { Result::Ok(v) => { print(v); } Result::Err(err) => { print(err); } }
+    let v: Vec[Option[i64]] = vec[Option[i64]::Some(5), Option[i64]::None];
+    print(len(v));
+    match v[0] { Option::Some(x) => { print(x); } Option::None => { print(0); } }
+    match v[1] { Option::Some(x) => { print(x); } Option::None => { print(0); } }
+}
