@@ -253,6 +253,9 @@ def run():
         # A field read on a nested vector element moves nothing; the nested
         # headers release at scope exit.
         ("tests/run/nested_vector_fields.ae", b"1\n4\n6", True),
+        # An i64-keyed map releases its slot array and its string values at
+        # scope exit; the moved map releases exactly once.
+        ("tests/run/int_keyed_map.ae", b"30\n2\ntrue\nfalse\n3\ntrue\n3\n5\n30\n3\nseven\n2\n7\ntwo", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned

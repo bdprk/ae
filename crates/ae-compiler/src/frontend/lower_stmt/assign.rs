@@ -303,14 +303,24 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(base.range.end);
             let (line, column) = self.position();
             let (key, key_ty) = self.lower_scalar_body_expression(index, slots)?;
-            if !matches!(key_ty, Type::String | Type::StrView) {
+            let declared_key = match ty {
+                Type::MapOf(id) => self.tables.ctx.map_types(id).0,
+                _ => Type::String,
+            };
+            let key_ok = match declared_key {
+                Type::String => matches!(key_ty, Type::String | Type::StrView),
+                Type::Int(IntTy::I64) => key_ty == Type::Int(IntTy::I64),
+                _ => false,
+            };
+            if !key_ok {
                 self.seek_scalar_offset(index.range.end);
-                return Err(self.fail("map keys must be strings"));
+                let expected = if matches!(declared_key, Type::Int(_)) { "i64" } else { "string" };
+                return Err(self.fail(&format!("map keys must be {expected}")));
             }
             let (stored, value_ty) = self.lower_scalar_body_expression(value, slots)?;
             // A view is an acceptable string value: the runtime
             // copies it into the map's own storage.
-            let accepted = if kind == MapKind::Str {
+            let accepted = if matches!(kind, MapKind::Str | MapKind::IStr) {
                 matches!(value_ty, Type::String | Type::StrView)
             } else {
                 value_ty == map_element_ty(kind)

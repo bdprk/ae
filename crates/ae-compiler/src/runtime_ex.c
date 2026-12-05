@@ -1432,6 +1432,182 @@ static void ae_maps_forfeit(ae_maps *m) {
     m->len = 0;
     m->used = 0;
 }
+
+// ---- Map helpers for the i64-keyed families ---------------------------------
+static AE_INT_RESULT ae_imap_get(const ae_imap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    int64_t value = 0;
+    if (!ae_imap_lookup(m, key, &value)) {
+        ae_string reason = { (char *)ae_missing_key_text, (int64_t)(sizeof ae_missing_key_text - 1) };
+        AE_INT_RESULT out = { AE_INT_ERR, { .v1 = { reason } } };
+        return out;
+    }
+    AE_INT_RESULT out = { AE_INT_OK, { .v0 = { value } } };
+    return out;
+}
+static ae_gvec ae_imap_values(const ae_imap *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(int64_t), NULL, line, column);
+    ae_gvec keys = ae_imap_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        int64_t value = 0;
+        const int64_t key = *(const int64_t *)ae_gvec_at(&keys, i, line, column);
+        (void)ae_imap_lookup(m, key, &value);
+        ae_gvec_push(&out, &value, line, column);
+    }
+    ae_gvec_release(&keys);
+    return out;
+}
+
+// ---- Hash map: i64 keys -> string values ------------------------------------
+// The same open-addressing table as `ae_maps`, keyed by an int64; both the key
+// (an integer) and the value (an owned string copy) travel with the slot.
+typedef struct { int64_t key; ae_string value; } ae_imaps_slot;
+typedef struct { ae_imaps_slot *slots; unsigned char *states; int64_t cap; int64_t len; int64_t used; } ae_imaps;
+
+static ae_imaps ae_imaps_new(size_t line, size_t column) {
+    (void)line; (void)column;
+    ae_imaps m;
+    m.slots = NULL;
+    m.states = NULL;
+    m.cap = 0;
+    m.len = 0;
+    m.used = 0;
+    return m;
+}
+static int64_t ae_imaps_find(const ae_imaps *m, int64_t key) {
+    if (m->cap == 0) return -1;
+    int64_t at = ae_imap_slot_of(key, m->cap);
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && m->slots[at].key == key) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static void ae_imaps_grow(ae_imaps *m, size_t line, size_t column) {
+    int64_t cap = m->cap == 0 ? 8 : m->cap;
+    while ((m->len + 1) * 2 >= cap) {
+        if (cap > INT64_MAX / 4) ae_fail("map too large", line, column);
+        cap = cap * 2;
+    }
+    if (cap == m->cap && m->used == m->len) return;
+    ae_imaps_slot *slots = ae_alloc((size_t)cap * sizeof(ae_imaps_slot), line, column);
+    unsigned char *states = ae_alloc((size_t)cap, line, column);
+    memset(states, AE_MAP_EMPTY, (size_t)cap);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t at = ae_imap_slot_of(m->slots[i].key, cap);
+        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        slots[at] = m->slots[i];
+        states[at] = AE_MAP_FULL;
+    }
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = slots;
+    m->states = states;
+    m->cap = cap;
+    m->used = m->len;
+}
+static void ae_imaps_put(ae_imaps *m, int64_t key, ae_strview value, size_t line, size_t column) {
+    ae_imaps_grow(m, line, column);
+    int64_t at = ae_imap_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (m->slots[at].key == key) {
+            ae_string fresh = ae_str_from_len(value.ptr, value.len, line, column);
+            ae_str_release(&m->slots[at].value);
+            m->slots[at].value = fresh;
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used = m->used + 1;
+    m->slots[at].key = key;
+    m->slots[at].value = ae_str_from_len(value.ptr, value.len, line, column);
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+}
+static AE_READ_RESULT ae_imaps_get(const ae_imaps *m, int64_t key, size_t line, size_t column) {
+    const int64_t at = ae_imaps_find(m, key);
+    if (at < 0) {
+        ae_string reason = { (char *)ae_missing_key_text, (int64_t)(sizeof ae_missing_key_text - 1) };
+        AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { reason } } };
+        return out;
+    }
+    AE_READ_RESULT out = { AE_READ_OK, { .v0 = { ae_str_copy_view(AE_VIEW(m->slots[at].value), line, column) } } };
+    return out;
+}
+static bool ae_imaps_has(const ae_imaps *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    return ae_imaps_find(m, key) >= 0;
+}
+static bool ae_imaps_remove(ae_imaps *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    const int64_t at = ae_imaps_find(m, key);
+    if (at < 0) return false;
+    ae_str_release(&m->slots[at].value);
+    m->states[at] = AE_MAP_DELETED;
+    m->len = m->len - 1;
+    return true;
+}
+static int64_t ae_imaps_len(const ae_imaps *m, size_t line, size_t column) {
+    (void)line; (void)column;
+    return m->len;
+}
+static ae_gvec ae_imaps_keys(const ae_imaps *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new((int64_t)sizeof(int64_t), NULL, line, column);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        ae_gvec_push(&out, &m->slots[i].key, line, column);
+    }
+    if (out.len > 1) qsort(out.data, (size_t)out.len, sizeof(int64_t), ae_imap_cmp_key);
+    return out;
+}
+static void ae_imaps_release(ae_imaps *m) {
+    if (m->slots) {
+        for (int64_t i = 0; i < m->cap; i++) {
+            if (m->states[i] == AE_MAP_FULL) ae_str_release(&m->slots[i].value);
+        }
+    }
+    ae_free(m->slots);
+    ae_free(m->states);
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static void ae_imaps_forfeit(ae_imaps *m) {
+    m->slots = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static ae_strvec ae_imaps_values(const ae_imaps *m, size_t line, size_t column) {
+    ae_strvec out;
+    out.len = 0;
+    out.cap = m->len > 4 ? m->len : 4;
+    out.data = ae_alloc((size_t)out.cap * sizeof(ae_string), line, column);
+    out.arena = NULL;
+    out.arena_len = 0;
+    ae_gvec keys = ae_imaps_keys(m, line, column);
+    for (int64_t i = 0; i < keys.len; i++) {
+        const int64_t key = *(const int64_t *)ae_gvec_at(&keys, i, line, column);
+        const int64_t at = ae_imaps_find(m, key);
+        if (at >= 0) {
+            out.data[out.len++] = ae_str_copy_view(AE_VIEW(m->slots[at].value), line, column);
+        }
+    }
+    ae_gvec_release(&keys);
+    return out;
+}
 static ae_strvec ae_maps_keys(const ae_maps *m, size_t line, size_t column) {
     ae_strvec keys;
     keys.len = 0;

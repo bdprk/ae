@@ -62,6 +62,11 @@ enum Val {
     // A string-valued map: the runtime's `ae_maps` family copies values in
     // and out, so the interpreter holds its own `String` copies (no aliasing).
     MapS(HashMap<String, String>),
+    // An i64-keyed map: every key in one map is an integer, so the decimal
+    // spelling is an injective stand-in. The distinct variants keep `keys()`
+    // returning i64 values instead of strings.
+    IMap(HashMap<String, i64>),
+    IMapS(HashMap<String, String>),
     Tokens { base: Rc<str>, sep: Rc<str> },
     Struct(#[allow(dead_code)] usize, HashMap<String, Val>),
     Enum(#[allow(dead_code)] usize, usize, Vec<Val>),
@@ -186,5 +191,7 @@ enum MapVal<'a> {
     MapI(&'a mut HashMap<String, i64>),
     MapF(&'a mut HashMap<String, f64>),
     MapS(&'a mut HashMap<String, String>),
+    IMapI(&'a mut HashMap<String, i64>),
+    IMapS(&'a mut HashMap<String, String>),
     Missing,
 }

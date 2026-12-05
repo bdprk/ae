@@ -45,6 +45,8 @@ pub(super) fn map_val_ref<'a>(
         (_, Some(Val::Map(m))) => Ok(MapVal::MapI(m)),
         (_, Some(Val::MapF(m))) => Ok(MapVal::MapF(m)),
         (_, Some(Val::MapS(m))) => Ok(MapVal::MapS(m)),
+        (_, Some(Val::IMap(m))) => Ok(MapVal::IMapI(m)),
+        (_, Some(Val::IMapS(m))) => Ok(MapVal::IMapS(m)),
         (_, Some(Val::Moved)) => Err(trap("use of moved map", 0, 0)),
         _ => Ok(MapVal::Missing),
     }
@@ -89,6 +91,8 @@ pub(super) fn m_contains_ref(place: &MapPlace, locals: &HashMap<usize, Val>, cal
         Some(Val::Map(m)) => m.contains_key(key),
         Some(Val::MapF(m)) => m.contains_key(key),
         Some(Val::MapS(m)) => m.contains_key(key),
+        Some(Val::IMap(m)) => m.contains_key(key),
+        Some(Val::IMapS(m)) => m.contains_key(key),
         _ => false,
     }
 }

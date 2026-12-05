@@ -69,25 +69,27 @@ pub(crate) fn c_type_name(ty: TyKind) -> String {
     }
 }
 
-/// The C name of a type whose map families depend on the interned value type:
-/// a string-valued map is the `ae_maps` family, the scalar maps the
-/// `ae_map`/`ae_mapf` header (the pure runtime serves both scalar widths from
-/// one header). `map_types` is the body's (or module's) map interner table.
+/// The C name of a type whose map families depend on the interned key/value
+/// pair: a string key with a string value is the `ae_maps` family, a string
+/// key with a scalar value is `ae_map` (the pure runtime serves both scalar
+/// widths from one header), and an i64 key selects the `ae_imap`/`ae_imaps`
+/// family. `map_types` is the body's (or module's) map interner table.
 pub(crate) fn c_type_name_in(
     map_types: &BTreeMap<usize, (TyKind, TyKind)>,
     ty: TyKind,
 ) -> String {
+    let family = |id: usize| match map_types.get(&id) {
+        Some((TyKind::String, TyKind::String)) => "ae_maps",
+        Some((TyKind::String, _)) => "ae_map",
+        Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+        Some((TyKind::Int(_), _)) => "ae_imap",
+        _ => "ae_map",
+    };
     match ty {
-        TyKind::MapOf(id) => match map_types.get(&id).map(|(_, value)| *value) {
-            Some(TyKind::String) => "ae_maps".to_owned(),
-            _ => "ae_map".to_owned(),
-        },
+        TyKind::MapOf(id) => family(id).to_owned(),
         // A borrowed map is a pointer to the owner's header (ADR-0245): the
         // map calls consume it directly.
-        TyKind::MapRef(id) => match map_types.get(&id).map(|(_, value)| *value) {
-            Some(TyKind::String) => "ae_maps *".to_owned(),
-            _ => "ae_map *".to_owned(),
-        },
+        TyKind::MapRef(id) => format!("{} *", family(id)),
         other => c_type_name(other),
     }
 }

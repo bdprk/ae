@@ -35,22 +35,23 @@ pub(super) fn emit(
                 });
             }
             let (map, _key_ty, value_ty) = map_operand(body, &args[0], types, def_map)?;
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
             let key = emit_operand(body, &args[1], types, def_map)?;
             let value = emit_operand(body, &args[2], types, def_map)?;
             match value_ty {
                 TyKind::Int(_) => {
-                    let _ = writeln!(out, "    ae_map_put({map}, {key}, (int64_t)({value}));");
+                    let _ = writeln!(out, "    {family}_put({map}, {key}, (int64_t)({value}));");
                 }
                 TyKind::Float(FloatTy::F64) => {
                     let _ = writeln!(
                         out,
-                        "    {{ double _v = {value}; int64_t _bits; memcpy(&_bits, &_v, sizeof _bits); ae_map_put({map}, {key}, _bits); }}"
+                        "    {{ double _v = {value}; int64_t _bits; memcpy(&_bits, &_v, sizeof _bits); {family}_put({map}, {key}, _bits); }}"
                     );
                 }
                 TyKind::String => {
                     // The table owns fresh copies of both strings; an owned
                     // operand temporary is released once the copy exists.
-                    let _ = writeln!(out, "    ae_maps_put({map}, {key}, {value});");
+                    let _ = writeln!(out, "    {family}_put({map}, {key}, {value});");
                 }
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
@@ -72,6 +73,7 @@ pub(super) fn emit(
                 });
             }
             let (map, _key_ty, value_ty) = map_operand(body, &args[0], types, def_map)?;
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
             let key = emit_operand(body, &args[1], types, def_map)?;
             let dest_ty = types.infer_place_ty(body, destination);
             let eid = match dest_ty {
@@ -130,14 +132,14 @@ pub(super) fn emit(
                 TyKind::Float(FloatTy::F64) => (
                     "int64_t _bits = 0; double _value = 0.0;",
                     "memcpy(&_value, &_bits, sizeof _value); ",
-                    format!("ae_map_lookup({map}, {key}, &_bits)"),
+                    format!("{family}_lookup({map}, {key}, &_bits)"),
                 ),
                 TyKind::String => (
                     "ae_str _copy = {0};",
                     "",
-                    format!("ae_maps_get_copy({map}, {key}, &_copy)"),
+                    format!("{family}_get_copy({map}, {key}, &_copy)"),
                 ),
-                _ => ("int64_t _bits = 0;", "", format!("ae_map_lookup({map}, {key}, &_bits)")),
+                _ => ("int64_t _bits = 0;", "", format!("{family}_lookup({map}, {key}, &_bits)")),
             };
             let _ = writeln!(
                 out,
@@ -173,12 +175,13 @@ pub(super) fn emit(
                 });
             }
             let (map, _key_ty, value_ty) = map_operand(body, &args[0], types, def_map)?;
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
             let key = emit_operand(body, &args[1], types, def_map)?;
             let delta = emit_operand(body, &args[2], types, def_map)?;
             let call = match value_ty {
-                TyKind::Int(_) => format!("ae_map_inc({map}, {key}, (int64_t)({delta}))"),
+                TyKind::Int(_) => format!("{family}_inc({map}, {key}, (int64_t)({delta}))"),
                 TyKind::Float(FloatTy::F64) => {
-                    format!("ae_map_inc_f64({map}, {key}, (double)({delta}))")
+                    format!("{family}_inc_f64({map}, {key}, (double)({delta}))")
                 }
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
@@ -191,7 +194,7 @@ pub(super) fn emit(
         }
         "keys" | "map_keys" => {
             let (map, key_ty, _value_ty) = map_operand(body, &args[0], types, def_map)?;
-            if key_ty != TyKind::String {
+            if !matches!(key_ty, TyKind::String | TyKind::Int(_)) {
                 return Err(CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
                     detail: format!("map keys of {key_ty:?} are not supported yet"),
@@ -204,10 +207,11 @@ pub(super) fn emit(
         // the accessor (the scalar map stores f64 as bits).
         "map_values" => {
             let (map, _key_ty, value_ty) = map_operand(body, &args[0], types, def_map)?;
+            let family = map_family(types, map_id_of(body, types, &args[0])?);
             let call = match value_ty {
-                TyKind::Int(_) => format!("ae_map_values({map})"),
-                TyKind::Float(FloatTy::F64) => format!("ae_map_values_f64({map})"),
-                TyKind::String => format!("ae_maps_values({map})"),
+                TyKind::Int(_) => format!("{family}_values({map})"),
+                TyKind::Float(FloatTy::F64) => format!("{family}_values_f64({map})"),
+                TyKind::String => format!("{family}_values({map})"),
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
                         body_name: body.name.clone(),

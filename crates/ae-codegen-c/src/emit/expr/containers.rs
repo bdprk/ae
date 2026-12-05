@@ -10,12 +10,16 @@ use crate::types::ModuleTypes;
 
 use super::place::emit_place;
 
-/// The C family carrying a map with this interned value type: a string value
-/// uses the `ae_maps` family, both scalar widths the shared `ae_map` header
+/// The C family carrying a map with this interned key/value pair: a string
+/// key uses `ae_map`/`ae_maps`, an i64 key uses `ae_imap`/`ae_imaps`; a string
+/// value selects the string family, both scalar widths share the scalar header
 /// (the pure runtime stores scalar values as 64-bit bits).
 pub(in super::super) fn map_family(types: &ModuleTypes, id: usize) -> &'static str {
-    match types.map_types(id).map(|(_, value)| value) {
-        Some(TyKind::String) => "ae_maps",
+    match types.map_types(id) {
+        Some((TyKind::String, TyKind::String)) => "ae_maps",
+        Some((TyKind::String, _)) => "ae_map",
+        Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+        Some((TyKind::Int(_), _)) => "ae_imap",
         _ => "ae_map",
     }
 }
