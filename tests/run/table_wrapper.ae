@@ -1,0 +1,16 @@
+// covers: R:generics.struct-instantiation
+use "../../std/alloc/table.ae";
+
+fn main() {
+    var t: Table[string, i64] = Table[string, i64] { data: map_new() };
+    print(t.size());
+    t.set("a", 1);
+    print(t.has("a"));
+    print(t.size());
+    print(t.remove("a"));
+    print(t.size());
+    var u: Table[i64, string] = Table[i64, string] { data: istrmap_new() };
+    u.set(1, "one");
+    print(u.has(1));
+    print(u.size());
+}

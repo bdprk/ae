@@ -1,0 +1,34 @@
+// std/alloc/table.ae
+// A nominal table over the language `Map[K, V]` (Phase 4.1).
+//
+// `Table` owns its map header and exposes the basic surface through `self`
+// methods. The supported key/value families are the language map families
+// (`string` or `i64` keys; `i64`, `f64`, or `string` values).
+
+/// A table owning a `Map[K, V]`.
+#[stable]
+pub struct Table[K, V] {
+    data: Map[K, V],
+}
+
+impl Table[K, V] {
+    /// The number of entries.
+    pub fn size(&self) -> i64 {
+        return len(self.data);
+    }
+
+    /// Whether `key` is present.
+    pub fn has(&self, key: K) -> bool {
+        return map_has(self.data, key);
+    }
+
+    /// Insert or overwrite one entry.
+    pub fn set(&mut self, key: K, value: V) -> () {
+        self.data[key] = value;
+    }
+
+    /// Remove `key`, returning whether it was present.
+    pub fn remove(&mut self, key: K) -> bool {
+        return map_remove(self.data, key);
+    }
+}
