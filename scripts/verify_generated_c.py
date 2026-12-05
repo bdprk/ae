@@ -244,6 +244,9 @@ def run():
         # A drop-carrying struct includes the liveness flag in its layout; the
         # allocation query sizes the slot for it and the user drop runs once.
         ("tests/run/box_drop_struct_layout.ae", b"24\n3\ndrop", True),
+        # Struct payloads in Option/Result: plain fields read through the
+        # payload binding and owned payload strings release at scope exit.
+        ("tests/run/enum_struct_payloads.ae", b"7\n30\n15\n9\n10", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned
