@@ -234,6 +234,7 @@ pub(super) fn eval_collection_expr(
             Val::MapS(m) => Ok(Val::Int(m.len() as i64)),
             Val::IMap(m) => Ok(Val::Int(m.len() as i64)),
             Val::IMapS(m) => Ok(Val::Int(m.len() as i64)),
+            Val::IMapF(m) => Ok(Val::Int(m.len() as i64)),
             Val::Moved => Err(trap("use of moved value", *line, *col)),
             _ => Err(Flow::Trap("internal: len on unsupported value".to_owned())),
         },
@@ -243,6 +244,7 @@ pub(super) fn eval_collection_expr(
             MapKind::Str => Ok(Val::MapS(HashMap::new())),
             MapKind::IInt => Ok(Val::IMap(HashMap::new())),
             MapKind::IStr => Ok(Val::IMapS(HashMap::new())),
+            MapKind::IFloat => Ok(Val::IMapF(HashMap::new())),
         },
         Expr::MapHas(place, key, ..) => {
             let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
@@ -252,6 +254,7 @@ pub(super) fn eval_collection_expr(
                 MapVal::MapS(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::IMapI(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::IMapS(m) => Ok(Val::Bool(m.contains_key(&key))),
+                MapVal::IMapF(m) => Ok(Val::Bool(m.contains_key(&key))),
                 _ => Err(Flow::Trap("internal: map has on non-map".to_owned())),
             }
         }
@@ -263,6 +266,7 @@ pub(super) fn eval_collection_expr(
                 MapVal::MapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::IMapI(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::IMapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
+                MapVal::IMapF(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 _ => Err(Flow::Trap("internal: map remove on non-map".to_owned())),
             }
         }
@@ -281,6 +285,7 @@ pub(super) fn eval_collection_expr(
                     "ReadResult",
                     Val::Str(m.get(&key).cloned().unwrap_or_default()),
                 ),
+                MapVal::IMapF(m) => ("FloatResult", Val::Float(*m.get(&key).unwrap_or(&0.0))),
                 _ => return Err(Flow::Trap("internal: map get on non-map".to_owned())),
             };
             let (eid, ok, err) = result_enum_of(env, result_name)
@@ -335,6 +340,14 @@ pub(super) fn eval_collection_expr(
                         .ok_or_else(|| trap("integer overflow", 0, 0))?;
                     Ok(Val::Int(*slot))
                 }
+                MapVal::IMapF(m) => {
+                    let Some(x) = float_delta else {
+                        return Err(Flow::Trap("internal: map inc type".to_owned()));
+                    };
+                    let entry = m.entry(key).or_insert(0.0);
+                    *entry += x;
+                    Ok(Val::Float(*entry))
+                }
                 _ => Err(Flow::Trap("internal: map inc on non-map".to_owned())),
             }
         }
@@ -360,6 +373,11 @@ pub(super) fn eval_collection_expr(
                 Ok(Val::VecI(keys))
             }
             MapVal::IMapS(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecI(keys))
+            }
+            MapVal::IMapF(m) => {
                 let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
                 keys.sort_unstable();
                 Ok(Val::VecI(keys))
@@ -391,6 +409,11 @@ pub(super) fn eval_collection_expr(
                 let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
                 keys.sort_unstable();
                 Ok(Val::VecS(keys.iter().map(|k| m[&k.to_string()].clone()).collect()))
+            }
+            MapVal::IMapF(m) => {
+                let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                keys.sort_unstable();
+                Ok(Val::VecF(keys.iter().map(|k| m[&k.to_string()]).collect()))
             }
             _ => Err(Flow::Trap("internal: values on non-map".to_owned())),
         },

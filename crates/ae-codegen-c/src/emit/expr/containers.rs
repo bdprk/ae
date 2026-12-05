@@ -18,6 +18,7 @@ pub(in super::super) fn map_family(types: &ModuleTypes, id: usize) -> &'static s
     match types.map_types(id) {
         Some((TyKind::String, TyKind::String)) => "ae_maps",
         Some((TyKind::String, _)) => "ae_map",
+        Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
         Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
         Some((TyKind::Int(_), _)) => "ae_imap",
         _ => "ae_map",

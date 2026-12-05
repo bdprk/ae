@@ -484,7 +484,7 @@ fn eval_map_put(
             (MapKind::Int, Val::Map(m)) | (MapKind::IInt, Val::IMap(m)) => {
                 if let Some(n) = int_value { m.insert(key, n); }
             }
-            (MapKind::Float, Val::MapF(m)) => {
+            (MapKind::Float, Val::MapF(m)) | (MapKind::IFloat, Val::IMapF(m)) => {
                 if let Some(x) = float_value { m.insert(key, x); }
             }
             (MapKind::Str, Val::MapS(m)) | (MapKind::IStr, Val::IMapS(m)) => {
@@ -514,6 +514,16 @@ fn eval_map_put(
         MapPlace::Var(id, MapKind::Float) | MapPlace::VarBorrow(id, MapKind::Float) => {
             match locals.get_mut(id) {
                 Some(Val::MapF(m)) => {
+                    if let Some(x) = float_value {
+                        m.insert(key, x);
+                    }
+                }
+                _ => return Flow::Trap("internal: map put on non-map".to_owned()),
+            }
+        }
+        MapPlace::Var(id, MapKind::IFloat) | MapPlace::VarBorrow(id, MapKind::IFloat) => {
+            match locals.get_mut(id) {
+                Some(Val::IMapF(m)) => {
                     if let Some(x) = float_value {
                         m.insert(key, x);
                     }
@@ -563,6 +573,11 @@ fn eval_map_put(
                     }
                 }
                 (MapKind::Float, Val::MapF(m)) => {
+                    if let Some(x) = float_value {
+                        m.insert(key, x);
+                    }
+                }
+                (MapKind::IFloat, Val::IMapF(m)) => {
                     if let Some(x) = float_value {
                         m.insert(key, x);
                     }

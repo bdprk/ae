@@ -46,6 +46,7 @@ pub(in crate::frontend) fn gvec_drop_thunk(ctx: &CompileContext, elem: usize, st
 pub(in crate::frontend) fn map_family(ctx: &CompileContext, id: usize) -> &'static str {
     let (key, value) = ctx.map_types(id);
     match (key, value) {
+        (Type::Int(_), Type::Float(FloatTy::F64)) => "ae_imapf",
         (_, Type::Float(FloatTy::F64)) => "ae_mapf",
         (Type::String, Type::String) => "ae_maps",
         (Type::Int(_), Type::String) => "ae_imaps",
