@@ -1,0 +1,16 @@
+// covers: R:generics.containers
+// A field read on a nested vector element projects through every index step
+// (`rows[0][0].x`): the element's struct type exists only at lowering, and the
+// read is the same view the single-index form gives.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    let n: Vec[Vec[Point]] = vec[vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]];
+    print(n[0][0].x);
+    print(n[0][1].y);
+    let rows: Vec[Vec[Vec[i64]]] = vec[vec[vec[5, 6]]];
+    print(rows[0][0][1]);
+}

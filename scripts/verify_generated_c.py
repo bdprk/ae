@@ -250,6 +250,9 @@ def run():
         # Nested vectors release their inner headers and string elements at
         # scope exit; chained index reads move nothing.
         ("tests/run/nested_vector_index.ae", b"2\n3\nc\n4", True),
+        # A field read on a nested vector element moves nothing; the nested
+        # headers release at scope exit.
+        ("tests/run/nested_vector_fields.ae", b"1\n4\n6", True),
         ("tests/run/ptr_string_view.ae", b"heap view\ncompare ok\n0\ndone", True),
         ("tests/run/tree_nodes.ae", b"15\n5\ndone", True),
         # ADR-0245 stage 3: a bound heap view releases nothing; the owned
