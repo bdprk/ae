@@ -121,6 +121,16 @@ impl Parser<'_> {
                     other => Payload::Vector(Box::new(other)),
                 });
             }
+        if let Kind::Ident(name) = self.current()
+            && matches!(name.as_str(), "map" | "Map")
+            && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 2;
+                let key = self.payload_argument(params)?;
+                self.take(Kind::Comma)?;
+                let value = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(Payload::Map(Box::new(key), Box::new(value)));
+            }
         // A raw pointer payload is not a supported layout yet: the union slot
         // and the pattern-binding path do not agree on the pointer type, and a
         // program that spells one would reach an internal failure. Reject it
@@ -372,6 +382,15 @@ impl Parser<'_> {
                     other => Payload::Vector(Box::new(other)),
                 });
             }
+            if matches!(name.as_str(), "map" | "Map")
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 2; // name + '['
+                let key = self.payload_argument(params)?;
+                self.take(Kind::Comma)?;
+                let value = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(Payload::Map(Box::new(key), Box::new(value)));
+            }
             let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
             let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
@@ -415,6 +434,15 @@ impl Parser<'_> {
                     other => Payload::Vector(Box::new(other)),
                 });
             }
+            if matches!(name.as_str(), "map" | "Map")
+                && self.cursor.tokens.get(self.cursor.pos + 1).map(|t| &t.kind) == Some(&Kind::LBracket) {
+                self.cursor.pos += 2;
+                let key = self.payload_argument(params)?;
+                self.take(Kind::Comma)?;
+                let value = self.payload_argument(params)?;
+                self.take(Kind::RBracket)?;
+                return Ok(Payload::Map(Box::new(key), Box::new(value)));
+            }
             let is_generic_struct = self.tables.generics.struct_names.contains_key(name.as_str());
             let is_generic_enum = self.tables.generics.names.contains_key(name.as_str());
             if (is_generic_struct || is_generic_enum)
@@ -439,6 +467,15 @@ impl Parser<'_> {
             Payload::Vector(element) => {
                 let element = self.resolve_payload(element, args, offset)?;
                 Ok(Type::Vector(self.tables.ctx.intern_vector_elem(element)))
+            }
+            Payload::Map(key, value) => {
+                let key = self.resolve_payload(key, args, offset)?;
+                let value = self.resolve_payload(value, args, offset)?;
+                let key_ok = matches!(key, Type::String | Type::Int(crate::frontend::IntTy::I64));
+                let value_ok = matches!(value, Type::Int(_) | Type::Float(_) | Type::String);
+                if !key_ok { return Err(self.error_at(offset, "map keys must be string or i64")); }
+                if !value_ok { return Err(self.error_at(offset, "map values must be i64, f64 or string")); }
+                Ok(Type::MapOf(self.tables.ctx.intern_map_types(key, value)))
             }
             Payload::Nested(index) => {
                 let shape = self.tables.generics.nested_shapes[*index].clone();

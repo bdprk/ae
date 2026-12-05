@@ -230,7 +230,7 @@ pub(super) fn payload_shape(payload: &Payload, args: &[ShapeArg], generics: &Gen
         // A pointer-to-param has no value shape; the typed route's deferred
         // interning answers at instantiation.
         Payload::PointerParam { .. } => None,
-        Payload::Vector(_) => None,
+        Payload::Vector(_) | Payload::Map(_, _) => None,
         Payload::Nested(index) => {
             let shape = generics.nested_shapes.get(*index)?;
             let resolved: Option<Vec<ShapeArg>> = shape.args.iter().map(|payload| payload_shape(payload, args, generics)).collect();

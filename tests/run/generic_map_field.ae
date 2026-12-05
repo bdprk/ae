@@ -1,0 +1,19 @@
+// covers: R:generics.struct-instantiation
+// A generic declaration may store a Map[K, V] field; both sides are resolved
+// and interned per instantiation.
+struct Table[K, V] {
+    data: Map[K, V],
+}
+impl Table[K, V] {
+    fn size(&self) -> i64 { return len(self.data); }
+}
+fn main() {
+    var a: Table[string, i64] = Table[string, i64] { data: map_new() };
+    a.data["x"] = 1;
+    a.data["y"] = 2;
+    print(a.size());
+    var b: Table[i64, string] = Table[i64, string] { data: istrmap_new() };
+    b.data[1] = "one";
+    print(b.size());
+    match map_get(b.data, 1) { ReadResult::Ok(v) => { print(v); } ReadResult::Err(e) => { print(e); } }
+}

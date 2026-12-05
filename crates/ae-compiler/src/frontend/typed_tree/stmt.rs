@@ -356,6 +356,9 @@ pub(in crate::frontend) enum Payload {
     // `Vec[T]` / `Vec[Name[T]]` inside a generic declaration: the element
     // payload is resolved at instantiation and interned as the vector family.
     Vector(Box<Payload>),
+    // `Map[K, V]` inside a generic declaration: both sides resolve at
+    // instantiation and are interned as the map family.
+    Map(Box<Payload>, Box<Payload>),
     // `*mut T` / `*const T` inside a generic declaration: the pointee is a
     // type parameter, so the pointer interning defers to instantiation
     // (P4.1: a `Box[T]` stores `*mut T`).
