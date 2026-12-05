@@ -1,0 +1,40 @@
+// std/alloc/vector.ae
+// A nominal growable vector over the language `Vec[T]` (Phase 4.1).
+//
+// The builtin `Vec[T]` is the storage; this module gives it a nominal
+// container value with a `&mut self` mutation surface. It is intentionally
+// thin: the allocator/vector runtime is the same one the language builtins
+// use, so construction, push/pop and release have one implementation.
+
+/// A growable vector owning its elements.
+#[stable]
+pub struct Vector[T] {
+    items: Vec[T],
+}
+
+impl Vector[T] {
+    /// An empty vector.
+    pub fn new() -> Vector[T] {
+        return Vector[T] { items: Vec[] };
+    }
+
+    /// Append one element.
+    pub fn add(&mut self, value: T) -> () {
+        push(self.items, value);
+    }
+
+    /// Remove and release the last element.
+    pub fn remove_last(&mut self) -> () {
+        pop(self.items);
+    }
+
+    /// The number of elements.
+    pub fn length(&self) -> i64 {
+        return len(self.items);
+    }
+
+    /// Whether the vector is empty.
+    pub fn is_empty(&self) -> bool {
+        return len(self.items) == 0;
+    }
+}
