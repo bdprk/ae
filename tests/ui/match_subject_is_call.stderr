@@ -1,0 +1,1 @@
+ae: $DIR/match_subject_is_call.ae:4:26: match takes a bare enum variable as its subject; bind the value first (`let r = f(); match r { ... }`)

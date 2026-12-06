@@ -869,7 +869,7 @@ pub(super) fn emit_program(program: &mut Program) -> Result<GeneratedC, String> 
         let non_unit_params: Vec<_> = function.params.iter().copied().filter(|&(_, ty)| ty != Type::Unit).collect();
         let params = if non_unit_params.is_empty() { "void".to_owned() } else { non_unit_params.iter().map(|&(id, ty)| c_type(ty, id, false, &program.ctx)).collect::<Vec<_>>().join(", ") };
         let ret = c_return(function.returns, &program.ctx);
-        out.push_str(&format!("\nstatic {ret} ae_fn_{}({params});\n", function.id));
+        out.push_str(&format!("\n{ret} ae_fn_{}({params});\n", function.id));
     }
     // Thread support (ADR-0214): the context layouts and trampolines the
     // program's spawn sites reference, then the one slot type. They sit after
@@ -936,9 +936,18 @@ typedef struct {{
         let ret = c_return(function.returns, &program.ctx);
         let signature = match program.ctx.exposure_name(function.id) {
             // A `#[no_mangle]` exposure keeps its own name with external
-            // linkage (M2.12 U7); the rest stay internal to the unit.
+            // linkage (M2.12 U7).
             Some(name) => format!("{ret} {name}({params})"),
-            None => format!("static {ret} ae_fn_{}({params})", function.id),
+            // Ordinary functions are external too. The name is `ae_fn_<id>`,
+            // which no user symbol can spell, so the linkage is an internal
+            // detail of the unit; but GCC's partial inliner only splits a
+            // function that the linker could reach. On the recursion
+            // benchmark the split peels the base cases and removes 38% of
+            // the calls: `static` measured 429 ms, external 221 ms for the
+            // same generated body (bench/reports/2026-11-29-codegen-audit.md).
+            // The pure backend has always emitted external linkage, which is
+            // why the two backends disagreed by 1.75x on the same source.
+            None => format!("{ret} ae_fn_{}({params})", function.id),
         };
         bodies.push_str(&format!("\n{signature} {{\n"));
         emit_body(function, &mut bodies, &program.ctx, structs, enums)?;

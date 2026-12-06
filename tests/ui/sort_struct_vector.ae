@@ -1,0 +1,13 @@
+// `sort` needs an order on the elements. The message names the element type as
+// the source spells it, not as an internal id.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    var points: vec[Point] = vec[];
+    push(points, Point { x: 1, y: 2 });
+    sort(points);
+    print(len(points));
+}

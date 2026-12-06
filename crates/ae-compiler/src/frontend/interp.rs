@@ -124,6 +124,13 @@ struct Env<'a> {
     chans: Vec<(std::collections::VecDeque<i64>, i64, bool)>,
     // Task executors (M4.2, ADR-0218): FIFO queues of cooperative tasks.
     execs: Vec<std::collections::VecDeque<TaskState>>,
+    // The program's own `args()` value. A compiled binary receives argv[0] =
+    // the executable and argv[1..] = whatever followed `--`; the interpreter
+    // is reached through `ae run --interp -- ...`, so the process argv is the
+    // compiler's, not the program's. The run path passes the program argv in;
+    // `None` falls back to the process argv for callers with nothing to
+    // forward (the test runner).
+    program_args: Option<Vec<String>>,
 }
 
 const MAX_STEPS: usize = 5_000_000;
@@ -133,6 +140,12 @@ pub fn interpret_path(path: &Path) -> Result<(String, u8), (String, String)> {
 }
 
 pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, u8), (String, String)> {
+    interpret_path_with_program_args(path, imports, None)
+}
+
+/// The `ae run --interp` entry point: `program_args` is what followed `--`,
+/// in the shape a compiled program sees in `args()` (index 0 is the program).
+pub fn interpret_path_with_program_args(path: &Path, imports: &PackageImports, program_args: Option<Vec<String>>) -> Result<(String, u8), (String, String)> {
     let program = loader::load_program_with_imports(path, imports).map_err(|e| (String::new(), e))?;
     let mut fns = HashMap::new();
     let mut main_fn = None;
@@ -145,7 +158,7 @@ pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Res
         }
     }
     let main_fn = main_fn.ok_or_else(|| (String::new(), "program must define a main function".to_owned()))?;
-    let mut env = Env { program: &program, fns, out: String::new(), steps: 0, threads: Vec::new(), atomics: Vec::new(), shared: Vec::new(), chans: Vec::new(), execs: Vec::new() };
+    let mut env = Env { program: &program, fns, out: String::new(), steps: 0, threads: Vec::new(), atomics: Vec::new(), shared: Vec::new(), chans: Vec::new(), execs: Vec::new(), program_args };
     let mut locals: HashMap<usize, Val> = HashMap::new();
     match eval_stmts(&mut env, &main_fn.body, &mut locals, &mut None) {
         Flow::Next | Flow::Return(_) => Ok((env.out, 0)),
@@ -2071,7 +2084,7 @@ fn eval_expr(
         }
         Expr::PathName(path, ..) => Ok(Val::Str(path_name(&path_operand(eval_expr(env, path, locals, caller_locals, false))?))),
         Expr::PathParent(path, ..) => Ok(Val::Str(path_parent(&path_operand(eval_expr(env, path, locals, caller_locals, false))?))),
-        Expr::Args(..) => Ok(Val::VecS(std::env::args().collect())),
+        Expr::Args(..) => Ok(Val::VecS(env.program_args.clone().unwrap_or_else(|| std::env::args().collect()))),
         // now_s is now_ms in whole seconds.
         Expr::NowS => {
             let millis = std::time::SystemTime::now()
