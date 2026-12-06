@@ -26,6 +26,11 @@ jobs:
         run: python scripts/ab_gate.py --baseline "${{ github.event.pull_request.base.sha }}"
       - name: Standard library layering (R4.1)
         run: python scripts/std_layering.py
+      - name: Architecture ratchet (1.x)
+        # File size, crate dependency direction and global-state rules from
+        # docs/architecture/overview.md; existing debt is a ceiling, not a
+        # permission to grow.
+        run: python scripts/arch_check.py
       - name: Conformance registry is append-only (S1.D.5)
         # Cases may only be added; a changed observable outcome needs a new id.
         run: python scripts/check_conformance.py
