@@ -266,7 +266,7 @@ Entry dependency: M5.1.
 - [ ] M5.2.01. **Lower MIR to LLVM.** Lower one checked MIR operation family at a time against reference outputs.
 - [ ] M5.2.02. **validate IR.** Run the IR verifier on each function and inject one malformed fixture.
 - [ ] M5.2.03. **implement ABI attributes from proven facts.** Trace each emitted alias or alignment attribute to a checker guarantee.
-- [ ] M5.2.04. **optimize.** Compile the same edge-case corpus at multiple optimization levels.
+- [ ] M5.2.04. **optimize.** Compile the same edge-case corpus at multiple optimization levels. (Slice 185 adds `tests/opt_level_corpus.rs`: 14 edge-case fixtures — checked arithmetic, a bounds trap, strings, vectors/maps, enums/match, generics and std helpers — run through `ae run` (-O0) and `ae run --release` (-O2) with exit status, stdout and the positioned stderr compared; this is the corpus-level, multi-opt-level check the item's first half asks for (Hard Rule 7: development and release semantics identical). Still open for the LLVM half: there is no LLVM backend or optimization pass, and `--release` is GCC -O2 on the same C emitter, so the pass-level 'optimize' deliverable is not met; Hard Rule 10 keeps the item unchecked.)
 - [ ] M5.2.05. **compare outputs.** Compare status, bytes and destructor traces across C, debug and release backends.
 - [ ] M5.2.06. **measure size and speed.** Archive raw timings, allocation counts, stripped sizes and tool versions per workload.
 
