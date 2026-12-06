@@ -94,13 +94,20 @@ pub(super) struct PackageEntry {
 }
 
 pub(super) fn entry_path(input: &Path) -> Result<PackageEntry, String> {
-    entry_path_inner(input, false)
+    entry_path_inner(input, false, false)
+}
+
+/// `offline` forbids resolving `registry` dependencies from their directories:
+/// every such alias must already have a lock pin whose archive is readable, and
+/// a missing pin fails with an `offline build:` diagnostic instead of a scan.
+pub(super) fn entry_path_offline(input: &Path, offline: bool) -> Result<PackageEntry, String> {
+    entry_path_inner(input, false, offline)
 }
 
 /// `refresh_registry` re-resolves `registry` dependencies from their
 /// directories instead of honoring an existing lock pin; `ae update` uses it,
 /// while check/run/build keep the locked archive path and checksum.
-fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry, String> {
+fn entry_path_inner(input: &Path, refresh_registry: bool, offline: bool) -> Result<PackageEntry, String> {
     let Some(manifest) = manifest_path(input) else {
         return Ok(PackageEntry { path: input.to_owned(), imports: Default::default(), lock: None });
     };
@@ -111,6 +118,7 @@ fn entry_path_inner(input: &Path, refresh_registry: bool) -> Result<PackageEntry
     let mut graph = PathGraph {
         lock_path: Some(lock_path.clone()),
         refresh_registry,
+        offline,
         ..PathGraph::default()
     };
     let has_lock = lock_path.try_exists().map_err(|error| format!("{}: {error}", lock_path.display()))?;
@@ -238,7 +246,7 @@ impl PackageLock {
 }
 
 pub(super) fn update_lock(manifest: &Path) -> Result<(), String> {
-    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true)?;
+    let PackageEntry { path, imports, lock } = entry_path_inner(manifest, true, false)?;
     let lock = match lock {
         Some(lock) => lock,
         None => {
@@ -892,6 +900,15 @@ struct RegistrySelection {
     archive_path: PathBuf,
 }
 
+/// `--offline` resolves registry packages only through `ae.lock` pins. The
+/// leading phrase is part of the CLI contract: an absent pin must be
+/// distinguishable from a checksum mismatch or an ordinary compile error.
+fn offline_pinned_archive_missing(package: &str, detail: &str) -> String {
+    format!(
+        "offline build: pinned archive missing for package '{package}' ({detail}); run `ae update` with the registry available"
+    )
+}
+
 #[derive(Clone)]
 struct RequirementRecord {
     requirement: Requirement,
@@ -923,6 +940,9 @@ impl RegistryNode {
 struct RegistryPass<'a> {
     lock_archives: &'a [ArchiveLockEntry],
     refresh_registry: bool,
+    /// `--offline`: a registry alias without a usable lock pin is an error
+    /// instead of a directory scan.
+    offline: bool,
     lock_base: PathBuf,
     /// alias -> every requirement collected by this pass
     requirements: std::collections::HashMap<String, Vec<RequirementRecord>>,
@@ -938,12 +958,14 @@ impl<'a> RegistryPass<'a> {
     fn new(
         lock_archives: &'a [ArchiveLockEntry],
         refresh_registry: bool,
+        offline: bool,
         lock_base: PathBuf,
         previous: &std::collections::HashMap<String, RegistrySelection>,
     ) -> Self {
         Self {
             lock_archives,
             refresh_registry,
+            offline,
             lock_base,
             requirements: std::collections::HashMap::new(),
             registries: std::collections::HashMap::new(),
@@ -1009,6 +1031,12 @@ impl<'a> RegistryPass<'a> {
         selection: &RegistrySelection,
         expected_sha256: Option<&str>,
     ) -> Result<(), String> {
+        if self.offline && !selection.archive_path.is_file() {
+            return Err(offline_pinned_archive_missing(
+                alias,
+                &format!("archive not found at {}", selection.archive_path.display()),
+            ));
+        }
         // Read/verify before canonicalizing so a missing archive reports the
         // same package/checksum diagnostics as the emission walk.
         let bytes = match expected_sha256 {
@@ -1081,6 +1109,12 @@ impl<'a> RegistryPass<'a> {
                     self.walk_archive(&spec.alias, &selection, Some(locked.sha256.as_str()))?;
                     continue;
                 }
+                if self.offline {
+                    return Err(offline_pinned_archive_missing(
+                        &spec.alias,
+                        &format!("no locked archive entry in {}", self.lock_base.display()),
+                    ));
+                }
                 let registry_dir = registry_directory(manifest, registry)?;
                 let dirs = self.registries.entry(spec.alias.clone()).or_default();
                 if !dirs.contains(&registry_dir) {
@@ -1133,6 +1167,12 @@ impl<'a> RegistryPass<'a> {
                     archive_path: self.locked_archive_path(locked),
                 });
                 continue;
+            }
+            if self.offline {
+                return Err(offline_pinned_archive_missing(
+                    alias,
+                    &format!("no locked archive entry in {}", self.lock_base.display()),
+                ));
             }
             let dirs = self.registries.get(alias).cloned().unwrap_or_default();
             let candidates = scan_registry_candidates(alias, &dirs)?;
@@ -1207,6 +1247,7 @@ fn resolve_registry_plan(
     root: &Path,
     lock_path: Option<&Path>,
     refresh_registry: bool,
+    offline: bool,
 ) -> Result<std::collections::HashMap<String, RegistrySelection>, String> {
     let lock_archives = match lock_path {
         Some(path) if path.try_exists().map_err(|error| format!("{}: {error}", path.display()))? => {
@@ -1228,7 +1269,7 @@ fn resolve_registry_plan(
         .to_path_buf();
     let mut selections = std::collections::HashMap::new();
     for _ in 0..64 {
-        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, lock_base.clone(), &selections);
+        let mut pass = RegistryPass::new(&lock_archives, refresh_registry, offline, lock_base.clone(), &selections);
         pass.walk_path(root)?;
         let (next, changed) = pass.recompute(&selections)?;
         if !changed {
@@ -1275,6 +1316,8 @@ struct PathGraph {
     /// `ae update` re-resolves `registry` dependencies instead of taking an
     /// existing lock entry as the answer.
     refresh_registry: bool,
+    /// `--offline` resolves registry dependencies only through lock pins.
+    offline: bool,
 }
 
 impl PathGraph {
@@ -1283,6 +1326,7 @@ impl PathGraph {
             manifest,
             self.lock_path.as_deref(),
             self.refresh_registry,
+            self.offline,
         )?;
         self.visit_inner(manifest, false)
     }
@@ -1372,6 +1416,7 @@ impl PathGraph {
         for spec in dependency_specs(&path, &package.dependencies)? {
             let DependencySpec { alias, relative, archive_override, registry, requirement } = spec;
             if relative.is_none() && (requirement.is_some() || archive_override.is_some() || registry.is_some()) {
+                let is_registry = registry.is_some();
                 let locked = match registry {
                     Some(_) => match if self.refresh_registry { None } else { self.find_lock_archive(&alias)? } {
                         Some(locked) => {
@@ -1388,7 +1433,14 @@ impl PathGraph {
                         None => {
                             let requirement = requirement.as_ref().expect("registry requires version");
                             let selection = self.registry_plan.get(&alias).cloned().ok_or_else(|| {
-                                format!("{}: dependency '{alias}' has no registry resolution", path.display())
+                                if self.offline {
+                                    offline_pinned_archive_missing(
+                                        &alias,
+                                        &format!("no locked archive entry for {}", path.display()),
+                                    )
+                                } else {
+                                    format!("{}: dependency '{alias}' has no registry resolution", path.display())
+                                }
                             })?;
                             if !requirement.contains(selection.version) {
                                 return Err(format!(
@@ -1427,6 +1479,12 @@ impl PathGraph {
                         .join("packages")
                         .join(format!("{}-{}.aepkg", locked.name, locked.version)),
                 };
+                if self.offline && is_registry && !archive_path.is_file() {
+                    return Err(offline_pinned_archive_missing(
+                        &alias,
+                        &format!("archive not found at {}", archive_path.display()),
+                    ));
+                }
                 // Fail-closed SHA-256 verification BEFORE any extraction or compilation.
                 let verified_bytes = verify_cached_archive(&alias, &archive_path, &locked.sha256)?;
                 let extract_dir = super::cache_root()
@@ -1644,32 +1702,59 @@ pub(super) fn add_dependency(input: &Path, target: &Path) -> Result<String, Stri
     Ok(format!("added dependency '{alias}' at {relative}"))
 }
 
-/// Copy every local path dependency into `out/<alias>/` for an offline source
-/// drop. The manifest is left untouched; callers can point a build at the
-/// vendored directory explicitly. Existing destinations are refused rather
-/// than overwritten (the user decides what to delete).
+/// Copies the package's dependencies into `out` for an offline source drop:
+/// every local path dependency lands in `out/<alias>/` (recursively), and every
+/// registry dependency's minimum satisfying `<alias>-<version>.aepkg` lands in
+/// `out/<alias>-<version>.aepkg` with the registry file's exact bytes, so the
+/// output directory can stand in for the registry. The manifest is left
+/// untouched; callers choose where the vendored tree is used. Existing
+/// destinations are refused rather than overwritten (the user decides what to
+/// delete).
 pub(super) fn vendor_package(input: &Path, out: &Path) -> Result<String, String> {
     let manifest = manifest_path(input)
         .ok_or_else(|| format!("{} is not a package directory or {MANIFEST}", input.display()))?
         .canonicalize().map_err(|error| format!("{}: {error}", input.display()))?;
     let package = read_manifest(&manifest)?;
     let root = manifest.parent().ok_or_else(|| format!("{} has no parent", manifest.display()))?;
-    let mut count = 0usize;
-    for (alias, dependency) in &package.dependencies {
-        let table = dependency.as_table().ok_or_else(|| format!("{}: dependency '{alias}' must be a table", manifest.display()))?;
-        let Some(relative) = table.get("path").and_then(toml::Value::as_str) else { continue; };
-        let source = root.join(relative);
-        if !source.is_dir() {
-            return Err(format!("{}: dependency '{alias}' path is not a directory: {}", manifest.display(), source.display()));
+    let mut path_count = 0usize;
+    let mut registry_count = 0usize;
+    for spec in dependency_specs(&manifest, &package.dependencies)? {
+        if let Some(relative) = &spec.relative {
+            let source = root.join(relative);
+            if !source.is_dir() {
+                return Err(format!("{}: dependency '{}' path is not a directory: {}", manifest.display(), spec.alias, source.display()));
+            }
+            let destination = out.join(&spec.alias);
+            if destination.exists() {
+                return Err(format!("{}: vendor destination already exists; remove it first", destination.display()));
+            }
+            copy_directory(&source, &destination)?;
+            path_count += 1;
+            continue;
         }
-        let destination = out.join(alias);
+        let Some(registry) = &spec.registry else { continue };
+        let requirement = spec.requirement.as_ref().expect("registry requires version");
+        let registry_dir = registry_directory(&manifest, registry)?;
+        let candidates = scan_registry_candidates(&spec.alias, std::slice::from_ref(&registry_dir))?;
+        let (version, archive) = candidates.into_iter()
+            .find(|(version, _)| requirement.contains(*version))
+            .ok_or_else(|| format!(
+                "{}: dependency '{}' requires version {requirement} but no matching {}-<version>.aepkg was found in {}",
+                manifest.display(), spec.alias, spec.alias, registry_dir.display()
+            ))?;
+        let destination = out.join(format!("{}-{}.aepkg", spec.alias, version));
         if destination.exists() {
             return Err(format!("{}: vendor destination already exists; remove it first", destination.display()));
         }
-        copy_directory(&source, &destination)?;
-        count += 1;
+        fs::create_dir_all(out).map_err(|error| format!("{}: {error}", out.display()))?;
+        fs::copy(&archive, &destination)
+            .map_err(|error| format!("{} -> {}: {error}", archive.display(), destination.display()))?;
+        registry_count += 1;
     }
-    Ok(format!("vendored {count} path dependency(ies) into {}", out.display()))
+    Ok(format!(
+        "vendored {path_count} path dependency(ies) and {registry_count} registry archive(s) into {}",
+        out.display()
+    ))
 }
 
 fn copy_directory(source: &Path, destination: &Path) -> Result<(), String> {
