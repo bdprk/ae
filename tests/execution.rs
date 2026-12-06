@@ -2863,7 +2863,7 @@ fn invalid_enum_programs_are_rejected() {
         ("enum E { A } enum E { B } fn main() { print(1); }", "duplicate enum"),
         ("enum E { A, A } fn main() { print(1); }", "duplicate variant"),
         ("enum E { A } fn main() { let E = 1; print(E); }", "names an enum"),
-        ("enum E { A } fn main() { let x = 1; match x { E::A => { print(1); } } }", "bare enum variable"),
+        ("enum E { A } fn main() { let x = 1; match x { E::A => { print(1); } } }", "match needs an enum value, found i64"),
         ("enum E { A } fn main() { let x = E::A; let y = x; match x { E::A => { print(1); } } }", "moved"),
         ("enum E { A(string) } fn take(s: string) -> i64 { return len(s); } fn main() { let x = E::A(\"s\"); match x { E::A(t) => { print(take(t)); } } }", "must be string"),
     ];
@@ -3270,6 +3270,15 @@ fn run_forwards_program_arguments_after_double_dash() {
         .output().unwrap();
     assert!(!rejected.status.success());
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("does not take program arguments"));
+    // The interpreter runs in the compiler's own process, so `args()` used to
+    // answer the compiler's argv (`ae run argv.ae --interp -- first`). It now
+    // sees the same shape a compiled program does: argv[0] is the program and
+    // the rest is what followed `--`.
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("run").arg(&source).arg("--interp").arg("--").arg("first").arg("second")
+        .output().unwrap();
+    assert!(interpreted.status.success(), "{}", String::from_utf8_lossy(&interpreted.stderr));
+    assert_eq!(String::from_utf8_lossy(&interpreted.stdout).replace("\r\n", "\n"), "2\nfirst\n");
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]

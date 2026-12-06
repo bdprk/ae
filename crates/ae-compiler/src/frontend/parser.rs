@@ -80,6 +80,41 @@ impl<'a> Parser<'a> {
         let token = &self.tokens[self.pos];
         ae_syntax::diagnostic_range(&self.file, self.source, token.offset..token.end, message)
     }
+    /// A type spelled for the user. `TypeDisplay::name` answers `struct #7`
+    /// for a struct: the right spelling for a dump or an internal assertion,
+    /// but not for a diagnostic, where the reader only ever wrote a name.
+    /// This resolves the id through the registry the parser filled and falls
+    /// back to `name` for everything else, so a nested spelling
+    /// (`vec[Point]`, `&mut Pair[i64, f64]`) reads the way the source does.
+    pub(super) fn user_type(&self, ty: Type) -> String {
+        match ty {
+            Type::Struct(sid) | Type::StructRef(sid) | Type::StructMut(sid) => {
+                let name = self.structs.get(sid).map(|def| def.name.clone())
+                    .unwrap_or_else(|| ty.name(self.ctx));
+                match ty {
+                    Type::StructRef(_) => format!("&{name}"),
+                    Type::StructMut(_) => format!("&mut {name}"),
+                    _ => name,
+                }
+            }
+            Type::Vector(id) => format!("vec[{}]", self.user_type(self.ctx.vector_elem(id))),
+            Type::VectorRef(id) => format!("&vec[{}]", self.user_type(self.ctx.vector_elem(id))),
+            Type::Slice(id) => format!("&[{}]", self.user_type(self.ctx.slice_elem(id))),
+            Type::SliceMut(id) => format!("&mut [{}]", self.user_type(self.ctx.slice_elem(id))),
+            Type::ArrayOf(elem, n) => format!("&[{}; {n}]", self.user_type(self.ctx.array_elem(elem))),
+            Type::MapOf(id) => {
+                let (k, v) = self.ctx.map_types(id);
+                format!("map[{}, {}]", self.user_type(k), self.user_type(v))
+            }
+            Type::MapRef(id) => {
+                let (k, v) = self.ctx.map_types(id);
+                format!("&map[{}, {}]", self.user_type(k), self.user_type(v))
+            }
+            Type::Ptr(id) => format!("*const {}", self.user_type(self.ctx.ptr_pointee(id))),
+            Type::PtrMut(id) => format!("*mut {}", self.user_type(self.ctx.ptr_pointee(id))),
+            other => other.name(self.ctx),
+        }
+    }
     // The display form of one instantiation in the recursion trace (M1.3.06):
     // names only, rendered never compared — cycles compare the interned key.
     pub(super) fn instantiation_display(&self, name: &str, args: &[Type]) -> String {

@@ -940,6 +940,36 @@ pub(super) fn is_owned_type(ty: Type, structs: &[StructDef], enums: &[EnumDef]) 
     ty.owned() && !is_copy_type(ty, structs, enums)
 }
 
+/// Does `ty` hold `target` by value, directly or through another struct's
+/// fields? Used to reject a struct that contains itself without a pointer,
+/// which would have no finite C layout. Enum payloads count: an enum stored
+/// by value carries its payloads inline, so `E { A(Node) }` closes the same
+/// cycle. A struct still being declared has no fields yet, so a walk through
+/// it terminates.
+pub(super) fn reaches_by_value(
+    ty: Type,
+    target: usize,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    seen: &mut Vec<usize>,
+) -> bool {
+    match ty {
+        Type::Struct(sid) => {
+            if sid == target { return true; }
+            if seen.contains(&sid) { return false; }
+            seen.push(sid);
+            structs.get(sid).is_some_and(|defn| {
+                defn.fields.iter().any(|(_, field)| reaches_by_value(*field, target, structs, enums, seen))
+            })
+        }
+        Type::Enum(_, eid) => enums.get(eid).is_some_and(|defn| {
+            defn.variants.iter().any(|(_, payloads)| {
+                payloads.iter().any(|payload| reaches_by_value(*payload, target, structs, enums, seen))
+            })
+        }),
+        _ => false,
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallableKind { Fn, FnMut, FnOnce }
 impl CallableKind {
@@ -1477,6 +1507,12 @@ pub fn interpret_path(path: &Path) -> Result<(String, u8), (String, String)> {
 
 pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, u8), (String, String)> {
     interp::interpret_path_with_imports(path, imports)
+}
+
+/// `ae run --interp -- <args>`: the interpreter's `args()` answers the
+/// program's arguments, not the compiler's process argv.
+pub fn interpret_path_with_program_args(path: &Path, imports: &PackageImports, program_args: Option<Vec<String>>) -> Result<(String, u8), (String, String)> {
+    interp::interpret_path_with_program_args(path, imports, program_args)
 }
 
 /// Compile a file and report what the output depends on, in one pass. This is

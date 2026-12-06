@@ -804,12 +804,27 @@ impl Parser<'_> {
                 if is_copy && !is_copy_type(ty, self.structs, self.enums) {
                     return Err(self.error_at(name_offset, &format!(
                         "cannot derive Copy for struct '{}': field '{}' of type {} is not Copy",
-                        name, fname, ty.name(self.ctx),
+                        name, fname, self.user_type(ty),
                     )));
                 }
                 concrete.push((fname, ty));
             }
             if let Some(id) = id {
+                // A by-value self-reference has no finite layout: the C
+                // typedef would contain itself and the release helper would
+                // recurse forever. The name is registered before the fields
+                // so `*mut Node` resolves, which also lets `next: Node`
+                // through the reader — so the check is here, once the field
+                // types are concrete. A by-value cycle through another
+                // struct is caught the same way at the later declaration.
+                if concrete.iter().any(|(_, ty)| reaches_by_value(*ty, id, self.structs, self.enums, &mut Vec::new())) {
+                    let field = concrete.iter().find(|(_, ty)| reaches_by_value(*ty, id, self.structs, self.enums, &mut Vec::new()))
+                        .map(|(fname, _)| fname.as_str()).unwrap_or("");
+                    return Err(self.error_at(name_offset, &format!(
+                        "struct '{}' contains itself by value through field '{}'; store it behind a pointer ('*mut {}') so the layout has a size",
+                        name, field, name,
+                    )));
+                }
                 self.structs[id].fields = concrete;
             }
         } else {

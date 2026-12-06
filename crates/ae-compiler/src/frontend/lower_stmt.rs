@@ -601,7 +601,7 @@ impl<'a> Parser<'a> {
                 let (value, ty) = self.lower_scalar_body_expression(argument, slots)?;
                 if !matches!(ty, Type::Int(_) | Type::Bool | Type::Float(_) | Type::Char | Type::String | Type::StrView) {
                     self.seek_scalar_offset(argument.range.end);
-                    return Err(self.fail(&format!("cannot print a value of type {}", ty.name(self.ctx))).with_code("E0206"));
+                    return Err(self.fail(&format!("cannot print a value of type {}", self.user_type(ty))).with_code("E0206"));
                 }
                 Statement::Print(Printed::Expr(value))
             }

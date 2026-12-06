@@ -52,7 +52,17 @@ impl<'a> Parser<'a> {
     ) -> Result<Statement, ae_span::Diagnostic> {
         let (sid, eid) = match (&subject, subject_ty) {
             (Expr::Variable(id, Type::Enum(_, _), _, _), Type::Enum(_, k)) => (*id, k),
-            _ => return Err(self.fail("match needs a bare enum variable as its subject")),
+            // The subject is evaluated first, so its own diagnostics (an
+            // unknown function, a type error) have already been reported.
+            // What is left is a well-typed value that is not a bare enum
+            // local: name the shape and the remedy instead of the rule.
+            (_, Type::Enum(..)) => return Err(self.fail(
+                "match takes a bare enum variable as its subject; bind the value first (`let r = f(); match r { ... }`)",
+            )),
+            (_, ty) => return Err(self.fail(&format!(
+                "match needs an enum value, found {}; bind it to a variable first if it is an expression",
+                self.user_type(ty),
+            ))),
         };
         if self.moved.contains(&sid) { return Err(self.fail("cannot match a value that was moved")); }
         let def = self.enums[eid].clone();

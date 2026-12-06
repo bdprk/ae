@@ -1,0 +1,12 @@
+// A struct that contains itself by value has no finite layout. The name is
+// registered before the fields are read (so `*mut Node` resolves), which used
+// to let `next: Node` through the reader and produce a C typedef that named
+// itself; the field-type pass now rejects it with a remedy.
+struct Node {
+    v: i64,
+    next: Node,
+}
+
+fn main() {
+    print("unreachable");
+}

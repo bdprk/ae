@@ -757,11 +757,25 @@ fn run(args: Vec<OsString>) -> Result<u8, Failure> {
     // generated C, with slightly smaller executables (ADR-59). `build
     // --release` is still accepted: the flag now names the default, and
     // existing scripts pass it.
-    let interp_run = cmd == "run" && args.len() == 3 && args.last().and_then(|a| a.to_str()) == Some("--interp");
+    // `--interp` is read from the toolchain half of the command line: the
+    // separator split the program arguments off `args` already, so a
+    // `--interp` after `--` is a program argument, not a flag.
+    let interp_run = cmd == "run" && args.len() >= 2 && args.iter().skip(1).any(|a| a.to_str() == Some("--interp"));
     if interp_run {
+        // The flag is consumed here; leaving it in `args` would fail the
+        // positional shapes below if the interpreter path ever falls through.
+        args.retain(|a| a.to_str() != Some("--interp"));
+        // The program's `args()` shape matches a compiled binary: argv[0] is
+        // the program and the rest is what followed `--`. The interpreter
+        // runs in this process, so the compiler's own argv would otherwise
+        // leak into `args()`.
+        let program_name = args.get(1).and_then(|a| a.to_str()).unwrap_or("program").to_owned();
+        let mut forwarded = Vec::with_capacity(program_args.len() + 1);
+        forwarded.push(program_name);
+        forwarded.extend(program_args.iter().map(|a| a.to_string_lossy().into_owned()));
         let package::PackageEntry { path: input, imports, .. } = package::entry_path(Path::new(&args[1]))?;
         let input = input.as_path();
-        match frontend::interpret_path_with_imports(input, &imports) {
+        match frontend::interpret_path_with_program_args(input, &imports, Some(forwarded)) {
             Ok((out, code)) => {
                 print!("{out}");
                 return Ok(code);

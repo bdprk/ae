@@ -1,0 +1,1 @@
+ae: $DIR/sort_struct_vector.ae:11:16: sort needs an order on its elements and Point has none; use an index loop over the vector

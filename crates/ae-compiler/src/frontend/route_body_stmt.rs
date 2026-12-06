@@ -380,15 +380,15 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                     || resolved.scalar_reads.contains_key(&iterable.range.start))
                 && body.iter().all(|statement| scalar_body_statement(statement, resolved, supports_call, supports_field))
         }
-        StatementKind::Match { subject, arms } => {
-            // A bare local subject is admitted permissively: the lowering's
-            // `lower_match` reports the typed route's "match needs a bare enum
-            // variable as its subject" for a non-enum and reads the enum's own
-            // layout for a genuine one (`match self` included).
-            matches!(subject.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_)))
-                && arms.iter().all(|arm| arm.body.iter().all(|statement| {
-                    scalar_body_statement(statement, resolved, supports_call, supports_field)
-                }))
+        StatementKind::Match { arms, .. } => {
+            // The subject shape is admitted permissively: `lower_match`
+            // evaluates it first and reports the real diagnostic for a
+            // non-enum (a call result, a field chain) or a moved value, so
+            // rejecting the shape here would replace a usable message with
+            // the route denial. `match self` included.
+            arms.iter().all(|arm| arm.body.iter().all(|statement| {
+                scalar_body_statement(statement, resolved, supports_call, supports_field)
+            }))
         }
         StatementKind::Unsafe(body) => body.iter().all(|statement| scalar_body_statement(statement, resolved, supports_call, supports_field)),
         StatementKind::Break | StatementKind::Continue => true,

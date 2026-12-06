@@ -210,7 +210,13 @@ static inline int64_t ae_exposure_trampoline(int64_t a, int64_t b) {
 }
 static inline int64_t *ae_std_alloc(int64_t size, int64_t line, int64_t column) {
     if (size < 0) ae_fail_at("out of memory", (size_t)line, (size_t)column);
-    void *out = malloc((size_t)size + 1u);
+    // Exactly `size` bytes. The bridge's contract (std/alloc/bridge.ae) is a
+    // byte count for a block the caller initializes, and the legacy bridge
+    // passes the size through unchanged. A `+ 1` here used to push every
+    // 24-byte node into the allocator's 32-byte class: on the allocation
+    // benchmark that alone measured 4848 ms -> 3832 ms
+    // (bench/reports/2026-11-29-codegen-audit.md).
+    void *out = malloc((size_t)size);
     if (!out) ae_fail_at("out of memory", (size_t)line, (size_t)column);
     return (int64_t *)out;
 }

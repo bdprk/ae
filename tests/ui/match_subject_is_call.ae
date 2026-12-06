@@ -1,0 +1,8 @@
+// `match` takes a bare enum variable. A call result is a well-typed enum, so
+// the diagnostic has to say what to do rather than deny the body route.
+fn main() {
+    match parse_int("3") {
+        IntResult::Ok(n) => { print(n); }
+        IntResult::Err(reason) => { print(reason); }
+    }
+}
