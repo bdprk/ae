@@ -2,7 +2,8 @@
 
 Status: the 1.0 architecture and the standing structure rules for 1.x. The
 compatibility promise is in [spec/stability.md](../../spec/stability.md); this
-document is about how the implementation is shaped, not what it promises.
+document is about how the implementation is shaped, not what it promises. The
+staged plan is [1.x-roadmap.md](1.x-roadmap.md).
 
 ## The shape
 
@@ -70,7 +71,7 @@ and each one keeps its narrowest test green:
 | `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | done: `mod`/`eval_expr`/`eval_stmt`/`place`/`path`/`json`/`builtins` |
 | `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body` + nine `intrinsic` families |
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
-| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`; `mod.rs` 1,280 lines (parser + entry points) |
+| `crates/ae-compiler/src/frontend/mod.rs` | `frontend/{context,typed_tree,parser,prelude}.rs` | context, typed tree, parser and prelude are separate | done: `context`/`prelude`/`typed_tree`/`parser` are separate; `mod.rs` is 297 lines of wiring and entry points; unit tests live in `tests.rs`/`explain_tests.rs` |
 
 The first pass landed on 2026-12-02: runtime, package, LSP, emit, the CLI
 helpers, the interpreter and the frontend context/prelude/typed tree are split
@@ -79,7 +80,6 @@ into named helpers (call/index/specialization/field/struct/bracketed) and the
 method-call dispatch is its own helper. The remaining large files are the
 typed-tree lowerer and its MIR/codegen peers:
 
-- `frontend/mod.rs` -> `parser.rs` (context/prelude/typed_tree are out)
 - `frontend/lower_expr.rs` -> `lower/{expr,call,builtin}.rs` (partial: the
   scalar dispatcher is 126 lines, method-call 337, bracketed 67, atom 126;
   `lower_value_arguments_with` is 264 and calls `lower_borrowed_argument`)
