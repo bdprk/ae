@@ -75,9 +75,11 @@ impl Parser<'_> {
             Some(_) => None,
             None => match type_name.as_str() {
                 "string" => Some((24, 8)),
-                s if s.starts_with("vec[") => Some((48, 8)),
-                s if s.starts_with("map[") => Some((40, 8)),
-                _ => None,
+                _ => match container_spelling(&type_name) {
+                    Some((ContainerFamily::Vector, _)) => Some((48, 8)),
+                    Some((ContainerFamily::Map, _)) => Some((40, 8)),
+                    None => None,
+                },
             },
         };
         if name != "c_offset_of" && let Some((size, align)) = owned_layout.or(scalar) {

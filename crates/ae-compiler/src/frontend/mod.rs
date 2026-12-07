@@ -66,6 +66,8 @@ pub(super) const PRELUDE_I64_ARRAY_ELEM_ID: usize = 0;
 
 mod context;
 mod prelude;
+mod spelling;
+use spelling::{ContainerFamily, container_spelling};
 
 pub use context::CompileContext;
 pub(crate) use context::TypeDisplay;

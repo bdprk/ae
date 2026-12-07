@@ -384,13 +384,14 @@ fn classify_generic_param_pattern(
         if let Some(tp) = params.iter().position(|p| p == inner) {
             return ParamPattern::Borrow(tp);
         }
-        if let Some(elem) = inner.strip_prefix("vec[").and_then(|s| s.strip_suffix(']')).map(str::trim)
+        if let Some((ContainerFamily::Vector, elem)) = container_spelling(inner)
             && let Some(tp) = params.iter().position(|p| p == elem)
         {
             return ParamPattern::VecRef(tp);
         }
-        // `&map[K, V]`: both halves must name the function's own parameters.
-        if let Some(pair) = inner.strip_prefix("map[").and_then(|s| s.strip_suffix(']'))
+        // `&map[K, V]` / `&Map[K, V]`: both halves must name the function's own
+        // parameters.
+        if let Some((ContainerFamily::Map, pair)) = container_spelling(inner)
             && let Some((key_name, value_name)) = pair.split_once(',')
             && let (Some(key), Some(value)) = (params.iter().position(|p| p == key_name.trim()), params.iter().position(|p| p == value_name.trim()))
         {
@@ -401,8 +402,8 @@ fn classify_generic_param_pattern(
         }
         return ParamPattern::Fixed;
     }
-    if let Some(inner) = raw.strip_prefix("vec[").and_then(|s| s.strip_suffix(']')).map(str::trim)
-        && let Some(tp) = params.iter().position(|p| p == inner)
+    if let Some((ContainerFamily::Vector, elem)) = container_spelling(raw)
+        && let Some(tp) = params.iter().position(|p| p == elem)
     {
         return ParamPattern::Vec(tp);
     }
