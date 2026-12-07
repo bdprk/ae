@@ -129,7 +129,9 @@ impl<'a> Parser<'a> {
                     // retag's own rule knows); the map families carry
                     // string keys with i64/f64 values.
                     .or_else(|| {
-                        let inner = name.strip_prefix("vec[")?.strip_suffix(']')?.trim();
+                        let (ContainerFamily::Vector, inner) = container_spelling(name)? else {
+                            return None;
+                        };
                         let elem = super::types::scalar_type(inner)
                             .or_else(|| (inner == "string").then_some(Type::String))
                             .or_else(|| self.tables.struct_names.get(inner).and_then(|&sid| {
@@ -138,7 +140,9 @@ impl<'a> Parser<'a> {
                         Some(Type::Vector(self.tables.ctx.intern_vector_elem(elem)))
                     })
                     .or_else(|| {
-                        let inner = name.strip_prefix("map[")?.strip_suffix(']')?.trim();
+                        let (ContainerFamily::Map, inner) = container_spelling(name)? else {
+                            return None;
+                        };
                         let (key_s, value_s) = inner.split_once(',')?;
                         let key = super::types::scalar_type(key_s.trim())
                             .or_else(|| (key_s.trim() == "string").then_some(Type::String))?;

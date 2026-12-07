@@ -192,10 +192,7 @@ impl<'a> Parser<'a> {
         let returns_raw = def.source.get(def.returns.clone()?)?.trim().to_string();
         let (target_param, ret_is_vec) = if def.params.contains(&returns_raw) {
             (returns_raw, false)
-        } else if let Some(inner) = returns_raw
-            .strip_prefix("vec[")
-            .and_then(|s| s.strip_suffix(']'))
-            .map(str::trim)
+        } else if let Some((ContainerFamily::Vector, inner)) = container_spelling(&returns_raw)
             && def.params.iter().any(|p| *p == inner)
         {
             (inner.to_string(), true)
@@ -270,10 +267,7 @@ impl<'a> Parser<'a> {
                         other => other,
                     }
                 }
-            } else if let Some(inner) = raw
-                .strip_prefix("vec[")
-                .and_then(|s| s.strip_suffix(']'))
-                .map(str::trim)
+            } else if let Some((ContainerFamily::Vector, inner)) = container_spelling(raw)
                 && inner == target_param
             {
                 let Some(Type::Vector(id)) = self.chain_call_type(argument, local_structs) else {
