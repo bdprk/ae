@@ -1,0 +1,62 @@
+// covers: R:generics.inference, R:generics.containers
+// B1 rung: the canonical 1.0 spellings `Vec[T]`/`Map[K, V]` behave exactly like
+// the lowercase families everywhere a *type spelling string* is read — generic
+// call inference, return-type precompute and the layout queries. Edition 2026
+// rejects the lowercase forms, so an edition-2026 source must be able to infer
+// these calls without writing type arguments.
+
+struct Wrap[T] {
+    items: Vec[T],
+}
+
+fn vec_len[T](v: Vec[T]) -> i64 {
+    return len(v);
+}
+
+fn roundtrip_vec[T](v: Vec[T]) -> Vec[T] {
+    return v;
+}
+
+fn vec_ref_len[T](v: &Vec[T]) -> i64 {
+    return len(v);
+}
+
+fn vec_ref_first[T](v: &Vec[T]) -> T {
+    return v[0];
+}
+
+fn map_len[K, V](m: &Map[K, V]) -> i64 {
+    return len(m);
+}
+
+fn main() {
+    // `Vec[T]` by value, and the `Vec[T]` return precompute.
+    print(vec_len(Vec[10, 20]));
+    print(vec_len(Vec["a", "b", "c"]));
+    let kept = roundtrip_vec(Vec[4, 5, 6]);
+    print(len(kept));
+
+    // `&Vec[T]`: the element type comes from the borrowed vector.
+    let numbers = Vec[7, 8, 9];
+    print(vec_ref_len(&numbers));
+    print(vec_ref_first(&numbers));
+
+    // `&Map[K, V]`: both type parameters come from the borrowed map.
+    var counts: Map[string, i64] = map_new();
+    let _a = map_inc(counts, "a", 3);
+    let _b = map_inc(counts, "b", 4);
+    print(map_len(&counts));
+
+    // A `Vec[T]` field inside a generic declaration still interns per
+    // instantiation while the call above infers `T` from the value.
+    let wrapped: Wrap[i64] = Wrap[i64] { items: Vec[1, 2] };
+    print(len(wrapped.items));
+
+    // The layout queries answer the canonical spellings too: the pure
+    // runtime's `ae_vec` is six pointer-or-int fields (48/8) and `ae_map` is
+    // five (40/8).
+    print(c_size_of[Vec[i64]]());
+    print(c_align_of[Vec[i64]]());
+    print(c_size_of[Map[string, i64]]());
+    print(c_align_of[Map[string, i64]]());
+}
