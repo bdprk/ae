@@ -1,6 +1,7 @@
 //! Lowering module: stmt (P1.4 parser split).
 
 mod assign;
+mod assign_array;
 mod binding;
 mod control;
 mod partial_moves;
