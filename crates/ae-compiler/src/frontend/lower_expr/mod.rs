@@ -50,6 +50,22 @@ impl<'a> Parser<'a> {
         Ok(value)
     }
 
+    /// Resolve the type of a borrow argument's place: a bare binding keeps its
+    /// declared type, and a field path walks the base struct's fields. This is
+    /// read-only — the borrow argument itself is lowered after instantiation,
+    /// so mutability and alias checks still run exactly once.
+    pub(super) fn borrow_place_type(
+        &self,
+        base_ty: Type,
+        fields: &[(String, std::ops::Range<usize>)],
+    ) -> Option<Type> {
+        if fields.is_empty() {
+            Some(base_ty)
+        } else {
+            self.resolve_borrow_place_type(base_ty, fields, false)
+        }
+    }
+
     /// The value/borrow/view argument rules for a direct or generic call:
     /// function-typed parameters take a function value, borrow parameters take
     /// a borrow argument with the statement's alias checks, `&string` takes a

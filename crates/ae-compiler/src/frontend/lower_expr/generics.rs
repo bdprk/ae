@@ -51,11 +51,11 @@ impl<'a> Parser<'a> {
                 let Some(&(_, _, base_ty)) = self.bindings.names.get(arg_name) else {
                     continue;
                 };
-                // A borrowed map names two type parameters at once.
-                if let ParamPattern::MapRef { key, value } = pattern
-                    && fields.is_empty()
-                {
-                    if let Type::MapOf(id) | Type::MapRef(id) = base_ty {
+                // A borrowed map names two type parameters at once. A field
+                // path resolves through the base struct first, so
+                // `map_len(&h.counts)` infers exactly like `map_len(&counts)`.
+                if let ParamPattern::MapRef { key, value } = pattern {
+                    if let Some(Type::MapOf(id) | Type::MapRef(id)) = self.borrow_place_type(base_ty, fields) {
                         let (key_ty, value_ty) = self.tables.ctx.map_types(id);
                         if inferred[key].is_none() { inferred[key] = Some(key_ty); }
                         if inferred[value].is_none() { inferred[value] = Some(value_ty); }
@@ -63,22 +63,22 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 let candidate = match pattern {
-                    ParamPattern::Slice(tp) | ParamPattern::SliceMut(tp) if fields.is_empty() => {
-                        let elem = match base_ty {
+                    ParamPattern::Slice(tp) | ParamPattern::SliceMut(tp) => {
+                        let elem = self.borrow_place_type(base_ty, fields).and_then(|place_ty| match place_ty {
                             Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
                             Type::ArrayOf(id, _) => Some(self.tables.ctx.array_elem(id)),
                             Type::Slice(id) | Type::SliceMut(id) => Some(self.tables.ctx.slice_elem(id)),
                             _ => None,
-                        };
+                        });
                         elem.map(|ty| (tp, ty))
                     }
-                    ParamPattern::VecRef(tp) if fields.is_empty() => {
-                        let elem = match base_ty {
+                    ParamPattern::VecRef(tp) => {
+                        let elem = self.borrow_place_type(base_ty, fields).and_then(|place_ty| match place_ty {
                             Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
                             Type::ArrayOf(id, _) => Some(self.tables.ctx.array_elem(id)),
                             Type::Slice(id) | Type::SliceMut(id) => Some(self.tables.ctx.slice_elem(id)),
                             _ => None,
-                        };
+                        });
                         elem.map(|ty| (tp, ty))
                     }
                     ParamPattern::Borrow(tp) | ParamPattern::BorrowMut(tp) => {
@@ -91,8 +91,10 @@ impl<'a> Parser<'a> {
                             (tp, target)
                         })
                     }
-                    ParamPattern::Composite { tp, gid } if fields.is_empty() => {
-                        self.composite_origin_type(base_ty, gid).map(|inner| (tp, inner))
+                    ParamPattern::Composite { tp, gid } => {
+                        self.borrow_place_type(base_ty, fields)
+                            .and_then(|place_ty| self.composite_origin_type(place_ty, gid))
+                            .map(|inner| (tp, inner))
                     }
                     _ => None,
                 };
@@ -368,6 +370,14 @@ fn classify_generic_param_pattern(
         }
         if let Some(tp) = params.iter().position(|p| p == inner) {
             return ParamPattern::BorrowMut(tp);
+        }
+        // `&mut Map[K, V]` carries the same type information as the shared
+        // borrow; only the later borrow check differs.
+        if let Some((ContainerFamily::Map, pair)) = container_spelling(inner)
+            && let Some((key_name, value_name)) = pair.split_once(',')
+            && let (Some(key), Some(value)) = (params.iter().position(|p| p == key_name.trim()), params.iter().position(|p| p == value_name.trim()))
+        {
+            return ParamPattern::MapRef { key, value };
         }
         if let Some(pattern) = composite_param_pattern(inner, params, struct_names, enum_names) {
             return pattern;

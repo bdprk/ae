@@ -1,0 +1,59 @@
+// covers: R:generics.inference, R:generics.containers
+// Generic calls infer through a field-path borrow: `&obj.field` carries the
+// same type information as `&value`, for both container families and both the
+// 1.0 (`Vec[T]`/`Map[K, V]`) and legacy lowercase spellings.
+
+struct Inner {
+    items: Vec[i64],
+}
+
+struct Holder {
+    items: Vec[i64],
+    inner: Inner,
+    counts: Map[string, i64],
+    legacy: Vec[i64],
+}
+
+fn head[T](v: &Vec[T]) -> T {
+    return v[0];
+}
+
+fn length[T](v: &Vec[T]) -> i64 {
+    return len(v);
+}
+
+fn count[K, V](m: &Map[K, V]) -> i64 {
+    return len(m);
+}
+
+fn legacy_first[T](v: &vec[T]) -> T {
+    return v[0];
+}
+
+fn legacy_count[K, V](m: &map[K, V]) -> i64 {
+    return len(m);
+}
+
+fn bump[K, V](m: &mut Map[K, V], key: K) -> i64 {
+    return map_inc(m, key, 1);
+}
+
+fn main() {
+    var source: Map[string, i64] = map_new();
+    let _a = map_inc(source, "a", 3);
+    let _b = map_inc(source, "b", 4);
+    print(bump(&mut source, "a"));
+    let h = Holder {
+        items: Vec[3, 1],
+        inner: Inner { items: Vec[42, 7] },
+        counts: source,
+        legacy: vec[8, 9],
+    };
+    // Direct field, nested field, and both spellings.
+    print(head(&h.items));
+    print(length(&h.items));
+    print(head(&h.inner.items));
+    print(count(&h.counts));
+    print(legacy_first(&h.legacy));
+    print(legacy_count(&h.counts));
+}
