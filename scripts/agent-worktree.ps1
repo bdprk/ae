@@ -10,6 +10,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Windows PowerShell 5.1 decodes native command output with the console code
+# page; git emits UTF-8 paths. Read them as UTF-8 so a repository root such as
+# `D:\用户\...` is not mangled into `D:\鐢ㄦ埛\...` before Resolve-Path runs.
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Text.UTF8Encoding]::new($false)
+
 function Get-GitValue([string[]]$gitArgs) {
     $out = & git @gitArgs 2>$null
     if ($LASTEXITCODE -ne 0) { throw "git $($gitArgs -join ' ') failed" }
