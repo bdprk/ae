@@ -35,3 +35,13 @@ incremental = false
 
 [profile.dev.package."*"]
 debug = false
+
+# The compiler is itself a shipped artifact. Thin LTO keeps most of the
+# cross-crate inlining benefit without fat-LTO build times, one codegen unit
+# lets LLVM optimize the whole crate at once, and `strip` drops symbols from
+# the binary. Runtime behavior is unchanged.
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

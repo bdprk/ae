@@ -23,7 +23,11 @@ pub(crate) fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool, share
     let exe = dir.join(exe_name);
     fs::write(&cfile, c).map_err(|e| format!("writing generated C: {e}"))?;
     let cc = env::var_os("AE_CC").unwrap_or_else(|| "gcc".into());
-    let optimization = if release { "-O2" } else { "-O0" };
+    // Release artifacts are what users ship: `-O3` pays off in the generated
+    // scalar/container loops, and `-s` drops only the symbol table (debug
+    // builds keep symbols and stay at -O0). Both flags participate in the
+    // cache key through this string, so stale -O2 entries cannot answer.
+    let optimization = if release { "-O3 -s" } else { "-O0" };
 
     let mut cache_entry: Option<PathBuf> = None;
     if use_cache {
@@ -83,7 +87,10 @@ pub(crate) fn build_c(c: &str, dir: &Path, release: bool, use_cache: bool, share
     // from the C runtime; glibc older than 2.35 needs an explicit -lm, so the
     // Linux link line carries it (a no-op stub where libm merged into libc).
     let mut command = Command::new(&cc);
-    command.current_dir(dir).arg("-std=c11").arg(optimization);
+    command.current_dir(dir).arg("-std=c11");
+    for flag in optimization.split_ascii_whitespace() {
+        command.arg(flag);
+    }
     if shared {
         command.arg("-shared");
         if !cfg!(windows) { command.arg("-fPIC"); }

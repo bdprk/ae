@@ -332,9 +332,9 @@ fn release_mode_preserves_checked_arithmetic_and_output() {
 }
 #[test]
 fn build_is_optimized_by_default_and_debug_builds_behave_the_same() {
-    // ADR-59: `build` writes the artifact a user ships, so it defaults to -O2;
-    // --debug asks for the fast -O0 build. Both keep every check and must
-    // produce the same output.
+    // ADR-59: `build` writes the artifact a user ships, so it defaults to
+    // -O3 -s; --debug asks for the fast -O0 build. Both keep every check and
+    // must produce the same output.
     let dir = std::env::temp_dir().join(format!("ae-build-levels-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::create_dir(&dir).unwrap();
     let source = dir.join("input.ae");
