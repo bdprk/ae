@@ -373,11 +373,8 @@ fn classify_generic_param_pattern(
         }
         // `&mut Map[K, V]` carries the same type information as the shared
         // borrow; only the later borrow check differs.
-        if let Some((ContainerFamily::Map, pair)) = container_spelling(inner)
-            && let Some((key_name, value_name)) = pair.split_once(',')
-            && let (Some(key), Some(value)) = (params.iter().position(|p| p == key_name.trim()), params.iter().position(|p| p == value_name.trim()))
-        {
-            return ParamPattern::MapRef { key, value };
+        if let Some(pattern) = map_ref_pattern(inner, params) {
+            return pattern;
         }
         if let Some(pattern) = composite_param_pattern(inner, params, struct_names, enum_names) {
             return pattern;
@@ -394,18 +391,11 @@ fn classify_generic_param_pattern(
         if let Some(tp) = params.iter().position(|p| p == inner) {
             return ParamPattern::Borrow(tp);
         }
-        if let Some((ContainerFamily::Vector, elem)) = container_spelling(inner)
-            && let Some(tp) = params.iter().position(|p| p == elem)
-        {
-            return ParamPattern::VecRef(tp);
+        if let Some(pattern) = vec_ref_pattern(inner, params) {
+            return pattern;
         }
-        // `&map[K, V]` / `&Map[K, V]`: both halves must name the function's own
-        // parameters.
-        if let Some((ContainerFamily::Map, pair)) = container_spelling(inner)
-            && let Some((key_name, value_name)) = pair.split_once(',')
-            && let (Some(key), Some(value)) = (params.iter().position(|p| p == key_name.trim()), params.iter().position(|p| p == value_name.trim()))
-        {
-            return ParamPattern::MapRef { key, value };
+        if let Some(pattern) = map_ref_pattern(inner, params) {
+            return pattern;
         }
         if let Some(pattern) = composite_param_pattern(inner, params, struct_names, enum_names) {
             return pattern;
@@ -418,6 +408,30 @@ fn classify_generic_param_pattern(
         return ParamPattern::Vec(tp);
     }
     composite_param_pattern(raw, params, struct_names, enum_names).unwrap_or(ParamPattern::Fixed)
+}
+
+/// `&vec[T]` / `&Vec[T]`: the element names one of the function's parameters.
+fn vec_ref_pattern(inner: &str, params: &[String]) -> Option<ParamPattern> {
+    match container_spelling(inner)? {
+        (ContainerFamily::Vector, elem) => {
+            params.iter().position(|p| p == elem).map(ParamPattern::VecRef)
+        }
+        _ => None,
+    }
+}
+
+/// `&map[K, V]` / `&Map[K, V]`: both halves must name the function's own
+/// parameters.
+fn map_ref_pattern(inner: &str, params: &[String]) -> Option<ParamPattern> {
+    match container_spelling(inner)? {
+        (ContainerFamily::Map, pair) => {
+            let (key_name, value_name) = pair.split_once(',')?;
+            let key = params.iter().position(|p| p == key_name.trim())?;
+            let value = params.iter().position(|p| p == value_name.trim())?;
+            Some(ParamPattern::MapRef { key, value })
+        }
+        _ => None,
+    }
 }
 
 /// The `Name[T]` composite spelling: `Name` must be a generic declaration and
