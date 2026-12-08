@@ -3,6 +3,7 @@
 mod calls;
 mod containers;
 mod control;
+mod map_put;
 mod tasks;
 
 use std::collections::HashMap;
