@@ -45,7 +45,7 @@ fn main() {
 scaffolds an existing directory and leaves an existing `src/main.ae` untouched.
 
 ```sh
-ae build -o hello.exe     # -O2; add --debug for -O0
+ae build -o hello.exe     # -O3 -s; add --debug for -O0
 ./hello.exe
 ae fmt --check .          # ae fmt . rewrites to the canonical format
 ae vet                    # fmt --check plus a full check pass

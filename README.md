@@ -116,9 +116,9 @@ cargo run -- check examples/hello.ae
 cargo run -- check --json examples/hello.ae   # stdout is exactly a JSON array
 cargo run -- run examples/hello.ae                           # pure-MIR C backend (default)
 cargo run -- run examples/hello.ae --legacy                  # legacy MIR rollback
-cargo run -- build examples/arithmetic.ae -o arithmetic.exe   # -O2 (add --debug for -O0)
+cargo run -- build examples/arithmetic.ae -o arithmetic.exe   # -O3 -s (add --debug for -O0)
 cargo run -- build examples/arithmetic.ae -o arithmetic.exe --legacy
-cargo run -- run examples/hello.ae --release                  # -O2
+cargo run -- run examples/hello.ae --release                  # -O3 -s
 cargo run -- test tests_demo/strings_test.ae
 cargo run -- emit-c examples/hello.ae
 cargo run -- emit-pure-c examples/hello.ae
