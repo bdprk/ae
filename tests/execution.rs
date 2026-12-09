@@ -3820,6 +3820,34 @@ fn string_replace_rejects_empty_pattern() {
     assert!(err.contains("empty separator"), "{err}");
 }
 #[test]
+fn string_repeat() {
+    let source = "fn main() { print(repeat(\"ab\", 3)); print(repeat(\"-\", 10)); print(repeat(\"x\", 0)); print(repeat(\"\", 5)); print(len(repeat(\"ab\", 4))); }";
+    let output = execute(source);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "ababab\n----------\n\n\n8\n"
+    );
+}
+#[test]
+fn string_repeat_rejects_negative_and_overflow() {
+    for (source, expected) in [
+        ("fn main() { print(repeat(\"a\", 0 - 1)); }", "negative repeat count"),
+        (
+            "fn main() { print(len(repeat(\"ab\", 9223372036854775807))); }",
+            "string too long",
+        ),
+    ] {
+        let output = execute(source);
+        assert!(!output.status.success(), "{source}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{source}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+#[test]
 fn trim_and_prefix_checks_work_on_bytes() {
     let output = execute(r#"fn main() {
     print("[" + trim("  padded \n") + "]");

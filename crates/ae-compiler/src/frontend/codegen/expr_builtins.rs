@@ -297,6 +297,14 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if t.owned { drop_owned_temp(out, &t, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::StrRepeat(s, n, line, col) => {
+            let h = emit_expr(s, out, next, false, ctx);
+            let c = emit_expr(n, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_repeat(AE_VIEW({}), {}, {line}, {col});\n", h.text, c.text));
+            if h.owned { drop_owned_temp(out, &h, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::Args(line, col) => {
             let id = *next; *next += 1;
             out.push_str(&format!("    ae_strvec t{id} = ae_args({line}, {col});\n"));

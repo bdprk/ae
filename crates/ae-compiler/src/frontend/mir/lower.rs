@@ -425,6 +425,7 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::Join(id, sep, ..) => ("join", vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, Type::String, false))), lower_operand(sep, bindings, lowering)]),
         Expr::Split(base, sep, ..) => ("split", vec![lower_operand(base, bindings, lowering), lower_operand(sep, bindings, lowering)]),
         Expr::StrReplace(s, from, to, ..) => ("replace", vec![lower_operand(s, bindings, lowering), lower_operand(from, bindings, lowering), lower_operand(to, bindings, lowering)]),
+        Expr::StrRepeat(s, n, ..) => ("repeat", vec![lower_operand(s, bindings, lowering), lower_operand(n, bindings, lowering)]),
         Expr::Args(..) => ("args", vec![]),
         Expr::ReadFile(path, ..) => ("read_file", vec![lower_operand(path, bindings, lowering)]),
         Expr::ReadFileBytes(path, offset, limit, ..) => ("read_file_bytes", vec![lower_operand(path, bindings, lowering), lower_operand(offset, bindings, lowering), lower_operand(limit, bindings, lowering)]),
