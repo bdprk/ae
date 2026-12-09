@@ -123,6 +123,7 @@ Status: target for the atomics slice — this section governs the implementation
 2. **`chan_send(ch, v) -> bool` blocks when full (or until a receiver arrives for `cap == 0`).** Returns `true` when delivered/buffered, or `false` if the channel is closed or closed while the sender is parked.
 3. **`chan_recv(ch) -> i64` blocks when empty.** After `chan_close(ch);`, buffered values drain in FIFO order; once empty, `chan_recv` returns `0` without blocking.
 4. **`chan_close(ch);` marks the channel closed and wakes all parked senders and receivers.**
+5. **`chan_select` blocks on condition variables, never polls.** Each arm's `not_empty` condition variable wakes the select waiter; a wake registry broadcasts to every waiter on any send, close, or buffered enqueue, so a value arriving on the arm the select is not currently waiting on still wakes it. The blocking path is `tests/run/chan_select.ae` (blocked select woken by a spawned sender on arm 1).
 
 | Case | Scenario | Expected |
 |---|---|---|
