@@ -86,7 +86,13 @@ pub(in super::super) fn emit_rvalue(
             }
             match kind {
                 AggregateKind::Struct(id) => {
-                    let live = types.drop_fns.get(id).map(|(_, _, live)| live.as_str());
+                    // An empty live name means a repr(C) struct: no hidden
+                    // liveness flag participates in its layout.
+                    let live = types
+                        .drop_fns
+                        .get(id)
+                        .map(|(_, _, live)| live.as_str())
+                        .filter(|live| !live.is_empty());
                     let mut fields: Vec<String> = op_exprs
                         .iter()
                         .enumerate()

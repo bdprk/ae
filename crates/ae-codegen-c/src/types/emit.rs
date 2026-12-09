@@ -221,10 +221,15 @@ impl ModuleTypes {
             && let Some((drop_id, drop_ret, live)) = self.drop_fns.get(&id)
         {
             // One user drop call per value: a moved-from slot is zeroed (the
-            // flag is false) and a second release returns immediately.
+            // flag is false) and a second release returns immediately. A
+            // `#[repr(C)]` struct carries no flag (its layout is a C-ABI
+            // promise), so its drop runs directly — the legacy backend emits
+            // the same call.
+            if !live.is_empty() {
+                let _ = writeln!(out, "    if (!v->{live}) return;");
+                let _ = writeln!(out, "    v->{live} = false;");
+            }
             let drop_name = def_map.get(drop_id).map(String::as_str).unwrap_or("");
-            let _ = writeln!(out, "    if (!v->{live}) return;");
-            let _ = writeln!(out, "    v->{live} = false;");
             if !drop_name.is_empty() {
                 let _ = writeln!(
                     out,
@@ -367,7 +372,13 @@ impl ModuleTypes {
         match key {
             TypeDefKey::Struct(id) => {
                 let fields = self.structs.get(&id).map(Vec::as_slice).unwrap_or(&[]);
-                let live = self.drop_fns.get(&id).map(|(_, _, live)| live.as_str());
+                // An empty live name means a repr(C) struct: its layout
+                // carries no hidden flag.
+                let live = self
+                    .drop_fns
+                    .get(&id)
+                    .map(|(_, _, live)| live.as_str())
+                    .filter(|live| !live.is_empty());
                 emit_struct_typedef(out, &format!("ae_struct_{id}"), fields, live, &self.map_types);
             }
             TypeDefKey::Closure(id) => {
