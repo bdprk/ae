@@ -96,6 +96,25 @@ pub(in crate::frontend) fn emit_expr(expr: &Expr, out: &mut String, next: &mut u
             out.push_str(&format!("    double t{id} = {c_symbol}({});\n", parts.join(", ")));
             Emitted { text: format!("t{id}"), ty: Type::Float(FloatTy::F64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::IntMathCall(kind, a, b, line, column) => {
+            // Integer math builtins (min/max/abs) on i64, distinct from the
+            // f64 MathCall surface: the i64 forms have no libm dependency.
+            let a = emit_expr(a, out, next, false, ctx);
+            let id = *next; *next += 1;
+            let call = match kind {
+                IntMathKind::Abs => format!("ae_int_abs({}, {line}, {column})", a.text),
+                IntMathKind::Min => {
+                    let b = emit_expr(b.as_ref().unwrap(), out, next, false, ctx);
+                    format!("ae_int_min({}, {})", a.text, b.text)
+                }
+                IntMathKind::Max => {
+                    let b = emit_expr(b.as_ref().unwrap(), out, next, false, ctx);
+                    format!("ae_int_max({}, {})", a.text, b.text)
+                }
+            };
+            out.push_str(&format!("    int64_t t{id} = {call};\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::FloatToString(value, line, column) => {
             let t = emit_expr(value, out, next, false, ctx);
             let id = *next; *next += 1;

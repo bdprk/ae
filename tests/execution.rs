@@ -394,9 +394,29 @@ fn min_max_ignore_nan_and_tie_zeros_deterministically() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "2.0\n3.0\n-0.0\n-0.0\n0.0\n0.0\n5.0\n5.0\n5.0\nnan\n1.5\n");
 }
 #[test]
+fn int_math_builtins_min_max_abs_on_i64() {
+    // The integer forms of ADR-60's math surface: when every argument is an
+    // i64 the integer builtin is selected and the result is i64.
+    let source = "fn main() { print(abs(-5)); print(abs(5)); print(min(3, 7)); print(max(3, 7)); print(min(-2, 2)); print(max(-2, 2)); }";
+    let output = execute(source);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "5\n5\n3\n7\n-2\n2\n");
+}
+#[test]
+fn int_math_abs_reports_overflow_at_int64_min() {
+    // abs follows the checked arithmetic contract: INT64_MIN reports
+    // integer overflow at the call site instead of wrapping to itself.
+    let source = "fn main() { var m = 0 - 9223372036854775807 - 1; print(abs(m)); }";
+    let output = execute(source);
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("integer overflow"), "{stderr}");
+    assert!(stderr.contains("ae:1:"), "{stderr}");
+}
+#[test]
 fn min_max_reject_wrong_types_and_redefinition() {
     for (source, expected) in [
-        ("fn main() { print(min(1, 2)); }", "min expects an f64 argument"),
+        ("fn main() { print(min(1, true)); }", "min expects an f64 argument"),
         ("fn main() { print(max(1.0)); }", "max expects 2 f64 argument(s)"),
         ("fn min(x: f64, y: f64) -> f64 { return x; } fn main() { print(min(1.0, 2.0)); }", "is a built-in"),
         ("fn main() { var max = 1.0; print(max); }", "is a built-in name and cannot be a variable"),

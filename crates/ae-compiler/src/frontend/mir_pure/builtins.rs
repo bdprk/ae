@@ -360,6 +360,17 @@ impl PureMirBuilder<'_> {
                 let ops = args.iter().map(|a| self.lower_operand(a)).collect();
                 (name, ops)
             }
+            Expr::IntMathCall(kind, a, b, line, column, ..) => {
+                // Integer math builtins (min/max/abs) on i64, distinct from
+                // the f64 MathCall surface.
+                let name = kind.name();
+                let mut ops = vec![self.lower_operand(a)];
+                if let Some(b) = b {
+                    ops.push(self.lower_operand(b));
+                }
+                self.pending_span = Some(self.span_at(*line, *column));
+                (name, ops)
+            }
             Expr::IntMethod(kind, recv, arg, ..) => {
                 let mut ops = vec![self.lower_operand(recv)];
                 if let Some(arg) = arg {

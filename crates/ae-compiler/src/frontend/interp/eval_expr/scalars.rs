@@ -11,6 +11,42 @@ pub(super) fn eval_scalar_expr(
     caller_locals: &mut Option<&mut HashMap<usize, Val>>,
 ) -> Result<Val, Flow> {
     match expr {
+        Expr::IntMathCall(kind, a, b, line, col) => {
+            // Integer math builtins (min/max/abs) on i64, distinct from the
+            // f64 MathCall surface.
+            let a = match eval_expr(env, a, locals, caller_locals, false)? {
+                Val::Int(n) => n,
+                _ => return Err(Flow::Trap("internal: integer math operand".to_owned())),
+            };
+            let out = match kind {
+                IntMathKind::Abs => a
+                    .checked_abs()
+                    .ok_or_else(|| trap("integer overflow", *line, *col))?,
+                IntMathKind::Min => {
+                    let b = match eval_expr(env, b.as_ref().unwrap(), locals, caller_locals, false)? {
+                        Val::Int(n) => n,
+                        _ => return Err(Flow::Trap("internal: integer math operand".to_owned())),
+                    };
+                    if a < b {
+                        a
+                    } else {
+                        b
+                    }
+                }
+                IntMathKind::Max => {
+                    let b = match eval_expr(env, b.as_ref().unwrap(), locals, caller_locals, false)? {
+                        Val::Int(n) => n,
+                        _ => return Err(Flow::Trap("internal: integer math operand".to_owned())),
+                    };
+                    if a > b {
+                        a
+                    } else {
+                        b
+                    }
+                }
+            };
+            Ok(Val::Int(out))
+        }
         Expr::MathCall(index, args, ..) => {
             let name = super::super::MATH_FNS[*index as usize].0;
             let mut values: Vec<f64> = Vec::new();

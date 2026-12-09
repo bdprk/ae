@@ -1,5 +1,19 @@
 typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;
 
+// Integer math builtins (min/max/abs) on i64, distinct from the f64
+// MathCall surface: `abs` reports overflow on INT64_MIN, `min`/`max` are
+// branch-free comparisons.
+static int64_t ae_int_abs(int64_t value, size_t line, size_t column) {
+    if (value == INT64_MIN) ae_fail_at("integer overflow", line, column);
+    return value < 0 ? -value : value;
+}
+static inline int64_t ae_int_min(int64_t a, int64_t b) {
+    return a < b ? a : b;
+}
+static inline int64_t ae_int_max(int64_t a, int64_t b) {
+    return a > b ? a : b;
+}
+
 // `AE_ALLOC_LIMIT` caps the cumulative bytes the runtime hands out, which is
 // how the test suite reaches the out-of-memory path on purpose. It is a
 // diagnostic, not a policy knob: the default is unlimited. The read is lazy and

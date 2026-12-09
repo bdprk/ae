@@ -45,7 +45,8 @@ pub(super) fn emit_intrinsic(
         | "wrapping_mul" | "wrapping_neg" | "saturating_add" | "saturating_sub" | "saturating_mul"
         | "checked_add" | "checked_sub" | "checked_mul" | "checked_div" | "checked_rem"
         | "checked_neg" | "sqrt" | "floor" | "ceil" | "round" | "exp" | "log" | "sin" | "cos"
-        | "abs" | "pow" | "atan2" | "min" | "max" | "array_index" => math::emit(call, types, out),
+        | "abs" | "pow" | "atan2" | "min" | "max" | "array_index"
+        | "int_abs" | "int_min" | "int_max" => math::emit(call, types, out),
         "str_concat" | "str_eq" | "str_ne" | "string_view" | "slice" | "slice_view" | "to_string"
         | "float_to_string" | "join" | "starts_with" | "ends_with" | "contains" | "find"
         | "count_lines_with" | "tokens" | "reset_tokens" | "advance_tokens" | "tokens_current"

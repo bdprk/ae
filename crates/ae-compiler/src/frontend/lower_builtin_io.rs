@@ -514,6 +514,45 @@ impl<'a> Parser<'a> {
                     Ok((value, ty))
                 }
                 _ => {
+                    // Integer math builtins (min/max/abs) on i64, distinct from
+                    // the f64 MathCall surface: the i64 forms have no libm
+                    // dependency.
+                    if matches!(name, "abs" | "min" | "max") {
+                        let arity = match name {
+                            "abs" => 1,
+                            _ => 2,
+                        };
+                        if arguments.len() == arity {
+                            let mut args = Vec::with_capacity(arity);
+                            let mut all_int = true;
+                            for argument in arguments {
+                                self.seek_scalar_offset(argument.range.start);
+                                let (value, ty) = self.lower_scalar_body_expression(argument, slots)?;
+                                if ty != Type::Int(IntTy::I64) {
+                                    all_int = false;
+                                    break;
+                                }
+                                args.push(value);
+                            }
+                            if all_int {
+                                let kind = match name {
+                                    "abs" => IntMathKind::Abs,
+                                    "min" => IntMathKind::Min,
+                                    _ => IntMathKind::Max,
+                                };
+                                let value = if kind == IntMathKind::Abs {
+                                    let arg = args.pop().unwrap();
+                                    Expr::IntMathCall(kind, Box::new(arg), None, line, column)
+                                } else {
+                                    let b = args.pop().unwrap();
+                                    let a = args.pop().unwrap();
+                                    Expr::IntMathCall(kind, Box::new(a), Some(Box::new(b)), line, column)
+                                };
+                                self.seek_scalar_offset(expression.range.end);
+                                return Ok((value, Type::Int(IntTy::I64)));
+                            }
+                        }
+                    }
                     // A math builtin: fixed arity, every argument already f64.
                     let Some((index, _, arity)) = MATH_FNS.iter().enumerate().find_map(|(index, (math, _, arity))| (*math == name).then_some((index, *math, *arity))) else {
                         unreachable!("resolved builtin dispatch");

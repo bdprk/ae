@@ -131,6 +131,7 @@ pub(super) fn eval_expr(
         | Expr::JsonLen(..)
         | Expr::JsonInt(..) => json_ops::eval_json_expr(env, expr, locals, caller_locals),
         Expr::MathCall(..)
+        | Expr::IntMathCall(..)
         | Expr::Neg(..)
         | Expr::Not(..)
         | Expr::ToString(..)

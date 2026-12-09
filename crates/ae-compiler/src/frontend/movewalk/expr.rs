@@ -245,6 +245,13 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             }
             violation
         }
+        Expr::IntMathCall(_, a, b, ..) => {
+            let mut violation = walk_expr(a, moved);
+            if let Some(b) = b {
+                if let Some(found) = walk_expr(b, moved) { violation = Some(found); }
+            }
+            violation
+        }
         // map_keys borrows its map; run_command borrows its argument vector.
         Expr::MapKeys(place, ..) | Expr::MapValues(place, ..) => moved.read(place.slot()),
         Expr::RunCommand(program, vid, ..) => {

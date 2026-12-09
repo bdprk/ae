@@ -175,6 +175,12 @@ fn walk_expr(expr: &Expr, used: &mut std::collections::HashSet<usize>, mutated: 
 
         Expr::StructLit(_, values) | Expr::EnumLit(_, _, _, values) | Expr::VecLit(values, ..) => { for v in values { walk_expr(v, used, mutated); } }
         Expr::MathCall(_, args, ..) => { for v in args { walk_expr(v, used, mutated); } }
+        Expr::IntMathCall(_, a, b, ..) => {
+            walk_expr(a, used, mutated);
+            if let Some(b) = b {
+                walk_expr(b, used, mutated);
+            }
+        }
         Expr::TryReadFile(a, ..) | Expr::TryListDir(a, ..) | Expr::PathExists(a, ..) | Expr::PathIsDir(a, ..) | Expr::ParseInt(a, ..) | Expr::ParseF64(a, ..) | Expr::PathName(a, ..) | Expr::PathParent(a, ..) | Expr::TryFileInfo(a, ..) | Expr::TryRemoveFile(a, ..) | Expr::TryRemoveDir(a, ..) | Expr::TryCreateDir(a, ..) | Expr::SetCwd(a, ..) | Expr::Env(a, ..) | Expr::ToI64(a, ..) => walk_expr(a, used, mutated),
         Expr::TryAppendFile(a, b, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); }
         // A spawn reads its callable and its capture slots (the slots move
