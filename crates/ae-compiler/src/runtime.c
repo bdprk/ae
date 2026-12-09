@@ -1,3 +1,12 @@
+// glibc hides the POSIX surface (pthread, ucontext) under strict ISO modes;
+// the generated C is compiled with -std=c11 -pedantic-errors on Linux, so
+// the feature macros must precede every include.
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700
+#endif
+#if !defined(_WIN32) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
 #include <stdint.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -2351,14 +2360,6 @@ typedef struct ae_shared_box { size_t size; unsigned char value[]; } ae_shared_b
 typedef struct { ae_shared_box *box; } ae_shared;
 static _Atomic(ae_shared_box *) ae_shared_registry[1024];
 static _Atomic int ae_shared_registry_count = 0;
-static ae_shared ae_shared_alloc(size_t size) {
-    ae_shared_install_cleanup();
-    ae_shared_box *box = ae_alloc(sizeof(ae_shared_box) + size, 0, 0);
-    box->size = size;
-    int idx = atomic_fetch_add(&ae_shared_registry_count, 1);
-    if (idx < 1024) { atomic_store(&ae_shared_registry[idx], box); }
-    return (ae_shared){ box };
-}
 static void ae_shared_cleanup(void) {
     for (int i = 0; i < atomic_load(&ae_shared_registry_count); i++) {
         ae_shared_box *box = atomic_load(&ae_shared_registry[i]);
@@ -2370,6 +2371,14 @@ static void ae_shared_install_cleanup(void) {
     if (!atomic_exchange(&ae_shared_cleanup_installed, 1)) {
         atexit(ae_shared_cleanup);
     }
+}
+static ae_shared ae_shared_alloc(size_t size) {
+    ae_shared_install_cleanup();
+    ae_shared_box *box = ae_alloc(sizeof(ae_shared_box) + size, 0, 0);
+    box->size = size;
+    int idx = atomic_fetch_add(&ae_shared_registry_count, 1);
+    if (idx < 1024) { atomic_store(&ae_shared_registry[idx], box); }
+    return (ae_shared){ box };
 }
 // unit: -
 
@@ -2818,7 +2827,7 @@ extern void SwitchToFiber(void *fiber); /* win32-declared */
 extern void DeleteFiber(void *fiber); /* win32-declared */
 extern int ConvertFiberToThread(void); /* win32-declared */
 #else
-#include <threads.h>
+#include <ucontext.h>
 #endif
 typedef void (*ae_task_entry_fn)(void *);
 typedef struct { void *state; } ae_exec;
@@ -2828,11 +2837,8 @@ typedef struct ae_task_node {
 #ifdef _WIN32
     void *fiber;
 #else
-    thrd_t thrd;
-    mtx_t mu;
-    cnd_t cv;
-    int started;
-    int turn;
+    ucontext_t uctx;
+    char *stack;
 #endif
     int done;
     struct ae_task_node *next;
@@ -2845,7 +2851,12 @@ typedef struct {
 static _Thread_local void *ae_task_sched_fiber = NULL;
 static _Thread_local int ae_task_in_task = 0;
 #else
+// User-level threads: every task runs on the calling thread's stack memory
+// (one 64 KiB ucontext stack each, mirroring the Win32 fiber size), and
+// switch/swap is cooperative — no OS thread per task.
+static _Thread_local ucontext_t ae_task_sched_uctx;
 static _Thread_local ae_task_node *ae_task_current = NULL;
+static _Thread_local ae_task_node *ae_task_booting = NULL;
 #endif
 static void ae_task_trampoline(void *param) { /* win32-declared */
 #ifdef _WIN32
@@ -2857,25 +2868,17 @@ static void ae_task_trampoline(void *param) { /* win32-declared */
     (void)param;
 #endif
 }
-static int ae_task_trampoline_posix(void *param) {
 #ifndef _WIN32
-    ae_task_node *node = (ae_task_node *)param;
+// makecontext passes no arguments portably: the node being started rides a
+// thread-local, set immediately before swapcontext.
+static void ae_task_boot(void) {
+    ae_task_node *node = ae_task_booting;
     ae_task_current = node;
-    mtx_lock(&node->mu);
-    while (!node->turn) cnd_wait(&node->cv, &node->mu);
-    mtx_unlock(&node->mu);
     node->entry(node->ctx);
-    mtx_lock(&node->mu);
     node->done = 1;
-    node->turn = 0;
-    cnd_signal(&node->cv);
-    mtx_unlock(&node->mu);
-    ae_task_current = NULL;
-#else
-    (void)param;
-#endif
-    return 0;
+    swapcontext(&node->uctx, &ae_task_sched_uctx);
 }
+#endif
 static void ae_task_yield(void) { /* win32-declared */
 #ifdef _WIN32
     if (ae_task_in_task && ae_task_sched_fiber) {
@@ -2884,11 +2887,7 @@ static void ae_task_yield(void) { /* win32-declared */
 #else
     ae_task_node *node = ae_task_current;
     if (!node) return;
-    mtx_lock(&node->mu);
-    node->turn = 0;
-    cnd_signal(&node->cv);
-    while (!node->turn) cnd_wait(&node->cv, &node->mu);
-    mtx_unlock(&node->mu);
+    swapcontext(&node->uctx, &ae_task_sched_uctx);
 #endif
 }
 static ae_exec ae_exec_new(void) {
@@ -2902,10 +2901,6 @@ static void ae_task_spawn(ae_exec ex, ae_task_entry_fn entry, void *ctx) {
     if (!node) ae_fail("out of memory", 0, 0);
     node->entry = entry;
     node->ctx = ctx;
-#ifndef _WIN32
-    mtx_init(&node->mu, mtx_plain);
-    cnd_init(&node->cv);
-#endif
     if (s->tail) { s->tail->next = node; s->tail = node; }
     else { s->head = s->tail = node; }
 }
@@ -2953,22 +2948,20 @@ static int64_t ae_exec_run(ae_exec ex) { /* win32-declared */
         s->head = node->next;
         if (!s->head) s->tail = NULL;
         node->next = NULL;
-        if (!node->started) {
-            node->started = 1;
-            if (thrd_create(&node->thrd, ae_task_trampoline_posix, node) != thrd_success) {
-                ae_fail("out of memory", 0, 0);
-            }
+        if (!node->stack) {
+            node->stack = malloc(65536);
+            if (!node->stack) ae_fail("out of memory", 0, 0);
+            if (getcontext(&node->uctx) != 0) ae_fail("getcontext failed", 0, 0);
+            node->uctx.uc_stack.ss_sp = node->stack;
+            node->uctx.uc_stack.ss_size = 65536;
+            node->uctx.uc_link = &ae_task_sched_uctx;
+            makecontext(&node->uctx, ae_task_boot, 0);
         }
-        mtx_lock(&node->mu);
-        node->turn = 1;
-        cnd_signal(&node->cv);
-        while (node->turn && !node->done) cnd_wait(&node->cv, &node->mu);
-        int is_done = node->done;
-        mtx_unlock(&node->mu);
-        if (is_done) {
-            thrd_join(node->thrd, NULL);
-            cnd_destroy(&node->cv);
-            mtx_destroy(&node->mu);
+        ae_task_booting = node;
+        swapcontext(&ae_task_sched_uctx, &node->uctx);
+        ae_task_booting = NULL;
+        if (node->done) {
+            free(node->stack);
             ae_free(node->ctx);
             free(node);
             completed += 1;
