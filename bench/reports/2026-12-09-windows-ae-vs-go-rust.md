@@ -34,6 +34,16 @@
 | text | 25,600 | 2,639,872 | 151,552 | 103x smaller | 5.9x smaller |
 | textlazy | 24,064 | 2,624,512 | 151,552 | 109x smaller | 6.3x smaller |
 
+## Peak memory (MB, OS high-water of the direct child)
+
+| Workload | ae | Go | Rust |
+|---|---:|---:|---:|
+| fib | **2.1** | 5.7 | 3.7 |
+| sum | **1.9** | 4.6 | 1.9 |
+| map | 5.4 | 11.4 | **4.9** |
+| text | **1.9** | 4.2 | 1.9 |
+| textlazy | 8.0 | 8.3 | **6.2** |
+
 ## Notes
 
 - fib: gcc 16 -O3 unrolls the recursion body (5 levels inlined, verified by
