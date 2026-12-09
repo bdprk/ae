@@ -3803,6 +3803,23 @@ fn private_items_stay_inside_their_file() {
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]
+fn string_replace() {
+    let source = "fn main() { print(replace(\"a-b-c\", \"-\", \"+\")); print(replace(\"abc\", \"b\", \"X\")); print(replace(\"aaa\", \"aa\", \"b\")); print(replace(\"a--b--c\", \"--\", \":\")); print(len(replace(\"a--b--c\", \"--\", \":\"))); }";
+    let output = execute(source);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "a+b+c\naXc\nba\na:b:c\n5\n"
+    );
+}
+#[test]
+fn string_replace_rejects_empty_pattern() {
+    let output = execute("fn main() { print(replace(\"abc\", \"\", \"x\")); }");
+    assert!(!output.status.success());
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("empty separator"), "{err}");
+}
+#[test]
 fn trim_and_prefix_checks_work_on_bytes() {
     let output = execute(r#"fn main() {
     print("[" + trim("  padded \n") + "]");

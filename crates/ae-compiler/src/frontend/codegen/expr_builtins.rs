@@ -286,6 +286,17 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if n.owned { drop_owned_temp(out, &n, ctx); }
             Emitted { text: format!("t{id}"), ty: vector_type(ctx, Type::String), owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::StrReplace(s, from, to, line, col) => {
+            let h = emit_expr(s, out, next, false, ctx);
+            let f = emit_expr(from, out, next, false, ctx);
+            let t = emit_expr(to, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_replace(AE_VIEW({}), AE_VIEW({}), AE_VIEW({}), {line}, {col});\n", h.text, f.text, t.text));
+            if h.owned { drop_owned_temp(out, &h, ctx); }
+            if f.owned { drop_owned_temp(out, &f, ctx); }
+            if t.owned { drop_owned_temp(out, &t, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::Args(line, col) => {
             let id = *next; *next += 1;
             out.push_str(&format!("    ae_strvec t{id} = ae_args({line}, {col});\n"));

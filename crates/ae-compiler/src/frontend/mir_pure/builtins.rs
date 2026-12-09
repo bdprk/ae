@@ -120,6 +120,16 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("split", vec![b, s])
             }
+            Expr::StrReplace(s, from, to, line, column) => {
+                let s_op = self.lower_operand(s);
+                let from_op = self.lower_operand(from);
+                let to_op = self.lower_operand(to);
+                // An empty needle is a runtime failure; it reports the call
+                // site, so the runtime's "empty separator" carries the same
+                // line:column the interpreter reports.
+                self.pending_span = Some(self.span_at(*line, *column));
+                ("replace", vec![s_op, from_op, to_op])
+            }
             Expr::Args(..) => ("args", Vec::new()),
             Expr::ReadFile(p, line, column) => {
                 // The read failure reports the call site, so the runtime's

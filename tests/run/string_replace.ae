@@ -1,0 +1,12 @@
+// `replace` string builtin: non-overlapping replacements, multi-byte
+// patterns, emptied input, and an unchanged copy when nothing matches.
+fn main() {
+    print(replace("a-b-c", "-", "+"));
+    print(replace("abc", "b", "X"));
+    print(replace("aaa", "aa", "b"));
+    print(replace("a--b--c", "--", ":"));
+    print(len(replace("a--b--c", "--", ":")));
+    print(replace("abc", "z", "y"));
+    print(replace("", "a", "b"));
+    print(replace("中文", "中", "x"));
+}

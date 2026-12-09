@@ -50,7 +50,7 @@ pub(super) fn emit_intrinsic(
         "str_concat" | "str_eq" | "str_ne" | "string_view" | "slice" | "slice_view" | "to_string"
         | "float_to_string" | "join" | "starts_with" | "ends_with" | "contains" | "find"
         | "count_lines_with" | "tokens" | "reset_tokens" | "advance_tokens" | "tokens_current"
-        | "split" | "lines" | "utf8_len" | "utf8_prefix" | "trim" => string::emit(call, types, out),
+        | "split" | "lines" | "utf8_len" | "utf8_prefix" | "trim" | "replace" => string::emit(call, types, out),
         "vec_new" | "strvec_new" | "f64vec_new" | "vec_push" | "vec_pop" | "vec_insert"
         | "vec_remove_at" | "vec_check" | "vec_store" | "vec_take_elem" | "vec_index"
         | "vec_index_of" | "slice_of" | "slice_index" | "slice_range" | "slice_store" | "bytes"

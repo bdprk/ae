@@ -938,6 +938,53 @@ static ae_string ae_trim(ae_strview s, size_t line, size_t column) {
     while (end > start && ae_is_space((unsigned char)s.ptr[end - 1])) end = end - 1;
     return ae_str_from_len(s.ptr + start, end - start, line, column);
 }
+// Replace every non-overlapping occurrence of `from` with `to`, returning a
+// fresh owned string. An empty `from` reports the call site; a stream of
+// replacements that would overflow the length reports "string too long".
+static ae_string ae_replace(ae_strview s, ae_strview from, ae_strview to, size_t line, size_t column) {
+    if (from.len == 0) ae_fail("empty separator", line, column);
+    int64_t count = 0;
+    int64_t at = 0;
+    while (at <= s.len - from.len) {
+        const char *hit = (const char *)memchr(s.ptr + at, from.ptr[0], (size_t)(s.len - at - from.len + 1));
+        if (!hit) break;
+        const int64_t i = (int64_t)(hit - s.ptr);
+        if (memcmp(s.ptr + i, from.ptr, (size_t)from.len) == 0) {
+            count = count + 1;
+            at = i + from.len;
+        } else {
+            at = i + 1;
+        }
+    }
+    if (count == 0) return ae_str_from_len(s.ptr, s.len, line, column);
+    if (to.len > from.len && count > (INT64_MAX - s.len) / (to.len - from.len)) {
+        ae_fail("string too long", line, column);
+    }
+    const int64_t out_len = s.len + count * (to.len - from.len);
+    char *out = ae_alloc((size_t)out_len + 1, line, column);
+    int64_t cursor = 0;
+    at = 0;
+    while (at <= s.len - from.len) {
+        const char *hit = (const char *)memchr(s.ptr + at, from.ptr[0], (size_t)(s.len - at - from.len + 1));
+        if (!hit) break;
+        const int64_t i = (int64_t)(hit - s.ptr);
+        if (memcmp(s.ptr + i, from.ptr, (size_t)from.len) == 0) {
+            const int64_t n = i - at;
+            if (n > 0) memcpy(out + cursor, s.ptr + at, (size_t)n);
+            cursor = cursor + n;
+            if (to.len > 0) memcpy(out + cursor, to.ptr, (size_t)to.len);
+            cursor = cursor + to.len;
+            at = i + from.len;
+        } else {
+            at = i + 1;
+        }
+    }
+    if (at < s.len) memcpy(out + cursor, s.ptr + at, (size_t)(s.len - at));
+    cursor = cursor + (s.len - at);
+    out[cursor] = 0;
+    ae_string r = { out, cursor };
+    return r;
+}
 
 // Owned vector of owned strings. Elements are borrow-only reads.
 //

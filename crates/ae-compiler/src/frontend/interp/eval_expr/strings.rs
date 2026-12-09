@@ -83,6 +83,27 @@ pub(super) fn eval_string_expr(
             Val::Str(s) => Ok(Val::Str(s.trim().to_owned())),
             _ => Err(Flow::Trap("internal: trim operand".to_owned())),
         },
+        Expr::StrReplace(s, from, to, line, col) => {
+            let text = match eval_expr(env, s, locals, caller_locals, false)? {
+                Val::Str(s) => s,
+                _ => return Err(Flow::Trap("internal: str_replace text".to_owned())),
+            };
+            let from = match eval_expr(env, from, locals, caller_locals, false)? {
+                Val::Str(s) => s,
+                _ => return Err(Flow::Trap("internal: str_replace from".to_owned())),
+            };
+            let to = match eval_expr(env, to, locals, caller_locals, false)? {
+                Val::Str(s) => s,
+                _ => return Err(Flow::Trap("internal: str_replace to".to_owned())),
+            };
+            if from.is_empty() {
+                return Err(trap("empty separator", *line, *col));
+            }
+            if !text.contains(&from) {
+                return Ok(Val::Str(text));
+            }
+            Ok(Val::Str(text.replace(&from, &to)))
+        }
         Expr::StartsWith(a, b) | Expr::EndsWith(a, b) => {
             let is_start = matches!(expr, Expr::StartsWith(..));
             let hay = match eval_expr(env, a, locals, caller_locals, false)? {

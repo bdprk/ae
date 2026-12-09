@@ -85,6 +85,7 @@ pub(super) fn eval_expr(
         | Expr::Contains(..)
         | Expr::ToI64(..)
         | Expr::Trim(..)
+        | Expr::StrReplace(..)
         | Expr::StartsWith(..)
         | Expr::EndsWith(..)
         | Expr::Find(..)
