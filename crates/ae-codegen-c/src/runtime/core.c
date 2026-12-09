@@ -775,6 +775,18 @@ static inline ae_str ae_str_replace(ae_str s, ae_str from, ae_str to, size_t lin
     out[cursor] = 0;
     return ae_str_from_parts(out, cursor, true);
 }
+static inline ae_str ae_str_repeat(ae_str s, int64_t count, size_t line, size_t column) {
+    if (count < 0) ae_fail_at("negative repeat count", line, column);
+    if (s.len > 0 && count > INT64_MAX / s.len) ae_fail_at("string too long", line, column);
+    const int64_t out_len = s.len * count;
+    char *out = (char *)ae_alloc_try((size_t)out_len + 1u);
+    if (!out) ae_fail_at("out of memory", line, column);
+    for (int64_t i = 0; i < count; i++) {
+        if (s.len > 0) memcpy(out + i * s.len, s.ptr, (size_t)s.len);
+    }
+    out[out_len] = 0;
+    return ae_str_from_parts(out, out_len, true);
+}
 static inline double ae_f64_min(double a, double b) {
     if (isnan(a)) return b;
     if (isnan(b)) return a;

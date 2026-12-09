@@ -104,6 +104,23 @@ pub(super) fn eval_string_expr(
             }
             Ok(Val::Str(text.replace(&from, &to)))
         }
+        Expr::StrRepeat(s, n, line, col) => {
+            let text = match eval_expr(env, s, locals, caller_locals, false)? {
+                Val::Str(s) => s,
+                _ => return Err(Flow::Trap("internal: str_repeat text".to_owned())),
+            };
+            let count = match eval_expr(env, n, locals, caller_locals, false)? {
+                Val::Int(n) => n,
+                _ => return Err(Flow::Trap("internal: str_repeat count".to_owned())),
+            };
+            if count < 0 {
+                return Err(trap("negative repeat count", *line, *col));
+            }
+            if !text.is_empty() && count > i64::MAX / (text.len() as i64) {
+                return Err(trap("string too long", *line, *col));
+            }
+            Ok(Val::Str(text.repeat(count as usize)))
+        }
         Expr::StartsWith(a, b) | Expr::EndsWith(a, b) => {
             let is_start = matches!(expr, Expr::StartsWith(..));
             let hay = match eval_expr(env, a, locals, caller_locals, false)? {

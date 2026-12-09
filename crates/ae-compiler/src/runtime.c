@@ -985,6 +985,18 @@ static ae_string ae_replace(ae_strview s, ae_strview from, ae_strview to, size_t
     ae_string r = { out, cursor };
     return r;
 }
+static ae_string ae_repeat(ae_strview s, int64_t count, size_t line, size_t column) {
+    if (count < 0) ae_fail("negative repeat count", line, column);
+    if (s.len > 0 && count > INT64_MAX / s.len) ae_fail("string too long", line, column);
+    const int64_t out_len = s.len * count;
+    char *out = ae_alloc((size_t)out_len + 1, line, column);
+    for (int64_t i = 0; i < count; i++) {
+        if (s.len > 0) memcpy(out + i * s.len, s.ptr, (size_t)s.len);
+    }
+    out[out_len] = 0;
+    ae_string rep = { out, out_len };
+    return rep;
+}
 
 // Owned vector of owned strings. Elements are borrow-only reads.
 //

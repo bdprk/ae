@@ -351,6 +351,24 @@ pub(super) fn emit(
                 &format!("ae_str_replace({text}, {from}, {to}, (size_t){line}, (size_t){column})"),
             )
         }
+        "repeat" => {
+            if args.len() != 2 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "repeat needs a string and a count".to_owned(),
+                });
+            }
+            let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let count = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            finish_value(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("ae_str_repeat({text}, (int64_t)({count}), (size_t){line}, (size_t){column})"),
+            )
+        }
         other => Err(CodegenError::UnsupportedFeature {
             body_name: body.name.clone(),
             detail: format!("intrinsic '{other}' is not supported by the pure C backend yet"),

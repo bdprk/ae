@@ -39,7 +39,7 @@ breaking-change inventory is
   (`Add`/`Eq`/`Ord`/`Copy`), traits and impls with static dispatch, the
   advancing `Iterator` protocol behind `for`, `Option[T]` and `?` propagation,
   plus a family of recoverable `*Result` types.
-- **Strings**: `split`/`join`/`lines`/`slice`/`find`/`trim`/`replace`/`contains`/
+- **Strings**: `split`/`join`/`lines`/`slice`/`find`/`trim`/`replace`/`repeat`/`contains`/
   `starts_with`/`ends_with`/`count_lines_with`, plus zero-copy `slice_view` and the
   zero-allocation streaming cursor `tokenize`.
 - **Containers**: `Vec[T]`/`Map[K, V]` are the 1.0 spellings (types and `Vec[...]` literals);

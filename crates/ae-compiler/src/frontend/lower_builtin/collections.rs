@@ -136,6 +136,23 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::StrReplace(Box::new(first), Box::new(second), Box::new(third), line, column), Type::String))
                 }
+                "repeat" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (text, count) = (&arguments[0], &arguments[1]);
+                    let (first, first_ty) = self.lower_scalar_body_expression(text, slots)?;
+                    if !matches!(first_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(text.range.end);
+                        return Err(self.fail("repeat expects a string or string view argument"));
+                    }
+                    self.seek_scalar_offset(count.range.start);
+                    let (second, second_ty) = self.lower_scalar_body_expression(count, slots)?;
+                    if second_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(count.range.end);
+                        return Err(self.fail("repeat expects an i64 count"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::StrRepeat(Box::new(first), Box::new(second), line, column), Type::String))
+                }
                 "slice" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
                     let (text, start, end) = (&arguments[0], &arguments[1], &arguments[2]);

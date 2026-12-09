@@ -130,6 +130,14 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("replace", vec![s_op, from_op, to_op])
             }
+            Expr::StrRepeat(s, n, line, column) => {
+                let s_op = self.lower_operand(s);
+                let n_op = self.lower_operand(n);
+                // A negative count is a runtime failure; it reports the call
+                // site.
+                self.pending_span = Some(self.span_at(*line, *column));
+                ("repeat", vec![s_op, n_op])
+            }
             Expr::Args(..) => ("args", Vec::new()),
             Expr::ReadFile(p, line, column) => {
                 // The read failure reports the call site, so the runtime's

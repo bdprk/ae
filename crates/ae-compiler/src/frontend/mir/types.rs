@@ -83,6 +83,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MathCall(..) => Type::Float(FloatTy::F64),
         Expr::IntMathCall(..) => Type::Int(IntTy::I64),
         Expr::StrReplace(..) => Type::String,
+        Expr::StrRepeat(..) => Type::String,
         Expr::Not(..) | Expr::PathExists(..) | Expr::PathIsDir(..) | Expr::StartsWith(..) | Expr::EndsWith(..) | Expr::JsonHas(..) => Type::Bool,
         // M2.12 slice 2: the address takes the pointee's pointer shape; a
         // deref yields the pointee. A borrow of an aggregate keeps its
