@@ -78,7 +78,7 @@ pub(super) fn eval_container_stmt(
         Statement::StrVecPop(id, line, col) => match locals.get_mut(id) {
             Some(Val::VecS(v)) => {
                 if v.pop().is_none() {
-                    return trap("pop on empty vector", *line, *col);
+                    return trap("pop from empty vector", *line, *col);
                 }
             }
             Some(Val::Moved) => return trap("use of moved vector", *line, *col),
@@ -94,7 +94,7 @@ pub(super) fn eval_container_stmt(
                 _ => return Flow::Trap("internal: pop on non-vec".to_owned()),
             };
             let Some(popped) = popped else {
-                return trap("pop on empty vector", *line, *col);
+                return trap("pop from empty vector", *line, *col);
             };
             if let Err(flow) = release_val(env, popped, *elem_ty) {
                 return flow;
@@ -146,7 +146,7 @@ pub(super) fn eval_container_stmt(
                 return Flow::Trap("internal: vector field write lost its container".to_owned());
             }
             let Some(popped) = popped else {
-                return trap("pop on empty vector", *line, *col);
+                return trap("pop from empty vector", *line, *col);
             };
             if let Err(flow) = release_val(env, popped, *elem_ty) {
                 return flow;
