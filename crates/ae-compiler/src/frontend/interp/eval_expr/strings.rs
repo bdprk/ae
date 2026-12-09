@@ -119,7 +119,7 @@ pub(super) fn eval_string_expr(
                 )),
             }
         }
-        Expr::Utf8Prefix(text, limit, ..) => {
+        Expr::Utf8Prefix(text, limit, line, col) => {
             let s = match eval_expr(env, text, locals, caller_locals, false)? {
                 Val::Str(v) => v,
                 _ => return Err(Flow::Trap("internal: utf8_prefix text".to_owned())),
@@ -128,7 +128,10 @@ pub(super) fn eval_string_expr(
                 Val::Int(n) => n,
                 _ => return Err(Flow::Trap("internal: utf8_prefix limit".to_owned())),
             };
-            let out: String = s.chars().take(n.max(0) as usize).collect();
+            if n < 0 {
+                return Err(trap("character index out of bounds", *line, *col));
+            }
+            let out: String = s.chars().take(n as usize).collect();
             Ok(Val::Str(out))
         }
         Expr::Utf8Len(inner, _, _) => {
