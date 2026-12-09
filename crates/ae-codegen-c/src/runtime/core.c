@@ -575,11 +575,42 @@ static inline int64_t ae_find_sep(const char *base, int64_t from, int64_t len, a
 }
 static inline ae_vec ae_vec_split(ae_str s, ae_str sep, size_t line, size_t column) {
     if (sep.len == 0) ae_fail_at("empty separator", line, column);
-    // Two passes (ADR-49): count tokens and the bytes they carry, then
-    // allocate the element array and ONE shared byte arena at exact size.
-    // Every token is a borrowed view into the arena, so N tokens cost two
-    // allocations and no per-token malloc/free (the legacy ae_split shape).
+    // Two passes (ADR-49): count tokens, then allocate the element array and
+    // ONE shared byte arena at exact size. Every token is a borrowed view into
+    // the arena, so N tokens cost two allocations and no per-token malloc/free.
     int64_t count = 1;
+    if (sep.len == 1) {
+        // Hot path (one-byte separator, e.g. split(text, " ")): the arena size
+        // `s.len + 1` does not depend on the token count — each separator byte
+        // becomes the terminator its token needs — so one copy of the whole
+        // string plus in-place NUL writes replaces both the per-token copy and
+        // the per-token search of the general path below.
+        const char needle = sep.ptr[0];
+        for (int64_t i = 0; i < s.len; i++) count += (s.ptr[i] == needle);
+        if (count > INT64_MAX / (int64_t)sizeof(ae_str)) ae_fail_at("vector too large", line, column);
+        ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), NULL);
+        out.data = ae_alloc_try((size_t)count * sizeof(ae_str));
+        if (!out.data) ae_trap("out of memory");
+        out.arena = ae_alloc_try((size_t)s.len + 1u);
+        if (!out.arena) ae_trap("out of memory");
+        out.len = count;
+        out.cap = count;
+        char *arena = (char *)out.arena;
+        if (s.len > 0) memcpy(arena, s.ptr, (size_t)s.len);
+        arena[s.len] = 0;
+        ae_str *slots = (ae_str *)out.data;
+        int64_t start = 0;
+        int64_t index = 0;
+        for (int64_t i = 0; i < s.len; i++) {
+            if (arena[i] != needle) continue;
+            arena[i] = 0;
+            slots[index] = ae_str_from_parts(arena + start, i - start, false);
+            index += 1;
+            start = i + 1;
+        }
+        slots[index] = ae_str_from_parts(arena + start, s.len - start, false);
+        return out;
+    }
     for (int64_t at = ae_find_sep(s.ptr, 0, s.len, sep); at >= 0;
          at = ae_find_sep(s.ptr, at + sep.len, s.len, sep)) {
         count += 1;
