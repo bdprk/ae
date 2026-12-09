@@ -2358,13 +2358,39 @@ static bool ae_cell_cas(ae_atomic a, int64_t expected, int64_t replacement) {
 // (the registry frees all boxes at exit, so no leak survives the process).
 typedef struct ae_shared_box { size_t size; unsigned char value[]; } ae_shared_box;
 typedef struct { ae_shared_box *box; } ae_shared;
-static _Atomic(ae_shared_box *) ae_shared_registry[1024];
+// Growable process-lifetime registry: a server may create any number of
+// shared boxes, so the table doubles on demand instead of dropping entries
+// past a fixed cap. A spinlock serializes registration from parallel threads;
+// cleanup runs single-threaded at process exit.
+static _Atomic(ae_shared_box **) ae_shared_registry = NULL;
 static _Atomic int ae_shared_registry_count = 0;
-static void ae_shared_cleanup(void) {
-    for (int i = 0; i < atomic_load(&ae_shared_registry_count); i++) {
-        ae_shared_box *box = atomic_load(&ae_shared_registry[i]);
-        if (box) ae_free(box);
+static _Atomic int ae_shared_registry_cap = 0;
+static atomic_flag ae_shared_registry_lock = ATOMIC_FLAG_INIT;
+static void ae_shared_register(ae_shared_box *box) {
+    while (atomic_flag_test_and_set(&ae_shared_registry_lock)) { /* spin */ }
+    int n = atomic_load(&ae_shared_registry_count);
+    int cap = atomic_load(&ae_shared_registry_cap);
+    if (n == cap) {
+        int grown_cap = cap ? cap * 2 : 64;
+        ae_shared_box **grown = malloc((size_t)grown_cap * sizeof(ae_shared_box *));
+        if (!grown) { atomic_flag_clear(&ae_shared_registry_lock); ae_fail("out of memory", 0, 0); }
+        ae_shared_box **old = atomic_load(&ae_shared_registry);
+        for (int i = 0; i < n; i++) grown[i] = old[i];
+        atomic_store(&ae_shared_registry, grown);
+        atomic_store(&ae_shared_registry_cap, grown_cap);
+        free(old);
     }
+    atomic_load(&ae_shared_registry)[n] = box;
+    atomic_store(&ae_shared_registry_count, n + 1);
+    atomic_flag_clear(&ae_shared_registry_lock);
+}
+static void ae_shared_cleanup(void) {
+    int n = atomic_load(&ae_shared_registry_count);
+    ae_shared_box **array = atomic_load(&ae_shared_registry);
+    for (int i = 0; i < n; i++) {
+        if (array[i]) ae_free(array[i]);
+    }
+    free(array);
 }
 static int ae_shared_cleanup_installed = 0;
 static void ae_shared_install_cleanup(void) {
@@ -2376,8 +2402,7 @@ static ae_shared ae_shared_alloc(size_t size) {
     ae_shared_install_cleanup();
     ae_shared_box *box = ae_alloc(sizeof(ae_shared_box) + size, 0, 0);
     box->size = size;
-    int idx = atomic_fetch_add(&ae_shared_registry_count, 1);
-    if (idx < 1024) { atomic_store(&ae_shared_registry[idx], box); }
+    ae_shared_register(box);
     return (ae_shared){ box };
 }
 // unit: -
@@ -2506,37 +2531,42 @@ typedef struct {
     int closed;
 } ae_chan_state;
 typedef struct { ae_chan_state *state; } ae_chan;
-#define AE_CHAN_MAX 256
-static _Atomic(int) ae_chan_select_count = 0;
-static ae_chan_state *ae_chan_select_waiting[AE_CHAN_MAX];
-static void ae_chan_select_wake_all(void) { /* win32-declared */
-    int n = atomic_load(&ae_chan_select_count);
-    for (int i = 0; i < n; i++) {
-        ae_chan_state *s = ae_chan_select_waiting[i];
-        if (!s) continue;
+// Select wakeup: one process-lifetime mutex + condition variable + a
+// generation counter. Every send, close, and buffered enqueue bumps the
+// generation and broadcasts. A selector snapshots the generation, checks its
+// arms WITHOUT holding this lock, then sleeps only while the generation is
+// unchanged — the standard no-lost-wakeup handshake. The lock order is
+// sender: channel lock -> select lock; selector: select lock alone (never
+// holding it while acquiring a channel lock), so there is no cycle.
 #ifdef _WIN32
-        WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&s->not_empty_storage);
+static void *ae_select_lock_storage;
+static void *ae_select_cv_storage;
 #else
-        pthread_cond_broadcast(&s->not_empty);
+static pthread_mutex_t ae_select_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t ae_select_cv = PTHREAD_COND_INITIALIZER;
 #endif
-    }
+static _Atomic unsigned long long ae_select_gen = 0;
+static _Atomic int ae_select_init_done = 0;
+static void ae_select_init(void) { /* win32-declared */
+    if (atomic_exchange(&ae_select_init_done, 1)) return;
+#ifdef _WIN32
+    InitializeSRWLock((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+    InitializeConditionVariable((struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage);
+#endif
 }
-static void ae_chan_select_register(ae_chan_state *s) {
-    int idx = atomic_fetch_add(&ae_chan_select_count, 1);
-    if (idx < AE_CHAN_MAX) { ae_chan_select_waiting[idx] = s; }
-}
-static void ae_chan_select_unregister(ae_chan_state *s) {
-    int n = atomic_load(&ae_chan_select_count);
-    for (int i = 0; i < n; i++) {
-        if (ae_chan_select_waiting[i] == s) {
-            ae_chan_select_waiting[i] = NULL;
-            atomic_fetch_sub(&ae_chan_select_count, 1);
-            if (i < atomic_load(&ae_chan_select_count)) {
-                ae_chan_select_waiting[i] = ae_chan_select_waiting[atomic_load(&ae_chan_select_count)];
-            }
-            break;
-        }
-    }
+static void ae_chan_select_wake_all(void) { /* win32-declared */
+    ae_select_init();
+#ifdef _WIN32
+    AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+    atomic_fetch_add(&ae_select_gen, 1u);
+    WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage);
+    ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+#else
+    pthread_mutex_lock(&ae_select_lock);
+    atomic_fetch_add(&ae_select_gen, 1u);
+    pthread_cond_broadcast(&ae_select_cv);
+    pthread_mutex_unlock(&ae_select_lock);
+#endif
 }
 static ae_chan ae_chan_new(int64_t cap) { /* win32-declared */
     if (cap < 0) { fprintf(stderr, "ae: chan_new capacity must be non-negative\n"); exit(1); }
@@ -2753,67 +2783,62 @@ static bool ae_chan_is_closed(ae_chan ch) { /* win32-declared */
 // A closed arm wins over an arm that merely holds a value (M4.3.05): a
 // cancellation channel only ever closes, so the cancelled receiver returns
 // without consuming and the pending value stays for the next receiver.
-// Select blocks on each channel's condition variable in turn: it waits on
-// ch1's not_empty (woken by ch1's send/close), checks ch2, then waits on
-// ch2's not_empty (woken by ch2's send/close), checks ch1 — no polling.
-// A send or close on either channel wakes every select waiter through the
-// registry, so waiting on ch1 cannot miss a value arriving on ch2.
+// Select runs the generation handshake: snapshot, check both arms, sleep
+// only while the generation is unchanged. A send or close on either arm
+// bumps the generation under the select lock, so no wakeup is lost even
+// when the value lands on the arm the selector is not currently waiting on.
 static int64_t ae_chan_select(ae_chan ch1, ae_chan ch2) { /* win32-declared */
     ae_chan_state *s1 = ch1.state;
     ae_chan_state *s2 = ch2.state;
-    ae_chan_select_register(s1);
-    ae_chan_select_register(s2);
+    ae_select_init();
     for (;;) {
-        // Wait on ch1: block until ch1 has a value or closes.
+        // Snapshot before checking: a send that lands between the snapshot
+        // and the sleep bumps the generation, and the sleep below re-checks.
+#ifdef _WIN32
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+        unsigned long long gen = atomic_load(&ae_select_gen);
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+#else
+        pthread_mutex_lock(&ae_select_lock);
+        unsigned long long gen = atomic_load(&ae_select_gen);
+        pthread_mutex_unlock(&ae_select_lock);
+#endif
+        // Closed first: a closed arm wins over a value on the other arm.
+        bool closed1, closed2, ready1, ready2;
 #ifdef _WIN32
         AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&s1->lock_storage);
-#else
-        pthread_mutex_lock(&s1->lock);
-#endif
-        while (!s1->closed && !(s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0)) {
-#ifdef _WIN32
-            SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&s1->not_empty_storage, (struct _RTL_SRWLOCK *)&s1->lock_storage, 0xFFFFFFFFu, 0);
-#else
-            pthread_cond_wait(&s1->not_empty, &s1->lock);
-#endif
-        }
-        bool ch1_ready = s1->closed || (s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0);
-#ifdef _WIN32
+        closed1 = s1->closed != 0; ready1 = s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0;
         ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s1->lock_storage);
-#else
-        pthread_mutex_unlock(&s1->lock);
-#endif
-        if (ch1_ready) { ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 0; }
-        // ch1 woke but is not ready (another receiver took the value); check ch2.
-#ifdef _WIN32
         AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
-#else
-        pthread_mutex_lock(&s2->lock);
-#endif
-        if (s2->closed || (s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0)) {
-#ifdef _WIN32
-            ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
-#else
-            pthread_mutex_unlock(&s2->lock);
-#endif
-            ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 1;
-        }
-        // ch2 not ready; wait on ch2: block until ch2 has a value or closes.
-        while (!s2->closed && !(s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0)) {
-#ifdef _WIN32
-            SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&s2->not_empty_storage, (struct _RTL_SRWLOCK *)&s2->lock_storage, 0xFFFFFFFFu, 0);
-#else
-            pthread_cond_wait(&s2->not_empty, &s2->lock);
-#endif
-        }
-        bool ch2_ready = s2->closed || (s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0);
-#ifdef _WIN32
+        closed2 = s2->closed != 0; ready2 = s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0;
         ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
 #else
+        pthread_mutex_lock(&s1->lock);
+        closed1 = s1->closed != 0; ready1 = s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0;
+        pthread_mutex_unlock(&s1->lock);
+        pthread_mutex_lock(&s2->lock);
+        closed2 = s2->closed != 0; ready2 = s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0;
         pthread_mutex_unlock(&s2->lock);
 #endif
-        if (ch2_ready) { ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 1; }
-        // Both woke but neither is ready; loop back to wait on ch1 again.
+        if (closed1) return 0;
+        if (closed2) return 1;
+        if (ready1) return 0;
+        if (ready2) return 1;
+        // Sleep only while no send/close happened since the snapshot.
+#ifdef _WIN32
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+        while (atomic_load(&ae_select_gen) == gen) {
+            SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage, (struct _RTL_SRWLOCK *)&ae_select_lock_storage, 0xFFFFFFFFu, 0);
+        }
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+#else
+        pthread_mutex_lock(&ae_select_lock);
+        while (atomic_load(&ae_select_gen) == gen) {
+            pthread_cond_wait(&ae_select_cv, &ae_select_lock);
+        }
+        pthread_mutex_unlock(&ae_select_lock);
+#endif
+        // A wakeup happened: loop and check both arms again.
     }
 }
 // unit: -
