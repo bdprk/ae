@@ -1,0 +1,6 @@
+fn main() {
+    let s = "a-b-c";
+    let v = slice_view(s, 0, 3);
+    print(replace(v, "-", "_"));
+    print(replace(s, "b", "X"));
+}
