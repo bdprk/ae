@@ -11,7 +11,7 @@ use ae_span::Span;
 use ae_ty::{DefId, IntTy, TyKind};
 
 use super::expr::classify_cast;
-use crate::frontend::cfg::{CfgFunction, build_cfg};
+use crate::frontend::mir::{elaborate_drops, lower_function, MirFunction};
 use crate::frontend::{CompileContext, Function, Program, StructDef};
 
 pub(in crate::frontend) fn lower_program_to_pure_mir(
@@ -43,8 +43,16 @@ pub(in crate::frontend) fn lower_program_to_pure_mir(
                     TyKind::Int(IntTy::I64)
                 };
                 // The release helper needs a flag that no declared field can
-                // shadow; choose it here, where field names are known.
-                let mut live = "ae_live".to_owned();
+                // shadow; choose it here, where field names are known. A
+                // `#[repr(C)]` struct carries no flag: its layout is a C-ABI
+                // promise (`c_size_of` counts the declared fields only), so
+                // the release calls the drop directly — the legacy backend
+                // does the same.
+                let mut live = if def.repr_c {
+                    String::new()
+                } else {
+                    "ae_live".to_owned()
+                };
                 while def.fields.iter().any(|(name, _)| name == &live) {
                     live.push('_');
                 }
@@ -93,10 +101,17 @@ pub(in crate::frontend) fn lower_function_to_pure_mir(
     copy_structs: &BTreeSet<usize>,
     copy_enums: &BTreeSet<usize>,
 ) -> Result<Body, String> {
-    let cfg = build_cfg(function, ctx);
+    // Lower through the legacy MIR graph first so drop elaboration prunes the
+    // conservative `Frees` lists the parser attached: a moved-from slot is
+    // zeroed, and a repr(C) struct has no `ae_live` flag to make its drop
+    // idempotent, so an unelaborated release would call the user drop on a
+    // zeroed value. The pure builder consumes the same elaborated blocks the
+    // legacy C backend emits from.
+    let mut mir = lower_function(function, ctx);
+    elaborate_drops(&mut mir);
     let mut builder = PureMirBuilder::new(
         function,
-        &cfg,
+        &mir,
         structs,
         ctx,
         enum_layouts,
@@ -104,7 +119,7 @@ pub(in crate::frontend) fn lower_function_to_pure_mir(
         copy_structs,
         copy_enums,
     );
-    builder.lower_cfg(&cfg);
+    builder.lower_blocks(&mir);
     if !builder.unsupported.is_empty() {
         return Err(format!(
             "pure MIR lowering cannot handle `{}`: {}",
@@ -162,7 +177,7 @@ impl<'a> PureMirBuilder<'a> {
     #[allow(clippy::too_many_arguments)]
     fn new(
         function: &Function,
-        cfg: &CfgFunction,
+        mir: &MirFunction,
         structs: &'a [StructDef],
         ctx: &'a CompileContext,
         enum_layouts: &'a BTreeMap<usize, Vec<Vec<TyKind>>>,
@@ -180,7 +195,7 @@ impl<'a> PureMirBuilder<'a> {
         } else {
             format!("fn#{}", function.id)
         };
-        let mut locals = Vec::with_capacity(1 + cfg.params.len());
+        let mut locals = Vec::with_capacity(1 + mir.params.len());
         locals.push(LocalDecl::new(
             function.returns,
             Mutability::Mut,
@@ -188,7 +203,7 @@ impl<'a> PureMirBuilder<'a> {
         ));
 
         let mut var_map = HashMap::new();
-        for &(param_id, param_ty) in &cfg.params {
+        for &(param_id, param_ty) in &mir.params {
             let local_id = LocalId(locals.len() as u32);
             locals.push(
                 LocalDecl::new(param_ty, Mutability::Mut, LocalKind::Arg)
@@ -197,10 +212,17 @@ impl<'a> PureMirBuilder<'a> {
             var_map.insert(param_id, (local_id, param_ty));
         }
 
-        let mut blocks = Vec::with_capacity(cfg.blocks.len().max(1));
-        let mut cfg_entry_bbs = Vec::with_capacity(cfg.blocks.len());
-        for i in 0..cfg.blocks.len() {
-            cfg_entry_bbs.push(BasicBlockId(i as u32));
+        let mut blocks = Vec::with_capacity(mir.blocks.len().max(1));
+        // Block ids stay stable but may be sparse after unreachable-block
+        // elimination, so the id→entry-BB table is keyed by id, not by
+        // position in the vector.
+        let mut cfg_entry_bbs = vec![BasicBlockId::ENTRY; mir.blocks.len().max(1)];
+        for (pos, block) in mir.blocks.iter().enumerate() {
+            let id = block.id;
+            if id >= cfg_entry_bbs.len() {
+                cfg_entry_bbs.resize(id + 1, BasicBlockId::ENTRY);
+            }
+            cfg_entry_bbs[id] = BasicBlockId(pos as u32);
             blocks.push(BasicBlockData::default());
         }
         if blocks.is_empty() {
@@ -214,7 +236,7 @@ impl<'a> PureMirBuilder<'a> {
             name,
             exposure,
             def: Some(DefId(function.id as u32)),
-            arg_count: cfg.params.len(),
+            arg_count: mir.params.len(),
             locals,
             blocks,
             var_map,
@@ -306,13 +328,13 @@ impl<'a> PureMirBuilder<'a> {
         temp
     }
 
-    fn lower_cfg(&mut self, cfg: &CfgFunction) {
-        for (idx, cfg_block) in cfg.blocks.iter().enumerate() {
-            self.cur_bb = self.cfg_entry_bbs[idx];
-            for stmt in &cfg_block.statements {
+    fn lower_blocks(&mut self, mir: &MirFunction) {
+        for mir_block in &mir.blocks {
+            self.cur_bb = self.cfg_entry_bbs[mir_block.id];
+            for stmt in &mir_block.statements {
                 self.lower_statement(stmt);
             }
-            self.lower_terminator(&cfg_block.terminator);
+            self.lower_terminator(&mir_block.terminator);
         }
     }
 

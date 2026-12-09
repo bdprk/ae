@@ -899,7 +899,23 @@ static inline ae_read_result ae_try_read_file_value(ae_str path) {
         return out;
     }
     rewind(file);
-    char *buffer = ae_str_alloc((int64_t)size);
+    // The first arm catches Linux directories: opening one for reading
+    // succeeds, and ftell then reports LONG_MAX. A failed allocation is the
+    // try-form's own error, never a trap — the caller asked for a result, not
+    // for the process to end.
+    if ((uint64_t)size >= (uint64_t)INT64_MAX || SIZE_MAX - (size_t)size < 1u) {
+        fclose(file);
+        out.status = 1;
+        out.error = ae_str_alloc_copy("out of memory", 13);
+        return out;
+    }
+    char *buffer = ae_alloc_try((size_t)size + 1u);
+    if (!buffer) {
+        fclose(file);
+        out.status = 1;
+        out.error = ae_str_alloc_copy("out of memory", 13);
+        return out;
+    }
     const size_t got = fread(buffer, 1, (size_t)size, file);
     fclose(file);
     if (got != (size_t)size) {
