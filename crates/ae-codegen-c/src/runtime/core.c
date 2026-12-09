@@ -730,6 +730,51 @@ static inline ae_str ae_str_trim(ae_str s) {
     while (end > start && ae_is_space((unsigned char)s.ptr[end - 1])) end -= 1;
     return ae_str_alloc_copy(s.ptr + start, end - start);
 }
+static inline ae_str ae_str_replace(ae_str s, ae_str from, ae_str to, size_t line, size_t column) {
+    if (from.len == 0) ae_fail_at("empty separator", line, column);
+    // Count the non-overlapping hits once, then build the result in one pass.
+    int64_t count = 0;
+    int64_t at = 0;
+    while (at <= s.len - from.len) {
+        const char *hit = (const char *)memchr(s.ptr + at, from.ptr[0], (size_t)(s.len - at - from.len + 1));
+        if (!hit) break;
+        const int64_t i = (int64_t)(hit - s.ptr);
+        if (memcmp(s.ptr + i, from.ptr, (size_t)from.len) == 0) {
+            count += 1;
+            at = i + from.len;
+        } else {
+            at = i + 1;
+        }
+    }
+    if (count == 0) return ae_str_alloc_copy(s.ptr, s.len);
+    if (to.len > from.len && count > (INT64_MAX - s.len) / (to.len - from.len)) {
+        ae_fail_at("string too long", line, column);
+    }
+    const int64_t out_len = s.len + count * (to.len - from.len);
+    char *out = (char *)ae_alloc_try((size_t)out_len + 1u);
+    if (!out) ae_fail_at("out of memory", line, column);
+    int64_t cursor = 0;
+    at = 0;
+    while (at <= s.len - from.len) {
+        const char *hit = (const char *)memchr(s.ptr + at, from.ptr[0], (size_t)(s.len - at - from.len + 1));
+        if (!hit) break;
+        const int64_t i = (int64_t)(hit - s.ptr);
+        if (memcmp(s.ptr + i, from.ptr, (size_t)from.len) == 0) {
+            const int64_t n = i - at;
+            if (n > 0) memcpy(out + cursor, s.ptr + at, (size_t)n);
+            cursor += n;
+            if (to.len > 0) memcpy(out + cursor, to.ptr, (size_t)to.len);
+            cursor += to.len;
+            at = i + from.len;
+        } else {
+            at = i + 1;
+        }
+    }
+    if (at < s.len) memcpy(out + cursor, s.ptr + at, (size_t)(s.len - at));
+    cursor += s.len - at;
+    out[cursor] = 0;
+    return ae_str_from_parts(out, cursor, true);
+}
 static inline double ae_f64_min(double a, double b) {
     if (isnan(a)) return b;
     if (isnan(b)) return a;

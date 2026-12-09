@@ -115,6 +115,27 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::Trim(Box::new(value), line, column), Type::String))
                 }
+                "replace" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (text, from, to) = (&arguments[0], &arguments[1], &arguments[2]);
+                    let (first, first_ty) = self.lower_scalar_body_expression(text, slots)?;
+                    if !matches!(first_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(text.range.end);
+                        return Err(self.fail("replace expects a string or string view argument"));
+                    }
+                    let (second, second_ty) = self.lower_scalar_body_expression(from, slots)?;
+                    if !matches!(second_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(from.range.end);
+                        return Err(self.fail("replace expects a string or string view argument"));
+                    }
+                    let (third, third_ty) = self.lower_scalar_body_expression(to, slots)?;
+                    if !matches!(third_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(to.range.end);
+                        return Err(self.fail("replace expects a string or string view argument"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::StrReplace(Box::new(first), Box::new(second), Box::new(third), line, column), Type::String))
+                }
                 "slice" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
                     let (text, start, end) = (&arguments[0], &arguments[1], &arguments[2]);

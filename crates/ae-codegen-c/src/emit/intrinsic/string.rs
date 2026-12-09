@@ -332,6 +332,25 @@ pub(super) fn emit(
             let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target, &format!("ae_str_trim({text})"))
         }
+        "replace" => {
+            if args.len() != 3 {
+                return Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: "replace needs a string and two patterns".to_owned(),
+                });
+            }
+            let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let from = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let to = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
+            finish_value(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("ae_str_replace({text}, {from}, {to}, (size_t){line}, (size_t){column})"),
+            )
+        }
         other => Err(CodegenError::UnsupportedFeature {
             body_name: body.name.clone(),
             detail: format!("intrinsic '{other}' is not supported by the pure C backend yet"),
