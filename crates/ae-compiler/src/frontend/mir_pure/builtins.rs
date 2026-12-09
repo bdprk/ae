@@ -111,9 +111,13 @@ impl PureMirBuilder<'_> {
                 let s = self.lower_operand(sep);
                 ("join", vec![Operand::Copy(Place::from_local(local)), s])
             }
-            Expr::Split(base, sep, ..) => {
+            Expr::Split(base, sep, line, column, ..) => {
                 let b = self.lower_operand(base);
                 let s = self.lower_operand(sep);
+                // An empty separator is a runtime failure; it reports the call
+                // site, so the runtime's "empty separator" carries the same
+                // line:column the interpreter reports.
+                self.pending_span = Some(self.span_at(*line, *column));
                 ("split", vec![b, s])
             }
             Expr::Args(..) => ("args", Vec::new()),
