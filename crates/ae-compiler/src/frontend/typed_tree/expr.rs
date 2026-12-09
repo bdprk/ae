@@ -7,6 +7,9 @@ pub(in crate::frontend) enum Expr { Number(i64), FloatLit(f64), ToF64(Box<Expr>,
     TryAppendFile(Box<Expr>, Box<Expr>, Type, usize, usize), Env(Box<Expr>, Type, usize, usize), JsonGet(Box<Expr>, Box<Expr>, Type, usize, usize), JsonInt(Box<Expr>, Box<Expr>, Type, usize, usize), JsonBool(Box<Expr>, Box<Expr>, Type, usize, usize), JsonLen(Box<Expr>, Box<Expr>, Type, usize, usize), JsonHas(Box<Expr>, Box<Expr>, usize, usize), Find(Box<Expr>, Box<Expr>, Type, usize, usize), ReadStdin(Type, usize, usize), Cwd(Type, usize, usize), StrVecNew(usize, usize), F64VecNew(usize, usize), RunCommand(Box<Expr>, usize, Type, usize, usize), NowMs, NowS, Field(Box<Expr>, String, Type), StrEq(Box<Expr>, Box<Expr>, bool), Neg(Box<Expr>, usize, usize), Not(Box<Expr>),
     // Math builtin (ADR-60): index into MATH_FNS, arguments, source position.
     MathCall(u8, Vec<Expr>, usize, usize), Binary(Box<Expr>, Kind, Box<Expr>, usize, usize, Type),
+    // Integer math builtins (min/max/abs) on i64, distinct from the f64
+    // MathCall surface: the i64 forms have no libm dependency.
+    IntMathCall(IntMathKind, Box<Expr>, Option<Box<Expr>>, usize, usize),
     // A closure literal names its generated function and stores nothing
     // (ADR-0188): the declaration emits no C, and the call site reads the
     // captures at the moment of the call. Passed as a function value, the
@@ -114,6 +117,25 @@ impl IntMethodKind {
             self,
             Self::CheckedAdd | Self::CheckedSub | Self::CheckedMul | Self::CheckedDiv | Self::CheckedRem | Self::CheckedNeg
         )
+    }
+}
+// Integer math builtins (min/max/abs) on i64, distinct from the f64
+// MathCall surface: `abs` overflows on INT64_MIN, `min`/`max` are
+// branch-free comparisons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::frontend) enum IntMathKind {
+    Abs,
+    Min,
+    Max,
+}
+
+impl IntMathKind {
+    pub(in crate::frontend) fn name(self) -> &'static str {
+        match self {
+            Self::Abs => "int_abs",
+            Self::Min => "int_min",
+            Self::Max => "int_max",
+        }
     }
 }
 // Which key/value types a map holds: the builtins dispatch on it (ADR-65).

@@ -264,6 +264,29 @@ pub(super) fn emit(
                 &format!("ae_f64_{name}((double)({a}), (double)({b}))"),
             )
         }
+        "int_abs" => {
+            let a = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("ae_int_abs({a}, (size_t){line}, (size_t){column})"),
+            )
+        }
+        "int_min" | "int_max" => {
+            let a = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let b = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            finish_value(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("ae_{name}({a}, {b})"),
+            )
+        }
         "array_index" => {
             // A fixed array's length is part of its type, so only an index the
             // frontend could not prove in range reaches this call (M2.10).

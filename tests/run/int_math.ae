@@ -1,0 +1,18 @@
+// i64 math builtins (min/max/abs): the integer forms of ADR-60's math
+// surface. min/max are branch-free comparisons; abs reports overflow on
+// INT64_MIN instead of wrapping.
+fn main() {
+    print(abs(-5));
+    print(abs(5));
+    print(min(3, 7));
+    print(max(3, 7));
+    print(min(-2, 2));
+    print(max(-2, 2));
+    var s = 0;
+    var i = 0;
+    while i < 100000 {
+        s = s + min(i, 7);
+        i = i + 1;
+    }
+    print(s);
+}

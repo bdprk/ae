@@ -78,8 +78,10 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MapValues(place, ..) => vector_type(ctx, map_element_ty(place.kind()), false),
         Expr::F64VecNew(..) => vector_type(ctx, Type::Float(FloatTy::F64), false),
         Expr::MapNew(_, _, kind) => map_kind_type(kind, ctx),
-        // Math calls return f64 by definition (ADR-60).
+        // Math calls return f64 by definition (ADR-60); the integer forms return
+        // i64.
         Expr::MathCall(..) => Type::Float(FloatTy::F64),
+        Expr::IntMathCall(..) => Type::Int(IntTy::I64),
         Expr::Not(..) | Expr::PathExists(..) | Expr::PathIsDir(..) | Expr::StartsWith(..) | Expr::EndsWith(..) | Expr::JsonHas(..) => Type::Bool,
         // M2.12 slice 2: the address takes the pointee's pointer shape; a
         // deref yields the pointee. A borrow of an aggregate keeps its

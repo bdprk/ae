@@ -634,6 +634,16 @@ impl<'a> TreePrinter<'a> {
                 }
                 out.push_str(&format!(") @ {}:{}", line, col));
             }
+            Expr::IntMathCall(kind, a, b, line, col) => {
+                out.push_str(kind.name());
+                out.push('(');
+                self.expression(a, out);
+                if let Some(b) = b {
+                    out.push_str(", ");
+                    self.expression(b, out);
+                }
+                out.push_str(&format!(") @ {}:{}", line, col));
+            }
             Expr::IntMethod(kind, recv, arg, ty, line, col) => {
                 out.push_str(&format!("{}(", kind.mir_name()));
                 self.expression(recv, out);

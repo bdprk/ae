@@ -515,6 +515,15 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
             operands.insert(0, MirOperand::Str(Rc::from(MATH_FNS[*index as usize].0), 0, 0));
             ("math", operands)
         }
+        Expr::IntMathCall(kind, a, b, ..) => {
+            // Integer math builtins (min/max/abs) on i64, distinct from the
+            // f64 MathCall surface.
+            let mut operands = vec![lower_operand(a, bindings, lowering)];
+            if let Some(b) = b {
+                operands.push(lower_operand(b, bindings, lowering));
+            }
+            (kind.name(), operands)
+        }
         _ => ("expr", vec![]),
     }
 }

@@ -286,6 +286,20 @@ static int64_t ae_neg(int64_t a, size_t line, size_t column) {
     return -a;
 }
 
+// Integer math builtins (min/max/abs) on i64, distinct from the f64
+// MathCall surface: `abs` reports overflow on INT64_MIN, `min`/`max` are
+// branch-free comparisons.
+static int64_t ae_int_abs(int64_t value, size_t line, size_t column) {
+    if (value == INT64_MIN) ae_fail("integer overflow", line, column);
+    return value < 0 ? -value : value;
+}
+static int64_t ae_int_min(int64_t a, int64_t b) {
+    return a < b ? a : b;
+}
+static int64_t ae_int_max(int64_t a, int64_t b) {
+    return a > b ? a : b;
+}
+
 static int8_t ae_add_i8(int8_t a, int8_t b, size_t line, size_t column) {
 #if defined(__clang__) || (defined(__GNUC__) && __GNUC__ >= 5)
     int8_t r;
