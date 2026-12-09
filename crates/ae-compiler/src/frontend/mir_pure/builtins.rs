@@ -313,9 +313,13 @@ impl PureMirBuilder<'_> {
             Expr::TryCreateDir(p, ..) => ("create_dir", vec![self.lower_operand(p)]),
             Expr::SetCwd(p, ..) => ("set_cwd", vec![self.lower_operand(p)]),
             Expr::Utf8Len(e, ..) => ("utf8_len", vec![self.lower_operand(e)]),
-            Expr::Utf8Prefix(e, n, ..) => {
+            Expr::Utf8Prefix(e, n, line, column) => {
                 let e_op = self.lower_operand(e);
                 let n_op = self.lower_operand(n);
+                // A negative count is a runtime failure; it reports the call
+                // site, so the runtime's "character index out of bounds"
+                // carries the same line:column the interpreter reports.
+                self.pending_span = Some(self.span_at(*line, *column));
                 ("utf8_prefix", vec![e_op, n_op])
             }
             Expr::Trim(e, ..) => ("trim", vec![self.lower_operand(e)]),
