@@ -659,8 +659,9 @@ static inline ae_vec ae_vec_split(ae_str s, ae_str sep, size_t line, size_t colu
     return out;
 }
 static inline ae_vec ae_vec_lines(ae_str s) {
-    // Same two-pass arena as ae_vec_split: one element array plus one byte
-    // arena, with borrowed views for every line.
+    // Two passes (ADR-49): count lines and the bytes they carry, then
+    // allocate the element array and ONE shared byte arena. The second pass
+    // is one copy plus in-place NUL writes, with borrowed views per line.
     int64_t count = 0;
     int64_t bytes = 0;
     int64_t start = 0;
