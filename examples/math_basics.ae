@@ -37,4 +37,9 @@ fn main() {
     print("min nan " + to_string(min(sqrt(-1.0), 5.0)));
     print("min -0 " + to_string(min(0.0, -0.0)));
     print("max -0 " + to_string(max(0.0, -0.0)));
+
+    // min/max/abs also accept i64 arguments and return i64.
+    print("min i64 " + to_string(min(7, 3)));
+    print("max i64 " + to_string(max(7, 3)));
+    print("abs i64 " + to_string(abs(-9)));
 }
