@@ -146,7 +146,7 @@ pub(in crate::frontend) fn emit_program(program: &mut Program) -> Result<Generat
     let spawned: Vec<crate::frontend::closures::SpawnedThread> = program.ctx.take_spawned();
     if !spawned.is_empty() {
         out.push_str("
-typedef struct { void *native; void *ctx; } ae_thread_slot;
+typedef struct { void *native; void *ctx; void (*release)(void *); } ae_thread_slot;
 ");
     }
     for entry in &spawned {
@@ -163,6 +163,25 @@ typedef struct {{
     {} ret;
 {fields}}} ae_thread_ctx_{fn_id};
 ", c_type_field(*ret, &program.ctx)));
+                // A mutex capture is copy-semantics: the ctx store copies
+                // the handle, so the copy must take a reference, and the
+                // release paired with wait's ctx free drops it. Shared
+                // boxes keep the process-lifetime baseline (registry
+                // cleanup at exit), so only mutexes need the pairing.
+                let mutex_fields: Vec<usize> = all.iter().enumerate()
+                    .filter(|(_, ty)| matches!(**ty, crate::frontend::Type::Mutex))
+                    .map(|(index, _)| index)
+                    .collect();
+                if !mutex_fields.is_empty() {
+                    let releases = mutex_fields.iter()
+                        .map(|index| format!("    ae_mutex_release(c->f{index});
+"))
+                        .collect::<Vec<_>>().join("");
+                    out.push_str(&format!("
+static void ae_thread_ctx_release_{fn_id}(ae_thread_ctx_{fn_id} *c) {{
+{releases}}}
+"));
+                }
                 let arguments = if all.is_empty() {
                     String::new()
                 } else {

@@ -35,13 +35,16 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             Emitted { text: format!("t{t}"), ty: Type::Bool, owned: false, moves: Vec::new(), materialized: true }
         }
         // ADR-0216, spec/concurrency.md §9: copy-semantics shared box handles.
+        // The box carries a refcount header ahead of the element; shared_new
+        // allocates header+element and returns one reference, shared_get
+        // reads the element out of the box.
         Expr::SharedNew(value, sid) => {
             let v = emit_expr(value, out, next, false, ctx);
             let elem = ctx.shared_types_get(*sid);
             let elem_c = c_type_field(elem, ctx);
             let t = *next; *next += 1;
             out.push_str(&format!("    ae_shared t{t} = ae_shared_alloc(sizeof({elem_c}));\n"));
-            out.push_str(&format!("    *({elem_c} *)t{t}.box = {};\n", v.text));
+            out.push_str(&format!("    *({elem_c} *)t{t}.box->value = {};\n", v.text));
             Emitted { text: format!("t{t}"), ty: Type::Shared(*sid), owned: false, moves: Vec::new(), materialized: true }
         }
         Expr::SharedGet(handle, sid) => {
@@ -49,7 +52,7 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let elem = ctx.shared_types_get(*sid);
             let elem_c = c_type_field(elem, ctx);
             let t = *next; *next += 1;
-            out.push_str(&format!("    {elem_c} t{t} = *({elem_c} *)({}.box);\n", h.text));
+            out.push_str(&format!("    {elem_c} t{t} = *({elem_c} *)({}.box->value);\n", h.text));
             Emitted { text: format!("t{t}"), ty: elem, owned: false, moves: Vec::new(), materialized: true }
         }
         Expr::MutexNew => {

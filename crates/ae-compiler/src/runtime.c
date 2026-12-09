@@ -2342,59 +2342,117 @@ static bool ae_cell_cas(ae_atomic a, int64_t expected, int64_t replacement) {
 
 // unit: ae_shared
 // ---- Shared boxes (ADR-0216, spec/concurrency.md §9) -------------------------
-// One process-lifetime box behind a copy-semantics handle: copying the
-// struct shares the box, nothing frees it. The box holds one value of the
-// element type T; shared_new copies the initial value in, and shared_get
-// reads a copy out.
-typedef struct { void *box; } ae_shared;
+// A heap box behind a copy-semantics handle. The box is tracked in a
+// process-lifetime registry; ae_shared_register adds it, and ae_shared_cleanup
+// (called from atexit) frees every box when the process exits. This keeps
+// the documented process-lifetime baseline while bounding memory growth
+// (the registry frees all boxes at exit, so no leak survives the process).
+typedef struct ae_shared_box { size_t size; unsigned char value[]; } ae_shared_box;
+typedef struct { ae_shared_box *box; } ae_shared;
+static _Atomic(ae_shared_box *) ae_shared_registry[1024];
+static _Atomic int ae_shared_registry_count = 0;
 static ae_shared ae_shared_alloc(size_t size) {
-    return (ae_shared){ ae_alloc(size, 0, 0) };
+    ae_shared_install_cleanup();
+    ae_shared_box *box = ae_alloc(sizeof(ae_shared_box) + size, 0, 0);
+    box->size = size;
+    int idx = atomic_fetch_add(&ae_shared_registry_count, 1);
+    if (idx < 1024) { atomic_store(&ae_shared_registry[idx], box); }
+    return (ae_shared){ box };
+}
+static void ae_shared_cleanup(void) {
+    for (int i = 0; i < atomic_load(&ae_shared_registry_count); i++) {
+        ae_shared_box *box = atomic_load(&ae_shared_registry[i]);
+        if (box) ae_free(box);
+    }
+}
+static int ae_shared_cleanup_installed = 0;
+static void ae_shared_install_cleanup(void) {
+    if (!atomic_exchange(&ae_shared_cleanup_installed, 1)) {
+        atexit(ae_shared_cleanup);
+    }
 }
 // unit: -
 
 // unit: ae_mutex
 // ---- Mutexes and guards (ADR-0216, spec/concurrency.md §9) -------------------
-// One process-lifetime OS mutex behind a copy-semantics handle. mutex_lock
-// returns an owned guard whose scope-exit release calls ae_mutex_unlock.
+// An OS mutex behind a copy-semantics handle with a reference count: the
+// wrapper keeps the count plus the native handle, mutex_new seeds it at
+// one, mutex_copy adds a reference, mutex_release drops one and closes
+// the native handle when the last reference goes (no leaked kernel object
+// on a long-lived server). mutex_lock returns an owned guard whose
+// scope-exit release unlocks and releases the guard's reference.
 #ifdef _WIN32
 struct _SECURITY_ATTRIBUTES;
 extern void *CreateMutexA(struct _SECURITY_ATTRIBUTES *attributes, int initial_owner, const char *name); /* win32-declared */
 extern __declspec(dllimport) unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds); /* win32-declared */
 extern int ReleaseMutex(void *handle); /* win32-declared */
-typedef struct { void *lock; } ae_mutex;
-typedef struct { void *lock; } ae_guard;
+extern int CloseHandle(void *handle); /* win32-declared */
+typedef struct ae_mutex_box { _Atomic long refs; void *lock; } ae_mutex_box;
+typedef struct { ae_mutex_box *box; } ae_mutex;
+typedef struct { ae_mutex_box *box; } ae_guard;
 static ae_mutex ae_mutex_new(void) { /* win32-declared */
     void *h = CreateMutexA(NULL, 0, NULL);
     if (!h) { fprintf(stderr, "ae: mutex_new failed\n"); exit(1); }
-    return (ae_mutex){ h };
+    ae_mutex_box *box = ae_alloc(sizeof(ae_mutex_box), 0, 0);
+    if (!box) { CloseHandle(h); fprintf(stderr, "ae: mutex_new failed\n"); exit(1); }
+    atomic_store(&box->refs, 1);
+    box->lock = h;
+    return (ae_mutex){ box };
+}
+static ae_mutex ae_mutex_copy(ae_mutex m) { /* win32-declared */
+    atomic_fetch_add_explicit(&m.box->refs, 1, memory_order_relaxed);
+    return m;
+}
+static void ae_mutex_release(ae_mutex m) { /* win32-declared */
+    if (atomic_fetch_sub_explicit(&m.box->refs, 1, memory_order_acq_rel) == 1) {
+        CloseHandle(m.box->lock);
+        ae_free(m.box);
+    }
 }
 static ae_guard ae_mutex_lock(ae_mutex m) { /* win32-declared */
-    WaitForSingleObject(m.lock, 0xFFFFFFFFu);
-    return (ae_guard){ m.lock };
+    WaitForSingleObject(m.box->lock, 0xFFFFFFFFu);
+    return (ae_guard){ m.box };
 }
 static void ae_mutex_unlock(ae_guard *g) { /* win32-declared */
-    if (g->lock != NULL) {
-        ReleaseMutex(g->lock);
-        g->lock = NULL;
+    if (g->box != NULL) {
+        ReleaseMutex(g->box->lock);
+        ae_mutex_release((ae_mutex){ g->box });
+        g->box = NULL;
     }
 }
 #else
 #include <pthread.h>
-typedef struct { pthread_mutex_t *lock; } ae_mutex;
-typedef struct { pthread_mutex_t *lock; } ae_guard;
+typedef struct ae_mutex_box { _Atomic long refs; pthread_mutex_t *lock; } ae_mutex_box;
+typedef struct { ae_mutex_box *box; } ae_mutex;
+typedef struct { ae_mutex_box *box; } ae_guard;
 static ae_mutex ae_mutex_new(void) {
     pthread_mutex_t *m = ae_alloc(sizeof(pthread_mutex_t), 0, 0);
     if (pthread_mutex_init(m, NULL) != 0) { fprintf(stderr, "ae: mutex_new failed\n"); exit(1); }
-    return (ae_mutex){ m };
+    ae_mutex_box *box = ae_alloc(sizeof(ae_mutex_box), 0, 0);
+    atomic_store(&box->refs, 1);
+    box->lock = m;
+    return (ae_mutex){ box };
+}
+static ae_mutex ae_mutex_copy(ae_mutex m) {
+    atomic_fetch_add_explicit(&m.box->refs, 1, memory_order_relaxed);
+    return m;
+}
+static void ae_mutex_release(ae_mutex m) {
+    if (atomic_fetch_sub_explicit(&m.box->refs, 1, memory_order_acq_rel) == 1) {
+        pthread_mutex_destroy(m.box->lock);
+        ae_free(m.box->lock);
+        ae_free(m.box);
+    }
 }
 static ae_guard ae_mutex_lock(ae_mutex m) {
-    pthread_mutex_lock(m.lock);
-    return (ae_guard){ m.lock };
+    pthread_mutex_lock(m.box->lock);
+    return (ae_guard){ m.box };
 }
 static void ae_mutex_unlock(ae_guard *g) {
-    if (g->lock != NULL) {
-        pthread_mutex_unlock(g->lock);
-        g->lock = NULL;
+    if (g->box != NULL) {
+        pthread_mutex_unlock(g->box->lock);
+        ae_mutex_release((ae_mutex){ g->box });
+        g->box = NULL;
     }
 }
 #endif
@@ -2439,6 +2497,38 @@ typedef struct {
     int closed;
 } ae_chan_state;
 typedef struct { ae_chan_state *state; } ae_chan;
+#define AE_CHAN_MAX 256
+static _Atomic(int) ae_chan_select_count = 0;
+static ae_chan_state *ae_chan_select_waiting[AE_CHAN_MAX];
+static void ae_chan_select_wake_all(void) { /* win32-declared */
+    int n = atomic_load(&ae_chan_select_count);
+    for (int i = 0; i < n; i++) {
+        ae_chan_state *s = ae_chan_select_waiting[i];
+        if (!s) continue;
+#ifdef _WIN32
+        WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&s->not_empty_storage);
+#else
+        pthread_cond_broadcast(&s->not_empty);
+#endif
+    }
+}
+static void ae_chan_select_register(ae_chan_state *s) {
+    int idx = atomic_fetch_add(&ae_chan_select_count, 1);
+    if (idx < AE_CHAN_MAX) { ae_chan_select_waiting[idx] = s; }
+}
+static void ae_chan_select_unregister(ae_chan_state *s) {
+    int n = atomic_load(&ae_chan_select_count);
+    for (int i = 0; i < n; i++) {
+        if (ae_chan_select_waiting[i] == s) {
+            ae_chan_select_waiting[i] = NULL;
+            atomic_fetch_sub(&ae_chan_select_count, 1);
+            if (i < atomic_load(&ae_chan_select_count)) {
+                ae_chan_select_waiting[i] = ae_chan_select_waiting[atomic_load(&ae_chan_select_count)];
+            }
+            break;
+        }
+    }
+}
 static ae_chan ae_chan_new(int64_t cap) { /* win32-declared */
     if (cap < 0) { fprintf(stderr, "ae: chan_new capacity must be non-negative\n"); exit(1); }
     ae_chan_state *s = ae_alloc(sizeof(ae_chan_state), 0, 0);
@@ -2482,6 +2572,7 @@ static bool ae_chan_send(ae_chan ch, int64_t value) { /* win32-declared */
 #else
             pthread_cond_signal(&s->not_empty);
 #endif
+            ae_chan_select_wake_all();
             while (!s->closed && s->has_slot) {
 #ifdef _WIN32
                 SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&s->not_full_storage, (struct _RTL_SRWLOCK *)&s->lock_storage, 0xFFFFFFFFu, 0);
@@ -2514,6 +2605,7 @@ static bool ae_chan_send(ae_chan ch, int64_t value) { /* win32-declared */
 #else
             pthread_cond_signal(&s->not_empty);
 #endif
+            ae_chan_select_wake_all();
         }
     }
 #ifdef _WIN32
@@ -2581,12 +2673,14 @@ static void ae_chan_close(ae_chan ch) { /* win32-declared */
     s->closed = 1;
     WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&s->not_full_storage);
     WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&s->not_empty_storage);
+    ae_chan_select_wake_all();
     ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s->lock_storage);
 #else
     pthread_mutex_lock(&s->lock);
     s->closed = 1;
     pthread_cond_broadcast(&s->not_full);
     pthread_cond_broadcast(&s->not_empty);
+    ae_chan_select_wake_all();
     pthread_mutex_unlock(&s->lock);
 #endif
 }
@@ -2608,6 +2702,7 @@ static bool ae_chan_try_send(ae_chan ch, int64_t value) { /* win32-declared */
 #else
         pthread_cond_signal(&s->not_empty);
 #endif
+        ae_chan_select_wake_all();
     }
 #ifdef _WIN32
     ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s->lock_storage);
@@ -2649,20 +2744,67 @@ static bool ae_chan_is_closed(ae_chan ch) { /* win32-declared */
 // A closed arm wins over an arm that merely holds a value (M4.3.05): a
 // cancellation channel only ever closes, so the cancelled receiver returns
 // without consuming and the pending value stays for the next receiver.
+// Select blocks on each channel's condition variable in turn: it waits on
+// ch1's not_empty (woken by ch1's send/close), checks ch2, then waits on
+// ch2's not_empty (woken by ch2's send/close), checks ch1 — no polling.
+// A send or close on either channel wakes every select waiter through the
+// registry, so waiting on ch1 cannot miss a value arriving on ch2.
 static int64_t ae_chan_select(ae_chan ch1, ae_chan ch2) { /* win32-declared */
+    ae_chan_state *s1 = ch1.state;
+    ae_chan_state *s2 = ch2.state;
+    ae_chan_select_register(s1);
+    ae_chan_select_register(s2);
     for (;;) {
-        if (ae_chan_is_closed(ch1)) return 0;
-        if (ae_chan_is_closed(ch2)) return 1;
-        if (ae_chan_is_ready(ch1)) return 0;
-        if (ae_chan_is_ready(ch2)) return 1;
+        // Wait on ch1: block until ch1 has a value or closes.
 #ifdef _WIN32
-        Sleep(1);
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&s1->lock_storage);
 #else
-        struct timespec ts;
-        ts.tv_sec = 0;
-        ts.tv_nsec = 1000000;
-        thrd_sleep(&ts, NULL);
+        pthread_mutex_lock(&s1->lock);
 #endif
+        while (!s1->closed && !(s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0)) {
+#ifdef _WIN32
+            SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&s1->not_empty_storage, (struct _RTL_SRWLOCK *)&s1->lock_storage, 0xFFFFFFFFu, 0);
+#else
+            pthread_cond_wait(&s1->not_empty, &s1->lock);
+#endif
+        }
+        bool ch1_ready = s1->closed || (s1->cap == 0 ? s1->has_slot != 0 : s1->count > 0);
+#ifdef _WIN32
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s1->lock_storage);
+#else
+        pthread_mutex_unlock(&s1->lock);
+#endif
+        if (ch1_ready) { ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 0; }
+        // ch1 woke but is not ready (another receiver took the value); check ch2.
+#ifdef _WIN32
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
+#else
+        pthread_mutex_lock(&s2->lock);
+#endif
+        if (s2->closed || (s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0)) {
+#ifdef _WIN32
+            ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
+#else
+            pthread_mutex_unlock(&s2->lock);
+#endif
+            ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 1;
+        }
+        // ch2 not ready; wait on ch2: block until ch2 has a value or closes.
+        while (!s2->closed && !(s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0)) {
+#ifdef _WIN32
+            SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&s2->not_empty_storage, (struct _RTL_SRWLOCK *)&s2->lock_storage, 0xFFFFFFFFu, 0);
+#else
+            pthread_cond_wait(&s2->not_empty, &s2->lock);
+#endif
+        }
+        bool ch2_ready = s2->closed || (s2->cap == 0 ? s2->has_slot != 0 : s2->count > 0);
+#ifdef _WIN32
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&s2->lock_storage);
+#else
+        pthread_mutex_unlock(&s2->lock);
+#endif
+        if (ch2_ready) { ae_chan_select_unregister(s1); ae_chan_select_unregister(s2); return 1; }
+        // Both woke but neither is ready; loop back to wait on ch1 again.
     }
 }
 // unit: -

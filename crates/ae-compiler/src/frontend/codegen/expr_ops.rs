@@ -310,13 +310,28 @@ pub(super) fn emit_spawn_expr(
                 (format!("ae_thread_entry_f{sig}"), format!("ae_thread_fncall_{sig}"), Some(callable.clone()), Vec::new()),
             other => unreachable!("spawn callable shape: {other:?}"),
         };
+        let fn_id = match &**callable {
+            Expr::ClosureLit(cid) | Expr::Variable(_, Type::Closure(cid), ..) => ctx.closure_fn_id(*cid),
+            _ => 0,
+        };
         let t = *next; *next += 1;
         out.push_str(&format!("    {ctx_ty} *ctx{t} = ae_alloc(sizeof({ctx_ty}), {line}, {column});\n"));
         let mut moves = Vec::new();
+        // A mutex capture is copy-semantics: the ctx store copies the
+        // handle, so the copy must take a reference (release paired with
+        // the ctx's release function at wait). Other capture types move or
+        // borrow as before.
+        let mut ctx_release = String::from("NULL");
         for (index, slot) in slots.iter().enumerate() {
             let value = emit_expr(slot, out, next, true, ctx);
             moves.extend(value.moves);
-            out.push_str(&format!("    ctx{t}->f{index} = {};\n", value.text));
+            if matches!(value.ty, Type::Mutex) {
+                *next += 1;
+                out.push_str(&format!("    ctx{t}->f{index} = ae_mutex_copy({});\n", value.text));
+                ctx_release = format!("ae_thread_ctx_release_{fn_id}");
+            } else {
+                out.push_str(&format!("    ctx{t}->f{index} = {};\n", value.text));
+            }
         }
         // The borrow captures read the caller's storage through the
         // read-only forms the closure's own parameters carry; the join
@@ -343,6 +358,7 @@ pub(super) fn emit_spawn_expr(
         out.push_str(&format!("    ae_thread_slot *t{t} = ae_alloc(sizeof(ae_thread_slot), {line}, {column});\n"));
         out.push_str(&format!("    t{t}->native = native{t};\n"));
         out.push_str(&format!("    t{t}->ctx = (void *)ctx{t};\n"));
+        out.push_str(&format!("    t{t}->release = {ctx_release};\n"));
         Emitted { text: format!("t{t}"), ty: Type::Thread(*tid), owned: true, moves: Vec::new(), materialized: true }
 }
 

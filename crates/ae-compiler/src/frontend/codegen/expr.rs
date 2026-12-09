@@ -8,11 +8,25 @@ fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut S
     // (literal or `+` result) stays owned by this expression and is
     // released after the call. Without this, `f("a" + b)` leaks.
     let mut view_temps: Vec<String> = Vec::new();
+    // A mutex value argument is copy-semantics: the call receives a copy
+    // of the handle, so the copy must take a reference before the call
+    // and drop it after — otherwise the callee's scope-exit release (or
+    // an over-release) would free a handle the caller still names. Shared
+    // boxes keep the documented process-lifetime baseline (registry
+    // cleanup at exit); only mutexes are refcounted.
+    let mut handle_temps: Vec<String> = Vec::new();
     let arguments = args.iter().filter_map(|arg| match arg {
         Argument::Value(e) => {
             let t = emit_expr(e, out, next, true, ctx);
             moves.extend(t.moves);
-            (t.ty != Type::Unit).then_some(t.text)
+            if matches!(t.ty, Type::Mutex) {
+                let temp = format!("t{}", *next); *next += 1;
+                out.push_str(&format!("    ae_mutex {temp} = ae_mutex_copy({});\n", t.text));
+                handle_temps.push(temp.clone());
+                Some(temp)
+            } else {
+                (t.ty != Type::Unit).then_some(t.text)
+            }
         }
         Argument::Borrow(id, is_vec) => Some(if *is_vec { format!("&v{id}") } else { format!("v{id}") }),
         Argument::View(e) => {
@@ -29,12 +43,14 @@ fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut S
     if ret == Type::Unit {
         out.push_str(&format!("    {callee}({arguments});\n"));
         for text in &view_temps { out.push_str(&format!("    ae_str_release(&{text});\n")); }
+        for text in &handle_temps { out.push_str(&format!("    ae_mutex_release({text});\n")); }
         null_moves(out, &moves, ctx);
         return Emitted { text: String::new(), ty: Type::Unit, owned: false, moves: Vec::new(), materialized: true };
     }
     let t = *next; *next += 1;
     out.push_str(&format!("    {}t{t} = {callee}({arguments});\n", ret.c_temp(ctx)));
     for text in &view_temps { out.push_str(&format!("    ae_str_release(&{text});\n")); }
+    for text in &handle_temps { out.push_str(&format!("    ae_mutex_release({text});\n")); }
     null_moves(out, &moves, ctx);
     Emitted { text: format!("t{t}"), ty: ret, owned: is_owned_type(ret, ctx.structs, ctx.enums), moves: Vec::new(), materialized: true }
 }
@@ -206,6 +222,11 @@ pub(in crate::frontend) fn emit_expr(expr: &Expr, out: &mut String, next: &mut u
             out.push_str(&format!("    if (!s{t}) ae_fail(\"use of a moved thread handle\", {line}, {column});\n"));
             out.push_str(&format!("    ae_thread_join(s{t}->native);\n"));
             out.push_str(&format!("    {ret_spelling} t{t} = *({ret_spelling} *)s{t}->ctx;\n"));
+            // The ctx holds copy-semantics mutex captures: its release
+            // function drops each mutex reference before the ctx is freed
+            // (no leaked kernel handle when a thread handle outlives its
+            // last use). Shared boxes keep the process-lifetime baseline.
+            out.push_str(&format!("    if (s{t}->release) s{t}->release(s{t}->ctx);\n"));
             out.push_str(&format!("    ae_free(s{t}->ctx);\n"));
             out.push_str(&format!("    ae_free(s{t});\n"));
             null_moves(out, &h.moves, ctx);
