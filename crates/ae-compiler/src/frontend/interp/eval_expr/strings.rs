@@ -275,7 +275,8 @@ pub(super) fn eval_string_expr(
 
 fn slice_utf8(bytes: &str, start: i64, end: i64, line: usize, col: usize) -> Result<Val, Flow> {
     if start < 0 || end < start || (end as usize) > bytes.len() {
-        return Err(trap("slice index out of bounds", line, col));
+        // The C backend reports a string slice, not a generic slice.
+        return Err(trap("string index out of bounds", line, col));
     }
     let (s, e) = (start as usize, end as usize);
     if !bytes.is_char_boundary(s) || !bytes.is_char_boundary(e) {
