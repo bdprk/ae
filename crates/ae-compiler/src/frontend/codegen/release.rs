@@ -11,9 +11,14 @@ pub(in crate::frontend) fn release_var(out: &mut String, id: usize, ty: Type, ct
         // §1 rule 3); the release is idempotent because wait nulls the
         // variable first.
         Type::Thread(_) => out.push_str(&format!("    ae_free(v{id});\n")),
-        // The cell/box/mutex is process-lifetime (spec/concurrency.md §8–§9):
-        // nothing releases it, and copies share it.
-        Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan => {}
+        // The cell is process-lifetime (spec/concurrency.md §8): nothing
+        // releases it, and copies share it. Shared boxes keep the
+        // documented process-lifetime baseline (a registry cleanup frees
+        // them at exit). Mutexes are refcounted: a scope-exit release drops
+        // the handle's reference and the last release closes the native
+        // handle (no leaked kernel object on a long-lived server).
+        Type::Atomic | Type::Shared(_) | Type::Chan => {}
+        Type::Mutex => out.push_str(&format!("    ae_mutex_release(v{id});\n")),
         // ADR-0216: scope exit unlocks the mutex guard (idempotent if moved).
         Type::Guard => out.push_str(&format!("    ae_mutex_unlock(&v{id});\n")),
         Type::TaskScope => out.push_str(&format!("    ae_scope_release(&v{id});\n")),
@@ -50,6 +55,9 @@ pub(in crate::frontend) fn drop_owned_temp(out: &mut String, emitted: &Emitted, 
         Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_release(&{});\n", emitted.text)),
         Type::Guard => out.push_str(&format!("    ae_mutex_unlock(&{});\n", emitted.text)),
         Type::TaskScope => out.push_str(&format!("    ae_scope_release(&{});\n", emitted.text)),
+        // Shared/mutex handles are copy-semantics: no temporary release
+        // (the documented process-lifetime baseline; refcount wiring is a
+        // separate slice).
         _ => out.push_str(&format!("    free({});\n", emitted.text)),
     }
 }
