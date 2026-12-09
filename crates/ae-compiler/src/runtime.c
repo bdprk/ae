@@ -2873,7 +2873,6 @@ static void ae_task_trampoline(void *param) { /* win32-declared */
 // thread-local, set immediately before swapcontext.
 static void ae_task_boot(void) {
     ae_task_node *node = ae_task_booting;
-    ae_task_current = node;
     node->entry(node->ctx);
     node->done = 1;
     swapcontext(&node->uctx, &ae_task_sched_uctx);
@@ -2958,8 +2957,10 @@ static int64_t ae_exec_run(ae_exec ex) { /* win32-declared */
             makecontext(&node->uctx, ae_task_boot, 0);
         }
         ae_task_booting = node;
+        ae_task_current = node;
         swapcontext(&ae_task_sched_uctx, &node->uctx);
         ae_task_booting = NULL;
+        ae_task_current = NULL;
         if (node->done) {
             free(node->stack);
             ae_free(node->ctx);
