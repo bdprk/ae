@@ -117,7 +117,14 @@ impl PureMirBuilder<'_> {
                 ("split", vec![b, s])
             }
             Expr::Args(..) => ("args", Vec::new()),
-            Expr::ReadFile(p, ..) | Expr::TryReadFile(p, ..) => {
+            Expr::ReadFile(p, line, column) => {
+                // The read failure reports the call site, so the runtime's
+                // "cannot read file" carries the same line:column the legacy
+                // backend and the interpreter report.
+                self.pending_span = Some(self.span_at(*line, *column));
+                ("read_file", vec![self.lower_operand(p)])
+            }
+            Expr::TryReadFile(p, ..) => {
                 ("read_file", vec![self.lower_operand(p)])
             }
             Expr::ReadFileBytes(p, o, l, ..) => {
