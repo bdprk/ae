@@ -254,18 +254,22 @@ impl PureMirBuilder<'_> {
                     TyKind::Unit,
                 );
             }
-            Statement::StrVecPop(id, ..) => {
+            Statement::StrVecPop(id, line, column) => {
                 let vec_ty = vector_ty(self.ctx, Type::String, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
+                // A pop of an empty vector reports the call site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     "vec_pop",
                     vec![Operand::Copy(Place::from_local(local))],
                     TyKind::Unit,
                 );
             }
-            Statement::GVecPop(id, elem_ty, ..) => {
+            Statement::GVecPop(id, elem_ty, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
+                // A pop of an empty vector reports the call site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     "vec_pop",
                     vec![Operand::Copy(Place::from_local(local))],
