@@ -137,9 +137,21 @@ impl PureMirBuilder<'_> {
                 let l_op = self.lower_operand(l);
                 ("read_file_bytes", vec![p_op, o_op, l_op])
             }
-            Expr::WriteFile(p, t, ..) | Expr::TryWriteFile(p, t, ..) => {
+            Expr::WriteFile(p, t, line, column) => {
                 let p_op = self.lower_operand(p);
                 let t_op = self.lower_operand(t);
+                // A write failure reports the call site; the runtime's
+                // "cannot write file" carries the same line:column the
+                // legacy backend and the interpreter report.
+                self.pending_span = Some(self.span_at(*line, *column));
+                ("write_file", vec![p_op, t_op])
+            }
+            Expr::TryWriteFile(p, t, _, line, column) => {
+                let p_op = self.lower_operand(p);
+                let t_op = self.lower_operand(t);
+                // The try form returns a WriteResult instead of trapping; the
+                // span still rides the statement for diagnostics.
+                self.pending_span = Some(self.span_at(*line, *column));
                 ("write_file", vec![p_op, t_op])
             }
             Expr::Bytes(e, ..) => ("bytes", vec![self.lower_operand(e)]),
