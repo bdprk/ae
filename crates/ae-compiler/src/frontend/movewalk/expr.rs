@@ -247,8 +247,10 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         }
         Expr::IntMathCall(_, a, b, ..) => {
             let mut violation = walk_expr(a, moved);
-            if let Some(b) = b {
-                if let Some(found) = walk_expr(b, moved) { violation = Some(found); }
+            if let Some(b) = b
+                && let Some(found) = walk_expr(b, moved)
+            {
+                violation = Some(found);
             }
             violation
         }
