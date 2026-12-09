@@ -680,19 +680,22 @@ static inline ae_vec ae_vec_lines(ae_str s) {
     if (!out.arena) ae_trap("out of memory");
     out.len = count;
     out.cap = count;
-    char *cursor = (char *)out.arena;
+    char *arena = (char *)out.arena;
     ae_str *slots = (ae_str *)out.data;
+    // One copy of the text plus in-place NUL writes: the arena already has a
+    // byte for every line's terminator (a newline's own byte, or the single
+    // spare byte when the text does not end with one), so the second scan
+    // replaces a per-line memcpy with a byte store.
+    memcpy(arena, s.ptr, (size_t)s.len);
+    if (bytes > s.len) arena[s.len] = 0;
     start = 0;
     int64_t index = 0;
     while (start < s.len) {
-        const char *nl = (const char *)memchr(s.ptr + start, '\n', (size_t)(s.len - start));
-        const int64_t end = nl ? (int64_t)(nl - s.ptr) : s.len;
-        int64_t n = end - start;
-        if (n > 0) memcpy(cursor, s.ptr + start, (size_t)n);
-        cursor[n] = 0;
-        slots[index] = ae_str_from_parts(cursor, n, false);
+        char *nl = (char *)memchr(arena + start, '\n', (size_t)(s.len - start));
+        int64_t end = nl ? (int64_t)(nl - arena) : s.len;
+        if (nl) *nl = 0;
+        slots[index] = ae_str_from_parts(arena + start, end - start, false);
         index += 1;
-        cursor += n + 1;
         if (!nl) break;
         start = end + 1;
     }
