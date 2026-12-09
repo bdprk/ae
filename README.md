@@ -83,7 +83,8 @@ breaking-change inventory is
   Content-Length, chunked and connection-close framing, plus `get`/`post`/`request`
   and a server-side `read_request`/`respond` pair.
 - **Other**: JSON path queries, math built-ins (`sqrt`, `abs`, `floor`, `ceil`,
-  `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`).
+  `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`; `abs`,
+  `min`, `max` also take `i64` arguments and return `i64`).
 
 ## Backends
 
