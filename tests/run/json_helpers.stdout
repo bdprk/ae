@@ -12,6 +12,7 @@ plain
 a\"b\\c
 line\nbreak
 "hi"
+"中文"
 "k":"v"
 6.5
 null

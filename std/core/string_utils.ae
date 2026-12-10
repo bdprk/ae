@@ -1,6 +1,7 @@
 // std/core/string_utils.ae
 // Small text helpers over the builtin string surface. Every result is a
 // fresh owned string; inputs are borrowed views and are never consumed.
+use "./utf8.ae";
 
 // Replace at most `limit` occurrences (a negative limit means every one).
 // Shared by `replace_all` and `replace_first` so the scan has one owner and
@@ -58,10 +59,9 @@ fn map_ascii_case(text: &string, which: AsciiCase) -> string {
             // Copy a whole UTF-8 sequence: slicing one byte at a time would
             // split a multi-byte character and trap. A malformed lead byte is
             // copied by itself, exactly as the runtime leaves invalid bytes.
-            let start = at;
-            at += 1;
-            while at < len(raw) && (raw[at] & 192) == 128 { at += 1; }
-            out += slice(text, start, at);
+            let end = utf8_next_boundary(&raw, at);
+            out += slice(text, at, end);
+            at = end;
         } else {
             var mapped = b;
             match which {
