@@ -1,0 +1,23 @@
+// f64 vector ordering: sort uses the documented total order (numbers
+// ascending, NaN last, -0.0 before +0.0) and reverse reorders any element
+// kind. The struct-field form exercises the same ordering through a field.
+struct Box { xs: vec[f64] }
+
+fn main() {
+    var v = vec[3.0, 1.0, 2.0];
+    sort(v);
+    print(v[0]);
+    print(v[1]);
+    print(v[2]);
+    var w = vec[2.0, 0.0, 0.0 * -1.0, sqrt(0.0 - 1.0), 1.0];
+    sort(w);
+    for x in w { print(x); }
+    var r = vec[1.0, 2.0];
+    reverse(r);
+    print(r[0]);
+    print(r[1]);
+    var b = Box { xs: vec[2.0, 1.0] };
+    sort(b.xs);
+    print(b.xs[0]);
+    print(b.xs[1]);
+}
