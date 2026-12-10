@@ -29,6 +29,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/core/vec_utils` gains `last_index_of`, `count_if` (predicate counting,
   takes a closure or function directly), `skip_first` and `subvec` (window
   copies).
+- `std/core/string_utils` gains `truncate_chars`, a character-boundary
+  truncation with a tail marker counted inside the budget.
 - `std/core/vec_utils` gains `position_if`, `any_if` and `all_if` predicate
   queries plus `dedupe` (adjacent-duplicate collapsing).
 - `std/core/map_utils` gains `sum_values_f64` and `has_int_key`.

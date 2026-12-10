@@ -82,6 +82,16 @@ fn main() {
     print(len(pad_left("hi", 8, "ab")));
     print("[" + pad_left("hi", 8, "ab") + "]");
 
+    // Character-aware truncation keeps multi-byte text whole.
+    print(truncate_chars("hello", 3, "..."));
+    print(truncate_chars("hello", 5, "..."));
+    print(truncate_chars("hello", 9, "..."));
+    print(truncate_chars("中文世界", 3, "…"));
+    print(utf8_len(truncate_chars("中文世界", 3, "…")));
+    print("[" + truncate_chars("hello", 0, "...") + "]");
+    print(truncate_chars("hello", 1, "..."));
+    print("[" + truncate_chars("hi", -3, "...") + "]");
+
     // The helpers compose: normalise whitespace, then indent the result.
     let normalised = collapse_whitespace("  alpha   beta\n gamma ");
     print(indent_lines(normalised, "| "));

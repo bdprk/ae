@@ -225,3 +225,17 @@ pub fn center(text: &string, width: i64, fill: &string) -> string {
     if need <= 0 { return to_string(text); }
     return pad_right(pad_left(text, len(text) + need / 2, fill), width, fill);
 }
+
+/// At most `max_chars` characters, cut on a character boundary. When the
+/// text is longer, `tail` replaces the removed characters and is included in
+/// the budget; when the tail alone fills the budget, only its prefix is
+/// kept. A non-positive budget yields an empty string. Character counts use
+/// `utf8_len`, so multi-byte text is never split mid-sequence.
+pub fn truncate_chars(text: &string, max_chars: i64, tail: &string) -> string {
+    if max_chars <= 0 { return ""; }
+    if utf8_len(text) <= max_chars { return to_string(text); }
+    let keep = max_chars - utf8_len(tail);
+    if keep <= 0 { return utf8_prefix(tail, max_chars); }
+    return utf8_prefix(text, keep) + to_string(tail);
+}
+
