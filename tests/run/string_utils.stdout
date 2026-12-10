@@ -25,3 +25,22 @@ abc
 -1
 -1
 1
+true
+true
+false
+3
+a
+bb
+ccc
+0
+[a bb ccc]
+[]
+> a
+> b
+[> ]
+[..hi..]
+[.hi..]
+[hello]
+8
+[abababhi]
+| alpha beta gamma

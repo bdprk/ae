@@ -78,3 +78,23 @@ pub fn sum_values_i64(m: &Map[string, i64]) -> i64 {
     }
     return total;
 }
+
+/// The sum of every value in a string-keyed f64 map (0.0 for an empty map).
+/// `keys` yields the map's deterministic iteration order.
+pub fn sum_values_f64(m: &Map[string, f64]) -> f64 {
+    var total = 0.0;
+    let ks = keys(m);
+    for k in ks {
+        match map_get(m, k) {
+            FloatResult::Ok(value) => { total += value; }
+            FloatResult::Err(_) => {}
+        }
+    }
+    return total;
+}
+
+/// Whether an i64 key is present in an i64-keyed i64 map. The complement of
+/// `has_i64`, which takes a string key.
+pub fn has_int_key(m: &Map[i64, i64], key: i64) -> bool {
+    return map_has(m, key);
+}

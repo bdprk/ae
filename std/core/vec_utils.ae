@@ -172,3 +172,55 @@ pub fn arg_min[T: Ord](values: &Vec[T]) -> i64 {
 pub fn arg_max[T: Ord](values: &Vec[T]) -> i64 {
     return arg_extremum[T](values, Extremum::Greatest);
 }
+
+/// The last index whose element equals `needle`, or -1 when absent. The
+/// reverse complement of `index_of`.
+pub fn last_index_of[T: Eq](values: &Vec[T], needle: T) -> i64 {
+    var i = len(values) - 1;
+    while i >= 0 {
+        if values[i] == needle { return i; }
+        i -= 1;
+    }
+    return 0 - 1;
+}
+
+/// How many elements satisfy `keep`. The predicate complement of
+/// `count_value`; spell the type argument when the vector is the only
+/// generic argument (`count_if[i64](&v, is_even)`).
+pub fn count_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> i64 {
+    var count = 0;
+    for value in values {
+        if keep(value) { count += 1; }
+    }
+    return count;
+}
+
+// One clamped copy loop, shared by `skip_first` and `subvec` so the range
+// arithmetic has a single owner.
+fn copy_range[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var lo = start;
+    var hi = end;
+    if lo < 0 { lo = 0; }
+    if hi > len(values) { hi = len(values); }
+    var i = lo;
+    while i < hi {
+        push(out, values[i]);
+        i += 1;
+    }
+    return out;
+}
+
+/// A fresh owned copy without the first `count` elements. A negative count
+/// copies the whole vector; a count past the end yields an empty vector.
+pub fn skip_first[T: Copy](values: &Vec[T], count: i64) -> Vec[T] {
+    var start = count;
+    if start < 0 { start = 0; }
+    return copy_range[T](values, start, len(values));
+}
+
+/// A fresh owned copy of the half-open range `[start, end)`, clamped to the
+/// vector. `start >= end` yields an empty vector.
+pub fn subvec[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
+    return copy_range[T](values, start, end);
+}

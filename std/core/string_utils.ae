@@ -47,19 +47,28 @@ pub fn trim_end(text: &string) -> string {
     return slice(text, 0, end);
 }
 
+// Repeat `fill` as a whole unit to at most `need` bytes. `need` bytes of a
+// one-byte fill (the usual case, or any divisor of `need`) are exact; a
+// longer unit stops at the last whole unit so a multi-byte UTF-8 fill is
+// never split and the padding never overshoots the requested width.
+fn pad_bytes(fill: &string, need: i64) -> string {
+    if need <= 0 { return ""; }
+    if len(fill) == 0 { return repeat(" ", need); }
+    return repeat(fill, need / len(fill));
+}
+
 // Left padding to `width` bytes with `fill` (already wide text is copied).
-// The repetition itself is the `repeat` builtin.
 pub fn pad_left(text: &string, width: i64, fill: &string) -> string {
     let need = width - len(text);
     if need <= 0 { return to_string(text); }
-    return repeat(fill, need) + to_string(text);
+    return pad_bytes(fill, need) + to_string(text);
 }
 
 // Right padding to `width` bytes with `fill`.
 pub fn pad_right(text: &string, width: i64, fill: &string) -> string {
     let need = width - len(text);
     if need <= 0 { return to_string(text); }
-    return to_string(text) + repeat(fill, need);
+    return to_string(text) + pad_bytes(fill, need);
 }
 
 // Non-overlapping occurrence count.
@@ -148,4 +157,71 @@ pub fn find_from(text: &string, needle: &string, from: i64) -> i64 {
         IntResult::Ok(pos) => { return from + pos; }
         IntResult::Err(_) => { return 0 - 1; }
     }
+}
+
+/// Whether `text` has no non-whitespace bytes. An empty string is blank.
+/// Reuses the ASCII whitespace set that `trim_start`/`trim_end` use.
+pub fn is_whitespace_only(text: &string) -> bool {
+    let data = bytes(text);
+    var i = 0;
+    while i < len(data) {
+        if !is_space_byte(data[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// The non-empty runs between ASCII whitespace, as fresh owned strings.
+/// Unlike the `split` builtin this needs no separator argument and treats
+/// every ASCII whitespace byte as a delimiter.
+pub fn split_whitespace(text: &string) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let data = bytes(text);
+    let total = len(text);
+    var at = 0;
+    while at < total {
+        while at < total && is_space_byte(data[at]) { at += 1; }
+        if at >= total { break; }
+        let start = at;
+        while at < total && !is_space_byte(data[at]) { at += 1; }
+        push(out, slice(text, start, at));
+    }
+    return out;
+}
+
+/// Whitespace runs collapsed to one space, with leading and trailing
+/// whitespace removed. Built from `split_whitespace` + `join`, so the
+/// splitting rule has exactly one owner.
+pub fn collapse_whitespace(text: &string) -> string {
+    var parts = split_whitespace(text);
+    return join(parts, " ");
+}
+
+/// `prefix` prepended to every line, preserving the original line breaks.
+/// A trailing newline does not create an extra empty line; an empty text
+/// yields one prefixed empty line.
+pub fn indent_lines(text: &string, prefix: &string) -> string {
+    let data = bytes(text);
+    let total = len(text);
+    var out = "";
+    var at = 0;
+    var start = 0;
+    while at <= total {
+        if at == total || data[at] == 10 {
+            out += to_string(prefix);
+            out += to_string(slice(text, start, at));
+            if at < total { out += "\n"; }
+            start = at + 1;
+        }
+        at += 1;
+    }
+    return out;
+}
+
+/// Left/right padding split evenly around `text`; an odd padding byte goes
+/// to the right. Already-wide text is copied. Reuses `pad_left`/`pad_right`.
+pub fn center(text: &string, width: i64, fill: &string) -> string {
+    let need = width - len(text);
+    if need <= 0 { return to_string(text); }
+    return pad_right(pad_left(text, len(text) + need / 2, fill), width, fill);
 }

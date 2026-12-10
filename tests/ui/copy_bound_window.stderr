@@ -1,0 +1,1 @@
+ae: $DIR/copy_bound_window.ae:7:16: type argument 'string' for 'subvec' does not satisfy 'Copy'; that constraint allows a Copy type (primitive scalar, raw pointer, shared reference, fn, atomic, shared, or #[derive(Copy)] struct/enum)

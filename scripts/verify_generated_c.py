@@ -338,12 +338,13 @@ def run():
         # sent datagram arrives inside the next budget.
         ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
         # The string helpers build fresh owned results from borrowed views;
-        # every intermediate concatenation and prefix/suffix slice frees.
-        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2\n[hi  ]\n[  hi]\nkey\nvalue\nnone\nae\nnone\nreport\nnone\nabc\n3\n-1\n2\n3\n3\n-1\n1\n-1\n-1\n1", True),
-        # Vector/map helpers over borrowed containers: reverse copies, view
-        # reads and copied string defaults release with their owning values.
-        ("tests/run/vec_utils.ae", b"1\n-1\ntrue\n2\n1\n2\n80\n10\n30\n-7\n10\n20\n-7\ntrue\nfalse\nfalse\ntrue\n4\n20\n10\na\nfalse\ntrue\ntrue\n7.0\n0.0\n20.0\n0.0\n2.0\n0.0\n1.5\n3.0\nnone\nnone\n0\n2\n0\n2\n-1\n-1", True),
-        ("tests/run/map_utils.ae", b"1\n7\n1.5\n2.5\nv\n?\n9\n7\n2.5\n9.5\nalpha\n?\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\n6\n0", True),
+        # every intermediate concatenation, prefix/suffix slice, whitespace
+        # split and line indent frees with its owning value.
+        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2\n[hi  ]\n[  hi]\nkey\nvalue\nnone\nae\nnone\nreport\nnone\nabc\n3\n-1\n2\n3\n3\n-1\n1\n-1\n-1\n1\ntrue\ntrue\nfalse\n3\na\nbb\nccc\n0\n[a bb ccc]\n[]\n> a\n> b\n[> ]\n[..hi..]\n[.hi..]\n[hello]\n8\n[abababhi]\n| alpha beta gamma", True),
+        # Vector/map helpers over borrowed containers: reverse and window
+        # copies, view reads and copied string defaults all release.
+        ("tests/run/vec_utils.ae", b"1\n-1\ntrue\n2\n1\n2\n80\n10\n30\n-7\n10\n20\n-7\ntrue\nfalse\nfalse\ntrue\n4\n20\n10\na\nfalse\ntrue\ntrue\n7.0\n0.0\n20.0\n0.0\n2.0\n0.0\n1.5\n3.0\nnone\nnone\n0\n2\n0\n2\n-1\n-1\n3\n-1\n2\n3\n2\n30\n20\n4\n0\n3\n20\n20\n4\n0\n2\n2.5\n1", True),
+        ("tests/run/map_utils.ae", b"1\n7\n1.5\n2.5\nv\n?\n9\n7\n2.5\n9.5\nalpha\n?\ntrue\nfalse\ntrue\nfalse\ntrue\nfalse\n6\n0\n3.5\n0.0\ntrue\nfalse", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
