@@ -1,0 +1,17 @@
+// std/core/map_utils.ae: read-only lookups with caller-supplied defaults.
+use "std/core/map_utils.ae";
+
+fn main() {
+    var ints = map_new();
+    ints["a"] = 1;
+    print(int_or(&ints, "a", 0));
+    print(int_or(&ints, "b", 7));
+    var floats = f64map_new();
+    floats["x"] = 1.5;
+    print(f64_or(&floats, "x", 0.0));
+    print(f64_or(&floats, "y", 2.5));
+    var texts = strmap_new();
+    texts["k"] = "v";
+    print(str_or(&texts, "k", "?"));
+    print(str_or(&texts, "m", "?"));
+}

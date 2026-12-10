@@ -1,0 +1,27 @@
+// std/core/map_utils.ae
+// Read-only map lookups with a caller-supplied default; the map stays owned
+// by the caller and the result is a plain value (or a fresh owned string).
+
+/// The i64 value for `key`, or `fallback` when the key is absent.
+pub fn int_or(m: &Map[string, i64], key: &string, fallback: i64) -> i64 {
+    match map_get(m, key) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The f64 value for `key`, or `fallback` when the key is absent.
+pub fn f64_or(m: &Map[string, f64], key: &string, fallback: f64) -> f64 {
+    match map_get(m, key) {
+        FloatResult::Ok(value) => { return value; }
+        FloatResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The string value for `key`, or a copy of `fallback` when absent.
+pub fn str_or(m: &Map[string, string], key: &string, fallback: &string) -> string {
+    match map_get(m, key) {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
