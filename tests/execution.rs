@@ -2534,7 +2534,7 @@ fn fused_split_and_lines_keep_their_edge_cases() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "3\n0\n0\n3\n\n\n1\n0\n");
     let output = execute("fn main() { print(len(lines(\"\"))); print(len(lines(\"a\\n\"))); print(len(lines(\"\\n\"))); print(len(lines(\"a\\n\\nb\"))); let crlf = lines(\"a\\r\\nb\"); print(len(crlf)); print(len(crlf[0])); print(len(lines(\"a\"))); }");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\n1\n1\n3\n2\n2\n1\n");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\n1\n1\n3\n2\n1\n1\n");
     // Destroying arena elements (pop, store) and growing past the exact
     // capacity (push) must not free arena memory or leak the replacement.
     let output = execute("fn main() { var v = split(\"a b c d e\", \" \"); pop(v); print(len(v)); v[0] = \"zz\"; print(v[0]); push(v, \"tail\"); print(v[4]); print(join(v, \"|\")); }");
