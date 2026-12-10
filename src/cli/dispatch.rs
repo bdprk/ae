@@ -43,8 +43,10 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae remove <name>
        ae update [project]
        ae lsp
+       ae release manifest <dir> -o <manifest> | verify <manifest> [dir]
        ae version [--json]
-       ae --version [--json]";
+       ae --version [--json]
+       ae help | --help | -h";
 
 /// Every `.ae` file under `dir`, recursively. Hidden directories, `target`,
 /// `worktrees` and `_cache` are skipped: they are build outputs, not source.
@@ -148,6 +150,12 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         .to_str()
         .ok_or(Failure::usage("command must be UTF-8"))?
         .to_owned();
+    // `help` is the conventional way to ask for the command list; it is not a
+    // compile action, so it prints the usage to stdout and succeeds.
+    if matches!(cmd.as_str(), "help" | "--help" | "-h") {
+        println!("{USAGE}");
+        return Ok(0);
+    }
     const COMMANDS: [&str; 36] = [
         "check",
         "emit-c",

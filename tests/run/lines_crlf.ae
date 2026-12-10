@@ -1,0 +1,26 @@
+// tests/run/lines_crlf.ae
+// `lines` treats CRLF as one line break: the `\r` belongs to the ending,
+// not to the line, so a Windows text file splits like the same text on Linux.
+fn main() {
+    let windows = lines("alpha\r\nbeta\r\n");
+    print(len(windows));
+    print(len(windows[0]));
+    print(windows[0]);
+    print(len(windows[1]));
+    print(windows[1]);
+
+    // A blank CRLF line is one empty line, not a line holding "\r".
+    let blank = lines("\r\n");
+    print(len(blank));
+    print(len(blank[0]));
+
+    // A final line without a newline still drops its trailing "\r".
+    let last = lines("solo\r");
+    print(len(last));
+    print(len(last[0]));
+
+    // Mixed endings: CRLF, LF, then a bare final CR.
+    let mixed = lines("a\r\nb\nc\r");
+    print(len(mixed));
+    print(mixed[0] + mixed[1] + mixed[2]);
+}

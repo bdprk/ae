@@ -9086,6 +9086,15 @@ fn cli_exit_codes_distinguish_usage_compile_and_program_failures() {
     assert!(usage.stdout.is_empty());
     assert!(String::from_utf8_lossy(&usage.stderr).starts_with("ae: usage: ae"), "{}", String::from_utf8_lossy(&usage.stderr));
 
+    for flag in ["help", "--help", "-h"] {
+        let help = Command::new(cli).arg(flag).output().unwrap();
+        assert_eq!(help.status.code(), Some(0), "{flag}: {}", String::from_utf8_lossy(&help.stderr));
+        let text = String::from_utf8_lossy(&help.stdout);
+        assert!(text.starts_with("usage: ae "), "{flag}: {text}");
+        assert!(text.contains("ae help"), "{flag}: {text}");
+        assert!(help.stderr.is_empty(), "{flag}: {}", String::from_utf8_lossy(&help.stderr));
+    }
+
     let unknown = Command::new(cli).arg("bogus").output().unwrap();
     assert_eq!(unknown.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown command: bogus"));

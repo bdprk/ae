@@ -1305,9 +1305,11 @@ static bool ae_tokens_next(ae_tokens *cursor, ae_strview *out) {
     return true;
 }
 
-// lines(): split on newlines. Trailing newlines do not produce a final empty
-// line, matching common stdlib lines(). Two passes with memchr (ADR-49): count
-// lines first, then fill one exact-size pointer array and one byte arena.
+// lines(): split on newlines. A `\r\n` pair is one line break and the `\r`
+// is not part of the line, so Windows text yields the same lines as Unix text.
+// Trailing newlines do not produce a final empty line, matching common stdlib
+// lines(). Two passes with memchr (ADR-49): count lines first, then fill one
+// exact-size pointer array and one byte arena.
 static ae_strvec ae_lines(ae_strview s, size_t line, size_t column) {
     int64_t newlines = 0;
     const char *p = s.ptr;
@@ -1338,7 +1340,7 @@ static ae_strvec ae_lines(ae_strview s, size_t line, size_t column) {
         if (n > 0) memcpy(cursor, p, (size_t)n);
         cursor[n] = 0;
         out.data[out.len].ptr = cursor;
-        out.data[out.len].len = n;
+        out.data[out.len].len = (n > 0 && cursor[n - 1] == '\r') ? n - 1 : n;
         out.len += 1;
         cursor += n + 1;
         rem -= n + 1;
@@ -1348,7 +1350,7 @@ static ae_strvec ae_lines(ae_strview s, size_t line, size_t column) {
         if (rem > 0) memcpy(cursor, p, (size_t)rem);
         cursor[rem] = 0;
         out.data[out.len].ptr = cursor;
-        out.data[out.len].len = rem;
+        out.data[out.len].len = (rem > 0 && cursor[rem - 1] == '\r') ? rem - 1 : rem;
         out.len += 1;
     }
     return out;

@@ -260,8 +260,12 @@ pub(super) fn eval_string_expr(
                 if s.is_empty() {
                     return Ok(Val::VecS(Vec::new()));
                 }
-                let mut lines: Vec<String> =
-                    s.split(LF_CHAR).map(|part| part.to_owned()).collect();
+                // `\r\n` is one break: the `\r` belongs to the line ending,
+                // not to the line (the C backends strip it too).
+                let mut lines: Vec<String> = s
+                    .split(LF_CHAR)
+                    .map(|part| part.strip_suffix('\r').unwrap_or(part).to_owned())
+                    .collect();
                 if lines.last().map(|last| last.is_empty()).unwrap_or(false) {
                     lines.pop();
                 }
