@@ -25,6 +25,7 @@ fn main() {
     print(escape("a\"b\\c"));
     print(escape("line\nbreak"));
     print(quote("hi"));
+    print(quote("中文"));
     print(field("k", quote("v")));
     print(number(6.5));
     print(number(sqrt(-1.0)));

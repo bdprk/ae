@@ -1,6 +1,21 @@
 // std/core/utf8.ae
 // UTF-8 byte boundary, character length and validation primitives.
 
+/// The byte offset just past the UTF-8 sequence starting at `at`. A valid
+/// sequence advances by its width; an invalid lead byte, a broken
+/// continuation run or a truncated tail advances one byte so callers can
+/// copy malformed input without looping forever. `at` must be in range.
+#[stable]
+pub fn utf8_next_boundary(raw: &vec, at: i64) -> i64 {
+    let width = utf8_sequence_length(raw[at]);
+    if width <= 1 { return at + 1; }
+    var end = at + 1;
+    while end < at + width && end < len(raw) && is_utf8_continuation_byte(raw[end]) {
+        end += 1;
+    }
+    return end;
+}
+
 /// Whether `b` is a UTF-8 continuation byte (0x80 to 0xBF).
 #[stable]
 pub fn is_utf8_continuation_byte(b: i64) -> bool {

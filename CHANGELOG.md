@@ -17,6 +17,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `json_float_or`, value-or-default reads for configuration code.
 - `std/std/fs` gains `walk_files(root, max_depth)`, a sorted recursive file
   listing that uses `path_join` for portable paths.
+- `std/core/utf8` gains `utf8_next_boundary(raw, at)`, the shared
+  character-boundary step used by the CSV, JSON and case helpers.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
@@ -69,6 +71,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 - `std/core/csv` `split_line`/`format_field` no longer trap on non-ASCII
   text: bytes are copied one UTF-8 character at a time instead of one byte.
+- `std/core/json` `escape`/`quote` no longer trap on non-ASCII text; UTF-8
+  sequences are copied whole, so JSON containing Unicode composes correctly.
 - A closure declared in a function with more than sixteen surrounding
   bindings is no longer rejected with `closure parameter limit exceeded
   (16)`; the cap now counts only the closure's own parameters.

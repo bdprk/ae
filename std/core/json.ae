@@ -10,6 +10,7 @@
 // `json_*_or` wrappers turn the query results into value-or-default reads for
 // configuration code, the same shape as the map `*_or` helpers.
 use "./parse.ae";
+use "./utf8.ae";
 
 // Scanner state: where the scan stopped, whether it succeeded, and why not.
 struct Scan {
@@ -239,7 +240,11 @@ pub fn escape(text: &string) -> string {
             out += slice("0123456789abcdef", b / 16, b / 16 + 1);
             out += slice("0123456789abcdef", b % 16, b % 16 + 1);
         }
-        else { out += slice(text, i, i + 1); }
+        else {
+            let end = utf8_next_boundary(&raw, i);
+            out += slice(text, i, end);
+            i = end - 1;
+        }
         i += 1;
     }
     return out;
