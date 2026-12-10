@@ -77,6 +77,19 @@ def main() -> int:
         assert "vet: ok" in out, out
         print("PASS fmt --check and vet")
 
+        # 1b. init on an existing directory keeps its main and adds the suite.
+        existing = work / "existing"
+        (existing / "src").mkdir(parents=True)
+        (existing / "src/main.ae").write_text(
+            'fn main() { print("mine"); }\n', encoding="utf-8"
+        )
+        run(work, ae, "init", "existing", env=env)
+        assert (existing / "ae.toml").is_file()
+        assert (existing / "src/test.ae").is_file()
+        out = run(existing, ae, "run", env=env).stdout
+        assert "mine" in out, out
+        print("PASS init keeps an existing main and adds the suite")
+
         # 2. std/ import from an external project (no std copy).
         run(work, ae, "new", "stdapp", env=env)
         stdapp = work / "stdapp"
