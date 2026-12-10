@@ -103,16 +103,29 @@ pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> 
     if rest.len() > 2 {
         return Err(Failure::usage(USAGE));
     }
-    let filter = match rest.get(1).and_then(|a| a.to_str()) {
-        Some(filter) => Some(filter.to_owned()),
-        // A non-UTF-8 filter cannot match any UTF-8 test name; say so
-        // instead of silently running everything.
-        None if rest.len() == 2 => return Err(Failure::usage("test filter must be valid UTF-8")),
-        None => None,
-    };
-    let input = match rest.first() {
-        Some(input) => PathBuf::from(input),
-        None => package::discover_manifest()?,
+    // `ae test <filter>` inside a package: a single argument that names no
+    // existing file or directory is a test-name filter, not an input path
+    // (cargo-style), so the package's src/test.ae is still the suite.
+    let (input, filter) = match rest.as_slice() {
+        [] => (package::discover_manifest()?, None),
+        [only] => {
+            let candidate = PathBuf::from(only.as_os_str());
+            if candidate.exists() {
+                (candidate, None)
+            } else {
+                let filter = only
+                    .to_str()
+                    .ok_or(Failure::usage("test filter must be valid UTF-8"))?;
+                (package::discover_manifest()?, Some(filter.to_owned()))
+            }
+        }
+        [input, filter] => {
+            let filter = filter
+                .to_str()
+                .ok_or(Failure::usage("test filter must be valid UTF-8"))?;
+            (PathBuf::from(input.as_os_str()), Some(filter.to_owned()))
+        }
+        _ => return Err(Failure::usage(USAGE)),
     };
     let is_package = package::manifest_path(&input).is_some();
     let package::PackageEntry { mut path, imports, .. } = package::entry_path_with(

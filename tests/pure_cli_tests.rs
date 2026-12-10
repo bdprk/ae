@@ -52,6 +52,55 @@ fn ae_test_pure_runs_sample_test_file() {
 }
 
 #[test]
+fn ae_new_scaffolds_a_testable_package() {
+    let dir = temp_dir("new-scaffold");
+    let cache = dir.join("cache");
+    let pkg = dir.join("hello");
+
+    let new = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("new")
+        .arg(&pkg)
+        .output()
+        .unwrap();
+    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    assert!(pkg.join("ae.toml").is_file());
+    assert!(pkg.join("src/main.ae").is_file());
+    assert!(pkg.join("src/test.ae").is_file());
+
+    let test = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("test")
+        .output()
+        .unwrap();
+    assert!(test.status.success(), "{}", String::from_utf8_lossy(&test.stderr));
+    assert!(String::from_utf8_lossy(&test.stdout).contains("PASS test_hello"));
+
+    // A single non-path argument is a test-name filter, not an input path.
+    let filtered = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("test")
+        .arg("test_hello")
+        .output()
+        .unwrap();
+    assert!(filtered.status.success(), "{}", String::from_utf8_lossy(&filtered.stderr));
+    assert!(String::from_utf8_lossy(&filtered.stdout).contains("ok: 1 passed"));
+
+    // Deleting the suite leaves a usable project: no test files is not an error.
+    fs::remove_file(pkg.join("src/test.ae")).unwrap();
+    let none = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("test")
+        .output()
+        .unwrap();
+    assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
+    assert!(String::from_utf8_lossy(&none.stdout).contains("no test files"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn ae_test_rejects_conflicting_pure_and_interp() {
     let dir = temp_dir("test-conflict");
     let source = dir.join("sample_test.ae");
