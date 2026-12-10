@@ -3546,6 +3546,7 @@ fn float_maps_reject_wrong_value_types_and_move_like_int_maps() {
         ("fn main() { var m = f64map_new(); print(map_inc(m, \"a\", 1)); }", "map_inc expects a f64 delta"),
         ("fn main() { var m = f64map_new(); let g = map_get(m, \"a\"); match g { IntResult::Ok(v) => { print(v); } IntResult::Err(r) => { print(r); } } }", "pattern must name the matched enum"),
         ("fn main() { var m = f64map_new(); let w = m; print(map_has(m, \"a\")); }", "moved"),
+        ("fn main() { var m = map_new(); let n = m; m[\"a\"] = 1; }", "cannot use 'm' because it was moved"),
     ] {
         let message = check_rejects(source);
         assert!(message.contains(expected), "{source}: {message}");

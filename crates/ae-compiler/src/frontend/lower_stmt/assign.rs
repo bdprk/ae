@@ -300,6 +300,13 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(base.range.end);
                 return Err(self.fail(&format!("cannot modify '{root_name}' while it is borrowed")));
             }
+            // A moved map is dead: a store through it must fail here, before
+            // the MIR borrow check sees the disagreement.
+            if self.legacy_borrow.moved.contains(&slot) {
+                self.seek_scalar_offset(base.range.start);
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{root_name}' because it was moved")).with_code("E0102"), slot)));
+            }
             self.seek_scalar_offset(base.range.end);
             let (line, column) = self.position();
             let (key, key_ty) = self.lower_scalar_body_expression(index, slots)?;
