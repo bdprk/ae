@@ -88,16 +88,69 @@ pub fn join_line(fields: &vec[string]) -> string {
     return out;
 }
 
-// Split a whole document into records. Lines are split on \n (a trailing CR is
-// dropped), and a blank final line does not produce a record.
-pub fn split_records(text: &string) -> vec[vec[string]] {
-    let rows = lines(text);
-    var out: vec[vec[string]] = vec[];
-    var i = 0;
-    while i < len(rows) {
-        let row = split_line(rows[i]);
-        push(out, row);
-        i += 1;
+// Parse a whole document. A record ends at an unquoted `\n`, `\r\n` or
+// `\r`; a quoted field may contain those bytes, so a multi-line cell stays
+// one field. Empty fields and empty records are preserved; an empty document
+// yields no records.
+pub fn parse(text: &string) -> vec[vec[string]] {
+    let raw = bytes(text);
+    var rows: vec[vec[string]] = vec[];
+    var row: vec[string] = vec[];
+    var field = "";
+    var quoted = false;
+    var started = false;
+    var at = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if quoted {
+            if b == 34 {
+                if at + 1 < len(raw) && raw[at + 1] == 34 {
+                    field += "\"";
+                    at += 2;
+                } else {
+                    quoted = false;
+                    at += 1;
+                }
+            } else {
+                let end = utf8_next_boundary(&raw, at);
+                field += slice(text, at, end);
+                at = end;
+                started = true;
+            }
+        } else if b == 34 {
+            quoted = true;
+            started = true;
+            at += 1;
+        } else if b == 44 {
+            push(row, field);
+            field = "";
+            started = true;
+            at += 1;
+        } else if b == 10 || b == 13 {
+            push(row, field);
+            field = "";
+            push(rows, row);
+            row = Vec[];
+            started = false;
+            if b == 13 && at + 1 < len(raw) && raw[at + 1] == 10 { at += 2; } else { at += 1; }
+        } else {
+            let end = utf8_next_boundary(&raw, at);
+            field += slice(text, at, end);
+            at = end;
+            started = true;
+        }
     }
-    return out;
+    // A document that ended at a line break has no extra record; any other
+    // final field, including an empty quoted one, is committed here.
+    if started || len(field) > 0 || len(row) > 0 {
+        push(row, field);
+        push(rows, row);
+    }
+    return rows;
+}
+
+// Split a whole document into records; the quoted-field rule is owned by
+// `parse` so a line break inside quotes cannot split a record.
+pub fn split_records(text: &string) -> vec[vec[string]] {
+    return parse(text);
 }
