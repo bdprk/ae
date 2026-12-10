@@ -152,25 +152,6 @@ fn ae_new_scaffolds_a_testable_package() {
         .unwrap();
     assert!(none.status.success(), "{}", String::from_utf8_lossy(&none.stderr));
     assert!(String::from_utf8_lossy(&none.stdout).contains("no test files"));
-
-    // An existing suite with no test functions is also a green zero-test run.
-    fs::write(
-        pkg.join("src/test.ae"),
-        "fn helper() -> i64 {\n    return 1;\n}\n",
-    )
-    .unwrap();
-    let empty_suite = Command::new(env!("CARGO_BIN_EXE_ae"))
-        .env("AE_CACHE", &cache)
-        .current_dir(&pkg)
-        .arg("test")
-        .output()
-        .unwrap();
-    assert!(
-        empty_suite.status.success(),
-        "{}",
-        String::from_utf8_lossy(&empty_suite.stderr)
-    );
-    assert!(String::from_utf8_lossy(&empty_suite.stdout).contains("no test functions found"));
     let _ = fs::remove_dir_all(&dir);
 }
 

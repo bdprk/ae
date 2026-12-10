@@ -15,16 +15,7 @@ pub(crate) fn run_tests(
 ) -> Result<u8, String> {
     let started = Instant::now();
     // The staged copy is dropped (and deleted) on every path below.
-    let program = match harness::prepare(input, filter) {
-        Ok(program) => program,
-        // A suite with no tests is a green zero-test run (like `cargo test`
-        // with an empty file); a typo'd filter still errors inside prepare.
-        Err(err) if err.contains("no test functions found") => {
-            println!("{err}");
-            return Ok(0);
-        }
-        Err(err) => return Err(err),
-    };
+    let program = harness::prepare(input, filter)?;
     if use_interp {
         match frontend::interpret_path_with_imports(&program.staging, imports) {
             Ok((out, code)) => {
