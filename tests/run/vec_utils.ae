@@ -1,0 +1,13 @@
+// std/core/vec_utils.ae: read-only search helpers over borrowed vectors.
+use "std/core/vec_utils.ae";
+
+fn main() {
+    let nums = Vec[10, 20, 30, 20];
+    print(index_of(&nums, 20));
+    print(index_of(&nums, 99));
+    print(contains_value(&nums, 30));
+    print(count_value(&nums, 20));
+    let words = Vec["a", "b", "a"];
+    print(index_of(&words, "b"));
+    print(count_value(&words, "a"));
+}
