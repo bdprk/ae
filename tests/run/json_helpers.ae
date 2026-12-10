@@ -39,4 +39,15 @@ fn main() {
     let doc = object(&members);
     print(doc);
     show(doc);
+
+    // Value-or-default reads keep configuration code free of a match per key.
+    let config = "{\"port\": 8080, \"debug\": true, \"ratio\": 0.5, \"name\": \"gateway\"}";
+    print(json_int_or(config, "port", 1));
+    print(json_int_or(config, "timeout", 30));
+    print(json_bool_or(config, "debug", false));
+    print(json_bool_or(config, "tls", true));
+    print(json_text_or(config, "name", "none"));
+    print(json_text_or(config, "owner", "none"));
+    print(json_float_or(config, "ratio", 1.5));
+    print(json_float_or(config, "missing", 2.5));
 }
