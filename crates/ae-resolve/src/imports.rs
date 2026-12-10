@@ -49,7 +49,7 @@ fn load_headers(
         return Err("use headers nest more than 64 files deep".to_owned());
     }
     for use_path in &module.use_paths {
-        let target = base.join(use_path);
+        let target = resolve_import_path(base, use_path);
         let canonical = target.canonicalize().map_err(|error| format!("{}: {error}", target.display()))?;
         if visited.contains(&canonical) {
             continue;
@@ -63,6 +63,51 @@ fn load_headers(
         imports.push((use_path.clone(), imported));
     }
     Ok(())
+}
+
+/// File-relative first; a `std/...` import falls back to the standard library
+/// shipped with the compiler (`AE_STD` or the checkout/install layout), so the
+/// resolver sees the same import surface as the compiler's loader.
+fn resolve_import_path(base: &Path, use_path: &str) -> PathBuf {
+    let relative = base.join(use_path);
+    if relative.exists() {
+        return relative;
+    }
+    if let Some(rest) = use_path.strip_prefix("std/") {
+        for root in standard_library_roots() {
+            let candidate = root.join(rest);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    relative
+}
+
+fn standard_library_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(dir) = std::env::var_os("AE_STD") {
+        let root = PathBuf::from(dir);
+        if root.join("core").is_dir() {
+            roots.push(root);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut current = exe.parent().map(Path::to_path_buf);
+        for _ in 0..8 {
+            let Some(dir) = current else { break };
+            if dir.join("std/core").is_dir() {
+                roots.push(dir.join("std"));
+                break;
+            }
+            if dir.join("ae/std/core").is_dir() {
+                roots.push(dir.join("ae/std"));
+                break;
+            }
+            current = dir.parent().map(Path::to_path_buf);
+        }
+    }
+    roots
 }
 
 /// Load and resolve in one call: the entry module plus everything its
