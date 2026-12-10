@@ -31,6 +31,11 @@ cp ../_cache/ae/target/release/ae.exe target/release/ae.exe
   `../_cache/ae/target/release/ae` (no `.exe`); `--version` prints
   `ae 1.0.2 (unix, x86-64)`. Point `AE_BIN` at that binary and run the same
   drive commands.
+- Preferred shared test host: the InstaBox `eva` box (Debian 12, 4 vCPU /
+  8 GiB). `instabox resume eva`; sync the tree with
+  `tar | instabox exec eva --stdin -- 'tar -xzf - -C /data/workspace/ae-server'`
+  and build/run there per `D:\用户\trevv\桌面\矩阵\2-InstaBox\AGENTS.md`.
+  Local Windows runs are fallback only and must be labelled as such.
 
 There is no server to keep alive: each drive command starts, runs, and exits.
 A short-lived CLI still needs a one-time build; the drive steps below assume
