@@ -86,14 +86,18 @@ internal errors, missing tools, or performance regressions.
 
 ## Current status (2026-12-10)
 
-All seven requirements are green on Windows x86-64 and on Linux x86-64
-(WSL Ubuntu 24.04, gcc 13.3, rustc 1.100.1) with the checkout at
-`agent/f5d-posix-uthreads`: the release compiler builds from source on both
-platforms and the quickstart (`ae new`, `run`, `test`, `build`, `fmt --check`,
-`vet`) passes on both. Verified along the way: the project quickstart, local
-path dependencies with a verified lockfile, multi-file modules, dev-only test
-dependencies, the 52-example two-backend gate, grep CLI and HTTP roundtrip,
-plus the test suites listed above. Known gaps beyond BDL (not blockers for
-basic use): true generic container internals, registry-capable package
-solving, production epoll/IOCP networking, native backends, self-hosting, and
-the full 1.0 compatibility freeze — tracked in the master checklist.
+All seven requirements are green on Windows x86-64, on Linux x86-64
+(WSL Ubuntu 24.04, gcc 13.3, rustc 1.100.1) and on the InstaBox `eva`
+test server (Debian 12, gcc 14.2, rustc 1.99.0; 4 vCPU / 8 GiB) with the
+checkout at `agent/f5d-posix-uthreads`: the release compiler builds from
+source on all three and the quickstart (`ae new`, `run`, `test`, `build`,
+`fmt --check`, `vet`) passes. On `eva` the full workspace suite
+(`cargo test --workspace --locked`) passed together with execution 421,
+snapshots 6/6, corpus byte parity, interp parity 369/57/0 and the
+52-example two-backend gate. Verified along the way: the project
+quickstart, local path dependencies with a verified lockfile, multi-file
+modules, dev-only test dependencies, grep CLI and HTTP roundtrip, plus the
+test suites listed above. Known gaps beyond BDL (not blockers for basic
+use): true generic container internals, registry-capable package solving,
+production epoll/IOCP networking, native backends, self-hosting, and the
+full 1.0 compatibility freeze — tracked in the master checklist.
