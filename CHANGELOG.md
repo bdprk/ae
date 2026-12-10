@@ -4,7 +4,35 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ## [Unreleased]
 
-No changes since `1.0.2`.
+### Added
+
+- `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
+- `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
+- `vec[f64]` supports `sort` and `reverse` with a documented total order
+  (numbers ascending, NaN last, -0.0 before +0.0).
+- `use "std/..."` resolves the standard library through `AE_STD` or the
+  compiler's bundled/repository layout, so a standalone package needs no copy
+  of the std files.
+- `ae new` and `ae init` scaffold `src/test.ae` with a passing test.
+
+### Changed
+
+- In a package, `ae test <name>` treats a single non-path argument as a test
+  filter; a missing `src/test.ae` prints `no test files` and exits 0.
+- `ae vet` compile-checks the package test suite (with dev-dependencies)
+  instead of ignoring it.
+- One-byte `split` and `lines` copy the source text once into their arena
+  instead of copying each token/line.
+
+### Fixed
+
+- Statement vector builtins report arity diagnostics (`sort expects 1
+  argument(s)`) instead of failing the whole body off the resolved route.
+- Reading or storing through a moved vector reports "cannot use 'v' because
+  it was moved" instead of an internal CFG-disagreement error.
+- `write_file`, `split`, `utf8_prefix` and `pop` trap positions carry the call
+  site consistently across both C backends and the interpreter.
+- The interpreter's string-slice out-of-bounds message matches the C backends.
 
 ## [1.0.2] - 2026-12-02
 
