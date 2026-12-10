@@ -64,7 +64,9 @@ def main() -> int:
         assert "Hello, ae!" in out, out
         out = run(hello, ae, "test", env=env).stdout
         assert "ok: 1 passed" in out, out
-        print("PASS run and test")
+        out = run(hello, ae, "test", "test_hello", env=env).stdout
+        assert "ok: 1 passed" in out, out
+        print("PASS run and test (including a name filter)")
 
         exe = hello / ("hello.exe" if os.name == "nt" else "hello")
         run(hello, ae, "build", "-o", str(exe), env=env)
