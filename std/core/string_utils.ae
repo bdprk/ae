@@ -80,3 +80,23 @@ pub fn count_occurrences(text: &string, needle: &string) -> i64 {
     }
     return count;
 }
+
+/// The text before and after the first occurrence of `sep`, or None when it
+/// does not occur. An empty separator matches at the start.
+pub struct SplitOnce {
+    before: string,
+    after: string,
+}
+
+pub fn split_once(text: &string, sep: &string) -> Option[SplitOnce] {
+    let hit = find(text, sep);
+    match hit {
+        IntResult::Ok(pos) => {
+            return Option[SplitOnce]::Some(SplitOnce {
+                before: slice(text, 0, pos),
+                after: slice(text, pos + len(sep), len(text)),
+            });
+        }
+        IntResult::Err(_) => { return Option[SplitOnce]::None; }
+    }
+}

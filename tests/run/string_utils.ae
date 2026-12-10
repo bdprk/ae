@@ -13,4 +13,14 @@ fn main() {
     print(count_occurrences("banana", "an"));
     print("[" + trim_start("  hi  ") + "]");
     print("[" + trim_end("  hi  ") + "]");
+    let pair = split_once("key=value", "=");
+    match pair {
+        Option::Some(parts) => { print(parts.before); print(parts.after); }
+        Option::None => { print("none"); }
+    }
+    let missing = split_once("abc", "=");
+    match missing {
+        Option::Some(parts) => { print(parts.before); }
+        Option::None => { print("none"); }
+    }
 }

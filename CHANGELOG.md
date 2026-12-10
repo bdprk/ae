@@ -7,7 +7,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ### Added
 
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
-- `std/core/string_utils` gains `trim_start` and `trim_end` helpers.
+- `std/core/string_utils` gains `trim_start`, `trim_end` and `split_once`
+  helpers.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
