@@ -87,6 +87,25 @@ fn ae_new_scaffolds_a_testable_package() {
     assert!(filtered.status.success(), "{}", String::from_utf8_lossy(&filtered.stderr));
     assert!(String::from_utf8_lossy(&filtered.stdout).contains("ok: 1 passed"));
 
+    // A broken suite must fail vet, not only ae test.
+    fs::write(
+        pkg.join("src/test.ae"),
+        "fn test_bad() -> i64 {\n    return missing();\n}\n",
+    )
+    .unwrap();
+    let bad_vet = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("vet")
+        .output()
+        .unwrap();
+    assert!(!bad_vet.status.success(), "broken test suite passed vet");
+    assert!(
+        String::from_utf8_lossy(&bad_vet.stderr).contains("unknown function 'missing'"),
+        "{}",
+        String::from_utf8_lossy(&bad_vet.stderr)
+    );
+
     // Deleting the suite leaves a usable project: no test files is not an error.
     fs::remove_file(pkg.join("src/test.ae")).unwrap();
     let none = Command::new(env!("CARGO_BIN_EXE_ae"))
