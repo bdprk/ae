@@ -339,7 +339,11 @@ def run():
         ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
         # The string helpers build fresh owned results from borrowed views;
         # every intermediate concatenation frees.
-        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2\n[hi  ]\n[  hi]", True),
+        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2\n[hi  ]\n[  hi]\nkey\nvalue\nnone", True),
+        # Vector/map helpers over borrowed containers: view reads and copied
+        # string defaults release with their owning values.
+        ("tests/run/vec_utils.ae", b"1\n-1\ntrue\n2\n1\n2\n80\n10\n30", True),
+        ("tests/run/map_utils.ae", b"1\n7\n1.5\n2.5\nv\n?\n9\n7", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
