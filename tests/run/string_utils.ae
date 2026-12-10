@@ -1,6 +1,7 @@
 // covers: R:grammar.lexical-literals, R:modules.loading, R:stdlib.implement-once
 // tests/run/string_utils.ae
-// replace_all / repeat / padding / occurrence counting over borrowed views.
+// replace / repeat / padding / counting / prefix-suffix / reverse search
+// over borrowed views.
 use "../../std/core/string_utils.ae";
 
 fn main() {
@@ -23,4 +24,38 @@ fn main() {
         Option::Some(parts) => { print(parts.before); }
         Option::None => { print("none"); }
     }
+
+    // Prefix/suffix stripping, including empty and missing needles.
+    match strip_prefix("name=ae", "name=") {
+        Option::Some(text) => { print(text); }
+        Option::None => { print("none"); }
+    }
+    match strip_prefix("abc", "z") {
+        Option::Some(text) => { print(text); }
+        Option::None => { print("none"); }
+    }
+    match strip_suffix("report.txt", ".txt") {
+        Option::Some(text) => { print(text); }
+        Option::None => { print("none"); }
+    }
+    match strip_suffix("abc", "z") {
+        Option::Some(text) => { print(text); }
+        Option::None => { print("none"); }
+    }
+    match strip_suffix("abc", "") {
+        Option::Some(text) => { print(text); }
+        Option::None => { print("none"); }
+    }
+
+    // Reverse search (overlapping allowed) and search from an offset.
+    print(rfind("a.b.c", "."));
+    print(rfind("abc", "z"));
+    print(rfind("aaaa", "aa"));
+    print(rfind("abc", ""));
+    print(find_from("a.b.c", ".", 2));
+    print(find_from("a.b.c", ".", 4));
+    print(find_from("abc", "b", 0));
+    print(find_from("abc", "z", 0));
+    print(find_from("abc", "a", 4));
+    print(find_from("abc", "", 1));
 }

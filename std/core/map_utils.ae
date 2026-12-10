@@ -33,3 +33,48 @@ pub fn int_key_or(m: &Map[i64, i64], key: i64, fallback: i64) -> i64 {
         IntResult::Err(_) => { return fallback; }
     }
 }
+
+/// The f64 value for an i64 key, or `fallback` when the key is absent.
+pub fn f64_key_or(m: &Map[i64, f64], key: i64, fallback: f64) -> f64 {
+    match map_get(m, key) {
+        FloatResult::Ok(value) => { return value; }
+        FloatResult::Err(_) => { return fallback; }
+    }
+}
+
+/// The string value for an i64 key, or a copy of `fallback` when absent.
+pub fn str_key_or(m: &Map[i64, string], key: i64, fallback: &string) -> string {
+    match map_get(m, key) {
+        ReadResult::Ok(value) => { return to_string(value); }
+        ReadResult::Err(_) => { return to_string(fallback); }
+    }
+}
+
+/// Whether `key` is present in a string-keyed i64 map.
+pub fn has_i64(m: &Map[string, i64], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+/// Whether `key` is present in a string-keyed f64 map.
+pub fn has_f64(m: &Map[string, f64], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+/// Whether `key` is present in a string-keyed string map.
+pub fn has_str(m: &Map[string, string], key: &string) -> bool {
+    return map_has(m, key);
+}
+
+/// The sum of every value in a string-keyed i64 map (0 for an empty map).
+/// `keys` yields the map's deterministic iteration order.
+pub fn sum_values_i64(m: &Map[string, i64]) -> i64 {
+    var total = 0;
+    let ks = keys(m);
+    for k in ks {
+        match map_get(m, k) {
+            IntResult::Ok(value) => { total += value; }
+            IntResult::Err(_) => {}
+        }
+    }
+    return total;
+}

@@ -1,6 +1,7 @@
 // std/core/vec_utils.ae
-// Read-only helpers over borrowed vectors. They never mutate the vector and
-// return plain i64/bool answers, so callers keep ownership of the storage.
+// Read-only helpers over borrowed vectors. Every function takes a borrowed
+// view, so callers keep ownership of the storage; results are plain values,
+// Options, or fresh owned vectors.
 
 /// The first index whose element equals `needle`, or -1 when absent.
 pub fn index_of[T: Eq](values: &Vec[T], needle: T) -> i64 {
@@ -35,26 +36,139 @@ pub fn sum_i64(values: &Vec[i64]) -> i64 {
     return total;
 }
 
-/// The smallest element, or None when the vector is empty.
-pub fn min_i64(values: &Vec[i64]) -> Option[i64] {
-    if len(values) == 0 { return Option[i64]::None; }
+/// The first element, or `fallback` when the vector is empty. `Copy`
+/// restricts the element to a repeatable by-value scalar, since the result
+/// is returned by value rather than as a view.
+pub fn first_or[T: Copy](values: &Vec[T], fallback: T) -> T {
+    if len(values) == 0 { return fallback; }
+    return values[0];
+}
+
+/// The last element, or `fallback` when the vector is empty.
+pub fn last_or[T: Copy](values: &Vec[T], fallback: T) -> T {
+    if len(values) == 0 { return fallback; }
+    return values[len(values) - 1];
+}
+
+/// Element-wise equality: the same length and every element equal.
+pub fn equal[T: Eq](a: &Vec[T], b: &Vec[T]) -> bool {
+    if len(a) != len(b) { return false; }
+    var i = 0;
+    while i < len(a) {
+        if a[i] != b[i] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// A fresh owned copy with the elements in reverse order. Spell the type
+/// argument when the borrowed vector is the only generic argument. The
+/// annotation keeps `out` at the instantiated element type so string views
+/// are copied in, not rejected as an i64 default.
+pub fn reverse[T: Eq](values: &Vec[T]) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var i = len(values) - 1;
+    while i >= 0 {
+        push(out, values[i]);
+        i -= 1;
+    }
+    return out;
+}
+
+/// Whether the elements are non-decreasing. Spell the type argument as in
+/// `is_sorted[i64](&v)`; f64 uses IEEE comparisons, so NaN is unordered.
+pub fn is_sorted[T: Ord](values: &Vec[T]) -> bool {
+    var i = 1;
+    while i < len(values) {
+        if values[i] < values[i - 1] { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// The sum of an f64 vector (0.0 for an empty vector).
+pub fn sum_f64(values: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    for value in values { total += value; }
+    return total;
+}
+
+/// The arithmetic mean of an i64 vector (0.0 for an empty vector).
+pub fn average_i64(values: &Vec[i64]) -> f64 {
+    if len(values) == 0 { return 0.0; }
+    return to_f64(sum_i64(values)) / to_f64(len(values));
+}
+
+/// The arithmetic mean of an f64 vector (0.0 for an empty vector).
+pub fn average_f64(values: &Vec[f64]) -> f64 {
+    if len(values) == 0 { return 0.0; }
+    return sum_f64(values) / to_f64(len(values));
+}
+
+// Which end of an ordered scan a wrapper keeps. A typed enum keeps the mode
+// explicit instead of passing a boolean (docs/code-style.md).
+enum Extremum { Least, Greatest }
+
+// One ordered scan, shared by every min/max/arg wrapper below. f64 follows
+// IEEE comparisons: a leading NaN is never replaced.
+fn extremum[T: Ord](values: &Vec[T], which: Extremum) -> Option[T] {
+    if len(values) == 0 { return Option[T]::None; }
     var best = values[0];
     var i = 1;
     while i < len(values) {
-        if values[i] < best { best = values[i]; }
+        var better = false;
+        match which {
+            Extremum::Least => { better = values[i] < best; }
+            Extremum::Greatest => { better = values[i] > best; }
+        }
+        if better { best = values[i]; }
         i += 1;
     }
-    return Option[i64]::Some(best);
+    return Option[T]::Some(best);
+}
+
+fn arg_extremum[T: Ord](values: &Vec[T], which: Extremum) -> i64 {
+    if len(values) == 0 { return 0 - 1; }
+    var best_at = 0;
+    var i = 1;
+    while i < len(values) {
+        var better = false;
+        match which {
+            Extremum::Least => { better = values[i] < values[best_at]; }
+            Extremum::Greatest => { better = values[i] > values[best_at]; }
+        }
+        if better { best_at = i; }
+        i += 1;
+    }
+    return best_at;
+}
+
+/// The smallest element, or None when the vector is empty.
+pub fn min_i64(values: &Vec[i64]) -> Option[i64] {
+    return extremum[i64](values, Extremum::Least);
 }
 
 /// The largest element, or None when the vector is empty.
 pub fn max_i64(values: &Vec[i64]) -> Option[i64] {
-    if len(values) == 0 { return Option[i64]::None; }
-    var best = values[0];
-    var i = 1;
-    while i < len(values) {
-        if values[i] > best { best = values[i]; }
-        i += 1;
-    }
-    return Option[i64]::Some(best);
+    return extremum[i64](values, Extremum::Greatest);
+}
+
+/// The smallest f64 element, or None when the vector is empty.
+pub fn min_f64(values: &Vec[f64]) -> Option[f64] {
+    return extremum[f64](values, Extremum::Least);
+}
+
+/// The largest f64 element, or None when the vector is empty.
+pub fn max_f64(values: &Vec[f64]) -> Option[f64] {
+    return extremum[f64](values, Extremum::Greatest);
+}
+
+/// Index of the smallest element, or -1 when the vector is empty.
+pub fn arg_min[T: Ord](values: &Vec[T]) -> i64 {
+    return arg_extremum[T](values, Extremum::Least);
+}
+
+/// Index of the largest element, or -1 when the vector is empty.
+pub fn arg_max[T: Ord](values: &Vec[T]) -> i64 {
+    return arg_extremum[T](values, Extremum::Greatest);
 }

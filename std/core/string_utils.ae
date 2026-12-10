@@ -100,3 +100,52 @@ pub fn split_once(text: &string, sep: &string) -> Option[SplitOnce] {
         IntResult::Err(_) => { return Option[SplitOnce]::None; }
     }
 }
+
+/// The text after `prefix`, or None when it does not start with it. An empty
+/// prefix leaves the text unchanged.
+pub fn strip_prefix(text: &string, prefix: &string) -> Option[string] {
+    if starts_with(text, prefix) {
+        return Option[string]::Some(slice(text, len(prefix), len(text)));
+    }
+    return Option[string]::None;
+}
+
+/// The text before `suffix`, or None when it does not end with it. An empty
+/// suffix leaves the text unchanged.
+pub fn strip_suffix(text: &string, suffix: &string) -> Option[string] {
+    if ends_with(text, suffix) {
+        return Option[string]::Some(slice(text, 0, len(text) - len(suffix)));
+    }
+    return Option[string]::None;
+}
+
+/// Byte index of the last occurrence of `needle`, or -1 when absent. An
+/// empty needle matches at the end of the text. Occurrences may overlap.
+pub fn rfind(text: &string, needle: &string) -> i64 {
+    if len(needle) == 0 { return len(text); }
+    var at = 0;
+    var last = 0 - 1;
+    while at + len(needle) <= len(text) {
+        let hit = find(slice(text, at, len(text)), needle);
+        match hit {
+            IntResult::Ok(pos) => {
+                last = at + pos;
+                at = at + pos + 1;
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    return last;
+}
+
+/// Byte index of the first occurrence of `needle` at or after `from`, or -1
+/// when absent or `from` lies outside the text. An empty needle matches at
+/// `from`.
+pub fn find_from(text: &string, needle: &string, from: i64) -> i64 {
+    if from < 0 || from > len(text) { return 0 - 1; }
+    let hit = find(slice(text, from, len(text)), needle);
+    match hit {
+        IntResult::Ok(pos) => { return from + pos; }
+        IntResult::Err(_) => { return 0 - 1; }
+    }
+}

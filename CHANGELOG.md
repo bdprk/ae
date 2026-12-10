@@ -14,6 +14,15 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `min_i64` and `max_i64`.
 - `std/core/map_utils` gains `int_or`, `f64_or`, `str_or` and `int_key_or`
   lookups with a caller-supplied default.
+- `std/core/string_utils` gains `strip_prefix`, `strip_suffix`, `rfind` and
+  `find_from` for prefix/suffix stripping and reverse/offset substring search.
+- `std/core/vec_utils` gains `first_or`, `last_or`, `equal`, `reverse`,
+  `is_sorted`, `sum_f64`, `average_i64`, `average_f64`, `min_f64`, `max_f64`,
+  `arg_min` and `arg_max`; the min/max family now shares one generic ordered
+  scan instead of per-type loops.
+- `std/core/map_utils` gains `f64_key_or`, `str_key_or`, `has_i64`, `has_f64`,
+  `has_str` and `sum_values_i64` (presence queries and a value sum over a
+  borrowed map).
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
 - `vec[f64]` supports `sort` and `reverse` with a documented total order
   (numbers ascending, NaN last, -0.0 before +0.0).

@@ -1,4 +1,6 @@
-// std/core/vec_utils.ae: read-only search helpers over borrowed vectors.
+// std/core/vec_utils.ae: read-only search, query and transform helpers over
+// borrowed vectors. Every result is a plain value, an Option, or a fresh
+// owned vector; the borrowed inputs are never consumed.
 use "std/core/vec_utils.ae";
 
 fn main() {
@@ -19,4 +21,67 @@ fn main() {
         Option::Some(value) => { print(value); }
         Option::None => { print(0); }
     }
+
+    // Empty and generic first/last queries.
+    let empty = vec[];
+    print(first_or(&empty, -7));
+    print(first_or(&nums, -7));
+    print(last_or(&nums, -7));
+    print(last_or(&empty, -7));
+
+    // Element-wise equality over i64 and string vectors.
+    print(equal[i64](&nums, &nums));
+    let other = Vec[10, 20, 30, 21];
+    print(equal[i64](&nums, &other));
+    let short = Vec[10, 20];
+    print(equal[i64](&nums, &short));
+    let same_words = Vec["a", "b", "a"];
+    print(equal[string](&words, &same_words));
+
+    // Reverse copy and sortedness.
+    let rev = reverse[i64](&nums);
+    print(len(rev));
+    print(rev[0]);
+    print(rev[3]);
+    let rev_words = reverse[string](&words);
+    print(rev_words[0]);
+    print(is_sorted[i64](&nums));
+    let sorted = Vec[10, 20, 30, 30];
+    print(is_sorted[i64](&sorted));
+    print(is_sorted[i64](&empty));
+
+    // f64 aggregates, including the empty case.
+    let fs = Vec[1.5, 2.5, 3.0];
+    let even = Vec[1.0, 2.0, 3.0];
+    let fempty: vec[f64] = vec[];
+    print(sum_f64(&fs));
+    print(sum_f64(&fempty));
+    print(average_i64(&nums));
+    print(average_i64(&empty));
+    print(average_f64(&even));
+    print(average_f64(&fempty));
+
+    // The min/max/arg family, all sharing one ordered scan.
+    match min_f64(&fs) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print(0.0); }
+    }
+    match max_f64(&fs) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print(0.0); }
+    }
+    match min_i64(&empty) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match min_f64(&fempty) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    print(arg_min[i64](&nums));
+    print(arg_max[i64](&nums));
+    print(arg_min[f64](&fs));
+    print(arg_max[f64](&fs));
+    print(arg_min[i64](&empty));
+    print(arg_max[f64](&fempty));
 }
