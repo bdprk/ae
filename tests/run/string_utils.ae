@@ -92,6 +92,15 @@ fn main() {
     print(truncate_chars("hello", 1, "..."));
     print("[" + truncate_chars("hi", -3, "...") + "]");
 
+    // First-occurrence replacement and ASCII-only case mapping.
+    print(replace_first("a-b-c", "-", "+"));
+    print(replace_first("abc", "z", "x"));
+    print(replace_first("abc", "", "x"));
+    print(to_upper_ascii("Hello, 世界!"));
+    print(to_lower_ascii("Hello, 世界!"));
+    print(to_upper_ascii("straße"));
+    print(to_lower_ascii("ÄÖÜ"));
+
     // The helpers compose: normalise whitespace, then indent the result.
     let normalised = collapse_whitespace("  alpha   beta\n gamma ");
     print(indent_lines(normalised, "| "));

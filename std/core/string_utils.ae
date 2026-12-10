@@ -2,14 +2,16 @@
 // Small text helpers over the builtin string surface. Every result is a
 // fresh owned string; inputs are borrowed views and are never consumed.
 
-// Every non-overlapping occurrence of `from`, left to right. An empty needle
-// returns a copy of the text unchanged (there is nothing to replace).
-pub fn replace_all(text: &string, from: &string, to: &string) -> string {
+// Replace at most `limit` occurrences (a negative limit means every one).
+// Shared by `replace_all` and `replace_first` so the scan has one owner and
+// the two public helpers cannot drift apart.
+fn replace_at_most(text: &string, from: &string, to: &string, limit: i64) -> string {
     if len(from) == 0 { return to_string(text); }
     let total = len(text);
     var out = "";
     var at = 0;
     var copied = 0;
+    var replaced = 0;
     while at + len(from) <= total {
         let hit = find(slice(text, at, total), from);
         match hit {
@@ -18,12 +20,80 @@ pub fn replace_all(text: &string, from: &string, to: &string) -> string {
                 out += to_string(to);
                 at = at + pos + len(from);
                 copied = at;
+                replaced += 1;
+                if limit >= 0 && replaced >= limit { break; }
             }
             IntResult::Err(_) => { break; }
         }
     }
     out += to_string(slice(text, copied, total));
     return out;
+}
+
+// Every non-overlapping occurrence of `from`, left to right. An empty needle
+// returns a copy of the text unchanged (there is nothing to replace).
+pub fn replace_all(text: &string, from: &string, to: &string) -> string {
+    return replace_at_most(text, from, to, -1);
+}
+
+// Only the first occurrence of `from`, leaving later ones untouched. An
+// empty needle returns a copy, matching `replace_all`.
+pub fn replace_first(text: &string, from: &string, to: &string) -> string {
+    return replace_at_most(text, from, to, 1);
+}
+
+// Which ASCII case map to apply. A typed enum keeps the two directions
+// distinct instead of passing a boolean through the shared loop.
+enum AsciiCase { Lower, Upper }
+
+// ASCII bytes in `text` mapped to `which` case; every non-ASCII byte is
+// copied unchanged, so multi-byte UTF-8 text keeps its exact bytes.
+fn map_ascii_case(text: &string, which: AsciiCase) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var at = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            // Copy a whole UTF-8 sequence: slicing one byte at a time would
+            // split a multi-byte character and trap. A malformed lead byte is
+            // copied by itself, exactly as the runtime leaves invalid bytes.
+            let start = at;
+            at += 1;
+            while at < len(raw) && (raw[at] & 192) == 128 { at += 1; }
+            out += slice(text, start, at);
+        } else {
+            var mapped = b;
+            match which {
+                AsciiCase::Lower => { if b >= 65 && b <= 90 { mapped = b + 32; } }
+                AsciiCase::Upper => { if b >= 97 && b <= 122 { mapped = b - 32; } }
+            }
+            if mapped == b {
+                out += slice(text, at, at + 1);
+            } else {
+                match which {
+                    AsciiCase::Lower => {
+                        out += slice("abcdefghijklmnopqrstuvwxyz", mapped - 97, mapped - 96);
+                    }
+                    AsciiCase::Upper => {
+                        out += slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", mapped - 65, mapped - 64);
+                    }
+                }
+            }
+            at += 1;
+        }
+    }
+    return out;
+}
+
+// Uppercase the ASCII letters of `text`; other bytes are unchanged.
+pub fn to_upper_ascii(text: &string) -> string {
+    return map_ascii_case(text, AsciiCase::Upper);
+}
+
+// Lowercase the ASCII letters of `text`; other bytes are unchanged.
+pub fn to_lower_ascii(text: &string) -> string {
+    return map_ascii_case(text, AsciiCase::Lower);
 }
 
 // ASCII whitespace bytes, the same set the builtin `trim` removes.
