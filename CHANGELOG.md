@@ -51,6 +51,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- A closure declared in a function with more than sixteen surrounding
+  bindings is no longer rejected with `closure parameter limit exceeded
+  (16)`; the cap now counts only the closure's own parameters.
 - Statement vector builtins report arity diagnostics (`sort expects 1
   argument(s)`) instead of failing the whole body off the resolved route.
 - Reading or storing through a moved vector reports "cannot use 'v' because

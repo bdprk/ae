@@ -236,7 +236,11 @@ impl Parser<'_> {
         } else if *self.current() == Kind::Pipe {
             self.cursor.pos += 1;
             loop {
-                if params.len() >= 16 { return Err(self.fail("closure parameter limit exceeded (16)")); }
+                // `params` already holds the hidden capture slots; the cap
+                // applies to visible parameters only, so a closure in a long
+                // function is not rejected for its surroundings.
+                let visible = params.len() - captures.len();
+                if visible >= 16 { return Err(self.fail("closure parameter limit exceeded (16)")); }
                 let shared_param = header.and_then(|(visible, _)| visible.get(params.len() - captures.len()))
                     .filter(|param| self.cursor.tokens[self.cursor.pos].offset == param.name_range.start);
                 let (param, binding_range) = if let Some(param) = shared_param {
