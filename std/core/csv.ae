@@ -154,3 +154,15 @@ pub fn parse(text: &string) -> vec[vec[string]] {
 pub fn split_records(text: &string) -> vec[vec[string]] {
     return parse(text);
 }
+
+// Render records back to CSV text. Fields are quoted by `join_line`; every
+// record, including the last, is followed by `record_sep` (use "\n" or
+// "\r\n"). `parse(format_records(rows, sep))` returns the same records.
+pub fn format_records(rows: &Vec[Vec[string]], record_sep: &string) -> string {
+    var out = "";
+    for row in rows {
+        out += join_line(row);
+        out += to_string(record_sep);
+    }
+    return out;
+}

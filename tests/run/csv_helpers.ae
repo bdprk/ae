@@ -45,6 +45,11 @@ fn main() {
     print(len(parse("\n")));
     print(len(parse("\n")[0]));
 
+    // Rendering mirrors parsing, including quoted multi-line cells.
+    print(format_records(&mrows, "\r\n") == multiline);
+    let simple_rows = parse("a,b\nc,d\n");
+    print(format_records(&simple_rows, "\n") == "a,b\nc,d\n");
+
     // UTF-8 fields: character-aligned copying keeps multi-byte text intact.
     show("名字,值");
     show("\"中文,引号\",尾");
@@ -60,4 +65,5 @@ fn main() {
     print(unicode_doc[0][0]);
     print(unicode_doc[1][0]);
     print(unicode_doc[1][1]);
+    print(format_records(&unicode_doc, "\n") == "名字,值\n中文,1\n");
 }
