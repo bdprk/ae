@@ -27,6 +27,10 @@ cp ../_cache/ae/target/release/ae.exe target/release/ae.exe
   keeps the repo-local path every command below uses.
 - Ready means `./target/release/ae.exe --version` prints
   `ae 1.0.2 (windows, x86-64)` and exits 0.
+- Linux (WSL Ubuntu 24.04 or native): the same build writes
+  `../_cache/ae/target/release/ae` (no `.exe`); `--version` prints
+  `ae 1.0.2 (unix, x86-64)`. Point `AE_BIN` at that binary and run the same
+  drive commands.
 
 There is no server to keep alive: each drive command starts, runs, and exits.
 A short-lived CLI still needs a one-time build; the drive steps below assume
