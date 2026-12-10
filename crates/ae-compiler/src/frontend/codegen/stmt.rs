@@ -175,16 +175,24 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
                 let value = emit_expr(value, out, next, false, ctx);
                 out.push_str(&format!("    v{id}[{slot}] = {};\n", value.text));
             }
-            Statement::Sort(id, strings, line, col) => {
+            Statement::Sort(id, elem_ty, line, col) => {
                 out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
-                // The string family keeps its own byte-order sort; the i64
-                // vector is an `ae_gvec` and sorts in place through qsort.
-                let callee = if *strings { "ae_strvec_sort" } else { "ae_gvec_sort_i64" };
+                // Strings keep their byte-order sort; i64 and f64 vectors are
+                // `ae_gvec` and sort in place through qsort, f64 by the
+                // documented total order.
+                let callee = match elem_ty {
+                    Type::String => "ae_strvec_sort",
+                    Type::Float(_) => "ae_gvec_sort_f64",
+                    _ => "ae_gvec_sort_i64",
+                };
                 out.push_str(&format!("    {callee}(&v{id});\n"));
             }
-            Statement::Reverse(id, strings, line, col) => {
+            Statement::Reverse(id, elem_ty, line, col) => {
                 out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
-                let callee = if *strings { "ae_strvec_reverse" } else { "ae_gvec_reverse_i64" };
+                let callee = match elem_ty {
+                    Type::String => "ae_strvec_reverse",
+                    _ => "ae_gvec_reverse_i64",
+                };
                 out.push_str(&format!("    {callee}(&v{id});\n"));
             }
             // `swap(v, i, j)`: exchange two element slots. The string family
@@ -335,6 +343,7 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
                 out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
                 let callee = match elem_ty {
                     Type::String => if *reverse { "ae_strvec_reverse" } else { "ae_strvec_sort" },
+                    Type::Float(_) => if *reverse { "ae_gvec_reverse_i64" } else { "ae_gvec_sort_f64" },
                     _ => if *reverse { "ae_gvec_reverse_i64" } else { "ae_gvec_sort_i64" },
                 };
                 out.push_str(&format!("    {callee}(&({member}));\n"));

@@ -1,9 +1,33 @@
 //! Container (array, vector, slice, and map) statement evaluation.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use super::map_put::eval_map_put;
 use super::super::*;
+
+/// The f64 total order the runtime sort uses: NaN sorts after every number
+/// (two NaNs compare equal), and -0.0 sorts before +0.0.
+fn cmp_f64_total(a: &f64, b: &f64) -> Ordering {
+    let a_nan = a.is_nan();
+    let b_nan = b.is_nan();
+    if a_nan || b_nan {
+        return if a_nan && b_nan {
+            Ordering::Equal
+        } else if a_nan {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        };
+    }
+    match a.partial_cmp(b) {
+        Some(Ordering::Equal) if *a == 0.0 && *b == 0.0 => {
+            b.is_sign_negative().cmp(&a.is_sign_negative())
+        }
+        Some(order) => order,
+        None => Ordering::Equal,
+    }
+}
 
 pub(super) fn eval_container_stmt(
     env: &mut Env<'_>,
@@ -220,6 +244,13 @@ pub(super) fn eval_container_stmt(
                         v.sort()
                     }
                 }
+                Val::VecF(v) if matches!(elem_ty, Type::Float(_)) => {
+                    if *reverse {
+                        v.reverse()
+                    } else {
+                        v.sort_by(cmp_f64_total)
+                    }
+                }
                 Val::Moved => return trap("use of moved vector", *line, *col),
                 _ => return Flow::Trap("internal: sort on non-vec".to_owned()),
             }
@@ -268,15 +299,17 @@ pub(super) fn eval_container_stmt(
                 caller_locals,
             );
         }
-        Statement::Sort(id, is_str, line, col) => match locals.get_mut(id) {
-            Some(Val::VecI(v)) if !*is_str => v.sort(),
-            Some(Val::VecS(v)) if *is_str => v.sort(),
+        Statement::Sort(id, elem_ty, line, col) => match locals.get_mut(id) {
+            Some(Val::VecI(v)) if matches!(elem_ty, Type::Int(_)) => v.sort(),
+            Some(Val::VecS(v)) if matches!(elem_ty, Type::String) => v.sort(),
+            Some(Val::VecF(v)) if matches!(elem_ty, Type::Float(_)) => v.sort_by(cmp_f64_total),
             Some(Val::Moved) => return trap("use of moved vector", *line, *col),
             _ => return Flow::Trap("internal: sort target".to_owned()),
         },
-        Statement::Reverse(id, is_str, line, col) => match locals.get_mut(id) {
-            Some(Val::VecI(v)) if !*is_str => v.reverse(),
-            Some(Val::VecS(v)) if *is_str => v.reverse(),
+        Statement::Reverse(id, elem_ty, line, col) => match locals.get_mut(id) {
+            Some(Val::VecI(v)) if matches!(elem_ty, Type::Int(_)) => v.reverse(),
+            Some(Val::VecS(v)) if matches!(elem_ty, Type::String) => v.reverse(),
+            Some(Val::VecF(v)) if matches!(elem_ty, Type::Float(_)) => v.reverse(),
             Some(Val::Moved) => return trap("use of moved vector", *line, *col),
             _ => return Flow::Trap("internal: reverse target".to_owned()),
         },

@@ -384,6 +384,18 @@ fn math_transcendental_values_land_within_a_tolerance() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "true\ntrue\ntrue\ntrue\ntrue\ntrue\n");
 }
 #[test]
+fn float_vector_sort_uses_the_total_order() {
+    // f64 sort: numbers ascend, NaN last, -0.0 before +0.0 — the runtime and
+    // the interpreter agree on every value.
+    let source = "fn main() { var w = vec[2.0, 0.0, 0.0 * -1.0, sqrt(0.0 - 1.0), 1.0]; sort(w); for x in w { print(x); } var r = vec[1.0, 2.0]; reverse(r); print(r[0]); print(r[1]); }";
+    let output = execute(source);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "-0.0\n0.0\n1.0\n2.0\nnan\n2.0\n1.0\n"
+    );
+}
+#[test]
 fn min_max_ignore_nan_and_tie_zeros_deterministically() {
     // ADR-64: runtime min/max, not libm — one NaN yields the other, the ±0.0
     // tie follows totalOrder, so printed text is identical on every platform
@@ -464,8 +476,8 @@ fn float_vector_misuse_is_rejected() {
         ("fn main() { let v = vec[1, 2.0]; }", "does not convert implicitly"),
         ("enum E { A(string) } fn main() { let v = vec[E::A(\"a\")]; }", "vector literal elements must be a value type"),
         ("fn main() { var v = vec[1.0]; push(v, 2); }", "vector elements must be f64"),
-        ("fn main() { var v = vec[1.0]; sort(v); }", "not supported for vec[f64]"),
-        ("fn main() { var v = vec[1.0]; reverse(v); }", "not supported for vec[f64]"),
+        ("fn main() { let v = vec[1.0]; sort(v); }", "cannot modify immutable variable"),
+        ("fn main() { var x = 1; sort(x); }", "sort expects a vec"),
         ("fn main() { let v = vec[1.0]; print(v[0.5]); }", "index must be an integer"),
         ("fn main() { let v = vec[1.0, 2.0]; let w = v; print(v[0]); }", "moved"),
         ("fn main() { var v = vec[1.0]; v[0] = 1; }", "vector elements must be f64"),

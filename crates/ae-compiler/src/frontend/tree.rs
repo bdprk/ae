@@ -232,11 +232,11 @@ impl<'a> TreePrinter<'a> {
                 let path_text = field_path_text(path);
                 self.line(&format!("v{}{}{} = {} (field {})", id, access, path_text, value_text, fty.name(self.ctx)));
             }
-            Statement::Sort(id, ascending, line, col) => {
-                self.line(&format!("sort v{} {} @ {}:{}", id, if *ascending { "asc" } else { "desc" }, line, col));
+            Statement::Sort(id, elem_ty, line, col) => {
+                self.line(&format!("sort v{} ({}) @ {}:{}", id, elem_ty.name(self.ctx), line, col));
             }
-            Statement::Reverse(id, flag, line, col) => {
-                self.line(&format!("reverse v{} (flag {}) @ {}:{}", id, flag, line, col));
+            Statement::Reverse(id, elem_ty, line, col) => {
+                self.line(&format!("reverse v{} ({}) @ {}:{}", id, elem_ty.name(self.ctx), line, col));
             }
             Statement::VecSwap(id, elem_ty, first, second, line, col) => {
                 let a = self.expression_text(first);

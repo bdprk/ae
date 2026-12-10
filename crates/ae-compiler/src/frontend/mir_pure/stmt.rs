@@ -333,30 +333,20 @@ impl PureMirBuilder<'_> {
                     TyKind::Unit,
                 );
             }
-            Statement::Sort(id, is_str, ..) => {
-                let elem = if *is_str {
-                    Type::String
-                } else {
-                    Type::Int(IntTy::I64)
-                };
-                let vec_ty = vector_ty(self.ctx, elem, false);
+            Statement::Sort(id, elem_ty, ..) => {
+                let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 self.emit_intrinsic_call(
-                    if *is_str { "sort_strings" } else { "sort" },
+                    "sort",
                     vec![Operand::Copy(Place::from_local(local))],
                     TyKind::Unit,
                 );
             }
-            Statement::Reverse(id, is_str, ..) => {
-                let elem = if *is_str {
-                    Type::String
-                } else {
-                    Type::Int(IntTy::I64)
-                };
-                let vec_ty = vector_ty(self.ctx, elem, false);
+            Statement::Reverse(id, elem_ty, ..) => {
+                let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 self.emit_intrinsic_call(
-                    if *is_str { "reverse_strings" } else { "reverse" },
+                    "reverse",
                     vec![Operand::Copy(Place::from_local(local))],
                     TyKind::Unit,
                 );

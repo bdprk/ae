@@ -123,29 +123,25 @@ impl<'a> Parser<'a> {
         // The immutability diagnostic is emitted per branch: the typed route
         // reports a `push` target at the value's token (the shared expression
         // path lowers the value first) and the others at the closing paren.
-        // Ordering happens in place (qsort for i64, byte order for strings);
-        // f64 has no total order, so sort/reverse reject it.
+        // Ordering happens in place: i64 numerically, strings by byte order, and
+        // f64 by the documented total order (NaN sorts after every number and
+        // -0.0 before +0.0), which is why the element type rides the statement.
         if matches!(builtin, "sort" | "reverse") {
             if !self.bindings.names[&target_name].1 {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.immutable_binding_error(
                     self.fail(&format!("cannot modify immutable variable '{target_name}'")).with_code("E0103"), slot));
             }
-            if elem_ty == Type::Float(FloatTy::F64) {
-                self.seek_scalar_offset(arguments[0].range.end);
-                return Err(self.fail(&format!("{builtin} is not supported for vec[f64]; NaN has no total order")));
-            }
-            if !matches!(elem_ty, Type::Int(IntTy::I64) | Type::String) {
+            if !matches!(elem_ty, Type::Int(IntTy::I64) | Type::String | Type::Float(FloatTy::F64)) {
                 self.seek_scalar_offset(arguments[0].range.end);
                 return Err(self.fail(&format!("{builtin} is not supported for vec[{}]", elem_ty.name(self.tables.ctx))));
             }
             self.seek_scalar_offset(call.range.end);
             self.take(Kind::Semi)?;
-            let strings = elem_ty == Type::String;
             if let Some((path, base_ty)) = field_target.clone() {
                 return Ok(Statement::VecSortField(slot, path, base_ty, elem_ty, builtin == "reverse", line, column));
             }
-            return Ok(if builtin == "sort" { Statement::Sort(slot, strings, line, column) } else { Statement::Reverse(slot, strings, line, column) });
+            return Ok(if builtin == "sort" { Statement::Sort(slot, elem_ty, line, column) } else { Statement::Reverse(slot, elem_ty, line, column) });
         }
         // `swap(v, i, j)`: exchange two elements in place. Any element kind
         // works — the operation compares nothing and moves no ownership, the

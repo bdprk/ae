@@ -1609,6 +1609,30 @@ static void ae_sort_i64_between(int64_t *a, int64_t lo, int64_t hi) {
 static void ae_gvec_sort_i64(ae_gvec *v) {
     if (v->len > 1) ae_sort_i64_between(v->data, 0, v->len - 1);
 }
+// The f64 total order: NaN sorts after every number (two NaNs compare equal)
+// and -0.0 sorts before +0.0. qsort's indirect comparator is acceptable here;
+// f64 sorts are not the histogram hot path of i64 sorts.
+static int ae_cmp_f64_total(const void *a, const void *b) {
+    const double x = *(const double *)a;
+    const double y = *(const double *)b;
+    const int x_nan = x != x;
+    const int y_nan = y != y;
+    if (x_nan || y_nan) {
+        if (x_nan && y_nan) return 0;
+        return x_nan ? 1 : -1;
+    }
+    if (x < y) return -1;
+    if (x > y) return 1;
+    if (x == 0.0 && y == 0.0) {
+        const int x_neg = 1.0 / x < 0.0;
+        const int y_neg = 1.0 / y < 0.0;
+        return x_neg == y_neg ? 0 : (x_neg ? -1 : 1);
+    }
+    return 0;
+}
+static void ae_gvec_sort_f64(ae_gvec *v) {
+    if (v->len > 1) qsort(v->data, (size_t)v->len, (size_t)v->elem_size, ae_cmp_f64_total);
+}
 static void ae_gvec_reverse_i64(ae_gvec *v) {
     int64_t *data = v->data;
     for (int64_t i = 0, j = v->len - 1; i < j; i = i + 1, j = j - 1) {

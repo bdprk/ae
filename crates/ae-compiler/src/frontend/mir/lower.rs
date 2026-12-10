@@ -223,10 +223,11 @@ fn statement_intrinsic(statement: &Statement, bindings: &mut Vec<MirBinding>, lo
         Statement::StrVecStore(id, index, value, ..) => ("store", vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, Type::String, false))), lower_operand(index, bindings, lowering), lower_operand(value, bindings, lowering)]),
         Statement::GVecStore(id, index, value, elem_ty, ..) => ("store", vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false))), lower_operand(index, bindings, lowering), lower_operand(value, bindings, lowering)]),
         Statement::SliceStore(id, index, value, elem_ty, ..) => ("slice_store", vec![MirOperand::Place(MirPlace::Local(*id, Type::SliceMut(lowering.ctx.find_slice_elem(*elem_ty).unwrap_or(0)))), lower_operand(index, bindings, lowering), lower_operand(value, bindings, lowering)]),
-        // The flag is the parser's sort-as-strings bit (vec[string] sorts by
-        // bytes), so it names the intrinsic instead of posing as a direction.
-        Statement::Sort(id, strings, ..) => (if *strings { "sort_strings" } else { "sort" }, vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, if *strings { Type::String } else { Type::Int(IntTy::I64) }, false)))]),
-        Statement::Reverse(id, strings, ..) => (if *strings { "reverse_strings" } else { "reverse" }, vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, if *strings { Type::String } else { Type::Int(IntTy::I64) }, false)))]),
+        // The element type names the storage the sort/reverse runs over; the
+        // backend picks its family from it (string bytes, i64, or f64 by the
+        // documented total order).
+        Statement::Sort(id, elem_ty, ..) => ("sort", vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false)))]),
+        Statement::Reverse(id, elem_ty, ..) => ("reverse", vec![MirOperand::Place(MirPlace::Local(*id, vector_type(lowering.ctx, *elem_ty, false)))]),
         // `swap(v, i, j)`: the element kind names the family the legacy
         // runtime serves it from; the pure runtime has one implementation.
         Statement::VecSwap(id, elem_ty, first, second, ..) => (

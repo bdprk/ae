@@ -406,7 +406,21 @@ static inline int ae_vec_cmp_i64(const void *a, const void *b) {
 static inline int ae_vec_cmp_f64(const void *a, const void *b) {
     const double x = *(const double *)a;
     const double y = *(const double *)b;
-    return (x > y) - (x < y);
+    const int x_nan = isnan(x);
+    const int y_nan = isnan(y);
+    // Total order: NaN sorts after every number (two NaNs equal), -0.0 before +0.0.
+    if (x_nan || y_nan) {
+        if (x_nan && y_nan) return 0;
+        return x_nan ? 1 : -1;
+    }
+    if (x < y) return -1;
+    if (x > y) return 1;
+    if (x == 0.0 && y == 0.0) {
+        const int x_neg = signbit(x) != 0;
+        const int y_neg = signbit(y) != 0;
+        return x_neg == y_neg ? 0 : (x_neg ? -1 : 1);
+    }
+    return 0;
 }
 static inline int ae_vec_cmp_str(const void *a, const void *b) {
     const ae_str x = *(const ae_str *)a;
