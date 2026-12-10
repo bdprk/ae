@@ -1,6 +1,6 @@
 use std::{ffi::OsString, path::{Path, PathBuf}, time::Instant};
 
-use ae_compiler::{fmt, frontend};
+use ae_compiler::{fmt, frontend, harness};
 
 use crate::package;
 
@@ -40,6 +40,23 @@ pub(super) fn cmd_vet(args: &[OsString]) -> Result<u8, Failure> {
         return Ok(1);
     }
     frontend::check_path_with_imports(&entry.path, &entry.imports)?;
+    // A package's test suite is part of what vet vouches for: compile-check
+    // src/test.ae (with dev-dependencies) so a broken suite cannot pass vet
+    // as "ok" while `ae test` later fails. A missing or empty suite is fine.
+    if input.is_dir() || input.file_name().is_some_and(|name| name == "ae.toml") {
+        let test_entry = package::entry_path_with(
+            &input,
+            package::EntryOptions { offline: false, dev: true },
+        )?;
+        let mut test_path = test_entry.path.clone();
+        test_path.set_file_name("test.ae");
+        if test_path.is_file() {
+            // prepare() only discovers the test list; the staging file adds
+            // the synthetic main, so a full check of it catches body errors.
+            let program = harness::prepare(&test_path, None).map_err(Failure::from)?;
+            frontend::check_path_with_imports(&program.staging, &test_entry.imports)?;
+        }
+    }
     println!("vet: ok ({} file(s))", files.len());
     Ok(0)
 }
