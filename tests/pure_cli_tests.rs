@@ -87,6 +87,42 @@ fn ae_new_scaffolds_a_testable_package() {
     assert!(filtered.status.success(), "{}", String::from_utf8_lossy(&filtered.stderr));
     assert!(String::from_utf8_lossy(&filtered.stdout).contains("ok: 1 passed"));
 
+    // The documented quickstart works end to end on the scaffolded package.
+    let run = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
+    assert!(String::from_utf8_lossy(&run.stdout).contains("Hello, ae!"));
+    let exe = pkg.join(if cfg!(windows) { "hello.exe" } else { "hello" });
+    let build = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("build")
+        .arg("-o")
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
+    let artifact = Command::new(&exe).output().unwrap();
+    assert!(artifact.status.success());
+    assert!(String::from_utf8_lossy(&artifact.stdout).contains("Hello, ae!"));
+    for args in [&["fmt", "--check", "."][..], &["vet"][..]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .env("AE_CACHE", &cache)
+            .current_dir(&pkg)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     // A broken suite must fail vet, not only ae test.
     fs::write(
         pkg.join("src/test.ae"),
