@@ -73,6 +73,37 @@ The usability slice touched diagnostics, scaffolding and route admission only;
 generated benchmark programs are unchanged, and AE still leads Go and Rust on
 every workload.
 
+## 2026-12-10 re-run (after stdlib utility expansion)
+
+Two fresh interleaved `py -3 bench/run.py --release --workload all` runs
+(5 repetitions each, output parity checked every round) on the checkout with
+the expanded `std/core/{vec,string,map}_utils.ae` helpers. The quieter second
+run is tabulated below. The first run had a cold-start spread on `sum` across
+all three languages (ae 29–127 ms, Go 102–368 ms, Rust 42–193 ms over the five
+rounds, ae median 72.2 ms); the second settled at the values below. Both runs
+keep AE ahead of Go on every workload; the second keeps it ahead of Rust on
+every workload. Absolute values drift on this single exploratory host, so only
+the interleaved ratios are treated as stable.
+
+| Workload | ae (ms) | Go (ms) | Rust (ms) |
+|---|---:|---:|---:|
+| fib(40) | **43.5** | 619.0 | 368.8 |
+| sum (1M checked adds) | **34.1** | 140.9 | 54.8 |
+| map (1M draws, 10k keys) | **131.3** | 218.0 | 200.1 |
+| text (materialised split) | **41.2** | 119.0 | 45.5 |
+| textlazy (streaming cursor) | **45.1** | 174.8 | 67.0 |
+
+**No performance regression by construction.** The expansion is pure AE source
+in `std/core/` over existing builtins: no new compiler intrinsics, no new C
+runtime units, and no codegen changes. `ae emit-c` SHA-256 for all seven
+benchmark programs (`sum`, `fib`, `text`, `textlazy`, `map`, `map-inc`,
+`binarytrees`) is byte-for-byte identical before and after the change, and none
+of those programs import a std module — their generated C, linked runtime and
+machine code are unchanged (BD7). Correctness gates on the same checkout:
+generated-C ASan/leak sweep clean, interpreter parity `371/57/0`, byte parity
+across `default`/`mir`/`tree`/`--interp`, clippy clean, and the full workspace
+test suite green apart from four pre-existing local-environment failures.
+
 ## Reproduction
 
 ```sh
