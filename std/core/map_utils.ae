@@ -25,3 +25,11 @@ pub fn str_or(m: &Map[string, string], key: &string, fallback: &string) -> strin
         ReadResult::Err(_) => { return to_string(fallback); }
     }
 }
+
+/// The i64 value for an i64 key, or `fallback` when the key is absent.
+pub fn int_key_or(m: &Map[i64, i64], key: i64, fallback: i64) -> i64 {
+    match map_get(m, key) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}

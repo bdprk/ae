@@ -14,4 +14,8 @@ fn main() {
     texts["k"] = "v";
     print(str_or(&texts, "k", "?"));
     print(str_or(&texts, "m", "?"));
+    var ikeys = imap_new();
+    ikeys[3] = 9;
+    print(int_key_or(&ikeys, 3, 0));
+    print(int_key_or(&ikeys, 4, 7));
 }

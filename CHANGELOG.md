@@ -12,8 +12,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
-- `std/core/map_utils` gains `int_or`, `f64_or` and `str_or` lookups with a
-  caller-supplied default.
+- `std/core/map_utils` gains `int_or`, `f64_or`, `str_or` and `int_key_or`
+  lookups with a caller-supplied default.
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
 - `vec[f64]` supports `sort` and `reverse` with a documented total order
   (numbers ascending, NaN last, -0.0 before +0.0).
