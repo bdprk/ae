@@ -144,6 +144,18 @@ fn main() {
     print(len(deduped_words));
     print(deduped_words[1]);
 
+    // Fixed-size batches, with a short final batch and the empty cases.
+    let batches = chunk[i64](&nums, 2);
+    print(len(batches));
+    print(len(batches[1]));
+    print(batches[0][1]);
+    print(batches[1][0]);
+    let oversized = chunk[i64](&nums, 10);
+    print(len(oversized));
+    print(len(oversized[0]));
+    print(len(chunk[i64](&nums, 0)));
+    print(len(chunk[i64](&empty, 2)));
+
     // The helpers compose: take the tail of one vector, then search it.
     let tail = skip_first[i64](&nums, 2);
     print(last_index_of(&tail, 20));
