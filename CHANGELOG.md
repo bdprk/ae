@@ -44,7 +44,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/core/string_utils` gains `truncate_chars`, a character-boundary
   truncation with a tail marker counted inside the budget.
 - `std/core/vec_utils` gains `position_if`, `any_if` and `all_if` predicate
-  queries plus `dedupe` (adjacent-duplicate collapsing).
+  queries plus `dedupe` (adjacent-duplicate collapsing) and `chunk[T]`, which
+  splits a borrowed vector into owned fixed-size batches.
 - `std/core/map_utils` gains `min_value_i64` and `max_value_i64`; the i64
   value sum, min and max now share one map scan.
 - `std/core/map_utils` gains `sum_values_f64` and `has_int_key`.

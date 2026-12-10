@@ -269,3 +269,23 @@ pub fn skip_first[T: Copy](values: &Vec[T], count: i64) -> Vec[T] {
 pub fn subvec[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
     return copy_range[T](values, start, end);
 }
+
+/// Split into consecutive batches of at most `size` elements; the last batch
+/// holds the remainder. A non-positive size or an empty input yields no
+/// batches. Every batch is a fresh owned copy, so the input stays borrowed.
+pub fn chunk[T: Copy](values: &Vec[T], size: i64) -> Vec[Vec[T]] {
+    var out: Vec[Vec[T]] = Vec[];
+    if size <= 0 { return Vec[]; }
+    var at = 0;
+    while at < len(values) {
+        var batch: Vec[T] = Vec[];
+        var end = at + size;
+        if end > len(values) { end = len(values); }
+        while at < end {
+            push(batch, values[at]);
+            at += 1;
+        }
+        push(out, batch);
+    }
+    return out;
+}
