@@ -6,6 +6,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added
 
+- `ae help`, `ae --help` and `ae -h` print the full command list to stdout
+  and exit 0; the usage text now lists `ae release` and the help spellings.
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
 - `std/core/string_utils` gains `trim_start`, `trim_end` and `split_once`
   helpers.
@@ -46,6 +48,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Changed
 
+- `lines` treats `\r\n` as one line break and leaves the trailing `\r` out of
+  the line, so text files read on Windows split into the same lines as on
+  Linux. `split(s, "\n")` still returns the raw bytes when exact endings are
+  needed.
 - In a package, `ae test <name>` treats a single non-path argument as a test
   filter; a missing `src/test.ae` prints `no test files` and exits 0.
 - `ae vet` compile-checks the package test suite (with dev-dependencies)

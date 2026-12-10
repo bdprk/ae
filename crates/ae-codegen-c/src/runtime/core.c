@@ -676,6 +676,9 @@ static inline ae_vec ae_vec_lines(ae_str s) {
     // Two passes (ADR-49): count lines and the bytes they carry, then
     // allocate the element array and ONE shared byte arena. The second pass
     // is one copy plus in-place NUL writes, with borrowed views per line.
+    // A line break is `\n` or `\r\n`: the `\r` before the newline is not part
+    // of the line, so a text file read on Windows yields the same lines as on
+    // Linux (Rust's `str::lines` and Go's `bufio.Scanner` do the same).
     int64_t count = 0;
     int64_t bytes = 0;
     int64_t start = 0;
@@ -709,7 +712,9 @@ static inline ae_vec ae_vec_lines(ae_str s) {
         char *nl = (char *)memchr(arena + start, '\n', (size_t)(s.len - start));
         int64_t end = nl ? (int64_t)(nl - arena) : s.len;
         if (nl) *nl = 0;
-        slots[index] = ae_str_from_parts(arena + start, end - start, false);
+        int64_t n = end - start;
+        if (n > 0 && arena[start + n - 1] == '\r') n -= 1;
+        slots[index] = ae_str_from_parts(arena + start, n, false);
         index += 1;
         if (!nl) break;
         start = end + 1;
