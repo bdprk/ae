@@ -180,6 +180,21 @@ pub fn split_once(text: &string, sep: &string) -> Option[SplitOnce] {
     }
 }
 
+/// The text before and after the last occurrence of `sep`, or None when it
+/// does not occur. An empty separator splits at the start, matching
+/// `split_once` (the whole text is the after part).
+pub fn rsplit_once(text: &string, sep: &string) -> Option[SplitOnce] {
+    if len(sep) == 0 {
+        return Option[SplitOnce]::Some(SplitOnce { before: "", after: to_string(text) });
+    }
+    let pos = rfind(text, sep);
+    if pos < 0 { return Option[SplitOnce]::None; }
+    return Option[SplitOnce]::Some(SplitOnce {
+        before: slice(text, 0, pos),
+        after: slice(text, pos + len(sep), len(text)),
+    });
+}
+
 /// The text after `prefix`, or None when it does not start with it. An empty
 /// prefix leaves the text unchanged.
 pub fn strip_prefix(text: &string, prefix: &string) -> Option[string] {
