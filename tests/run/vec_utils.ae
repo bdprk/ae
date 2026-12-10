@@ -3,6 +3,12 @@
 // owned vector; the borrowed inputs are never consumed.
 use "std/core/vec_utils.ae";
 
+fn above_two(n: i64) -> bool { return n > 2; }
+fn above_two_f64(n: f64) -> bool { return n > 2.0; }
+fn is_five(n: i64) -> bool { return n == 5; }
+fn is_negative(n: i64) -> bool { return n < 0; }
+fn is_positive(n: i64) -> bool { return n > 0; }
+
 fn main() {
     let nums = Vec[10, 20, 30, 20];
     print(index_of(&nums, 20));
@@ -110,6 +116,33 @@ fn main() {
     let floats_sub = subvec[f64](&fs, 0, 2);
     print(len(floats_sub));
     print(floats_sub[1]);
+
+    // Predicate queries: first match, any, all. Named functions keep the
+    // predicate out of the closure table, so capture limits do not apply.
+    print(position_if[i64](&mixed, above_two));
+    print(position_if[i64](&mixed, is_negative));
+    print(position_if[i64](&empty, above_two));
+    print(any_if[i64](&mixed, is_five));
+    print(any_if[i64](&mixed, is_negative));
+    print(all_if[i64](&mixed, is_positive));
+    print(all_if[i64](&mixed, above_two));
+    print(all_if[i64](&empty, above_two));
+    print(position_if[f64](&fs, above_two_f64));
+
+    // Adjacent-duplicate collapsing keeps non-adjacent repeats.
+    let repeated = Vec[1, 1, 2, 2, 2, 3, 1];
+    let unique = dedupe[i64](&repeated);
+    print(len(unique));
+    print(unique[0]);
+    print(unique[1]);
+    print(unique[2]);
+    print(unique[3]);
+    let deduped_empty = dedupe[i64](&empty);
+    print(len(deduped_empty));
+    let words3 = Vec["x", "x", "y"];
+    let deduped_words = dedupe[string](&words3);
+    print(len(deduped_words));
+    print(deduped_words[1]);
 
     // The helpers compose: take the tail of one vector, then search it.
     let tail = skip_first[i64](&nums, 2);

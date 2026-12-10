@@ -211,6 +211,51 @@ fn copy_range[T: Copy](values: &Vec[T], start: i64, end: i64) -> Vec[T] {
     return out;
 }
 
+/// The first index whose element satisfies `keep`, or -1 when none does.
+/// The predicate complement of `index_of`; spell the type argument when the
+/// vector is the only generic argument (`position_if[i64](&v, is_even)`).
+pub fn position_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> i64 {
+    var i = 0;
+    while i < len(values) {
+        if keep(values[i]) { return i; }
+        i += 1;
+    }
+    return 0 - 1;
+}
+
+/// Whether any element satisfies `keep`.
+pub fn any_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> bool {
+    var i = 0;
+    while i < len(values) {
+        if keep(values[i]) { return true; }
+        i += 1;
+    }
+    return false;
+}
+
+/// Whether every element satisfies `keep`. Vacuously true for an empty
+/// vector, matching the usual universal-quantification rule.
+pub fn all_if[T: Copy](values: &Vec[T], keep: fn (T) -> bool) -> bool {
+    var i = 0;
+    while i < len(values) {
+        if !keep(values[i]) { return false; }
+        i += 1;
+    }
+    return true;
+}
+
+/// A fresh owned copy with consecutive equal elements collapsed to one.
+/// Non-adjacent duplicates are kept; an empty vector yields an empty vector.
+pub fn dedupe[T: Eq](values: &Vec[T]) -> Vec[T] {
+    var out: vec[T] = vec[];
+    var i = 0;
+    while i < len(values) {
+        if len(out) == 0 || values[i] != out[len(out) - 1] { push(out, values[i]); }
+        i += 1;
+    }
+    return out;
+}
+
 /// A fresh owned copy without the first `count` elements. A negative count
 /// copies the whole vector; a count past the end yields an empty vector.
 pub fn skip_first[T: Copy](values: &Vec[T], count: i64) -> Vec[T] {
