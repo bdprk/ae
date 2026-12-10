@@ -24,6 +24,10 @@ in the [language specification](spec/README.md); the intended promise is
 breaking-change inventory is
 [docs/stabilization/breaking-changes.md](docs/stabilization/breaking-changes.md).
 
+Basic development level: green on Windows and Linux x86-64 — see
+[docs/basic-development.md](docs/basic-development.md) for the capability
+contract and its verification commands.
+
 ## What works
 
 - **Core language**: functions, `let`/`var`, integers/`f64`/`bool`/`string`,
