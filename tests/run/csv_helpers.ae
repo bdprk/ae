@@ -34,4 +34,14 @@ fn main() {
     for r in rows {
         print(len(r));
     }
+
+    // UTF-8 fields: character-aligned copying keeps multi-byte text intact.
+    show("名字,值");
+    show("\"中文,引号\",尾");
+    var unicode = strvec_new();
+    push(unicode, "中文");
+    push(unicode, "带\"引号\"的中文");
+    let unicode_record = join_line(&unicode);
+    print(unicode_record);
+    show(unicode_record);
 }

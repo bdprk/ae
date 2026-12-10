@@ -6,6 +6,16 @@
 // quotes only the fields that need it. Neither touches the file system: a
 // caller reads with `read_file`/`lines` and writes with `write_file`.
 
+// One character ends at the next non-continuation byte. ASCII is one byte;
+// a multi-byte UTF-8 sequence is copied whole so `slice` never splits it.
+fn next_char_end(raw: &Vec[i64], at: i64) -> i64 {
+    var end = at + 1;
+    if raw[at] >= 128 {
+        while end < len(raw) && (raw[end] & 192) == 128 { end += 1; }
+    }
+    return end;
+}
+
 // Split one CSV record into fields.
 pub fn split_line(line: &string) -> vec[string] {
     let raw = bytes(line);
@@ -25,8 +35,9 @@ pub fn split_line(line: &string) -> vec[string] {
                     i += 1;
                 }
             } else {
-                field += slice(line, i, i + 1);
-                i += 1;
+                let end = next_char_end(&raw, i);
+                field += slice(line, i, end);
+                i = end;
             }
         } else if b == 34 {
             quoted = true;
@@ -36,8 +47,9 @@ pub fn split_line(line: &string) -> vec[string] {
             field = "";
             i += 1;
         } else {
-            field += slice(line, i, i + 1);
-            i += 1;
+            let end = next_char_end(&raw, i);
+            field += slice(line, i, end);
+            i = end;
         }
     }
     push(out, field);
@@ -53,8 +65,14 @@ fn double_quotes(field: &string) -> string {
     var out = "";
     var i = 0;
     while i < len(raw) {
-        if raw[i] == 34 { out += "\"\""; } else { out += slice(field, i, i + 1); }
-        i += 1;
+        if raw[i] == 34 {
+            out += "\"\"";
+            i += 1;
+        } else {
+            let end = next_char_end(&raw, i);
+            out += slice(field, i, end);
+            i = end;
+        }
     }
     return out;
 }
