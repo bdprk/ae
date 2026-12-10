@@ -9,7 +9,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
 - `std/core/string_utils` gains `trim_start` and `trim_end` helpers.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
-  `count_value` helpers over borrowed `Vec[T]` values.
+  `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
+  `min_i64` and `max_i64`.
 - `std/core/map_utils` gains `int_or`, `f64_or` and `str_or` lookups with a
   caller-supplied default.
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
