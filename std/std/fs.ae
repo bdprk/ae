@@ -161,6 +161,34 @@ pub fn read_to_string(path: &string) -> ReadResult {
     }
 }
 
+/// Every non-directory entry under `root`, recursively, sorted by path.
+/// `max_depth` bounds the walk (1 lists the root's files only; 0 returns an
+/// empty vector). Unreadable subdirectories are skipped, matching the
+/// best-effort behavior of a file-listing tool; hidden entries are included.
+/// The path is formed with `path_join`, so the result uses `/` on both
+/// platforms.
+pub fn walk_files(root: &string, max_depth: i64) -> Vec[string] {
+    var files: Vec[string] = Vec[];
+    if max_depth <= 0 { return Vec[]; }
+    let listed = try_list_dir(root);
+    match listed {
+        DirResult::Ok(names) => {
+            for name in names {
+                let child = path_join(root, name);
+                if path_is_dir(child) {
+                    let sub = walk_files(child, max_depth - 1);
+                    for file in sub { push(files, file); }
+                } else {
+                    push(files, child);
+                }
+            }
+        }
+        DirResult::Err(_) => {}
+    }
+    sort(files);
+    return files;
+}
+
 /// The D2 `fs::read` spelling: the whole file as `Bytes`.
 #[stable]
 pub fn read(path: &string) -> ByteReadResult {
