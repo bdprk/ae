@@ -1,0 +1,37 @@
+// tests/run/fs_walk.ae
+// `walk_files` lists every file under a directory, sorted, with a depth bound.
+use "../../std/std/fs.ae";
+
+fn seed(path: &string) {
+    let written = try_write_file(path, "x");
+    match written {
+        WriteResult::Ok(_) => {}
+        WriteResult::Err(reason) => { print("seed failed: " + reason); }
+    }
+}
+
+fn main() {
+    let base = "ae-fs-walk";
+    let d1 = try_create_dir(base);
+    let d2 = try_create_dir(path_join(base, "a"));
+    let d3 = try_create_dir(path_join(base, "b"));
+    seed(path_join(base, "top.txt"));
+    seed(path_join(base, "a/one.txt"));
+    seed(path_join(base, "b/two.txt"));
+
+    let all = walk_files(base, 8);
+    print(len(all));
+    for file in all { print(file); }
+
+    // Depth 1 stops at the root's files; subdirectories are not descended.
+    let shallow = walk_files(base, 1);
+    print(len(shallow));
+    for file in shallow { print(file); }
+
+    let r1 = try_remove_file(path_join(base, "top.txt"));
+    let r2 = try_remove_file(path_join(base, "a/one.txt"));
+    let r3 = try_remove_file(path_join(base, "b/two.txt"));
+    let r4 = try_remove_dir(path_join(base, "a"));
+    let r5 = try_remove_dir(path_join(base, "b"));
+    let r6 = try_remove_dir(base);
+}

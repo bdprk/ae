@@ -15,6 +15,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `to_upper_ascii`/`to_lower_ascii`; non-ASCII bytes pass through unchanged.
 - `std/core/json` gains `json_text_or`, `json_int_or`, `json_bool_or` and
   `json_float_or`, value-or-default reads for configuration code.
+- `std/std/fs` gains `walk_files(root, max_depth)`, a sorted recursive file
+  listing that uses `path_join` for portable paths.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
