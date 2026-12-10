@@ -1,4 +1,5 @@
-// std/core/map_utils.ae: read-only lookups with caller-supplied defaults.
+// std/core/map_utils.ae: read-only lookups with caller-supplied defaults,
+// presence queries, and a value sum over a borrowed map.
 use "std/core/map_utils.ae";
 
 fn main() {
@@ -18,4 +19,28 @@ fn main() {
     ikeys[3] = 9;
     print(int_key_or(&ikeys, 3, 0));
     print(int_key_or(&ikeys, 4, 7));
+
+    // i64-keyed f64 and string defaults.
+    var ifl = imapf_new();
+    ifl[1] = 2.5;
+    print(f64_key_or(&ifl, 1, 0.0));
+    print(f64_key_or(&ifl, 9, 9.5));
+    var istr = istrmap_new();
+    istr[1] = "alpha";
+    print(str_key_or(&istr, 1, "?"));
+    print(str_key_or(&istr, 9, "?"));
+
+    // Presence queries over every value family.
+    print(has_i64(&ints, "a"));
+    print(has_i64(&ints, "b"));
+    print(has_f64(&floats, "x"));
+    print(has_f64(&floats, "y"));
+    print(has_str(&texts, "k"));
+    print(has_str(&texts, "m"));
+
+    // Sum of values, including an empty map.
+    ints["b"] = 5;
+    print(sum_values_i64(&ints));
+    var empty_map = map_new();
+    print(sum_values_i64(&empty_map));
 }
