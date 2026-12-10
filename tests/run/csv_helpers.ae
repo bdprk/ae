@@ -35,6 +35,16 @@ fn main() {
         print(len(r));
     }
 
+    // A quoted field may contain the record separator; it stays one cell.
+    let multiline = "id,note\r\n1,\"line one\r\nline two\"\r\n2,plain\r\n";
+    let mrows = parse(multiline);
+    print(len(mrows));
+    print(len(mrows[1]));
+    print(contains(mrows[1][1], "line two"));
+    print(len(parse("")));
+    print(len(parse("\n")));
+    print(len(parse("\n")[0]));
+
     // UTF-8 fields: character-aligned copying keeps multi-byte text intact.
     show("名字,值");
     show("\"中文,引号\",尾");
@@ -44,4 +54,10 @@ fn main() {
     let unicode_record = join_line(&unicode);
     print(unicode_record);
     show(unicode_record);
+
+    let unicode_doc = parse("名字,值\n中文,1\n");
+    print(len(unicode_doc));
+    print(unicode_doc[0][0]);
+    print(unicode_doc[1][0]);
+    print(unicode_doc[1][1]);
 }

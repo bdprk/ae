@@ -19,6 +19,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   listing that uses `path_join` for portable paths.
 - `std/core/utf8` gains `utf8_next_boundary(raw, at)`, the shared
   character-boundary step used by the CSV, JSON and case helpers.
+- `std/core/csv` gains `parse(text)`; `split_records` now uses it, so quoted
+  fields may contain `\r\n`, `\n` or `\r` without splitting the record.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
