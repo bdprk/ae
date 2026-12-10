@@ -83,11 +83,14 @@ internal errors, missing tools, or performance regressions.
 
 ## Current status (2026-12-10)
 
-All seven requirements are green on Windows x86-64 with the checkout at
-`agent/f5d-posix-uthreads`. Verified along the way: the project quickstart,
-local path dependencies with a verified lockfile, multi-file modules, the
-52-example two-backend gate, grep CLI and HTTP roundtrip, plus the test
-suites listed above. Known gaps beyond BDL (not blockers for basic use):
-true generic container internals, registry-capable package solving,
-production epoll/IOCP networking, native backends, self-hosting, and the
-full 1.0 compatibility freeze — tracked in the master checklist.
+All seven requirements are green on Windows x86-64 and on Linux x86-64
+(WSL Ubuntu 24.04, gcc 13.3, rustc 1.100.1) with the checkout at
+`agent/f5d-posix-uthreads`: the release compiler builds from source on both
+platforms and the quickstart (`ae new`, `run`, `test`, `build`, `fmt --check`,
+`vet`) passes on both. Verified along the way: the project quickstart, local
+path dependencies with a verified lockfile, multi-file modules, dev-only test
+dependencies, the 52-example two-backend gate, grep CLI and HTTP roundtrip,
+plus the test suites listed above. Known gaps beyond BDL (not blockers for
+basic use): true generic container internals, registry-capable package
+solving, production epoll/IOCP networking, native backends, self-hosting, and
+the full 1.0 compatibility freeze — tracked in the master checklist.
