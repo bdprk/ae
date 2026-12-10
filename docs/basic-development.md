@@ -16,9 +16,12 @@ internal errors, missing tools, or performance regressions.
 ### BD1 — Project lifecycle
 
 - `cargo build --release -p ae` succeeds and `ae --version` answers.
-- `ae new hello` creates `ae.toml`, `src/main.ae`, and a passing `src/test.ae`.
+- `ae new hello` creates `ae.toml`, `src/main.ae`, and a passing `src/test.ae`;
+  `ae init <dir>` adds the manifest and suite to an existing directory without
+  touching an existing `src/main.ae`.
 - `ae run`, `ae build -o`, `ae fmt --check .`, `ae vet`, and `ae test` work
-  from the project root and from a nested directory.
+  from the project root and from a nested directory; `ae test <name>` filters
+  by test name.
 - `ae add ../lib`, `use "@lib"`, `ae update` (writes `ae.lock`), and
   `ae build --offline` work for a local path dependency.
 
