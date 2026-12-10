@@ -245,6 +245,11 @@ def run_workload(workload, tmp, compiler, options):
             run_args[lang] = [exe[lang]]
         if workload in ("text", "textlazy"):
             run_args[lang] = run_args[lang] + [tmp / "input.txt"]
+        if workload == "fib":
+            # All twins read the depth from argv; pass it explicitly so every
+            # language runs the same input (a backend that constant-folds the
+            # recursion is a compiler property and is noted in the reports).
+            run_args[lang] = run_args[lang] + ["40"]
     builds = {lang: [] for lang in langs}
     runs = {lang: [] for lang in langs}
     for _ in range(REPEATS):
