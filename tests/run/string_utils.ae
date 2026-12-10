@@ -11,4 +11,6 @@ fn main() {
     print(pad_left("7", 3, "0"));
     print(pad_right("x", 3, "."));
     print(count_occurrences("banana", "an"));
+    print("[" + trim_start("  hi  ") + "]");
+    print("[" + trim_end("  hi  ") + "]");
 }

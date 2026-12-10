@@ -26,6 +26,27 @@ pub fn replace_all(text: &string, from: &string, to: &string) -> string {
     return out;
 }
 
+// ASCII whitespace bytes, the same set the builtin `trim` removes.
+fn is_space_byte(byte: i64) -> bool {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13 || byte == 11 || byte == 12;
+}
+
+// Leading ASCII whitespace removed, as a fresh owned string.
+pub fn trim_start(text: &string) -> string {
+    let data = bytes(text);
+    var at = 0;
+    while at < len(data) && is_space_byte(data[at]) { at += 1; }
+    return slice(text, at, len(text));
+}
+
+// Trailing ASCII whitespace removed, as a fresh owned string.
+pub fn trim_end(text: &string) -> string {
+    let data = bytes(text);
+    var end = len(data);
+    while end > 0 && is_space_byte(data[end - 1]) { end -= 1; }
+    return slice(text, 0, end);
+}
+
 // Left padding to `width` bytes with `fill` (already wide text is copied).
 // The repetition itself is the `repeat` builtin.
 pub fn pad_left(text: &string, width: i64, fill: &string) -> string {

@@ -7,6 +7,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ### Added
 
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
+- `std/core/string_utils` gains `trim_start` and `trim_end` helpers.
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
 - `vec[f64]` supports `sort` and `reverse` with a documented total order
   (numbers ascending, NaN last, -0.0 before +0.0).
