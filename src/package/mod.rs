@@ -24,6 +24,8 @@ const MANIFEST: &str = "ae.toml";
 
 const HELLO: &str = "fn main() {\n    print(\"Hello, ae!\");\n}\n";
 
+const TEST_HELLO: &str = "fn test_hello() -> i64 {\n    if len(\"Hello, ae!\") != 10 { return 1; }\n    return 0;\n}\n";
+
 fn create_file(path: &Path, content: &str) -> Result<(), String> {
     use std::io::Write;
     let mut file = fs::File::create_new(path).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -37,6 +39,7 @@ pub(super) fn create_project(directory: &Path) -> Result<(), String> {
     let source = directory.join("src");
     fs::create_dir(&source).map_err(|error| format!("{}: {error}", source.display()))?;
     create_file(&source.join("main.ae"), HELLO)?;
+    create_file(&source.join("test.ae"), TEST_HELLO)?;
     create_file(&directory.join(MANIFEST), &manifest_text(name))
 }
 
@@ -59,6 +62,10 @@ pub(super) fn init_project(directory: &Path) -> Result<(), String> {
     let main = source.join("main.ae");
     if !main.try_exists().map_err(|error| format!("{}: {error}", main.display()))? {
         create_file(&main, HELLO)?;
+    }
+    let test = source.join("test.ae");
+    if !test.try_exists().map_err(|error| format!("{}: {error}", test.display()))? {
+        create_file(&test, TEST_HELLO)?;
     }
     fs::write(&manifest, manifest_text(name)).map_err(|error| format!("{}: {error}", manifest.display()))
 }

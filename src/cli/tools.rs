@@ -121,6 +121,13 @@ pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> 
     )?;
     if is_package {
         path.set_file_name("test.ae");
+        // A package without tests is not an error: `go test` prints "no test
+        // files" and exits 0, and a fresh project should stay usable after a
+        // user removes the scaffolded suite.
+        if !path.try_exists().map_err(|error| format!("{}: {error}", path.display()))? {
+            println!("no test files");
+            return Ok(0);
+        }
     }
     let backend = resolve_backend(has_pure, has_legacy);
     run_tests(&path, filter.as_deref(), use_interp, backend, &imports).map_err(Failure::from)

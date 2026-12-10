@@ -88,6 +88,16 @@ impl<'a> Parser<'a> {
         let (builtin, value) = vector_statement_builtin(statement, resolved).expect("vector builtin eligibility");
         let ae_syntax::statement::StatementKind::Expr { value: call, .. } = &statement.kind else { unreachable!("vector builtin statement") };
         let ExpressionKind::Call { callee, arguments } = &call.kind else { unreachable!("vector builtin call") };
+        let expected = match builtin {
+            "push" | "remove_at" => 2,
+            "pop" | "sort" | "reverse" => 1,
+            "swap" | "insert" => 3,
+            _ => unreachable!("vector builtin name"),
+        };
+        if arguments.len() != expected {
+            self.seek_scalar_offset(call.range.end);
+            return Err(self.fail(&format!("{builtin} expects {expected} argument(s)")));
+        }
         self.seek_scalar_offset(callee.range.start);
         let (line, column) = self.position();
         // The receiver is a vector binding or a named struct's vector field
