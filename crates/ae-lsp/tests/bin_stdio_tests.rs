@@ -4,6 +4,21 @@ use std::process::{Command, Stdio};
 
 use ae_lsp::{JsonValue, read_lsp_message, write_lsp_message};
 
+/// The ae-lsp binary under test. `CARGO_BIN_EXE_ae-lsp` is not exported by
+/// every Cargo version for a hyphenated binary target, so fall back to the
+/// sibling of the integration-test executable's `deps` directory.
+fn ae_lsp_binary() -> std::path::PathBuf {
+    if let Some(path) = option_env!("CARGO_BIN_EXE_ae-lsp") {
+        return std::path::PathBuf::from(path);
+    }
+    let exe = std::env::current_exe().expect("test binary path");
+    let dir = exe
+        .parent()
+        .and_then(|deps| deps.parent())
+        .expect("target profile directory");
+    dir.join(if cfg!(windows) { "ae-lsp.exe" } else { "ae-lsp" })
+}
+
 fn rpc_request(id: i64, method: &str, params: JsonValue) -> JsonValue {
     let mut obj = BTreeMap::new();
     obj.insert("jsonrpc".to_owned(), JsonValue::String("2.0".to_owned()));
@@ -116,7 +131,7 @@ fn ae_lsp_binary_handles_stdio_session_and_exits_zero() {
     push_frame(&mut input, &rpc_request(4, "shutdown", JsonValue::Null));
     push_frame(&mut input, &rpc_notification("exit", None));
 
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ae-lsp"))
+    let mut child = Command::new(ae_lsp_binary())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -201,7 +216,7 @@ fn ae_lsp_binary_handles_stdio_session_and_exits_zero() {
 
 #[test]
 fn ae_lsp_binary_exits_one_on_transport_error() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ae-lsp"))
+    let mut child = Command::new(ae_lsp_binary())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
