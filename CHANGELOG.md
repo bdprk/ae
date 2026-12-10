@@ -33,6 +33,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   truncation with a tail marker counted inside the budget.
 - `std/core/vec_utils` gains `position_if`, `any_if` and `all_if` predicate
   queries plus `dedupe` (adjacent-duplicate collapsing).
+- `std/core/map_utils` gains `min_value_i64` and `max_value_i64`; the i64
+  value sum, min and max now share one map scan.
 - `std/core/map_utils` gains `sum_values_f64` and `has_int_key`.
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
 - `vec[f64]` supports `sort` and `reverse` with a documented total order
