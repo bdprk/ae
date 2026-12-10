@@ -46,6 +46,9 @@ internal errors, missing tools, or performance regressions.
   HTTP helpers in `std/net`.
 - Concurrency: `spawn`/`wait`, channels, `select`, atomics, mutex, shared,
   task scope/pool.
+- Standard-library imports resolve from any project: `use "std/..."`
+  falls back to `AE_STD` (the directory containing `core/`) or the
+  compiler's bundled/repository layout, with file-relative imports first.
 - Verification: the run corpus in `tests/run` plus the examples gate.
 
 ### BD4 — Tooling and diagnostics
