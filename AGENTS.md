@@ -61,6 +61,14 @@ commits attributed to the wrong account.
   `refs/wip/<timestamp>`; `git wip` forces a snapshot, `git wip-list`
   lists them. Snapshots are local-only and never pushed.
 
+## Testing servers
+
+- Prefer the InstaBox `eva` box for builds and tests (4 vCPU / 8 GiB, Debian 12,
+  rustc 1.99, gcc 14.2). `instabox resume eva`; sync and run commands per
+  `D:\用户\trevv\桌面\矩阵\2-InstaBox\AGENTS.md`.
+- Local Windows runs are fallback only and must be labelled as such.
+- GCP and Vultr are currently unreachable (status in the same file).
+
 ## Handover
 
 - Write handover notes to the external handover archive.
