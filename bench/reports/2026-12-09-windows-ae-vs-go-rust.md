@@ -59,6 +59,20 @@
 - ae builds reuse the content-addressed cache; engine-cache states of Go/Rust
   toolchains are uncontrolled, matching the harness caveats.
 
+## 2026-12-10 re-run (after basic-development usability fixes)
+
+| Workload | ae (ms) | Go (ms) | Rust (ms) |
+|---|---:|---:|---:|
+| fib(40) | **27.2** | 545.3 | 328.4 |
+| sum (1M checked adds) | **24.3** | 95.3 | 39.7 |
+| map (1M draws, 10k keys) | **119.1** | 163.6 | 171.4 |
+| text (materialised split) | **42.2** | 147.9 | 44.9 |
+| textlazy (streaming cursor) | **31.3** | 104.2 | 35.5 |
+
+The usability slice touched diagnostics, scaffolding and route admission only;
+generated benchmark programs are unchanged, and AE still leads Go and Rust on
+every workload.
+
 ## Reproduction
 
 ```sh

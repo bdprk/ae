@@ -47,6 +47,7 @@ user-visible behavior. It then uses exactly four H2 sections in this order.
 
 ## Features
 
+- [Project lifecycle](./project-lifecycle.md) covers `ae new`/`init`, run/test/fmt/vet from a package, and local path dependencies with a lockfile.
 - [Run programs](./run-programs.md) covers `ae run` in development, release, and interpreter modes.
 - [Check diagnostics](./check-diagnostics.md) covers text and JSON diagnostics for accepted and rejected programs.
 - [Build artifacts](./build-artifacts.md) covers `ae build`, running the artifact, and content-addressed cache hits.
