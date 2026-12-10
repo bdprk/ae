@@ -11,8 +11,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.
 - `std/core/string_utils` gains `trim_start`, `trim_end`, `split_once` and
   `rsplit_once` helpers.
-- `std/core/string_utils` gains `replace_first` and ASCII-only
-  `to_upper_ascii`/`to_lower_ascii`; non-ASCII bytes pass through unchanged.
+- `std/core/string_utils` gains `replace_first`, ASCII-only
+  `to_upper_ascii`/`to_lower_ascii` and `eq_ignore_ascii_case`/
+  `starts_with_ignore_ascii_case`; non-ASCII bytes pass through unchanged.
 - `std/core/json` gains `json_text_or`, `json_int_or`, `json_bool_or` and
   `json_float_or`, value-or-default reads for configuration code.
 - `std/std/fs` gains `walk_files(root, max_depth)`, a sorted recursive file

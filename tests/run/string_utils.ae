@@ -115,6 +115,14 @@ fn main() {
     print(to_upper_ascii("straße"));
     print(to_lower_ascii("ÄÖÜ"));
 
+    // ASCII-only case folding: non-ASCII bytes are not folded.
+    print(eq_ignore_ascii_case("Hello", "hELLo"));
+    print(eq_ignore_ascii_case("abc", "ab"));
+    print(eq_ignore_ascii_case("Ä", "ä"));
+    print(starts_with_ignore_ascii_case("HTTP/1.1", "http/"));
+    print(starts_with_ignore_ascii_case("abc", "ABCD"));
+    print(starts_with_ignore_ascii_case("abc", "ab"));
+
     // The helpers compose: normalise whitespace, then indent the result.
     let normalised = collapse_whitespace("  alpha   beta\n gamma ");
     print(indent_lines(normalised, "| "));
