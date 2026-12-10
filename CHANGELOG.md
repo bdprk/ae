@@ -67,6 +67,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- `std/core/csv` `split_line`/`format_field` no longer trap on non-ASCII
+  text: bytes are copied one UTF-8 character at a time instead of one byte.
 - A closure declared in a function with more than sixteen surrounding
   bindings is no longer rejected with `closure parameter limit exceeded
   (16)`; the cap now counts only the closure's own parameters.
