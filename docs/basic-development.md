@@ -93,8 +93,8 @@ checkout at `agent/f5d-posix-uthreads`: the release compiler builds from
 source on all three and the quickstart (`ae new`, `run`, `test`, `build`,
 `fmt --check`, `vet`) passes. On `eva` the full workspace suite
 (`cargo test --workspace --locked`) passed together with execution 421,
-snapshots 6/6, corpus byte parity, interp parity 369/57/0 and the
-52-example two-backend gate. Verified along the way: the project
+snapshots 6/6, corpus byte parity, interp parity 369/57/0, the
+52-example two-backend gate, and the generated-C ASan/UBSan + leak sweeps. Verified along the way: the project
 quickstart, local path dependencies with a verified lockfile, multi-file
 modules, dev-only test dependencies, grep CLI and HTTP roundtrip, plus the
 test suites listed above. Known gaps beyond BDL (not blockers for basic
