@@ -10,4 +10,13 @@ fn main() {
     let words = Vec["a", "b", "a"];
     print(index_of(&words, "b"));
     print(count_value(&words, "a"));
+    print(sum_i64(&nums));
+    match min_i64(&nums) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print(0); }
+    }
+    match max_i64(&nums) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print(0); }
+    }
 }
