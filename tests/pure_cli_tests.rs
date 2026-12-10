@@ -120,6 +120,37 @@ fn ae_new_scaffolds_a_testable_package() {
 }
 
 #[test]
+fn ae_std_import_resolves_from_an_external_project() {
+    let dir = temp_dir("std-import");
+    let cache = dir.join("cache");
+    let pkg = dir.join("app");
+    let new = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("new")
+        .arg(&pkg)
+        .output()
+        .unwrap();
+    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    fs::write(
+        pkg.join("src/main.ae"),
+        "use \"std/core/string_utils.ae\";\nfn main() { print(pad_left(\"7\", 3, \"0\")); }\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .env("AE_CACHE", &cache)
+        .current_dir(&pkg)
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("007"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn ae_test_rejects_conflicting_pure_and_interp() {
     let dir = temp_dir("test-conflict");
     let source = dir.join("sample_test.ae");

@@ -188,7 +188,7 @@ declares `pub trait Iterator { fn next(&mut self) -> Option[i64]; }`; a concrete
 impl desugars `for value in it` to repeated `next` calls.
 
 ```ae
-use "../std/core/iter.ae";
+use "std/core/iter.ae";
 
 struct Countdown { at: i64 }
 
@@ -207,9 +207,11 @@ fn main() {
 }
 ```
 
-`use` paths are relative to the importing file; the compiler has no ambient std
-search path in 1.0. The path above assumes `std/` sits at the package root (the
-repository layout); a standalone package needs those std files reachable there.
+`use` paths are relative to the importing file. A `std/...` import additionally
+falls back to the standard library that ships with the compiler (or the
+directory named by `AE_STD`, which must contain `core/`), so a standalone
+package can write `use "std/core/iter.ae";` without copying std files. The
+repository layout also keeps `std/` at the checkout root for the examples.
 
 ## 5. Modules and packages
 

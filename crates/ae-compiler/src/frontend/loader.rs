@@ -52,13 +52,59 @@ impl PackageImports {
 
 fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &PackageImports) -> Result<PathBuf, FrontendError> {
     let Some(alias) = import.strip_prefix('@') else {
-        return Ok(file.parent().unwrap_or(Path::new(".")).join(import));
+        let relative = file.parent().unwrap_or(Path::new(".")).join(import);
+        // `use "std/..."` may name the standard library from any project: a
+        // file-relative import wins when it exists, then AE_STD or the
+        // installation layout (a `std/core` directory beside or above the
+        // compiler binary) supplies the root. Everything else stays
+        // file-relative, exactly as before.
+        if !relative.exists()
+            && let Some(rest) = import.strip_prefix("std/")
+        {
+            for root in standard_library_roots() {
+                let candidate = root.join(rest);
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
+        }
+        return Ok(relative);
     };
     if imports.is_empty() {
         return Ok(file.parent().unwrap_or(Path::new(".")).join(import));
     }
     imports.resolve(canonical, alias)
         .ok_or_else(|| FrontendError::Legacy(format!("{}: unknown package dependency '{alias}'", file.display())))
+}
+
+/// Standard-library roots, in lookup order: `AE_STD` (the directory that
+/// contains `core/`), then the install/repository layout discovered from the
+/// running compiler binary. A compiler shipped as `<prefix>/bin/ae` finds
+/// `<prefix>/std/core`; a checkout build under `_cache/...` finds `ae/std/core`.
+fn standard_library_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Some(dir) = std::env::var_os("AE_STD") {
+        let root = PathBuf::from(dir);
+        if root.join("core").is_dir() {
+            roots.push(root);
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut current = exe.parent().map(Path::to_path_buf);
+        for _ in 0..8 {
+            let Some(dir) = current else { break };
+            if dir.join("std/core").is_dir() {
+                roots.push(dir.join("std"));
+                break;
+            }
+            if dir.join("ae/std/core").is_dir() {
+                roots.push(dir.join("ae/std"));
+                break;
+            }
+            current = dir.parent().map(Path::to_path_buf);
+        }
+    }
+    roots
 }
 
 #[allow(dead_code, clippy::too_many_arguments)] // exercised by in-memory unit tests
