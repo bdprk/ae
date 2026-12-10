@@ -1,0 +1,9 @@
+// Window copies return an owned Vec[T], so their element must be Copy. A
+// string-vector element is a view and cannot be copied by value; the call is
+// rejected at the call site.
+use "std/core/vec_utils.ae";
+fn main() {
+    let words = Vec["a", "b"];
+    let part = subvec[string](&words, 0, 1);
+    print(len(part));
+}

@@ -23,6 +23,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/core/map_utils` gains `f64_key_or`, `str_key_or`, `has_i64`, `has_f64`,
   `has_str` and `sum_values_i64` (presence queries and a value sum over a
   borrowed map).
+- `std/core/string_utils` gains `is_whitespace_only`, `split_whitespace`,
+  `collapse_whitespace`, `indent_lines` and `center`; `pad_left`/`pad_right`
+  now keep the requested width when `fill` is more than one byte.
+- `std/core/vec_utils` gains `last_index_of`, `count_if` (predicate counting,
+  takes a closure or function directly), `skip_first` and `subvec` (window
+  copies).
+- `std/core/map_utils` gains `sum_values_f64` and `has_int_key`.
 - `abs`, `min`, `max` also accept `i64` arguments and return `i64`.
 - `vec[f64]` supports `sort` and `reverse` with a documented total order
   (numbers ascending, NaN last, -0.0 before +0.0).

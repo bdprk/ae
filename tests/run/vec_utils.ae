@@ -84,4 +84,34 @@ fn main() {
     print(arg_max[f64](&fs));
     print(arg_min[i64](&empty));
     print(arg_max[f64](&fempty));
+
+    // Reverse lookup, predicate counting and window copies.
+    print(last_index_of(&nums, 20));
+    print(last_index_of(&nums, 99));
+    print(last_index_of(&words, "a"));
+    let mixed = Vec[1, 2, 3, 4, 5, 6];
+    print(count_if[i64](&mixed, | n: i64 | -> bool { return n % 2 == 0; }));
+    let skipped = skip_first[i64](&nums, 2);
+    print(len(skipped));
+    print(skipped[0]);
+    print(skipped[1]);
+    let whole = skip_first[i64](&nums, -1);
+    print(len(whole));
+    let past = skip_first[i64](&nums, 99);
+    print(len(past));
+    let sub = subvec[i64](&nums, 1, 4);
+    print(len(sub));
+    print(sub[0]);
+    print(sub[2]);
+    let clamped = subvec[i64](&nums, -3, 99);
+    print(len(clamped));
+    let empty_sub = subvec[i64](&nums, 3, 1);
+    print(len(empty_sub));
+    let floats_sub = subvec[f64](&fs, 0, 2);
+    print(len(floats_sub));
+    print(floats_sub[1]);
+
+    // The helpers compose: take the tail of one vector, then search it.
+    let tail = skip_first[i64](&nums, 2);
+    print(last_index_of(&tail, 20));
 }

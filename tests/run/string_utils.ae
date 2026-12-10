@@ -58,4 +58,31 @@ fn main() {
     print(find_from("abc", "z", 0));
     print(find_from("abc", "a", 4));
     print(find_from("abc", "", 1));
+
+    // Whitespace splitting, blank detection, collapsing and line indenting.
+    print(is_whitespace_only("  \t\n"));
+    print(is_whitespace_only(""));
+    print(is_whitespace_only("  x  "));
+    let words = split_whitespace("  a\tbb\n ccc  ");
+    print(len(words));
+    print(words[0]);
+    print(words[1]);
+    print(words[2]);
+    let no_words = split_whitespace("   ");
+    print(len(no_words));
+    print("[" + collapse_whitespace("  a\tbb\n ccc  ") + "]");
+    print("[" + collapse_whitespace("   ") + "]");
+    print(indent_lines("a\nb", "> "));
+    print("[" + indent_lines("", "> ") + "]");
+    print("[" + center("hi", 6, ".") + "]");
+    print("[" + center("hi", 5, ".") + "]");
+    print("[" + center("hello", 3, ".") + "]");
+
+    // A multi-unit fill stays exact-width instead of overshooting.
+    print(len(pad_left("hi", 8, "ab")));
+    print("[" + pad_left("hi", 8, "ab") + "]");
+
+    // The helpers compose: normalise whitespace, then indent the result.
+    let normalised = collapse_whitespace("  alpha   beta\n gamma ");
+    print(indent_lines(normalised, "| "));
 }

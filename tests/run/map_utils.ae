@@ -43,4 +43,12 @@ fn main() {
     print(sum_values_i64(&ints));
     var empty_map = map_new();
     print(sum_values_i64(&empty_map));
+
+    // f64 value sums and i64-key presence.
+    floats["y"] = 2.0;
+    print(sum_values_f64(&floats));
+    var empty_f = f64map_new();
+    print(sum_values_f64(&empty_f));
+    print(has_int_key(&ikeys, 3));
+    print(has_int_key(&ikeys, 4));
 }
