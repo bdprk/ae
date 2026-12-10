@@ -440,6 +440,22 @@ pub(super) fn vector_statement_builtin<'a>(statement: &'a ae_syntax::statement::
         "insert" => "insert", "remove_at" => "remove_at",
         _ => return None,
     };
+    // Arity is a lowering diagnostic, not a route-shape concern: a wrong
+    // argument count must still reach the lowering so it can name the
+    // builtin and the expected count instead of failing the whole body off
+    // the resolved route.
+    let expected = match builtin {
+        "push" | "remove_at" => 2,
+        "pop" | "sort" | "reverse" => 1,
+        "swap" | "insert" => 3,
+        _ => unreachable!("vector builtin name"),
+    };
+    if arguments.len() != expected {
+        // Return the first argument when there is one: the route's push
+        // admission checks the pushed value's shape, and the receiver is the
+        // expression it can inspect without consuming the call.
+        return Some((builtin, arguments.first().unwrap_or(value)));
+    }
     // A struct field receiver (`push(r.cells, x)`): the lowering resolves the
     // field's declared type, so the gate only checks the shape.
     // A struct field chain receiver (`push(r.cells, x)`, `push(a.b.cells, x)`):

@@ -356,6 +356,13 @@ impl<'a> Parser<'a> {
         }
         if let Type::Vector(vec_id) = ty {
             let elem_ty = self.tables.ctx.vector_elem(vec_id);
+            // A moved vector is dead: storing into one of its elements must
+            // fail here, before the CFG move walk sees a disagreement.
+            if self.legacy_borrow.moved.contains(&slot) {
+                self.seek_scalar_offset(base.range.start);
+                return Err(moved_value_hint(self.binding_label(
+                    self.fail(&format!("cannot use '{root_name}' because it was moved")).with_code("E0102"), slot)));
+            }
 
             // A vector element store: overwriting a string element
             // releases the old one, so a live borrow blocks it

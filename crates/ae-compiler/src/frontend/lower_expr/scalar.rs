@@ -370,6 +370,13 @@ impl<'a> Parser<'a> {
             slots, base.range.start, index_name)?;
         self.seek_scalar_offset(base.range.end);
         let (line, column) = self.position();
+        // A moved vector is dead: reading one of its elements must fail here
+        // (the parser's single pass owns this verdict; the CFG walk only
+        // checks that the two agree).
+        if self.legacy_borrow.moved.contains(&slot) {
+            return Err(moved_value_hint(self.binding_label(
+                self.fail(&format!("cannot use '{index_name}' because it was moved")).with_code("E0102"), slot)));
+        }
         match ty {
             Type::ArrayOf(elem_id, len) => {
                 let elem_ty = self.tables.ctx.array_elem(elem_id);
