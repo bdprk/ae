@@ -13,6 +13,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   helpers.
 - `std/core/string_utils` gains `replace_first` and ASCII-only
   `to_upper_ascii`/`to_lower_ascii`; non-ASCII bytes pass through unchanged.
+- `std/core/json` gains `json_text_or`, `json_int_or`, `json_bool_or` and
+  `json_float_or`, value-or-default reads for configuration code.
 - `std/core/vec_utils` gains generic `index_of`, `contains_value` and
   `count_value` helpers over borrowed `Vec[T]` values, plus `sum_i64`,
   `min_i64` and `max_i64`.
