@@ -25,6 +25,20 @@ fn main() {
         Option::None => { print("none"); }
     }
 
+    // Reverse split: the last occurrence, a missing needle and empty needle.
+    match rsplit_once("a=b=c", "=") {
+        Option::Some(parts) => { print(parts.before); print(parts.after); }
+        Option::None => { print("none"); }
+    }
+    match rsplit_once("abc", "=") {
+        Option::Some(parts) => { print(parts.before); }
+        Option::None => { print("none"); }
+    }
+    match rsplit_once("abc", "") {
+        Option::Some(parts) => { print("[" + parts.before + "]"); print(parts.after); }
+        Option::None => { print("none"); }
+    }
+
     // Prefix/suffix stripping, including empty and missing needles.
     match strip_prefix("name=ae", "name=") {
         Option::Some(text) => { print(text); }
