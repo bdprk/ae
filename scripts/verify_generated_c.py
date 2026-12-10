@@ -155,7 +155,10 @@ def run():
             "max 3.0\n"
             "min nan 5.0\n"
             "min -0 -0.0\n"
-            "max -0 0.0"
+            "max -0 0.0\n"
+            "min i64 3\n"
+            "max i64 7\n"
+            "abs i64 9"
         ).encode("utf-8"), True),
         # vec[f64] (ADR-61): statistics over an owned float vector with the
         # math builtins; the move into `total` happens last and the accumulator
@@ -336,7 +339,7 @@ def run():
         ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
         # The string helpers build fresh owned results from borrowed views;
         # every intermediate concatenation frees.
-        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2", True),
+        ("tests/run/string_utils.ae", b"a+b+c\nabc\nba\nababab\n007\nx..\n2\n[hi  ]\n[  hi]", True),
     ]
     with tempfile.TemporaryDirectory(prefix="ae-c-verify-") as tmp:
         tmp = Path(tmp)
