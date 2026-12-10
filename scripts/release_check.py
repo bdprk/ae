@@ -75,12 +75,14 @@ def tail(text: str, lines: int = 12) -> str:
 
 
 def ae_version_json() -> dict[str, str]:
+    # The workspace also ships the ae-lsp binary, so pick the CLI explicitly
+    # instead of letting cargo guess between `ae` and `ae-lsp`.
     result = run_command(
-        ["cargo", "run", "--quiet", "--locked", "--", "version", "--json"]
+        ["cargo", "run", "--quiet", "--locked", "--bin", "ae", "--", "version", "--json"]
     )
     if result.returncode != 0:
         raise RuntimeError(
-            f"`cargo run -- version --json` failed:\n{tail(result.stderr)}"
+            f"`cargo run --bin ae -- version --json` failed:\n{tail(result.stderr)}"
         )
     try:
         payload = json.loads(result.stdout)
