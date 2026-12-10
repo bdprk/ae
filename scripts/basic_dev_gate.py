@@ -88,6 +88,21 @@ def main() -> int:
         assert "007" in out, out
         print("PASS std/ import resolves from an external project")
 
+        # 2b. Multi-file module import inside a project.
+        run(work, ae, "new", "modapp", env=env)
+        modapp = work / "modapp"
+        (modapp / "src/util.ae").write_text(
+            "pub fn twice(x: i64) -> i64 {\n    return x * 2;\n}\n",
+            encoding="utf-8",
+        )
+        (modapp / "src/main.ae").write_text(
+            'use "util.ae";\nfn main() { print(twice(21)); }\n',
+            encoding="utf-8",
+        )
+        out = run(modapp, ae, "run", env=env).stdout
+        assert "42" in out, out
+        print("PASS multi-file module import")
+
         # 3. Local path dependency + lock + offline build.
         run(work, ae, "new", "calc", env=env)
         (work / "calc/src/lib.ae").write_text(
