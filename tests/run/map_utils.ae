@@ -44,6 +44,25 @@ fn main() {
     var empty_map = map_new();
     print(sum_values_i64(&empty_map));
 
+    // Min/max value over a borrowed map, including negatives and the empty case.
+    ints["c"] = -4;
+    match min_value_i64(&ints) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match max_value_i64(&ints) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match min_value_i64(&empty_map) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match max_value_i64(&empty_map) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+
     // f64 value sums and i64-key presence.
     floats["y"] = 2.0;
     print(sum_values_f64(&floats));

@@ -65,18 +65,49 @@ pub fn has_str(m: &Map[string, string], key: &string) -> bool {
     return map_has(m, key);
 }
 
-/// The sum of every value in a string-keyed i64 map (0 for an empty map).
-/// `keys` yields the map's deterministic iteration order.
-pub fn sum_values_i64(m: &Map[string, i64]) -> i64 {
-    var total = 0;
+// Which aggregate a value scan computes. A typed enum keeps the mode
+// explicit instead of passing a boolean (docs/code-style.md).
+enum ValueScan { Total, Least, Greatest }
+
+// One pass over a string-keyed i64 map, shared by the sum and min/max
+// wrappers. `keys` yields the map's deterministic iteration order.
+fn scan_values_i64(m: &Map[string, i64], mode: ValueScan) -> Option[i64] {
     let ks = keys(m);
+    var acc = 0;
+    var seen = 0;
     for k in ks {
         match map_get(m, k) {
-            IntResult::Ok(value) => { total += value; }
+            IntResult::Ok(value) => {
+                match mode {
+                    ValueScan::Total => { acc += value; }
+                    ValueScan::Least => { if seen == 0 || value < acc { acc = value; } }
+                    ValueScan::Greatest => { if seen == 0 || value > acc { acc = value; } }
+                }
+                seen += 1;
+            }
             IntResult::Err(_) => {}
         }
     }
-    return total;
+    if seen == 0 { return Option[i64]::None; }
+    return Option[i64]::Some(acc);
+}
+
+/// The sum of every value in a string-keyed i64 map (0 for an empty map).
+pub fn sum_values_i64(m: &Map[string, i64]) -> i64 {
+    match scan_values_i64(m, ValueScan::Total) {
+        Option::Some(value) => { return value; }
+        Option::None => { return 0; }
+    }
+}
+
+/// The smallest value in a string-keyed i64 map, or None when it is empty.
+pub fn min_value_i64(m: &Map[string, i64]) -> Option[i64] {
+    return scan_values_i64(m, ValueScan::Least);
+}
+
+/// The largest value in a string-keyed i64 map, or None when it is empty.
+pub fn max_value_i64(m: &Map[string, i64]) -> Option[i64] {
+    return scan_values_i64(m, ValueScan::Greatest);
 }
 
 /// The sum of every value in a string-keyed f64 map (0.0 for an empty map).
