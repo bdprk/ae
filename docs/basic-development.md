@@ -84,6 +84,14 @@ internal errors, missing tools, or performance regressions.
 - Correctness work must not change generated code for benchmark programs;
   performance changes need a fresh interleaved run recorded in the report.
 
+## One-command gate
+
+`python3 scripts/basic_dev_gate.py --ae <path-to-ae>` runs the whole quickstart
+on a disposable workspace: version, `ae new`, run, test, build + artifact
+execution, `fmt --check`, `vet`, a `std/` import from an external project, and
+a local path dependency with lockfile + offline check. It prints one PASS line
+per step and `basic-dev: ok`, or exits non-zero with the failing command.
+
 ## Current status (2026-12-10)
 
 All seven requirements are green on Windows x86-64, on Linux x86-64
