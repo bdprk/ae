@@ -1,0 +1,10 @@
+use "../std/std/str_prefix_lines.ae";
+use "../std/std/str_dedent.ae";
+
+fn main() {
+    let orig = "hello\nworld";
+    let quoted = prefix_lines(orig, "> ");
+    assert(quoted == "> hello\n> world");
+    assert(dedent_prefix(quoted, "> ") == orig);
+    print("str_prefix_lines ok");
+}
