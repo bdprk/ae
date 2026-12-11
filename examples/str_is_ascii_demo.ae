@@ -1,0 +1,9 @@
+use "../std/std/str_is_ascii.ae";
+
+fn main() {
+    assert(is_ascii_only("hello\n\t123"));
+    assert(!is_ascii_only("你好"));
+    assert(is_printable_ascii("Hello, AE 1.0!"));
+    assert(!is_printable_ascii("line1\nline2"));
+    print("str_is_ascii ok");
+}
