@@ -1,0 +1,15 @@
+use "../std/std/vec_ops.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 3);
+    push(xs, 7);
+    push(xs, 3);
+    push(xs, 9);
+    assert(vec_index_of_i64(&xs, 7) == 1);
+    assert(vec_index_of_i64(&xs, 99) == -1);
+    assert(vec_contains_i64(&xs, 9));
+    assert(!vec_contains_i64(&xs, 4));
+    assert(vec_count_i64(&xs, 3) == 2);
+    print("vec_ops ok");
+}

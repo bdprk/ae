@@ -1,0 +1,33 @@
+// std/std/vec_ops.ae
+// Pure search and frequency helpers over `vec` of `i64`.
+
+/// Return the 0-based index of the first occurrence of `target` in `xs`, or `-1`.
+#[stable]
+pub fn vec_index_of_i64(xs: &vec, target: i64) -> i64 {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Return `true` if `target` appears in `xs`.
+#[stable]
+pub fn vec_contains_i64(xs: &vec, target: i64) -> bool {
+    return vec_index_of_i64(xs, target) >= 0;
+}
+
+/// Count how many times `target` appears in `xs`.
+#[stable]
+pub fn vec_count_i64(xs: &vec, target: i64) -> i64 {
+    let n = len(xs);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
