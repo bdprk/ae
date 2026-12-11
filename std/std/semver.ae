@@ -1,0 +1,67 @@
+// std/std/semver.ae
+// Pure Semantic Versioning (`MAJOR.MINOR.PATCH`) parser and comparator.
+
+#[derive(Copy)]
+pub struct SemVer {
+    major: i64,
+    minor: i64,
+    patch: i64,
+}
+
+/// Compare two `SemVer` values: returns `-1` if `a < b`, `0` if equal, `1` if `a > b`.
+#[stable]
+pub fn semver_cmp(a: SemVer, b: SemVer) -> i64 {
+    if a.major != b.major {
+        if a.major < b.major { return -1; }
+        return 1;
+    }
+    if a.minor != b.minor {
+        if a.minor < b.minor { return -1; }
+        return 1;
+    }
+    if a.patch != b.patch {
+        if a.patch < b.patch { return -1; }
+        return 1;
+    }
+    return 0;
+}
+
+/// Parse a non-negative base-10 integer string, returning `-1` on invalid input.
+fn parse_nonneg(s: &string) -> i64 {
+    let n = len(s);
+    if n == 0 { return -1; }
+    match parse_int(s) {
+        IntResult::Ok(v) => {
+            if v < 0 { return -1; }
+            return v;
+        }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Parse `"MAJOR.MINOR.PATCH"` (optional leading `v`) into `SemVer`.
+/// Returns `SemVer { major: -1, minor: -1, patch: -1 }` on malformed input.
+#[stable]
+pub fn semver_parse(text: &string) -> SemVer {
+    var s = to_string(trim(text));
+    if starts_with(s, "v") || starts_with(s, "V") {
+        s = to_string(slice(s, 1, len(s)));
+    }
+    let parts = split(s, ".");
+    if len(parts) != 3 {
+        return SemVer { major: -1, minor: -1, patch: -1 };
+    }
+    let maj = parse_nonneg(parts[0]);
+    let mn = parse_nonneg(parts[1]);
+    let pat = parse_nonneg(parts[2]);
+    if maj < 0 || mn < 0 || pat < 0 {
+        return SemVer { major: -1, minor: -1, patch: -1 };
+    }
+    return SemVer { major: maj, minor: mn, patch: pat };
+}
+
+/// Return `true` if `v` is a valid parsed `SemVer`.
+#[stable]
+pub fn semver_valid(v: SemVer) -> bool {
+    return v.major >= 0 && v.minor >= 0 && v.patch >= 0;
+}
