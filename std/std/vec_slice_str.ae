@@ -1,0 +1,32 @@
+// std/std/vec_slice_str.ae
+// Pure `take` and `skip` slicing helpers over `vec[string]`.
+
+/// Return a new `vec[string]` containing the first `count` elements of `xs`.
+#[stable]
+pub fn str_vec_take(xs: &vec[string], count: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var limit = count;
+    let n = len(xs);
+    if limit > n { limit = n; }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, to_string(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` containing elements of `xs` after skipping `count`.
+#[stable]
+pub fn str_vec_skip(xs: &vec[string], count: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var start = count;
+    if start < 0 { start = 0; }
+    let n = len(xs);
+    var i = start;
+    while i < n {
+        push(out, to_string(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
