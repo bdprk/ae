@@ -1,0 +1,14 @@
+use "../std/std/str_unique.ae";
+
+fn main() {
+    var xs: Vec[string] = Vec[];
+    push(xs, "a");
+    push(xs, "b");
+    push(xs, "a");
+    push(xs, "c");
+    push(xs, "b");
+    let uniq = str_vec_unique(&xs);
+    assert(len(uniq) == 3);
+    assert(uniq[0] == "a" && uniq[1] == "b" && uniq[2] == "c");
+    print("str_unique ok");
+}
