@@ -1,0 +1,11 @@
+use "../std/std/ini.ae";
+
+fn main() {
+    let cfg = "; global\napp = ae\n[server]\nhost = 0.0.0.0\nport = 8080\n[db]\nport = 5432\n";
+    assert(ini_get_or(cfg, "", "app", "none") == "ae");
+    assert(ini_get_or(cfg, "server", "host", "none") == "0.0.0.0");
+    assert(ini_get_or(cfg, "server", "port", "0") == "8080");
+    assert(ini_get_or(cfg, "db", "port", "0") == "5432");
+    assert(ini_get_or(cfg, "db", "missing", "fallback") == "fallback");
+    print("ini ok");
+}

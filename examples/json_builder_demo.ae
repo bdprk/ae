@@ -1,0 +1,11 @@
+use "../std/std/json_builder.ae";
+
+fn main() {
+    assert(json_quote("a\"b\\c\nd") == "\"a\\\"b\\\\c\\nd\"");
+    var fields: Vec[string] = Vec[];
+    push(fields, json_kv_str("name", "ae"));
+    push(fields, json_kv_bool("fast", true));
+    let obj = json_object(&fields);
+    assert(obj == "{\"name\":\"ae\",\"fast\":true}");
+    print("json_builder ok");
+}
