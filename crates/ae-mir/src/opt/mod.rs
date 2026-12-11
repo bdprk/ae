@@ -107,28 +107,30 @@ pub fn optimize_body(body: &mut Body) -> OptStats {
             changed = true;
         }
 
-        let cond_threaded = thread_conditional_jumps_pass(body);
-        if cond_threaded > 0 {
-            total.jumps_threaded += cond_threaded;
-            changed = true;
-        }
+        if body.basic_blocks.len() > 1 {
+            let cond_threaded = thread_conditional_jumps_pass(body);
+            if cond_threaded > 0 {
+                total.jumps_threaded += cond_threaded;
+                changed = true;
+            }
 
-        let threaded = compress_goto_chains(body);
-        if threaded > 0 {
-            total.jumps_threaded += threaded;
-            changed = true;
-        }
+            let threaded = compress_goto_chains(body);
+            if threaded > 0 {
+                total.jumps_threaded += threaded;
+                changed = true;
+            }
 
-        let switches = simplify_switches(body);
-        if switches > 0 {
-            total.switches_simplified += switches;
-            changed = true;
-        }
+            let switches = simplify_switches(body);
+            if switches > 0 {
+                total.switches_simplified += switches;
+                changed = true;
+            }
 
-        let pruned = prune_unreachable_blocks(body);
-        if pruned > 0 {
-            total.blocks_pruned += pruned;
-            changed = true;
+            let pruned = prune_unreachable_blocks(body);
+            if pruned > 0 {
+                total.blocks_pruned += pruned;
+                changed = true;
+            }
         }
 
         if !changed {
