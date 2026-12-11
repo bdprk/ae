@@ -1,0 +1,10 @@
+use "../std/std/vec_range_i64.ae";
+
+fn main() {
+    let r = vec_range_i64(3, 7);
+    assert(len(r) == 4 && r[0] == 3 && r[3] == 6);
+    let rep = vec_repeat_i64(9, 3);
+    assert(len(rep) == 3 && rep[0] == 9 && rep[2] == 9);
+    assert(len(vec_range_i64(5, 5)) == 0);
+    print("vec_range_i64 ok");
+}
