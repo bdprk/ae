@@ -77,3 +77,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_split_kv.ae` | `kv_key`, `kv_val` | `examples/str_split_kv_demo.ae` |
 | `std/std/str_digits.ae` | `extract_digits` | `examples/str_digits_demo.ae` |
 | `std/std/math_lerp.ae` | `sign_i64`, `lerp_i64` | `examples/math_lerp_demo.ae` |
+| `std/std/str_tabs.ae` | `expand_tabs` | `examples/str_tabs_demo.ae` |

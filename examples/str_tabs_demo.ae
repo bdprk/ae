@@ -1,0 +1,8 @@
+use "../std/std/str_tabs.ae";
+
+fn main() {
+    assert(expand_tabs("a\tb", 2) == "a  b");
+    assert(expand_tabs("\tx", 4) == "    x");
+    assert(expand_tabs("no_tabs", 4) == "no_tabs");
+    print("str_tabs ok");
+}
