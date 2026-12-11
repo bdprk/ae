@@ -62,3 +62,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/color_rgb.ae` | `Rgb`, `rgb_new`, `rgb_to_hex`, `rgb_luminance` | `examples/color_rgb_demo.ae` |
 | `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |
 | `std/std/fmt_num.ae` | `format_thousands`, `format_pct` | `examples/fmt_num_demo.ae` |
+| `std/std/vec_ops.ae` | `vec_index_of_i64`, `vec_contains_i64`, `vec_count_i64` | `examples/vec_ops_demo.ae` |
