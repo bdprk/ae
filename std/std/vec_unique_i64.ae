@@ -1,0 +1,35 @@
+// std/std/vec_unique_i64.ae
+// Pure deduplication helpers over `vec` of `i64` (`vec_dedup_adjacent_i64`, `vec_unique_i64`).
+
+use "./vec_ops.ae";
+
+/// Return a new vector with consecutive duplicate elements collapsed.
+#[stable]
+pub fn vec_dedup_adjacent_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if i == 0 || xs[i] != xs[i - 1] {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector preserving first-occurrence order with all duplicates removed.
+#[stable]
+pub fn vec_unique_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        let v = xs[i];
+        if !vec_contains_i64(&out, v) {
+            push(out, v);
+        }
+        i = i + 1;
+    }
+    return out;
+}
