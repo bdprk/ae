@@ -1,0 +1,32 @@
+// std/std/math_seq.ae
+// Pure iterative integer sequence helpers (`fib_i64`, `factorial_i64`).
+
+/// Return the `n`-th Fibonacci number (`fib_i64(0) == 0`, `fib_i64(1) == 1`).
+#[stable]
+pub fn fib_i64(n: i64) -> i64 {
+    if n <= 0 { return 0; }
+    if n == 1 { return 1; }
+    var a: i64 = 0;
+    var b: i64 = 1;
+    var i: i64 = 2;
+    while i <= n {
+        let next = a + b;
+        a = b;
+        b = next;
+        i = i + 1;
+    }
+    return b;
+}
+
+/// Return `n!` for `0 <= n <= 20` (`1` for `n <= 1`).
+#[stable]
+pub fn factorial_i64(n: i64) -> i64 {
+    if n <= 1 { return 1; }
+    var acc: i64 = 1;
+    var i: i64 = 2;
+    while i <= n {
+        acc = acc * i;
+        i = i + 1;
+    }
+    return acc;
+}

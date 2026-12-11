@@ -124,3 +124,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/math_median3.ae` | `median3_i64`, `in_range_i64` | `examples/math_median3_demo.ae` |
 | `std/std/math_isqrt.ae` | `isqrt_i64` | `examples/math_isqrt_demo.ae` |
 | `std/std/math_prime.ae` | `is_prime_i64` | `examples/math_prime_demo.ae` |
+| `std/std/math_seq.ae` | `fib_i64`, `factorial_i64` | `examples/math_seq_demo.ae` |
