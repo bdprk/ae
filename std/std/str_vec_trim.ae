@@ -1,0 +1,15 @@
+// std/std/str_vec_trim.ae
+// Pure batch trimming helper (`str_vec_trim_all`) over `vec[string]`.
+
+/// Return a new `vec[string]` with leading and trailing whitespace trimmed from every element.
+#[stable]
+pub fn str_vec_trim_all(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, to_string(trim(xs[i])));
+        i = i + 1;
+    }
+    return out;
+}
