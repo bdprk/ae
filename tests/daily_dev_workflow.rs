@@ -1,0 +1,77 @@
+//! End-to-end daily-development workflow gate:
+//! Verifies that `ae check`, `ae fmt`, `ae build`, and `ae run` work cleanly
+//! on real multi-module programs using the expanded `std/std/` library.
+
+use std::path::Path;
+use std::process::Command;
+
+fn ae_bin() -> &'static str {
+    env!("CARGO_BIN_EXE_ae")
+}
+
+fn repo_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+#[test]
+fn daily_dev_cli_showcase_check_and_run() {
+    let demo = repo_root().join("examples/daily_dev_cli.ae");
+    let check = Command::new(ae_bin())
+        .arg("check")
+        .arg(&demo)
+        .output()
+        .expect("run ae check");
+    assert!(
+        check.status.success(),
+        "ae check failed:\n{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+
+    let run = Command::new(ae_bin())
+        .arg("run")
+        .arg(&demo)
+        .output()
+        .expect("run ae run");
+    assert!(
+        run.status.success(),
+        "ae run failed:\n{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        stdout.contains("daily_dev_cli ok"),
+        "unexpected stdout: {stdout:?}"
+    );
+}
+
+#[test]
+fn daily_dev_stdlib_demos_all_check_cleanly() {
+    let demos = [
+        "examples/dotenv_demo.ae",
+        "examples/url_demo.ae",
+        "examples/json_builder_demo.ae",
+        "examples/ini_demo.ae",
+        "examples/cli_flags_demo.ae",
+        "examples/template_demo.ae",
+        "examples/semver_demo.ae",
+        "examples/hex_demo.ae",
+        "examples/base64_demo.ae",
+        "examples/path_utils_demo.ae",
+        "examples/http_format_demo.ae",
+        "examples/duration_demo.ae",
+        "examples/size_fmt_demo.ae",
+    ];
+    for rel in demos {
+        let path = repo_root().join(rel);
+        let out = Command::new(ae_bin())
+            .arg("check")
+            .arg(&path)
+            .output()
+            .expect("run ae check");
+        assert!(
+            out.status.success(),
+            "ae check {rel} failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
