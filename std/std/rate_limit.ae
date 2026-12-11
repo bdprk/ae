@@ -1,0 +1,58 @@
+// std/std/rate_limit.ae
+// Pure deterministic token-bucket rate limiter for API clients and services.
+
+#[derive(Copy)]
+pub struct TokenBucket {
+    capacity: i64,
+    tokens: i64,
+    refill_per_sec: i64,
+    last_ms: i64,
+}
+
+/// Create a full token bucket at timestamp `ts_ms`.
+#[stable]
+pub fn bucket_new(capacity: i64, refill_per_sec: i64, ts_ms: i64) -> TokenBucket {
+    return TokenBucket {
+        capacity: capacity,
+        tokens: capacity,
+        refill_per_sec: refill_per_sec,
+        last_ms: ts_ms,
+    };
+}
+
+/// Refill tokens based on elapsed time since `last_ms`.
+#[stable]
+pub fn bucket_refill(b: TokenBucket, ts_ms: i64) -> TokenBucket {
+    if ts_ms <= b.last_ms { return b; }
+    let elapsed_ms = ts_ms - b.last_ms;
+    let added = (elapsed_ms * b.refill_per_sec) / 1000;
+    if added <= 0 { return b; }
+    var next_tokens = b.tokens + added;
+    if next_tokens > b.capacity { next_tokens = b.capacity; }
+    return TokenBucket {
+        capacity: b.capacity,
+        tokens: next_tokens,
+        refill_per_sec: b.refill_per_sec,
+        last_ms: ts_ms,
+    };
+}
+
+/// Return `true` if `b` has at least `cost` tokens available at `ts_ms`.
+#[stable]
+pub fn bucket_can_take(b: TokenBucket, cost: i64, ts_ms: i64) -> bool {
+    let cur = bucket_refill(b, ts_ms);
+    return cur.tokens >= cost;
+}
+
+/// Consume `cost` tokens at `ts_ms` if available, returning the updated bucket.
+#[stable]
+pub fn bucket_take(b: TokenBucket, cost: i64, ts_ms: i64) -> TokenBucket {
+    let cur = bucket_refill(b, ts_ms);
+    if cur.tokens < cost { return cur; }
+    return TokenBucket {
+        capacity: cur.capacity,
+        tokens: cur.tokens - cost,
+        refill_per_sec: cur.refill_per_sec,
+        last_ms: cur.last_ms,
+    };
+}

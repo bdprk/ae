@@ -74,6 +74,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/sort_i64_demo.ae",
         "examples/progress_bar_demo.ae",
         "examples/retry_backoff_demo.ae",
+        "examples/rate_limit_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
