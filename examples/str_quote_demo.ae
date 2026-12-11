@@ -1,0 +1,9 @@
+use "../std/std/str_quote.ae";
+
+fn main() {
+    assert(quote_double("ae") == "\"ae\"");
+    assert(unquote_matching("\"ae\"") == "ae");
+    assert(unquote_matching("'ae'") == "ae");
+    assert(unquote_matching("ae") == "ae");
+    print("str_quote ok");
+}

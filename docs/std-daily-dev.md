@@ -79,3 +79,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/math_lerp.ae` | `sign_i64`, `lerp_i64` | `examples/math_lerp_demo.ae` |
 | `std/std/str_tabs.ae` | `expand_tabs` | `examples/str_tabs_demo.ae` |
 | `std/std/env_port.ae` | `is_valid_port`, `parse_port_or` | `examples/env_port_demo.ae` |
+| `std/std/str_quote.ae` | `quote_double`, `unquote_matching` | `examples/str_quote_demo.ae` |
