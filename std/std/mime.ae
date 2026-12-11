@@ -1,0 +1,22 @@
+// std/std/mime.ae
+// Pure file-extension to MIME Content-Type lookup for HTTP servers and APIs.
+
+use "./path_utils.ae";
+
+/// Return the standard MIME Content-Type for `path` based on its extension,
+/// defaulting to `"application/octet-stream"`.
+#[stable]
+pub fn mime_from_path(path: &string) -> string {
+    let ext = path_ext(path);
+    if ext == "html" || ext == "htm" { return "text/html; charset=utf-8"; }
+    if ext == "css" { return "text/css; charset=utf-8"; }
+    if ext == "js" || ext == "mjs" { return "application/javascript; charset=utf-8"; }
+    if ext == "json" { return "application/json; charset=utf-8"; }
+    if ext == "txt" || ext == "md" || ext == "ae" { return "text/plain; charset=utf-8"; }
+    if ext == "csv" { return "text/csv; charset=utf-8"; }
+    if ext == "svg" { return "image/svg+xml"; }
+    if ext == "png" { return "image/png"; }
+    if ext == "jpg" || ext == "jpeg" { return "image/jpeg"; }
+    if ext == "wasm" { return "application/wasm"; }
+    return "application/octet-stream";
+}
