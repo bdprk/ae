@@ -1,0 +1,57 @@
+// std/std/math_utils.ae
+// Everyday integer arithmetic helpers (`abs`, `clamp`, `gcd`, `lcm`, `pow`).
+
+/// Absolute value of `x`.
+#[stable]
+pub fn abs_i64(x: i64) -> i64 {
+    if x < 0 { return -x; }
+    return x;
+}
+
+/// Clamp `x` into `[lo, hi]`.
+#[stable]
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    return x;
+}
+
+/// Greatest common divisor (non-negative).
+#[stable]
+pub fn gcd_i64(a: i64, b: i64) -> i64 {
+    var x = abs_i64(a);
+    var y = abs_i64(b);
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    return x;
+}
+
+/// Least common multiple (returns `0` if either operand is `0`).
+#[stable]
+pub fn lcm_i64(a: i64, b: i64) -> i64 {
+    if a == 0 || b == 0 { return 0; }
+    let g = gcd_i64(a, b);
+    return abs_i64((a / g) * b);
+}
+
+/// Non-negative integer exponentiation (`base^power`, `power >= 0`).
+#[stable]
+pub fn pow_i64(base: i64, power: i64) -> i64 {
+    if power <= 0 { return 1; }
+    var result: i64 = 1;
+    var b = base;
+    var e = power;
+    while e > 0 {
+        if e % 2 == 1 {
+            result = result * b;
+        }
+        e = e / 2;
+        if e > 0 {
+            b = b * b;
+        }
+    }
+    return result;
+}
