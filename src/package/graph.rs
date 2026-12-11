@@ -21,7 +21,7 @@ pub(crate) fn update_lock(manifest: &Path) -> Result<(), String> {
             }
         }
     };
-    let tracked = ae_compiler::frontend::compile_path_tracked_with_imports(&path, &imports)?;
+    let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(&path, &imports)?;
     let contents = lock.render(&tracked.units)?;
     let parent = lock.path.parent().filter(|path| !path.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let temporary = crate::TempDir::create(parent)?;

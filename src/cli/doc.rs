@@ -1,7 +1,5 @@
 use std::{env, fs, path::Path, process::Command};
 
-use ae_compiler::frontend;
-
 use super::{build_c, Failure, TempDir};
 
 /// Renders doc comments as Markdown: one section per block, headed by the
@@ -34,13 +32,17 @@ pub(crate) fn doc_test(path: &Path, source: &str) -> Result<u8, Failure> {
         println!("{}: no doc examples", path.display());
         return Ok(0);
     }
+    let config = ae_compiler::ae_codegen_c::EmitConfig {
+        target: ae_compiler::ae_layout::TargetSpec::host(),
+        emit_main_wrapper: true,
+    };
     let mut failures = 0;
     for example in &examples {
         let directory = TempDir::create(&env::temp_dir())?;
         let file = directory.0.join("doc-example.ae");
         let outcome = fs::write(&file, &example.source)
             .map_err(|error| format!("{}: {error}", file.display()))
-            .and_then(|()| frontend::compile_path(&file))
+            .and_then(|()| ae_compiler::compile_path_pure_mir_to_c(&file, &config))
             .and_then(|c| build_c(&c, &directory.0, false, false, false, None))
             .and_then(|exe| Command::new(&exe).output()
                 .map_err(|error| format!("cannot start doc example: {error}")));
