@@ -55,3 +55,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/mask_secret.ae` | `mask_secret` | `examples/mask_secret_demo.ae` |
 | `std/std/env_bool.ae` | `parse_bool_or` | `examples/env_bool_demo.ae` |
 | `std/std/str_case.ae` | `to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`, `kebab_to_snake` | `examples/str_case_demo.ae` |
+| `std/std/text_join.ae` | `join_with`, `join_lines` | `examples/text_join_demo.ae` |
