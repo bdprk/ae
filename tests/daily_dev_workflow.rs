@@ -96,6 +96,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/env_bool_demo.ae",
         "examples/str_case_demo.ae",
         "examples/text_join_demo.ae",
+        "examples/str_repeat_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
