@@ -1,0 +1,30 @@
+// std/std/query_builder.ae
+// Pure percent-encoded URL query-string builder.
+
+use "./percent_enc.ae";
+
+/// Append `key=val` (RFC 3986 percent-encoded) to `existing` query string.
+#[stable]
+pub fn query_append(existing: &string, key: &string, value: &string) -> string {
+    var out = to_string(existing);
+    if len(out) > 0 {
+        out += "&";
+    }
+    out += url_encode_component(key);
+    out += "=";
+    out += url_encode_component(value);
+    return out;
+}
+
+/// Attach `query` to `base_url` with `?` (or `&` if `base_url` already has `?`).
+#[stable]
+pub fn url_with_query(base_url: &string, query: &string) -> string {
+    if len(query) == 0 { return to_string(base_url); }
+    var out = to_string(base_url);
+    match find(base_url, "?") {
+        IntResult::Ok(_) => { out += "&"; }
+        IntResult::Err(_) => { out += "?"; }
+    }
+    out += to_string(query);
+    return out;
+}
