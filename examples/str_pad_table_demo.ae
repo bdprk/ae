@@ -1,0 +1,10 @@
+use "../std/std/str_pad_table.ae";
+
+fn main() {
+    var row: Vec[string] = Vec[];
+    push(row, "id");
+    push(row, "name");
+    push(row, "ok");
+    assert(format_table_row(&row, 4) == "id   | name | ok  ");
+    print("str_pad_table ok");
+}
