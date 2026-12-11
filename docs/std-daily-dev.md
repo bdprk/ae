@@ -33,3 +33,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
 | `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64` | `examples/sort_i64_demo.ae` |
 | `std/std/progress_bar.ae` | `format_progress_bar` | `examples/progress_bar_demo.ae` |
+| `std/std/retry_backoff.ae` | `backoff_ms`, `should_retry` | `examples/retry_backoff_demo.ae` |

@@ -1,0 +1,26 @@
+// std/std/retry_backoff.ae
+// Pure capped exponential backoff delay calculator for network/API/DB clients.
+
+/// Compute capped exponential backoff delay in milliseconds:
+/// `min(base_ms * 2^attempt, max_ms)` for `attempt >= 0`.
+#[stable]
+pub fn backoff_ms(attempt: i64, base_ms: i64, max_ms: i64) -> i64 {
+    if base_ms <= 0 || max_ms <= 0 { return 0; }
+    var delay = base_ms;
+    var i: i64 = 0;
+    while i < attempt && delay < max_ms {
+        delay = delay * 2;
+        if delay > max_ms {
+            return max_ms;
+        }
+        i = i + 1;
+    }
+    if delay > max_ms { return max_ms; }
+    return delay;
+}
+
+/// Return `true` if `attempt` is still within `max_attempts`.
+#[stable]
+pub fn should_retry(attempt: i64, max_attempts: i64) -> bool {
+    return attempt >= 0 && attempt < max_attempts;
+}

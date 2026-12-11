@@ -1,0 +1,12 @@
+use "../std/std/retry_backoff.ae";
+
+fn main() {
+    assert(backoff_ms(0, 100, 5000) == 100);
+    assert(backoff_ms(1, 100, 5000) == 200);
+    assert(backoff_ms(2, 100, 5000) == 400);
+    assert(backoff_ms(10, 100, 5000) == 5000);
+    assert(should_retry(0, 3));
+    assert(should_retry(2, 3));
+    assert(!should_retry(3, 3));
+    print("retry_backoff ok");
+}
