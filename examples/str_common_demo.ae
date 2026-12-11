@@ -1,0 +1,9 @@
+use "../std/std/str_common.ae";
+
+fn main() {
+    assert(common_prefix("src/cli/run.rs", "src/cli/doc.rs") == "src/cli/");
+    assert(common_prefix("abc", "xyz") == "");
+    assert(common_suffix("test_alpha.ae", "test_beta.ae") == "a.ae");
+    assert(common_suffix("foo", "bar") == "");
+    print("str_common ok");
+}
