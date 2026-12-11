@@ -1,0 +1,52 @@
+// std/std/date_iso.ae
+// Pure ISO-8601 (`YYYY-MM-DD`) calendar date validator and leap-year helpers.
+
+/// Return `true` if `year` is a Gregorian leap year.
+#[stable]
+pub fn is_leap_year(year: i64) -> bool {
+    return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
+}
+
+/// Return the number of days in `month` (`1..12`) of `year`, or `0` if invalid.
+#[stable]
+pub fn days_in_month(year: i64, month: i64) -> i64 {
+    if month == 1 || month == 3 || month == 5 || month == 7 || month == 8 || month == 10 || month == 12 {
+        return 31;
+    }
+    if month == 4 || month == 6 || month == 9 || month == 11 {
+        return 30;
+    }
+    if month == 2 {
+        if is_leap_year(year) { return 29; }
+        return 28;
+    }
+    return 0;
+}
+
+/// Return `true` if `s` is a valid `YYYY-MM-DD` Gregorian calendar date.
+#[stable]
+pub fn is_valid_iso_date(s: &string) -> bool {
+    let raw = bytes(s);
+    if len(raw) != 10 { return false; }
+    if raw[4] != 45 || raw[7] != 45 { return false; }
+    let yr = parse_int(slice(s, 0, 4));
+    let mo = parse_int(slice(s, 5, 7));
+    let dy = parse_int(slice(s, 8, 10));
+    match yr {
+        IntResult::Ok(y) => {
+            match mo {
+                IntResult::Ok(m) => {
+                    match dy {
+                        IntResult::Ok(d) => {
+                            let max_d = days_in_month(y, m);
+                            return max_d > 0 && d >= 1 && d <= max_d;
+                        }
+                        IntResult::Err(_) => { return false; }
+                    }
+                }
+                IntResult::Err(_) => { return false; }
+            }
+        }
+        IntResult::Err(_) => { return false; }
+    }
+}
