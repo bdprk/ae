@@ -1,0 +1,8 @@
+use "../std/std/str_lines_filter.ae";
+
+fn main() {
+    let logs = "[INFO] ok\n\n[ERROR] timeout\n[INFO] retry\n[ERROR] refused\n";
+    assert(count_non_empty_lines(logs) == 4);
+    assert(filter_lines_containing(logs, "[ERROR]") == "[ERROR] timeout\n[ERROR] refused");
+    print("str_lines_filter ok");
+}
