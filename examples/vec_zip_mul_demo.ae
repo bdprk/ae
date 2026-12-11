@@ -1,0 +1,15 @@
+use "../std/std/vec_zip_mul.ae";
+
+fn main() {
+    var a: Vec[i64] = Vec[];
+    push(a, 2);
+    push(a, 3);
+    push(a, 4);
+    var b: Vec[i64] = Vec[];
+    push(b, 5);
+    push(b, 6);
+    push(b, 7);
+    let c = vec_mul_i64(&a, &b);
+    assert(len(c) == 3 && c[0] == 10 && c[1] == 18 && c[2] == 28);
+    print("vec_zip_mul ok");
+}
