@@ -1,0 +1,12 @@
+use "../std/std/path_utils.ae";
+
+fn main() {
+    assert(join_clean("src", "main.ae") == "src/main.ae");
+    assert(join_clean("src/", "/main.ae") == "src/main.ae");
+    assert(path_basename("a/b/file.tar.gz") == "file.tar.gz");
+    assert(path_dirname("a/b/file.tar.gz") == "a/b");
+    assert(path_dirname("file.ae") == ".");
+    assert(path_ext("a/b/file.tar.gz") == "gz");
+    assert(path_ext(".gitignore") == "");
+    print("path_utils ok");
+}
