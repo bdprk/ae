@@ -102,3 +102,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_prefix_sum.ae` | `vec_prefix_sum_i64` | `examples/vec_prefix_sum_demo.ae` |
 | `std/std/vec_diff_i64.ae` | `vec_deltas_i64` | `examples/vec_diff_i64_demo.ae` |
 | `std/std/vec_zip_sum.ae` | `vec_add_i64` | `examples/vec_zip_sum_demo.ae` |
+| `std/std/vec_clamp_i64.ae` | `vec_clamp_i64` | `examples/vec_clamp_i64_demo.ae` |

@@ -1,0 +1,18 @@
+// std/std/vec_clamp_i64.ae
+// Pure element-wise clamping helper (`vec_clamp_i64`) over `vec` of `i64`.
+
+/// Clamp every element of `xs` into `[lo, hi]`.
+#[stable]
+pub fn vec_clamp_i64(xs: &vec, lo: i64, hi: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        var v = xs[i];
+        if v < lo { v = lo; }
+        if v > hi { v = hi; }
+        push(out, v);
+        i = i + 1;
+    }
+    return out;
+}
