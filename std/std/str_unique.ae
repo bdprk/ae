@@ -1,0 +1,20 @@
+// std/std/str_unique.ae
+// Pure deduplication helper over `vec[string]` (`str_vec_unique`).
+
+use "./str_vec_ops.ae";
+
+/// Return a new `vec[string]` preserving first-occurrence order with duplicates removed.
+#[stable]
+pub fn str_vec_unique(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        let item = xs[i];
+        if !str_vec_contains(&out, item) {
+            push(out, to_string(item));
+        }
+        i = i + 1;
+    }
+    return out;
+}
