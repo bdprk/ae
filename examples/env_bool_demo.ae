@@ -1,0 +1,12 @@
+use "../std/std/env_bool.ae";
+
+fn main() {
+    assert(parse_bool_or("true", false));
+    assert(parse_bool_or(" 1 ", false));
+    assert(parse_bool_or("YES", false));
+    assert(!parse_bool_or("false", true));
+    assert(!parse_bool_or("off", true));
+    assert(parse_bool_or("maybe", true));
+    assert(!parse_bool_or("maybe", false));
+    print("env_bool ok");
+}

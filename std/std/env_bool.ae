@@ -1,0 +1,15 @@
+// std/std/env_bool.ae
+// Pure boolean config parser supporting true/false, 1/0, yes/no, on/off.
+
+/// Parse common config boolean spellings, returning `fallback` when unrecognized.
+#[stable]
+pub fn parse_bool_or(text: &string, fallback: bool) -> bool {
+    let s = to_string(trim(text));
+    if s == "true" || s == "TRUE" || s == "True" || s == "1" || s == "yes" || s == "YES" || s == "on" || s == "ON" {
+        return true;
+    }
+    if s == "false" || s == "FALSE" || s == "False" || s == "0" || s == "no" || s == "NO" || s == "off" || s == "OFF" {
+        return false;
+    }
+    return fallback;
+}
