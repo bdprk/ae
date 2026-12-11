@@ -1,0 +1,8 @@
+use "../std/std/str_norm_ws.ae";
+
+fn main() {
+    assert(collapse_whitespace("  hello   \t world \n  ae  ") == "hello world ae");
+    assert(collapse_whitespace("   \n\t  ") == "");
+    assert(collapse_whitespace("clean") == "clean");
+    print("str_norm_ws ok");
+}
