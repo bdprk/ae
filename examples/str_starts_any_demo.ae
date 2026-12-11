@@ -1,0 +1,16 @@
+use "../std/std/str_starts_any.ae";
+
+fn main() {
+    var schemes: Vec[string] = Vec[];
+    push(schemes, "http://");
+    push(schemes, "https://");
+    assert(starts_with_any("https://ae.dev", &schemes));
+    assert(!starts_with_any("ftp://ae.dev", &schemes));
+
+    var exts: Vec[string] = Vec[];
+    push(exts, ".ae");
+    push(exts, ".rs");
+    assert(ends_with_any("main.ae", &exts));
+    assert(!ends_with_any("main.py", &exts));
+    print("str_starts_any ok");
+}

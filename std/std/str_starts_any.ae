@@ -1,0 +1,26 @@
+// std/std/str_starts_any.ae
+// Pure multi-prefix and multi-suffix matching helpers (`starts_with_any`, `ends_with_any`).
+
+/// Return `true` if `s` starts with any prefix in `prefixes`.
+#[stable]
+pub fn starts_with_any(s: &string, prefixes: &vec[string]) -> bool {
+    let n = len(prefixes);
+    var i: i64 = 0;
+    while i < n {
+        if starts_with(s, prefixes[i]) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Return `true` if `s` ends with any suffix in `suffixes`.
+#[stable]
+pub fn ends_with_any(s: &string, suffixes: &vec[string]) -> bool {
+    let n = len(suffixes);
+    var i: i64 = 0;
+    while i < n {
+        if ends_with(s, suffixes[i]) { return true; }
+        i = i + 1;
+    }
+    return false;
+}

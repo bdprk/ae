@@ -86,3 +86,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_line_num.ae` | `number_lines` | `examples/str_line_num_demo.ae` |
 | `std/std/str_words.ae` | `first_word`, `last_word` | `examples/str_words_demo.ae` |
 | `std/std/str_lines_get.ae` | `count_lines`, `get_line` | `examples/str_lines_get_demo.ae` |
+| `std/std/str_starts_any.ae` | `starts_with_any`, `ends_with_any` | `examples/str_starts_any_demo.ae` |
