@@ -103,6 +103,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_wrap_demo.ae",
         "examples/fmt_num_demo.ae",
         "examples/vec_ops_demo.ae",
+        "examples/str_vec_ops_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

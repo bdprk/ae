@@ -63,3 +63,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |
 | `std/std/fmt_num.ae` | `format_thousands`, `format_pct` | `examples/fmt_num_demo.ae` |
 | `std/std/vec_ops.ae` | `vec_index_of_i64`, `vec_contains_i64`, `vec_count_i64` | `examples/vec_ops_demo.ae` |
+| `std/std/str_vec_ops.ae` | `str_vec_index_of`, `str_vec_contains`, `str_vec_count` | `examples/str_vec_ops_demo.ae` |
