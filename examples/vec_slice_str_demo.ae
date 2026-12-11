@@ -1,0 +1,14 @@
+use "../std/std/vec_slice_str.ae";
+
+fn main() {
+    var xs: Vec[string] = Vec[];
+    push(xs, "a");
+    push(xs, "b");
+    push(xs, "c");
+    push(xs, "d");
+    let head = str_vec_take(&xs, 2);
+    assert(len(head) == 2 && head[0] == "a" && head[1] == "b");
+    let tail = str_vec_skip(&xs, 2);
+    assert(len(tail) == 2 && tail[0] == "c" && tail[1] == "d");
+    print("vec_slice_str ok");
+}
