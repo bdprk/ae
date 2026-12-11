@@ -1,0 +1,9 @@
+use "../std/std/math_seq.ae";
+
+fn main() {
+    assert(fib_i64(0) == 0);
+    assert(fib_i64(10) == 55);
+    assert(factorial_i64(0) == 1);
+    assert(factorial_i64(6) == 720);
+    print("math_seq ok");
+}
