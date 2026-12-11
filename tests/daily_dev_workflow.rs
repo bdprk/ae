@@ -163,6 +163,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_ensure_demo.ae",
         "examples/math_median3_demo.ae",
         "examples/math_isqrt_demo.ae",
+        "examples/math_prime_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
