@@ -1,0 +1,10 @@
+// std/std/str_remove.ae
+// Pure substring removal helper (`remove_all_str`).
+
+use "../core/string_utils.ae";
+
+/// Remove every occurrence of `needle` from `text`.
+#[stable]
+pub fn remove_all_str(text: &string, needle: &string) -> string {
+    return replace_all(text, needle, "");
+}

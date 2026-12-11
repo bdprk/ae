@@ -1,0 +1,7 @@
+use "../std/std/str_remove.ae";
+
+fn main() {
+    assert(remove_all_str("1,234,567", ",") == "1234567");
+    assert(remove_all_str("a-b-c", "-") == "abc");
+    print("str_remove ok");
+}
