@@ -1,0 +1,41 @@
+// std/std/kv_lines.ae
+// Pure line-oriented `key=value` store helpers for lightweight config/state files.
+
+/// Serialize parallel `names` and `values` vectors into `key=value\n` text.
+#[stable]
+pub fn kv_serialize(names: &vec[string], values: &vec[string]) -> string {
+    let n = len(names);
+    let m = len(values);
+    var limit = n;
+    if m < limit { limit = m; }
+    var out = "";
+    var i: i64 = 0;
+    while i < limit {
+        out += to_string(names[i]);
+        out += "=";
+        out += to_string(values[i]);
+        out += "\n";
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Count valid `key=value` entries in `text`.
+#[stable]
+pub fn kv_count(text: &string) -> i64 {
+    let all = lines(text);
+    let n = len(all);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) > 0 && !starts_with(line, "#") {
+            match find(line, "=") {
+                IntResult::Ok(eq) => { if eq > 0 { count = count + 1; } }
+                IntResult::Err(_) => {}
+            }
+        }
+        i = i + 1;
+    }
+    return count;
+}
