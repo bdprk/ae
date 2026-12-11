@@ -1,0 +1,16 @@
+use "../std/std/size_fmt.ae";
+
+fn main() {
+    match parse_byte_size("4KB") {
+        IntResult::Ok(v) => { assert(v == 4096); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match parse_byte_size("2MB") {
+        IntResult::Ok(v) => { assert(v == 2097152); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    assert(format_byte_size(512) == "512 B");
+    assert(format_byte_size(4096) == "4 KB");
+    assert(format_byte_size(2097152) == "2 MB");
+    print("size_fmt ok");
+}
