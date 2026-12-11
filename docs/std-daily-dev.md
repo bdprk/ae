@@ -108,3 +108,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_zip_mul.ae` | `vec_mul_i64` | `examples/vec_zip_mul_demo.ae` |
 | `std/std/vec_slice_str.ae` | `str_vec_take`, `str_vec_skip` | `examples/vec_slice_str_demo.ae` |
 | `std/std/str_vec_reverse.ae` | `str_vec_reverse`, `str_vec_concat` | `examples/str_vec_reverse_demo.ae` |
+| `std/std/str_vec_filter.ae` | `str_vec_non_blank`, `str_vec_with_prefix` | `examples/str_vec_filter_demo.ae` |
