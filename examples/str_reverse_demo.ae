@@ -1,0 +1,9 @@
+use "../std/std/str_reverse.ae";
+
+fn main() {
+    assert(reverse_ascii("abcdef") == "fedcba");
+    assert(reverse_ascii("") == "");
+    assert(is_palindrome_ascii("racecar"));
+    assert(!is_palindrome_ascii("hello"));
+    print("str_reverse ok");
+}
