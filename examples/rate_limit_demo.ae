@@ -1,0 +1,14 @@
+use "../std/std/rate_limit.ae";
+
+fn main() {
+    var b = bucket_new(2, 1, 0);
+    assert(bucket_can_take(b, 1, 0));
+    b = bucket_take(b, 1, 0);
+    assert(bucket_can_take(b, 1, 0));
+    b = bucket_take(b, 1, 0);
+    assert(!bucket_can_take(b, 1, 500));
+    assert(bucket_can_take(b, 1, 1000));
+    b = bucket_take(b, 1, 1000);
+    assert(!bucket_can_take(b, 1, 1000));
+    print("rate_limit ok");
+}
