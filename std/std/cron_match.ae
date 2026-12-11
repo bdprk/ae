@@ -1,0 +1,53 @@
+// std/std/cron_match.ae
+// Pure cron field matcher supporting `*`, exact values `N`, ranges `A-B`,
+// steps `*/S`, and comma-separated lists `1,5,10-12`.
+
+fn match_single_part(part: &string, value: i64) -> bool {
+    let p = to_string(trim(part));
+    if len(p) == 0 { return false; }
+    if p == "*" { return true; }
+    if starts_with(p, "*/") {
+        match parse_int(slice(p, 2, len(p))) {
+            IntResult::Ok(step) => {
+                if step <= 0 { return false; }
+                return value % step == 0;
+            }
+            IntResult::Err(_) => { return false; }
+        }
+    }
+    match find(p, "-") {
+        IntResult::Ok(dash) => {
+            let lo_res = parse_int(slice(p, 0, dash));
+            let hi_res = parse_int(slice(p, dash + 1, len(p)));
+            match lo_res {
+                IntResult::Ok(lo) => {
+                    match hi_res {
+                        IntResult::Ok(hi) => { return value >= lo && value <= hi; }
+                        IntResult::Err(_) => { return false; }
+                    }
+                }
+                IntResult::Err(_) => { return false; }
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    match parse_int(p) {
+        IntResult::Ok(exact) => { return value == exact; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+/// Return `true` if `value` matches cron field expression `expr`.
+#[stable]
+pub fn cron_field_matches(expr: &string, value: i64) -> bool {
+    let parts = split(expr, ",");
+    let n = len(parts);
+    var i: i64 = 0;
+    while i < n {
+        if match_single_part(parts[i], value) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}

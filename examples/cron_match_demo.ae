@@ -1,0 +1,12 @@
+use "../std/std/cron_match.ae";
+
+fn main() {
+    assert(cron_field_matches("*", 42));
+    assert(cron_field_matches("*/5", 15));
+    assert(!cron_field_matches("*/5", 14));
+    assert(cron_field_matches("1-5", 3));
+    assert(!cron_field_matches("1-5", 6));
+    assert(cron_field_matches("0,15,30-35", 32));
+    assert(!cron_field_matches("0,15,30-35", 20));
+    print("cron_match ok");
+}
