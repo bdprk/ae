@@ -1,0 +1,8 @@
+use "../std/std/str_repeat.ae";
+
+fn main() {
+    assert(repeat_str("ab", 3) == "ababab");
+    assert(repeat_str("ab", 0) == "");
+    assert(hr_line(5) == "-----");
+    print("str_repeat ok");
+}

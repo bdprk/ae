@@ -1,0 +1,21 @@
+// std/std/str_repeat.ae
+// Pure string repetition and CLI horizontal-rule helpers.
+
+/// Repeat `s` `count` times (`count <= 0` returns `""`).
+#[stable]
+pub fn repeat_str(s: &string, count: i64) -> string {
+    if count <= 0 || len(s) == 0 { return ""; }
+    var out = "";
+    var i: i64 = 0;
+    while i < count {
+        out += to_string(s);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Generate a horizontal divider line of `width` hyphens (`"----"`).
+#[stable]
+pub fn hr_line(width: i64) -> string {
+    return repeat_str("-", width);
+}
