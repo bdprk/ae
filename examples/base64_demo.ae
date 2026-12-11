@@ -1,0 +1,11 @@
+use "../std/std/base64.ae";
+
+fn main() {
+    assert(base64_encode("") == "");
+    assert(base64_encode("f") == "Zg==");
+    assert(base64_encode("fo") == "Zm8=");
+    assert(base64_encode("foo") == "Zm9v");
+    assert(base64_encode("foobar") == "Zm9vYmFy");
+    assert(base64_encode("Hello, AE!") == "SGVsbG8sIEFFIQ==");
+    print("base64 ok");
+}
