@@ -93,3 +93,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_reverse_i64.ae` | `vec_reverse_i64`, `vec_concat_i64` | `examples/vec_reverse_i64_demo.ae` |
 | `std/std/vec_unique_i64.ae` | `vec_dedup_adjacent_i64`, `vec_unique_i64` | `examples/vec_unique_i64_demo.ae` |
 | `std/std/str_unique.ae` | `str_vec_unique` | `examples/str_unique_demo.ae` |
+| `std/std/vec_range_i64.ae` | `vec_range_i64`, `vec_repeat_i64` | `examples/vec_range_i64_demo.ae` |

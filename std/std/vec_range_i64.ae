@@ -1,0 +1,26 @@
+// std/std/vec_range_i64.ae
+// Pure integer vector constructors (`vec_range_i64`, `vec_repeat_i64`).
+
+/// Construct `[start, start+1, ..., end-1]` (empty when `end <= start`).
+#[stable]
+pub fn vec_range_i64(start: i64, end: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i = start;
+    while i < end {
+        push(out, i);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Construct a vector containing `count` copies of `val` (empty when `count <= 0`).
+#[stable]
+pub fn vec_repeat_i64(val: i64, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < count {
+        push(out, val);
+        i = i + 1;
+    }
+    return out;
+}

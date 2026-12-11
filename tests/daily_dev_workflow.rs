@@ -133,6 +133,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/vec_reverse_i64_demo.ae",
         "examples/vec_unique_i64_demo.ae",
         "examples/str_unique_demo.ae",
+        "examples/vec_range_i64_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
