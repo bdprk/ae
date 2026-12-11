@@ -1,0 +1,11 @@
+use "../std/std/vec_eq_i64.ae";
+use "../std/std/vec_range_i64.ae";
+
+fn main() {
+    let a = vec_range_i64(1, 5);
+    let b = vec_range_i64(1, 5);
+    let c = vec_range_i64(1, 4);
+    assert(vec_eq_i64(&a, &b));
+    assert(!vec_eq_i64(&a, &c));
+    print("vec_eq_i64 ok");
+}
