@@ -78,6 +78,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/circuit_breaker_demo.ae",
         "examples/cron_match_demo.ae",
         "examples/markdown_lite_demo.ae",
+        "examples/uuid_fmt_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
