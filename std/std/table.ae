@@ -1,0 +1,23 @@
+// std/std/table.ae
+// Simple fixed-width ASCII table row formatter for daily CLI tools.
+
+/// Right-pad `text` with spaces to at least `width` bytes.
+#[stable]
+pub fn pad_right(text: &string, width: i64) -> string {
+    var out = to_string(text);
+    var cur = len(out);
+    while cur < width {
+        out += " ";
+        cur = cur + 1;
+    }
+    return out;
+}
+
+/// Format a two-column CLI row `"<left padded> | <right>"`.
+#[stable]
+pub fn format_kv_row(left: &string, right: &string, left_width: i64) -> string {
+    var out = pad_right(left, left_width);
+    out += " | ";
+    out += to_string(right);
+    return out;
+}

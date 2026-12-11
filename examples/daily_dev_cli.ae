@@ -1,0 +1,50 @@
+// examples/daily_dev_cli.ae
+// End-to-end daily-development CLI showcase combining:
+// cli_flags + dotenv + url + json_builder + semver + math_utils + table + assert_utils.
+
+use "../std/std/assert_utils.ae";
+use "../std/std/cli_flags.ae";
+use "../std/std/dotenv.ae";
+use "../std/std/json_builder.ae";
+use "../std/std/math_utils.ae";
+use "../std/std/semver.ae";
+use "../std/std/table.ae";
+use "../std/std/url.ae";
+
+fn main() {
+    // 1. Parse CLI flags
+    var argv: Vec[string] = Vec[];
+    push(argv, "--env=prod");
+    push(argv, "--json");
+    let env_name = flag_value_or(&argv, "--env", "dev");
+    let as_json = has_flag(&argv, "--json");
+    assert_eq_str(env_name, "prod");
+    assert(as_json);
+
+    // 2. Load .env config & parse endpoint URL
+    let cfg = "API_URL=\"https://api.ae-lang.dev:8443/v1/status?format=json\"\nVERSION=v1.0.2\n";
+    let endpoint = dotenv_get_or(cfg, "API_URL", "");
+    let ver = semver_parse(dotenv_get_or(cfg, "VERSION", "0.0.0"));
+    assert(semver_valid(ver));
+    assert_eq_str(url_authority(endpoint), "api.ae-lang.dev:8443");
+    assert_eq_str(url_query_get_or(endpoint, "format", "text"), "json");
+
+    // 3. Math & table formatting
+    assert_eq_i64(clamp_i64(150, 0, 100), 100);
+    assert_eq_i64(gcd_i64(48, 18), 6);
+    assert_eq_i64(lcm_i64(12, 18), 36);
+    assert_eq_i64(pow_i64(2, 10), 1024);
+    let row = format_kv_row("env", env_name, 6);
+    assert_eq_str(row, "env    | prod");
+
+    // 4. Serialize JSON response
+    var fields: Vec[string] = Vec[];
+    push(fields, json_kv_str("env", env_name));
+    push(fields, json_kv_str("host", url_authority(endpoint)));
+    push(fields, json_kv_bool("ok", true));
+    let payload = json_object(&fields);
+    assert_contains(payload, "\"env\":\"prod\"");
+    assert_contains(payload, "\"ok\":true");
+
+    print("daily_dev_cli ok");
+}

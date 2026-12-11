@@ -1,0 +1,38 @@
+// std/std/assert_utils.ae
+// Ergonomic assertion helpers for everyday AE unit and integration tests.
+
+/// Assert two `i64` values are equal; prints both values before aborting on mismatch.
+#[stable]
+pub fn assert_eq_i64(actual: i64, expected: i64) {
+    if actual != expected {
+        print("assert_eq_i64 failed:");
+        print(actual);
+        print(expected);
+        assert(false);
+    }
+}
+
+/// Assert two strings are equal; prints both values before aborting on mismatch.
+#[stable]
+pub fn assert_eq_str(actual: &string, expected: &string) {
+    if actual != expected {
+        print("assert_eq_str failed:");
+        print(actual);
+        print(expected);
+        assert(false);
+    }
+}
+
+/// Assert `haystack` contains `needle`.
+#[stable]
+pub fn assert_contains(haystack: &string, needle: &string) {
+    match find(haystack, needle) {
+        IntResult::Ok(_) => {}
+        IntResult::Err(_) => {
+            print("assert_contains failed:");
+            print(haystack);
+            print(needle);
+            assert(false);
+        }
+    }
+}
