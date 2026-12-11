@@ -237,7 +237,7 @@ fn has_closing_quote(source: &str, mut offset: usize) -> bool {
 fn lex_inner(source: &str, mut recovered: Option<&mut Vec<Diagnostic>>) -> Result<Vec<Token>, LexFailure> {
     let bytes = source.as_bytes();
     let mut i = 0;
-    let mut result = Vec::new();
+    let mut result = Vec::with_capacity(bytes.len() / 4 + 1);
     let (mut location_offset, mut line, mut column) = (0, 1, 1);
     macro_rules! recover_numeric {
         ($diagnostic:expr) => {{
