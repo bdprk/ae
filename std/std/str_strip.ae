@@ -1,0 +1,20 @@
+// std/std/str_strip.ae
+// Pure prefix/suffix stripping helpers (`strip_prefix_once`, `strip_suffix_once`).
+
+/// Remove a single leading `prefix` from `s` if present.
+#[stable]
+pub fn strip_prefix_once(s: &string, prefix: &string) -> string {
+    if starts_with(s, prefix) {
+        return to_string(slice(s, len(prefix), len(s)));
+    }
+    return to_string(s);
+}
+
+/// Remove a single trailing `suffix` from `s` if present.
+#[stable]
+pub fn strip_suffix_once(s: &string, suffix: &string) -> string {
+    if ends_with(s, suffix) {
+        return to_string(slice(s, 0, len(s) - len(suffix)));
+    }
+    return to_string(s);
+}

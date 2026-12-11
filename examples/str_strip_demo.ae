@@ -1,0 +1,9 @@
+use "../std/std/str_strip.ae";
+
+fn main() {
+    assert(strip_prefix_once("https://ae.dev", "https://") == "ae.dev");
+    assert(strip_prefix_once("ae.dev", "https://") == "ae.dev");
+    assert(strip_suffix_once("main.ae", ".ae") == "main");
+    assert(strip_suffix_once("main.rs", ".ae") == "main.rs");
+    print("str_strip ok");
+}
