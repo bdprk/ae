@@ -1,0 +1,11 @@
+use "../std/std/text_join.ae";
+
+fn main() {
+    var parts: Vec[string] = Vec[];
+    push(parts, "alpha");
+    push(parts, "beta");
+    push(parts, "gamma");
+    assert(join_with(&parts, ", ") == "alpha, beta, gamma");
+    assert(join_lines(&parts) == "alpha\nbeta\ngamma");
+    print("text_join ok");
+}
