@@ -1,0 +1,10 @@
+use "../std/std/dotenv.ae";
+
+fn main() {
+    let sample = "# Database config\nHOST=localhost\nPORT=\"5432\"\nexport MODE='prod'\nHOST=127.0.0.1\n";
+    assert(dotenv_get_or(sample, "HOST", "none") == "127.0.0.1");
+    assert(dotenv_get_or(sample, "PORT", "0") == "5432");
+    assert(dotenv_get_or(sample, "MODE", "dev") == "prod");
+    assert(dotenv_get_or(sample, "MISSING", "fallback") == "fallback");
+    print("dotenv ok");
+}

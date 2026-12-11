@@ -1,0 +1,117 @@
+// std/std/url.ae
+// Pure URL and query-string parser for daily CLI, API, and web development.
+// Handles `scheme://host[:port][/path][?query][#fragment]` without external deps.
+
+/// Extract the scheme before `://`, or `""` when absent.
+#[stable]
+pub fn url_scheme(url: &string) -> string {
+    match find(url, "://") {
+        IntResult::Ok(pos) => { return to_string(slice(url, 0, pos)); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+
+/// Strip `#fragment` from a URL or component.
+fn strip_fragment(s: &string) -> string {
+    match find(s, "#") {
+        IntResult::Ok(pos) => { return to_string(slice(s, 0, pos)); }
+        IntResult::Err(_) => { return to_string(s); }
+    }
+}
+
+/// Extract the authority (`host` or `host:port`) after `://` and before `/`, `?`, or `#`.
+#[stable]
+pub fn url_authority(url: &string) -> string {
+    let base = strip_fragment(url);
+    var start: i64 = 0;
+    match find(base, "://") {
+        IntResult::Ok(pos) => { start = pos + 3; }
+        IntResult::Err(_) => { return ""; }
+    }
+    let rest = to_string(slice(base, start, len(base)));
+    var end = len(rest);
+    match find(rest, "/") {
+        IntResult::Ok(p) => { if p < end { end = p; } }
+        IntResult::Err(_) => {}
+    }
+    match find(rest, "?") {
+        IntResult::Ok(p) => { if p < end { end = p; } }
+        IntResult::Err(_) => {}
+    }
+    return to_string(slice(rest, 0, end));
+}
+
+/// Extract the path component (starting with `/`, or `/` when empty).
+#[stable]
+pub fn url_path(url: &string) -> string {
+    let base = strip_fragment(url);
+    var start: i64 = 0;
+    match find(base, "://") {
+        IntResult::Ok(pos) => { start = pos + 3; }
+        IntResult::Err(_) => {}
+    }
+    let after_scheme = to_string(slice(base, start, len(base)));
+    var no_query = after_scheme;
+    match find(no_query, "?") {
+        IntResult::Ok(q) => { no_query = to_string(slice(no_query, 0, q)); }
+        IntResult::Err(_) => {}
+    }
+    if start == 0 {
+        if len(no_query) == 0 { return "/"; }
+        return to_string(no_query);
+    }
+    match find(no_query, "/") {
+        IntResult::Ok(slash) => { return to_string(slice(no_query, slash, len(no_query))); }
+        IntResult::Err(_) => { return "/"; }
+    }
+}
+
+/// Extract the raw query string after `?` (without `#fragment`), or `""` when absent.
+#[stable]
+pub fn url_query(url: &string) -> string {
+    let base = strip_fragment(url);
+    match find(base, "?") {
+        IntResult::Ok(q) => { return to_string(slice(base, q + 1, len(base))); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+
+/// Look up a parameter `key` in a raw query string (`a=1&b=2`) or full URL.
+#[stable]
+pub fn url_query_get(input: &string, key: &string) -> ReadResult {
+    var query = strip_fragment(input);
+    match find(query, "?") {
+        IntResult::Ok(q) => { query = to_string(slice(query, q + 1, len(query))); }
+        IntResult::Err(_) => {}
+    }
+    let parts = split(query, "&");
+    let total = len(parts);
+    var i: i64 = 0;
+    while i < total {
+        let pair = parts[i];
+        match find(pair, "=") {
+            IntResult::Ok(eq) => {
+                let k = slice(pair, 0, eq);
+                if k == key {
+                    return ReadResult::Ok(to_string(slice(pair, eq + 1, len(pair))));
+                }
+            }
+            IntResult::Err(_) => {
+                if pair == key {
+                    return ReadResult::Ok("");
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Look up a query parameter, returning `fallback` when absent.
+#[stable]
+pub fn url_query_get_or(input: &string, key: &string, fallback: &string) -> string {
+    match url_query_get(input, key) {
+        ReadResult::Ok(v) => { return to_string(v); }
+        ReadResult::Err(_e) => { return to_string(fallback); }
+    }
+}

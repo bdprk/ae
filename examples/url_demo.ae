@@ -1,0 +1,13 @@
+use "../std/std/url.ae";
+
+fn main() {
+    let u = "https://api.example.com:8443/v1/items?page=2&sort=desc#top";
+    assert(url_scheme(u) == "https");
+    assert(url_authority(u) == "api.example.com:8443");
+    assert(url_path(u) == "/v1/items");
+    assert(url_query(u) == "page=2&sort=desc");
+    assert(url_query_get_or(u, "page", "1") == "2");
+    assert(url_query_get_or(u, "sort", "asc") == "desc");
+    assert(url_query_get_or(u, "limit", "20") == "20");
+    print("url ok");
+}
