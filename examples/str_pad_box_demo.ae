@@ -1,0 +1,7 @@
+use "../std/std/str_pad_box.ae";
+
+fn main() {
+    assert(format_box_border(4) == "+------+");
+    assert(format_box_line("AE", 4) == "| AE   |");
+    print("str_pad_box ok");
+}

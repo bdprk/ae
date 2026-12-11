@@ -114,3 +114,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_vec_upper.ae` | `str_vec_to_upper` | `examples/str_vec_upper_demo.ae` |
 | `std/std/str_vec_lens.ae` | `str_vec_lengths`, `str_vec_max_len` | `examples/str_vec_lens_demo.ae` |
 | `std/std/str_pad_table.ae` | `format_table_row` | `examples/str_pad_table_demo.ae` |
+| `std/std/str_pad_box.ae` | `format_box_border`, `format_box_line` | `examples/str_pad_box_demo.ae` |

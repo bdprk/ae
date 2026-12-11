@@ -154,6 +154,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_vec_upper_demo.ae",
         "examples/str_vec_lens_demo.ae",
         "examples/str_pad_table_demo.ae",
+        "examples/str_pad_box_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
