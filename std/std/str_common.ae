@@ -1,0 +1,32 @@
+// std/std/str_common.ae
+// Pure longest common prefix and suffix helpers (`common_prefix`, `common_suffix`).
+
+/// Return the longest common byte prefix of `a` and `b`.
+#[stable]
+pub fn common_prefix(a: &string, b: &string) -> string {
+    let ba = bytes(a);
+    let bb = bytes(b);
+    var limit = len(ba);
+    if len(bb) < limit { limit = len(bb); }
+    var i: i64 = 0;
+    while i < limit && ba[i] == bb[i] {
+        i = i + 1;
+    }
+    return to_string(slice(a, 0, i));
+}
+
+/// Return the longest common byte suffix of `a` and `b`.
+#[stable]
+pub fn common_suffix(a: &string, b: &string) -> string {
+    let ba = bytes(a);
+    let bb = bytes(b);
+    let na = len(ba);
+    let nb = len(bb);
+    var limit = na;
+    if nb < limit { limit = nb; }
+    var k: i64 = 0;
+    while k < limit && ba[na - 1 - k] == bb[nb - 1 - k] {
+        k = k + 1;
+    }
+    return to_string(slice(a, na - k, na));
+}
