@@ -86,6 +86,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/mime_demo.ae",
         "examples/http_status_demo.ae",
         "examples/env_expand_demo.ae",
+        "examples/text_indent_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

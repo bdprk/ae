@@ -1,0 +1,8 @@
+use "../std/std/text_indent.ae";
+
+fn main() {
+    let src = "line1\n\nline2";
+    let indented = indent_lines(src, 2);
+    assert(indented == "  line1\n\n  line2");
+    print("text_indent ok");
+}
