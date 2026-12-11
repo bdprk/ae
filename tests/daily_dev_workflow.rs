@@ -70,6 +70,8 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/glob_match_demo.ae",
         "examples/checksum_demo.ae",
         "examples/vec_stats_demo.ae",
+        "examples/bitset_demo.ae",
+        "examples/sort_i64_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
