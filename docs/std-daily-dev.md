@@ -52,3 +52,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/version_range.ae` | `semver_satisfies` | `examples/version_range_demo.ae` |
 | `std/std/percent_enc.ae` | `url_encode_component` | `examples/percent_enc_demo.ae` |
 | `std/std/query_builder.ae` | `query_append`, `url_with_query` | `examples/query_builder_demo.ae` |
+| `std/std/mask_secret.ae` | `mask_secret` | `examples/mask_secret_demo.ae` |
