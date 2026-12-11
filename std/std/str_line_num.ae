@@ -1,0 +1,19 @@
+// std/std/str_line_num.ae
+// Pure 1-based line-numbering formatter (`number_lines`) for diagnostics and CLI viewers.
+
+/// Prefix each line of `text` with `"1: "`, `"2: "`, etc.
+#[stable]
+pub fn number_lines(text: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += to_string(i + 1);
+        out += ": ";
+        out += to_string(all[i]);
+        i = i + 1;
+    }
+    return out;
+}
