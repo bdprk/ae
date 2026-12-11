@@ -111,3 +111,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_vec_filter.ae` | `str_vec_non_blank`, `str_vec_with_prefix` | `examples/str_vec_filter_demo.ae` |
 | `std/std/str_vec_trim.ae` | `str_vec_trim_all` | `examples/str_vec_trim_demo.ae` |
 | `std/std/str_vec_lower.ae` | `str_vec_to_lower` | `examples/str_vec_lower_demo.ae` |
+| `std/std/str_vec_upper.ae` | `str_vec_to_upper` | `examples/str_vec_upper_demo.ae` |
