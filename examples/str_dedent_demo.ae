@@ -1,0 +1,7 @@
+use "../std/std/str_dedent.ae";
+
+fn main() {
+    let quoted = "> line 1\n> line 2\nplain";
+    assert(dedent_prefix(quoted, "> ") == "line 1\nline 2\nplain");
+    print("str_dedent ok");
+}

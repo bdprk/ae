@@ -1,0 +1,19 @@
+// std/std/str_dedent.ae
+// Pure per-line prefix stripper (`dedent_prefix`) for comments and blockquotes.
+
+use "./str_strip.ae";
+
+/// Strip one leading `prefix` from every line in `text` that begins with it.
+#[stable]
+pub fn dedent_prefix(text: &string, prefix: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += strip_prefix_once(all[i], prefix);
+        i = i + 1;
+    }
+    return out;
+}
