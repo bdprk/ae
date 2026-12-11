@@ -1,0 +1,11 @@
+use "../std/std/grid_2d.ae";
+
+fn main() {
+    let g = grid_new(4, 3);
+    assert(grid_len(g) == 12);
+    assert(grid_in_bounds(g, 3, 2));
+    assert(!grid_in_bounds(g, 4, 2));
+    assert(grid_index(g, 2, 1) == 6);
+    assert(grid_index(g, -1, 0) == -1);
+    print("grid_2d ok");
+}
