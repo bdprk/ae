@@ -1,0 +1,14 @@
+use "../std/std/vec_filter_i64.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 5);
+    push(xs, 15);
+    push(xs, 25);
+    push(xs, 10);
+    let hi = vec_filter_gt(&xs, 10);
+    assert(len(hi) == 2 && hi[0] == 15 && hi[1] == 25);
+    let lo = vec_filter_lt(&xs, 15);
+    assert(len(lo) == 2 && lo[0] == 5 && lo[1] == 10);
+    print("vec_filter_i64 ok");
+}

@@ -1,0 +1,28 @@
+// std/std/vec_filter_i64.ae
+// Pure threshold filtering helpers over `vec` of `i64` (`vec_filter_gt`, `vec_filter_lt`).
+
+/// Return a new vector containing elements of `xs` strictly greater than `threshold`.
+#[stable]
+pub fn vec_filter_gt(xs: &vec, threshold: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] > threshold { push(out, xs[i]); }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector containing elements of `xs` strictly less than `threshold`.
+#[stable]
+pub fn vec_filter_lt(xs: &vec, threshold: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] < threshold { push(out, xs[i]); }
+        i = i + 1;
+    }
+    return out;
+}
