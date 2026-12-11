@@ -1,0 +1,10 @@
+use "../std/std/str_vec_trim.ae";
+
+fn main() {
+    var xs: Vec[string] = Vec[];
+    push(xs, "  foo ");
+    push(xs, "\tbar\n");
+    let t = str_vec_trim_all(&xs);
+    assert(len(t) == 2 && t[0] == "foo" && t[1] == "bar");
+    print("str_vec_trim ok");
+}
