@@ -1,0 +1,8 @@
+use "../std/std/str_ellipsis_mid.ae";
+
+fn main() {
+    assert(truncate_middle("0123456789abcdef", 10) == "0123...def");
+    assert(truncate_middle("short", 10) == "short");
+    assert(truncate_middle("abcdef", 3) == "abc");
+    print("str_ellipsis_mid ok");
+}

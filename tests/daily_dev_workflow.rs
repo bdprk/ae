@@ -121,6 +121,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/env_port_demo.ae",
         "examples/str_quote_demo.ae",
         "examples/str_is_blank_demo.ae",
+        "examples/str_ellipsis_mid_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
