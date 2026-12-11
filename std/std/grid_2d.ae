@@ -1,0 +1,34 @@
+// std/std/grid_2d.ae
+// Pure 2D row-major grid indexing and bounds helpers.
+
+#[derive(Copy)]
+pub struct Grid2D {
+    width: i64,
+    height: i64,
+}
+
+/// Create a 2D grid descriptor with dimensions `width x height`.
+#[stable]
+pub fn grid_new(width: i64, height: i64) -> Grid2D {
+    return Grid2D { width: width, height: height };
+}
+
+/// Return `true` if `(x, y)` lies inside `g`.
+#[stable]
+pub fn grid_in_bounds(g: Grid2D, x: i64, y: i64) -> bool {
+    return x >= 0 && x < g.width && y >= 0 && y < g.height;
+}
+
+/// Return the 0-based row-major flat index for `(x, y)`, or `-1` if out of bounds.
+#[stable]
+pub fn grid_index(g: Grid2D, x: i64, y: i64) -> i64 {
+    if !grid_in_bounds(g, x, y) { return -1; }
+    return y * g.width + x;
+}
+
+/// Return total cell count (`width * height`).
+#[stable]
+pub fn grid_len(g: Grid2D) -> i64 {
+    if g.width <= 0 || g.height <= 0 { return 0; }
+    return g.width * g.height;
+}
