@@ -1,0 +1,24 @@
+# AE Daily Development Standard Library Reference
+
+Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tests/pure_route_coverage.rs`.
+
+| Module | Key Functions | Demo |
+|---|---|---|
+| `std/std/dotenv.ae` | `dotenv_get`, `dotenv_get_or`, `dotenv_unquote` | `examples/dotenv_demo.ae` |
+| `std/std/url.ae` | `url_scheme`, `url_authority`, `url_path`, `url_query`, `url_query_get`, `url_query_get_or` | `examples/url_demo.ae` |
+| `std/std/json_builder.ae` | `json_escape`, `json_quote`, `json_kv_str`, `json_kv_bool`, `json_object`, `json_array` | `examples/json_builder_demo.ae` |
+| `std/std/ini.ae` | `ini_get`, `ini_get_or` | `examples/ini_demo.ae` |
+| `std/std/cli_flags.ae` | `has_flag`, `flag_value`, `flag_value_or` | `examples/cli_flags_demo.ae` |
+| `std/std/template.ae` | `render_var`, `render_pairs` | `examples/template_demo.ae` |
+| `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid` | `examples/semver_demo.ae` |
+| `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64` | `examples/hex_demo.ae` |
+| `std/std/base64.ae` | `base64_encode` | `examples/base64_demo.ae` |
+| `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
+| `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get` | `examples/http_format_demo.ae` |
+| `std/std/duration.ae` | `parse_duration_ms`, `format_duration_ms` | `examples/duration_demo.ae` |
+| `std/std/size_fmt.ae` | `parse_byte_size`, `format_byte_size` | `examples/size_fmt_demo.ae` |
+| `std/std/slug.ae` | `slugify` | `examples/slug_demo.ae` |
+| `std/std/kv_lines.ae` | `kv_serialize`, `kv_count` | `examples/kv_lines_demo.ae` |
+| `std/std/assert_utils.ae` | `assert_eq_i64`, `assert_eq_str`, `assert_contains` | `examples/daily_dev_cli.ae` |
+| `std/std/math_utils.ae` | `abs_i64`, `clamp_i64`, `gcd_i64`, `lcm_i64`, `pow_i64` | `examples/daily_dev_cli.ae` |
+| `std/std/table.ae` | `pad_right`, `format_kv_row` | `examples/daily_dev_cli.ae` |
