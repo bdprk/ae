@@ -1,0 +1,16 @@
+use "../std/std/vec_slice_i64.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 10);
+    push(xs, 20);
+    push(xs, 30);
+    push(xs, 40);
+    let head = vec_take_i64(&xs, 2);
+    assert(len(head) == 2);
+    assert(head[0] == 10 && head[1] == 20);
+    let tail = vec_skip_i64(&xs, 2);
+    assert(len(tail) == 2);
+    assert(tail[0] == 30 && tail[1] == 40);
+    print("vec_slice_i64 ok");
+}
