@@ -1,0 +1,8 @@
+use "../std/std/str_digits.ae";
+
+fn main() {
+    assert(extract_digits("$1,234.56") == "123456");
+    assert(extract_digits("+1 (555) 019-2834") == "15550192834");
+    assert(extract_digits("abc") == "");
+    print("str_digits ok");
+}
