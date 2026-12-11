@@ -1,0 +1,18 @@
+use "../std/std/http_format.ae";
+
+fn main() {
+    let req = http_build_request("GET", "/v1/health", "api.ae.dev", "");
+    assert(starts_with(req, "GET /v1/health HTTP/1.1\r\nHost: api.ae.dev"));
+
+    let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Req-Id: abc123\r\n\r\n{\"ok\":true}";
+    assert(http_status_code(resp) == 200);
+    match http_header_get(resp, "Content-Type") {
+        ReadResult::Ok(v) => { assert(v == "application/json"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match http_header_get(resp, "X-Missing") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => {}
+    }
+    print("http_format ok");
+}
