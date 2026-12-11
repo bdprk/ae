@@ -1,0 +1,38 @@
+// std/std/vec_argmax.ae
+// Pure argmax and argmin index lookup helpers over `vec` of `i64`.
+
+/// Return the 0-based index of the first maximum element in `xs`, or `-1` if empty.
+#[stable]
+pub fn vec_argmax_i64(xs: &vec) -> i64 {
+    let n = len(xs);
+    if n == 0 { return -1; }
+    var best_idx: i64 = 0;
+    var best_val = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] > best_val {
+            best_val = xs[i];
+            best_idx = i;
+        }
+        i = i + 1;
+    }
+    return best_idx;
+}
+
+/// Return the 0-based index of the first minimum element in `xs`, or `-1` if empty.
+#[stable]
+pub fn vec_argmin_i64(xs: &vec) -> i64 {
+    let n = len(xs);
+    if n == 0 { return -1; }
+    var best_idx: i64 = 0;
+    var best_val = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] < best_val {
+            best_val = xs[i];
+            best_idx = i;
+        }
+        i = i + 1;
+    }
+    return best_idx;
+}
