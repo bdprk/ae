@@ -1,0 +1,29 @@
+// std/std/str_vec_lens.ae
+// Pure string-vector length measurement helpers (`str_vec_lengths`, `str_vec_max_len`).
+
+/// Return a `vec` of `i64` containing `len(xs[i])` for each element.
+#[stable]
+pub fn str_vec_lengths(xs: &vec[string]) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, len(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return the maximum byte length among all elements of `xs` (`0` if empty).
+#[stable]
+pub fn str_vec_max_len(xs: &vec[string]) -> i64 {
+    let n = len(xs);
+    var best: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let l = len(xs[i]);
+        if l > best { best = l; }
+        i = i + 1;
+    }
+    return best;
+}

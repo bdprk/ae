@@ -1,0 +1,12 @@
+use "../std/std/str_vec_lens.ae";
+
+fn main() {
+    var cols: Vec[string] = Vec[];
+    push(cols, "id");
+    push(cols, "username");
+    push(cols, "role");
+    let lens = str_vec_lengths(&cols);
+    assert(len(lens) == 3 && lens[0] == 2 && lens[1] == 8 && lens[2] == 4);
+    assert(str_vec_max_len(&cols) == 8);
+    print("str_vec_lens ok");
+}
