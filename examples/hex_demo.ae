@@ -1,0 +1,16 @@
+use "../std/std/hex.ae";
+
+fn main() {
+    assert(i64_to_hex(0) == "0");
+    assert(i64_to_hex(255) == "ff");
+    assert(i64_to_hex(4096) == "1000");
+    match hex_to_i64("0xDeadBeef") {
+        IntResult::Ok(v) => { assert(v == 3735928559); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match hex_to_i64("xyz") {
+        IntResult::Ok(_) => { assert(false); }
+        IntResult::Err(_) => {}
+    }
+    print("hex ok");
+}
