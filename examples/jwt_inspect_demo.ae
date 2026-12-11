@@ -1,0 +1,13 @@
+use "../std/std/jwt_inspect.ae";
+
+fn main() {
+    let tok = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.sig123";
+    assert(is_jwt_shape(tok));
+    assert(!is_jwt_shape("only.two"));
+    assert(!is_jwt_shape("a..c"));
+    match jwt_segment(tok, 2) {
+        ReadResult::Ok(s) => { assert(s == "sig123"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    print("jwt_inspect ok");
+}

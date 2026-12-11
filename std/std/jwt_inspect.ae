@@ -1,0 +1,19 @@
+// std/std/jwt_inspect.ae
+// Pure JWT 3-segment (`header.payload.signature`) structure validator and splitter.
+
+/// Return `true` if `token` has exactly 3 non-empty dot-separated segments.
+#[stable]
+pub fn is_jwt_shape(token: &string) -> bool {
+    let parts = split(token, ".");
+    if len(parts) != 3 { return false; }
+    return len(parts[0]) > 0 && len(parts[1]) > 0 && len(parts[2]) > 0;
+}
+
+/// Extract the 0-based JWT segment (`0`=header, `1`=payload, `2`=signature).
+#[stable]
+pub fn jwt_segment(token: &string, index: i64) -> ReadResult {
+    if index < 0 || index > 2 { return ReadResult::Err("index out of range"); }
+    let parts = split(token, ".");
+    if len(parts) != 3 { return ReadResult::Err("invalid jwt"); }
+    return ReadResult::Ok(to_string(parts[index]));
+}
