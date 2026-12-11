@@ -30,3 +30,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/glob_match.ae` | `glob_match` | `examples/glob_match_demo.ae` |
 | `std/std/checksum.ae` | `adler32`, `hash_str_31` | `examples/checksum_demo.ae` |
 | `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean` | `examples/vec_stats_demo.ae` |
+| `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
+| `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64` | `examples/sort_i64_demo.ae` |
