@@ -1,0 +1,68 @@
+// std/std/dotenv.ae
+// Pure `.env` configuration parser for daily CLI and service development.
+// Supports `KEY=VALUE`, `#` full-line comments, blank lines, optional `export `
+// prefix, and optional matching single or double quotes around values.
+
+/// Strip a single matching pair of `"` or `'` quotes around `value`.
+#[stable]
+pub fn dotenv_unquote(value: &string) -> string {
+    let n = len(value);
+    if n >= 2 {
+        let first = slice(value, 0, 1);
+        let last = slice(value, n - 1, n);
+        if (first == "\"" && last == "\"") || (first == "'" && last == "'") {
+            return to_string(slice(value, 1, n - 1));
+        }
+    }
+    return to_string(value);
+}
+
+/// Look up `key` in `.env`-formatted text. Returns `ReadResult::Ok(value)` on
+/// the last matching entry (matching standard dotenv override semantics), or
+/// `ReadResult::Err("not found")` when absent.
+#[stable]
+pub fn dotenv_get(text: &string, key: &string) -> ReadResult {
+    let all_lines = lines(text);
+    let total = len(all_lines);
+    var found = false;
+    var result: string = "";
+    var i: i64 = 0;
+    while i < total {
+        let entry = all_lines[i];
+        let raw = trim(entry);
+        let rlen = len(raw);
+        if rlen > 0 && !starts_with(raw, "#") {
+            var line = to_string(raw);
+            if starts_with(line, "export ") {
+                line = to_string(trim(slice(line, 7, len(line))));
+            }
+            match find(line, "=") {
+                IntResult::Ok(eq) => {
+                    if eq > 0 {
+                        let k = trim(slice(line, 0, eq));
+                        if k == key {
+                            let v_raw = to_string(trim(slice(line, eq + 1, len(line))));
+                            result = dotenv_unquote(v_raw);
+                            found = true;
+                        }
+                    }
+                }
+                IntResult::Err(_) => {}
+            }
+        }
+        i = i + 1;
+    }
+    if found {
+        return ReadResult::Ok(result);
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Look up `key` in `.env`-formatted text, returning `fallback` when absent.
+#[stable]
+pub fn dotenv_get_or(text: &string, key: &string, fallback: &string) -> string {
+    match dotenv_get(text, key) {
+        ReadResult::Ok(v) => { return to_string(v); }
+        ReadResult::Err(_e) => { return to_string(fallback); }
+    }
+}
