@@ -1,0 +1,9 @@
+use "../std/std/math_ratio.ae";
+
+fn main() {
+    assert(percent_of(3, 4) == 75);
+    assert(percent_of(1, 0) == 0);
+    assert(ratio_scale(200, 3, 4) == 150);
+    assert(ratio_scale(200, 3, 0) == 0);
+    print("math_ratio ok");
+}
