@@ -84,6 +84,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/ring_window_demo.ae",
         "examples/jwt_inspect_demo.ae",
         "examples/mime_demo.ae",
+        "examples/http_status_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
