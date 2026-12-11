@@ -1,0 +1,14 @@
+use "../std/std/str_vec_filter.ae";
+
+fn main() {
+    var xs: Vec[string] = Vec[];
+    push(xs, "  ");
+    push(xs, "--port=80");
+    push(xs, "file.ae");
+    push(xs, "--verbose");
+    let clean = str_vec_non_blank(&xs);
+    assert(len(clean) == 3);
+    let flags = str_vec_with_prefix(&xs, "--");
+    assert(len(flags) == 2 && flags[0] == "--port=80" && flags[1] == "--verbose");
+    print("str_vec_filter ok");
+}

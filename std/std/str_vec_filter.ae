@@ -1,0 +1,32 @@
+// std/std/str_vec_filter.ae
+// Pure filtering helpers over `vec[string]` (`str_vec_non_blank`, `str_vec_with_prefix`).
+
+/// Return a new `vec[string]` containing only non-blank elements of `xs`.
+#[stable]
+pub fn str_vec_non_blank(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if len(trim(xs[i])) > 0 {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` containing elements of `xs` starting with `prefix`.
+#[stable]
+pub fn str_vec_with_prefix(xs: &vec[string], prefix: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if starts_with(xs[i], prefix) {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
