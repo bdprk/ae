@@ -82,3 +82,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_quote.ae` | `quote_double`, `unquote_matching` | `examples/str_quote_demo.ae` |
 | `std/std/str_is_blank.ae` | `is_blank`, `default_if_blank` | `examples/str_is_blank_demo.ae` |
 | `std/std/str_ellipsis_mid.ae` | `truncate_middle` | `examples/str_ellipsis_mid_demo.ae` |
+| `std/std/math_div_ceil.ae` | `div_ceil_i64`, `is_power_of_two_i64` | `examples/math_div_ceil_demo.ae` |
