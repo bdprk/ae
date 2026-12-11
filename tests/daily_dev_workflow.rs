@@ -115,6 +115,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_escape_html_demo.ae",
         "examples/time_fmt_demo.ae",
         "examples/str_split_kv_demo.ae",
+        "examples/str_digits_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
