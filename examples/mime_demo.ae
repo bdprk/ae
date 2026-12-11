@@ -1,0 +1,9 @@
+use "../std/std/mime.ae";
+
+fn main() {
+    assert(mime_from_path("index.html") == "text/html; charset=utf-8");
+    assert(mime_from_path("api/data.json") == "application/json; charset=utf-8");
+    assert(mime_from_path("app.wasm") == "application/wasm");
+    assert(mime_from_path("blob.bin") == "application/octet-stream");
+    print("mime ok");
+}

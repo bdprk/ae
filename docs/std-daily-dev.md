@@ -43,3 +43,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_pad.ae` | `pad_left`, `truncate_ellipsis` | `examples/str_pad_demo.ae` |
 | `std/std/ring_window.ae` | `trailing_sum`, `trailing_avg` | `examples/ring_window_demo.ae` |
 | `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment` | `examples/jwt_inspect_demo.ae` |
+| `std/std/mime.ae` | `mime_from_path` | `examples/mime_demo.ae` |
