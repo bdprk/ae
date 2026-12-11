@@ -1,0 +1,33 @@
+// std/std/str_vec_reverse.ae
+// Pure reverse and concatenation helpers over `vec[string]`.
+
+/// Return a new `vec[string]` with elements of `xs` in reverse order.
+#[stable]
+pub fn str_vec_reverse(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i = len(xs) - 1;
+    while i >= 0 {
+        push(out, to_string(xs[i]));
+        i = i - 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` concatenating `a` followed by `b`.
+#[stable]
+pub fn str_vec_concat(a: &vec[string], b: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let na = len(a);
+    var i: i64 = 0;
+    while i < na {
+        push(out, to_string(a[i]));
+        i = i + 1;
+    }
+    let nb = len(b);
+    var j: i64 = 0;
+    while j < nb {
+        push(out, to_string(b[j]));
+        j = j + 1;
+    }
+    return out;
+}
