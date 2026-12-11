@@ -108,6 +108,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_reverse_demo.ae",
         "examples/str_center_demo.ae",
         "examples/str_between_demo.ae",
+        "examples/str_norm_ws_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

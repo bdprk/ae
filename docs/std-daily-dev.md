@@ -68,3 +68,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_reverse.ae` | `reverse_ascii`, `is_palindrome_ascii` | `examples/str_reverse_demo.ae` |
 | `std/std/str_center.ae` | `pad_center` | `examples/str_center_demo.ae` |
 | `std/std/str_between.ae` | `str_between` | `examples/str_between_demo.ae` |
+| `std/std/str_norm_ws.ae` | `collapse_whitespace` | `examples/str_norm_ws_demo.ae` |
