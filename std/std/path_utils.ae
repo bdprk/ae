@@ -1,0 +1,66 @@
+// std/std/path_utils.ae
+// Pure cross-platform path manipulation helpers (`join`, `basename`, `dirname`, `ext`).
+
+fn last_slash(p: &string) -> i64 {
+    let n = len(p);
+    var i = n - 1;
+    while i >= 0 {
+        let ch = slice(p, i, i + 1);
+        if ch == "/" || ch == "\\" {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+/// Join two path segments with `/`, avoiding duplicate separators.
+#[stable]
+pub fn join_clean(a: &string, b: &string) -> string {
+    if len(a) == 0 { return to_string(b); }
+    if len(b) == 0 { return to_string(a); }
+    var out = to_string(a);
+    let has_slash = ends_with(a, "/") || ends_with(a, "\\");
+    let b_starts = starts_with(b, "/") || starts_with(b, "\\");
+    if has_slash && b_starts {
+        out += to_string(slice(b, 1, len(b)));
+    } else if !has_slash && !b_starts {
+        out += "/";
+        out += to_string(b);
+    } else {
+        out += to_string(b);
+    }
+    return out;
+}
+
+/// Return the final file/directory component of `p`.
+#[stable]
+pub fn path_basename(p: &string) -> string {
+    let pos = last_slash(p);
+    if pos < 0 { return to_string(p); }
+    return to_string(slice(p, pos + 1, len(p)));
+}
+
+/// Return the parent directory of `p`, or `"."` when there is no separator.
+#[stable]
+pub fn path_dirname(p: &string) -> string {
+    let pos = last_slash(p);
+    if pos < 0 { return "."; }
+    if pos == 0 { return "/"; }
+    return to_string(slice(p, 0, pos));
+}
+
+/// Return the file extension without leading `.`, or `""` when absent.
+#[stable]
+pub fn path_ext(p: &string) -> string {
+    let base = path_basename(p);
+    let n = len(base);
+    var i = n - 1;
+    while i > 0 {
+        if slice(base, i, i + 1) == "." {
+            return to_string(slice(base, i + 1, n));
+        }
+        i = i - 1;
+    }
+    return "";
+}
