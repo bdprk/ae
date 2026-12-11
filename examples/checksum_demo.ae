@@ -1,0 +1,10 @@
+use "../std/std/checksum.ae";
+
+fn main() {
+    // Known RFC 1950 test vector: Adler-32("Wikipedia") == 0x11E60398 == 300286872
+    assert(adler32("Wikipedia") == 300286872);
+    assert(adler32("") == 1);
+    assert(hash_str_31("hello") == hash_str_31("hello"));
+    assert(hash_str_31("hello") != hash_str_31("world"));
+    print("checksum ok");
+}

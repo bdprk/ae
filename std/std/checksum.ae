@@ -1,0 +1,32 @@
+// std/std/checksum.ae
+// Pure Adler-32 and DJB2 non-cryptographic checksums for caching and integrity checks.
+
+/// Compute the RFC 1950 Adler-32 checksum of `text` (non-negative `i64`).
+#[stable]
+pub fn adler32(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var a: i64 = 1;
+    var b: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        a = (a + raw[i]) % 65521;
+        b = (b + a) % 65521;
+        i = i + 1;
+    }
+    return b * 65536 + a;
+}
+
+/// Compute a deterministic 31-bit polynomial rolling hash of `text`.
+#[stable]
+pub fn hash_str_31(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var h: i64 = 5381;
+    var i: i64 = 0;
+    while i < n {
+        h = (h * 33 + raw[i]) % 2147483647;
+        i = i + 1;
+    }
+    return h;
+}
