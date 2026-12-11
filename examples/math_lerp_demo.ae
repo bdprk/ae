@@ -1,0 +1,11 @@
+use "../std/std/math_lerp.ae";
+
+fn main() {
+    assert(sign_i64(-42) == -1);
+    assert(sign_i64(0) == 0);
+    assert(sign_i64(99) == 1);
+    assert(lerp_i64(0, 100, 1, 4) == 25);
+    assert(lerp_i64(10, 50, 1, 2) == 30);
+    assert(lerp_i64(10, 50, 1, 0) == 10);
+    print("math_lerp ok");
+}
