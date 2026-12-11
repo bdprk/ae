@@ -1,0 +1,10 @@
+use "../std/std/str_vec_lower.ae";
+
+fn main() {
+    var xs: Vec[string] = Vec[];
+    push(xs, "Content-Type");
+    push(xs, "X-API-Key");
+    let low = str_vec_to_lower(&xs);
+    assert(len(low) == 2 && low[0] == "content-type" && low[1] == "x-api-key");
+    print("str_vec_lower ok");
+}
