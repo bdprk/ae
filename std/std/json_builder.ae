@@ -1,0 +1,88 @@
+// std/std/json_builder.ae
+// Pure JSON string escaping and serialization helpers for daily API/CLI work.
+
+/// Escape `\` , `"`, `\n`, `\r`, and `\t` for embedding inside a JSON string.
+#[stable]
+pub fn json_escape(s: &string) -> string {
+    let n = len(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let ch = slice(s, i, i + 1);
+        if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else if ch == "\r" {
+            out += "\\r";
+        } else if ch == "\t" {
+            out += "\\t";
+        } else {
+            out += to_string(ch);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Wrap an escaped string in double quotes: `"..."`.
+#[stable]
+pub fn json_quote(s: &string) -> string {
+    var out = "\"";
+    out += json_escape(s);
+    out += "\"";
+    return out;
+}
+
+/// Format a JSON `"key": "value"` object entry.
+#[stable]
+pub fn json_kv_str(key: &string, value: &string) -> string {
+    var out = json_quote(key);
+    out += ":";
+    out += json_quote(value);
+    return out;
+}
+
+/// Format a JSON `"key": true|false` object entry.
+#[stable]
+pub fn json_kv_bool(key: &string, value: bool) -> string {
+    var out = json_quote(key);
+    if value {
+        out += ":true";
+    } else {
+        out += ":false";
+    }
+    return out;
+}
+
+/// Join pre-formatted `"k":v` entries into `{...}`.
+#[stable]
+pub fn json_object(entries: &vec[string]) -> string {
+    var out = "{";
+    let n = len(entries);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += to_string(entries[i]);
+        i = i + 1;
+    }
+    out += "}";
+    return out;
+}
+
+/// Join pre-formatted JSON value strings into `[...]`.
+#[stable]
+pub fn json_array(items: &vec[string]) -> string {
+    var out = "[";
+    let n = len(items);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += to_string(items[i]);
+        i = i + 1;
+    }
+    out += "]";
+    return out;
+}
