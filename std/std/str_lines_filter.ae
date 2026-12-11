@@ -1,0 +1,41 @@
+// std/std/str_lines_filter.ae
+// Pure line-filtering helpers (`filter_lines_containing`, `count_non_empty_lines`).
+
+/// Return only lines of `text` that contain `needle`, joined by `"\n"`.
+#[stable]
+pub fn filter_lines_containing(text: &string, needle: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var matched: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let line = all[i];
+        match find(line, needle) {
+            IntResult::Ok(_) => {
+                if matched > 0 { out += "\n"; }
+                out += to_string(line);
+                matched = matched + 1;
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Count lines in `text` that are non-empty after trimming whitespace.
+#[stable]
+pub fn count_non_empty_lines(text: &string) -> i64 {
+    let all = lines(text);
+    let n = len(all);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if len(trim(all[i])) > 0 {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
