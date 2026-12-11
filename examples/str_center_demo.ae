@@ -1,0 +1,8 @@
+use "../std/std/str_center.ae";
+
+fn main() {
+    assert(pad_center("AE", 6, "-") == "--AE--");
+    assert(pad_center("AE", 5, "-") == "-AE--");
+    assert(pad_center("hello", 3, "-") == "hello");
+    print("str_center ok");
+}
