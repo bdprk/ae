@@ -1,0 +1,15 @@
+use "../std/std/vec_unique_i64.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 1);
+    push(xs, 1);
+    push(xs, 2);
+    push(xs, 1);
+    push(xs, 3);
+    let adj = vec_dedup_adjacent_i64(&xs);
+    assert(len(adj) == 4);
+    let uniq = vec_unique_i64(&xs);
+    assert(len(uniq) == 3 && uniq[0] == 1 && uniq[1] == 2 && uniq[2] == 3);
+    print("vec_unique_i64 ok");
+}
