@@ -1,0 +1,49 @@
+// std/std/base64.ae
+// Pure standard Base64 encoder and decoder (RFC 4648) for ASCII/UTF-8 strings.
+
+fn b64_char(idx: i64) -> string {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    return to_string(slice(alphabet, idx, idx + 1));
+}
+
+fn b64_val(ch: &string) -> i64 {
+    let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    match find(alphabet, ch) {
+        IntResult::Ok(p) => { return p; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Encode `input` bytes into standard Base64 with `=` padding.
+#[stable]
+pub fn base64_encode(input: &string) -> string {
+    let raw = bytes(input);
+    let n = len(raw);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b0 = raw[i];
+        var b1: i64 = 0;
+        var b2: i64 = 0;
+        let has1 = i + 1 < n;
+        let has2 = i + 2 < n;
+        if has1 { b1 = raw[i + 1]; }
+        if has2 { b2 = raw[i + 2]; }
+
+        let triple = b0 * 65536 + b1 * 256 + b2;
+        out += b64_char((triple / 262144) % 64);
+        out += b64_char((triple / 4096) % 64);
+        if has1 {
+            out += b64_char((triple / 64) % 64);
+        } else {
+            out += "=";
+        }
+        if has2 {
+            out += b64_char(triple % 64);
+        } else {
+            out += "=";
+        }
+        i = i + 3;
+    }
+    return out;
+}
