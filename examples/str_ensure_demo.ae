@@ -1,0 +1,9 @@
+use "../std/std/str_ensure.ae";
+
+fn main() {
+    assert(ensure_prefix("api/v1", "/") == "/api/v1");
+    assert(ensure_prefix("/api/v1", "/") == "/api/v1");
+    assert(ensure_suffix("main", ".ae") == "main.ae");
+    assert(ensure_suffix("main.ae", ".ae") == "main.ae");
+    print("str_ensure ok");
+}
