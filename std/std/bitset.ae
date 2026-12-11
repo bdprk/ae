@@ -1,0 +1,48 @@
+// std/std/bitset.ae
+// Pure 62-bit non-negative bitset helpers over `i64` for flags and compact sets.
+
+fn bit_mask(bit: i64) -> i64 {
+    var m: i64 = 1;
+    var i: i64 = 0;
+    while i < bit {
+        m = m * 2;
+        i = i + 1;
+    }
+    return m;
+}
+
+/// Return `true` if bit `bit` (`0..61`) is set in `mask`.
+#[stable]
+pub fn bitset_has(mask: i64, bit: i64) -> bool {
+    if bit < 0 || bit > 61 { return false; }
+    let m = bit_mask(bit);
+    return (mask / m) % 2 == 1;
+}
+
+/// Set bit `bit` (`0..61`) in `mask` and return the updated bitset.
+#[stable]
+pub fn bitset_set(mask: i64, bit: i64) -> i64 {
+    if bit < 0 || bit > 61 { return mask; }
+    if bitset_has(mask, bit) { return mask; }
+    return mask + bit_mask(bit);
+}
+
+/// Clear bit `bit` (`0..61`) in `mask` and return the updated bitset.
+#[stable]
+pub fn bitset_clear(mask: i64, bit: i64) -> i64 {
+    if bit < 0 || bit > 61 { return mask; }
+    if !bitset_has(mask, bit) { return mask; }
+    return mask - bit_mask(bit);
+}
+
+/// Count the number of set bits in non-negative `mask` (popcount).
+#[stable]
+pub fn bitset_count(mask: i64) -> i64 {
+    var x = mask;
+    var count: i64 = 0;
+    while x > 0 {
+        if x % 2 == 1 { count = count + 1; }
+        x = x / 2;
+    }
+    return count;
+}
