@@ -1,0 +1,13 @@
+use "../std/std/vec_map_i64.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 1);
+    push(xs, 2);
+    push(xs, 3);
+    let doubled = vec_scale_i64(&xs, 2);
+    assert(doubled[0] == 2 && doubled[2] == 6);
+    let shifted = vec_offset_i64(&xs, 10);
+    assert(shifted[0] == 11 && shifted[2] == 13);
+    print("vec_map_i64 ok");
+}
