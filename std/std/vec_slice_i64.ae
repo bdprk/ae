@@ -1,0 +1,32 @@
+// std/std/vec_slice_i64.ae
+// Pure `take` and `skip` slicing helpers over `vec` of `i64`.
+
+/// Return a new vector containing the first `count` elements of `xs`.
+#[stable]
+pub fn vec_take_i64(xs: &vec, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var limit = count;
+    let n = len(xs);
+    if limit > n { limit = n; }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector containing all elements of `xs` after skipping `count`.
+#[stable]
+pub fn vec_skip_i64(xs: &vec, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var start = count;
+    if start < 0 { start = 0; }
+    let n = len(xs);
+    var i = start;
+    while i < n {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}

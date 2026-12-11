@@ -129,6 +129,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_starts_any_demo.ae",
         "examples/math_ratio_demo.ae",
         "examples/str_is_ascii_demo.ae",
+        "examples/vec_slice_i64_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
