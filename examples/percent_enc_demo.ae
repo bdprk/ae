@@ -1,0 +1,8 @@
+use "../std/std/percent_enc.ae";
+
+fn main() {
+    assert(url_encode_component("hello world") == "hello%20world");
+    assert(url_encode_component("a=1&b=2") == "a%3D1%26b%3D2");
+    assert(url_encode_component("AE_1.0-beta~2") == "AE_1.0-beta~2");
+    print("percent_enc ok");
+}

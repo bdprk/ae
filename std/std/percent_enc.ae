@@ -1,0 +1,38 @@
+// std/std/percent_enc.ae
+// Pure RFC 3986 URL percent-encoding for query parameters and path segments.
+
+fn is_unreserved(b: i64) -> bool {
+    return (b >= 65 && b <= 90)
+        || (b >= 97 && b <= 122)
+        || (b >= 48 && b <= 57)
+        || b == 45
+        || b == 46
+        || b == 95
+        || b == 126;
+}
+
+fn hex_upper(n: i64) -> string {
+    let table = "0123456789ABCDEF";
+    return to_string(slice(table, n, n + 1));
+}
+
+/// Percent-encode all non-unreserved bytes in `input` (`"a b&c"` -> `"a%20b%26c"`).
+#[stable]
+pub fn url_encode_component(input: &string) -> string {
+    let raw = bytes(input);
+    let n = len(raw);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if is_unreserved(b) {
+            out += to_string(slice(input, i, i + 1));
+        } else {
+            out += "%";
+            out += hex_upper((b / 16) % 16);
+            out += hex_upper(b % 16);
+        }
+        i = i + 1;
+    }
+    return out;
+}
