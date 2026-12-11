@@ -118,3 +118,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_dedent.ae` | `dedent_prefix` | `examples/str_dedent_demo.ae` |
 | `std/std/str_prefix_lines.ae` | `prefix_lines` | `examples/str_prefix_lines_demo.ae` |
 | `std/std/str_suffix_lines.ae` | `suffix_lines` | `examples/str_suffix_lines_demo.ae` |
+| `std/std/str_remove.ae` | `remove_all_str` | `examples/str_remove_demo.ae` |
