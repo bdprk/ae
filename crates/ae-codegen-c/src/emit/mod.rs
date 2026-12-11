@@ -53,7 +53,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     let types = ModuleTypes::collect(bodies);
     let (fn_names, def_map) = build_fn_name_map(bodies);
 
-    let mut program = String::new();
+    let mut program = String::with_capacity(bodies.len() * 512 + 256);
     // Ownership helpers name the user drop functions, so the function name
     // map is built first; forward declarations for the bodies still follow
     // the typedefs.
@@ -78,7 +78,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
         emit_main_wrapper(&mut program, bodies, &fn_names, config)?;
     }
 
-    let mut out = String::new();
+    let mut out = String::with_capacity(program.len() + 32 * 1024);
     emit_preamble(&mut out, &program);
     out.push_str(&program);
 
