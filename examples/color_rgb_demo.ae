@@ -1,0 +1,9 @@
+use "../std/std/color_rgb.ae";
+
+fn main() {
+    let orange = rgb_new(255, 136, 0);
+    assert(rgb_to_hex(orange) == "#ff8800");
+    assert(rgb_luminance(rgb_new(255, 255, 255)) == 255);
+    assert(rgb_luminance(rgb_new(0, 0, 0)) == 0);
+    print("color_rgb ok");
+}

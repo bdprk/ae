@@ -1,0 +1,50 @@
+// std/std/color_rgb.ae
+// Pure 8-bit RGB color helpers (`rgb_new`, `rgb_to_hex`, `rgb_luminance`).
+
+fn byte_to_hex2(v: i64) -> string {
+    var x = v;
+    if x < 0 { x = 0; }
+    if x > 255 { x = 255; }
+    let table = "0123456789abcdef";
+    var out = to_string(slice(table, x / 16, x / 16 + 1));
+    out += to_string(slice(table, x % 16, x % 16 + 1));
+    return out;
+}
+
+#[derive(Copy)]
+pub struct Rgb {
+    r: i64,
+    g: i64,
+    b: i64,
+}
+
+/// Construct a clamped 0..255 `Rgb` color.
+#[stable]
+pub fn rgb_new(r: i64, g: i64, b: i64) -> Rgb {
+    var cr = r;
+    if cr < 0 { cr = 0; }
+    if cr > 255 { cr = 255; }
+    var cg = g;
+    if cg < 0 { cg = 0; }
+    if cg > 255 { cg = 255; }
+    var cb = b;
+    if cb < 0 { cb = 0; }
+    if cb > 255 { cb = 255; }
+    return Rgb { r: cr, g: cg, b: cb };
+}
+
+/// Format `c` as lowercase CSS hex (`"#rrggbb"`).
+#[stable]
+pub fn rgb_to_hex(c: Rgb) -> string {
+    var out = "#";
+    out += byte_to_hex2(c.r);
+    out += byte_to_hex2(c.g);
+    out += byte_to_hex2(c.b);
+    return out;
+}
+
+/// Integer approximate perceived luminance (`0..255`).
+#[stable]
+pub fn rgb_luminance(c: Rgb) -> i64 {
+    return (c.r * 299 + c.g * 587 + c.b * 114) / 1000;
+}
