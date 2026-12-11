@@ -1,0 +1,27 @@
+// std/std/text_indent.ae
+// Pure multi-line text indentation helper for codegen and CLI formatting.
+
+/// Indent every non-empty line in `text` by `spaces` leading spaces.
+#[stable]
+pub fn indent_lines(text: &string, spaces: i64) -> string {
+    var prefix = "";
+    var s: i64 = 0;
+    while s < spaces {
+        prefix += " ";
+        s = s + 1;
+    }
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        let line = all[i];
+        if len(line) > 0 {
+            out += to_string(prefix);
+            out += to_string(line);
+        }
+        i = i + 1;
+    }
+    return out;
+}
