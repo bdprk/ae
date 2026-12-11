@@ -1,0 +1,10 @@
+use "../std/std/str_words.ae";
+
+fn main() {
+    assert(first_word("  hello world ae  ") == "hello");
+    assert(last_word("  hello world ae  ") == "ae");
+    assert(first_word("single") == "single");
+    assert(last_word("single") == "single");
+    assert(first_word("   ") == "");
+    print("str_words ok");
+}
