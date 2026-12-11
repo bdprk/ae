@@ -1,0 +1,29 @@
+// std/std/template.ae
+// Pure `{{key}}` template substitution helper for codegen, emails, and CLI output.
+
+use "../core/string_utils.ae";
+
+/// Replace every `{{key}}` placeholder in `tpl` with `value`.
+#[stable]
+pub fn render_var(tpl: &string, key: &string, value: &string) -> string {
+    var token = "{{";
+    token += to_string(key);
+    token += "}}";
+    return replace_all(tpl, token, value);
+}
+
+/// Replace all `(keys[i], values[i])` placeholder pairs in `tpl`.
+#[stable]
+pub fn render_pairs(tpl: &string, names: &vec[string], values: &vec[string]) -> string {
+    var out = to_string(tpl);
+    let n = len(names);
+    let m = len(values);
+    var limit = n;
+    if m < limit { limit = m; }
+    var i: i64 = 0;
+    while i < limit {
+        out = render_var(out, names[i], values[i]);
+        i = i + 1;
+    }
+    return out;
+}

@@ -1,0 +1,16 @@
+use "../std/std/template.ae";
+
+fn main() {
+    let tpl = "Hello, {{name}}! Welcome to {{lang}} v{{ver}}.";
+    var names: Vec[string] = Vec[];
+    var vals: Vec[string] = Vec[];
+    push(names, "name");
+    push(vals, "Alice");
+    push(names, "lang");
+    push(vals, "AE");
+    push(names, "ver");
+    push(vals, "1.0");
+    let rendered = render_pairs(tpl, &names, &vals);
+    assert(rendered == "Hello, Alice! Welcome to AE v1.0.");
+    print("template ok");
+}
