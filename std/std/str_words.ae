@@ -1,0 +1,29 @@
+// std/std/str_words.ae
+// Pure first-word and last-word extraction helpers (`first_word`, `last_word`).
+
+/// Return the first space-delimited word of `s` (after trimming), or `""`.
+#[stable]
+pub fn first_word(s: &string) -> string {
+    let t = to_string(trim(s));
+    if len(t) == 0 { return ""; }
+    match find(t, " ") {
+        IntResult::Ok(p) => { return to_string(slice(t, 0, p)); }
+        IntResult::Err(_) => { return t; }
+    }
+}
+
+/// Return the last space-delimited word of `s` (after trimming), or `""`.
+#[stable]
+pub fn last_word(s: &string) -> string {
+    let t = to_string(trim(s));
+    let n = len(t);
+    if n == 0 { return ""; }
+    var i = n - 1;
+    while i >= 0 {
+        if slice(t, i, i + 1) == " " {
+            return to_string(slice(t, i + 1, n));
+        }
+        i = i - 1;
+    }
+    return t;
+}
