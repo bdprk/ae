@@ -1,0 +1,23 @@
+use "../std/std/vec_stats.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 10);
+    push(xs, 40);
+    push(xs, 20);
+    push(xs, 30);
+    assert(vec_sum(&xs) == 100);
+    match vec_min(&xs) {
+        IntResult::Ok(v) => { assert(v == 10); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match vec_max(&xs) {
+        IntResult::Ok(v) => { assert(v == 40); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match vec_mean(&xs) {
+        IntResult::Ok(v) => { assert(v == 25); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    print("vec_stats ok");
+}
