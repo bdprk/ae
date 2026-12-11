@@ -1,0 +1,29 @@
+// std/std/str_is_ascii.ae
+// Pure ASCII and printable-ASCII validation helpers (`is_ascii_only`, `is_printable_ascii`).
+
+/// Return `true` if every byte in `s` is 7-bit ASCII (`0..127`).
+#[stable]
+pub fn is_ascii_only(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    var i: i64 = 0;
+    while i < n {
+        if raw[i] < 0 || raw[i] > 127 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if every byte in `s` is printable ASCII (`32..126`).
+#[stable]
+pub fn is_printable_ascii(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b < 32 || b > 126 { return false; }
+        i = i + 1;
+    }
+    return true;
+}

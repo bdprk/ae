@@ -88,3 +88,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_lines_get.ae` | `count_lines`, `get_line` | `examples/str_lines_get_demo.ae` |
 | `std/std/str_starts_any.ae` | `starts_with_any`, `ends_with_any` | `examples/str_starts_any_demo.ae` |
 | `std/std/math_ratio.ae` | `percent_of`, `ratio_scale` | `examples/math_ratio_demo.ae` |
+| `std/std/str_is_ascii.ae` | `is_ascii_only`, `is_printable_ascii` | `examples/str_is_ascii_demo.ae` |
