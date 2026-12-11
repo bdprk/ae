@@ -1,0 +1,10 @@
+use "../std/std/text_stats.ae";
+
+fn main() {
+    assert(count_words("  hello   world\nfrom\tAE  ") == 4);
+    assert(count_words("   ") == 0);
+    assert(count_occurrences("banana bandana", "an") == 4);
+    assert(count_occurrences("aaaa", "aa") == 2);
+    assert(count_occurrences("abc", "") == 0);
+    print("text_stats ok");
+}
