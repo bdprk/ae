@@ -1,0 +1,31 @@
+// std/std/progress_bar.ae
+// Pure ASCII progress-bar formatter for daily CLI tools (`[####......] 40%`).
+
+/// Format an ASCII progress bar of `width` cells with percentage suffix.
+#[stable]
+pub fn format_progress_bar(done: i64, total: i64, width: i64) -> string {
+    var pct: i64 = 0;
+    if total > 0 {
+        pct = (done * 100) / total;
+        if pct < 0 { pct = 0; }
+        if pct > 100 { pct = 100; }
+    }
+    var filled: i64 = 0;
+    if width > 0 {
+        filled = (pct * width) / 100;
+    }
+    var out = "[";
+    var i: i64 = 0;
+    while i < width {
+        if i < filled {
+            out += "#";
+        } else {
+            out += ".";
+        }
+        i = i + 1;
+    }
+    out += "] ";
+    out += to_string(pct);
+    out += "%";
+    return out;
+}

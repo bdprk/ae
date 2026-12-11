@@ -1,0 +1,8 @@
+use "../std/std/progress_bar.ae";
+
+fn main() {
+    assert(format_progress_bar(0, 10, 10) == "[..........] 0%");
+    assert(format_progress_bar(4, 10, 10) == "[####......] 40%");
+    assert(format_progress_bar(10, 10, 10) == "[##########] 100%");
+    print("progress_bar ok");
+}
