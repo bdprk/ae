@@ -1,0 +1,11 @@
+use "../std/std/diff_lines.ae";
+
+fn main() {
+    let a = "line1\nline2\nline3\n";
+    let b = "line1\nchanged\nline3\n";
+    assert(first_diff_line(a, a) == 0);
+    assert(first_diff_line(a, b) == 2);
+    assert(count_diff_lines(a, b) == 1);
+    assert(count_diff_lines(a, "line1\n") == 2);
+    print("diff_lines ok");
+}
