@@ -1,0 +1,11 @@
+use "../std/std/glob_match.ae";
+
+fn main() {
+    assert(glob_match("*.ae", "main.ae"));
+    assert(!glob_match("*.ae", "main.rs"));
+    assert(glob_match("src/*/test_?.ae", "src/core/test_1.ae"));
+    assert(!glob_match("src/*/test_?.ae", "src/core/test_12.ae"));
+    assert(glob_match("*", ""));
+    assert(glob_match("a*b*c", "axxxbyyyc"));
+    print("glob_match ok");
+}
