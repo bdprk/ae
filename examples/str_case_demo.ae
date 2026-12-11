@@ -1,0 +1,9 @@
+use "../std/std/str_case.ae";
+
+fn main() {
+    assert(to_ascii_lower("Hello_AE-2026!") == "hello_ae-2026!");
+    assert(to_ascii_upper("Hello_AE-2026!") == "HELLO_AE-2026!");
+    assert(snake_to_kebab("max_retry_count") == "max-retry-count");
+    assert(kebab_to_snake("max-retry-count") == "max_retry_count");
+    print("str_case ok");
+}

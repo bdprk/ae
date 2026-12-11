@@ -1,0 +1,56 @@
+// std/std/str_case.ae
+// Pure ASCII case and delimiter converters (`to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`).
+
+use "../core/string_utils.ae";
+
+/// Convert ASCII `A..Z` to `a..z`, leaving all other bytes unchanged.
+#[stable]
+pub fn to_ascii_lower(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    let lower = "abcdefghijklmnopqrstuvwxyz";
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += to_string(slice(lower, b - 65, b - 64));
+        } else {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Convert ASCII `a..z` to `A..Z`, leaving all other bytes unchanged.
+#[stable]
+pub fn to_ascii_upper(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b >= 97 && b <= 122 {
+            out += to_string(slice(upper, b - 97, b - 96));
+        } else {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Convert `snake_case` to `kebab-case`.
+#[stable]
+pub fn snake_to_kebab(s: &string) -> string {
+    return replace_all(s, "_", "-");
+}
+
+/// Convert `kebab-case` to `snake_case`.
+#[stable]
+pub fn kebab_to_snake(s: &string) -> string {
+    return replace_all(s, "-", "_");
+}
