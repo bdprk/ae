@@ -38,3 +38,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/circuit_breaker.ae` | `CircuitBreaker`, `cb_new`, `cb_allow`, `cb_on_success`, `cb_on_failure` | `examples/circuit_breaker_demo.ae` |
 | `std/std/cron_match.ae` | `cron_field_matches` | `examples/cron_match_demo.ae` |
 | `std/std/markdown_lite.ae` | `md_heading`, `md_bullet`, `md_link`, `md_code_block` | `examples/markdown_lite_demo.ae` |
+| `std/std/uuid_fmt.ae` | `is_uuid_format` | `examples/uuid_fmt_demo.ae` |

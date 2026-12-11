@@ -1,0 +1,25 @@
+// std/std/uuid_fmt.ae
+// Pure RFC 4122 UUID string format validator (`8-4-4-4-12` hex layout).
+
+fn is_hex_byte(b: i64) -> bool {
+    return (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102);
+}
+
+/// Return `true` if `s` matches the canonical 36-character UUID format
+/// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx` (case-insensitive hex).
+#[stable]
+pub fn is_uuid_format(s: &string) -> bool {
+    let raw = bytes(s);
+    if len(raw) != 36 { return false; }
+    var i: i64 = 0;
+    while i < 36 {
+        let b = raw[i];
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            if b != 45 { return false; }
+        } else {
+            if !is_hex_byte(b) { return false; }
+        }
+        i = i + 1;
+    }
+    return true;
+}
