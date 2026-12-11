@@ -91,6 +91,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/pagination_demo.ae",
         "examples/version_range_demo.ae",
         "examples/percent_enc_demo.ae",
+        "examples/query_builder_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
