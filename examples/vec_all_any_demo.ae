@@ -1,0 +1,14 @@
+use "../std/std/vec_all_any.ae";
+
+fn main() {
+    var a: Vec[i64] = Vec[];
+    push(a, 1);
+    push(a, 5);
+    assert(vec_all_pos_i64(&a));
+    assert(!vec_any_zero_i64(&a));
+
+    push(a, 0);
+    assert(!vec_all_pos_i64(&a));
+    assert(vec_any_zero_i64(&a));
+    print("vec_all_any ok");
+}
