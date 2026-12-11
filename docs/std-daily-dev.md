@@ -74,3 +74,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_escape_shell.ae` | `shell_quote_posix` | `examples/str_escape_shell_demo.ae` |
 | `std/std/str_escape_html.ae` | `html_escape` | `examples/str_escape_html_demo.ae` |
 | `std/std/time_fmt.ae` | `format_hms` | `examples/time_fmt_demo.ae` |
+| `std/std/str_split_kv.ae` | `kv_key`, `kv_val` | `examples/str_split_kv_demo.ae` |

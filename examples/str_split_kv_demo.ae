@@ -1,0 +1,8 @@
+use "../std/std/str_split_kv.ae";
+
+fn main() {
+    assert(kv_key("Content-Type: application/json", ":") == "Content-Type");
+    assert(kv_val("Content-Type: application/json", ":") == "application/json");
+    assert(kv_key("no_delim", "=") == "");
+    print("str_split_kv ok");
+}
