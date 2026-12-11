@@ -1,0 +1,8 @@
+use "../std/std/str_escape_shell.ae";
+
+fn main() {
+    assert(shell_quote_posix("hello world") == "'hello world'");
+    assert(shell_quote_posix("it's") == "'it'\\''s'");
+    assert(shell_quote_posix("") == "''");
+    print("str_escape_shell ok");
+}

@@ -1,0 +1,14 @@
+// std/std/str_escape_shell.ae
+// Pure POSIX single-quote shell argument escaper (`shell_quote_posix`).
+
+use "../core/string_utils.ae";
+
+/// Quote `arg` for safe embedding in a POSIX shell command line.
+/// Wraps in `'...'` and replaces internal `'` with `'\''`.
+#[stable]
+pub fn shell_quote_posix(arg: &string) -> string {
+    var out = "'";
+    out += replace_all(arg, "'", "'\\''");
+    out += "'";
+    return out;
+}
