@@ -1,0 +1,64 @@
+// std/std/size_fmt.ae
+// Pure byte-size parser (`4KB`, `2MB`, `1GB`) and human-readable formatter.
+
+/// Parse a byte-size string with optional binary unit (`B`, `KB`, `MB`, `GB`).
+#[stable]
+pub fn parse_byte_size(text: &string) -> IntResult {
+    let s = to_string(trim(text));
+    let n = len(s);
+    if n == 0 { return IntResult::Err("invalid size"); }
+    if n >= 3 && (ends_with(s, "GB") || ends_with(s, "gb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1073741824);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 3 && (ends_with(s, "MB") || ends_with(s, "mb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1048576);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 3 && (ends_with(s, "KB") || ends_with(s, "kb")) {
+        match parse_int(slice(s, 0, n - 2)) {
+            IntResult::Ok(v) => {
+                if v < 0 { return IntResult::Err("invalid size"); }
+                return IntResult::Ok(v * 1024);
+            }
+            IntResult::Err(_) => { return IntResult::Err("invalid size"); }
+        }
+    }
+    if n >= 2 && (ends_with(s, "B") || ends_with(s, "b")) {
+        return parse_int(slice(s, 0, n - 1));
+    }
+    return parse_int(s);
+}
+
+/// Format a byte count with binary unit suffix (`B`, `KB`, `MB`, `GB`).
+#[stable]
+pub fn format_byte_size(n: i64) -> string {
+    if n >= 1073741824 {
+        var out = to_string(n / 1073741824);
+        out += " GB";
+        return out;
+    }
+    if n >= 1048576 {
+        var out = to_string(n / 1048576);
+        out += " MB";
+        return out;
+    }
+    if n >= 1024 {
+        var out = to_string(n / 1024);
+        out += " KB";
+        return out;
+    }
+    var out = to_string(n);
+    out += " B";
+    return out;
+}
