@@ -45,3 +45,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment` | `examples/jwt_inspect_demo.ae` |
 | `std/std/mime.ae` | `mime_from_path` | `examples/mime_demo.ae` |
 | `std/std/http_status.ae` | `http_reason_phrase`, `http_is_success`, `http_is_client_error`, `http_is_server_error` | `examples/http_status_demo.ae` |
+| `std/std/env_expand.ae` | `expand_braced_vars` | `examples/env_expand_demo.ae` |
