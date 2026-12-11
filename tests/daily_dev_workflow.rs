@@ -65,6 +65,8 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/csv_builder_demo.ae",
         "examples/diff_lines_demo.ae",
         "examples/log_fmt_demo.ae",
+        "examples/text_stats_demo.ae",
+        "examples/validate_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
