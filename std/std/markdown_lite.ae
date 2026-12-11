@@ -1,0 +1,54 @@
+// std/std/markdown_lite.ae
+// Pure Markdown document/report generation helpers for daily CLI tools.
+
+/// Format a Markdown heading of `level` (`1..6`): `"## Title\n"`.
+#[stable]
+pub fn md_heading(level: i64, text: &string) -> string {
+    var lv = level;
+    if lv < 1 { lv = 1; }
+    if lv > 6 { lv = 6; }
+    var out = "";
+    var i: i64 = 0;
+    while i < lv {
+        out += "#";
+        i = i + 1;
+    }
+    out += " ";
+    out += to_string(text);
+    out += "\n";
+    return out;
+}
+
+/// Format a Markdown bullet item: `"- item\n"`.
+#[stable]
+pub fn md_bullet(text: &string) -> string {
+    var out = "- ";
+    out += to_string(text);
+    out += "\n";
+    return out;
+}
+
+/// Format a Markdown link: `"[label](url)"`.
+#[stable]
+pub fn md_link(label: &string, url: &string) -> string {
+    var out = "[";
+    out += to_string(label);
+    out += "](";
+    out += to_string(url);
+    out += ")";
+    return out;
+}
+
+/// Format a fenced code block.
+#[stable]
+pub fn md_code_block(lang: &string, code: &string) -> string {
+    var out = "```";
+    out += to_string(lang);
+    out += "\n";
+    out += to_string(code);
+    if !ends_with(code, "\n") {
+        out += "\n";
+    }
+    out += "```\n";
+    return out;
+}

@@ -1,0 +1,9 @@
+use "../std/std/markdown_lite.ae";
+
+fn main() {
+    assert(md_heading(2, "Report") == "## Report\n");
+    assert(md_bullet("item 1") == "- item 1\n");
+    assert(md_link("AE", "https://ae-lang.dev") == "[AE](https://ae-lang.dev)");
+    assert(md_code_block("ae", "print(1);") == "```ae\nprint(1);\n```\n");
+    print("markdown_lite ok");
+}
