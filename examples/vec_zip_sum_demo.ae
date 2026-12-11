@@ -1,0 +1,15 @@
+use "../std/std/vec_zip_sum.ae";
+
+fn main() {
+    var a: Vec[i64] = Vec[];
+    push(a, 1);
+    push(a, 2);
+    push(a, 3);
+    var b: Vec[i64] = Vec[];
+    push(b, 10);
+    push(b, 20);
+    push(b, 30);
+    let c = vec_add_i64(&a, &b);
+    assert(len(c) == 3 && c[0] == 11 && c[1] == 22 && c[2] == 33);
+    print("vec_zip_sum ok");
+}
