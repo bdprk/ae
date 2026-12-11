@@ -1,0 +1,19 @@
+// std/std/str_lines_get.ae
+// Pure line-count and 0-based line-lookup helpers (`count_lines`, `get_line`).
+
+/// Count total lines in `text` (`0` for empty string).
+#[stable]
+pub fn count_lines(text: &string) -> i64 {
+    if len(text) == 0 { return 0; }
+    return len(lines(text));
+}
+
+/// Return the 0-based `index`-th line of `text`, or `ReadResult::Err("out of range")`.
+#[stable]
+pub fn get_line(text: &string, index: i64) -> ReadResult {
+    let all = lines(text);
+    if index < 0 || index >= len(all) {
+        return ReadResult::Err("out of range");
+    }
+    return ReadResult::Ok(to_string(all[index]));
+}

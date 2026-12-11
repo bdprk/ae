@@ -85,3 +85,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/math_div_ceil.ae` | `div_ceil_i64`, `is_power_of_two_i64` | `examples/math_div_ceil_demo.ae` |
 | `std/std/str_line_num.ae` | `number_lines` | `examples/str_line_num_demo.ae` |
 | `std/std/str_words.ae` | `first_word`, `last_word` | `examples/str_words_demo.ae` |
+| `std/std/str_lines_get.ae` | `count_lines`, `get_line` | `examples/str_lines_get_demo.ae` |
