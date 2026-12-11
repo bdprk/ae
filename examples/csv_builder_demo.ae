@@ -1,0 +1,11 @@
+use "../std/std/csv_builder.ae";
+
+fn main() {
+    var row: Vec[string] = Vec[];
+    push(row, "alice");
+    push(row, "hello, \"world\"");
+    push(row, "42");
+    let line = csv_format_row(&row);
+    assert(line == "alice,\"hello, \"\"world\"\"\",42");
+    print("csv_builder ok");
+}
