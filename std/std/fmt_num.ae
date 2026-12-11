@@ -1,0 +1,35 @@
+// std/std/fmt_num.ae
+// Pure integer formatting helpers (`format_thousands`, `format_pct`).
+
+/// Format `n` with ASCII comma thousands separators (`1234567` -> `"1,234,567"`).
+#[stable]
+pub fn format_thousands(n: i64) -> string {
+    var neg = false;
+    var x = n;
+    if x < 0 {
+        neg = true;
+        x = -x;
+    }
+    let s = to_string(x);
+    let len_s = len(s);
+    var out = "";
+    if neg { out += "-"; }
+    var i: i64 = 0;
+    while i < len_s {
+        if i > 0 && (len_s - i) % 3 == 0 {
+            out += ",";
+        }
+        out += to_string(slice(s, i, i + 1));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Format integer percentage `"75%"` for `part / total` (`total <= 0` -> `"0%"`).
+#[stable]
+pub fn format_pct(part: i64, total: i64) -> string {
+    if total <= 0 { return "0%"; }
+    var out = to_string((part * 100) / total);
+    out += "%";
+    return out;
+}
