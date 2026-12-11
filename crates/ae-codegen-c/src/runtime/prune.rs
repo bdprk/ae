@@ -211,59 +211,94 @@ pub(crate) fn ae_symbols(text: &str) -> Vec<String> {
     found
 }
 
-/// Retain only runtime units transitively reachable from `program`.
-pub(crate) fn prune_runtime(runtime_src: &str, program: &str) -> String {
-    let units = runtime_units(runtime_src);
-    let mut definitions: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (idx, (names, _)) in units.iter().enumerate() {
-        for name in names {
-            definitions.entry(name.as_str()).or_default().push(idx);
-        }
-    }
+/// Pre-indexed C11 runtime units for O(reachable) pruning without re-parsing
+/// the static 200+ KB runtime on every compilation.
+pub(crate) struct RuntimeIndex {
+    bodies: Vec<String>,
+    definitions: HashMap<String, Vec<usize>>,
+    unit_deps: Vec<Vec<String>>,
+    always_kept: Vec<usize>,
+}
 
-    let mut kept_units = vec![false; units.len()];
-    let mut visited: HashSet<String> = HashSet::new();
-    let mut queue: Vec<String> = ae_symbols(program);
-    queue.push("ae_trap".to_owned());
-    queue.push("ae_fail_at".to_owned());
+impl RuntimeIndex {
+    pub(crate) fn build(runtime_src: &str) -> Self {
+        let units = runtime_units(runtime_src);
+        let mut definitions: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut bodies = Vec::with_capacity(units.len());
+        let mut unit_deps = Vec::with_capacity(units.len());
+        let mut always_kept = Vec::new();
 
-    for (idx, (names, body)) in units.iter().enumerate() {
-        if names.is_empty() {
-            kept_units[idx] = true;
-            queue.extend(ae_symbols(body));
-        }
-    }
-
-    while let Some(sym) = queue.pop() {
-        if !visited.insert(sym.clone()) {
-            continue;
-        }
-        if let Some(indices) = definitions.get(sym.as_str()) {
-            for &idx in indices {
-                if kept_units[idx] {
-                    continue;
+        for (idx, (names, body)) in units.into_iter().enumerate() {
+            if names.is_empty() {
+                always_kept.push(idx);
+            } else {
+                for name in names {
+                    definitions.entry(name).or_default().push(idx);
                 }
-                kept_units[idx] = true;
-                for next in ae_symbols(&units[idx].1) {
-                    if !visited.contains(&next) {
-                        queue.push(next);
+            }
+            unit_deps.push(ae_symbols(&body));
+            bodies.push(body);
+        }
+
+        Self {
+            bodies,
+            definitions,
+            unit_deps,
+            always_kept,
+        }
+    }
+
+    /// Retain only runtime units transitively reachable from `program`.
+    pub(crate) fn prune(&self, program: &str) -> String {
+        let mut kept_units = vec![false; self.bodies.len()];
+        let mut visited: HashSet<&str> = HashSet::new();
+        let program_syms = ae_symbols(program);
+        let mut queue: Vec<&str> = Vec::with_capacity(program_syms.len() + 16);
+        for sym in &program_syms {
+            queue.push(sym.as_str());
+        }
+        queue.push("ae_trap");
+        queue.push("ae_fail_at");
+
+        for &idx in &self.always_kept {
+            kept_units[idx] = true;
+            for dep in &self.unit_deps[idx] {
+                queue.push(dep.as_str());
+            }
+        }
+
+        while let Some(sym) = queue.pop() {
+            if !visited.insert(sym) {
+                continue;
+            }
+            if let Some(indices) = self.definitions.get(sym) {
+                for &idx in indices {
+                    if kept_units[idx] {
+                        continue;
+                    }
+                    kept_units[idx] = true;
+                    for next in &self.unit_deps[idx] {
+                        if !visited.contains(next.as_str()) {
+                            queue.push(next.as_str());
+                        }
                     }
                 }
             }
         }
-    }
 
-    let total_len: usize = units
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| kept_units[*i])
-        .map(|(_, (_, body))| body.len())
-        .sum();
-    let mut out = String::with_capacity(total_len);
-    for (idx, (_, body)) in units.into_iter().enumerate() {
-        if kept_units[idx] {
-            out.push_str(&body);
+        let total_len: usize = self
+            .bodies
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| kept_units[*i])
+            .map(|(_, body)| body.len())
+            .sum();
+        let mut out = String::with_capacity(total_len);
+        for (idx, body) in self.bodies.iter().enumerate() {
+            if kept_units[idx] {
+                out.push_str(body);
+            }
         }
+        out
     }
-    out
 }

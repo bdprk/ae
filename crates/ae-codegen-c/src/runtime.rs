@@ -63,37 +63,42 @@ pub(crate) fn emit_preamble(out: &mut String, program: &str) {
          #endif\n\n",
     );
 
-    let mut runtime_src = String::new();
+    static RUNTIME_INDEX: std::sync::OnceLock<prune::RuntimeIndex> = std::sync::OnceLock::new();
+    let index = RUNTIME_INDEX.get_or_init(|| {
+        let mut runtime_src = String::with_capacity(240 * 1024);
 
-    // The base runtime: printers, process exit, the allocator bridge (including
-    // the aligned pair) and UTF-8 encoding. It lives in C data so this Rust
-    // file stays a composer, not a 4,000-line string literal.
-    runtime_src.push_str(include_str!("runtime/base.c"));
+        // The base runtime: printers, process exit, the allocator bridge (including
+        // the aligned pair) and UTF-8 encoding. It lives in C data so this Rust
+        // file stays a composer, not a 4,000-line string literal.
+        runtime_src.push_str(include_str!("runtime/base.c"));
 
-    // The core runtime: owned strings, vectors/maps, OS services and
-    // concurrency. Same rule: C is C.
-    runtime_src.push_str(include_str!("runtime/core.c"));
+        // The core runtime: owned strings, vectors/maps, OS services and
+        // concurrency. Same rule: C is C.
+        runtime_src.push_str(include_str!("runtime/core.c"));
 
-    let int_tys = [
-        IntTy::I8,
-        IntTy::I16,
-        IntTy::I32,
-        IntTy::I64,
-        IntTy::Isize,
-        IntTy::U8,
-        IntTy::U16,
-        IntTy::U32,
-        IntTy::U64,
-        IntTy::Usize,
-    ];
+        let int_tys = [
+            IntTy::I8,
+            IntTy::I16,
+            IntTy::I32,
+            IntTy::I64,
+            IntTy::Isize,
+            IntTy::U8,
+            IntTy::U16,
+            IntTy::U32,
+            IntTy::U64,
+            IntTy::Usize,
+        ];
 
-    for ity in int_tys {
-        emit_int_helpers(&mut runtime_src, ity);
-        emit_int_method_helpers(&mut runtime_src, ity);
-        emit_float_cast_helper(&mut runtime_src, ity);
-    }
+        for ity in int_tys {
+            emit_int_helpers(&mut runtime_src, ity);
+            emit_int_method_helpers(&mut runtime_src, ity);
+            emit_float_cast_helper(&mut runtime_src, ity);
+        }
 
-    out.push_str(&prune::prune_runtime(&runtime_src, program));
+        prune::RuntimeIndex::build(&runtime_src)
+    });
+
+    out.push_str(&index.prune(program));
 }
 
 /// A float-to-integer cast truncates toward zero; non-finite and out-of-range
