@@ -293,3 +293,36 @@ fn inv_target_spec_and_align_to_axioms() {
         }
     }
 }
+
+/// INV-6: Wasm backend emits valid WebAssembly binary header (`\0asm` + v1)
+/// without panicking across generated pure arithmetic/control-flow programs.
+#[test]
+fn inv_wasm_backend_emits_valid_header_on_generated_programs() {
+    let mut rng = Rng::new(0x00A5_0001_2026_0006);
+    for case in 0..15 {
+        let a = (rng.range(100) as i64) + 1;
+        let b = (rng.range(100) as i64) + 1;
+        let src = format!(
+            "fn work(x: i64) -> i64 {{\n\
+                 var acc: i64 = x + {a};\n\
+                 if acc > {b} {{\n\
+                     acc = acc - {b};\n\
+                 }}\n\
+                 return acc;\n\
+             }}\n\
+             fn main() {{\n\
+                 let _r: i64 = work({b});\n\
+             }}\n"
+        );
+        let path = temp_ae_file("wasm_inv", &src);
+        let bodies = ae_compiler::compile_path_pure_mir_bodies(&path)
+            .unwrap_or_else(|e| panic!("case {case}: pure_mir failed: {e}"));
+        let _ = fs::remove_file(&path);
+
+        let wasm = ae_codegen_wasm::emit_module_wasm(&bodies)
+            .unwrap_or_else(|e| panic!("case {case}: emit_module_wasm failed: {e}"));
+        assert!(wasm.len() >= 8, "case {case}: wasm binary too short");
+        assert_eq!(&wasm[0..4], b"\0asm", "case {case}: invalid wasm magic");
+        assert_eq!(&wasm[4..8], &[1, 0, 0, 0], "case {case}: invalid wasm version");
+    }
+}
