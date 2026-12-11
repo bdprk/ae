@@ -1,0 +1,8 @@
+use "../std/std/str_surround.ae";
+
+fn main() {
+    assert(surround("ae", "<", ">") == "<ae>");
+    assert(wrap_parens("x + 1") == "(x + 1)");
+    assert(wrap_brackets("INFO") == "[INFO]");
+    print("str_surround ok");
+}

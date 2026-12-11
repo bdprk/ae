@@ -1,0 +1,23 @@
+// std/std/str_surround.ae
+// Pure delimiter-wrapping helpers (`surround`, `wrap_parens`, `wrap_brackets`).
+
+/// Wrap `text` with `left` on the left and `right` on the right.
+#[stable]
+pub fn surround(text: &string, left: &string, right: &string) -> string {
+    var out = to_string(left);
+    out += to_string(text);
+    out += to_string(right);
+    return out;
+}
+
+/// Wrap `text` in parentheses: `"(text)"`.
+#[stable]
+pub fn wrap_parens(text: &string) -> string {
+    return surround(text, "(", ")");
+}
+
+/// Wrap `text` in square brackets: `"[text]"`.
+#[stable]
+pub fn wrap_brackets(text: &string) -> string {
+    return surround(text, "[", "]");
+}
