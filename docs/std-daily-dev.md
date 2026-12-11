@@ -48,3 +48,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/env_expand.ae` | `expand_braced_vars` | `examples/env_expand_demo.ae` |
 | `std/std/text_indent.ae` | `indent_lines` | `examples/text_indent_demo.ae` |
 | `std/std/grid_2d.ae` | `Grid2D`, `grid_new`, `grid_in_bounds`, `grid_index`, `grid_len` | `examples/grid_2d_demo.ae` |
+| `std/std/pagination.ae` | `PageInfo`, `paginate`, `page_has_next`, `page_has_prev` | `examples/pagination_demo.ae` |
