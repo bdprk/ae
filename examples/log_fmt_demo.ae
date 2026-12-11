@@ -1,0 +1,7 @@
+use "../std/std/log_fmt.ae";
+
+fn main() {
+    assert(log_info_line("http", "listening") == "[INFO] http: listening");
+    assert(log_error_line("db", "connect failed", "timeout=5s") == "[ERROR] db: connect failed (timeout=5s)");
+    print("log_fmt ok");
+}
