@@ -1,0 +1,7 @@
+use "../std/std/str_wrap.ae";
+
+fn main() {
+    let wrapped = wrap_words("the quick brown fox jumps over the lazy dog", 15);
+    assert(wrapped == "the quick brown\nfox jumps over\nthe lazy dog");
+    print("str_wrap ok");
+}

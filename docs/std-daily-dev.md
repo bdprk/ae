@@ -60,3 +60,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_strip.ae` | `strip_prefix_once`, `strip_suffix_once` | `examples/str_strip_demo.ae` |
 | `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps` | `examples/range_i64_demo.ae` |
 | `std/std/color_rgb.ae` | `Rgb`, `rgb_new`, `rgb_to_hex`, `rgb_luminance` | `examples/color_rgb_demo.ae` |
+| `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |

@@ -100,6 +100,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_strip_demo.ae",
         "examples/range_i64_demo.ae",
         "examples/color_rgb_demo.ae",
+        "examples/str_wrap_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
