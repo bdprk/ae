@@ -76,6 +76,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/retry_backoff_demo.ae",
         "examples/rate_limit_demo.ae",
         "examples/circuit_breaker_demo.ae",
+        "examples/cron_match_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
