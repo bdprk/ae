@@ -1,0 +1,56 @@
+// std/std/validate.ae
+// Pure input validation helpers for daily CLI, API, and config development.
+
+/// Return `true` if `s` is non-empty and consists solely of ASCII digits `0..9`.
+#[stable]
+pub fn is_digits_only(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    if n == 0 { return false; }
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b < 48 || b > 57 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` is a valid ASCII identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+#[stable]
+pub fn is_ascii_ident(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    if n == 0 { return false; }
+    let first = raw[0];
+    let ok_first = (first >= 65 && first <= 90) || (first >= 97 && first <= 122) || first == 95;
+    if !ok_first { return false; }
+    var i: i64 = 1;
+    while i < n {
+        let b = raw[i];
+        let ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+        if !ok { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` is a valid IPv4 address (`a.b.c.d`, each `0..255`).
+#[stable]
+pub fn is_ipv4(s: &string) -> bool {
+    let parts = split(s, ".");
+    if len(parts) != 4 { return false; }
+    var i: i64 = 0;
+    while i < 4 {
+        let p = parts[i];
+        if !is_digits_only(p) { return false; }
+        match parse_int(p) {
+            IntResult::Ok(v) => {
+                if v < 0 || v > 255 { return false; }
+            }
+            IntResult::Err(_) => { return false; }
+        }
+        i = i + 1;
+    }
+    return true;
+}

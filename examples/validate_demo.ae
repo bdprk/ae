@@ -1,0 +1,14 @@
+use "../std/std/validate.ae";
+
+fn main() {
+    assert(is_digits_only("123456"));
+    assert(!is_digits_only("12a4"));
+    assert(!is_digits_only(""));
+    assert(is_ascii_ident("_foo_123"));
+    assert(!is_ascii_ident("123abc"));
+    assert(is_ipv4("127.0.0.1"));
+    assert(is_ipv4("192.168.0.255"));
+    assert(!is_ipv4("256.0.0.1"));
+    assert(!is_ipv4("1.2.3"));
+    print("validate ok");
+}
