@@ -1,0 +1,39 @@
+// std/std/number_base.ae
+// Pure binary and octal integer formatters (`i64_to_binary`, `i64_to_octal`).
+
+fn format_base(v: i64, base: i64) -> string {
+    if v == 0 { return "0"; }
+    var neg = false;
+    var x = v;
+    if x < 0 {
+        neg = true;
+        x = -x;
+    }
+    let digits = "0123456789";
+    var rev = "";
+    while x > 0 {
+        let d = x % base;
+        rev += to_string(slice(digits, d, d + 1));
+        x = x / base;
+    }
+    var out = "";
+    if neg { out += "-"; }
+    var i = len(rev) - 1;
+    while i >= 0 {
+        out += to_string(slice(rev, i, i + 1));
+        i = i - 1;
+    }
+    return out;
+}
+
+/// Format `v` as base-2 binary (`10` -> `"1010"`).
+#[stable]
+pub fn i64_to_binary(v: i64) -> string {
+    return format_base(v, 2);
+}
+
+/// Format `v` as base-8 octal (`493` -> `"755"`).
+#[stable]
+pub fn i64_to_octal(v: i64) -> string {
+    return format_base(v, 8);
+}

@@ -70,3 +70,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_between.ae` | `str_between` | `examples/str_between_demo.ae` |
 | `std/std/str_norm_ws.ae` | `collapse_whitespace` | `examples/str_norm_ws_demo.ae` |
 | `std/std/str_common.ae` | `common_prefix`, `common_suffix` | `examples/str_common_demo.ae` |
+| `std/std/number_base.ae` | `i64_to_binary`, `i64_to_octal` | `examples/number_base_demo.ae` |
