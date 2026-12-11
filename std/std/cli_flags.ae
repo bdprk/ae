@@ -1,0 +1,48 @@
+// std/std/cli_flags.ae
+// Pure command-line flag parser for daily CLI tool development.
+// Supports `--flag`, `--key=value`, `--key value`, and positional arguments.
+
+/// Return `true` if `flag` (e.g. `"--verbose"` or `"-v"`) appears in `argv`.
+#[stable]
+pub fn has_flag(argv: &vec[string], flag: &string) -> bool {
+    let n = len(argv);
+    var i: i64 = 0;
+    while i < n {
+        if argv[i] == flag {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Extract the value of `flag` (e.g. `"--port"`), supporting both `--port=8080`
+/// and `--port 8080`. Returns `ReadResult::Err("not found")` when absent.
+#[stable]
+pub fn flag_value(argv: &vec[string], flag: &string) -> ReadResult {
+    var prefix = to_string(flag);
+    prefix += "=";
+    let plen = len(prefix);
+    let n = len(argv);
+    var i: i64 = 0;
+    while i < n {
+        let arg = argv[i];
+        if starts_with(arg, prefix) {
+            return ReadResult::Ok(to_string(slice(arg, plen, len(arg))));
+        }
+        if arg == flag && i + 1 < n {
+            return ReadResult::Ok(to_string(argv[i + 1]));
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Extract the value of `flag`, returning `fallback` when absent.
+#[stable]
+pub fn flag_value_or(argv: &vec[string], flag: &string, fallback: &string) -> string {
+    match flag_value(argv, flag) {
+        ReadResult::Ok(v) => { return to_string(v); }
+        ReadResult::Err(_e) => { return to_string(fallback); }
+    }
+}

@@ -1,0 +1,15 @@
+use "../std/std/cli_flags.ae";
+
+fn main() {
+    var argv: Vec[string] = Vec[];
+    push(argv, "--verbose");
+    push(argv, "--port=8080");
+    push(argv, "--host");
+    push(argv, "127.0.0.1");
+    assert(has_flag(&argv, "--verbose"));
+    assert(!has_flag(&argv, "--quiet"));
+    assert(flag_value_or(&argv, "--port", "3000") == "8080");
+    assert(flag_value_or(&argv, "--host", "localhost") == "127.0.0.1");
+    assert(flag_value_or(&argv, "--mode", "dev") == "dev");
+    print("cli_flags ok");
+}
