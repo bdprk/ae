@@ -1,0 +1,11 @@
+use "../std/std/vec_clamp_i64.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, -5);
+    push(xs, 50);
+    push(xs, 150);
+    let c = vec_clamp_i64(&xs, 0, 100);
+    assert(len(c) == 3 && c[0] == 0 && c[1] == 50 && c[2] == 100);
+    print("vec_clamp_i64 ok");
+}
