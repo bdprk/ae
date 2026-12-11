@@ -122,3 +122,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_surround.ae` | `surround`, `wrap_parens`, `wrap_brackets` | `examples/str_surround_demo.ae` |
 | `std/std/str_ensure.ae` | `ensure_prefix`, `ensure_suffix` | `examples/str_ensure_demo.ae` |
 | `std/std/math_median3.ae` | `median3_i64`, `in_range_i64` | `examples/math_median3_demo.ae` |
+| `std/std/math_isqrt.ae` | `isqrt_i64` | `examples/math_isqrt_demo.ae` |

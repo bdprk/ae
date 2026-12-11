@@ -1,0 +1,10 @@
+use "../std/std/math_isqrt.ae";
+
+fn main() {
+    assert(isqrt_i64(0) == 0);
+    assert(isqrt_i64(1) == 1);
+    assert(isqrt_i64(15) == 3);
+    assert(isqrt_i64(16) == 4);
+    assert(isqrt_i64(1000000) == 1000);
+    print("math_isqrt ok");
+}
