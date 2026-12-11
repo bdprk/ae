@@ -1,0 +1,15 @@
+use "../std/std/str_vec_ops.ae";
+
+fn main() {
+    var tags: Vec[string] = Vec[];
+    push(tags, "rust");
+    push(tags, "ae");
+    push(tags, "go");
+    push(tags, "ae");
+    assert(str_vec_index_of(&tags, "go") == 2);
+    assert(str_vec_index_of(&tags, "zig") == -1);
+    assert(str_vec_contains(&tags, "ae"));
+    assert(!str_vec_contains(&tags, "c"));
+    assert(str_vec_count(&tags, "ae") == 2);
+    print("str_vec_ops ok");
+}

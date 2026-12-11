@@ -1,0 +1,33 @@
+// std/std/str_vec_ops.ae
+// Pure search and frequency helpers over `vec[string]`.
+
+/// Return the 0-based index of the first occurrence of `target` in `xs`, or `-1`.
+#[stable]
+pub fn str_vec_index_of(xs: &vec[string], target: &string) -> i64 {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Return `true` if `target` appears in `xs`.
+#[stable]
+pub fn str_vec_contains(xs: &vec[string], target: &string) -> bool {
+    return str_vec_index_of(xs, target) >= 0;
+}
+
+/// Count how many times `target` appears in `xs`.
+#[stable]
+pub fn str_vec_count(xs: &vec[string], target: &string) -> i64 {
+    let n = len(xs);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
