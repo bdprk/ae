@@ -60,6 +60,8 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/http_format_demo.ae",
         "examples/duration_demo.ae",
         "examples/size_fmt_demo.ae",
+        "examples/slug_demo.ae",
+        "examples/kv_lines_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
