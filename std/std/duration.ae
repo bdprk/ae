@@ -1,0 +1,56 @@
+// std/std/duration.ae
+// Pure duration parser (`500ms`, `3s`, `2m`, `1h`) and human-readable formatter.
+
+/// Parse a duration string with unit suffix (`ms`, `s`, `m`, `h`) into milliseconds.
+/// Returns `IntResult::Err("invalid duration")` on malformed input.
+#[stable]
+pub fn parse_duration_ms(text: &string) -> IntResult {
+    let s = to_string(trim(text));
+    let n = len(s);
+    if n < 2 { return IntResult::Err("invalid duration"); }
+    if ends_with(s, "ms") && n >= 3 {
+        let num = slice(s, 0, n - 2);
+        return parse_int(num);
+    }
+    let unit = slice(s, n - 1, n);
+    let num = slice(s, 0, n - 1);
+    match parse_int(num) {
+        IntResult::Ok(v) => {
+            if v < 0 { return IntResult::Err("invalid duration"); }
+            if unit == "s" { return IntResult::Ok(v * 1000); }
+            if unit == "m" { return IntResult::Ok(v * 60000); }
+            if unit == "h" { return IntResult::Ok(v * 3600000); }
+            return IntResult::Err("invalid duration");
+        }
+        IntResult::Err(_) => { return IntResult::Err("invalid duration"); }
+    }
+}
+
+/// Format milliseconds as a compact human-readable string (`1h2m3s`, `250ms`, `0ms`).
+#[stable]
+pub fn format_duration_ms(ms: i64) -> string {
+    if ms <= 0 { return "0ms"; }
+    if ms < 1000 {
+        var out = to_string(ms);
+        out += "ms";
+        return out;
+    }
+    let total_s = ms / 1000;
+    let h = total_s / 3600;
+    let m = (total_s % 3600) / 60;
+    let s = total_s % 60;
+    var out = "";
+    if h > 0 {
+        out += to_string(h);
+        out += "h";
+    }
+    if m > 0 {
+        out += to_string(m);
+        out += "m";
+    }
+    if s > 0 || len(out) == 0 {
+        out += to_string(s);
+        out += "s";
+    }
+    return out;
+}

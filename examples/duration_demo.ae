@@ -1,0 +1,20 @@
+use "../std/std/duration.ae";
+
+fn main() {
+    match parse_duration_ms("250ms") {
+        IntResult::Ok(v) => { assert(v == 250); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match parse_duration_ms("5s") {
+        IntResult::Ok(v) => { assert(v == 5000); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match parse_duration_ms("2m") {
+        IntResult::Ok(v) => { assert(v == 120000); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    assert(format_duration_ms(0) == "0ms");
+    assert(format_duration_ms(450) == "450ms");
+    assert(format_duration_ms(3723000) == "1h2m3s");
+    print("duration ok");
+}
