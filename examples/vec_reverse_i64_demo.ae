@@ -1,0 +1,15 @@
+use "../std/std/vec_reverse_i64.ae";
+
+fn main() {
+    var a: Vec[i64] = Vec[];
+    push(a, 1);
+    push(a, 2);
+    var b: Vec[i64] = Vec[];
+    push(b, 3);
+    push(b, 4);
+    let rev = vec_reverse_i64(&a);
+    assert(rev[0] == 2 && rev[1] == 1);
+    let both = vec_concat_i64(&a, &b);
+    assert(len(both) == 4 && both[0] == 1 && both[3] == 4);
+    print("vec_reverse_i64 ok");
+}
