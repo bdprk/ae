@@ -1,0 +1,44 @@
+// std/std/pagination.ae
+// Pure 1-based pagination math for APIs, databases, and CLI list views.
+
+#[derive(Copy)]
+pub struct PageInfo {
+    page: i64,
+    per_page: i64,
+    total_items: i64,
+    total_pages: i64,
+    offset: i64,
+}
+
+/// Compute clamped 1-based pagination metadata for `total_items`.
+#[stable]
+pub fn paginate(total_items: i64, page: i64, per_page: i64) -> PageInfo {
+    var pp = per_page;
+    if pp < 1 { pp = 1; }
+    var ti = total_items;
+    if ti < 0 { ti = 0; }
+    var tp = (ti + pp - 1) / pp;
+    if tp < 1 { tp = 1; }
+    var p = page;
+    if p < 1 { p = 1; }
+    if p > tp { p = tp; }
+    return PageInfo {
+        page: p,
+        per_page: pp,
+        total_items: ti,
+        total_pages: tp,
+        offset: (p - 1) * pp,
+    };
+}
+
+/// Return `true` if a next page exists after `info.page`.
+#[stable]
+pub fn page_has_next(info: PageInfo) -> bool {
+    return info.page < info.total_pages;
+}
+
+/// Return `true` if a previous page exists before `info.page`.
+#[stable]
+pub fn page_has_prev(info: PageInfo) -> bool {
+    return info.page > 1;
+}

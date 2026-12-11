@@ -1,0 +1,14 @@
+use "../std/std/pagination.ae";
+
+fn main() {
+    let p = paginate(95, 2, 20);
+    assert(p.total_pages == 5);
+    assert(p.offset == 20);
+    assert(page_has_prev(p));
+    assert(page_has_next(p));
+
+    let last = paginate(95, 99, 20);
+    assert(last.page == 5);
+    assert(!page_has_next(last));
+    print("pagination ok");
+}
