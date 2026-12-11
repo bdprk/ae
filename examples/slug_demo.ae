@@ -1,0 +1,9 @@
+use "../std/std/slug.ae";
+
+fn main() {
+    assert(slugify("Hello, World! 2026") == "hello-world-2026");
+    assert(slugify("  AE   Lang -- v1.0  ") == "ae-lang-v1-0");
+    assert(slugify("already-clean") == "already-clean");
+    assert(slugify("!!!") == "");
+    print("slug ok");
+}
