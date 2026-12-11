@@ -1,0 +1,11 @@
+use "../std/std/math_prime.ae";
+
+fn main() {
+    assert(!is_prime_i64(0));
+    assert(!is_prime_i64(1));
+    assert(is_prime_i64(2));
+    assert(is_prime_i64(97));
+    assert(!is_prime_i64(99));
+    assert(is_prime_i64(104729));
+    print("math_prime ok");
+}
