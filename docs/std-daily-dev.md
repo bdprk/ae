@@ -67,3 +67,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_lines_filter.ae` | `filter_lines_containing`, `count_non_empty_lines` | `examples/str_lines_filter_demo.ae` |
 | `std/std/str_reverse.ae` | `reverse_ascii`, `is_palindrome_ascii` | `examples/str_reverse_demo.ae` |
 | `std/std/str_center.ae` | `pad_center` | `examples/str_center_demo.ae` |
+| `std/std/str_between.ae` | `str_between` | `examples/str_between_demo.ae` |

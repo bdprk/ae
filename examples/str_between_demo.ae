@@ -1,0 +1,13 @@
+use "../std/std/str_between.ae";
+
+fn main() {
+    match str_between("<title>AE Lang</title>", "<title>", "</title>") {
+        ReadResult::Ok(v) => { assert(v == "AE Lang"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match str_between("no tags here", "[", "]") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => {}
+    }
+    print("str_between ok");
+}
