@@ -326,3 +326,76 @@ fn inv_wasm_backend_emits_valid_header_on_generated_programs() {
         assert_eq!(&wasm[4..8], &[1, 0, 0, 0], "case {case}: invalid wasm version");
     }
 }
+
+/// INV-7: Host C compiler ground-truth ABI proof — generate 30 randomized
+/// `#[repr(C)]` structs and verify `sizeof`, `_Alignof`, and `offsetof` of every
+/// field against `ae_layout::struct_layout` using C11 `_Static_assert`.
+#[test]
+fn inv_repr_c_matches_host_c_compiler_static_asserts() {
+    let cc = ["gcc", "clang", "cc"].into_iter().find(|cmd| {
+        std::process::Command::new(cmd)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    });
+    let Some(cc) = cc else {
+        return; // No C compiler on PATH
+    };
+
+    let target = TargetSpec::host();
+    let ptr_sz = target.pointer_size();
+    let ptr_al = target.pointer_align();
+    let primitives: [(&str, u64, u64); 5] = [
+        ("int8_t", 1, 1),
+        ("int16_t", 2, 2),
+        ("int32_t", 4, 4),
+        ("int64_t", 8, 8),
+        ("void *", ptr_sz, ptr_al),
+    ];
+
+    let mut rng = Rng::new(0xC11A_B100_2026_0007);
+    let mut c_src = String::from("#include <stddef.h>\n#include <stdint.h>\n\n");
+
+    for k in 0..30 {
+        let nf = 1 + rng.range(8);
+        let mut layouts = Vec::with_capacity(nf);
+        c_src.push_str(&format!("struct S_{k} {{\n"));
+        for i in 0..nf {
+            let (c_ty, sz, al) = primitives[rng.range(primitives.len())];
+            layouts.push(Layout::new(sz, al).unwrap());
+            c_src.push_str(&format!("    {c_ty} f_{i};\n"));
+        }
+        c_src.push_str("};\n");
+
+        let sl = struct_layout(&layouts, true).expect("repr(C) layout");
+        c_src.push_str(&format!(
+            "_Static_assert(sizeof(struct S_{k}) == {}, \"S_{k} size mismatch\");\n",
+            sl.layout.size
+        ));
+        c_src.push_str(&format!(
+            "_Static_assert(_Alignof(struct S_{k}) == {}, \"S_{k} align mismatch\");\n",
+            sl.layout.align
+        ));
+        for (i, off) in sl.field_offsets.iter().enumerate() {
+            c_src.push_str(&format!(
+                "_Static_assert(offsetof(struct S_{k}, f_{i}) == {off}, \"S_{k}.f_{i} offset mismatch\");\n"
+            ));
+        }
+        c_src.push('\n');
+    }
+
+    let c_path = std::env::temp_dir().join(format!("ae_abi_proof_{}.c", std::process::id()));
+    fs::write(&c_path, &c_src).expect("write ABI proof C file");
+    let out = std::process::Command::new(cc)
+        .args(["-std=c11", "-fsyntax-only"])
+        .arg(&c_path)
+        .output()
+        .expect("invoke host C compiler");
+    let _ = fs::remove_file(&c_path);
+
+    assert!(
+        out.status.success(),
+        "Host C compiler ({cc}) rejected ae-layout ABI _Static_asserts:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
