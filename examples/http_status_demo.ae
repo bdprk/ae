@@ -1,0 +1,12 @@
+use "../std/std/http_status.ae";
+
+fn main() {
+    assert(http_reason_phrase(200) == "OK");
+    assert(http_reason_phrase(404) == "Not Found");
+    assert(http_reason_phrase(503) == "Service Unavailable");
+    assert(http_is_success(201));
+    assert(!http_is_success(404));
+    assert(http_is_client_error(429));
+    assert(http_is_server_error(500));
+    print("http_status ok");
+}
