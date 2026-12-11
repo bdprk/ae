@@ -1,0 +1,14 @@
+use "../std/std/circuit_breaker.ae";
+
+fn main() {
+    var cb = cb_new(2, 1000);
+    assert(cb_allow(cb, 0));
+    cb = cb_on_failure(cb, 100);
+    assert(cb_allow(cb, 100));
+    cb = cb_on_failure(cb, 200);
+    assert(!cb_allow(cb, 500));
+    assert(cb_allow(cb, 1200));
+    cb = cb_on_success(cb);
+    assert(cb_allow(cb, 1200));
+    print("circuit_breaker ok");
+}

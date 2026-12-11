@@ -1,0 +1,66 @@
+// std/std/circuit_breaker.ae
+// Pure deterministic 3-state circuit breaker (0=Closed, 1=Open, 2=HalfOpen).
+
+#[derive(Copy)]
+pub struct CircuitBreaker {
+    state: i64,
+    failures: i64,
+    threshold: i64,
+    opened_at_ms: i64,
+    cooldown_ms: i64,
+}
+
+/// Create a closed circuit breaker that opens after `threshold` consecutive failures
+/// and stays open for `cooldown_ms` milliseconds.
+#[stable]
+pub fn cb_new(threshold: i64, cooldown_ms: i64) -> CircuitBreaker {
+    return CircuitBreaker {
+        state: 0,
+        failures: 0,
+        threshold: threshold,
+        opened_at_ms: 0,
+        cooldown_ms: cooldown_ms,
+    };
+}
+
+/// Return `true` if a call is permitted at `ts_ms`.
+#[stable]
+pub fn cb_allow(cb: CircuitBreaker, ts_ms: i64) -> bool {
+    if cb.state == 0 { return true; }
+    if cb.state == 2 { return true; }
+    return ts_ms - cb.opened_at_ms >= cb.cooldown_ms;
+}
+
+/// Record a successful call, closing the breaker and resetting failures.
+#[stable]
+pub fn cb_on_success(cb: CircuitBreaker) -> CircuitBreaker {
+    return CircuitBreaker {
+        state: 0,
+        failures: 0,
+        threshold: cb.threshold,
+        opened_at_ms: 0,
+        cooldown_ms: cb.cooldown_ms,
+    };
+}
+
+/// Record a failed call at `ts_ms`, opening the breaker if threshold is reached.
+#[stable]
+pub fn cb_on_failure(cb: CircuitBreaker, ts_ms: i64) -> CircuitBreaker {
+    let next_failures = cb.failures + 1;
+    if next_failures >= cb.threshold {
+        return CircuitBreaker {
+            state: 1,
+            failures: next_failures,
+            threshold: cb.threshold,
+            opened_at_ms: ts_ms,
+            cooldown_ms: cb.cooldown_ms,
+        };
+    }
+    return CircuitBreaker {
+        state: cb.state,
+        failures: next_failures,
+        threshold: cb.threshold,
+        opened_at_ms: cb.opened_at_ms,
+        cooldown_ms: cb.cooldown_ms,
+    };
+}
