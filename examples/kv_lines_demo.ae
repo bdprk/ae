@@ -1,0 +1,16 @@
+use "../std/std/kv_lines.ae";
+use "../std/std/dotenv.ae";
+
+fn main() {
+    var names: Vec[string] = Vec[];
+    var vals: Vec[string] = Vec[];
+    push(names, "user");
+    push(vals, "alice");
+    push(names, "role");
+    push(vals, "admin");
+    let text = kv_serialize(&names, &vals);
+    assert(kv_count(text) == 2);
+    assert(dotenv_get_or(text, "user", "") == "alice");
+    assert(dotenv_get_or(text, "role", "") == "admin");
+    print("kv_lines ok");
+}
