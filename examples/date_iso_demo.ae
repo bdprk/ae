@@ -1,0 +1,13 @@
+use "../std/std/date_iso.ae";
+
+fn main() {
+    assert(is_leap_year(2024));
+    assert(!is_leap_year(2026));
+    assert(is_leap_year(2000));
+    assert(!is_leap_year(1900));
+    assert(is_valid_iso_date("2024-02-29"));
+    assert(!is_valid_iso_date("2026-02-29"));
+    assert(is_valid_iso_date("2026-12-11"));
+    assert(!is_valid_iso_date("2026-13-01"));
+    print("date_iso ok");
+}
