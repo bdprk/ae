@@ -1,0 +1,7 @@
+use "../std/std/str_line_num.ae";
+
+fn main() {
+    assert(number_lines("alpha\nbeta") == "1: alpha\n2: beta");
+    assert(number_lines("only") == "1: only");
+    print("str_line_num ok");
+}

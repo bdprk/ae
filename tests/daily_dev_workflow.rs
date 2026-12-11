@@ -123,6 +123,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_is_blank_demo.ae",
         "examples/str_ellipsis_mid_demo.ae",
         "examples/math_div_ceil_demo.ae",
+        "examples/str_line_num_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
