@@ -1,0 +1,14 @@
+use "../std/std/str_vec_reverse.ae";
+
+fn main() {
+    var a: Vec[string] = Vec[];
+    push(a, "one");
+    push(a, "two");
+    var b: Vec[string] = Vec[];
+    push(b, "three");
+    let rev = str_vec_reverse(&a);
+    assert(rev[0] == "two" && rev[1] == "one");
+    let both = str_vec_concat(&a, &b);
+    assert(len(both) == 3 && both[0] == "one" && both[2] == "three");
+    print("str_vec_reverse ok");
+}
