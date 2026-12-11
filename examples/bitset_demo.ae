@@ -1,0 +1,18 @@
+use "../std/std/bitset.ae";
+
+fn main() {
+    var flags: i64 = 0;
+    flags = bitset_set(flags, 0);
+    flags = bitset_set(flags, 3);
+    flags = bitset_set(flags, 10);
+    flags = bitset_set(flags, 3);
+    assert(bitset_has(flags, 0));
+    assert(bitset_has(flags, 3));
+    assert(bitset_has(flags, 10));
+    assert(!bitset_has(flags, 2));
+    assert(bitset_count(flags) == 3);
+    flags = bitset_clear(flags, 3);
+    assert(!bitset_has(flags, 3));
+    assert(bitset_count(flags) == 2);
+    print("bitset ok");
+}
