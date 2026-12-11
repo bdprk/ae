@@ -1,0 +1,8 @@
+use "../std/std/time_fmt.ae";
+
+fn main() {
+    assert(format_hms(0) == "00:00:00");
+    assert(format_hms(65) == "00:01:05");
+    assert(format_hms(3723) == "01:02:03");
+    print("time_fmt ok");
+}

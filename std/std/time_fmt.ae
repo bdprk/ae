@@ -1,0 +1,20 @@
+// std/std/time_fmt.ae
+// Pure `HH:MM:SS` clock-time formatter from total seconds.
+
+use "./str_pad.ae";
+
+/// Format non-negative `total_secs` as `"HH:MM:SS"` (`3723` -> `"01:02:03"`).
+#[stable]
+pub fn format_hms(total_secs: i64) -> string {
+    var s = total_secs;
+    if s < 0 { s = 0; }
+    let h = s / 3600;
+    let m = (s % 3600) / 60;
+    let sec = s % 60;
+    var out = pad_left(to_string(h), 2, "0");
+    out += ":";
+    out += pad_left(to_string(m), 2, "0");
+    out += ":";
+    out += pad_left(to_string(sec), 2, "0");
+    return out;
+}
