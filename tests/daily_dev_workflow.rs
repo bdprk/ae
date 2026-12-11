@@ -144,6 +144,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/vec_zip_sum_demo.ae",
         "examples/vec_clamp_i64_demo.ae",
         "examples/vec_all_any_demo.ae",
+        "examples/vec_argmax_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

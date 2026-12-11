@@ -1,0 +1,12 @@
+use "../std/std/vec_argmax.ae";
+
+fn main() {
+    var xs: Vec[i64] = Vec[];
+    push(xs, 12);
+    push(xs, 99);
+    push(xs, 5);
+    push(xs, 99);
+    assert(vec_argmax_i64(&xs) == 1);
+    assert(vec_argmin_i64(&xs) == 2);
+    print("vec_argmax ok");
+}
