@@ -1,0 +1,16 @@
+// std/std/vec_zip_sum.ae
+// Pure element-wise vector addition (`vec_add_i64`) over `vec` of `i64`.
+
+/// Return a vector of length `min(len(a), len(b))` with `out[i] = a[i] + b[i]`.
+#[stable]
+pub fn vec_add_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var limit = len(a);
+    if len(b) < limit { limit = len(b); }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, a[i] + b[i]);
+        i = i + 1;
+    }
+    return out;
+}
