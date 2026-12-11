@@ -1,0 +1,16 @@
+use "../std/std/str_lines_get.ae";
+
+fn main() {
+    let text = "first\nsecond\nthird";
+    assert(count_lines(text) == 3);
+    assert(count_lines("") == 0);
+    match get_line(text, 1) {
+        ReadResult::Ok(l) => { assert(l == "second"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match get_line(text, 9) {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => {}
+    }
+    print("str_lines_get ok");
+}
