@@ -160,6 +160,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_suffix_lines_demo.ae",
         "examples/str_remove_demo.ae",
         "examples/str_surround_demo.ae",
+        "examples/str_ensure_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
