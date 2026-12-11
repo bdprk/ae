@@ -1,7 +1,5 @@
 use std::{env, ffi::OsString, path::{Path, PathBuf}, process::Command, time::Instant};
 
-use ae_compiler::frontend;
-
 use crate::{collect_ae_files, package};
 
 use super::{build_c, TempDir};
@@ -38,9 +36,15 @@ pub(crate) fn bench_command(input: Option<&OsString>) -> Result<u8, String> {
         println!("bench: no benches found");
         return Ok(0);
     }
+    let config = ae_compiler::ae_codegen_c::EmitConfig {
+        target: ae_compiler::ae_layout::TargetSpec::host(),
+        emit_main_wrapper: true,
+    };
     for benchmark in &benchmarks {
         let started = Instant::now();
-        let c = frontend::compile_path_with_imports(benchmark, &entry.imports)?;
+        let tracked = ae_compiler::compile_path_pure_mir_tracked_with_imports(benchmark, &entry.imports)?;
+        let c = ae_compiler::ae_codegen_c::emit_module_c(&tracked.bodies, &config)
+            .map_err(|e| format!("{e}"))?;
         let dir = TempDir::create(&env::temp_dir())?;
         let exe = build_c(&c, &dir.0, false, true, false, None)?;
         let status = Command::new(&exe).status()
