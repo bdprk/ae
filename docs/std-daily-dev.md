@@ -40,3 +40,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/markdown_lite.ae` | `md_heading`, `md_bullet`, `md_link`, `md_code_block` | `examples/markdown_lite_demo.ae` |
 | `std/std/uuid_fmt.ae` | `is_uuid_format` | `examples/uuid_fmt_demo.ae` |
 | `std/std/date_iso.ae` | `is_leap_year`, `days_in_month`, `is_valid_iso_date` | `examples/date_iso_demo.ae` |
+| `std/std/str_pad.ae` | `pad_left`, `truncate_ellipsis` | `examples/str_pad_demo.ae` |
