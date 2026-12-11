@@ -1,0 +1,32 @@
+// std/std/log_fmt.ae
+// Pure structured log-line formatter for daily CLI and service logging.
+
+/// Format a structured log entry `"[LEVEL] module: message"` or
+/// `"[LEVEL] module: message (detail)"` when `detail` is non-empty.
+#[stable]
+pub fn format_log(level: &string, module: &string, message: &string, detail: &string) -> string {
+    var out = "[";
+    out += to_string(level);
+    out += "] ";
+    out += to_string(module);
+    out += ": ";
+    out += to_string(message);
+    if len(detail) > 0 {
+        out += " (";
+        out += to_string(detail);
+        out += ")";
+    }
+    return out;
+}
+
+/// Format an `INFO` log line.
+#[stable]
+pub fn log_info_line(module: &string, message: &string) -> string {
+    return format_log("INFO", module, message, "");
+}
+
+/// Format an `ERROR` log line with detail.
+#[stable]
+pub fn log_error_line(module: &string, message: &string, detail: &string) -> string {
+    return format_log("ERROR", module, message, detail);
+}
