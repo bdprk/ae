@@ -1,0 +1,11 @@
+use "../std/std/fmt_num.ae";
+
+fn main() {
+    assert(format_thousands(0) == "0");
+    assert(format_thousands(999) == "999");
+    assert(format_thousands(1234567) == "1,234,567");
+    assert(format_thousands(-42000) == "-42,000");
+    assert(format_pct(3, 4) == "75%");
+    assert(format_pct(1, 0) == "0%");
+    print("fmt_num ok");
+}
