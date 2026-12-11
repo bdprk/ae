@@ -1,0 +1,28 @@
+// std/std/ring_window.ae
+// Pure sliding-window sum and moving-average helpers over `vec` of `i64`.
+
+/// Sum the last `window` elements of `xs` (or all elements if `len(xs) < window`).
+#[stable]
+pub fn trailing_sum(xs: &vec, window: i64) -> i64 {
+    let n = len(xs);
+    if n == 0 || window <= 0 { return 0; }
+    var start = n - window;
+    if start < 0 { start = 0; }
+    var total: i64 = 0;
+    var i = start;
+    while i < n {
+        total = total + xs[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+/// Integer floor moving average of the last `window` elements of `xs`.
+#[stable]
+pub fn trailing_avg(xs: &vec, window: i64) -> i64 {
+    let n = len(xs);
+    if n == 0 || window <= 0 { return 0; }
+    var count = window;
+    if n < count { count = n; }
+    return trailing_sum(xs, window) / count;
+}
