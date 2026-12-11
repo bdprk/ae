@@ -1,0 +1,38 @@
+// std/std/version_range.ae
+// Pure SemVer constraint matcher supporting `=`, `>=`, `>`, `<=`, `<`, and `^`.
+
+use "./semver.ae";
+
+/// Return `true` if `v` satisfies `constraint` (e.g. `">=1.2.0"`, `"^1.2.3"`, `"<2.0.0"`).
+#[stable]
+pub fn semver_satisfies(v: SemVer, constraint: &string) -> bool {
+    if !semver_valid(v) { return false; }
+    let c = to_string(trim(constraint));
+    if starts_with(c, ">=") {
+        let target = semver_parse(slice(c, 2, len(c)));
+        return semver_valid(target) && semver_cmp(v, target) >= 0;
+    }
+    if starts_with(c, "<=") {
+        let target = semver_parse(slice(c, 2, len(c)));
+        return semver_valid(target) && semver_cmp(v, target) <= 0;
+    }
+    if starts_with(c, ">") {
+        let target = semver_parse(slice(c, 1, len(c)));
+        return semver_valid(target) && semver_cmp(v, target) > 0;
+    }
+    if starts_with(c, "<") {
+        let target = semver_parse(slice(c, 1, len(c)));
+        return semver_valid(target) && semver_cmp(v, target) < 0;
+    }
+    if starts_with(c, "^") {
+        let target = semver_parse(slice(c, 1, len(c)));
+        if !semver_valid(target) { return false; }
+        return v.major == target.major && semver_cmp(v, target) >= 0;
+    }
+    if starts_with(c, "=") {
+        let target = semver_parse(slice(c, 1, len(c)));
+        return semver_valid(target) && semver_cmp(v, target) == 0;
+    }
+    let target = semver_parse(c);
+    return semver_valid(target) && semver_cmp(v, target) == 0;
+}

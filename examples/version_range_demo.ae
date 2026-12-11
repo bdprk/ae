@@ -1,0 +1,11 @@
+use "../std/std/version_range.ae";
+
+fn main() {
+    let v = semver_parse("1.4.2");
+    assert(semver_satisfies(v, ">=1.2.0"));
+    assert(semver_satisfies(v, "^1.2.0"));
+    assert(!semver_satisfies(v, "^2.0.0"));
+    assert(semver_satisfies(v, "<2.0.0"));
+    assert(semver_satisfies(v, "=1.4.2"));
+    print("version_range ok");
+}
