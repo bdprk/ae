@@ -1,0 +1,34 @@
+// std/std/range_i64.ae
+// Pure half-open integer interval `[start, end)` helpers.
+
+#[derive(Copy)]
+pub struct RangeI64 {
+    start: i64,
+    end: i64,
+}
+
+/// Create a half-open range `[start, end)`.
+#[stable]
+pub fn range_new(start: i64, end: i64) -> RangeI64 {
+    return RangeI64 { start: start, end: end };
+}
+
+/// Return the number of integers in `r` (`0` when `r.end <= r.start`).
+#[stable]
+pub fn range_len(r: RangeI64) -> i64 {
+    if r.end <= r.start { return 0; }
+    return r.end - r.start;
+}
+
+/// Return `true` if `r.start <= x < r.end`.
+#[stable]
+pub fn range_contains(r: RangeI64, x: i64) -> bool {
+    return x >= r.start && x < r.end;
+}
+
+/// Return `true` if non-empty intervals `a` and `b` share at least one integer.
+#[stable]
+pub fn range_overlaps(a: RangeI64, b: RangeI64) -> bool {
+    if range_len(a) == 0 || range_len(b) == 0 { return false; }
+    return a.start < b.end && b.start < a.end;
+}

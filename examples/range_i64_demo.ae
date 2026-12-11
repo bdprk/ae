@@ -1,0 +1,13 @@
+use "../std/std/range_i64.ae";
+
+fn main() {
+    let a = range_new(10, 20);
+    let b = range_new(15, 25);
+    let c = range_new(20, 30);
+    assert(range_len(a) == 10);
+    assert(range_contains(a, 10));
+    assert(!range_contains(a, 20));
+    assert(range_overlaps(a, b));
+    assert(!range_overlaps(a, c));
+    print("range_i64 ok");
+}

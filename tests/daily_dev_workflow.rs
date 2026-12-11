@@ -98,6 +98,7 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/text_join_demo.ae",
         "examples/str_repeat_demo.ae",
         "examples/str_strip_demo.ae",
+        "examples/range_i64_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

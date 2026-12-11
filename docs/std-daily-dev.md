@@ -58,3 +58,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/text_join.ae` | `join_with`, `join_lines` | `examples/text_join_demo.ae` |
 | `std/std/str_repeat.ae` | `repeat_str`, `hr_line` | `examples/str_repeat_demo.ae` |
 | `std/std/str_strip.ae` | `strip_prefix_once`, `strip_suffix_once` | `examples/str_strip_demo.ae` |
+| `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps` | `examples/range_i64_demo.ae` |
