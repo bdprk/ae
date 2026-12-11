@@ -98,3 +98,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_vec_eq.ae` | `str_vec_eq` | `examples/str_vec_eq_demo.ae` |
 | `std/std/vec_filter_i64.ae` | `vec_filter_gt`, `vec_filter_lt` | `examples/vec_filter_i64_demo.ae` |
 | `std/std/vec_map_i64.ae` | `vec_scale_i64`, `vec_offset_i64` | `examples/vec_map_i64_demo.ae` |
+| `std/std/vec_dot_i64.ae` | `vec_dot_i64` | `examples/vec_dot_i64_demo.ae` |
