@@ -1,0 +1,10 @@
+use "../std/std/str_is_blank.ae";
+
+fn main() {
+    assert(is_blank(""));
+    assert(is_blank("  \t\n "));
+    assert(!is_blank(" ae "));
+    assert(default_if_blank("   ", "fallback") == "fallback");
+    assert(default_if_blank("ok", "fallback") == "ok");
+    print("str_is_blank ok");
+}
