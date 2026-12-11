@@ -1,0 +1,28 @@
+// std/std/vec_map_i64.ae
+// Pure element-wise linear transform helpers over `vec` of `i64`.
+
+/// Return a new vector with every element of `xs` multiplied by `factor`.
+#[stable]
+pub fn vec_scale_i64(xs: &vec, factor: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, xs[i] * factor);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector with `delta` added to every element of `xs`.
+#[stable]
+pub fn vec_offset_i64(xs: &vec, delta: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, xs[i] + delta);
+        i = i + 1;
+    }
+    return out;
+}
