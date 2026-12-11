@@ -1,0 +1,50 @@
+// std/std/diff_lines.ae
+// Pure line-by-line text comparison helpers for snapshot and CLI diffing.
+
+/// Return the 1-based line number of the first differing line between `a` and `b`,
+/// or `0` when all lines match.
+#[stable]
+pub fn first_diff_line(a: &string, b: &string) -> i64 {
+    let la = lines(a);
+    let lb = lines(b);
+    let na = len(la);
+    let nb = len(lb);
+    var limit = na;
+    if nb < limit { limit = nb; }
+    var i: i64 = 0;
+    while i < limit {
+        if la[i] != lb[i] {
+            return i + 1;
+        }
+        i = i + 1;
+    }
+    if na != nb {
+        return limit + 1;
+    }
+    return 0;
+}
+
+/// Count how many line positions differ between `a` and `b`.
+#[stable]
+pub fn count_diff_lines(a: &string, b: &string) -> i64 {
+    let la = lines(a);
+    let lb = lines(b);
+    let na = len(la);
+    let nb = len(lb);
+    var limit = na;
+    if nb < limit { limit = nb; }
+    var diffs: i64 = 0;
+    var i: i64 = 0;
+    while i < limit {
+        if la[i] != lb[i] {
+            diffs = diffs + 1;
+        }
+        i = i + 1;
+    }
+    if na > nb {
+        diffs = diffs + (na - nb);
+    } else {
+        diffs = diffs + (nb - na);
+    }
+    return diffs;
+}
