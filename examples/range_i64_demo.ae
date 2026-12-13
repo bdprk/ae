@@ -13,5 +13,10 @@ fn main() {
     assert(overlap.start == 15 && overlap.end == 20 && range_len(overlap) == 5);
     let shifted = range_shift(a, 5);
     assert(shifted.start == 15 && shifted.end == 25);
+    let combined = range_union(a, c);
+    assert(combined.start == 10 && combined.end == 30);
+    let empty = range_new(5, 5);
+    let same = range_union(empty, a);
+    assert(same.start == 10 && same.end == 20);
     print("range_i64 ok");
 }

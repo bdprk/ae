@@ -14,5 +14,15 @@ fn main() {
     flags = bitset_clear(flags, 3);
     assert(!bitset_has(flags, 3));
     assert(bitset_count(flags) == 2);
+    flags = bitset_toggle(flags, 2);
+    assert(bitset_has(flags, 2));
+    flags = bitset_toggle(flags, 2);
+    assert(!bitset_has(flags, 2));
+    var other = bitset_set(0, 1);
+    other = bitset_set(other, 10);
+    let union = bitset_union(flags, other);
+    assert(bitset_has(union, 0) && bitset_has(union, 1) && bitset_has(union, 10));
+    let intersection = bitset_intersection(flags, other);
+    assert(bitset_count(intersection) == 1 && bitset_has(intersection, 10));
     print("bitset ok");
 }

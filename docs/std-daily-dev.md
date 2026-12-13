@@ -30,7 +30,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/glob_match.ae` | `glob_match` | `examples/glob_match_demo.ae` |
 | `std/std/checksum.ae` | `adler32`, `hash_str_31` | `examples/checksum_demo.ae` |
 | `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean`, `vec_mode_i64`, `vec_spread_i64`, `vec_sum_abs_i64` | `examples/vec_stats_demo.ae` |
-| `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
+| `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count`, `bitset_toggle`, `bitset_union`, `bitset_intersection` | `examples/bitset_demo.ae` |
 | `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64`, `lower_bound_i64`, `upper_bound_i64`, `count_in_sorted_i64`, `sort_i64_copy` | `examples/sort_i64_demo.ae` |
 | `std/std/progress_bar.ae` | `format_progress_bar` | `examples/progress_bar_demo.ae` |
 | `std/std/retry_backoff.ae` | `backoff_ms`, `should_retry` | `examples/retry_backoff_demo.ae` |
@@ -58,7 +58,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/text_join.ae` | `join_with`, `join_lines` | `examples/text_join_demo.ae` |
 | `std/std/str_repeat.ae` | `repeat_str`, `hr_line` | `examples/str_repeat_demo.ae` |
 | `std/std/str_strip.ae` | `strip_prefix_once`, `strip_suffix_once` | `examples/str_strip_demo.ae` |
-| `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps`, `range_intersect`, `range_shift` | `examples/range_i64_demo.ae` |
+| `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps`, `range_intersect`, `range_shift`, `range_union` | `examples/range_i64_demo.ae` |
 | `std/std/color_rgb.ae` | `Rgb`, `rgb_new`, `rgb_to_hex`, `rgb_luminance` | `examples/color_rgb_demo.ae` |
 | `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |
 | `std/std/fmt_num.ae` | `format_thousands`, `format_pct` | `examples/fmt_num_demo.ae` |

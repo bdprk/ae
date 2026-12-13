@@ -55,3 +55,19 @@ pub fn range_intersect(a: RangeI64, b: RangeI64) -> RangeI64 {
 pub fn range_shift(r: RangeI64, delta: i64) -> RangeI64 {
     return RangeI64 { start: r.start + delta, end: r.end + delta };
 }
+
+/// Smallest range covering both `a` and `b`; an empty operand returns the other.
+#[stable]
+pub fn range_union(a: RangeI64, b: RangeI64) -> RangeI64 {
+    if range_len(a) == 0 { return b; }
+    if range_len(b) == 0 { return a; }
+    var start = a.start;
+    if b.start < start {
+        start = b.start;
+    }
+    var end = a.end;
+    if b.end > end {
+        end = b.end;
+    }
+    return RangeI64 { start: start, end: end };
+}
