@@ -1,0 +1,11 @@
+use "../std/std/str_order.ae";
+
+fn main() {
+    assert(str_cmp("apple", "banana") == -1);
+    assert(str_cmp("banana", "apple") == 1);
+    assert(str_cmp("same", "same") == 0);
+    assert(str_cmp("app", "apple") == -1);
+    assert(str_less("apple", "banana"));
+    assert(str_greater("banana", "apple"));
+    print("str_order ok");
+}
