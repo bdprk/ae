@@ -219,6 +219,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/math_finance_demo.ae",
         "examples/math_geometry_demo.ae",
         "examples/str_vec_chunk_demo.ae",
+        "examples/math_number_demo.ae",
 ];
 
 #[test]

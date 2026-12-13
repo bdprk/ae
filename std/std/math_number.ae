@@ -1,0 +1,36 @@
+// std/std/math_number.ae
+// Pure integer number-theory helpers (`is_perfect_square_i64`, `next_power_of_two_i64`, `triangular_i64`).
+
+use "./math_isqrt.ae";
+
+/// Whether non-negative `x` is a perfect square.
+#[stable]
+pub fn is_perfect_square_i64(x: i64) -> bool {
+    if x < 0 {
+        return false;
+    }
+    let root = isqrt_i64(x);
+    return root * root == x;
+}
+
+/// Smallest power of two not less than `x` (`1` for `x <= 1`).
+#[stable]
+pub fn next_power_of_two_i64(x: i64) -> i64 {
+    if x <= 1 {
+        return 1;
+    }
+    var power: i64 = 1;
+    while power < x {
+        power = power * 2;
+    }
+    return power;
+}
+
+/// Triangular number `n * (n + 1) / 2` (`0` for `n <= 0`).
+#[stable]
+pub fn triangular_i64(n: i64) -> i64 {
+    if n <= 0 {
+        return 0;
+    }
+    return n * (n + 1) / 2;
+}
