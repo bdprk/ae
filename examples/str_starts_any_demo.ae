@@ -12,5 +12,11 @@ fn main() {
     push(exts, ".rs");
     assert(ends_with_any("main.ae", &exts));
     assert(!ends_with_any("main.py", &exts));
+    var one_prefix: Vec[string] = Vec[];
+    push(one_prefix, "https://");
+    assert(starts_with_all("https://ae.dev", &one_prefix));
+    var two_suffixes: Vec[string] = Vec[];
+    push(two_suffixes, ".ae");
+    assert(ends_with_all("main.ae", &two_suffixes));
     print("str_starts_any ok");
 }
