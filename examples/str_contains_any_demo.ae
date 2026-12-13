@@ -6,6 +6,8 @@ fn main() {
     push(needles, "warn");
     assert(contains_any("an error occurred", &needles));
     assert(!contains_any("all good", &needles));
+    assert(contains_all("warn: error", &needles));
+    assert(!contains_all("warn only", &needles));
     match find_any("warn: then error", &needles) {
         IntResult::Ok(pos) => { assert(pos == 0); }
         IntResult::Err(_) => { assert(false); }
