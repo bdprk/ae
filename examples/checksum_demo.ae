@@ -6,5 +6,7 @@ fn main() {
     assert(adler32("") == 1);
     assert(hash_str_31("hello") == hash_str_31("hello"));
     assert(hash_str_31("hello") != hash_str_31("world"));
+    assert(fnv1a32("hello") == fnv1a32("hello"));
+    assert(fnv1a32("hello") != fnv1a32("world"));
     print("checksum ok");
 }

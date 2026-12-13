@@ -30,3 +30,17 @@ pub fn hash_str_31(text: &string) -> i64 {
     }
     return h;
 }
+
+/// Compute the 32-bit FNV-1a hash of `text` as a non-negative `i64`.
+#[stable]
+pub fn fnv1a32(text: &string) -> i64 {
+    let raw = bytes(text);
+    var h: i64 = 2166136261;
+    var i: i64 = 0;
+    while i < len(raw) {
+        h = h ^ raw[i];
+        h = (h * 16777619) % 4294967296;
+        i = i + 1;
+    }
+    return h;
+}
