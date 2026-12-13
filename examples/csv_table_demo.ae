@@ -1,0 +1,13 @@
+use "../std/std/csv_table.ae";
+
+fn main() {
+    let text = "name,role,note\nAlice,dev,\"likes, commas\"\nBob,ops,plain\n";
+    let rows = csv_rows(text);
+    assert(len(rows) == 3);
+    assert(rows[1][2] == "likes, commas");
+    let roles = csv_column(&rows, 1);
+    assert(len(roles) == 3 && roles[1] == "dev" && roles[2] == "ops");
+    assert(csv_header_index(&rows, "role") == 1);
+    assert(csv_header_index(&rows, "missing") == -1);
+    print("csv_table ok");
+}

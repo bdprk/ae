@@ -147,3 +147,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_chars.ae` | `remove_chars`, `keep_chars`, `split_any`, `count_char` | `examples/str_chars_demo.ae` |
 | `std/std/vec_take_while.ae` | `vec_take_while_i64`, `vec_drop_while_i64` | `examples/vec_take_while_demo.ae` |
 | `std/std/math_log.ae` | `ilog2_i64`, `ilog10_i64` | `examples/math_log_demo.ae` |
+| `std/std/csv_table.ae` | `csv_rows`, `csv_column`, `csv_header_index` | `examples/csv_table_demo.ae` |
