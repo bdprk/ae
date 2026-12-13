@@ -212,6 +212,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/term_ansi_demo.ae",
         "examples/http_cookie_demo.ae",
         "examples/http_auth_demo.ae",
+        "examples/filename_safe_demo.ae",
 ];
 
 #[test]
