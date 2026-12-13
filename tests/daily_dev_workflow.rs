@@ -196,6 +196,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/vec_matrix_demo.ae",
         "examples/math_bits_demo.ae",
         "examples/json_read_demo.ae",
+        "examples/vec_stats_f64_demo.ae",
 ];
 
 #[test]

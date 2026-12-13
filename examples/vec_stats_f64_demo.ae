@@ -1,0 +1,22 @@
+use "../std/std/vec_stats_f64.ae";
+
+fn main() {
+    var values: Vec[f64] = Vec[];
+    push(values, 2.0);
+    push(values, 4.0);
+    push(values, 6.0);
+    assert(vec_sum_f64(&values) == 12.0);
+    match vec_min_f64(&values) {
+        FloatResult::Ok(value) => { assert(value == 2.0); }
+        FloatResult::Err(_) => { assert(false); }
+    }
+    match vec_max_f64(&values) {
+        FloatResult::Ok(value) => { assert(value == 6.0); }
+        FloatResult::Err(_) => { assert(false); }
+    }
+    match vec_mean_f64(&values) {
+        FloatResult::Ok(value) => { assert(value == 4.0); }
+        FloatResult::Err(_) => { assert(false); }
+    }
+    print("vec_stats_f64 ok");
+}
