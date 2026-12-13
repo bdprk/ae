@@ -57,6 +57,18 @@ pub fn json_kv_bool(key: &string, value: bool) -> string {
     return out;
 }
 
+/// Format a JSON `"key": <integer>` object entry.
+#[stable]
+pub fn json_kv_i64(key: &string, value: i64) -> string {
+    return json_quote(key) + ":" + to_string(value);
+}
+
+/// Format a JSON `"key": <number>` object entry.
+#[stable]
+pub fn json_kv_f64(key: &string, value: f64) -> string {
+    return json_quote(key) + ":" + to_string(value);
+}
+
 /// Join pre-formatted `"k":v` entries into `{...}`.
 #[stable]
 pub fn json_object(entries: &vec[string]) -> string {
