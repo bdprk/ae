@@ -1,0 +1,14 @@
+use "../std/std/vec_sort_str.ae";
+
+fn main() {
+    var words: Vec[string] = Vec[];
+    push(words, "pear");
+    push(words, "apple");
+    push(words, "banana");
+    assert(!is_sorted_str(&words));
+    let sorted = sort_str_copy(&words);
+    assert(sorted[0] == "apple" && sorted[1] == "banana" && sorted[2] == "pear");
+    assert(is_sorted_str(&sorted));
+    assert(words[0] == "pear");
+    print("vec_sort_str ok");
+}
