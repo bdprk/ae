@@ -1,0 +1,24 @@
+use "../std/std/json_read.ae";
+
+fn main() {
+    let doc = "{\"name\":\"ae\",\"version\":1,\"ok\":true,\"tags\":[\"lang\",\"fast\"],\"meta\":null}";
+    match json_get_string(doc, "name") {
+        ReadResult::Ok(text) => { assert(text == "ae"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match json_get_i64(doc, "version") {
+        IntResult::Ok(value) => { assert(value == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match json_get_bool(doc, "ok") {
+        BoolResult::Ok(value) => { assert(value); }
+        BoolResult::Err(_) => { assert(false); }
+    }
+    match json_get_len(doc, "tags") {
+        IntResult::Ok(value) => { assert(value == 2); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    assert(json_exists(doc, "meta"));
+    assert(!json_exists(doc, "missing"));
+    print("json_read ok");
+}

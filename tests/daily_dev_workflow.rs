@@ -195,6 +195,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/table_grid_demo.ae",
         "examples/vec_matrix_demo.ae",
         "examples/math_bits_demo.ae",
+        "examples/json_read_demo.ae",
 ];
 
 #[test]

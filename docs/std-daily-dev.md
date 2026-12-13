@@ -156,4 +156,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_positions.ae` | `find_all_positions` | `examples/str_positions_demo.ae` |
 | `std/std/vec_matrix.ae` | `matrix_row_sums`, `matrix_column_sums` | `examples/vec_matrix_demo.ae` |
 | `std/std/math_bits.ae` | `popcount_i64`, `bit_length_i64` | `examples/math_bits_demo.ae` |
+| `std/std/json_read.ae` | `json_get_string`, `json_get_i64`, `json_get_bool`, `json_get_len`, `json_exists` | `examples/json_read_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |
