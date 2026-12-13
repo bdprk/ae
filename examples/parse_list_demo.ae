@@ -11,5 +11,11 @@ fn main() {
         IntListResult::Ok(_) => { assert(false); }
         IntListResult::Err(_) => { assert(true); }
     }
+    match parse_f64_list("1.5, 2.25") {
+        FloatListResult::Ok(values) => {
+            assert(len(values) == 2 && values[0] == 1.5 && values[1] == 2.25);
+        }
+        FloatListResult::Err(_) => { assert(false); }
+    }
     print("parse_list ok");
 }
