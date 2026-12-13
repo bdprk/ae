@@ -1,0 +1,32 @@
+// std/std/json_read.ae
+// Pure JSON value accessors with typed result values (`json_string`, `json_i64`, `json_bool`, `json_len`, `json_has`).
+
+/// String value at `path`.
+#[stable]
+pub fn json_get_string(doc: &string, path: &string) -> ReadResult {
+    return json_get(doc, path);
+}
+
+/// Integer value at `path`; decimals and exponents return `Err`.
+#[stable]
+pub fn json_get_i64(doc: &string, path: &string) -> IntResult {
+    return json_int(doc, path);
+}
+
+/// Boolean value at `path`.
+#[stable]
+pub fn json_get_bool(doc: &string, path: &string) -> BoolResult {
+    return json_bool(doc, path);
+}
+
+/// Number of array elements or object members at `path`.
+#[stable]
+pub fn json_get_len(doc: &string, path: &string) -> IntResult {
+    return json_len(doc, path);
+}
+
+/// Whether `path` exists (`null` also counts as present).
+#[stable]
+pub fn json_exists(doc: &string, path: &string) -> bool {
+    return json_has(doc, path);
+}
