@@ -46,3 +46,41 @@ pub fn bitset_count(mask: i64) -> i64 {
     }
     return count;
 }
+
+/// Flip bit `bit` (`0..61`) in `mask` and return the updated bitset.
+#[stable]
+pub fn bitset_toggle(mask: i64, bit: i64) -> i64 {
+    if bit < 0 || bit > 61 { return mask; }
+    if bitset_has(mask, bit) {
+        return bitset_clear(mask, bit);
+    }
+    return bitset_set(mask, bit);
+}
+
+/// Union of two bitsets.
+#[stable]
+pub fn bitset_union(a: i64, b: i64) -> i64 {
+    var out = a;
+    var bit: i64 = 0;
+    while bit <= 61 {
+        if bitset_has(b, bit) {
+            out = bitset_set(out, bit);
+        }
+        bit = bit + 1;
+    }
+    return out;
+}
+
+/// Intersection of two bitsets.
+#[stable]
+pub fn bitset_intersection(a: i64, b: i64) -> i64 {
+    var out: i64 = 0;
+    var bit: i64 = 0;
+    while bit <= 61 {
+        if bitset_has(a, bit) && bitset_has(b, bit) {
+            out = bitset_set(out, bit);
+        }
+        bit = bit + 1;
+    }
+    return out;
+}
