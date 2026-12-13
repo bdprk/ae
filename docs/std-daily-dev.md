@@ -42,7 +42,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/date_iso.ae` | `DateIso`, `is_leap_year`, `days_in_month`, `is_valid_iso_date`, `date_iso_parse`, `date_iso_valid`, `date_iso_format`, `day_of_year`, `day_of_week` | `examples/date_iso_demo.ae` |
 | `std/std/str_pad.ae` | `pad_left`, `truncate_ellipsis` | `examples/str_pad_demo.ae` |
 | `std/std/ring_window.ae` | `trailing_sum`, `trailing_avg` | `examples/ring_window_demo.ae` |
-| `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment` | `examples/jwt_inspect_demo.ae` |
+| `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment`, `jwt_header`, `jwt_payload` | `examples/jwt_inspect_demo.ae` |
 | `std/std/mime.ae` | `mime_from_path` | `examples/mime_demo.ae` |
 | `std/std/http_status.ae` | `http_reason_phrase`, `http_is_success`, `http_is_client_error`, `http_is_server_error` | `examples/http_status_demo.ae` |
 | `std/std/env_expand.ae` | `expand_braced_vars` | `examples/env_expand_demo.ae` |

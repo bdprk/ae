@@ -9,5 +9,14 @@ fn main() {
         ReadResult::Ok(s) => { assert(s == "sig123"); }
         ReadResult::Err(_) => { assert(false); }
     }
+    let synthetic = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxMjMifQ.sig";
+    match jwt_header(synthetic) {
+        ReadResult::Ok(text) => { assert(contains(text, "\"alg\":\"none\"")); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match jwt_payload(synthetic) {
+        ReadResult::Ok(text) => { assert(contains(text, "\"sub\":\"123\"")); }
+        ReadResult::Err(_) => { assert(false); }
+    }
     print("jwt_inspect ok");
 }
