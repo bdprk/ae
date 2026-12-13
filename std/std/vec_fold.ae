@@ -1,0 +1,14 @@
+// std/std/vec_fold.ae
+// Pure left fold over `vec` of `i64` (`vec_fold_i64`).
+
+/// Fold `xs` left to right starting from `initial`.
+#[stable]
+pub fn vec_fold_i64(xs: &vec, initial: i64, combine: fn (i64, i64) -> i64) -> i64 {
+    var acc = initial;
+    var i: i64 = 0;
+    while i < len(xs) {
+        acc = combine(acc, xs[i]);
+        i = i + 1;
+    }
+    return acc;
+}

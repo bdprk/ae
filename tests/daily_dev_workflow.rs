@@ -186,6 +186,8 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/vec_take_while_demo.ae",
         "examples/math_log_demo.ae",
         "examples/csv_table_demo.ae",
+        "examples/vec_transform_demo.ae",
+        "examples/vec_fold_demo.ae",
 ];
 
 #[test]

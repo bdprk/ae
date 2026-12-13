@@ -148,3 +148,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_take_while.ae` | `vec_take_while_i64`, `vec_drop_while_i64` | `examples/vec_take_while_demo.ae` |
 | `std/std/math_log.ae` | `ilog2_i64`, `ilog10_i64` | `examples/math_log_demo.ae` |
 | `std/std/csv_table.ae` | `csv_rows`, `csv_column`, `csv_header_index` | `examples/csv_table_demo.ae` |
+| `std/std/vec_transform.ae` | `vec_map_i64`, `vec_filter_i64` | `examples/vec_transform_demo.ae` |
+| `std/std/vec_fold.ae` | `vec_fold_i64` | `examples/vec_fold_demo.ae` |
