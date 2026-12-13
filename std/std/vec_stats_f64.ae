@@ -55,3 +55,29 @@ pub fn vec_mean_f64(xs: &Vec[f64]) -> FloatResult {
     }
     return FloatResult::Ok(vec_sum_f64(xs) / to_f64(len(xs)));
 }
+
+/// Population variance of non-empty `xs`; `FloatResult::Err("empty")` when empty.
+#[stable]
+pub fn vec_variance_f64(xs: &Vec[f64]) -> FloatResult {
+    if len(xs) == 0 {
+        return FloatResult::Err("empty");
+    }
+    let mean = vec_sum_f64(xs) / to_f64(len(xs));
+    var total = 0.0;
+    var i: i64 = 0;
+    while i < len(xs) {
+        let diff = xs[i] - mean;
+        total = total + diff * diff;
+        i = i + 1;
+    }
+    return FloatResult::Ok(total / to_f64(len(xs)));
+}
+
+/// Population standard deviation of non-empty `xs`.
+#[stable]
+pub fn vec_stddev_f64(xs: &Vec[f64]) -> FloatResult {
+    match vec_variance_f64(xs) {
+        FloatResult::Ok(variance) => { return FloatResult::Ok(sqrt(variance)); }
+        FloatResult::Err(reason) => { return FloatResult::Err("" + reason); }
+    }
+}

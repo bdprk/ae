@@ -157,7 +157,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_matrix.ae` | `matrix_row_sums`, `matrix_column_sums` | `examples/vec_matrix_demo.ae` |
 | `std/std/math_bits.ae` | `popcount_i64`, `bit_length_i64` | `examples/math_bits_demo.ae` |
 | `std/std/json_read.ae` | `json_get_string`, `json_get_i64`, `json_get_bool`, `json_get_len`, `json_exists` | `examples/json_read_demo.ae` |
-| `std/std/vec_stats_f64.ae` | `vec_sum_f64`, `vec_min_f64`, `vec_max_f64`, `vec_mean_f64` | `examples/vec_stats_f64_demo.ae` |
+| `std/std/vec_stats_f64.ae` | `vec_sum_f64`, `vec_min_f64`, `vec_max_f64`, `vec_mean_f64`, `vec_variance_f64`, `vec_stddev_f64` | `examples/vec_stats_f64_demo.ae` |
 | `std/std/vec_slice_f64.ae` | `vec_take_f64`, `vec_skip_f64` | `examples/vec_slice_f64_demo.ae` |
 | `std/std/vec_map_f64.ae` | `vec_scale_f64`, `vec_offset_f64`, `vec_filter_gt_f64`, `vec_filter_lt_f64` | `examples/vec_map_f64_demo.ae` |
 | `std/std/vec_sort_f64.ae` | `sort_f64_copy`, `is_sorted_f64` | `examples/vec_sort_f64_demo.ae` |
