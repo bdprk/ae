@@ -12,3 +12,18 @@ pub fn shell_quote_posix(arg: &string) -> string {
     out += "'";
     return out;
 }
+
+/// Quote every argument and join them with single spaces.
+#[stable]
+pub fn shell_join_posix(items: &vec[string]) -> string {
+    var out = "";
+    var i: i64 = 0;
+    while i < len(items) {
+        if i > 0 {
+            out += " ";
+        }
+        out += shell_quote_posix(items[i]);
+        i = i + 1;
+    }
+    return out;
+}

@@ -4,5 +4,10 @@ fn main() {
     assert(shell_quote_posix("hello world") == "'hello world'");
     assert(shell_quote_posix("it's") == "'it'\\''s'");
     assert(shell_quote_posix("") == "''");
+    var words: Vec[string] = Vec[];
+    push(words, "echo");
+    push(words, "hello world");
+    push(words, "it's");
+    assert(shell_join_posix(&words) == "'echo' 'hello world' 'it'\\''s'");
     print("str_escape_shell ok");
 }
