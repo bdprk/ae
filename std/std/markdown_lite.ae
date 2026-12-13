@@ -52,3 +52,21 @@ pub fn md_code_block(lang: &string, code: &string) -> string {
     out += "```\n";
     return out;
 }
+
+/// Format inline bold text: `"**text**"`.
+#[stable]
+pub fn md_bold(text: &string) -> string {
+    return "**" + to_string(text) + "**";
+}
+
+/// Format inline italic text: `"*text*"`.
+#[stable]
+pub fn md_italic(text: &string) -> string {
+    return "*" + to_string(text) + "*";
+}
+
+/// Format inline code: ``"`text`"``.
+#[stable]
+pub fn md_code_inline(text: &string) -> string {
+    return "`" + to_string(text) + "`";
+}

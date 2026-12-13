@@ -37,7 +37,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/rate_limit.ae` | `TokenBucket`, `bucket_new`, `bucket_refill`, `bucket_can_take`, `bucket_take` | `examples/rate_limit_demo.ae` |
 | `std/std/circuit_breaker.ae` | `CircuitBreaker`, `cb_new`, `cb_allow`, `cb_on_success`, `cb_on_failure` | `examples/circuit_breaker_demo.ae` |
 | `std/std/cron_match.ae` | `cron_field_matches` | `examples/cron_match_demo.ae` |
-| `std/std/markdown_lite.ae` | `md_heading`, `md_bullet`, `md_link`, `md_code_block` | `examples/markdown_lite_demo.ae` |
+| `std/std/markdown_lite.ae` | `md_heading`, `md_bullet`, `md_link`, `md_code_block`, `md_bold`, `md_italic`, `md_code_inline` | `examples/markdown_lite_demo.ae` |
 | `std/std/uuid_fmt.ae` | `is_uuid_format`, `uuid_compact`, `uuid_is_lowercase` | `examples/uuid_fmt_demo.ae` |
 | `std/std/date_iso.ae` | `DateIso`, `is_leap_year`, `days_in_month`, `is_valid_iso_date`, `date_iso_parse`, `date_iso_valid`, `date_iso_format`, `date_iso_diff_days`, `day_of_year`, `day_of_week` | `examples/date_iso_demo.ae` |
 | `std/std/str_pad.ae` | `pad_left`, `truncate_ellipsis` | `examples/str_pad_demo.ae` |
