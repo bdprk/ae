@@ -1,0 +1,15 @@
+use "../std/std/vec_fold_f64.ae";
+
+fn add(a: f64, b: f64) -> f64 {
+    return a + b;
+}
+
+fn main() {
+    var values: Vec[f64] = Vec[];
+    push(values, 1.5);
+    push(values, 2.5);
+    push(values, 3.0);
+    assert(vec_fold_f64(&values, 0.0, add) == 7.0);
+    assert(vec_fold_f64(&values, 10.0, add) == 17.0);
+    print("vec_fold_f64 ok");
+}

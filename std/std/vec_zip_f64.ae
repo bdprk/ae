@@ -1,0 +1,35 @@
+// std/std/vec_zip_f64.ae
+// Pure element-wise `f64` vector arithmetic (`vec_add_f64`, `vec_dot_f64`).
+
+/// Element-wise sum of equal-length vectors; the result is as long as the
+/// shorter input.
+#[stable]
+pub fn vec_add_f64(a: &Vec[f64], b: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var n = len(a);
+    if len(b) < n {
+        n = len(b);
+    }
+    var i: i64 = 0;
+    while i < n {
+        push(out, a[i] + b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Dot product of equal-length vectors; it stops at the shorter input.
+#[stable]
+pub fn vec_dot_f64(a: &Vec[f64], b: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    var n = len(a);
+    if len(b) < n {
+        n = len(b);
+    }
+    var i: i64 = 0;
+    while i < n {
+        total = total + a[i] * b[i];
+        i = i + 1;
+    }
+    return total;
+}
