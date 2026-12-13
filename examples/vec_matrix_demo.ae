@@ -1,0 +1,20 @@
+use "../std/std/vec_matrix.ae";
+
+fn main() {
+    var rows: Vec[Vec[i64]] = Vec[];
+    var first: Vec[i64] = Vec[];
+    push(first, 1);
+    push(first, 2);
+    push(first, 3);
+    push(rows, first);
+    var second: Vec[i64] = Vec[];
+    push(second, 4);
+    push(second, 5);
+    push(rows, second);
+
+    let row_sums = matrix_row_sums(&rows);
+    assert(len(row_sums) == 2 && row_sums[0] == 6 && row_sums[1] == 9);
+    let column_sums = matrix_column_sums(&rows);
+    assert(len(column_sums) == 3 && column_sums[0] == 5 && column_sums[1] == 7 && column_sums[2] == 3);
+    print("vec_matrix ok");
+}
