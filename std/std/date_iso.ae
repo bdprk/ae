@@ -145,3 +145,21 @@ pub fn is_valid_iso_date(s: &string) -> bool {
         IntResult::Err(_) => { return false; }
     }
 }
+
+fn days_before_year(year: i64) -> i64 {
+    let previous = year - 1;
+    return previous * 365 + previous / 4 - previous / 100 + previous / 400;
+}
+
+/// Difference in days from `a` to `b` (`b - a`); malformed dates return `Err`.
+#[stable]
+pub fn date_iso_diff_days(a: &string, b: &string) -> IntResult {
+    let first = date_iso_parse(a);
+    let second = date_iso_parse(b);
+    if !date_iso_valid(first) || !date_iso_valid(second) {
+        return IntResult::Err("invalid date");
+    }
+    let first_days = days_before_year(first.year) + day_of_year(first.year, first.month, first.day);
+    let second_days = days_before_year(second.year) + day_of_year(second.year, second.month, second.day);
+    return IntResult::Ok(second_days - first_days);
+}

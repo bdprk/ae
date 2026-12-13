@@ -21,5 +21,13 @@ fn main() {
     assert(date_iso_format(date) == "2024-02-29");
     let bad = date_iso_parse("2024-2-9");
     assert(!date_iso_valid(bad));
+    match date_iso_diff_days("2024-02-28", "2024-03-01") {
+        IntResult::Ok(days) => { assert(days == 2); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match date_iso_diff_days("2023-12-31", "2024-01-01") {
+        IntResult::Ok(days) => { assert(days == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
     print("date_iso ok");
 }
