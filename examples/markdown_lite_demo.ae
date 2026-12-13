@@ -5,5 +5,8 @@ fn main() {
     assert(md_bullet("item 1") == "- item 1\n");
     assert(md_link("AE", "https://ae-lang.dev") == "[AE](https://ae-lang.dev)");
     assert(md_code_block("ae", "print(1);") == "```ae\nprint(1);\n```\n");
+    assert(md_bold("hot") == "**hot**");
+    assert(md_italic("note") == "*note*");
+    assert(md_code_inline("x = 1") == "`x = 1`");
     print("markdown_lite ok");
 }
