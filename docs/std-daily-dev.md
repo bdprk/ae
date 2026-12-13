@@ -12,7 +12,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/template.ae` | `render_var`, `render_pairs` | `examples/template_demo.ae` |
 | `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid`, `semver_major`, `semver_minor`, `semver_patch`, `semver_to_string` | `examples/semver_demo.ae` |
 | `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64`, `hex_encode`, `hex_decode` | `examples/hex_demo.ae` |
-| `std/std/base64.ae` | `base64_encode`, `base64_decode` | `examples/base64_demo.ae` |
+| `std/std/base64.ae` | `base64_encode`, `base64_decode`, `base64url_encode`, `base64url_decode` | `examples/base64_demo.ae` |
 | `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
 | `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get`, `http_header_get_ignore_case` | `examples/http_format_demo.ae` |
 | `std/std/duration.ae` | `parse_duration_ms`, `format_duration_ms` | `examples/duration_demo.ae` |

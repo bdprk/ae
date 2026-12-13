@@ -19,5 +19,13 @@ fn main() {
         ReadResult::Ok(_) => { assert(false); }
         ReadResult::Err(_) => { assert(true); }
     }
+    let url_safe = base64url_encode("Hello?");
+    assert(!contains(url_safe, "="));
+    assert(!contains(url_safe, "+"));
+    assert(!contains(url_safe, "/"));
+    match base64url_decode(url_safe) {
+        ReadResult::Ok(text) => { assert(text == "Hello?"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
     print("base64 ok");
 }
