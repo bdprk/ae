@@ -3,5 +3,7 @@ use "../std/std/str_escape_html.ae";
 fn main() {
     assert(html_escape("<a href=\"x\">A & 'B'</a>") == "&lt;a href=&quot;x&quot;&gt;A &amp; &#39;B&#39;&lt;/a&gt;");
     assert(html_escape("plain") == "plain");
+    assert(html_unescape("&lt;b&gt;A &amp; B&lt;/b&gt;") == "<b>A & B</b>");
+    assert(html_unescape("&#39;x&#39;") == "'x'");
     print("str_escape_html ok");
 }

@@ -1,6 +1,8 @@
 // std/std/str_escape_html.ae
 // Pure HTML entity escaper (`&`, `<`, `>`, `"`, `'`) for safe web/report output.
 
+use "../core/string_utils.ae";
+
 /// Escape `&`, `<`, `>`, `"`, and `'` as HTML character entities.
 #[stable]
 pub fn html_escape(s: &string) -> string {
@@ -24,5 +26,18 @@ pub fn html_escape(s: &string) -> string {
         }
         i = i + 1;
     }
+    return out;
+}
+
+/// Decode the five HTML entities produced by `html_escape` and `&apos;`.
+#[stable]
+pub fn html_unescape(s: &string) -> string {
+    var out = to_string(s);
+    out = replace_all(out, "&lt;", "<");
+    out = replace_all(out, "&gt;", ">");
+    out = replace_all(out, "&quot;", "\"");
+    out = replace_all(out, "&#39;", "'");
+    out = replace_all(out, "&apos;", "'");
+    out = replace_all(out, "&amp;", "&");
     return out;
 }
