@@ -203,6 +203,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/vec_unique_f64_demo.ae",
         "examples/vec_fold_f64_demo.ae",
         "examples/vec_zip_f64_demo.ae",
+        "examples/str_bytes_demo.ae",
 ];
 
 #[test]
