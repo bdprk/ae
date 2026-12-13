@@ -28,3 +28,72 @@ pub fn url_with_query(base_url: &string, query: &string) -> string {
     out += to_string(query);
     return out;
 }
+
+fn text_before(text: &string, sep: &string) -> string {
+    match find(text, sep) {
+        IntResult::Ok(pos) => { return to_string(slice(text, 0, pos)); }
+        IntResult::Err(_) => { return to_string(text); }
+    }
+}
+
+fn text_after(text: &string, sep: &string) -> string {
+    match find(text, sep) {
+        IntResult::Ok(pos) => { return to_string(slice(text, pos + len(sep), len(text))); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+
+/// Set `key=value` in `url`: replace the first matching encoded pair, or append
+/// one when absent. The fragment is preserved and `key`/`value` are encoded.
+#[stable]
+pub fn url_query_set(url: &string, key: &string, value: &string) -> string {
+    let without_fragment = text_before(url, "#");
+    var fragment = "";
+    if contains(url, "#") {
+        fragment = "#" + text_after(url, "#");
+    }
+    let prefix = text_before(without_fragment, "?");
+    var query = "";
+    if contains(without_fragment, "?") {
+        query = text_after(without_fragment, "?");
+    }
+    let encoded_key = url_encode_component(key);
+    let encoded_value = url_encode_component(value);
+    let parts = split(query, "&");
+    var out_query = "";
+    var replaced = false;
+    var i: i64 = 0;
+    while i < len(parts) {
+        let pair = parts[i];
+        if len(pair) > 0 {
+            let pair_key = text_before(pair, "=");
+            if len(out_query) > 0 {
+                out_query += "&";
+            }
+            if pair_key == encoded_key {
+                out_query += to_string(encoded_key);
+                out_query += "=";
+                out_query += to_string(encoded_value);
+                replaced = true;
+            } else {
+                out_query += to_string(pair);
+            }
+        }
+        i = i + 1;
+    }
+    if !replaced {
+        if len(out_query) > 0 {
+            out_query += "&";
+        }
+        out_query += to_string(encoded_key);
+        out_query += "=";
+        out_query += to_string(encoded_value);
+    }
+    var out = to_string(prefix);
+    if len(out_query) > 0 {
+        out += "?";
+        out += to_string(out_query);
+    }
+    out += to_string(fragment);
+    return out;
+}

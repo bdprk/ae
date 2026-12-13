@@ -30,3 +30,41 @@ pub fn binary_search_i64(xs: &vec, target: i64) -> i64 {
     }
     return -1;
 }
+
+/// First index where `target` could be inserted in sorted `xs`.
+#[stable]
+pub fn lower_bound_i64(xs: &vec, target: i64) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] < target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/// Index just past the last occurrence of `target` in sorted `xs`.
+#[stable]
+pub fn upper_bound_i64(xs: &vec, target: i64) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if xs[mid] <= target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/// Number of occurrences of `target` in sorted `xs`.
+#[stable]
+pub fn count_in_sorted_i64(xs: &vec, target: i64) -> i64 {
+    return upper_bound_i64(xs, target) - lower_bound_i64(xs, target);
+}

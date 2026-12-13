@@ -1,0 +1,38 @@
+// std/std/vec_edit.ae
+// Pure element insertion/removal over `vec` of `i64` returning new vectors.
+
+/// Copy of `xs` without the element at `index`; out-of-range keeps a full copy.
+#[stable]
+pub fn vec_remove_at_i64(xs: &vec, index: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if i != index {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with `value` inserted before `index` (clamped to `0..len`).
+#[stable]
+pub fn vec_insert_at_i64(xs: &vec, index: i64, value: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var at = index;
+    if at < 0 { at = 0; }
+    if at > n { at = n; }
+    var i: i64 = 0;
+    while i < n {
+        if i == at {
+            push(out, value);
+        }
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    if at == n {
+        push(out, value);
+    }
+    return out;
+}
