@@ -1,14 +1,16 @@
 // std/std/percent_enc.ae
 // Pure RFC 3986 URL percent-encoding for query parameters and path segments.
 
-fn is_unreserved(b: i64) -> bool {
+use "../core/url.ae";
+
+fn percent_is_unreserved(b: i64) -> bool {
     return (b >= 65 && b <= 90)
-        || (b >= 97 && b <= 122)
-        || (b >= 48 && b <= 57)
-        || b == 45
-        || b == 46
-        || b == 95
-        || b == 126;
+    || (b >= 97 && b <= 122)
+    || (b >= 48 && b <= 57)
+    || b == 45
+    || b == 46
+    || b == 95
+    || b == 126;
 }
 
 fn hex_upper(n: i64) -> string {
@@ -25,7 +27,7 @@ pub fn url_encode_component(input: &string) -> string {
     var i: i64 = 0;
     while i < n {
         let b = raw[i];
-        if is_unreserved(b) {
+        if percent_is_unreserved(b) {
             out += to_string(slice(input, i, i + 1));
         } else {
             out += "%";
@@ -35,4 +37,11 @@ pub fn url_encode_component(input: &string) -> string {
         i = i + 1;
     }
     return out;
+}
+
+/// Decode `%XX` sequences back into text; `Err` reports malformed input or
+/// invalid UTF-8 bytes.
+#[stable]
+pub fn url_decode_component(input: &string) -> ReadResult {
+    return percent_decode(input);
 }
