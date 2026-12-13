@@ -86,7 +86,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_line_num.ae` | `number_lines` | `examples/str_line_num_demo.ae` |
 | `std/std/str_words.ae` | `first_word`, `last_word` | `examples/str_words_demo.ae` |
 | `std/std/str_lines_get.ae` | `count_lines`, `get_line` | `examples/str_lines_get_demo.ae` |
-| `std/std/str_starts_any.ae` | `starts_with_any`, `ends_with_any` | `examples/str_starts_any_demo.ae` |
+| `std/std/str_starts_any.ae` | `starts_with_any`, `ends_with_any`, `starts_with_all`, `ends_with_all` | `examples/str_starts_any_demo.ae` |
 | `std/std/math_ratio.ae` | `percent_of`, `ratio_scale` | `examples/math_ratio_demo.ae` |
 | `std/std/str_is_ascii.ae` | `is_ascii_only`, `is_printable_ascii` | `examples/str_is_ascii_demo.ae` |
 | `std/std/vec_slice_i64.ae` | `vec_take_i64`, `vec_skip_i64` | `examples/vec_slice_i64_demo.ae` |

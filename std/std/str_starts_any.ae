@@ -24,3 +24,25 @@ pub fn ends_with_any(s: &string, suffixes: &vec[string]) -> bool {
     }
     return false;
 }
+
+/// Return `true` if `s` starts with every prefix in `prefixes`.
+#[stable]
+pub fn starts_with_all(s: &string, prefixes: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(prefixes) {
+        if !starts_with(s, prefixes[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` ends with every suffix in `suffixes`.
+#[stable]
+pub fn ends_with_all(s: &string, suffixes: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(suffixes) {
+        if !ends_with(s, suffixes[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
