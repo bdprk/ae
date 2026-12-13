@@ -1,0 +1,38 @@
+// std/std/str_contains_any.ae
+// Pure multi-pattern substring search (`contains_any`, `find_any`).
+
+/// Return `true` if `text` contains at least one of `needles`.
+#[stable]
+pub fn contains_any(text: &string, needles: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(needles) {
+        if contains(text, needles[i]) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Return the byte offset of the earliest occurrence among `needles`, or
+/// `IntResult::Err("not found")` when none matches.
+#[stable]
+pub fn find_any(text: &string, needles: &vec[string]) -> IntResult {
+    var best: i64 = -1;
+    var i: i64 = 0;
+    while i < len(needles) {
+        match find(text, needles[i]) {
+            IntResult::Ok(pos) => {
+                if best < 0 || pos < best {
+                    best = pos;
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    if best < 0 {
+        return IntResult::Err("not found");
+    }
+    return IntResult::Ok(best);
+}

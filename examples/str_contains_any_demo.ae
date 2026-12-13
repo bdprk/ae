@@ -1,0 +1,18 @@
+use "../std/std/str_contains_any.ae";
+
+fn main() {
+    var needles: Vec[string] = Vec[];
+    push(needles, "error");
+    push(needles, "warn");
+    assert(contains_any("an error occurred", &needles));
+    assert(!contains_any("all good", &needles));
+    match find_any("warn: then error", &needles) {
+        IntResult::Ok(pos) => { assert(pos == 0); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match find_any("all good", &needles) {
+        IntResult::Ok(_) => { assert(false); }
+        IntResult::Err(_) => { assert(true); }
+    }
+    print("str_contains_any ok");
+}
