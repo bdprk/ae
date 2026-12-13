@@ -1,0 +1,15 @@
+use "../std/std/math_bits.ae";
+
+fn main() {
+    assert(popcount_i64(0) == 0);
+    assert(popcount_i64(1) == 1);
+    assert(popcount_i64(7) == 3);
+    assert(popcount_i64(1024) == 1);
+    assert(popcount_i64(-1) == -1);
+    assert(bit_length_i64(0) == 0);
+    assert(bit_length_i64(1) == 1);
+    assert(bit_length_i64(7) == 3);
+    assert(bit_length_i64(8) == 4);
+    assert(bit_length_i64(-1) == -1);
+    print("math_bits ok");
+}
