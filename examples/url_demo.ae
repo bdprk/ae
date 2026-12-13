@@ -12,5 +12,8 @@ fn main() {
     assert(url_host(u) == "api.example.com");
     assert(url_port(u) == 8443);
     assert(url_port("https://api.example.com/v1") == 0);
+    assert(url_origin(u) == "https://api.example.com:8443");
+    assert(url_is_https(u));
+    assert(url_without_query(u) == "https://api.example.com:8443/v1/items");
     print("url ok");
 }

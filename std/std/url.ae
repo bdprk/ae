@@ -174,3 +174,35 @@ pub fn url_port(url: &string) -> i64 {
         IntResult::Err(_) => { return 0; }
     }
 }
+
+/// Scheme and authority (`scheme://host[:port]`), or `""` when no scheme exists.
+#[stable]
+pub fn url_origin(url: &string) -> string {
+    let scheme = url_scheme(url);
+    if len(scheme) == 0 {
+        return "";
+    }
+    return scheme + "://" + url_authority(url);
+}
+
+/// Whether the URL scheme is `https`.
+#[stable]
+pub fn url_is_https(url: &string) -> bool {
+    return url_scheme(url) == "https";
+}
+
+/// URL with the query and fragment removed.
+#[stable]
+pub fn url_without_query(url: &string) -> string {
+    let n = len(url);
+    var cut = n;
+    match find(url, "?") {
+        IntResult::Ok(pos) => { if pos < cut { cut = pos; } }
+        IntResult::Err(_) => {}
+    }
+    match find(url, "#") {
+        IntResult::Ok(pos) => { if pos < cut { cut = pos; } }
+        IntResult::Err(_) => {}
+    }
+    return to_string(slice(url, 0, cut));
+}
