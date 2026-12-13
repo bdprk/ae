@@ -1,0 +1,20 @@
+// std/std/math_finance.ae
+// Pure simple/compound interest helpers over `f64`.
+
+/// Simple interest for `principal * rate * years`.
+#[stable]
+pub fn simple_interest(principal: f64, rate: f64, years: f64) -> f64 {
+    return principal * rate * years;
+}
+
+/// Compound growth of `principal` over `periods` at `rate` per period.
+#[stable]
+pub fn compound_growth(principal: f64, rate: f64, periods: i64) -> f64 {
+    var value = principal;
+    var i: i64 = 0;
+    while i < periods {
+        value = value * (1.0 + rate);
+        i = i + 1;
+    }
+    return value;
+}

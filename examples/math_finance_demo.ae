@@ -1,0 +1,8 @@
+use "../std/std/math_finance.ae";
+
+fn main() {
+    assert(simple_interest(1000.0, 0.05, 2.0) == 100.0);
+    assert(compound_growth(1000.0, 0.1, 2) == 1210.0);
+    assert(compound_growth(1000.0, 0.0, 5) == 1000.0);
+    print("math_finance ok");
+}
