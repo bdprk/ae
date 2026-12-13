@@ -5,7 +5,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | Module | Key Functions | Demo |
 |---|---|---|
 | `std/std/dotenv.ae` | `dotenv_get`, `dotenv_get_or`, `dotenv_unquote` | `examples/dotenv_demo.ae` |
-| `std/std/url.ae` | `url_scheme`, `url_authority`, `url_path`, `url_query`, `url_query_get`, `url_query_get_or`, `url_host`, `url_port` | `examples/url_demo.ae` |
+| `std/std/url.ae` | `url_scheme`, `url_authority`, `url_path`, `url_query`, `url_query_get`, `url_query_get_or`, `url_host`, `url_port`, `url_origin`, `url_is_https`, `url_without_query` | `examples/url_demo.ae` |
 | `std/std/json_builder.ae` | `json_escape`, `json_quote`, `json_kv_str`, `json_kv_bool`, `json_kv_i64`, `json_kv_f64`, `json_object`, `json_array` | `examples/json_builder_demo.ae` |
 | `std/std/ini.ae` | `ini_get`, `ini_get_or` | `examples/ini_demo.ae` |
 | `std/std/cli_flags.ae` | `has_flag`, `flag_value`, `flag_value_or` | `examples/cli_flags_demo.ae` |
