@@ -31,3 +31,33 @@ pub fn str_vec_count(xs: &vec[string], target: &string) -> i64 {
     }
     return count;
 }
+
+/// Copy of `xs` with every element equal to `target` removed.
+#[stable]
+pub fn str_vec_remove_value(xs: &vec[string], target: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] != target {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with every `from` element replaced by `to`.
+#[stable]
+pub fn str_vec_replace_value(xs: &vec[string], from: &string, to: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == from {
+            push(out, to_string(to));
+        } else {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
