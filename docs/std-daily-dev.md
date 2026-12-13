@@ -10,11 +10,11 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/ini.ae` | `ini_get`, `ini_get_or` | `examples/ini_demo.ae` |
 | `std/std/cli_flags.ae` | `has_flag`, `flag_value`, `flag_value_or` | `examples/cli_flags_demo.ae` |
 | `std/std/template.ae` | `render_var`, `render_pairs` | `examples/template_demo.ae` |
-| `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid` | `examples/semver_demo.ae` |
+| `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid`, `semver_major`, `semver_minor`, `semver_patch`, `semver_to_string` | `examples/semver_demo.ae` |
 | `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64` | `examples/hex_demo.ae` |
 | `std/std/base64.ae` | `base64_encode`, `base64_decode` | `examples/base64_demo.ae` |
 | `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
-| `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get` | `examples/http_format_demo.ae` |
+| `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get`, `http_header_get_ignore_case` | `examples/http_format_demo.ae` |
 | `std/std/duration.ae` | `parse_duration_ms`, `format_duration_ms` | `examples/duration_demo.ae` |
 | `std/std/size_fmt.ae` | `parse_byte_size`, `format_byte_size` | `examples/size_fmt_demo.ae` |
 | `std/std/slug.ae` | `slugify` | `examples/slug_demo.ae` |
@@ -58,7 +58,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/text_join.ae` | `join_with`, `join_lines` | `examples/text_join_demo.ae` |
 | `std/std/str_repeat.ae` | `repeat_str`, `hr_line` | `examples/str_repeat_demo.ae` |
 | `std/std/str_strip.ae` | `strip_prefix_once`, `strip_suffix_once` | `examples/str_strip_demo.ae` |
-| `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps` | `examples/range_i64_demo.ae` |
+| `std/std/range_i64.ae` | `RangeI64`, `range_new`, `range_len`, `range_contains`, `range_overlaps`, `range_intersect`, `range_shift` | `examples/range_i64_demo.ae` |
 | `std/std/color_rgb.ae` | `Rgb`, `rgb_new`, `rgb_to_hex`, `rgb_luminance` | `examples/color_rgb_demo.ae` |
 | `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |
 | `std/std/fmt_num.ae` | `format_thousands`, `format_pct` | `examples/fmt_num_demo.ae` |

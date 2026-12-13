@@ -10,5 +10,9 @@ fn main() {
     assert(semver_cmp(v1, v2) == -1);
     assert(semver_cmp(v2, v1) == 1);
     assert(semver_cmp(v1, v1) == 0);
+    assert(semver_major(v1) == 1);
+    assert(semver_minor(v1) == 2);
+    assert(semver_patch(v1) == 3);
+    assert(semver_to_string(v2) == "1.10.0");
     print("semver ok");
 }

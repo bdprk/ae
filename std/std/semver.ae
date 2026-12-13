@@ -65,3 +65,27 @@ pub fn semver_parse(text: &string) -> SemVer {
 pub fn semver_valid(v: SemVer) -> bool {
     return v.major >= 0 && v.minor >= 0 && v.patch >= 0;
 }
+
+/// Major version number of `v`.
+#[stable]
+pub fn semver_major(v: SemVer) -> i64 {
+    return v.major;
+}
+
+/// Minor version number of `v`.
+#[stable]
+pub fn semver_minor(v: SemVer) -> i64 {
+    return v.minor;
+}
+
+/// Patch version number of `v`.
+#[stable]
+pub fn semver_patch(v: SemVer) -> i64 {
+    return v.patch;
+}
+
+/// Render `v` as `MAJOR.MINOR.PATCH`.
+#[stable]
+pub fn semver_to_string(v: SemVer) -> string {
+    return to_string(v.major) + "." + to_string(v.minor) + "." + to_string(v.patch);
+}
