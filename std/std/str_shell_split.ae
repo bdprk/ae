@@ -1,0 +1,86 @@
+// std/std/str_shell_split.ae
+// Pure shell-like command-line splitting (`shell_split`).
+
+use "../core/utf8.ae";
+
+fn ascii_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
+
+/// Split `text` into arguments using shell-like rules: unquoted whitespace
+/// separates, single quotes keep bytes literally, double quotes allow `\"` and
+/// `\\`, and a backslash escapes the next character outside single quotes.
+#[stable]
+pub fn shell_split(text: &string) -> vec[string] {
+    let raw = bytes(text);
+    var out: Vec[string] = Vec[];
+    var cur = "";
+    var started = false;
+    var in_single = false;
+    var in_double = false;
+    var escaped = false;
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, i);
+            cur += to_string(slice(text, i, end));
+            started = true;
+            i = end;
+            continue;
+        }
+        if escaped {
+            cur += ascii_char(b);
+            started = true;
+            escaped = false;
+            i = i + 1;
+            continue;
+        }
+        if b == 92 && !in_single {
+            escaped = true;
+            i = i + 1;
+            continue;
+        }
+        if in_single {
+            if b == 39 {
+                in_single = false;
+            } else {
+                cur += ascii_char(b);
+                started = true;
+            }
+            i = i + 1;
+            continue;
+        }
+        if in_double {
+            if b == 34 {
+                in_double = false;
+            } else {
+                cur += ascii_char(b);
+                started = true;
+            }
+            i = i + 1;
+            continue;
+        }
+        if b == 39 {
+            in_single = true;
+            started = true;
+        } else if b == 34 {
+            in_double = true;
+            started = true;
+        } else if b == 32 || b == 9 || b == 10 || b == 13 {
+            if started {
+                push(out, cur);
+                cur = "";
+                started = false;
+            }
+        } else {
+            cur += ascii_char(b);
+            started = true;
+        }
+        i = i + 1;
+    }
+    if started {
+        push(out, cur);
+    }
+    return out;
+}

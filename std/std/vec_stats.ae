@@ -49,3 +49,30 @@ pub fn vec_mean(xs: &vec) -> IntResult {
     if n == 0 { return IntResult::Err("empty"); }
     return IntResult::Ok(vec_sum(xs) / n);
 }
+
+/// Most frequent value in non-empty `xs`; ties keep the earliest value.
+/// `IntResult::Err("empty")` when the vector is empty.
+#[stable]
+pub fn vec_mode_i64(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 { return IntResult::Err("empty"); }
+    var best = xs[0];
+    var best_count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        var count: i64 = 0;
+        var j: i64 = 0;
+        while j < n {
+            if xs[j] == xs[i] {
+                count = count + 1;
+            }
+            j = j + 1;
+        }
+        if count > best_count {
+            best_count = count;
+            best = xs[i];
+        }
+        i = i + 1;
+    }
+    return IntResult::Ok(best);
+}

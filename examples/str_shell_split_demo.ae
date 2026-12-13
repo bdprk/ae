@@ -1,0 +1,15 @@
+use "../std/std/str_shell_split.ae";
+
+fn main() {
+    let words = shell_split("run --name \"my app\" 'a b' escaped\\ space");
+    assert(len(words) == 5);
+    assert(words[0] == "run");
+    assert(words[1] == "--name");
+    assert(words[2] == "my app");
+    assert(words[3] == "a b");
+    assert(words[4] == "escaped space");
+    assert(len(shell_split("")) == 0);
+    let empty_arg = shell_split("cmd \"\" end");
+    assert(len(empty_arg) == 3 && empty_arg[1] == "");
+    print("str_shell_split ok");
+}

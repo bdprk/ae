@@ -19,5 +19,14 @@ fn main() {
         IntResult::Ok(v) => { assert(v == 25); }
         IntResult::Err(_) => { assert(false); }
     }
+    var repeated: Vec[i64] = Vec[];
+    push(repeated, 2);
+    push(repeated, 3);
+    push(repeated, 3);
+    push(repeated, 5);
+    match vec_mode_i64(&repeated) {
+        IntResult::Ok(v) => { assert(v == 3); }
+        IntResult::Err(_) => { assert(false); }
+    }
     print("vec_stats ok");
 }

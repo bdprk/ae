@@ -29,7 +29,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/validate.ae` | `is_digits_only`, `is_ascii_ident`, `is_ipv4` | `examples/validate_demo.ae` |
 | `std/std/glob_match.ae` | `glob_match` | `examples/glob_match_demo.ae` |
 | `std/std/checksum.ae` | `adler32`, `hash_str_31` | `examples/checksum_demo.ae` |
-| `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean` | `examples/vec_stats_demo.ae` |
+| `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean`, `vec_mode_i64` | `examples/vec_stats_demo.ae` |
 | `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
 | `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64` | `examples/sort_i64_demo.ae` |
 | `std/std/progress_bar.ae` | `format_progress_bar` | `examples/progress_bar_demo.ae` |
@@ -136,3 +136,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_trim_chars.ae` | `trim_chars`, `trim_start_chars`, `trim_end_chars` | `examples/str_trim_chars_demo.ae` |
 | `std/std/str_replace_pairs.ae` | `replace_pairs` | `examples/str_replace_pairs_demo.ae` |
 | `std/std/url_join.ae` | `url_join` | `examples/url_join_demo.ae` |
+| `std/std/str_shell_split.ae` | `shell_split` | `examples/str_shell_split_demo.ae` |
+| `std/std/str_contains_any.ae` | `contains_any`, `find_any` | `examples/str_contains_any_demo.ae` |

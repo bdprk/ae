@@ -176,6 +176,8 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/str_trim_chars_demo.ae",
         "examples/str_replace_pairs_demo.ae",
         "examples/url_join_demo.ae",
+        "examples/str_shell_split_demo.ae",
+        "examples/str_contains_any_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);
