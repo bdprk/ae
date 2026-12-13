@@ -115,3 +115,62 @@ pub fn url_query_get_or(input: &string, key: &string, fallback: &string) -> stri
         ReadResult::Err(_e) => { return to_string(fallback); }
     }
 }
+
+fn authority_port_colon(authority: &string) -> i64 {
+    var i = len(authority) - 1;
+    while i >= 0 {
+        if slice(authority, i, i + 1) == ":" {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn digits_only(text: &string) -> bool {
+    if len(text) == 0 {
+        return false;
+    }
+    let raw = bytes(text);
+    var i: i64 = 0;
+    while i < len(raw) {
+        if raw[i] < 48 || raw[i] > 57 {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Host part of the URL authority, without a numeric port suffix.
+#[stable]
+pub fn url_host(url: &string) -> string {
+    let authority = url_authority(url);
+    let colon = authority_port_colon(authority);
+    if colon < 0 {
+        return to_string(authority);
+    }
+    let port_text = slice(authority, colon + 1, len(authority));
+    if !digits_only(port_text) {
+        return to_string(authority);
+    }
+    return to_string(slice(authority, 0, colon));
+}
+
+/// Numeric port of the URL authority, or `0` when absent.
+#[stable]
+pub fn url_port(url: &string) -> i64 {
+    let authority = url_authority(url);
+    let colon = authority_port_colon(authority);
+    if colon < 0 {
+        return 0;
+    }
+    let port_text = slice(authority, colon + 1, len(authority));
+    if !digits_only(port_text) {
+        return 0;
+    }
+    match parse_int(port_text) {
+        IntResult::Ok(port) => { return port; }
+        IntResult::Err(_) => { return 0; }
+    }
+}

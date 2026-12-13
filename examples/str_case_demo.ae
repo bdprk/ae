@@ -5,5 +5,7 @@ fn main() {
     assert(to_ascii_upper("Hello_AE-2026!") == "HELLO_AE-2026!");
     assert(snake_to_kebab("max_retry_count") == "max-retry-count");
     assert(kebab_to_snake("max-retry-count") == "max_retry_count");
+    assert(capitalize_ascii("hELLO wORLD") == "Hello world");
+    assert(to_title_case_ascii("hello   wORLD again") == "Hello   World Again");
     print("str_case ok");
 }

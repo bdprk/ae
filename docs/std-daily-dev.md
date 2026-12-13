@@ -5,7 +5,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | Module | Key Functions | Demo |
 |---|---|---|
 | `std/std/dotenv.ae` | `dotenv_get`, `dotenv_get_or`, `dotenv_unquote` | `examples/dotenv_demo.ae` |
-| `std/std/url.ae` | `url_scheme`, `url_authority`, `url_path`, `url_query`, `url_query_get`, `url_query_get_or` | `examples/url_demo.ae` |
+| `std/std/url.ae` | `url_scheme`, `url_authority`, `url_path`, `url_query`, `url_query_get`, `url_query_get_or`, `url_host`, `url_port` | `examples/url_demo.ae` |
 | `std/std/json_builder.ae` | `json_escape`, `json_quote`, `json_kv_str`, `json_kv_bool`, `json_object`, `json_array` | `examples/json_builder_demo.ae` |
 | `std/std/ini.ae` | `ini_get`, `ini_get_or` | `examples/ini_demo.ae` |
 | `std/std/cli_flags.ae` | `has_flag`, `flag_value`, `flag_value_or` | `examples/cli_flags_demo.ae` |
@@ -54,7 +54,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/query_builder.ae` | `query_append`, `url_with_query`, `url_query_set` | `examples/query_builder_demo.ae` |
 | `std/std/mask_secret.ae` | `mask_secret` | `examples/mask_secret_demo.ae` |
 | `std/std/env_bool.ae` | `parse_bool_or` | `examples/env_bool_demo.ae` |
-| `std/std/str_case.ae` | `to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`, `kebab_to_snake` | `examples/str_case_demo.ae` |
+| `std/std/str_case.ae` | `to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`, `kebab_to_snake`, `capitalize_ascii`, `to_title_case_ascii` | `examples/str_case_demo.ae` |
 | `std/std/text_join.ae` | `join_with`, `join_lines` | `examples/text_join_demo.ae` |
 | `std/std/str_repeat.ae` | `repeat_str`, `hr_line` | `examples/str_repeat_demo.ae` |
 | `std/std/str_strip.ae` | `strip_prefix_once`, `strip_suffix_once` | `examples/str_strip_demo.ae` |
@@ -146,3 +146,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_resize.ae` | `vec_resize_i64` | `examples/vec_resize_demo.ae` |
 | `std/std/str_chars.ae` | `remove_chars`, `keep_chars`, `split_any`, `count_char` | `examples/str_chars_demo.ae` |
 | `std/std/vec_take_while.ae` | `vec_take_while_i64`, `vec_drop_while_i64` | `examples/vec_take_while_demo.ae` |
+| `std/std/math_log.ae` | `ilog2_i64`, `ilog10_i64` | `examples/math_log_demo.ae` |

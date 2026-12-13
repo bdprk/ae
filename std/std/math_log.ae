@@ -1,0 +1,32 @@
+// std/std/math_log.ae
+// Pure integer logarithms (`ilog2_i64`, `ilog10_i64`).
+
+/// Floor of log base 2 of `x`, or `-1` when `x <= 0`.
+#[stable]
+pub fn ilog2_i64(x: i64) -> i64 {
+    if x <= 0 {
+        return -1;
+    }
+    var value = x;
+    var result: i64 = 0;
+    while value > 1 {
+        value = value / 2;
+        result = result + 1;
+    }
+    return result;
+}
+
+/// Floor of log base 10 of `x`, or `-1` when `x <= 0`.
+#[stable]
+pub fn ilog10_i64(x: i64) -> i64 {
+    if x <= 0 {
+        return -1;
+    }
+    var value = x;
+    var result: i64 = 0;
+    while value >= 10 {
+        value = value / 10;
+        result = result + 1;
+    }
+    return result;
+}

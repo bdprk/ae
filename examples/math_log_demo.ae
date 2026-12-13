@@ -1,0 +1,13 @@
+use "../std/std/math_log.ae";
+
+fn main() {
+    assert(ilog2_i64(1) == 0);
+    assert(ilog2_i64(8) == 3);
+    assert(ilog2_i64(9) == 3);
+    assert(ilog2_i64(0) == -1);
+    assert(ilog10_i64(1) == 0);
+    assert(ilog10_i64(999) == 2);
+    assert(ilog10_i64(1000) == 3);
+    assert(ilog10_i64(-5) == -1);
+    print("math_log ok");
+}
