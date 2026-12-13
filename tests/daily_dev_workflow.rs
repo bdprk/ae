@@ -217,6 +217,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/vec_scan_f64_demo.ae",
         "examples/parse_list_demo.ae",
         "examples/math_finance_demo.ae",
+        "examples/math_geometry_demo.ae",
 ];
 
 #[test]

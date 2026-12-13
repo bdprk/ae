@@ -1,0 +1,9 @@
+use "../std/std/math_geometry.ae";
+
+fn main() {
+    assert(manhattan_i64(0, 0, 3, 4) == 7);
+    assert(chebyshev_i64(0, 0, 3, 4) == 4);
+    assert(euclidean_f64(0, 0, 3, 4) == 5.0);
+    assert(manhattan_i64(-1, -1, 1, 1) == 4);
+    print("math_geometry ok");
+}
