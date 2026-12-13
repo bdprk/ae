@@ -160,4 +160,6 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_stats_f64.ae` | `vec_sum_f64`, `vec_min_f64`, `vec_max_f64`, `vec_mean_f64` | `examples/vec_stats_f64_demo.ae` |
 | `std/std/vec_slice_f64.ae` | `vec_take_f64`, `vec_skip_f64` | `examples/vec_slice_f64_demo.ae` |
 | `std/std/vec_map_f64.ae` | `vec_scale_f64`, `vec_offset_f64`, `vec_filter_gt_f64`, `vec_filter_lt_f64` | `examples/vec_map_f64_demo.ae` |
+| `std/std/vec_sort_f64.ae` | `sort_f64_copy`, `is_sorted_f64` | `examples/vec_sort_f64_demo.ae` |
+| `std/std/vec_unique_f64.ae` | `vec_unique_f64` | `examples/vec_unique_f64_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |

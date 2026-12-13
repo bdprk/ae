@@ -1,0 +1,14 @@
+use "../std/std/vec_sort_f64.ae";
+
+fn main() {
+    var values: Vec[f64] = Vec[];
+    push(values, 3.0);
+    push(values, 1.0);
+    push(values, 2.0);
+    assert(!is_sorted_f64(&values));
+    let sorted = sort_f64_copy(&values);
+    assert(sorted[0] == 1.0 && sorted[1] == 2.0 && sorted[2] == 3.0);
+    assert(is_sorted_f64(&sorted));
+    assert(values[0] == 3.0);
+    print("vec_sort_f64 ok");
+}
