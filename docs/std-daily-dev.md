@@ -15,8 +15,8 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/base64.ae` | `base64_encode`, `base64_decode`, `base64url_encode`, `base64url_decode` | `examples/base64_demo.ae` |
 | `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
 | `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get`, `http_header_get_ignore_case` | `examples/http_format_demo.ae` |
-| `std/std/duration.ae` | `parse_duration_ms`, `format_duration_ms` | `examples/duration_demo.ae` |
-| `std/std/size_fmt.ae` | `parse_byte_size`, `format_byte_size` | `examples/size_fmt_demo.ae` |
+| `std/std/duration.ae` | `parse_duration_ms`, `parse_duration_ms_or`, `format_duration_ms` | `examples/duration_demo.ae` |
+| `std/std/size_fmt.ae` | `parse_byte_size`, `parse_byte_size_or`, `format_byte_size` | `examples/size_fmt_demo.ae` |
 | `std/std/slug.ae` | `slugify` | `examples/slug_demo.ae` |
 | `std/std/kv_lines.ae` | `kv_serialize`, `kv_count` | `examples/kv_lines_demo.ae` |
 | `std/std/assert_utils.ae` | `assert_eq_i64`, `assert_eq_str`, `assert_contains` | `examples/daily_dev_cli.ae` |
