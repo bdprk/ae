@@ -1,0 +1,13 @@
+use "../std/std/vec_unique_f64.ae";
+
+fn main() {
+    var values: Vec[f64] = Vec[];
+    push(values, 2.5);
+    push(values, 1.5);
+    push(values, 2.5);
+    push(values, 3.5);
+    push(values, 1.5);
+    let unique = vec_unique_f64(&values);
+    assert(len(unique) == 3 && unique[0] == 2.5 && unique[1] == 1.5 && unique[2] == 3.5);
+    print("vec_unique_f64 ok");
+}

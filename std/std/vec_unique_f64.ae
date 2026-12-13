@@ -1,0 +1,27 @@
+// std/std/vec_unique_f64.ae
+// Pure order-preserving duplicate removal over `vec` of `f64`.
+
+fn f64_vec_contains(xs: &Vec[f64], value: f64) -> bool {
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == value {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Keep the first occurrence of each value, preserving input order.
+#[stable]
+pub fn vec_unique_f64(xs: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !f64_vec_contains(&out, xs[i]) {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
