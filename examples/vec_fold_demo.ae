@@ -1,0 +1,16 @@
+use "../std/std/vec_fold.ae";
+
+fn add(a: i64, b: i64) -> i64 {
+    return a + b;
+}
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 1);
+    push(values, 2);
+    push(values, 3);
+    push(values, 4);
+    assert(vec_fold_i64(&values, 0, add) == 10);
+    assert(vec_fold_i64(&values, 100, add) == 110);
+    print("vec_fold ok");
+}
