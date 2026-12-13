@@ -1,0 +1,23 @@
+// std/std/str_vec_chunk.ae
+// Pure fixed-size chunking of `vec[string]` (`str_vec_chunk`).
+
+/// Split `xs` into owned chunks of at most `size` elements.
+#[stable]
+pub fn str_vec_chunk(xs: &vec[string], size: i64) -> Vec[Vec[string]] {
+    var out: Vec[Vec[string]] = Vec[];
+    if size <= 0 {
+        return Vec[];
+    }
+    var i: i64 = 0;
+    while i < len(xs) {
+        var chunk: Vec[string] = Vec[];
+        var j: i64 = 0;
+        while j < size && i < len(xs) {
+            push(chunk, to_string(xs[i]));
+            i = i + 1;
+            j = j + 1;
+        }
+        push(out, chunk);
+    }
+    return out;
+}
