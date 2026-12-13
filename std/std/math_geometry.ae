@@ -1,7 +1,7 @@
 // std/std/math_geometry.ae
 // Pure 2D distance helpers (`manhattan_i64`, `chebyshev_i64`, `euclidean_f64`).
 
-fn abs_i64(x: i64) -> i64 {
+fn geometry_abs_i64(x: i64) -> i64 {
     if x < 0 {
         return -x;
     }
@@ -11,14 +11,14 @@ fn abs_i64(x: i64) -> i64 {
 /// Manhattan distance between two integer points.
 #[stable]
 pub fn manhattan_i64(x1: i64, y1: i64, x2: i64, y2: i64) -> i64 {
-    return abs_i64(x2 - x1) + abs_i64(y2 - y1);
+    return geometry_abs_i64(x2 - x1) + geometry_abs_i64(y2 - y1);
 }
 
 /// Chebyshev distance between two integer points.
 #[stable]
 pub fn chebyshev_i64(x1: i64, y1: i64, x2: i64, y2: i64) -> i64 {
-    let dx = abs_i64(x2 - x1);
-    let dy = abs_i64(y2 - y1);
+    let dx = geometry_abs_i64(x2 - x1);
+    let dy = geometry_abs_i64(y2 - y1);
     if dx > dy {
         return dx;
     }
