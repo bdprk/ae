@@ -1,0 +1,54 @@
+// std/std/str_truncate_words.ae
+// Pure word-budget truncation (`truncate_words`).
+
+use "../core/utf8.ae";
+
+/// Keep at most `max_words` whitespace-delimited words and append `tail` when
+/// more words would follow. Text already within budget is returned unchanged.
+#[stable]
+pub fn truncate_words(text: &string, max_words: i64, tail: &string) -> string {
+    if max_words <= 0 {
+        return to_string(tail);
+    }
+    let raw = bytes(text);
+    var words: i64 = 0;
+    var in_word = false;
+    var cut: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        let is_ws = b == 32 || b == 9 || b == 10 || b == 13;
+        if is_ws {
+            if in_word {
+                in_word = false;
+                if words >= max_words {
+                    cut = at;
+                    break;
+                }
+            }
+            at = at + 1;
+        } else {
+            if b >= 128 {
+                at = utf8_next_boundary(&raw, at);
+            } else {
+                at = at + 1;
+            }
+            if !in_word {
+                words = words + 1;
+                in_word = true;
+            }
+        }
+    }
+    if cut == 0 {
+        return to_string(text);
+    }
+    var probe = cut;
+    while probe < len(raw) {
+        let b = raw[probe];
+        if b != 32 && b != 9 && b != 10 && b != 13 {
+            return to_string(slice(text, 0, cut)) + tail;
+        }
+        probe = probe + 1;
+    }
+    return to_string(text);
+}
