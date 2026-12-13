@@ -144,3 +144,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_truncate_words.ae` | `truncate_words` | `examples/str_truncate_words_demo.ae` |
 | `std/std/vec_edit.ae` | `vec_remove_at_i64`, `vec_insert_at_i64` | `examples/vec_edit_demo.ae` |
 | `std/std/vec_resize.ae` | `vec_resize_i64` | `examples/vec_resize_demo.ae` |
+| `std/std/str_chars.ae` | `remove_chars`, `keep_chars`, `split_any`, `count_char` | `examples/str_chars_demo.ae` |
+| `std/std/vec_take_while.ae` | `vec_take_while_i64`, `vec_drop_while_i64` | `examples/vec_take_while_demo.ae` |

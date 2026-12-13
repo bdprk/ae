@@ -1,0 +1,13 @@
+use "../std/std/str_chars.ae";
+
+fn main() {
+    assert(remove_chars("a-b_c", "-_") == "abc");
+    assert(keep_chars("a-b_c", "-_") == "-_");
+    let parts = split_any("a,b;c d", ",; ");
+    assert(len(parts) == 4 && parts[0] == "a" && parts[3] == "d");
+    let empties = split_any("a,,b", ",");
+    assert(len(empties) == 3 && empties[1] == "");
+    assert(count_char("banana", "a") == 3);
+    assert(count_char("你好你好", "你") == 2);
+    print("str_chars ok");
+}

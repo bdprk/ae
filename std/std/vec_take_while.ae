@@ -1,0 +1,35 @@
+// std/std/vec_take_while.ae
+// Pure prefix/suffix predicates over `vec` of `i64` (`vec_take_while_i64`, `vec_drop_while_i64`).
+
+/// Copy the longest prefix whose elements satisfy `keep`.
+#[stable]
+pub fn vec_take_while_i64(xs: &vec, keep: fn (i64) -> bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !keep(xs[i]) {
+            break;
+        }
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy the elements from the first one that fails `keep` through the end.
+#[stable]
+pub fn vec_drop_while_i64(xs: &vec, keep: fn (i64) -> bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !keep(xs[i]) {
+            break;
+        }
+        i = i + 1;
+    }
+    while i < len(xs) {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}

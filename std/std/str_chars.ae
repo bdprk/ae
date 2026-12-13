@@ -1,0 +1,97 @@
+// std/std/str_chars.ae
+// Pure character-set text operations (`remove_chars`, `keep_chars`, `split_any`, `count_char`).
+
+use "../core/utf8.ae";
+
+fn contains_char(chars: &string, ch: &string) -> bool {
+    match find(chars, ch) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+fn char_end(raw: &vec, at: i64) -> i64 {
+    if raw[at] >= 128 {
+        return utf8_next_boundary(raw, at);
+    }
+    return at + 1;
+}
+
+/// Remove every character contained in `chars`.
+#[stable]
+pub fn remove_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = char_end(&raw, at);
+        let ch = slice(s, at, end);
+        if !contains_char(chars, ch) {
+            out += to_string(ch);
+        }
+        at = end;
+    }
+    return out;
+}
+
+/// Keep only characters contained in `chars`.
+#[stable]
+pub fn keep_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = char_end(&raw, at);
+        let ch = slice(s, at, end);
+        if contains_char(chars, ch) {
+            out += to_string(ch);
+        }
+        at = end;
+    }
+    return out;
+}
+
+/// Split `s` at every character contained in `chars`; empty fields are kept.
+#[stable]
+pub fn split_any(s: &string, chars: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    if len(chars) == 0 {
+        push(out, to_string(s));
+    } else {
+        let raw = bytes(s);
+        var field = "";
+        var at: i64 = 0;
+        while at < len(raw) {
+            let end = char_end(&raw, at);
+            let ch = slice(s, at, end);
+            if contains_char(chars, ch) {
+                push(out, field);
+                field = "";
+            } else {
+                field += to_string(ch);
+            }
+            at = end;
+        }
+        push(out, field);
+    }
+    return out;
+}
+
+/// Count exact occurrences of the single character `ch` in `s`.
+#[stable]
+pub fn count_char(s: &string, ch: &string) -> i64 {
+    if len(ch) == 0 {
+        return 0;
+    }
+    let raw = bytes(s);
+    var count: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = char_end(&raw, at);
+        if slice(s, at, end) == ch {
+            count = count + 1;
+        }
+        at = end;
+    }
+    return count;
+}
