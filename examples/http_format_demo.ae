@@ -3,6 +3,11 @@ use "../std/std/http_format.ae";
 fn main() {
     let req = http_build_request("GET", "/v1/health", "api.ae.dev", "");
     assert(starts_with(req, "GET /v1/health HTTP/1.1\r\nHost: api.ae.dev"));
+    var headers: Vec[string] = Vec[];
+    push(headers, "Accept: application/json");
+    let custom = http_build_request_with_headers("POST", "/v1/items", "api.ae.dev", &headers, "{}");
+    assert(contains(custom, "Accept: application/json\r\n"));
+    assert(ends_with(custom, "\r\n\r\n{}"));
 
     let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Req-Id: abc123\r\n\r\n{\"ok\":true}";
     assert(http_status_code(resp) == 200);
