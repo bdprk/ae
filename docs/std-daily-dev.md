@@ -21,7 +21,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/kv_lines.ae` | `kv_serialize`, `kv_count` | `examples/kv_lines_demo.ae` |
 | `std/std/assert_utils.ae` | `assert_eq_i64`, `assert_eq_str`, `assert_contains` | `examples/daily_dev_cli.ae` |
 | `std/std/math_utils.ae` | `abs_i64`, `clamp_i64`, `gcd_i64`, `lcm_i64`, `pow_i64` | `examples/daily_dev_cli.ae` |
-| `std/std/table.ae` | `pad_right`, `format_kv_row` | `examples/daily_dev_cli.ae` |
+| `std/std/table.ae` | `pad_right`, `format_kv_row`, `format_grid_table` | `examples/daily_dev_cli.ae` |
 | `std/std/csv_builder.ae` | `csv_escape_field`, `csv_format_row` | `examples/csv_builder_demo.ae` |
 | `std/std/diff_lines.ae` | `first_diff_line`, `count_diff_lines` | `examples/diff_lines_demo.ae` |
 | `std/std/log_fmt.ae` | `format_log`, `log_info_line`, `log_error_line` | `examples/log_fmt_demo.ae` |
@@ -154,3 +154,4 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_trim_lines.ae` | `trim_lines`, `drop_blank_lines` | `examples/str_trim_lines_demo.ae` |
 | `std/std/vec_top_k.ae` | `vec_top_k_i64` | `examples/vec_top_k_demo.ae` |
 | `std/std/str_positions.ae` | `find_all_positions` | `examples/str_positions_demo.ae` |
+| `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |

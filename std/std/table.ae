@@ -21,3 +21,58 @@ pub fn format_kv_row(left: &string, right: &string, left_width: i64) -> string {
     out += to_string(right);
     return out;
 }
+
+/// Render all rows as a ` | `-separated grid with per-column widths; shorter
+/// rows are padded with empty cells.
+#[stable]
+pub fn format_grid_table(rows: &Vec[Vec[string]]) -> string {
+    if len(rows) == 0 {
+        return "";
+    }
+    var columns: i64 = 0;
+    var r: i64 = 0;
+    while r < len(rows) {
+        if len(rows[r]) > columns {
+            columns = len(rows[r]);
+        }
+        r = r + 1;
+    }
+    var widths: Vec[i64] = Vec[];
+    var c: i64 = 0;
+    while c < columns {
+        push(widths, 0);
+        c = c + 1;
+    }
+    r = 0;
+    while r < len(rows) {
+        c = 0;
+        while c < len(rows[r]) {
+            if len(rows[r][c]) > widths[c] {
+                widths[c] = len(rows[r][c]);
+            }
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    var out = "";
+    r = 0;
+    while r < len(rows) {
+        c = 0;
+        while c < columns {
+            if c > 0 {
+                out += " | ";
+            }
+            if c < len(rows[r]) {
+                out += pad_right(rows[r][c], widths[c]);
+            } else {
+                out += pad_right("", widths[c]);
+            }
+            c = c + 1;
+        }
+        if r + 1 < len(rows) {
+            out += "\n";
+        }
+        r = r + 1;
+    }
+    return out;
+}

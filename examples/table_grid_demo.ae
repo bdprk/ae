@@ -1,0 +1,23 @@
+use "../std/std/table.ae";
+
+fn main() {
+    var rows: Vec[Vec[string]] = Vec[];
+    var header: Vec[string] = Vec[];
+    push(header, "name");
+    push(header, "role");
+    push(rows, header);
+    var alice: Vec[string] = Vec[];
+    push(alice, "Alice");
+    push(alice, "dev");
+    push(rows, alice);
+    var bob: Vec[string] = Vec[];
+    push(bob, "Bob");
+    push(bob, "ops");
+    push(rows, bob);
+
+    let grid = format_grid_table(&rows);
+    assert(grid == "name  | role\nAlice | dev \nBob   | ops ");
+    var empty: Vec[Vec[string]] = Vec[];
+    assert(format_grid_table(&empty) == "");
+    print("table_grid ok");
+}
