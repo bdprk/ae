@@ -1,0 +1,40 @@
+// std/std/str_bytes.ae
+// Pure UTF-8 byte/character length and boundary-safe truncation helpers.
+
+use "../core/utf8.ae";
+
+/// Number of bytes in `s`.
+#[stable]
+pub fn byte_length(s: &string) -> i64 {
+    return len(bytes(s));
+}
+
+/// Number of UTF-8 characters in `s`.
+#[stable]
+pub fn char_length(s: &string) -> i64 {
+    return utf8_len(s);
+}
+
+/// Longest prefix of `s` whose byte length does not exceed `max_bytes`;
+/// character boundaries are preserved.
+#[stable]
+pub fn truncate_utf8(s: &string, max_bytes: i64) -> string {
+    if max_bytes <= 0 {
+        return "";
+    }
+    let raw = bytes(s);
+    if len(raw) <= max_bytes {
+        return to_string(s);
+    }
+    var keep: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = utf8_next_boundary(&raw, at);
+        if end > max_bytes {
+            break;
+        }
+        keep = end;
+        at = end;
+    }
+    return to_string(slice(s, 0, keep));
+}

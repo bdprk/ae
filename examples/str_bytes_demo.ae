@@ -1,0 +1,13 @@
+use "../std/std/str_bytes.ae";
+
+fn main() {
+    assert(byte_length("hello") == 5);
+    assert(byte_length("你好") == 6);
+    assert(char_length("hello") == 5);
+    assert(char_length("你好") == 2);
+    assert(truncate_utf8("你好", 4) == "你");
+    assert(truncate_utf8("你好", 3) == "你");
+    assert(truncate_utf8("你好", 1) == "");
+    assert(truncate_utf8("abc", 10) == "abc");
+    print("str_bytes ok");
+}

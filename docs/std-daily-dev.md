@@ -164,4 +164,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_unique_f64.ae` | `vec_unique_f64` | `examples/vec_unique_f64_demo.ae` |
 | `std/std/vec_fold_f64.ae` | `vec_fold_f64` | `examples/vec_fold_f64_demo.ae` |
 | `std/std/vec_zip_f64.ae` | `vec_add_f64`, `vec_dot_f64` | `examples/vec_zip_f64_demo.ae` |
+| `std/std/str_bytes.ae` | `byte_length`, `char_length`, `truncate_utf8` | `examples/str_bytes_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |
