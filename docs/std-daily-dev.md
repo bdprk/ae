@@ -137,7 +137,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/str_replace_pairs.ae` | `replace_pairs` | `examples/str_replace_pairs_demo.ae` |
 | `std/std/url_join.ae` | `url_join` | `examples/url_join_demo.ae` |
 | `std/std/str_shell_split.ae` | `shell_split` | `examples/str_shell_split_demo.ae` |
-| `std/std/str_contains_any.ae` | `contains_any`, `find_any` | `examples/str_contains_any_demo.ae` |
+| `std/std/str_contains_any.ae` | `contains_any`, `contains_all`, `find_any` | `examples/str_contains_any_demo.ae` |
 | `std/std/vec_join.ae` | `vec_join_i64`, `vec_join_f64` | `examples/vec_join_demo.ae` |
 | `std/std/vec_window.ae` | `vec_window_sum_i64`, `vec_window_max_i64`, `vec_window_min_i64` | `examples/vec_window_demo.ae` |
 | `std/std/math_round.ae` | `floor_to_multiple_i64`, `ceil_to_multiple_i64`, `round_to_multiple_i64` | `examples/math_round_demo.ae` |

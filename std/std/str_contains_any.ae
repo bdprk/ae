@@ -14,6 +14,20 @@ pub fn contains_any(text: &string, needles: &vec[string]) -> bool {
     return false;
 }
 
+/// Return `true` if `text` contains every one of `needles` (vacuously true
+/// for an empty vector).
+#[stable]
+pub fn contains_all(text: &string, needles: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(needles) {
+        if !contains(text, needles[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
 /// Return the byte offset of the earliest occurrence among `needles`, or
 /// `IntResult::Err("not found")` when none matches.
 #[stable]
