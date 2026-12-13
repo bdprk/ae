@@ -4,5 +4,13 @@ fn main() {
     assert(url_encode_component("hello world") == "hello%20world");
     assert(url_encode_component("a=1&b=2") == "a%3D1%26b%3D2");
     assert(url_encode_component("AE_1.0-beta~2") == "AE_1.0-beta~2");
+    match url_decode_component("hello%20world") {
+        ReadResult::Ok(text) => { assert(text == "hello world"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match url_decode_component("%ZZ") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => { assert(true); }
+    }
     print("percent_enc ok");
 }

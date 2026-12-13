@@ -50,7 +50,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/grid_2d.ae` | `Grid2D`, `grid_new`, `grid_in_bounds`, `grid_index`, `grid_len` | `examples/grid_2d_demo.ae` |
 | `std/std/pagination.ae` | `PageInfo`, `paginate`, `page_has_next`, `page_has_prev` | `examples/pagination_demo.ae` |
 | `std/std/version_range.ae` | `semver_satisfies` | `examples/version_range_demo.ae` |
-| `std/std/percent_enc.ae` | `url_encode_component` | `examples/percent_enc_demo.ae` |
+| `std/std/percent_enc.ae` | `url_encode_component`, `url_decode_component` | `examples/percent_enc_demo.ae` |
 | `std/std/query_builder.ae` | `query_append`, `url_with_query`, `url_query_set` | `examples/query_builder_demo.ae` |
 | `std/std/mask_secret.ae` | `mask_secret` | `examples/mask_secret_demo.ae` |
 | `std/std/env_bool.ae` | `parse_bool_or` | `examples/env_bool_demo.ae` |
