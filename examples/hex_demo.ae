@@ -12,5 +12,10 @@ fn main() {
         IntResult::Ok(_) => { assert(false); }
         IntResult::Err(_) => {}
     }
+    assert(hex_encode("ae!") == "616521");
+    match hex_decode("616521") {
+        ReadResult::Ok(text) => { assert(text == "ae!"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
     print("hex ok");
 }

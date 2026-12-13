@@ -11,7 +11,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/cli_flags.ae` | `has_flag`, `flag_value`, `flag_value_or` | `examples/cli_flags_demo.ae` |
 | `std/std/template.ae` | `render_var`, `render_pairs` | `examples/template_demo.ae` |
 | `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid`, `semver_major`, `semver_minor`, `semver_patch`, `semver_to_string` | `examples/semver_demo.ae` |
-| `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64` | `examples/hex_demo.ae` |
+| `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64`, `hex_encode`, `hex_decode` | `examples/hex_demo.ae` |
 | `std/std/base64.ae` | `base64_encode`, `base64_decode` | `examples/base64_demo.ae` |
 | `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
 | `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get`, `http_header_get_ignore_case` | `examples/http_format_demo.ae` |
