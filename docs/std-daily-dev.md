@@ -62,7 +62,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/color_rgb.ae` | `Rgb`, `rgb_new`, `rgb_to_hex`, `rgb_luminance` | `examples/color_rgb_demo.ae` |
 | `std/std/str_wrap.ae` | `wrap_words` | `examples/str_wrap_demo.ae` |
 | `std/std/fmt_num.ae` | `format_thousands`, `format_pct`, `format_ordinal_i64` | `examples/fmt_num_demo.ae` |
-| `std/std/vec_ops.ae` | `vec_index_of_i64`, `vec_contains_i64`, `vec_count_i64` | `examples/vec_ops_demo.ae` |
+| `std/std/vec_ops.ae` | `vec_index_of_i64`, `vec_contains_i64`, `vec_count_i64`, `vec_remove_value_i64`, `vec_replace_value_i64` | `examples/vec_ops_demo.ae` |
 | `std/std/str_vec_ops.ae` | `str_vec_index_of`, `str_vec_contains`, `str_vec_count` | `examples/str_vec_ops_demo.ae` |
 | `std/std/str_lines_filter.ae` | `filter_lines_containing`, `count_non_empty_lines` | `examples/str_lines_filter_demo.ae` |
 | `std/std/str_reverse.ae` | `reverse_ascii`, `is_palindrome_ascii` | `examples/str_reverse_demo.ae` |

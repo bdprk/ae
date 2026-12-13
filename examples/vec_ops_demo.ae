@@ -11,5 +11,9 @@ fn main() {
     assert(vec_contains_i64(&xs, 9));
     assert(!vec_contains_i64(&xs, 4));
     assert(vec_count_i64(&xs, 3) == 2);
+    let removed = vec_remove_value_i64(&xs, 3);
+    assert(len(removed) == 2 && removed[0] == 7 && removed[1] == 9);
+    let replaced = vec_replace_value_i64(&xs, 3, 0);
+    assert(replaced[0] == 0 && replaced[2] == 0 && replaced[1] == 7);
     print("vec_ops ok");
 }

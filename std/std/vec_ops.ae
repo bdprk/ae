@@ -31,3 +31,33 @@ pub fn vec_count_i64(xs: &vec, target: i64) -> i64 {
     }
     return count;
 }
+
+/// Copy of `xs` with every occurrence of `target` removed.
+#[stable]
+pub fn vec_remove_value_i64(xs: &vec, target: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] != target {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with every `from` replaced by `to`.
+#[stable]
+pub fn vec_replace_value_i64(xs: &vec, from: i64, to: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == from {
+            push(out, to);
+        } else {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
