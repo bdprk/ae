@@ -1,0 +1,14 @@
+use "../std/std/vec_slice_f64.ae";
+
+fn main() {
+    var values: Vec[f64] = Vec[];
+    push(values, 1.5);
+    push(values, 2.5);
+    push(values, 3.5);
+    let prefix = vec_take_f64(&values, 2);
+    assert(len(prefix) == 2 && prefix[0] == 1.5 && prefix[1] == 2.5);
+    let tail = vec_skip_f64(&values, 1);
+    assert(len(tail) == 2 && tail[0] == 2.5 && tail[1] == 3.5);
+    assert(len(vec_take_f64(&values, 0)) == 0);
+    print("vec_slice_f64 ok");
+}

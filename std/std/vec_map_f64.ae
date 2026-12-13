@@ -1,0 +1,54 @@
+// std/std/vec_map_f64.ae
+// Pure scaling, offset and threshold filters over `vec` of `f64`.
+
+/// Multiply every element by `factor`.
+#[stable]
+pub fn vec_scale_f64(xs: &Vec[f64], factor: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i] * factor);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Add `delta` to every element.
+#[stable]
+pub fn vec_offset_f64(xs: &Vec[f64], delta: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i] + delta);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Keep elements strictly greater than `threshold`.
+#[stable]
+pub fn vec_filter_gt_f64(xs: &Vec[f64], threshold: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] > threshold {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Keep elements strictly less than `threshold`.
+#[stable]
+pub fn vec_filter_lt_f64(xs: &Vec[f64], threshold: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] < threshold {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
