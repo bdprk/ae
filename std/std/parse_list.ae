@@ -1,8 +1,13 @@
 // std/std/parse_list.ae
-// Pure comma-separated integer-list parsing (`parse_i64_list`).
+// Pure comma-separated integer and float list parsing (`parse_i64_list`, `parse_f64_list`).
+
+use "../core/parse.ae";
 
 #[stable]
 pub enum IntListResult { Ok(Vec[i64]), Err(string) }
+
+#[stable]
+pub enum FloatListResult { Ok(Vec[f64]), Err(string) }
 
 /// Parse comma-separated integers, trimming whitespace around each element.
 #[stable]
@@ -19,4 +24,22 @@ pub fn parse_i64_list(text: &string) -> IntListResult {
         i = i + 1;
     }
     return IntListResult::Ok(out);
+}
+
+/// Parse comma-separated floating-point numbers, trimming whitespace around
+/// each element.
+#[stable]
+pub fn parse_f64_list(text: &string) -> FloatListResult {
+    let parts = split(text, ",");
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(parts) {
+        let item = trim(parts[i]);
+        match parse_float(item) {
+            FloatResult::Ok(value) => { push(out, value); }
+            FloatResult::Err(_) => { return FloatListResult::Err("invalid float"); }
+        }
+        i = i + 1;
+    }
+    return FloatListResult::Ok(out);
 }
