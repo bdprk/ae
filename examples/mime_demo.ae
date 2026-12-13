@@ -5,5 +5,8 @@ fn main() {
     assert(mime_from_path("api/data.json") == "application/json; charset=utf-8");
     assert(mime_from_path("app.wasm") == "application/wasm");
     assert(mime_from_path("blob.bin") == "application/octet-stream");
+    assert(mime_from_path("doc.pdf") == "application/pdf");
+    assert(mime_from_path("photo.webp") == "image/webp");
+    assert(mime_from_path("font.woff2") == "font/woff2");
     print("mime ok");
 }

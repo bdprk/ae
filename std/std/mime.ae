@@ -18,5 +18,16 @@ pub fn mime_from_path(path: &string) -> string {
     if ext == "png" { return "image/png"; }
     if ext == "jpg" || ext == "jpeg" { return "image/jpeg"; }
     if ext == "wasm" { return "application/wasm"; }
+    if ext == "pdf" { return "application/pdf"; }
+    if ext == "zip" { return "application/zip"; }
+    if ext == "gz" { return "application/gzip"; }
+    if ext == "xml" { return "application/xml"; }
+    if ext == "webp" { return "image/webp"; }
+    if ext == "gif" { return "image/gif"; }
+    if ext == "ico" { return "image/x-icon"; }
+    if ext == "mp3" { return "audio/mpeg"; }
+    if ext == "mp4" { return "video/mp4"; }
+    if ext == "woff2" { return "font/woff2"; }
+    if ext == "ttf" { return "font/ttf"; }
     return "application/octet-stream";
 }
