@@ -1,0 +1,16 @@
+use "../std/std/str_vec_chunk.ae";
+
+fn main() {
+    var words: Vec[string] = Vec[];
+    push(words, "a");
+    push(words, "b");
+    push(words, "c");
+    push(words, "d");
+    push(words, "e");
+    let chunks = str_vec_chunk(&words, 2);
+    assert(len(chunks) == 3);
+    assert(len(chunks[0]) == 2 && chunks[0][0] == "a" && chunks[0][1] == "b");
+    assert(len(chunks[2]) == 1 && chunks[2][0] == "e");
+    assert(len(str_vec_chunk(&words, 0)) == 0);
+    print("str_vec_chunk ok");
+}
