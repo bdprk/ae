@@ -1,6 +1,8 @@
 // std/std/hex.ae
 // Pure hexadecimal encoding and decoding helpers for bytes/ASCII strings.
 
+use "../alloc/bytes.ae";
+
 fn nibble_to_hex(n: i64) -> string {
     let table = "0123456789abcdef";
     return to_string(slice(table, n, n + 1));
@@ -67,4 +69,41 @@ pub fn hex_to_i64(text: &string) -> IntResult {
         i = i + 1;
     }
     return IntResult::Ok(acc);
+}
+
+/// Encode the UTF-8 bytes of `text` as lowercase hexadecimal.
+#[stable]
+pub fn hex_encode(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        out += nibble_to_hex((b / 16) % 16);
+        out += nibble_to_hex(b % 16);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Decode a hexadecimal string into UTF-8 text; malformed input and invalid
+/// UTF-8 bytes return `Err`.
+#[stable]
+pub fn hex_decode(text: &string) -> ReadResult {
+    let raw = bytes(text);
+    if len(raw) % 2 != 0 {
+        return ReadResult::Err("invalid hex length");
+    }
+    var decoded: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(raw) {
+        let hi = hex_nibble(slice(text, i, i + 1));
+        let lo = hex_nibble(slice(text, i + 1, i + 2));
+        if hi < 0 || lo < 0 {
+            return ReadResult::Err("invalid hex digit");
+        }
+        push(decoded, hi * 16 + lo);
+        i = i + 2;
+    }
+    return bytes_to_string(bytes_from_i64_vec(&decoded));
 }
