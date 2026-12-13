@@ -1,6 +1,13 @@
 // std/std/date_iso.ae
 // Pure ISO-8601 (`YYYY-MM-DD`) calendar date validator and leap-year helpers.
 
+#[derive(Copy)]
+pub struct DateIso {
+    year: i64,
+    month: i64,
+    day: i64,
+}
+
 /// Return `true` if `year` is a Gregorian leap year.
 #[stable]
 pub fn is_leap_year(year: i64) -> bool {
@@ -63,6 +70,52 @@ pub fn day_of_week(year: i64, month: i64, day: i64) -> i64 {
         dow = dow + 7;
     }
     return dow;
+}
+
+/// Parse `YYYY-MM-DD`; malformed input returns all fields `-1`.
+#[stable]
+pub fn date_iso_parse(s: &string) -> DateIso {
+    if !is_valid_iso_date(s) {
+        return DateIso { year: -1, month: -1, day: -1 };
+    }
+    let yr = parse_int(slice(s, 0, 4));
+    let mo = parse_int(slice(s, 5, 7));
+    let dy = parse_int(slice(s, 8, 10));
+    match yr {
+        IntResult::Ok(y) => {
+            match mo {
+                IntResult::Ok(m) => {
+                    match dy {
+                        IntResult::Ok(d) => { return DateIso { year: y, month: m, day: d }; }
+                        IntResult::Err(_) => {}
+                    }
+                }
+                IntResult::Err(_) => {}
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    return DateIso { year: -1, month: -1, day: -1 };
+}
+
+/// Whether `d` is a valid Gregorian date.
+#[stable]
+pub fn date_iso_valid(d: DateIso) -> bool {
+    let max_day = days_in_month(d.year, d.month);
+    return max_day > 0 && d.day >= 1 && d.day <= max_day;
+}
+
+fn two_digits(value: i64) -> string {
+    if value < 10 {
+        return "0" + to_string(value);
+    }
+    return to_string(value);
+}
+
+/// Render `d` as `YYYY-MM-DD`.
+#[stable]
+pub fn date_iso_format(d: DateIso) -> string {
+    return to_string(d.year) + "-" + two_digits(d.month) + "-" + two_digits(d.day);
 }
 
 /// Return `true` if `s` is a valid `YYYY-MM-DD` Gregorian calendar date.
