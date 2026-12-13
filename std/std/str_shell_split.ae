@@ -3,7 +3,7 @@
 
 use "../core/utf8.ae";
 
-fn ascii_char(b: i64) -> string {
+fn shell_split_char(b: i64) -> string {
     return to_string(b as u32 as char);
 }
 
@@ -30,7 +30,7 @@ pub fn shell_split(text: &string) -> vec[string] {
             continue;
         }
         if escaped {
-            cur += ascii_char(b);
+            cur += shell_split_char(b);
             started = true;
             escaped = false;
             i = i + 1;
@@ -45,7 +45,7 @@ pub fn shell_split(text: &string) -> vec[string] {
             if b == 39 {
                 in_single = false;
             } else {
-                cur += ascii_char(b);
+                cur += shell_split_char(b);
                 started = true;
             }
             i = i + 1;
@@ -55,7 +55,7 @@ pub fn shell_split(text: &string) -> vec[string] {
             if b == 34 {
                 in_double = false;
             } else {
-                cur += ascii_char(b);
+                cur += shell_split_char(b);
                 started = true;
             }
             i = i + 1;
@@ -74,7 +74,7 @@ pub fn shell_split(text: &string) -> vec[string] {
                 started = false;
             }
         } else {
-            cur += ascii_char(b);
+            cur += shell_split_char(b);
             started = true;
         }
         i = i + 1;

@@ -3,14 +3,14 @@
 
 use "../core/utf8.ae";
 
-fn contains_char(chars: &string, ch: &string) -> bool {
+fn trim_contains_char(chars: &string, ch: &string) -> bool {
     match find(chars, ch) {
         IntResult::Ok(_) => { return true; }
         IntResult::Err(_) => { return false; }
     }
 }
 
-fn char_end(raw: &vec, at: i64) -> i64 {
+fn trim_char_end(raw: &vec, at: i64) -> i64 {
     if raw[at] >= 128 {
         return utf8_next_boundary(raw, at);
     }
@@ -23,8 +23,8 @@ pub fn trim_start_chars(s: &string, chars: &string) -> string {
     let raw = bytes(s);
     var at: i64 = 0;
     while at < len(raw) {
-        let end = char_end(&raw, at);
-        if !contains_char(chars, slice(s, at, end)) {
+        let end = trim_char_end(&raw, at);
+        if !trim_contains_char(chars, slice(s, at, end)) {
             break;
         }
         at = end;
@@ -39,8 +39,8 @@ pub fn trim_end_chars(s: &string, chars: &string) -> string {
     var at: i64 = 0;
     var keep: i64 = 0;
     while at < len(raw) {
-        let end = char_end(&raw, at);
-        if !contains_char(chars, slice(s, at, end)) {
+        let end = trim_char_end(&raw, at);
+        if !trim_contains_char(chars, slice(s, at, end)) {
             keep = end;
         }
         at = end;

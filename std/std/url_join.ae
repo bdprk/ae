@@ -3,7 +3,7 @@
 
 use "./url.ae";
 
-fn last_slash(s: &string) -> i64 {
+fn url_join_last_slash(s: &string) -> i64 {
     var i = len(s) - 1;
     while i >= 0 {
         if slice(s, i, i + 1) == "/" {
@@ -92,7 +92,7 @@ pub fn url_join(base: &string, reference: &string) -> string {
     }
     var directory = to_string(base_path);
     if !ends_with(base_path, "/") {
-        let slash = last_slash(base_path);
+        let slash = url_join_last_slash(base_path);
         if slash >= 0 {
             directory = to_string(slice(base_path, 0, slash + 1));
         } else {
