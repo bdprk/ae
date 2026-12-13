@@ -1,0 +1,13 @@
+use "../std/std/str_split_n.ae";
+
+fn main() {
+    let parts = split_n("key=value=extra", "=", 2);
+    assert(len(parts) == 2 && parts[0] == "key" && parts[1] == "value=extra");
+    let one = split_n("a,b,c", ",", 1);
+    assert(len(one) == 1 && one[0] == "a,b,c");
+    let all = split_n("a,b,c", ",", 10);
+    assert(len(all) == 3 && all[2] == "c");
+    let none = split_n("abc", ",", 0);
+    assert(len(none) == 0);
+    print("str_split_n ok");
+}

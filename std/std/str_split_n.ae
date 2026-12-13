@@ -1,0 +1,35 @@
+// std/std/str_split_n.ae
+// Pure bounded splitting (`split_n`), keeping the unsplit remainder in the last part.
+
+/// Split `s` at the first `max_parts - 1` occurrences of `sep`, leaving the
+/// remaining text intact in the last element. `max_parts <= 0` returns an
+/// empty vector; `max_parts == 1` or an empty separator returns `[s]`.
+#[stable]
+pub fn split_n(s: &string, sep: &string, max_parts: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    if max_parts > 0 {
+        if max_parts == 1 || len(sep) == 0 {
+            push(out, to_string(s));
+        } else {
+            let total = len(s);
+            var copied: i64 = 0;
+            var at: i64 = 0;
+            var parts: i64 = 1;
+            while parts < max_parts {
+                match find(slice(s, at, total), sep) {
+                    IntResult::Ok(offset) => {
+                        push(out, to_string(slice(s, copied, at + offset)));
+                        at = at + offset + len(sep);
+                        copied = at;
+                        parts = parts + 1;
+                    }
+                    IntResult::Err(_) => {
+                        break;
+                    }
+                }
+            }
+            push(out, to_string(slice(s, copied, total)));
+        }
+    }
+    return out;
+}

@@ -7,5 +7,17 @@ fn main() {
     assert(base64_encode("foo") == "Zm9v");
     assert(base64_encode("foobar") == "Zm9vYmFy");
     assert(base64_encode("Hello, AE!") == "SGVsbG8sIEFFIQ==");
+    match base64_decode("Zm9v") {
+        ReadResult::Ok(text) => { assert(text == "foo"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match base64_decode(base64_encode("foobar")) {
+        ReadResult::Ok(text) => { assert(text == "foobar"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match base64_decode("Zg") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => { assert(true); }
+    }
     print("base64 ok");
 }

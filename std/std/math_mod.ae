@@ -1,0 +1,18 @@
+// std/std/math_mod.ae
+// Pure floor division and floor modulo for signed `i64` values.
+
+/// Remainder with the divisor's sign (`mod_floor_i64(-7, 3) == 2`).
+#[stable]
+pub fn mod_floor_i64(x: i64, m: i64) -> i64 {
+    var r = x % m;
+    if (r < 0 && m > 0) || (r > 0 && m < 0) {
+        r = r + m;
+    }
+    return r;
+}
+
+/// Quotient rounded toward negative infinity (`div_floor_i64(-7, 3) == -3`).
+#[stable]
+pub fn div_floor_i64(x: i64, m: i64) -> i64 {
+    return (x - mod_floor_i64(x, m)) / m;
+}

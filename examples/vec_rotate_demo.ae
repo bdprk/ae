@@ -1,0 +1,20 @@
+use "../std/std/vec_rotate.ae";
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 1);
+    push(values, 2);
+    push(values, 3);
+    push(values, 4);
+    push(values, 5);
+
+    let left = vec_rotate_left_i64(&values, 2);
+    assert(len(left) == 5 && left[0] == 3 && left[4] == 2);
+
+    let right = vec_rotate_right_i64(&values, 2);
+    assert(len(right) == 5 && right[0] == 4 && right[1] == 5);
+
+    let negative = vec_rotate_left_i64(&values, -1);
+    assert(negative[0] == 5 && negative[4] == 4);
+    print("vec_rotate ok");
+}

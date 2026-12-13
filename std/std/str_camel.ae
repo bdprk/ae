@@ -1,0 +1,136 @@
+// std/std/str_camel.ae
+// Pure ASCII word-case converters (`to_camel_case`, `to_pascal_case`, `camel_to_snake`).
+
+use "../core/utf8.ae";
+
+fn is_word_sep(b: i64) -> bool {
+    return b == 32 || b == 45 || b == 95;
+}
+
+fn is_upper(b: i64) -> bool {
+    return b >= 65 && b <= 90;
+}
+
+fn is_lower(b: i64) -> bool {
+    return b >= 97 && b <= 122;
+}
+
+fn ascii_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
+
+/// Convert `snake_case`, `kebab-case` or space-separated words to `camelCase`.
+#[stable]
+pub fn to_camel_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    var word: i64 = 0;
+    var word_start = true;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            word_start = false;
+            continue;
+        }
+        if is_word_sep(b) {
+            word_start = true;
+            at = at + 1;
+            continue;
+        }
+        var mapped = b;
+        if word_start {
+            if word == 0 {
+                if is_upper(b) { mapped = b + 32; }
+            } else {
+                if is_lower(b) { mapped = b - 32; }
+            }
+            word = word + 1;
+            word_start = false;
+        } else {
+            if is_upper(b) { mapped = b + 32; }
+        }
+        out += ascii_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Convert `snake_case`, `kebab-case` or space-separated words to `PascalCase`.
+#[stable]
+pub fn to_pascal_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    var word_start = true;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            word_start = false;
+            continue;
+        }
+        if is_word_sep(b) {
+            word_start = true;
+            at = at + 1;
+            continue;
+        }
+        var mapped = b;
+        if word_start {
+            if is_lower(b) { mapped = b - 32; }
+            word_start = false;
+        } else {
+            if is_upper(b) { mapped = b + 32; }
+        }
+        out += ascii_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Convert `camelCase` or `PascalCase` to `snake_case`; acronym boundaries
+/// (`HTTPServer`) become `http_server` and separators collapse to one `_`.
+#[stable]
+pub fn camel_to_snake(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            continue;
+        }
+        if is_word_sep(b) {
+            if len(out) > 0 && !ends_with(out, "_") {
+                out += "_";
+            }
+            at = at + 1;
+            continue;
+        }
+        if is_upper(b) {
+            var prev: i64 = 0;
+            var next: i64 = 0;
+            if at > 0 { prev = raw[at - 1]; }
+            if at + 1 < len(raw) { next = raw[at + 1]; }
+            let prev_lower_or_digit = is_lower(prev) || (prev >= 48 && prev <= 57);
+            let prev_upper = is_upper(prev);
+            let next_lower = is_lower(next);
+            if len(out) > 0 && (prev_lower_or_digit || (prev_upper && next_lower)) {
+                out += "_";
+            }
+            out += ascii_char(b + 32);
+        } else {
+            out += ascii_char(b);
+        }
+        at = at + 1;
+    }
+    return out;
+}

@@ -12,7 +12,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/template.ae` | `render_var`, `render_pairs` | `examples/template_demo.ae` |
 | `std/std/semver.ae` | `SemVer`, `semver_parse`, `semver_cmp`, `semver_valid` | `examples/semver_demo.ae` |
 | `std/std/hex.ae` | `i64_to_hex`, `hex_nibble`, `hex_to_i64` | `examples/hex_demo.ae` |
-| `std/std/base64.ae` | `base64_encode` | `examples/base64_demo.ae` |
+| `std/std/base64.ae` | `base64_encode`, `base64_decode` | `examples/base64_demo.ae` |
 | `std/std/path_utils.ae` | `join_clean`, `path_basename`, `path_dirname`, `path_ext` | `examples/path_utils_demo.ae` |
 | `std/std/http_format.ae` | `http_build_request`, `http_status_code`, `http_header_get` | `examples/http_format_demo.ae` |
 | `std/std/duration.ae` | `parse_duration_ms`, `format_duration_ms` | `examples/duration_demo.ae` |
@@ -125,3 +125,11 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/math_isqrt.ae` | `isqrt_i64` | `examples/math_isqrt_demo.ae` |
 | `std/std/math_prime.ae` | `is_prime_i64` | `examples/math_prime_demo.ae` |
 | `std/std/math_seq.ae` | `fib_i64`, `factorial_i64` | `examples/math_seq_demo.ae` |
+| `std/std/str_camel.ae` | `to_camel_case`, `to_pascal_case`, `camel_to_snake` | `examples/str_camel_demo.ae` |
+| `std/std/str_split_n.ae` | `split_n` | `examples/str_split_n_demo.ae` |
+| `std/std/vec_rotate.ae` | `vec_rotate_left_i64`, `vec_rotate_right_i64` | `examples/vec_rotate_demo.ae` |
+| `std/std/net_addr.ae` | `ipv4_parse`, `ipv4_format`, `ipv4_is_private`, `ipv4_is_loopback`, `ipv4_is_multicast` | `examples/net_addr_demo.ae` |
+| `std/std/math_mod.ae` | `mod_floor_i64`, `div_floor_i64` | `examples/math_mod_demo.ae` |
+| `std/std/time_parse.ae` | `parse_hms`, `parse_hms_or` | `examples/time_parse_demo.ae` |
+| `std/std/vec_set_i64.ae` | `vec_union_i64`, `vec_intersect_i64`, `vec_difference_i64` | `examples/vec_set_i64_demo.ae` |
+| `std/std/vec_median.ae` | `vec_median_i64` | `examples/vec_median_demo.ae` |

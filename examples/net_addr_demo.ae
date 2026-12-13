@@ -1,0 +1,26 @@
+use "../std/std/net_addr.ae";
+
+fn main() {
+    match ipv4_parse("192.168.1.10") {
+        IntResult::Ok(packed) => {
+            assert(ipv4_format(packed) == "192.168.1.10");
+            assert(ipv4_is_private(packed));
+            assert(!ipv4_is_loopback(packed));
+            assert(!ipv4_is_multicast(packed));
+        }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match ipv4_parse("127.0.0.1") {
+        IntResult::Ok(packed) => { assert(ipv4_is_loopback(packed)); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match ipv4_parse("224.0.0.1") {
+        IntResult::Ok(packed) => { assert(ipv4_is_multicast(packed)); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match ipv4_parse("999.1.1.1") {
+        IntResult::Ok(_) => { assert(false); }
+        IntResult::Err(_) => { assert(true); }
+    }
+    print("net_addr ok");
+}
