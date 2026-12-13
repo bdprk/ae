@@ -1,0 +1,15 @@
+use "../std/std/parse_list.ae";
+
+fn main() {
+    match parse_i64_list("1, 2,3") {
+        IntListResult::Ok(values) => {
+            assert(len(values) == 3 && values[0] == 1 && values[2] == 3);
+        }
+        IntListResult::Err(_) => { assert(false); }
+    }
+    match parse_i64_list("1,x,3") {
+        IntListResult::Ok(_) => { assert(false); }
+        IntListResult::Err(_) => { assert(true); }
+    }
+    print("parse_list ok");
+}

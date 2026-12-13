@@ -215,6 +215,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/filename_safe_demo.ae",
         "examples/vec_histogram_demo.ae",
         "examples/vec_scan_f64_demo.ae",
+        "examples/parse_list_demo.ae",
 ];
 
 #[test]
