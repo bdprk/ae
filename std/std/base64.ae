@@ -95,3 +95,49 @@ pub fn base64_decode(input: &string) -> ReadResult {
     }
     return bytes_to_string(bytes_from_i64_vec(&decoded));
 }
+
+/// Encode `input` as URL-safe Base64 without `=` padding (JWT alphabet).
+#[stable]
+pub fn base64url_encode(input: &string) -> string {
+    let standard = base64_encode(input);
+    var out = "";
+    var i: i64 = 0;
+    while i < len(standard) {
+        let ch = slice(standard, i, i + 1);
+        if ch == "+" {
+            out += "-";
+        } else if ch == "/" {
+            out += "_";
+        } else if ch != "=" {
+            out += to_string(ch);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Decode URL-safe Base64 (with or without `=` padding) into UTF-8 text.
+#[stable]
+pub fn base64url_decode(input: &string) -> ReadResult {
+    let raw = bytes(input);
+    if len(raw) % 4 == 1 {
+        return ReadResult::Err("invalid base64url length");
+    }
+    var normal = "";
+    var i: i64 = 0;
+    while i < len(raw) {
+        let ch = slice(input, i, i + 1);
+        if ch == "-" {
+            normal += "+";
+        } else if ch == "_" {
+            normal += "/";
+        } else {
+            normal += to_string(ch);
+        }
+        i = i + 1;
+    }
+    while len(normal) % 4 != 0 {
+        normal += "=";
+    }
+    return base64_decode(normal);
+}
