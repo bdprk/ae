@@ -7,5 +7,12 @@ fn main() {
     assert(format_thousands(-42000) == "-42,000");
     assert(format_pct(3, 4) == "75%");
     assert(format_pct(1, 0) == "0%");
+    assert(format_ordinal_i64(1) == "1st");
+    assert(format_ordinal_i64(2) == "2nd");
+    assert(format_ordinal_i64(3) == "3rd");
+    assert(format_ordinal_i64(4) == "4th");
+    assert(format_ordinal_i64(11) == "11th");
+    assert(format_ordinal_i64(21) == "21st");
+    assert(format_ordinal_i64(112) == "112th");
     print("fmt_num ok");
 }

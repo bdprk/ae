@@ -33,3 +33,26 @@ pub fn format_pct(part: i64, total: i64) -> string {
     out += "%";
     return out;
 }
+
+/// Format `n` with its English ordinal suffix (`1st`, `2nd`, `3rd`, `4th`,
+/// `11th`, `21st`, ...).
+#[stable]
+pub fn format_ordinal_i64(n: i64) -> string {
+    var value = n;
+    if value < 0 {
+        value = -value;
+    }
+    let last_two = value % 100;
+    let last = value % 10;
+    var suffix = "th";
+    if last_two < 11 || last_two > 13 {
+        if last == 1 {
+            suffix = "st";
+        } else if last == 2 {
+            suffix = "nd";
+        } else if last == 3 {
+            suffix = "rd";
+        }
+    }
+    return to_string(n) + suffix;
+}
