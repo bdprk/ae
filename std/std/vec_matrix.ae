@@ -1,0 +1,49 @@
+// std/std/vec_matrix.ae
+// Pure row/column sums over nested integer vectors (`matrix_row_sums`, `matrix_column_sums`).
+
+/// Sum of each row; ragged rows are allowed.
+#[stable]
+pub fn matrix_row_sums(rows: &Vec[Vec[i64]]) -> Vec[i64] {
+    var out: Vec[i64] = Vec[];
+    var r: i64 = 0;
+    while r < len(rows) {
+        var total: i64 = 0;
+        var c: i64 = 0;
+        while c < len(rows[r]) {
+            total = total + rows[r][c];
+            c = c + 1;
+        }
+        push(out, total);
+        r = r + 1;
+    }
+    return out;
+}
+
+/// Sum of each column; missing cells in ragged rows count as `0`.
+#[stable]
+pub fn matrix_column_sums(rows: &Vec[Vec[i64]]) -> Vec[i64] {
+    var columns: i64 = 0;
+    var r: i64 = 0;
+    while r < len(rows) {
+        if len(rows[r]) > columns {
+            columns = len(rows[r]);
+        }
+        r = r + 1;
+    }
+    var out: Vec[i64] = Vec[];
+    var c: i64 = 0;
+    while c < columns {
+        push(out, 0);
+        c = c + 1;
+    }
+    r = 0;
+    while r < len(rows) {
+        c = 0;
+        while c < len(rows[r]) {
+            out[c] = out[c] + rows[r][c];
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    return out;
+}
