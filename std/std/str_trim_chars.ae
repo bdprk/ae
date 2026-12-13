@@ -1,0 +1,56 @@
+// std/std/str_trim_chars.ae
+// Pure character-set trimming (`trim_chars`, `trim_start_chars`, `trim_end_chars`).
+
+use "../core/utf8.ae";
+
+fn contains_char(chars: &string, ch: &string) -> bool {
+    match find(chars, ch) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+fn char_end(raw: &vec, at: i64) -> i64 {
+    if raw[at] >= 128 {
+        return utf8_next_boundary(raw, at);
+    }
+    return at + 1;
+}
+
+/// Remove every leading character contained in `chars`.
+#[stable]
+pub fn trim_start_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = char_end(&raw, at);
+        if !contains_char(chars, slice(s, at, end)) {
+            break;
+        }
+        at = end;
+    }
+    return to_string(slice(s, at, len(raw)));
+}
+
+/// Remove every trailing character contained in `chars`.
+#[stable]
+pub fn trim_end_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var at: i64 = 0;
+    var keep: i64 = 0;
+    while at < len(raw) {
+        let end = char_end(&raw, at);
+        if !contains_char(chars, slice(s, at, end)) {
+            keep = end;
+        }
+        at = end;
+    }
+    return to_string(slice(s, 0, keep));
+}
+
+/// Remove every leading and trailing character contained in `chars`.
+#[stable]
+pub fn trim_chars(s: &string, chars: &string) -> string {
+    let start_trimmed = trim_start_chars(s, chars);
+    return trim_end_chars(start_trimmed, chars);
+}

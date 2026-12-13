@@ -1,0 +1,21 @@
+// std/std/str_replace_pairs.ae
+// Pure ordered multi-pattern replacement (`replace_pairs`).
+
+use "../core/string_utils.ae";
+
+/// Apply `from[i] -> to[i]` replacements left to right. The number of applied
+/// pairs is the shorter length; later pairs can match text produced earlier.
+#[stable]
+pub fn replace_pairs(text: &string, from: &vec[string], to: &vec[string]) -> string {
+    var out = to_string(text);
+    var count = len(from);
+    if len(to) < count {
+        count = len(to);
+    }
+    var i: i64 = 0;
+    while i < count {
+        out = replace_all(out, from[i], to[i]);
+        i = i + 1;
+    }
+    return out;
+}

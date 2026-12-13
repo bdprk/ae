@@ -39,7 +39,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/cron_match.ae` | `cron_field_matches` | `examples/cron_match_demo.ae` |
 | `std/std/markdown_lite.ae` | `md_heading`, `md_bullet`, `md_link`, `md_code_block` | `examples/markdown_lite_demo.ae` |
 | `std/std/uuid_fmt.ae` | `is_uuid_format` | `examples/uuid_fmt_demo.ae` |
-| `std/std/date_iso.ae` | `is_leap_year`, `days_in_month`, `is_valid_iso_date` | `examples/date_iso_demo.ae` |
+| `std/std/date_iso.ae` | `is_leap_year`, `days_in_month`, `is_valid_iso_date`, `day_of_year`, `day_of_week` | `examples/date_iso_demo.ae` |
 | `std/std/str_pad.ae` | `pad_left`, `truncate_ellipsis` | `examples/str_pad_demo.ae` |
 | `std/std/ring_window.ae` | `trailing_sum`, `trailing_avg` | `examples/ring_window_demo.ae` |
 | `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment` | `examples/jwt_inspect_demo.ae` |
@@ -133,3 +133,6 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/time_parse.ae` | `parse_hms`, `parse_hms_or` | `examples/time_parse_demo.ae` |
 | `std/std/vec_set_i64.ae` | `vec_union_i64`, `vec_intersect_i64`, `vec_difference_i64` | `examples/vec_set_i64_demo.ae` |
 | `std/std/vec_median.ae` | `vec_median_i64` | `examples/vec_median_demo.ae` |
+| `std/std/str_trim_chars.ae` | `trim_chars`, `trim_start_chars`, `trim_end_chars` | `examples/str_trim_chars_demo.ae` |
+| `std/std/str_replace_pairs.ae` | `replace_pairs` | `examples/str_replace_pairs_demo.ae` |
+| `std/std/url_join.ae` | `url_join` | `examples/url_join_demo.ae` |

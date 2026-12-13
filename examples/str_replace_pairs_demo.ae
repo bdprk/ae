@@ -1,0 +1,16 @@
+use "../std/std/str_replace_pairs.ae";
+
+fn main() {
+    var from: Vec[string] = Vec[];
+    push(from, "{name}");
+    push(from, "{count}");
+    var to: Vec[string] = Vec[];
+    push(to, "Alice");
+    push(to, "3");
+    assert(replace_pairs("hi {name}, {count} items", &from, &to) == "hi Alice, 3 items");
+
+    var empty_from: Vec[string] = Vec[];
+    var empty_to: Vec[string] = Vec[];
+    assert(replace_pairs("abc", &empty_from, &empty_to) == "abc");
+    print("str_replace_pairs ok");
+}
