@@ -11,5 +11,9 @@ fn main() {
     assert(str_vec_contains(&tags, "ae"));
     assert(!str_vec_contains(&tags, "c"));
     assert(str_vec_count(&tags, "ae") == 2);
+    let removed = str_vec_remove_value(&tags, "ae");
+    assert(len(removed) == 2 && removed[0] == "rust" && removed[1] == "go");
+    let replaced = str_vec_replace_value(&tags, "ae", "AE");
+    assert(replaced[1] == "AE" && replaced[3] == "AE");
     print("str_vec_ops ok");
 }
