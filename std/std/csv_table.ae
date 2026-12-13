@@ -1,0 +1,40 @@
+// std/std/csv_table.ae
+// Pure CSV table helpers over nested string vectors (`csv_rows`, `csv_column`, `csv_header_index`).
+
+use "../core/csv.ae";
+
+/// Parse a whole CSV document into rows of fields.
+#[stable]
+pub fn csv_rows(text: &string) -> Vec[Vec[string]] {
+    return split_records(text);
+}
+
+/// Values of column `index` from each row that has that column.
+#[stable]
+pub fn csv_column(rows: &Vec[Vec[string]], index: i64) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(rows) {
+        if index >= 0 && index < len(rows[i]) {
+            push(out, to_string(rows[i][index]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Index of the header named `name` in the first row, or `-1` when absent.
+#[stable]
+pub fn csv_header_index(rows: &Vec[Vec[string]], name: &string) -> i64 {
+    if len(rows) == 0 {
+        return -1;
+    }
+    var i: i64 = 0;
+    while i < len(rows[0]) {
+        if rows[0][i] == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
