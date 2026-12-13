@@ -7,5 +7,7 @@ fn main() {
     push(fields, json_kv_bool("fast", true));
     let obj = json_object(&fields);
     assert(obj == "{\"name\":\"ae\",\"fast\":true}");
+    assert(json_kv_i64("n", 42) == "\"n\":42");
+    assert(json_kv_f64("x", 1.5) == "\"x\":1.5");
     print("json_builder ok");
 }
