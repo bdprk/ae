@@ -1,0 +1,14 @@
+use "../std/std/math_number.ae";
+
+fn main() {
+    assert(is_perfect_square_i64(0));
+    assert(is_perfect_square_i64(16));
+    assert(!is_perfect_square_i64(15));
+    assert(!is_perfect_square_i64(-4));
+    assert(next_power_of_two_i64(1) == 1);
+    assert(next_power_of_two_i64(5) == 8);
+    assert(next_power_of_two_i64(8) == 8);
+    assert(triangular_i64(0) == 0);
+    assert(triangular_i64(5) == 15);
+    print("math_number ok");
+}
