@@ -1,0 +1,11 @@
+use "../std/std/str_trim_chars.ae";
+
+fn main() {
+    assert(trim_chars("--hello--", "-") == "hello");
+    assert(trim_start_chars("xxabcxx", "x") == "abcxx");
+    assert(trim_end_chars("xxabcxx", "x") == "xxabc");
+    assert(trim_chars("[key]", "[]") == "key");
+    assert(trim_chars("  hi  ", " ") == "hi");
+    assert(trim_chars("你好", " ") == "你好");
+    print("str_trim_chars ok");
+}

@@ -23,6 +23,48 @@ pub fn days_in_month(year: i64, month: i64) -> i64 {
     return 0;
 }
 
+/// Day of the year (`1..366`) for a valid Gregorian date, or `-1` when invalid.
+#[stable]
+pub fn day_of_year(year: i64, month: i64, day: i64) -> i64 {
+    if month < 1 || month > 12 {
+        return -1;
+    }
+    let max_day = days_in_month(year, month);
+    if day < 1 || day > max_day {
+        return -1;
+    }
+    var total = day;
+    var m: i64 = 1;
+    while m < month {
+        total = total + days_in_month(year, m);
+        m = m + 1;
+    }
+    return total;
+}
+
+/// Day of the week for a valid Gregorian date (`0` Sunday through `6` Saturday),
+/// or `-1` when invalid.
+#[stable]
+pub fn day_of_week(year: i64, month: i64, day: i64) -> i64 {
+    if month < 1 || month > 12 {
+        return -1;
+    }
+    let max_day = days_in_month(year, month);
+    if day < 1 || day > max_day {
+        return -1;
+    }
+    let offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
+    var y = year;
+    if month < 3 {
+        y = y - 1;
+    }
+    var dow = (y + y / 4 - y / 100 + y / 400 + offsets[month - 1] + day) % 7;
+    if dow < 0 {
+        dow = dow + 7;
+    }
+    return dow;
+}
+
 /// Return `true` if `s` is a valid `YYYY-MM-DD` Gregorian calendar date.
 #[stable]
 pub fn is_valid_iso_date(s: &string) -> bool {

@@ -173,6 +173,9 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/time_parse_demo.ae",
         "examples/vec_set_i64_demo.ae",
         "examples/vec_median_demo.ae",
+        "examples/str_trim_chars_demo.ae",
+        "examples/str_replace_pairs_demo.ae",
+        "examples/url_join_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

@@ -1,0 +1,11 @@
+use "../std/std/url_join.ae";
+
+fn main() {
+    assert(url_join("https://api.example.com/v1/users", "posts") == "https://api.example.com/v1/posts");
+    assert(url_join("https://api.example.com/v1/users/", "../posts") == "https://api.example.com/v1/posts");
+    assert(url_join("https://api.example.com/v1/users", "/health") == "https://api.example.com/health");
+    assert(url_join("https://api.example.com/v1/users", "https://other.example/x") == "https://other.example/x");
+    assert(url_join("https://api.example.com/v1/users", "?page=2") == "https://api.example.com/v1/users?page=2");
+    assert(url_join("https://api.example.com/v1/users", "#top") == "https://api.example.com/v1/users#top");
+    print("url_join ok");
+}
