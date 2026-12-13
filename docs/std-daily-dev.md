@@ -176,5 +176,6 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_histogram.ae` | `vec_histogram_i64` | `examples/vec_histogram_demo.ae` |
 | `std/std/vec_scan_f64.ae` | `vec_prefix_sum_f64`, `vec_deltas_f64` | `examples/vec_scan_f64_demo.ae` |
 | `std/std/parse_list.ae` | `IntListResult`, `parse_i64_list` | `examples/parse_list_demo.ae` |
+| `std/std/math_finance.ae` | `simple_interest`, `compound_growth` | `examples/math_finance_demo.ae` |
 | `std/std/vec_search_str.ae` | `binary_search_str`, `lower_bound_str`, `upper_bound_str` | `examples/vec_search_str_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |
