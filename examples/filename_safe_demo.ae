@@ -1,0 +1,9 @@
+use "../std/std/filename_safe.ae";
+
+fn main() {
+    assert(sanitize_filename("report:2026?.txt") == "report_2026_.txt");
+    assert(sanitize_filename("a/b\\c") == "a_b_c");
+    assert(sanitize_filename("plain-name.txt") == "plain-name.txt");
+    assert(sanitize_filename("报告.txt") == "报告.txt");
+    print("filename_safe ok");
+}
