@@ -44,9 +44,7 @@ fn daily_dev_cli_showcase_check_and_run() {
     );
 }
 
-#[test]
-fn daily_dev_stdlib_demos_all_check_cleanly() {
-    let demos = [
+const DAILY_DEMOS: &[&str] = &[
         "examples/dotenv_demo.ae",
         "examples/url_demo.ae",
         "examples/json_builder_demo.ae",
@@ -186,8 +184,11 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/vec_resize_demo.ae",
         "examples/str_chars_demo.ae",
         "examples/vec_take_while_demo.ae",
-    ];
-    for rel in demos {
+];
+
+#[test]
+fn daily_dev_stdlib_demos_all_check_cleanly() {
+    for &rel in DAILY_DEMOS {
         let path = repo_root().join(rel);
         let out = Command::new(ae_bin())
             .arg("check")
@@ -197,6 +198,23 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         assert!(
             out.status.success(),
             "ae check {rel} failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn daily_dev_stdlib_demos_all_run_cleanly() {
+    for &rel in DAILY_DEMOS {
+        let path = repo_root().join(rel);
+        let out = Command::new(ae_bin())
+            .arg("run")
+            .arg(&path)
+            .output()
+            .expect("run ae run");
+        assert!(
+            out.status.success(),
+            "ae run {rel} failed:\n{}",
             String::from_utf8_lossy(&out.stderr)
         );
     }
