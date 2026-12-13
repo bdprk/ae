@@ -44,7 +44,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/ring_window.ae` | `trailing_sum`, `trailing_avg` | `examples/ring_window_demo.ae` |
 | `std/std/jwt_inspect.ae` | `is_jwt_shape`, `jwt_segment`, `jwt_header`, `jwt_payload` | `examples/jwt_inspect_demo.ae` |
 | `std/std/mime.ae` | `mime_from_path` | `examples/mime_demo.ae` |
-| `std/std/http_status.ae` | `http_reason_phrase`, `http_is_success`, `http_is_client_error`, `http_is_server_error` | `examples/http_status_demo.ae` |
+| `std/std/http_status.ae` | `http_reason_phrase`, `http_is_success`, `http_is_client_error`, `http_is_server_error`, `http_is_informational`, `http_is_redirect`, `http_status_class` | `examples/http_status_demo.ae` |
 | `std/std/env_expand.ae` | `expand_braced_vars` | `examples/env_expand_demo.ae` |
 | `std/std/text_indent.ae` | `indent_lines` | `examples/text_indent_demo.ae` |
 | `std/std/grid_2d.ae` | `Grid2D`, `grid_new`, `grid_in_bounds`, `grid_index`, `grid_len` | `examples/grid_2d_demo.ae` |

@@ -39,3 +39,21 @@ pub fn http_is_client_error(code: i64) -> bool {
 pub fn http_is_server_error(code: i64) -> bool {
     return code >= 500 && code <= 599;
 }
+
+/// Return `true` if `code` is in `100..199`.
+#[stable]
+pub fn http_is_informational(code: i64) -> bool {
+    return code >= 100 && code <= 199;
+}
+
+/// Return `true` if `code` is in `300..399`.
+#[stable]
+pub fn http_is_redirect(code: i64) -> bool {
+    return code >= 300 && code <= 399;
+}
+
+/// Return the status class (`code / 100`, e.g. `2` for 200).
+#[stable]
+pub fn http_status_class(code: i64) -> i64 {
+    return code / 100;
+}
