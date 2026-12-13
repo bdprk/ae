@@ -18,5 +18,16 @@ fn main() {
         FloatResult::Ok(value) => { assert(value == 4.0); }
         FloatResult::Err(_) => { assert(false); }
     }
+    var two: Vec[f64] = Vec[];
+    push(two, 1.0);
+    push(two, 3.0);
+    match vec_variance_f64(&two) {
+        FloatResult::Ok(value) => { assert(value == 1.0); }
+        FloatResult::Err(_) => { assert(false); }
+    }
+    match vec_stddev_f64(&two) {
+        FloatResult::Ok(value) => { assert(value == 1.0); }
+        FloatResult::Err(_) => { assert(false); }
+    }
     print("vec_stats_f64 ok");
 }
