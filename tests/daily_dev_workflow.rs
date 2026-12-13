@@ -192,6 +192,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/str_trim_lines_demo.ae",
         "examples/vec_top_k_demo.ae",
         "examples/str_positions_demo.ae",
+        "examples/table_grid_demo.ae",
 ];
 
 #[test]
