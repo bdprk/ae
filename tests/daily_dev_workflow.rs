@@ -182,6 +182,8 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/vec_window_demo.ae",
         "examples/math_round_demo.ae",
         "examples/str_truncate_words_demo.ae",
+        "examples/vec_edit_demo.ae",
+        "examples/vec_resize_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

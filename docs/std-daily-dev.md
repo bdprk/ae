@@ -31,7 +31,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/checksum.ae` | `adler32`, `hash_str_31` | `examples/checksum_demo.ae` |
 | `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean`, `vec_mode_i64` | `examples/vec_stats_demo.ae` |
 | `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
-| `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64` | `examples/sort_i64_demo.ae` |
+| `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64`, `lower_bound_i64`, `upper_bound_i64`, `count_in_sorted_i64` | `examples/sort_i64_demo.ae` |
 | `std/std/progress_bar.ae` | `format_progress_bar` | `examples/progress_bar_demo.ae` |
 | `std/std/retry_backoff.ae` | `backoff_ms`, `should_retry` | `examples/retry_backoff_demo.ae` |
 | `std/std/rate_limit.ae` | `TokenBucket`, `bucket_new`, `bucket_refill`, `bucket_can_take`, `bucket_take` | `examples/rate_limit_demo.ae` |
@@ -51,7 +51,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/pagination.ae` | `PageInfo`, `paginate`, `page_has_next`, `page_has_prev` | `examples/pagination_demo.ae` |
 | `std/std/version_range.ae` | `semver_satisfies` | `examples/version_range_demo.ae` |
 | `std/std/percent_enc.ae` | `url_encode_component` | `examples/percent_enc_demo.ae` |
-| `std/std/query_builder.ae` | `query_append`, `url_with_query` | `examples/query_builder_demo.ae` |
+| `std/std/query_builder.ae` | `query_append`, `url_with_query`, `url_query_set` | `examples/query_builder_demo.ae` |
 | `std/std/mask_secret.ae` | `mask_secret` | `examples/mask_secret_demo.ae` |
 | `std/std/env_bool.ae` | `parse_bool_or` | `examples/env_bool_demo.ae` |
 | `std/std/str_case.ae` | `to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`, `kebab_to_snake` | `examples/str_case_demo.ae` |
@@ -142,3 +142,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_window.ae` | `vec_window_sum_i64`, `vec_window_max_i64`, `vec_window_min_i64` | `examples/vec_window_demo.ae` |
 | `std/std/math_round.ae` | `floor_to_multiple_i64`, `ceil_to_multiple_i64`, `round_to_multiple_i64` | `examples/math_round_demo.ae` |
 | `std/std/str_truncate_words.ae` | `truncate_words` | `examples/str_truncate_words_demo.ae` |
+| `std/std/vec_edit.ae` | `vec_remove_at_i64`, `vec_insert_at_i64` | `examples/vec_edit_demo.ae` |
+| `std/std/vec_resize.ae` | `vec_resize_i64` | `examples/vec_resize_demo.ae` |

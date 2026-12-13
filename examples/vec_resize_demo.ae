@@ -1,0 +1,17 @@
+use "../std/std/vec_resize.ae";
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 1);
+    push(values, 2);
+    push(values, 3);
+
+    let grown = vec_resize_i64(&values, 5, 0);
+    assert(len(grown) == 5 && grown[2] == 3 && grown[4] == 0);
+
+    let shrunk = vec_resize_i64(&values, 2, 0);
+    assert(len(shrunk) == 2 && shrunk[1] == 2);
+
+    assert(len(vec_resize_i64(&values, 0, 0)) == 0);
+    print("vec_resize ok");
+}

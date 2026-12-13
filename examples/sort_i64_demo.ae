@@ -12,5 +12,10 @@ fn main() {
     assert(binary_search_i64(&xs, 2) == 0);
     assert(binary_search_i64(&xs, 27) == 4);
     assert(binary_search_i64(&xs, 8) == -1);
+    assert(lower_bound_i64(&xs, 9) == 2);
+    assert(upper_bound_i64(&xs, 9) == 3);
+    assert(lower_bound_i64(&xs, 8) == 2);
+    assert(count_in_sorted_i64(&xs, 9) == 1);
+    assert(count_in_sorted_i64(&xs, 8) == 0);
     print("sort_i64 ok");
 }

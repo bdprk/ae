@@ -1,0 +1,19 @@
+// std/std/vec_resize.ae
+// Pure length adjustment over `vec` of `i64` (`vec_resize_i64`).
+
+/// Copy `xs` with length `new_len`: truncate longer input, pad shorter input
+/// with `fill`. A non-positive `new_len` returns an empty vector.
+#[stable]
+pub fn vec_resize_i64(xs: &vec, new_len: i64, fill: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < new_len {
+        if i < len(xs) {
+            push(out, xs[i]);
+        } else {
+            push(out, fill);
+        }
+        i = i + 1;
+    }
+    return out;
+}
