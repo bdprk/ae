@@ -1,0 +1,15 @@
+use "../std/std/http_cookie.ae";
+
+fn main() {
+    let header = "session=abc123; theme=dark; lang=zh-CN";
+    match cookie_get(header, "theme") {
+        ReadResult::Ok(value) => { assert(value == "dark"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match cookie_get(header, "missing") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => { assert(true); }
+    }
+    assert(cookie_build("theme", "dark") == "theme=dark");
+    print("http_cookie ok");
+}
