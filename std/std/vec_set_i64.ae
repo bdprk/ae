@@ -58,3 +58,22 @@ pub fn vec_difference_i64(a: &vec, b: &vec) -> vec {
     }
     return out;
 }
+
+/// Whether every value of `a` also appears in `b`.
+#[stable]
+pub fn vec_is_subset_i64(a: &vec, b: &vec) -> bool {
+    var i: i64 = 0;
+    while i < len(a) {
+        if !vec_has_i64(b, a[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Whether `a` and `b` contain the same set of values (duplicates ignored).
+#[stable]
+pub fn vec_set_equal_i64(a: &vec, b: &vec) -> bool {
+    return vec_is_subset_i64(a, b) && vec_is_subset_i64(b, a);
+}
