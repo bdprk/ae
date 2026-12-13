@@ -16,6 +16,28 @@ pub fn http_build_request(method: &string, path: &string, host: &string, body: &
     return out;
 }
 
+/// Build an HTTP/1.1 request with extra pre-formatted header lines.
+#[stable]
+pub fn http_build_request_with_headers(method: &string, path: &string, host: &string, headers: &vec[string], body: &string) -> string {
+    var out = to_string(method);
+    out += " ";
+    out += to_string(path);
+    out += " HTTP/1.1\r\nHost: ";
+    out += to_string(host);
+    out += "\r\n";
+    var i: i64 = 0;
+    while i < len(headers) {
+        if len(headers[i]) > 0 {
+            out += to_string(headers[i]);
+            out += "\r\n";
+        }
+        i = i + 1;
+    }
+    out += "Connection: close\r\n\r\n";
+    out += to_string(body);
+    return out;
+}
+
 /// Extract the numeric HTTP status code from the first line (`HTTP/1.1 200 OK`),
 /// returning `-1` on malformed input.
 #[stable]
