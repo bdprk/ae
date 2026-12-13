@@ -1,0 +1,18 @@
+use "../std/std/vec_join.ae";
+
+fn main() {
+    var ints: Vec[i64] = Vec[];
+    push(ints, 1);
+    push(ints, 2);
+    push(ints, 3);
+    assert(vec_join_i64(&ints, ",") == "1,2,3");
+
+    var floats: Vec[f64] = Vec[];
+    push(floats, 1.5);
+    push(floats, 2.25);
+    assert(vec_join_f64(&floats, " | ") == "1.5 | 2.25");
+
+    var empty: Vec[i64] = Vec[];
+    assert(vec_join_i64(&empty, ",") == "");
+    print("vec_join ok");
+}

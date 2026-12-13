@@ -178,6 +178,10 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/url_join_demo.ae",
         "examples/str_shell_split_demo.ae",
         "examples/str_contains_any_demo.ae",
+        "examples/vec_join_demo.ae",
+        "examples/vec_window_demo.ae",
+        "examples/math_round_demo.ae",
+        "examples/str_truncate_words_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

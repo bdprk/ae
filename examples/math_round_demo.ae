@@ -1,0 +1,13 @@
+use "../std/std/math_round.ae";
+
+fn main() {
+    assert(floor_to_multiple_i64(17, 5) == 15);
+    assert(ceil_to_multiple_i64(17, 5) == 20);
+    assert(round_to_multiple_i64(17, 5) == 15);
+    assert(round_to_multiple_i64(18, 5) == 20);
+    assert(floor_to_multiple_i64(-7, 5) == -10);
+    assert(ceil_to_multiple_i64(-7, 5) == -5);
+    assert(round_to_multiple_i64(-7, 5) == -5);
+    assert(round_to_multiple_i64(9, 0) == 9);
+    print("math_round ok");
+}

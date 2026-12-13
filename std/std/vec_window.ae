@@ -1,0 +1,62 @@
+// std/std/vec_window.ae
+// Pure fixed-width rolling-window aggregates over `vec` of `i64`.
+
+enum WindowExtreme { Max, Min }
+
+fn window_extreme(xs: &vec, width: i64, kind: WindowExtreme) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if width <= 0 || width > n {
+        return Vec[];
+    }
+    var start: i64 = 0;
+    while start + width <= n {
+        var best = xs[start];
+        var j: i64 = 1;
+        while j < width {
+            let value = xs[start + j];
+            match kind {
+                WindowExtreme::Max => { if value > best { best = value; } }
+                WindowExtreme::Min => { if value < best { best = value; } }
+            }
+            j = j + 1;
+        }
+        push(out, best);
+        start = start + 1;
+    }
+    return out;
+}
+
+/// Sum each full window of `width` consecutive elements; partial tails are dropped.
+#[stable]
+pub fn vec_window_sum_i64(xs: &vec, width: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if width <= 0 || width > n {
+        return Vec[];
+    }
+    var start: i64 = 0;
+    while start + width <= n {
+        var total: i64 = 0;
+        var j: i64 = 0;
+        while j < width {
+            total = total + xs[start + j];
+            j = j + 1;
+        }
+        push(out, total);
+        start = start + 1;
+    }
+    return out;
+}
+
+/// Maximum of each full window of `width` consecutive elements.
+#[stable]
+pub fn vec_window_max_i64(xs: &vec, width: i64) -> vec {
+    return window_extreme(xs, width, WindowExtreme::Max);
+}
+
+/// Minimum of each full window of `width` consecutive elements.
+#[stable]
+pub fn vec_window_min_i64(xs: &vec, width: i64) -> vec {
+    return window_extreme(xs, width, WindowExtreme::Min);
+}

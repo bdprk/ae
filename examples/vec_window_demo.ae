@@ -1,0 +1,19 @@
+use "../std/std/vec_window.ae";
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 1);
+    push(values, 2);
+    push(values, 3);
+    push(values, 4);
+    push(values, 5);
+
+    let sums = vec_window_sum_i64(&values, 3);
+    assert(len(sums) == 3 && sums[0] == 6 && sums[2] == 12);
+    let maxima = vec_window_max_i64(&values, 3);
+    assert(len(maxima) == 3 && maxima[0] == 3 && maxima[2] == 5);
+    let minima = vec_window_min_i64(&values, 3);
+    assert(len(minima) == 3 && minima[0] == 1 && minima[2] == 3);
+    assert(len(vec_window_sum_i64(&values, 6)) == 0);
+    print("vec_window ok");
+}
