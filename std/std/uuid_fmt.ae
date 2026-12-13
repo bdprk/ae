@@ -23,3 +23,38 @@ pub fn is_uuid_format(s: &string) -> bool {
     }
     return true;
 }
+
+/// Remove the four hyphens from a canonical UUID; `""` for malformed input.
+#[stable]
+pub fn uuid_compact(s: &string) -> string {
+    if !is_uuid_format(s) {
+        return "";
+    }
+    let raw = bytes(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < len(raw) {
+        if raw[i] != 45 {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Whether a canonical UUID uses lowercase hex digits.
+#[stable]
+pub fn uuid_is_lowercase(s: &string) -> bool {
+    if !is_uuid_format(s) {
+        return false;
+    }
+    let raw = bytes(s);
+    var i: i64 = 0;
+    while i < len(raw) {
+        if raw[i] >= 65 && raw[i] <= 70 {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
