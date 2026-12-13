@@ -2,6 +2,11 @@
 // Pure ASCII case and delimiter converters (`to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`).
 
 use "../core/string_utils.ae";
+use "../core/utf8.ae";
+
+fn ascii_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
 
 /// Convert ASCII `A..Z` to `a..z`, leaving all other bytes unchanged.
 #[stable]
@@ -53,4 +58,69 @@ pub fn snake_to_kebab(s: &string) -> string {
 #[stable]
 pub fn kebab_to_snake(s: &string) -> string {
     return replace_all(s, "-", "_");
+}
+
+/// Uppercase the first ASCII letter and lowercase the rest; non-ASCII text is
+/// copied unchanged.
+#[stable]
+pub fn capitalize_ascii(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var first = true;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            first = false;
+            at = end;
+            continue;
+        }
+        var mapped = b;
+        if first && b >= 97 && b <= 122 {
+            mapped = b - 32;
+        } else if !first && b >= 65 && b <= 90 {
+            mapped = b + 32;
+        }
+        out += ascii_char(mapped);
+        first = false;
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Uppercase the first ASCII letter of each whitespace-separated word and
+/// lowercase the rest; non-ASCII text is copied unchanged.
+#[stable]
+pub fn to_title_case_ascii(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var word_start = true;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            word_start = false;
+            at = end;
+            continue;
+        }
+        let is_ws = b == 32 || b == 9 || b == 10 || b == 13;
+        var mapped = b;
+        if is_ws {
+            word_start = true;
+        } else if word_start {
+            if b >= 97 && b <= 122 {
+                mapped = b - 32;
+            }
+            word_start = false;
+        } else if b >= 65 && b <= 90 {
+            mapped = b + 32;
+        }
+        out += ascii_char(mapped);
+        at = at + 1;
+    }
+    return out;
 }
