@@ -1,0 +1,15 @@
+use "../std/std/vec_zip_f64.ae";
+
+fn main() {
+    var a: Vec[f64] = Vec[];
+    push(a, 1.0);
+    push(a, 2.0);
+    push(a, 3.0);
+    var b: Vec[f64] = Vec[];
+    push(b, 4.0);
+    push(b, 5.0);
+    let sums = vec_add_f64(&a, &b);
+    assert(len(sums) == 2 && sums[0] == 5.0 && sums[1] == 7.0);
+    assert(vec_dot_f64(&a, &b) == 14.0);
+    print("vec_zip_f64 ok");
+}
