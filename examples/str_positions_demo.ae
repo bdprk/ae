@@ -1,0 +1,10 @@
+use "../std/std/str_positions.ae";
+
+fn main() {
+    let positions = find_all_positions("ababab", "ab");
+    assert(len(positions) == 3 && positions[0] == 0 && positions[1] == 2 && positions[2] == 4);
+    assert(len(find_all_positions("aaaa", "aa")) == 2);
+    assert(len(find_all_positions("abc", "")) == 0);
+    assert(len(find_all_positions("abc", "z")) == 0);
+    print("str_positions ok");
+}

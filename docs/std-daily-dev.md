@@ -152,3 +152,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_fold.ae` | `vec_fold_i64` | `examples/vec_fold_demo.ae` |
 | `std/std/vec_running.ae` | `vec_running_max_i64`, `vec_running_min_i64` | `examples/vec_running_demo.ae` |
 | `std/std/str_trim_lines.ae` | `trim_lines`, `drop_blank_lines` | `examples/str_trim_lines_demo.ae` |
+| `std/std/vec_top_k.ae` | `vec_top_k_i64` | `examples/vec_top_k_demo.ae` |
+| `std/std/str_positions.ae` | `find_all_positions` | `examples/str_positions_demo.ae` |
