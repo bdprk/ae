@@ -1,0 +1,20 @@
+use "../std/std/vec_take_while.ae";
+
+fn is_positive(x: i64) -> bool {
+    return x > 0;
+}
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 1);
+    push(values, 2);
+    push(values, -1);
+    push(values, 3);
+
+    let prefix = vec_take_while_i64(&values, is_positive);
+    assert(len(prefix) == 2 && prefix[0] == 1 && prefix[1] == 2);
+
+    let rest = vec_drop_while_i64(&values, is_positive);
+    assert(len(rest) == 2 && rest[0] == -1 && rest[1] == 3);
+    print("vec_take_while ok");
+}
