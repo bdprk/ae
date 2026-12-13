@@ -7,5 +7,7 @@ fn main() {
     assert(contains(bold, "hello"));
     assert(contains(bold, "[1m"));
     assert(contains(ansi_reset(), "[0m"));
+    assert(strip_ansi(ansi_bold("hi")) == "hi");
+    assert(strip_ansi("plain") == "plain");
     print("term_ansi ok");
 }
