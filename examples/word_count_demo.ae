@@ -1,0 +1,16 @@
+use "../std/std/word_count.ae";
+
+fn main() {
+    let counts = word_counts("red blue red green red");
+    match map_get(counts, "red") {
+        IntResult::Ok(value) => { assert(value == 3); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match map_get(counts, "blue") {
+        IntResult::Ok(value) => { assert(value == 1); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    assert(word_frequency("one two one", "one") == 2);
+    assert(word_frequency("one two one", "three") == 0);
+    print("word_count ok");
+}
