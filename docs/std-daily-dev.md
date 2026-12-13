@@ -155,4 +155,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/vec_top_k.ae` | `vec_top_k_i64` | `examples/vec_top_k_demo.ae` |
 | `std/std/str_positions.ae` | `find_all_positions` | `examples/str_positions_demo.ae` |
 | `std/std/vec_matrix.ae` | `matrix_row_sums`, `matrix_column_sums` | `examples/vec_matrix_demo.ae` |
+| `std/std/math_bits.ae` | `popcount_i64`, `bit_length_i64` | `examples/math_bits_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |
