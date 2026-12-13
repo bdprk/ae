@@ -150,3 +150,5 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/csv_table.ae` | `csv_rows`, `csv_column`, `csv_header_index` | `examples/csv_table_demo.ae` |
 | `std/std/vec_transform.ae` | `vec_map_i64`, `vec_filter_i64` | `examples/vec_transform_demo.ae` |
 | `std/std/vec_fold.ae` | `vec_fold_i64` | `examples/vec_fold_demo.ae` |
+| `std/std/vec_running.ae` | `vec_running_max_i64`, `vec_running_min_i64` | `examples/vec_running_demo.ae` |
+| `std/std/str_trim_lines.ae` | `trim_lines`, `drop_blank_lines` | `examples/str_trim_lines_demo.ae` |

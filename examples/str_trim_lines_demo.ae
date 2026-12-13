@@ -1,0 +1,8 @@
+use "../std/std/str_trim_lines.ae";
+
+fn main() {
+    assert(trim_lines("  alpha  \n\tbeta\t\n") == "alpha\nbeta");
+    assert(drop_blank_lines("alpha\n\n  \n beta \n") == "alpha\nbeta");
+    assert(drop_blank_lines("") == "");
+    print("str_trim_lines ok");
+}
