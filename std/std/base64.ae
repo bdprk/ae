@@ -1,6 +1,8 @@
 // std/std/base64.ae
 // Pure standard Base64 encoder and decoder (RFC 4648) for ASCII/UTF-8 strings.
 
+use "../alloc/bytes.ae";
+
 fn b64_char(idx: i64) -> string {
     let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     return to_string(slice(alphabet, idx, idx + 1));
@@ -46,4 +48,50 @@ pub fn base64_encode(input: &string) -> string {
         i = i + 3;
     }
     return out;
+}
+
+/// Decode standard Base64 text with mandatory `=` padding. `Err` reports a
+/// malformed length, an invalid character, misplaced padding, or decoded
+/// bytes that are not valid UTF-8.
+#[stable]
+pub fn base64_decode(input: &string) -> ReadResult {
+    let raw = bytes(input);
+    let n = len(raw);
+    if n % 4 != 0 {
+        return ReadResult::Err("invalid base64 length");
+    }
+    var decoded: Vec[i64] = Vec[];
+    var at: i64 = 0;
+    while at < n {
+        let c0 = b64_val(slice(input, at, at + 1));
+        let c1 = b64_val(slice(input, at + 1, at + 2));
+        let c2 = b64_val(slice(input, at + 2, at + 3));
+        let c3 = b64_val(slice(input, at + 3, at + 4));
+        let pad2 = raw[at + 2] == 61;
+        let pad3 = raw[at + 3] == 61;
+        if c0 < 0 || c1 < 0 {
+            return ReadResult::Err("invalid base64 character");
+        }
+        if pad2 {
+            if !pad3 || at + 4 != n {
+                return ReadResult::Err("invalid base64 padding");
+            }
+            push(decoded, c0 * 4 + c1 / 16);
+        } else if pad3 {
+            if c2 < 0 || at + 4 != n {
+                return ReadResult::Err("invalid base64 padding");
+            }
+            push(decoded, c0 * 4 + c1 / 16);
+            push(decoded, (c1 % 16) * 16 + c2 / 4);
+        } else {
+            if c2 < 0 || c3 < 0 {
+                return ReadResult::Err("invalid base64 character");
+            }
+            push(decoded, c0 * 4 + c1 / 16);
+            push(decoded, (c1 % 16) * 16 + c2 / 4);
+            push(decoded, (c2 % 4) * 64 + c3);
+        }
+        at = at + 4;
+    }
+    return bytes_to_string(bytes_from_i64_vec(&decoded));
 }

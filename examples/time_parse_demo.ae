@@ -1,0 +1,18 @@
+use "../std/std/time_parse.ae";
+
+fn main() {
+    match parse_hms("01:02:03") {
+        IntResult::Ok(seconds) => { assert(seconds == 3723); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match parse_hms("05:30") {
+        IntResult::Ok(seconds) => { assert(seconds == 330); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    match parse_hms("00:60:00") {
+        IntResult::Ok(_) => { assert(false); }
+        IntResult::Err(_) => { assert(true); }
+    }
+    assert(parse_hms_or("bad", -1) == -1);
+    print("time_parse ok");
+}

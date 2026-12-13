@@ -165,6 +165,14 @@ fn daily_dev_stdlib_demos_all_check_cleanly() {
         "examples/math_isqrt_demo.ae",
         "examples/math_prime_demo.ae",
         "examples/math_seq_demo.ae",
+        "examples/str_camel_demo.ae",
+        "examples/str_split_n_demo.ae",
+        "examples/vec_rotate_demo.ae",
+        "examples/net_addr_demo.ae",
+        "examples/math_mod_demo.ae",
+        "examples/time_parse_demo.ae",
+        "examples/vec_set_i64_demo.ae",
+        "examples/vec_median_demo.ae",
     ];
     for rel in demos {
         let path = repo_root().join(rel);

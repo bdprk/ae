@@ -1,0 +1,37 @@
+// std/std/vec_rotate.ae
+// Pure cyclic rotations over `vec` of `i64`.
+
+/// Rotate `xs` left by `by` positions, returning a new vector. A negative
+/// `by` rotates right; an empty input returns an empty vector.
+#[stable]
+pub fn vec_rotate_left_i64(xs: &vec, by: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if n > 0 {
+        var shift = by % n;
+        if shift < 0 {
+            shift = shift + n;
+        }
+        var i: i64 = 0;
+        while i < n {
+            push(out, xs[(shift + i) % n]);
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+/// Rotate `xs` right by `by` positions, returning a new vector. A negative
+/// `by` rotates left; an empty input returns an empty vector.
+#[stable]
+pub fn vec_rotate_right_i64(xs: &vec, by: i64) -> vec {
+    let n = len(xs);
+    if n == 0 {
+        return Vec[];
+    }
+    var shift = by % n;
+    if shift < 0 {
+        shift = shift + n;
+    }
+    return vec_rotate_left_i64(xs, n - shift);
+}

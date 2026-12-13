@@ -1,0 +1,10 @@
+use "../std/std/str_camel.ae";
+
+fn main() {
+    assert(to_camel_case("max_retry_count") == "maxRetryCount");
+    assert(to_camel_case("max-retry-count") == "maxRetryCount");
+    assert(to_pascal_case("hello world") == "HelloWorld");
+    assert(camel_to_snake("maxRetryCount") == "max_retry_count");
+    assert(camel_to_snake("HTTPServer") == "http_server");
+    print("str_camel ok");
+}

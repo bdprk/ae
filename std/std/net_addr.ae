@@ -1,0 +1,83 @@
+// std/std/net_addr.ae
+// Pure IPv4 text/packed conversions and address classification helpers.
+
+fn parse_octet(part: &string) -> IntResult {
+    let raw = bytes(part);
+    if len(raw) == 0 || len(raw) > 3 {
+        return IntResult::Err("invalid IPv4 octet");
+    }
+    var value: i64 = 0;
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 {
+            return IntResult::Err("invalid IPv4 octet");
+        }
+        value = value * 10 + (b - 48);
+        i = i + 1;
+    }
+    if value > 255 {
+        return IntResult::Err("IPv4 octet out of range");
+    }
+    return IntResult::Ok(value);
+}
+
+/// Parse dotted-quad text into its packed 32-bit integer value.
+#[stable]
+pub fn ipv4_parse(s: &string) -> IntResult {
+    let parts = split(s, ".");
+    if len(parts) != 4 {
+        return IntResult::Err("invalid IPv4 address");
+    }
+    var packed: i64 = 0;
+    var i: i64 = 0;
+    while i < 4 {
+        match parse_octet(parts[i]) {
+            IntResult::Ok(octet) => {
+                packed = packed * 256 + octet;
+            }
+            IntResult::Err(reason) => {
+                return IntResult::Err("" + reason);
+            }
+        }
+        i = i + 1;
+    }
+    return IntResult::Ok(packed);
+}
+
+/// Render a packed 32-bit value as dotted-quad text.
+#[stable]
+pub fn ipv4_format(packed: i64) -> string {
+    let a = (packed / 16777216) % 256;
+    let b = (packed / 65536) % 256;
+    let c = (packed / 256) % 256;
+    let d = packed % 256;
+    return to_string(a) + "." + to_string(b) + "." + to_string(c) + "." + to_string(d);
+}
+
+/// Whether the packed address is in a private range (10/8, 172.16/12, 192.168/16).
+#[stable]
+pub fn ipv4_is_private(packed: i64) -> bool {
+    let a = (packed / 16777216) % 256;
+    let b = (packed / 65536) % 256;
+    if a == 10 {
+        return true;
+    }
+    if a == 172 && b >= 16 && b <= 31 {
+        return true;
+    }
+    return a == 192 && b == 168;
+}
+
+/// Whether the packed address is in 127/8.
+#[stable]
+pub fn ipv4_is_loopback(packed: i64) -> bool {
+    return (packed / 16777216) % 256 == 127;
+}
+
+/// Whether the packed address is in the multicast range 224.0.0.0/4.
+#[stable]
+pub fn ipv4_is_multicast(packed: i64) -> bool {
+    let a = (packed / 16777216) % 256;
+    return a >= 224 && a <= 239;
+}

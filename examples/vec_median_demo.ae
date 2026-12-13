@@ -1,0 +1,23 @@
+use "../std/std/vec_median.ae";
+
+fn main() {
+    var values: Vec[i64] = Vec[];
+    push(values, 7);
+    push(values, 1);
+    push(values, 3);
+    match vec_median_i64(&values) {
+        IntResult::Ok(value) => { assert(value == 3); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    push(values, 9);
+    match vec_median_i64(&values) {
+        IntResult::Ok(value) => { assert(value == 5); }
+        IntResult::Err(_) => { assert(false); }
+    }
+    var empty: Vec[i64] = Vec[];
+    match vec_median_i64(&empty) {
+        IntResult::Ok(_) => { assert(false); }
+        IntResult::Err(_) => { assert(true); }
+    }
+    print("vec_median ok");
+}
