@@ -1,22 +1,7 @@
 // std/std/vec_sort_str.ae
 // Pure sorted-copy and ordering checks over `vec[string]`.
 
-fn str_less(a: &string, b: &string) -> bool {
-    let left = bytes(a);
-    let right = bytes(b);
-    var n = len(left);
-    if len(right) < n {
-        n = len(right);
-    }
-    var i: i64 = 0;
-    while i < n {
-        if left[i] != right[i] {
-            return left[i] < right[i];
-        }
-        i = i + 1;
-    }
-    return len(left) < len(right);
-}
+use "./str_order.ae";
 
 /// Sorted copy of `xs` in ascending order; the input is unchanged.
 #[stable]
