@@ -1,0 +1,27 @@
+// std/std/word_count.ae
+// Pure whitespace-delimited word counting over the builtin string map.
+
+use "../core/string_utils.ae";
+
+/// Count exact whitespace-delimited words in `text`.
+#[stable]
+pub fn word_counts(text: &string) -> map[string, i64] {
+    var counts = map_new();
+    let words = split_whitespace(text);
+    var i: i64 = 0;
+    while i < len(words) {
+        let updated = map_inc(counts, words[i], 1);
+        i = i + 1;
+    }
+    return counts;
+}
+
+/// Frequency of `word` in `text` (`0` when absent).
+#[stable]
+pub fn word_frequency(text: &string, word: &string) -> i64 {
+    let counts = word_counts(text);
+    match map_get(counts, word) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
