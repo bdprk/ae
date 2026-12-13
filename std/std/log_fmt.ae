@@ -30,3 +30,15 @@ pub fn log_info_line(module: &string, message: &string) -> string {
 pub fn log_error_line(module: &string, message: &string, detail: &string) -> string {
     return format_log("ERROR", module, message, detail);
 }
+
+/// Format a `WARN` log line.
+#[stable]
+pub fn log_warn_line(module: &string, message: &string) -> string {
+    return format_log("WARN", module, message, "");
+}
+
+/// Format a `DEBUG` log line.
+#[stable]
+pub fn log_debug_line(module: &string, message: &string) -> string {
+    return format_log("DEBUG", module, message, "");
+}

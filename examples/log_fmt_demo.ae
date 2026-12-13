@@ -3,5 +3,7 @@ use "../std/std/log_fmt.ae";
 fn main() {
     assert(log_info_line("http", "listening") == "[INFO] http: listening");
     assert(log_error_line("db", "connect failed", "timeout=5s") == "[ERROR] db: connect failed (timeout=5s)");
+    assert(log_warn_line("cache", "miss") == "[WARN] cache: miss");
+    assert(log_debug_line("worker", "idle") == "[DEBUG] worker: idle");
     print("log_fmt ok");
 }
