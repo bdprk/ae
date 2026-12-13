@@ -1,0 +1,22 @@
+// std/std/parse_list.ae
+// Pure comma-separated integer-list parsing (`parse_i64_list`).
+
+#[stable]
+pub enum IntListResult { Ok(Vec[i64]), Err(string) }
+
+/// Parse comma-separated integers, trimming whitespace around each element.
+#[stable]
+pub fn parse_i64_list(text: &string) -> IntListResult {
+    let parts = split(text, ",");
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(parts) {
+        let item = trim(parts[i]);
+        match parse_int(item) {
+            IntResult::Ok(value) => { push(out, value); }
+            IntResult::Err(_) => { return IntListResult::Err("invalid integer"); }
+        }
+        i = i + 1;
+    }
+    return IntListResult::Ok(out);
+}
