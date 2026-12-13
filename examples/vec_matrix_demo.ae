@@ -16,5 +16,9 @@ fn main() {
     assert(len(row_sums) == 2 && row_sums[0] == 6 && row_sums[1] == 9);
     let column_sums = matrix_column_sums(&rows);
     assert(len(column_sums) == 3 && column_sums[0] == 5 && column_sums[1] == 7 && column_sums[2] == 3);
+    let transposed = matrix_transpose(&rows);
+    assert(len(transposed) == 3);
+    assert(transposed[0][0] == 1 && transposed[0][1] == 4);
+    assert(transposed[2][0] == 3 && transposed[2][1] == 0);
     print("vec_matrix ok");
 }

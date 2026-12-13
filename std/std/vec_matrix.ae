@@ -47,3 +47,33 @@ pub fn matrix_column_sums(rows: &Vec[Vec[i64]]) -> Vec[i64] {
     }
     return out;
 }
+
+/// Transpose a matrix; missing cells in ragged rows become `0`.
+#[stable]
+pub fn matrix_transpose(rows: &Vec[Vec[i64]]) -> Vec[Vec[i64]] {
+    var columns: i64 = 0;
+    var r: i64 = 0;
+    while r < len(rows) {
+        if len(rows[r]) > columns {
+            columns = len(rows[r]);
+        }
+        r = r + 1;
+    }
+    var out: Vec[Vec[i64]] = Vec[];
+    var c: i64 = 0;
+    while c < columns {
+        var row: Vec[i64] = Vec[];
+        r = 0;
+        while r < len(rows) {
+            if c < len(rows[r]) {
+                push(row, rows[r][c]);
+            } else {
+                push(row, 0);
+            }
+            r = r + 1;
+        }
+        push(out, row);
+        c = c + 1;
+    }
+    return out;
+}
