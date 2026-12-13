@@ -15,7 +15,7 @@ fn is_lower(b: i64) -> bool {
     return b >= 97 && b <= 122;
 }
 
-fn ascii_char(b: i64) -> string {
+fn str_camel_char(b: i64) -> string {
     return to_string(b as u32 as char);
 }
 
@@ -53,7 +53,7 @@ pub fn to_camel_case(s: &string) -> string {
         } else {
             if is_upper(b) { mapped = b + 32; }
         }
-        out += ascii_char(mapped);
+        out += str_camel_char(mapped);
         at = at + 1;
     }
     return out;
@@ -87,7 +87,7 @@ pub fn to_pascal_case(s: &string) -> string {
         } else {
             if is_upper(b) { mapped = b + 32; }
         }
-        out += ascii_char(mapped);
+        out += str_camel_char(mapped);
         at = at + 1;
     }
     return out;
@@ -126,9 +126,9 @@ pub fn camel_to_snake(s: &string) -> string {
             if len(out) > 0 && (prev_lower_or_digit || (prev_upper && next_lower)) {
                 out += "_";
             }
-            out += ascii_char(b + 32);
+            out += str_camel_char(b + 32);
         } else {
-            out += ascii_char(b);
+            out += str_camel_char(b);
         }
         at = at + 1;
     }
