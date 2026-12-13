@@ -1,6 +1,8 @@
 // std/std/jwt_inspect.ae
 // Pure JWT 3-segment (`header.payload.signature`) structure validator and splitter.
 
+use "./base64.ae";
+
 /// Return `true` if `token` has exactly 3 non-empty dot-separated segments.
 #[stable]
 pub fn is_jwt_shape(token: &string) -> bool {
@@ -16,4 +18,22 @@ pub fn jwt_segment(token: &string, index: i64) -> ReadResult {
     let parts = split(token, ".");
     if len(parts) != 3 { return ReadResult::Err("invalid jwt"); }
     return ReadResult::Ok(to_string(parts[index]));
+}
+
+/// Decoded JSON text of the JWT header segment.
+#[stable]
+pub fn jwt_header(token: &string) -> ReadResult {
+    match jwt_segment(token, 0) {
+        ReadResult::Ok(text) => { return base64url_decode(text); }
+        ReadResult::Err(reason) => { return ReadResult::Err("" + reason); }
+    }
+}
+
+/// Decoded JSON text of the JWT payload segment.
+#[stable]
+pub fn jwt_payload(token: &string) -> ReadResult {
+    match jwt_segment(token, 1) {
+        ReadResult::Ok(text) => { return base64url_decode(text); }
+        ReadResult::Err(reason) => { return ReadResult::Err("" + reason); }
+    }
 }
