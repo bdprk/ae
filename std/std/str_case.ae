@@ -124,3 +124,29 @@ pub fn to_title_case_ascii(s: &string) -> string {
     }
     return out;
 }
+
+/// Swap ASCII letter case, leaving non-ASCII text unchanged.
+#[stable]
+pub fn swap_ascii_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            continue;
+        }
+        var mapped = b;
+        if b >= 65 && b <= 90 {
+            mapped = b + 32;
+        } else if b >= 97 && b <= 122 {
+            mapped = b - 32;
+        }
+        out += str_case_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
