@@ -1,6 +1,8 @@
 // std/std/http_format.ae
 // Pure HTTP/1.1 request/response wire formatting and header extraction.
 
+use "../core/string_utils.ae";
+
 /// Build a minimal HTTP/1.1 request wire message.
 #[stable]
 pub fn http_build_request(method: &string, path: &string, host: &string, body: &string) -> string {
@@ -44,6 +46,32 @@ pub fn http_header_get(raw: &string, header_name: &string) -> ReadResult {
             IntResult::Ok(colon) => {
                 let k = trim(slice(line, 0, colon));
                 if k == header_name {
+                    return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Look up a header value by case-insensitive name (HTTP field names are
+/// case-insensitive); returns `Err("not found")` when absent.
+#[stable]
+pub fn http_header_get_ignore_case(raw: &string, header_name: &string) -> ReadResult {
+    let all = lines(raw);
+    let n = len(all);
+    var i: i64 = 1;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) == 0 {
+            return ReadResult::Err("not found");
+        }
+        match find(line, ":") {
+            IntResult::Ok(colon) => {
+                let k = trim(slice(line, 0, colon));
+                if eq_ignore_ascii_case(k, header_name) {
                     return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
                 }
             }

@@ -32,3 +32,26 @@ pub fn range_overlaps(a: RangeI64, b: RangeI64) -> bool {
     if range_len(a) == 0 || range_len(b) == 0 { return false; }
     return a.start < b.end && b.start < a.end;
 }
+
+/// Intersection of `a` and `b`; an empty range when they do not overlap.
+#[stable]
+pub fn range_intersect(a: RangeI64, b: RangeI64) -> RangeI64 {
+    var start = a.start;
+    if b.start > start {
+        start = b.start;
+    }
+    var end = a.end;
+    if b.end < end {
+        end = b.end;
+    }
+    if end < start {
+        end = start;
+    }
+    return RangeI64 { start: start, end: end };
+}
+
+/// Shift both bounds of `r` by `delta`.
+#[stable]
+pub fn range_shift(r: RangeI64, delta: i64) -> RangeI64 {
+    return RangeI64 { start: r.start + delta, end: r.end + delta };
+}

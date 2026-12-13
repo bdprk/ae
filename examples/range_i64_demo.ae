@@ -9,5 +9,9 @@ fn main() {
     assert(!range_contains(a, 20));
     assert(range_overlaps(a, b));
     assert(!range_overlaps(a, c));
+    let overlap = range_intersect(a, b);
+    assert(overlap.start == 15 && overlap.end == 20 && range_len(overlap) == 5);
+    let shifted = range_shift(a, 5);
+    assert(shifted.start == 15 && shifted.end == 25);
     print("range_i64 ok");
 }

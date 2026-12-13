@@ -14,5 +14,9 @@ fn main() {
         ReadResult::Ok(_) => { assert(false); }
         ReadResult::Err(_) => {}
     }
+    match http_header_get_ignore_case(resp, "content-type") {
+        ReadResult::Ok(v) => { assert(v == "application/json"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
     print("http_format ok");
 }
