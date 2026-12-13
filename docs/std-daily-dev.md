@@ -171,6 +171,6 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/http_auth.ae` | `basic_auth_header`, `basic_auth_parse` | `examples/http_auth_demo.ae` |
 | `std/std/vec_sort_str.ae` | `sort_str_copy`, `is_sorted_str` | `examples/vec_sort_str_demo.ae` |
 | `std/std/str_order.ae` | `str_cmp`, `str_less`, `str_greater` | `examples/str_order_demo.ae` |
-| `std/std/term_ansi.ae` | `ansi_fg_rgb`, `ansi_bold`, `ansi_reset` | `examples/term_ansi_demo.ae` |
+| `std/std/term_ansi.ae` | `ansi_fg_rgb`, `ansi_bold`, `ansi_reset`, `strip_ansi` | `examples/term_ansi_demo.ae` |
 | `std/std/vec_search_str.ae` | `binary_search_str`, `lower_bound_str`, `upper_bound_str` | `examples/vec_search_str_demo.ae` |
 | `std/std/table.ae` | `format_grid_table` | `examples/table_grid_demo.ae` |

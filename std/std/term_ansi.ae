@@ -1,6 +1,8 @@
 // std/std/term_ansi.ae
 // Pure ANSI terminal styling helpers (`ansi_fg_rgb`, `ansi_bold`, `ansi_reset`).
 
+use "../core/utf8.ae";
+
 fn ansi_escape() -> string {
     return to_string(27 as u32 as char);
 }
@@ -21,4 +23,29 @@ pub fn ansi_bold(text: &string) -> string {
 #[stable]
 pub fn ansi_reset() -> string {
     return ansi_escape() + "[0m";
+}
+
+/// Remove ANSI CSI escape sequences from `s`.
+#[stable]
+pub fn strip_ansi(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < len(raw) {
+        if raw[i] == 27 && i + 1 < len(raw) && raw[i + 1] == 91 {
+            i = i + 2;
+            while i < len(raw) {
+                let b = raw[i];
+                i = i + 1;
+                if b >= 64 && b <= 126 {
+                    break;
+                }
+            }
+            continue;
+        }
+        let end = utf8_next_boundary(&raw, i);
+        out += to_string(slice(s, i, end));
+        i = end;
+    }
+    return out;
 }
