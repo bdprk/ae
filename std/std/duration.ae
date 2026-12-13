@@ -54,3 +54,12 @@ pub fn format_duration_ms(ms: i64) -> string {
     }
     return out;
 }
+
+/// `parse_duration_ms` with a fallback for malformed input.
+#[stable]
+pub fn parse_duration_ms_or(text: &string, fallback: i64) -> i64 {
+    match parse_duration_ms(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}

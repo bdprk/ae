@@ -12,5 +12,7 @@ fn main() {
     assert(format_byte_size(512) == "512 B");
     assert(format_byte_size(4096) == "4 KB");
     assert(format_byte_size(2097152) == "2 MB");
+    assert(parse_byte_size_or("bad", -1) == -1);
+    assert(parse_byte_size_or("1KB", -1) == 1024);
     print("size_fmt ok");
 }

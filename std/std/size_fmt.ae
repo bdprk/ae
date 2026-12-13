@@ -62,3 +62,12 @@ pub fn format_byte_size(n: i64) -> string {
     out += " B";
     return out;
 }
+
+/// `parse_byte_size` with a fallback for malformed input.
+#[stable]
+pub fn parse_byte_size_or(text: &string, fallback: i64) -> i64 {
+    match parse_byte_size(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+}

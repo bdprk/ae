@@ -16,5 +16,7 @@ fn main() {
     assert(format_duration_ms(0) == "0ms");
     assert(format_duration_ms(450) == "450ms");
     assert(format_duration_ms(3723000) == "1h2m3s");
+    assert(parse_duration_ms_or("bad", -1) == -1);
+    assert(parse_duration_ms_or("3s", -1) == 3000);
     print("duration ok");
 }
