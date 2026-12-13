@@ -8,5 +8,13 @@ fn main() {
     assert(!parse_bool_or("off", true));
     assert(parse_bool_or("maybe", true));
     assert(!parse_bool_or("maybe", false));
+    match parse_bool("on") {
+        BoolResult::Ok(value) => { assert(value); }
+        BoolResult::Err(_) => { assert(false); }
+    }
+    match parse_bool("maybe") {
+        BoolResult::Ok(_) => { assert(false); }
+        BoolResult::Err(_) => { assert(true); }
+    }
     print("env_bool ok");
 }
