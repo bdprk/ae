@@ -1,0 +1,54 @@
+// std/std/vec_search_str.ae
+// Pure binary search over sorted `vec[string]` (`binary_search_str`, `lower_bound_str`, `upper_bound_str`).
+
+use "./str_order.ae";
+
+/// Index of `target` in sorted `xs`, or `-1` when absent.
+#[stable]
+pub fn binary_search_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs) - 1;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let cmp = str_cmp(xs[mid], target);
+        if cmp == 0 { return mid; }
+        if cmp < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return -1;
+}
+
+/// First index where `target` could be inserted in sorted `xs`.
+#[stable]
+pub fn lower_bound_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if str_cmp(xs[mid], target) < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/// Index just past the last occurrence of `target` in sorted `xs`.
+#[stable]
+pub fn upper_bound_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if str_cmp(xs[mid], target) <= 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}

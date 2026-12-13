@@ -208,6 +208,7 @@ const DAILY_DEMOS: &[&str] = &[
         "examples/http_route_demo.ae",
         "examples/vec_sort_str_demo.ae",
         "examples/str_order_demo.ae",
+        "examples/vec_search_str_demo.ae",
 ];
 
 #[test]

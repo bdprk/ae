@@ -1,0 +1,14 @@
+use "../std/std/vec_search_str.ae";
+
+fn main() {
+    var words: Vec[string] = Vec[];
+    push(words, "apple");
+    push(words, "banana");
+    push(words, "pear");
+    assert(binary_search_str(&words, "banana") == 1);
+    assert(binary_search_str(&words, "fig") == -1);
+    assert(lower_bound_str(&words, "banana") == 1);
+    assert(lower_bound_str(&words, "fig") == 2);
+    assert(upper_bound_str(&words, "banana") == 2);
+    print("vec_search_str ok");
+}
