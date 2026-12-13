@@ -1,0 +1,11 @@
+use "../std/std/term_ansi.ae";
+
+fn main() {
+    let color = ansi_fg_rgb(255, 128, 0);
+    assert(contains(color, "38;2;255;128;0"));
+    let bold = ansi_bold("hello");
+    assert(contains(bold, "hello"));
+    assert(contains(bold, "[1m"));
+    assert(contains(ansi_reset(), "[0m"));
+    print("term_ansi ok");
+}

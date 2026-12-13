@@ -1,0 +1,24 @@
+// std/std/term_ansi.ae
+// Pure ANSI terminal styling helpers (`ansi_fg_rgb`, `ansi_bold`, `ansi_reset`).
+
+fn ansi_escape() -> string {
+    return to_string(27 as u32 as char);
+}
+
+/// Foreground color escape for 24-bit RGB values.
+#[stable]
+pub fn ansi_fg_rgb(r: i64, g: i64, b: i64) -> string {
+    return ansi_escape() + "[38;2;" + to_string(r) + ";" + to_string(g) + ";" + to_string(b) + "m";
+}
+
+/// Wrap `text` in bold styling and reset afterwards.
+#[stable]
+pub fn ansi_bold(text: &string) -> string {
+    return ansi_escape() + "[1m" + to_string(text) + ansi_reset();
+}
+
+/// Reset all ANSI styling.
+#[stable]
+pub fn ansi_reset() -> string {
+    return ansi_escape() + "[0m";
+}
