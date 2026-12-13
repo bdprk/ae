@@ -68,3 +68,16 @@ pub fn upper_bound_i64(xs: &vec, target: i64) -> i64 {
 pub fn count_in_sorted_i64(xs: &vec, target: i64) -> i64 {
     return upper_bound_i64(xs, target) - lower_bound_i64(xs, target);
 }
+
+/// Sorted copy of `xs` in non-decreasing order; the input is unchanged.
+#[stable]
+pub fn sort_i64_copy(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    sort(out);
+    return out;
+}

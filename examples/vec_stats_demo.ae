@@ -28,5 +28,7 @@ fn main() {
         IntResult::Ok(v) => { assert(v == 3); }
         IntResult::Err(_) => { assert(false); }
     }
+    assert(vec_spread_i64(&xs) == 30);
+    assert(vec_sum_abs_i64(&repeated) == 13);
     print("vec_stats ok");
 }

@@ -29,9 +29,9 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/validate.ae` | `is_digits_only`, `is_ascii_ident`, `is_ipv4` | `examples/validate_demo.ae` |
 | `std/std/glob_match.ae` | `glob_match` | `examples/glob_match_demo.ae` |
 | `std/std/checksum.ae` | `adler32`, `hash_str_31` | `examples/checksum_demo.ae` |
-| `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean`, `vec_mode_i64` | `examples/vec_stats_demo.ae` |
+| `std/std/vec_stats.ae` | `vec_sum`, `vec_min`, `vec_max`, `vec_mean`, `vec_mode_i64`, `vec_spread_i64`, `vec_sum_abs_i64` | `examples/vec_stats_demo.ae` |
 | `std/std/bitset.ae` | `bitset_has`, `bitset_set`, `bitset_clear`, `bitset_count` | `examples/bitset_demo.ae` |
-| `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64`, `lower_bound_i64`, `upper_bound_i64`, `count_in_sorted_i64` | `examples/sort_i64_demo.ae` |
+| `std/std/sort_i64.ae` | `is_sorted_i64`, `binary_search_i64`, `lower_bound_i64`, `upper_bound_i64`, `count_in_sorted_i64`, `sort_i64_copy` | `examples/sort_i64_demo.ae` |
 | `std/std/progress_bar.ae` | `format_progress_bar` | `examples/progress_bar_demo.ae` |
 | `std/std/retry_backoff.ae` | `backoff_ms`, `should_retry` | `examples/retry_backoff_demo.ae` |
 | `std/std/rate_limit.ae` | `TokenBucket`, `bucket_new`, `bucket_refill`, `bucket_can_take`, `bucket_take` | `examples/rate_limit_demo.ae` |
