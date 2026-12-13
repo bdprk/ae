@@ -1,0 +1,17 @@
+use "../std/std/http_route.ae";
+
+fn main() {
+    assert(route_match("/users/:id/posts", "/users/42/posts"));
+    assert(!route_match("/users/:id/posts", "/users//posts"));
+    assert(!route_match("/users/:id", "/users/42/extra"));
+    assert(route_match("/health", "/health"));
+    match route_param("/users/:id/posts", "/users/42/posts", "id") {
+        ReadResult::Ok(value) => { assert(value == "42"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match route_param("/users/:id", "/users/42", "missing") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => { assert(true); }
+    }
+    print("http_route ok");
+}
