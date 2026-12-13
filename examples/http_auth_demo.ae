@@ -1,0 +1,15 @@
+use "../std/std/http_auth.ae";
+
+fn main() {
+    let header = basic_auth_header("alice", "s3cret");
+    assert(starts_with(header, "Basic "));
+    match basic_auth_parse(header) {
+        ReadResult::Ok(text) => { assert(text == "alice:s3cret"); }
+        ReadResult::Err(_) => { assert(false); }
+    }
+    match basic_auth_parse("Bearer token") {
+        ReadResult::Ok(_) => { assert(false); }
+        ReadResult::Err(_) => { assert(true); }
+    }
+    print("http_auth ok");
+}
