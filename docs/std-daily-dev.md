@@ -24,7 +24,7 @@ Pure AE modules in `std/std/` verified by `tests/daily_dev_workflow.rs` and `tes
 | `std/std/table.ae` | `pad_right`, `format_kv_row`, `format_grid_table` | `examples/daily_dev_cli.ae` |
 | `std/std/csv_builder.ae` | `csv_escape_field`, `csv_format_row` | `examples/csv_builder_demo.ae` |
 | `std/std/diff_lines.ae` | `first_diff_line`, `count_diff_lines` | `examples/diff_lines_demo.ae` |
-| `std/std/log_fmt.ae` | `format_log`, `log_info_line`, `log_error_line` | `examples/log_fmt_demo.ae` |
+| `std/std/log_fmt.ae` | `format_log`, `log_info_line`, `log_error_line`, `log_warn_line`, `log_debug_line` | `examples/log_fmt_demo.ae` |
 | `std/std/text_stats.ae` | `count_words`, `count_occurrences` | `examples/text_stats_demo.ae` |
 | `std/std/validate.ae` | `is_digits_only`, `is_ascii_ident`, `is_ipv4` | `examples/validate_demo.ae` |
 | `std/std/glob_match.ae` | `glob_match` | `examples/glob_match_demo.ae` |
