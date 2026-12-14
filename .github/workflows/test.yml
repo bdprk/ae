@@ -21,6 +21,13 @@ jobs:
         run: gcc --version
       - name: Test verification scripts
         run: python -m unittest discover -s scripts -p "test_*.py"
+      - name: Commit message contract
+        # AGENTS.md used to describe the subject form; this enforces it.
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_commits.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - name: Documentation links resolve
+        # A renamed guide or archived ADR fails here instead of rotting.
+        run: python scripts/docs_lint.py --check
       - name: Architecture constitution & ratchet gate
         run: python scripts/arch_lint.py --check
       - name: Byte-parity gate vs the previous main (M0.2.08)
@@ -43,6 +50,13 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Build CLI for feature verification
+        run: cargo build --bin ae --locked
+      - name: CLI feature verification (verify-ae recipes)
+        # Replaces the six prose recipes that used to live under
+        # .cursor/skills/verify-ae/features/. Each step asserts exit code and
+        # stdout/stderr against the real binary.
+        run: python scripts/verify_cli_features.py --ae ../_cache/ae/target/debug/ae
       - name: Pure-MIR examples differential gate (P3.2)
         # Every example builds through both backends and must match on exit
         # status, stdout and stderr; slow because it compiles 104 binaries.

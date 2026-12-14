@@ -4,9 +4,16 @@ This is the standing style for the AE repository. "Elegant" here is concrete:
 small names for small ideas, one owner per concept, no duplicated algorithms,
 and data structures that make invalid states hard to represent.
 
+Mechanical rules are enforced, not restated here: file budgets, the crate DAG,
+forbidden global state, documentation links, commit subjects and CLI behavior
+run in `scripts/arch_lint.py`, `scripts/docs_lint.py`,
+`scripts/check_commits.py` and `scripts/verify_cli_features.py`. This guide
+covers the judgment calls those scripts cannot make. When prose and a script
+disagree, the script wins.
+
 ## Modules and files
 
-- One module owns one concept. The remaining monoliths and their target splits are tracked in [architecture/overview.md](architecture/overview.md); do not add a new responsibility to one when a small module owns it cleanly. Split a file when it grows beyond roughly 1,000 lines or when two unrelated responsibilities share it.
+- One module owns one concept. The remaining monoliths and their target splits are tracked in [architecture/overview.md](architecture/overview.md); do not add a new responsibility to one when a small module owns it cleanly. Split a file before it crosses the 750-line mechanical ceiling in `scripts/arch_lint.py`, or when two unrelated responsibilities share it.
 - Prefer a directory module (`foo/mod.rs` + `foo/*.rs`) over a monolith.
 - The compiler pipeline is layered: `ae-syntax` (grammar) -> `ae-resolve`
   (names/types) -> `ae-ty` (type identities) -> `ae-compiler` (lowering and
