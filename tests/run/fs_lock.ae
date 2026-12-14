@@ -1,0 +1,17 @@
+use "std/std/fs_lock.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let path = "ae_lock_test.dat";
+    let _clean = remove(path);
+
+    var first = lock_exclusive(path);
+    print(first.held());
+    let blocked = try_lock_exclusive(path);
+    print(blocked.held());
+    print(first.release());
+    let again = try_lock_exclusive(path);
+    print(again.held());
+
+    let _cleanup = remove(path);
+}

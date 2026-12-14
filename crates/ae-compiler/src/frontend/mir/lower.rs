@@ -520,6 +520,8 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::ProcWait(handle, ..) => ("proc_wait", vec![lower_operand(handle, bindings, lowering)]),
         Expr::ProcKill(handle, ..) => ("proc_kill", vec![lower_operand(handle, bindings, lowering)]),
         Expr::ProcClose(handle, ..) => ("proc_close", vec![lower_operand(handle, bindings, lowering)]),
+        Expr::LockFile(path, exclusive, wait, ..) => ("lock_file", vec![lower_operand(path, bindings, lowering), lower_operand(exclusive, bindings, lowering), lower_operand(wait, bindings, lowering)]),
+        Expr::UnlockFile(handle, ..) => ("unlock_file", vec![lower_operand(handle, bindings, lowering)]),
         Expr::NowMs => ("now_ms", vec![]),
         Expr::NowS => ("now_s", vec![]),
         Expr::Neg(e, ..) => ("neg", vec![lower_operand(e, bindings, lowering)]),

@@ -24,6 +24,7 @@ impl PureMirBuilder<'_> {
             | Expr::ProcWait(_, line, column)
             | Expr::ProcKill(_, line, column)
             | Expr::ProcClose(_, line, column)
+            | Expr::UnlockFile(_, line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
             | Expr::UdpPort(_, line, column)
@@ -43,7 +44,8 @@ impl PureMirBuilder<'_> {
             Expr::ProcRead(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpRecvTimeout(_, _, _, _, line, column)
-            | Expr::UdpSendTo(_, _, _, _, line, column) => Some((*line, *column)),
+            | Expr::UdpSendTo(_, _, _, _, line, column)
+            | Expr::LockFile(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpTryRecv(_, _, _, line, column)
             | Expr::TcpAcceptTimeout(_, _, _, line, column) => Some((*line, *column)),
             _ => None,
@@ -231,6 +233,11 @@ impl PureMirBuilder<'_> {
             Expr::ProcWait(handle, ..) => ("proc_wait", vec![self.lower_operand(handle)]),
             Expr::ProcKill(handle, ..) => ("proc_kill", vec![self.lower_operand(handle)]),
             Expr::ProcClose(handle, ..) => ("proc_close", vec![self.lower_operand(handle)]),
+            Expr::LockFile(path, exclusive, wait, ..) => (
+                "lock_file",
+                vec![self.lower_operand(path), self.lower_operand(exclusive), self.lower_operand(wait)],
+            ),
+            Expr::UnlockFile(handle, ..) => ("unlock_file", vec![self.lower_operand(handle)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
                 "tcp_recv_timeout",
                 vec![
