@@ -3,9 +3,18 @@
 // the escape sequences; the caller decides when to write them.
 
 use "../core/utf8.ae";
+use "./base64.ae";
 
 fn ansi_escape() -> string {
     return to_string(27 as u32 as char);
+}
+
+/// OSC 52: ask the terminal to put `text` on the system clipboard. The
+/// payload is base64, and terminals that do not support OSC 52 ignore the
+/// sequence; no platform clipboard API is involved.
+#[stable]
+pub fn ansi_osc52_copy(text: &string) -> string {
+    return ansi_escape() + "]52;c;" + base64_encode(text) + to_string(7 as u32 as char);
 }
 
 /// Foreground color escape for 24-bit RGB values.
