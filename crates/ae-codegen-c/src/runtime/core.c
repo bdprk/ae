@@ -2863,7 +2863,12 @@ typedef struct ae_tls_slot {
 } ae_tls_slot;
 
 #define AE_TLS_MAX_SLOTS 64
-static ae_tls_slot ae_tls_slots[AE_TLS_MAX_SLOTS];
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_TLS_UNUSED __attribute__((unused))
+#else
+#define AE_TLS_UNUSED
+#endif
+static ae_tls_slot ae_tls_slots[AE_TLS_MAX_SLOTS] AE_TLS_UNUSED;
 
 #ifndef _WIN32
 #include <dlfcn.h>
@@ -2889,8 +2894,8 @@ typedef struct ae_tls_api {
     char *(*err_error_string_n)(unsigned long, char *, size_t);
 } ae_tls_api;
 
-static ae_tls_api ae_tls;
-static int ae_tls_state = 0;
+static ae_tls_api ae_tls AE_TLS_UNUSED;
+static int ae_tls_state AE_TLS_UNUSED = 0;
 
 static int ae_tls_load(void) {
     if (ae_tls_state != 0) return ae_tls_state == 1;
@@ -3007,8 +3012,8 @@ typedef struct ae_schannel_api {
     ae_free_credentials_handle_fn free_credentials;
 } ae_schannel_api;
 
-static ae_schannel_api ae_schannel;
-static int ae_schannel_state = 0;
+static ae_schannel_api ae_schannel AE_TLS_UNUSED;
+static int ae_schannel_state AE_TLS_UNUSED = 0;
 
 static int ae_schannel_load(void) {
     if (ae_schannel_state != 0) return ae_schannel_state == 1;

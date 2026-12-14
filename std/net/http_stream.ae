@@ -12,9 +12,11 @@
 // it supplies bytes, and this decoder never sees the difference.
 
 use "./tcp.ae";
+use "./tls.ae";
 
 pub struct HttpBody {
-    stream: TcpStream,
+    tcp: TcpStream,
+    tls: i64,
     head: string,
     status: i64,
     chunked: bool,
@@ -49,6 +51,39 @@ pub fn http_stream_open(host: &string, port: i64, method: &string, target: &stri
         }
         guard = guard + 1;
     }
+    return make_body(head_end, buffer, stream, 0);
+}
+
+/// Send a request over TLS and read its response head. The body is left
+/// unread, exactly like `http_stream_open`.
+#[stable]
+pub fn https_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
+    let handle = tls_connect(host, port);
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = tls_send(handle, request);
+    var buffer = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        let chunk = tls_recv(handle, 4096);
+        if len(chunk) == 0 { break; }
+        buffer += chunk;
+        match find(buffer, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    return make_body(head_end, buffer, tcp_closed(), handle);
+}
+
+fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64) -> HttpBody {
     var head = "";
     var rest = "";
     var status = 0;
@@ -73,7 +108,8 @@ pub fn http_stream_open(host: &string, port: i64, method: &string, target: &stri
         }
     }
     return HttpBody {
-        stream: stream,
+        tcp: tcp,
+        tls: tls,
         head: head,
         status: status,
         chunked: chunked,
@@ -82,6 +118,24 @@ pub fn http_stream_open(host: &string, port: i64, method: &string, target: &stri
         done: done,
         error: error,
     };
+}
+
+impl HttpBody {
+    fn recv_chunk(&self, limit: i64) -> string {
+        if self.tls != 0 {
+            return tls_recv(self.tls, limit);
+        }
+        return tcp_recv(self.tcp.handle, limit);
+    }
+}
+
+impl Drop for HttpBody {
+    fn drop(&mut self) {
+        if self.tls != 0 {
+            let _closed = tls_close(self.tls);
+            self.tls = 0;
+        }
+    }
 }
 
 /// The response status code, or 0 when the head could not be read.
@@ -114,7 +168,7 @@ pub fn http_stream_next(body: &mut HttpBody) -> string {
 
 fn next_plain(body: &mut HttpBody) -> string {
     while len(body.buffer) == 0 && !body.done {
-        let chunk = tcp_recv(body.stream.handle, 4096);
+        let chunk = body.recv_chunk(4096);
         if len(chunk) == 0 {
             body.done = true;
             break;
@@ -149,7 +203,7 @@ fn next_chunked(body: &mut HttpBody) -> string {
                 body.buffer = rest;
             }
             IntResult::Err(_) => {
-                let chunk = tcp_recv(body.stream.handle, 4096);
+                let chunk = body.recv_chunk(4096);
                 if len(chunk) == 0 {
                     body.done = true;
                     body.error = "connection closed inside a chunk header";
@@ -177,7 +231,7 @@ fn next_chunked(body: &mut HttpBody) -> string {
                     trailers = trailers + 1;
                 }
                 IntResult::Err(_) => {
-                    let chunk = tcp_recv(body.stream.handle, 4096);
+                    let chunk = body.recv_chunk(4096);
                     if len(chunk) == 0 { break; }
                     let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
                     body.buffer = merged;
@@ -188,7 +242,7 @@ fn next_chunked(body: &mut HttpBody) -> string {
         return "";
     }
     while len(body.buffer) < size + 2 && !body.done {
-        let chunk = tcp_recv(body.stream.handle, 4096);
+        let chunk = body.recv_chunk(4096);
         if len(chunk) == 0 {
             body.done = true;
             body.error = "connection closed inside a chunk";
