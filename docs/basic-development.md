@@ -78,7 +78,7 @@ internal errors, missing tools, or performance regressions.
 - `cargo test --test snapshots` green (run, UI, UI-JSON, resolve).
 - `cargo test --test pure_e2e_corpus_gate` green (byte parity).
 - `python scripts/interp_parity.py` reports `diverged=0`.
-- `cargo clippy -p ae-compiler -p ae-codegen-c` has no new warnings.
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` is clean.
 
 ### BD7 — Performance is not regressed
 
