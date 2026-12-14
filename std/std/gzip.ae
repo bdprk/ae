@@ -1,0 +1,153 @@
+// std/std/gzip.ae
+// gzip encoding (RFC 1952) over a fixed-Huffman DEFLATE block (RFC 1951).
+//
+// The encoder emits every byte as a literal under the fixed code tables and
+// closes with the end-of-block symbol. It has no LZ77 matcher yet, so the
+// output is larger than a compressor's; the container, checksum and trailer
+// are exact, and the result round-trips through any gzip decoder.
+
+use "../alloc/bytes.ae";
+
+/// The encoded member plus the encoder's verdict.
+pub struct GzipOut {
+    data: Bytes,
+    ok: bool,
+    error: string,
+}
+
+struct BitWriter {
+    bytes: Vec[i64],
+    current: i64,
+    count: i64,
+}
+
+fn put_bit(writer: &mut BitWriter, bit: i64) -> () {
+    if bit != 0 {
+        writer.current = writer.current | (1 << writer.count);
+    }
+    writer.count = writer.count + 1;
+    if writer.count == 8 {
+        push(writer.bytes, writer.current);
+        writer.current = 0;
+        writer.count = 0;
+    }
+}
+
+// A Huffman code is written most-significant bit first, unlike the
+// little-endian integers around it.
+fn put_code(writer: &mut BitWriter, code: i64, width: i64) -> () {
+    var i = width - 1;
+    while i >= 0 {
+        put_bit(writer, (code >> i) & 1);
+        i = i - 1;
+    }
+}
+
+fn put_bits_low(writer: &mut BitWriter, value: i64, width: i64) -> () {
+    var i = 0;
+    while i < width {
+        put_bit(writer, (value >> i) & 1);
+        i = i + 1;
+    }
+}
+
+fn flush_bits(writer: &mut BitWriter) -> () {
+    if writer.count > 0 {
+        push(writer.bytes, writer.current);
+        writer.current = 0;
+        writer.count = 0;
+    }
+}
+
+fn fixed_literal(writer: &mut BitWriter, symbol: i64) -> () {
+    if symbol <= 143 {
+        put_code(writer, 48 + symbol, 8);
+    } else {
+        put_code(writer, 400 + (symbol - 144), 9);
+    }
+}
+
+// Fixed-Huffman literals 256..279 use the 7-bit codes 0..23; only the
+// end-of-block symbol is emitted from that range.
+fn put_end_of_block(writer: &mut BitWriter) -> () {
+    put_code(writer, 0, 7);
+}
+
+fn crc32_of_bytes(raw: &Vec[i64], count: i64) -> i64 {
+    var crc = 4294967295;
+    var i = 0;
+    while i < count {
+        crc = crc ^ raw[i];
+        var bit = 0;
+        while bit < 8 {
+            if (crc & 1) == 1 {
+                crc = (crc >> 1) ^ 3988292384;
+            } else {
+                crc = crc >> 1;
+            }
+            bit = bit + 1;
+        }
+        i = i + 1;
+    }
+    return crc ^ 4294967295;
+}
+
+/// Encode `value` as a gzip member.
+#[stable]
+pub fn gzip_encode_bytes(value: &Bytes) -> GzipOut {
+    var raw: Vec[i64] = vec[];
+    var i = 0;
+    let total = bytes_length(value);
+    while i < total {
+        push(raw, bytes_byte_at(value, i));
+        i = i + 1;
+    }
+    return encode_raw(raw);
+}
+
+/// Encode `text` as a gzip member.
+#[stable]
+pub fn gzip_encode(text: &string) -> GzipOut {
+    let raw = bytes(text);
+    return encode_raw(raw);
+}
+
+fn encode_raw(raw: Vec[i64]) -> GzipOut {
+    var out: Vec[i64] = vec[];
+    push(out, 31);
+    push(out, 139);
+    push(out, 8);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 0);
+    push(out, 255);
+    var writer = BitWriter { bytes: vec[], current: 0, count: 0 };
+    put_bit(&mut writer, 1);
+    put_bits_low(&mut writer, 1, 2);
+    var i = 0;
+    while i < len(raw) {
+        fixed_literal(&mut writer, raw[i]);
+        i = i + 1;
+    }
+    put_end_of_block(&mut writer);
+    flush_bits(&mut writer);
+    var b = 0;
+    while b < len(writer.bytes) {
+        push(out, writer.bytes[b]);
+        b = b + 1;
+    }
+    let crc = crc32_of_bytes(&raw, len(raw));
+    push(out, crc & 255);
+    push(out, (crc >> 8) & 255);
+    push(out, (crc >> 16) & 255);
+    push(out, (crc >> 24) & 255);
+    let isize_value = len(raw) % 4294967296;
+    push(out, isize_value & 255);
+    push(out, (isize_value >> 8) & 255);
+    push(out, (isize_value >> 16) & 255);
+    push(out, (isize_value >> 24) & 255);
+    return GzipOut { data: bytes_from_i64_vec(&out), ok: true, error: "" };
+}

@@ -1,0 +1,19 @@
+use "std/alloc/bytes.ae";
+use "std/std/deflate.ae";
+use "std/std/gzip.ae";
+
+fn main() {
+    let text = "hello gzip encoder hello gzip encoder\n";
+    let encoded = gzip_encode(text);
+    print(encoded.ok);
+    print(bytes_byte_at(&encoded.data, 0) == 31 && bytes_byte_at(&encoded.data, 1) == 139 && bytes_byte_at(&encoded.data, 2) == 8);
+    let decoded = inflate_gzip(&encoded.data, 4096);
+    assert(decoded.ok);
+    print(bytes_as_text(&decoded.data) == text);
+
+    let long_text = "the quick brown fox jumps over the lazy dog; the quick brown fox jumps over the lazy dog;\n";
+    let second = gzip_encode(long_text);
+    let second_decoded = inflate_gzip(&second.data, 4096);
+    assert(second_decoded.ok);
+    print(bytes_as_text(&second_decoded.data) == long_text);
+}
