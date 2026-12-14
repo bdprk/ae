@@ -82,27 +82,31 @@ fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &Package
 /// running compiler binary. A compiler shipped as `<prefix>/bin/ae` finds
 /// `<prefix>/std/core`; a checkout build under `_cache/...` finds `ae/std/core`.
 fn standard_library_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+    static EXE_STD_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    let mut roots = Vec::with_capacity(2);
     if let Some(dir) = std::env::var_os("AE_STD") {
         let root = PathBuf::from(dir);
         if root.join("core").is_dir() {
             roots.push(root);
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
+    let exe_root = EXE_STD_ROOT.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
         let mut current = exe.parent().map(Path::to_path_buf);
         for _ in 0..8 {
-            let Some(dir) = current else { break };
+            let dir = current?;
             if dir.join("std/core").is_dir() {
-                roots.push(dir.join("std"));
-                break;
+                return Some(dir.join("std"));
             }
             if dir.join("ae/std/core").is_dir() {
-                roots.push(dir.join("ae/std"));
-                break;
+                return Some(dir.join("ae/std"));
             }
             current = dir.parent().map(Path::to_path_buf);
         }
+        None
+    });
+    if let Some(root) = exe_root {
+        roots.push(root.clone());
     }
     roots
 }
@@ -293,14 +297,14 @@ fn begin_file(path: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState
     // though this file's stream is damaged — and a partial stream, or any
     // lexical error in an imported file, ends the pass here.
     let mut lex_diagnostics = Vec::new();
-    let outcome = ae_syntax::lex_recovered(&source);
-    let owned_tokens = match &outcome {
-        ae_syntax::LexOutcome::Clean(tokens) | ae_syntax::LexOutcome::Recovered(tokens, _) => tokens.clone(),
-        ae_syntax::LexOutcome::Fatal(diagnostics) => return Err(FrontendError::LexDiagnostics(spell(diagnostics.clone()))),
+    let (owned_tokens, recovered_diagnostics) = match ae_syntax::lex_recovered(&source) {
+        ae_syntax::LexOutcome::Clean(tokens) => (tokens, None),
+        ae_syntax::LexOutcome::Recovered(tokens, diagnostics) => (tokens, Some(diagnostics)),
+        ae_syntax::LexOutcome::Fatal(diagnostics) => return Err(FrontendError::LexDiagnostics(spell(diagnostics))),
     };
     let tokens = Rc::new(owned_tokens);
     let uses = parse_use_headers(&file, &source, tokens.as_ref()).map_err(FrontendError::Diagnostic)?;
-    if let ae_syntax::LexOutcome::Recovered(_, diagnostics) = outcome {
+    if let Some(diagnostics) = recovered_diagnostics {
         if entry && uses.paths.is_empty() {
             lex_diagnostics = spell(diagnostics);
         } else {
