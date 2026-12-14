@@ -1,0 +1,55 @@
+// std/std/jsonl.ae
+// Append-only JSON Lines files: one JSON value per line, blank lines ignored.
+//
+// A session log is written by appending one line at a time; reading it back
+// skips blank lines so a partially written tail does not shift the entries.
+
+use "./fs.ae";
+
+/// Append `line` as one record. The caller supplies valid JSON text.
+#[stable]
+pub fn jsonl_append(path: &string, line: &string) -> WriteResult {
+    return append_text(path, line + "\n");
+}
+
+/// Read every non-blank record, in file order.
+#[stable]
+pub fn jsonl_read(path: &string) -> DirResult {
+    match read_text(path) {
+        ReadResult::Ok(text) => {
+            return DirResult::Ok(jsonl_records(text));
+        }
+        ReadResult::Err(reason) => {
+            return DirResult::Err(slice(reason, 0, len(reason)));
+        }
+    }
+}
+
+/// Split a JSON Lines body into its non-blank records.
+#[stable]
+pub fn jsonl_records(text: &string) -> Vec[string] {
+    let raw = lines(text);
+    var out: Vec[string] = vec[];
+    var i = 0;
+    while i < len(raw) {
+        let record = trim(raw[i]);
+        if len(record) > 0 {
+            push(out, slice(record, 0, len(record)));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Number of non-blank records.
+#[stable]
+pub fn jsonl_count(path: &string) -> i64 {
+    match jsonl_read(path) {
+        DirResult::Ok(records) => {
+            return len(records);
+        }
+        DirResult::Err(_) => {
+            return 0;
+        }
+    }
+}
