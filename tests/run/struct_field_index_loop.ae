@@ -1,0 +1,20 @@
+// Indexing a struct field's vector inside a loop body.
+struct Row {
+    cells: Vec[string],
+    count: i64,
+}
+
+fn collect(row: &Row) -> string {
+    var out = "";
+    var i = 0;
+    while i < row.count {
+        out += row.cells[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+fn main() {
+    let row = Row { cells: vec["a", "b", "c"], count: 3 };
+    print(collect(&row));
+}

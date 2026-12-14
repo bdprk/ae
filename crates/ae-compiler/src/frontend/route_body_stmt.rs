@@ -229,6 +229,11 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                             // assignment type check answers a non-string
                             // result.
                             || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Call { .. })
+                            // A container element read (`s += parts[i]`,
+                            // `s += row.items[0]`): the index arm admits the
+                            // base, and the lowering copies the element into
+                            // the string.
+                            || scalar_body_expression(value, resolved, supports_call, supports_field)
                     })
                 }
                 // `a[i] = v` stores through a resolved array binding. A
