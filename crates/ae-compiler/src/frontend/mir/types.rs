@@ -165,9 +165,10 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::NowMs | Expr::NowS
         | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) | Expr::TcpRecvQueued(..)
-        | Expr::TlsConnect(..) | Expr::TlsSend(..) | Expr::TlsClose(..) => Type::Int(IntTy::I64),
+        | Expr::TlsConnect(..) | Expr::TlsSend(..) | Expr::TlsClose(..)
+        | Expr::TermRawOn(..) | Expr::TermRawOff(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
-        Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::TlsRecv(..) | Expr::UdpRecvFrom(..) => Type::String,
+        Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::TlsRecv(..) | Expr::TermReadKey(..) | Expr::UdpRecvFrom(..) => Type::String,
         Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,
         Expr::TcpSetNonblocking(..) | Expr::TcpShutdownWrite(..) | Expr::UdpBind(..) | Expr::UdpPort(..) | Expr::UdpSendTo(..) => Type::Int(IntTy::I64),
         Expr::TcpWaitRead(..) => Type::Bool,

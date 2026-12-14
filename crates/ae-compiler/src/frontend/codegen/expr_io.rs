@@ -319,6 +319,23 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             out.push_str(&format!("    int64_t t{id} = ae_now_s();\n"));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TermRawOn(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_raw_on({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermRawOff(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_raw_off({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermReadKey(timeout, line, col) => {
+            let t = emit_expr(timeout, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_term_read_key({}, {line}, {col});\n", t.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+
         Expr::TryListDir(path, ty, line, col) => {
             let p = emit_expr(path, out, next, false, ctx);
             let id = *next; *next += 1;

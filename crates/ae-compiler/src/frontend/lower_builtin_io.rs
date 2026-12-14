@@ -294,6 +294,26 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::TlsClose(Box::new(handle), line, column), Type::Int(IntTy::I64)))
                 }
+                "term_raw_on" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 0)?;
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TermRawOn(line, column), Type::Int(IntTy::I64)))
+                }
+                "term_raw_off" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 0)?;
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TermRawOff(line, column), Type::Int(IntTy::I64)))
+                }
+                "term_read_key" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (timeout, timeout_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if timeout_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("term_read_key expects an i64 timeout in milliseconds"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TermReadKey(Box::new(timeout), line, column), Type::String))
+                }
                 "tcp_recv" | "tcp_recv_exact" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

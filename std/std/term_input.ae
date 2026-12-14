@@ -1,0 +1,75 @@
+// std/std/term_input.ae
+// Raw terminal input: a scoped raw-mode guard, single-key reads, and a name
+// for the common escape sequences.
+//
+// `term_raw_enter` returns a guard whose `Drop` restores the previous mode,
+// so an early return or a trap does not leave the terminal in raw mode. A
+// read returns the bytes that arrived (one key or a whole escape sequence),
+// or an empty string on timeout and end of input; `term_key_name` maps the
+// common ones to stable names.
+
+pub struct RawGuard {
+    active: bool,
+}
+
+/// Switch stdin to raw mode (no line buffering, no echo) and return a guard
+/// that restores the previous mode at scope exit. `active` is false when the
+/// input is not a terminal.
+#[stable]
+pub fn term_raw_enter() -> RawGuard {
+    let enabled = term_raw_on();
+    return RawGuard { active: enabled != 0 };
+}
+
+/// Read one key or escape sequence, waiting at most `timeout_ms`
+/// milliseconds. A negative timeout waits indefinitely.
+#[stable]
+pub fn term_key(timeout_ms: i64) -> string {
+    return term_read_key(timeout_ms);
+}
+
+/// The stable name of a key: `up`, `down`, `left`, `right`, `home`, `end`,
+/// `delete`, `esc`, `enter`, `tab`, `backspace`, `ctrl-c`, `ctrl-d`,
+/// `ctrl-z`, or the text itself.
+#[stable]
+pub fn term_key_name(raw: &string) -> string {
+    if len(raw) == 0 { return "none"; }
+    let bytes_read = bytes(raw);
+    let first = bytes_read[0];
+    if first == 27 {
+        if len(raw) == 1 { return "esc"; }
+        if len(raw) >= 3 && bytes_read[1] == 91 {
+            let code = bytes_read[2];
+            if code == 65 { return "up"; }
+            if code == 66 { return "down"; }
+            if code == 67 { return "right"; }
+            if code == 68 { return "left"; }
+            if code == 72 { return "home"; }
+            if code == 70 { return "end"; }
+            if code == 90 { return "shift-tab"; }
+            if code == 51 && len(raw) >= 4 && bytes_read[3] == 126 { return "delete"; }
+        }
+        if len(raw) >= 3 && bytes_read[1] == 79 {
+            let code = bytes_read[2];
+            if code == 72 { return "home"; }
+            if code == 70 { return "end"; }
+        }
+        return "escape";
+    }
+    if first == 13 || first == 10 { return "enter"; }
+    if first == 9 { return "tab"; }
+    if first == 127 || first == 8 { return "backspace"; }
+    if first == 3 { return "ctrl-c"; }
+    if first == 4 { return "ctrl-d"; }
+    if first == 26 { return "ctrl-z"; }
+    return slice(raw, 0, len(raw));
+}
+
+impl Drop for RawGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _restored = term_raw_off();
+            self.active = false;
+        }
+    }
+}
