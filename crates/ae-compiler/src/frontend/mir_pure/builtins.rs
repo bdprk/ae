@@ -166,6 +166,17 @@ impl PureMirBuilder<'_> {
             Expr::TryReadFile(p, ..) => {
                 ("read_file", vec![self.lower_operand(p)])
             }
+            Expr::TryReadLink(p, ..) => {
+                ("read_link", vec![self.lower_operand(p)])
+            }
+            Expr::TryRealPath(p, ..) => {
+                ("real_path", vec![self.lower_operand(p)])
+            }
+            Expr::TrySymlink(a, b, ..) => {
+                let a_op = self.lower_operand(a);
+                let b_op = self.lower_operand(b);
+                ("symlink", vec![a_op, b_op])
+            }
             Expr::ReadFileBytes(p, o, l, ..) => {
                 let p_op = self.lower_operand(p);
                 let o_op = self.lower_operand(o);
