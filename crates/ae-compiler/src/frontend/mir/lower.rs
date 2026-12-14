@@ -520,6 +520,8 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::TermRows(..) => ("term_rows", Vec::new()),
         Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![lower_operand(timeout, bindings, lowering)]),
         Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![lower_operand(command, bindings, lowering)]),
+        Expr::ProcSpawnPty(command, ..) => ("proc_spawn_pty", vec![lower_operand(command, bindings, lowering)]),
+        Expr::ProcPtyResize(handle, rows, cols, ..) => ("proc_pty_resize", vec![lower_operand(handle, bindings, lowering), lower_operand(rows, bindings, lowering), lower_operand(cols, bindings, lowering)]),
         Expr::ProcRead(handle, which, limit, ..) => ("proc_read", vec![lower_operand(handle, bindings, lowering), lower_operand(which, bindings, lowering), lower_operand(limit, bindings, lowering)]),
         Expr::ProcWrite(handle, data, ..) => ("proc_write", vec![lower_operand(handle, bindings, lowering), lower_operand(data, bindings, lowering)]),
         Expr::ProcWait(handle, ..) => ("proc_wait", vec![lower_operand(handle, bindings, lowering)]),

@@ -334,6 +334,36 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::ProcSpawn(Box::new(command), line, column), Type::Int(IntTy::I64)))
                 }
+                "proc_spawn_pty" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (command, command_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(command_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("proc_spawn_pty expects a string command"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ProcSpawnPty(Box::new(command), line, column), Type::Int(IntTy::I64)))
+                }
+                "proc_pty_resize" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("proc_pty_resize expects an i64 handle"));
+                    }
+                    let (rows, rows_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if rows_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("proc_pty_resize expects i64 rows"));
+                    }
+                    let (cols, cols_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if cols_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("proc_pty_resize expects i64 columns"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ProcPtyResize(Box::new(handle), Box::new(rows), Box::new(cols), line, column), Type::Int(IntTy::I64)))
+                }
                 "proc_read" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 3)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

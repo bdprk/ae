@@ -23,6 +23,7 @@ impl PureMirBuilder<'_> {
             | Expr::TermCols(line, column)
             | Expr::TermRows(line, column)
             | Expr::ProcSpawn(_, line, column)
+            | Expr::ProcSpawnPty(_, line, column)
             | Expr::ProcWait(_, line, column)
             | Expr::ProcKill(_, line, column)
             | Expr::ProcClose(_, line, column)
@@ -48,6 +49,7 @@ impl PureMirBuilder<'_> {
             | Expr::UdpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpSendTo(_, _, _, _, line, column)
             | Expr::LockFile(_, _, _, line, column) => Some((*line, *column)),
+            Expr::ProcPtyResize(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpTryRecv(_, _, _, line, column)
             | Expr::TcpAcceptTimeout(_, _, _, line, column) => Some((*line, *column)),
             _ => None,
@@ -240,6 +242,11 @@ impl PureMirBuilder<'_> {
             Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
             Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
             Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![self.lower_operand(command)]),
+            Expr::ProcSpawnPty(command, ..) => ("proc_spawn_pty", vec![self.lower_operand(command)]),
+            Expr::ProcPtyResize(handle, rows, cols, ..) => (
+                "proc_pty_resize",
+                vec![self.lower_operand(handle), self.lower_operand(rows), self.lower_operand(cols)],
+            ),
             Expr::ProcRead(handle, which, limit, ..) => (
                 "proc_read",
                 vec![self.lower_operand(handle), self.lower_operand(which), self.lower_operand(limit)],
