@@ -1,0 +1,326 @@
+// std/net/http_stream.ae
+// Streaming HTTP/1.1 body reader over a TCP connection.
+//
+// `read_response` in http.ae buffers the whole body before returning, which
+// cannot feed a server-sent-events loop. This module reads the head, then
+// hands out body bytes as they arrive: content-length, chunked and
+// close-delimited framing all produce successive `http_stream_next` pieces.
+// An empty piece means the body ended (or the connection failed; check
+// `http_stream_error`).
+//
+// The transport is a plain TCP stream. A TLS layer wraps the same interface:
+// it supplies bytes, and this decoder never sees the difference.
+
+use "./tcp.ae";
+use "./tls.ae";
+
+pub struct HttpBody {
+    tcp: TcpStream,
+    tls: i64,
+    head: string,
+    status: i64,
+    chunked: bool,
+    remaining: i64,
+    buffer: string,
+    done: bool,
+    error: string,
+}
+
+/// Send a request and read its response head. The body is left unread.
+#[stable]
+pub fn http_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
+    var stream = tcp_dial(host, port);
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = stream.send(request);
+    var buffer = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        let chunk = stream.recv(4096);
+        if len(chunk) == 0 { break; }
+        buffer += chunk;
+        match find(buffer, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    return make_body(head_end, buffer, stream, 0);
+}
+
+/// Send a request over TLS and read its response head. The body is left
+/// unread, exactly like `http_stream_open`.
+#[stable]
+pub fn https_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
+    let handle = tls_connect(host, port);
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
+    if len(body) > 0 {
+        request += "Content-Length: " + to_string(len(body)) + "\r\n";
+    }
+    request += headers;
+    request += "\r\n";
+    request += body;
+    let _sent = tls_send(handle, request);
+    var buffer = "";
+    var head_end = -1;
+    var guard = 0;
+    while head_end < 0 && guard < 100 {
+        let chunk = tls_recv(handle, 4096);
+        if len(chunk) == 0 { break; }
+        buffer += chunk;
+        match find(buffer, "\r\n\r\n") {
+            IntResult::Ok(at) => { head_end = at; }
+            IntResult::Err(_) => {}
+        }
+        guard = guard + 1;
+    }
+    return make_body(head_end, buffer, tcp_closed(), handle);
+}
+
+fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64) -> HttpBody {
+    var head = "";
+    var rest = "";
+    var status = 0;
+    var chunked = false;
+    var remaining = -1;
+    var done = false;
+    var error = "";
+    if head_end < 0 {
+        done = true;
+        error = "no response head";
+    } else {
+        head = slice(buffer, 0, head_end + 4);
+        rest = slice(buffer, head_end + 4, len(buffer));
+        status = parse_status(head);
+        chunked = header_value(head, "transfer-encoding") == "chunked";
+        let declared = header_value(head, "content-length");
+        if len(declared) > 0 {
+            match parse_int(declared) {
+                IntResult::Ok(size) => { remaining = size; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+    return HttpBody {
+        tcp: tcp,
+        tls: tls,
+        head: head,
+        status: status,
+        chunked: chunked,
+        remaining: remaining,
+        buffer: rest,
+        done: done,
+        error: error,
+    };
+}
+
+impl HttpBody {
+    fn recv_chunk(&self, limit: i64) -> string {
+        if self.tls != 0 {
+            return tls_recv(self.tls, limit);
+        }
+        return tcp_recv(self.tcp.handle, limit);
+    }
+}
+
+impl Drop for HttpBody {
+    fn drop(&mut self) {
+        if self.tls != 0 {
+            let _closed = tls_close(self.tls);
+            self.tls = 0;
+        }
+    }
+}
+
+/// The response status code, or 0 when the head could not be read.
+#[stable]
+pub fn http_stream_status(body: &HttpBody) -> i64 {
+    return body.status;
+}
+
+/// The value of a response header (lower-cased name), or the empty string.
+#[stable]
+pub fn http_stream_header(body: &HttpBody, name: &string) -> string {
+    return header_value(body.head, name);
+}
+
+/// The failure text when the stream ended without a body, or the empty
+/// string.
+#[stable]
+pub fn http_stream_error(body: &HttpBody) -> string {
+    return slice(body.error, 0, len(body.error));
+}
+
+/// The next body bytes, decoded from chunked framing when present. An empty
+/// string marks the end of the body.
+#[stable]
+pub fn http_stream_next(body: &mut HttpBody) -> string {
+    if body.done { return ""; }
+    if body.chunked { return next_chunked(body); }
+    return next_plain(body);
+}
+
+fn next_plain(body: &mut HttpBody) -> string {
+    while len(body.buffer) == 0 && !body.done {
+        let chunk = body.recv_chunk(4096);
+        if len(chunk) == 0 {
+            body.done = true;
+            break;
+        }
+        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+        body.buffer = merged;
+    }
+    if len(body.buffer) == 0 {
+        body.done = true;
+        return "";
+    }
+    var take = len(body.buffer);
+    if body.remaining >= 0 && take > body.remaining { take = body.remaining; }
+    let out = slice(body.buffer, 0, take);
+    let rest = slice(body.buffer, take, len(body.buffer));
+    body.buffer = rest;
+    if body.remaining >= 0 {
+        body.remaining = body.remaining - take;
+        if body.remaining == 0 { body.done = true; }
+    }
+    return out;
+}
+
+fn next_chunked(body: &mut HttpBody) -> string {
+    var size = -1;
+    while size < 0 && !body.done {
+        match find(body.buffer, "\r\n") {
+            IntResult::Ok(at) => {
+                let line = slice(body.buffer, 0, at);
+                size = parse_hex_size(line);
+                let rest = slice(body.buffer, at + 2, len(body.buffer));
+                body.buffer = rest;
+            }
+            IntResult::Err(_) => {
+                let chunk = body.recv_chunk(4096);
+                if len(chunk) == 0 {
+                    body.done = true;
+                    body.error = "connection closed inside a chunk header";
+                    return "";
+                }
+                let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                body.buffer = merged;
+            }
+        }
+    }
+    if size < 0 {
+        body.done = true;
+        return "";
+    }
+    if size == 0 {
+        // The last chunk carries no data; trailers run to a blank line.
+        var trailers = 0;
+        while trailers < 100 {
+            match find(body.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(body.buffer, 0, at);
+                    let rest = slice(body.buffer, at + 2, len(body.buffer));
+                    body.buffer = rest;
+                    if len(line) == 0 { break; }
+                    trailers = trailers + 1;
+                }
+                IntResult::Err(_) => {
+                    let chunk = body.recv_chunk(4096);
+                    if len(chunk) == 0 { break; }
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                    body.buffer = merged;
+                }
+            }
+        }
+        body.done = true;
+        return "";
+    }
+    while len(body.buffer) < size + 2 && !body.done {
+        let chunk = body.recv_chunk(4096);
+        if len(chunk) == 0 {
+            body.done = true;
+            body.error = "connection closed inside a chunk";
+            return "";
+        }
+        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+        body.buffer = merged;
+    }
+    if len(body.buffer) < size + 2 {
+        body.done = true;
+        return "";
+    }
+    let out = slice(body.buffer, 0, size);
+    let rest = slice(body.buffer, size + 2, len(body.buffer));
+    body.buffer = rest;
+    return out;
+}
+
+fn parse_hex_size(line: &string) -> i64 {
+    let raw = bytes(line);
+    var value = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        var digit = -1;
+        if b >= 48 && b <= 57 { digit = b - 48; }
+        else if b >= 65 && b <= 70 { digit = b - 55; }
+        else if b >= 97 && b <= 102 { digit = b - 87; }
+        else { break; }
+        value = value * 16 + digit;
+        i = i + 1;
+    }
+    if i == 0 { return -1; }
+    return value;
+}
+
+fn parse_status(head: &string) -> i64 {
+    let first = split(head, "\r\n");
+    if len(first) == 0 { return 0; }
+    let parts = split(first[0], " ");
+    if len(parts) < 2 { return 0; }
+    match parse_int(parts[1]) {
+        IntResult::Ok(code) => { return code; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+fn header_value(head: &string, name: &string) -> string {
+    let raw_lines = split(head, "\r\n");
+    var i = 1;
+    while i < len(raw_lines) {
+        let line = raw_lines[i];
+        match find(line, ":") {
+            IntResult::Ok(at) => {
+                let key = lower_ascii(slice(line, 0, at));
+                if key == name {
+                    return trim(slice(line, at + 1, len(line)));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += to_string((b + 32) as u32 as char);
+        } else {
+            out += to_string(b as u32 as char);
+        }
+        i = i + 1;
+    }
+    return out;
+}

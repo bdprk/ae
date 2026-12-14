@@ -1,0 +1,359 @@
+// std/core/unicode_width.ae
+// Display width and grapheme cluster boundaries for terminal layout.
+//
+// Terminals lay text out in columns, not bytes or code points: a CJK
+// ideograph occupies two columns, a combining mark zero, and an emoji
+// modifier joins the preceding base. Editing, wrapping and border alignment
+// all need those numbers, and `len()` (bytes) answers a different question.
+//
+// The tables below cover the ranges a terminal program meets in practice:
+// the combining marks of the major scripts, the zero-width format controls,
+// the East Asian wide blocks and the emoji planes. They are a subset of the
+// full UCD; a code point outside them is treated as width 1.
+
+use "./utf8.ae";
+
+/// Decode the Unicode scalar value of the UTF-8 sequence starting at byte
+/// offset `at`. An invalid or truncated sequence returns 0. `at` must be in
+/// range.
+#[stable]
+pub fn unicode_scalar(raw: &vec, at: i64) -> i64 {
+    let lead = raw[at];
+    if lead < 128 { return lead; }
+    let width = utf8_sequence_length(lead);
+    if width < 2 || at + width > len(raw) { return 0; }
+    if width == 2 {
+        return ((lead &31) << 6) | (raw[at + 1] &63);
+    }
+    if width == 3 {
+        return ((lead &15) << 12) | ((raw[at + 1] &63) << 6) | (raw[at + 2] &63);
+    }
+    return ((lead &7) << 18) | ((raw[at + 1] &63) << 12) | ((raw[at + 2] &63) << 6) | (raw[at + 3] &63);
+}
+
+/// Whether the code point is a combining mark, a format control or another
+/// zero-column character.
+#[stable]
+pub fn unicode_zero_width(cp: i64) -> bool {
+    // Combining diacritical marks and the marks of the major non-Latin
+    // scripts, one block at a time.
+    if cp >= 768 && cp <= 879 { return true; }
+    if cp >= 1155 && cp <= 1161 { return true; }
+    if cp >= 1425 && cp <= 1469 { return true; }
+    if cp == 1471 || cp == 1479 { return true; }
+    if cp >= 1473 && cp <= 1474 { return true; }
+    if cp >= 1476 && cp <= 1477 { return true; }
+    if cp >= 1552 && cp <= 1562 { return true; }
+    if cp >= 1611 && cp <= 1631 { return true; }
+    if cp == 1648 { return true; }
+    if cp >= 1750 && cp <= 1756 { return true; }
+    if cp >= 1759 && cp <= 1764 { return true; }
+    if cp >= 1767 && cp <= 1768 { return true; }
+    if cp >= 1770 && cp <= 1773 { return true; }
+    if cp == 1809 { return true; }
+    if cp >= 1840 && cp <= 1866 { return true; }
+    if cp >= 1958 && cp <= 1968 { return true; }
+    if cp >= 2027 && cp <= 2035 { return true; }
+    if cp >= 2070 && cp <= 2093 { return true; }
+    if cp >= 2137 && cp <= 2139 { return true; }
+    if cp >= 2259 && cp <= 2306 { return true; }
+    if cp == 2362 || cp == 2364 { return true; }
+    if cp >= 2369 && cp <= 2376 { return true; }
+    if cp == 2381 { return true; }
+    if cp >= 2385 && cp <= 2391 { return true; }
+    if cp >= 2402 && cp <= 2403 { return true; }
+    if cp == 2433 || cp == 2492 { return true; }
+    if cp >= 2497 && cp <= 2500 { return true; }
+    if cp == 2509 { return true; }
+    if cp >= 2530 && cp <= 2531 { return true; }
+    if cp == 2561 || cp == 2562 || cp == 2620 { return true; }
+    if cp >= 2625 && cp <= 2626 { return true; }
+    if cp >= 2631 && cp <= 2632 { return true; }
+    if cp >= 2635 && cp <= 2637 { return true; }
+    if cp == 2641 || cp == 2672 || cp == 2673 || cp == 2677 { return true; }
+    if cp == 2689 || cp == 2690 || cp == 2748 { return true; }
+    if cp >= 2753 && cp <= 2757 { return true; }
+    if cp >= 2759 && cp <= 2760 { return true; }
+    if cp == 2765 { return true; }
+    if cp >= 2786 && cp <= 2787 { return true; }
+    if cp == 2817 || cp == 2818 || cp == 2876 { return true; }
+    if cp == 2879 { return true; }
+    if cp >= 2881 && cp <= 2884 { return true; }
+    if cp == 2893 { return true; }
+    if cp >= 2902 && cp <= 2903 { return true; }
+    if cp >= 2914 && cp <= 2915 { return true; }
+    if cp == 2946 || cp == 3008 || cp == 3021 { return true; }
+    if cp == 3072 || cp == 3134 || cp == 3135 || cp == 3136 { return true; }
+    if cp >= 3142 && cp <= 3144 { return true; }
+    if cp >= 3146 && cp <= 3149 { return true; }
+    if cp >= 3157 && cp <= 3158 { return true; }
+    if cp >= 3170 && cp <= 3171 { return true; }
+    if cp == 3201 || cp == 3260 { return true; }
+    if cp == 3263 { return true; }
+    if cp == 3270 { return true; }
+    if cp >= 3276 && cp <= 3277 { return true; }
+    if cp >= 3298 && cp <= 3299 { return true; }
+    if cp >= 3328 && cp <= 3329 { return true; }
+    if cp >= 3387 && cp <= 3388 { return true; }
+    if cp >= 3393 && cp <= 3396 { return true; }
+    if cp == 3405 { return true; }
+    if cp >= 3426 && cp <= 3427 { return true; }
+    if cp == 3530 { return true; }
+    if cp >= 3538 && cp <= 3540 { return true; }
+    if cp == 3542 { return true; }
+    if cp == 3633 { return true; }
+    if cp >= 3636 && cp <= 3642 { return true; }
+    if cp >= 3655 && cp <= 3662 { return true; }
+    if cp == 3761 { return true; }
+    if cp >= 3764 && cp <= 3772 { return true; }
+    if cp >= 3784 && cp <= 3789 { return true; }
+    if cp == 3864 || cp == 3865 || cp == 3893 || cp == 3895 { return true; }
+    if cp == 3897 { return true; }
+    if cp >= 3953 && cp <= 3966 { return true; }
+    if cp >= 3968 && cp <= 3972 { return true; }
+    if cp >= 3974 && cp <= 3975 { return true; }
+    if cp >= 3981 && cp <= 3991 { return true; }
+    if cp >= 3993 && cp <= 4028 { return true; }
+    if cp == 4038 { return true; }
+    if cp >= 4141 && cp <= 4144 { return true; }
+    if cp >= 4146 && cp <= 4151 { return true; }
+    if cp >= 4153 && cp <= 4154 { return true; }
+    if cp >= 4157 && cp <= 4158 { return true; }
+    if cp >= 4184 && cp <= 4185 { return true; }
+    if cp >= 4190 && cp <= 4192 { return true; }
+    if cp >= 4209 && cp <= 4212 { return true; }
+    if cp == 4226 { return true; }
+    if cp >= 4229 && cp <= 4230 { return true; }
+    if cp == 4237 { return true; }
+    if cp == 4253 { return true; }
+    // Hangul jamo medial vowels and final consonants occupy no column of
+    // their own; the syllable composes them.
+    if cp >= 4448 && cp <= 4607 { return true; }
+    if cp >= 4957 && cp <= 4959 { return true; }
+    if cp >= 5906 && cp <= 5908 { return true; }
+    if cp >= 5938 && cp <= 5940 { return true; }
+    if cp >= 5970 && cp <= 5971 { return true; }
+    if cp >= 6002 && cp <= 6003 { return true; }
+    if cp >= 6068 && cp <= 6069 { return true; }
+    if cp >= 6071 && cp <= 6077 { return true; }
+    if cp == 6086 { return true; }
+    if cp >= 6089 && cp <= 6099 { return true; }
+    if cp == 6109 { return true; }
+    if cp >= 6155 && cp <= 6158 { return true; }
+    if cp == 6313 { return true; }
+    if cp >= 6432 && cp <= 6434 { return true; }
+    if cp >= 6439 && cp <= 6440 { return true; }
+    if cp == 6450 { return true; }
+    if cp >= 6457 && cp <= 6459 { return true; }
+    if cp >= 6679 && cp <= 6680 { return true; }
+    if cp == 6683 { return true; }
+    if cp == 6742 { return true; }
+    if cp >= 6744 && cp <= 6750 { return true; }
+    if cp == 6752 { return true; }
+    if cp == 6754 { return true; }
+    if cp >= 6757 && cp <= 6764 { return true; }
+    if cp >= 6771 && cp <= 6780 { return true; }
+    if cp == 6783 { return true; }
+    if cp >= 6832 && cp <= 6911 { return true; }
+    if cp >= 6912 && cp <= 6915 { return true; }
+    if cp == 6964 { return true; }
+    if cp >= 6966 && cp <= 6970 { return true; }
+    if cp == 6972 { return true; }
+    if cp == 6978 { return true; }
+    if cp >= 7019 && cp <= 7027 { return true; }
+    if cp >= 7040 && cp <= 7041 { return true; }
+    if cp >= 7074 && cp <= 7077 { return true; }
+    if cp >= 7080 && cp <= 7081 { return true; }
+    if cp >= 7083 && cp <= 7085 { return true; }
+    if cp == 7142 { return true; }
+    if cp >= 7144 && cp <= 7145 { return true; }
+    if cp == 7149 { return true; }
+    if cp >= 7151 && cp <= 7153 { return true; }
+    if cp >= 7212 && cp <= 7219 { return true; }
+    if cp >= 7222 && cp <= 7223 { return true; }
+    if cp >= 7376 && cp <= 7378 { return true; }
+    if cp >= 7380 && cp <= 7392 { return true; }
+    if cp >= 7394 && cp <= 7400 { return true; }
+    if cp == 7405 { return true; }
+    if cp == 7412 { return true; }
+    if cp >= 7416 && cp <= 7417 { return true; }
+    if cp >= 7616 && cp <= 7679 { return true; }
+    if cp >= 8400 && cp <= 8432 { return true; }
+    if cp >= 11503 && cp <= 11505 { return true; }
+    if cp == 11647 { return true; }
+    if cp >= 11744 && cp <= 11775 { return true; }
+    if cp >= 12330 && cp <= 12333 { return true; }
+    if cp >= 12441 && cp <= 12442 { return true; }
+    if cp >= 42607 && cp <= 42610 { return true; }
+    if cp >= 42612 && cp <= 42621 { return true; }
+    if cp >= 42654 && cp <= 42655 { return true; }
+    if cp >= 42736 && cp <= 42737 { return true; }
+    if cp == 43010 { return true; }
+    if cp == 43014 { return true; }
+    if cp == 43019 { return true; }
+    if cp >= 43045 && cp <= 43046 { return true; }
+    if cp >= 43204 && cp <= 43205 { return true; }
+    if cp >= 43232 && cp <= 43249 { return true; }
+    if cp >= 43302 && cp <= 43309 { return true; }
+    if cp >= 43335 && cp <= 43345 { return true; }
+    if cp >= 43392 && cp <= 43394 { return true; }
+    if cp == 43443 { return true; }
+    if cp >= 43446 && cp <= 43449 { return true; }
+    if cp >= 43452 && cp <= 43453 { return true; }
+    if cp >= 43561 && cp <= 43566 { return true; }
+    if cp >= 43569 && cp <= 43570 { return true; }
+    if cp >= 43573 && cp <= 43574 { return true; }
+    if cp == 43587 { return true; }
+    if cp == 43596 { return true; }
+    if cp == 43696 { return true; }
+    if cp >= 43698 && cp <= 43700 { return true; }
+    if cp >= 43703 && cp <= 43704 { return true; }
+    if cp >= 43710 && cp <= 43711 { return true; }
+    if cp == 43713 { return true; }
+    if cp >= 43756 && cp <= 43757 { return true; }
+    if cp == 43766 { return true; }
+    if cp == 44005 { return true; }
+    if cp == 44008 { return true; }
+    if cp == 44013 { return true; }
+    if cp >= 64286 && cp <= 64286 { return true; }
+    if cp >= 65024 && cp <= 65039 { return true; }
+    if cp >= 65056 && cp <= 65071 { return true; }
+    if cp == 65279 { return true; }
+    // Format controls: zero-width space, joiners, bidi marks and word
+    // joiners, plus the variation selectors above and below the BMP.
+    if cp >= 8203 && cp <= 8207 { return true; }
+    if cp >= 8234 && cp <= 8238 { return true; }
+    if cp >= 8288 && cp <= 8292 { return true; }
+    if cp >= 8294 && cp <= 8303 { return true; }
+    if cp == 173 { return true; }
+    if cp >= 119143 && cp <= 119145 { return true; }
+    if cp >= 119163 && cp <= 119170 { return true; }
+    if cp >= 119173 && cp <= 119179 { return true; }
+    if cp >= 119210 && cp <= 119213 { return true; }
+    if cp >= 119362 && cp <= 119364 { return true; }
+    if cp >= 917505 && cp <= 917505 { return true; }
+    if cp >= 917536 && cp <= 917631 { return true; }
+    if cp >= 917760 && cp <= 917999 { return true; }
+    return false;
+}
+
+/// Whether the code point occupies two terminal columns (East Asian Wide or
+/// Fullwidth, and the emoji planes).
+#[stable]
+pub fn unicode_wide(cp: i64) -> bool {
+    if cp >= 4352 && cp <= 4447 { return true; }
+    if cp == 9001 || cp == 9002 { return true; }
+    if cp >= 11904 && cp <= 12350 { return true; }
+    if cp >= 12353 && cp <= 13311 { return true; }
+    if cp >= 13312 && cp <= 19903 { return true; }
+    if cp >= 19968 && cp <= 40959 { return true; }
+    if cp >= 40960 && cp <= 42191 { return true; }
+    if cp >= 43360 && cp <= 43391 { return true; }
+    if cp >= 44032 && cp <= 55203 { return true; }
+    if cp >= 63744 && cp <= 64255 { return true; }
+    if cp >= 65040 && cp <= 65049 { return true; }
+    if cp >= 65072 && cp <= 65135 { return true; }
+    if cp >= 65280 && cp <= 65376 { return true; }
+    if cp >= 65504 && cp <= 65510 { return true; }
+    if cp >= 127744 && cp <= 128591 { return true; }
+    if cp >= 129280 && cp <= 129535 { return true; }
+    if cp >= 129648 && cp <= 129791 { return true; }
+    if cp >= 131072 && cp <= 262141 { return true; }
+    return false;
+}
+
+/// Terminal columns occupied by one code point: 0 for combining and format
+/// characters, 2 for wide characters, 1 otherwise. Control characters report
+/// 0; a caller that prints them owns the cursor movement they cause.
+#[stable]
+pub fn unicode_char_width(cp: i64) -> i64 {
+    if cp <= 0 || cp > 1114111 { return 0; }
+    if cp < 32 || (cp >= 127 && cp < 160) { return 0; }
+    if unicode_zero_width(cp) { return 0; }
+    if unicode_wide(cp) { return 2; }
+    return 1;
+}
+
+/// Terminal columns occupied by the whole string. Width is counted per
+/// grapheme cluster: a combining sequence adds nothing to its base, a ZWJ
+/// emoji family counts once, and a regional-indicator flag counts two.
+/// ANSI escape sequences are ordinary characters here; strip them first
+/// (`strip_ansi`).
+#[stable]
+pub fn unicode_text_width(text: &string) -> i64 {
+    let raw = bytes(text);
+    var width = 0;
+    var at = 0;
+    while at < len(raw) {
+        let next = unicode_grapheme_next(text, at);
+        let base = unicode_scalar(&raw, at);
+        if is_regional_indicator(base) && next > utf8_next_boundary(&raw, at) {
+            width = width + 2;
+        } else if unicode_char_width(base) < 2 && cluster_has_vs16(&raw, at, next) {
+            // U+FE0F asks for emoji presentation: a narrow base such as
+            // U+2764 renders two columns wide in that form.
+            width = width + 2;
+        } else {
+            width = width + unicode_char_width(base);
+        }
+        at = next;
+    }
+    return width;
+}
+
+/// The byte offset just past the grapheme cluster starting at `at`. The
+/// cluster joins combining marks, variation selectors, emoji modifiers, a
+/// ZWJ sequence, a regional-indicator flag pair and CRLF.
+#[stable]
+pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
+    let raw = bytes(text);
+    let size = len(raw);
+    if at < 0 || at >= size { return size; }
+    var pos = utf8_next_boundary(&raw, at);
+    if raw[at] == 13 && pos < size && raw[pos] == 10 { return pos + 1; }
+    let first = unicode_scalar(&raw, at);
+    if is_regional_indicator(first) && pos < size && is_regional_indicator(unicode_scalar(&raw, pos)) {
+        return utf8_next_boundary(&raw, pos);
+    }
+    while pos < size {
+        let cp = unicode_scalar(&raw, pos);
+        if unicode_zero_width(cp) {
+            pos = utf8_next_boundary(&raw, pos);
+            if cp == 8205 && pos < size {
+                // A zero-width joiner binds the following code point into
+                // the same cluster: an emoji family is one glyph.
+                pos = utf8_next_boundary(&raw, pos);
+            }
+            continue;
+        }
+        break;
+    }
+    return pos;
+}
+
+/// Number of grapheme clusters in the string.
+#[stable]
+pub fn unicode_grapheme_count(text: &string) -> i64 {
+    let raw = bytes(text);
+    var count = 0;
+    var at = 0;
+    while at < len(raw) {
+        at = unicode_grapheme_next(text, at);
+        count = count + 1;
+    }
+    return count;
+}
+
+fn is_regional_indicator(cp: i64) -> bool {
+    return cp >= 127462 && cp <= 127487;
+}
+
+// Whether the cluster `[at, end)` carries the emoji presentation selector.
+fn cluster_has_vs16(raw: &vec, at: i64, end: i64) -> bool {
+    var pos = at;
+    while pos < end {
+        if unicode_scalar(raw, pos) == 65039 { return true; }
+        pos = utf8_next_boundary(raw, pos);
+    }
+    return false;
+}

@@ -1,0 +1,18 @@
+use "std/std/term_frame.ae";
+use "std/std/term_ansi.ae";
+
+fn main() {
+    var frame = frame_new();
+    frame_set(&mut frame, vec["one", "two"]);
+    let first = strip_ansi(frame_flush(&mut frame));
+    assert(first == "onetwo");
+    let second = strip_ansi(frame_flush(&mut frame));
+    assert(second == "");
+    frame_set(&mut frame, vec["one", "changed"]);
+    let third = strip_ansi(frame_flush(&mut frame));
+    assert(third == "changed");
+    frame_set(&mut frame, vec["only"]);
+    let fourth = strip_ansi(frame_flush(&mut frame));
+    assert(fourth == "only");
+    print("ok");
+}

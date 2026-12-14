@@ -1,0 +1,40 @@
+use "std/core/json_value.ae";
+
+fn main() {
+    let text = "{\"name\":\"ae\",\"n\":3,\"ok\":true,\"items\":[1,2.5,null],\"nested\":{\"k\":\"v\"}}";
+    let doc = json_parse(text);
+    assert(doc.ok);
+    assert(doc.root == 0);
+    assert(json_count(&doc, doc.root) == 5);
+
+    let name = json_member(&doc, doc.root, "name");
+    assert(name >= 0);
+    print(json_text(&doc, name));
+
+    let n = json_member(&doc, doc.root, "n");
+    assert(json_number(&doc, n) == 3.0);
+
+    let ok = json_member(&doc, doc.root, "ok");
+    assert(json_boolean(&doc, ok));
+
+    let items = json_member(&doc, doc.root, "items");
+    assert(json_count(&doc, items) == 3);
+    assert(json_number(&doc, json_child(&doc, items, 0)) == 1.0);
+    assert(json_number(&doc, json_child(&doc, items, 1)) == 2.5);
+    assert(json_child(&doc, items, 2) >= 0);
+
+    let nested = json_member(&doc, doc.root, "nested");
+    let k = json_member(&doc, nested, "k");
+    print(json_text(&doc, k));
+
+    let esc = json_parse("\"a\\nb\\u4e2d\\uD83D\\uDE00\"");
+    assert(esc.ok);
+    print(json_text(&esc, esc.root));
+
+    assert(json_write(&doc, doc.root) == text);
+    assert(json_quote("a\"b\\c") == "\"a\\\"b\\\\c\"");
+
+    let bad = json_parse("{\"a\":}");
+    assert(!bad.ok);
+    print(bad.error_offset);
+}

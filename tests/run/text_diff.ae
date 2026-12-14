@@ -1,0 +1,10 @@
+use "std/std/text_diff.ae";
+
+fn main() {
+    let ops = diff_lcs("a\nb\nc\n", "a\nx\nc\n");
+    print(diff_render(&ops));
+    let added = diff_lcs("a\nc\n", "a\nb\nc\n");
+    print(diff_render(&added));
+    let empty = diff_lcs("", "");
+    print(len(empty));
+}

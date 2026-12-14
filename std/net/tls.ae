@@ -1,0 +1,46 @@
+// std/net/tls.ae
+// TLS client streams over the platform provider.
+//
+// The Linux provider is OpenSSL, loaded at run time from libssl.so.3; the
+// Windows provider is SChannel, loaded from secur32.dll. Neither needs a link
+// flag, and a provider that is missing fails with a diagnostic instead of
+// downgrading the connection.
+//
+// The value owns one session: `close` releases it early, and `Drop` releases
+// it at scope exit. A handle of 0 means the session is already closed.
+
+pub struct TlsStream {
+    handle: i64,
+}
+
+/// Open a TLS connection to `host:port` and complete the handshake.
+#[stable]
+pub fn tls_dial(host: &string, port: i64) -> TlsStream {
+    return TlsStream { handle: tls_connect(host, port) };
+}
+
+impl TlsStream {
+    /// Encrypt and send `text`; returns the bytes written.
+    pub fn send(&self, text: &string) -> i64 {
+        return tls_send(self.handle, text);
+    }
+    /// Receive up to `limit` plaintext bytes; an empty string marks the end
+    /// of the stream.
+    pub fn recv(&self, limit: i64) -> string {
+        return tls_recv(self.handle, limit);
+    }
+    /// Close the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = tls_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for TlsStream {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = tls_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}

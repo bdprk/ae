@@ -1,0 +1,221 @@
+// std/std/markdown_render.ae
+// Render a Markdown subset to ANSI text at a display width.
+//
+// Supported: ATX headings, fenced code blocks, unordered and ordered lists,
+// paragraphs, and inline `**bold**` / `` `code` `` spans. Wrapping measures
+// terminal columns (CJK-aware), so a rendered line fits the given width.
+// Inline markup is applied after wrapping, so escape bytes never count as
+// width.
+
+use "../core/unicode_width.ae";
+use "./text_wrap_display.ae";
+use "./term_ansi.ae";
+
+/// Render `text` to ANSI lines that fit `width` columns. The result has no
+/// trailing newline.
+#[stable]
+pub fn markdown_render(text: &string, width: i64) -> string {
+    let source = lines(text);
+    var out = "";
+    var paragraph = "";
+    var in_code = false;
+    var i = 0;
+    while i < len(source) {
+        let line = source[i];
+        let trimmed = trim(line);
+        if starts_with(trimmed, "```") {
+            if len(paragraph) > 0 {
+                out = append_block(out, render_paragraph(paragraph, width));
+                paragraph = "";
+            }
+            in_code = !in_code;
+            i = i + 1;
+            continue;
+        }
+        if in_code {
+            out = append_block(out, "  " + ansi_fg_rgb(150, 150, 150) + to_string(line) + ansi_reset());
+            i = i + 1;
+            continue;
+        }
+        if len(trimmed) == 0 {
+            if len(paragraph) > 0 {
+                out = append_block(out, render_paragraph(paragraph, width));
+                paragraph = "";
+            }
+            out = append_block(out, "");
+            i = i + 1;
+            continue;
+        }
+        let raw = bytes(trimmed);
+        if raw[0] == 35 {
+            if len(paragraph) > 0 {
+                out = append_block(out, render_paragraph(paragraph, width));
+                paragraph = "";
+            }
+            var level = 0;
+            while level < len(raw) && raw[level] == 35 { level = level + 1; }
+            var start = level;
+            while start < len(raw) && raw[start] == 32 { start = start + 1; }
+            out = append_block(out, render_heading(slice(trimmed, start, len(trimmed)), width));
+            i = i + 1;
+            continue;
+        }
+        if (raw[0] == 45 || raw[0] == 42 || raw[0] == 43) && len(raw) > 1 && raw[1] == 32 {
+            if len(paragraph) > 0 {
+                out = append_block(out, render_paragraph(paragraph, width));
+                paragraph = "";
+            }
+            let body = slice(trimmed, 2, len(trimmed));
+            out = append_block(out, render_list(body, "• ", "  ", width));
+            i = i + 1;
+            continue;
+        }
+        var digits = 0;
+        while digits < len(raw) && raw[digits] >= 48 && raw[digits] <= 57 { digits = digits + 1; }
+        if digits > 0 && digits + 1 < len(raw) && raw[digits] == 46 && raw[digits + 1] == 32 {
+            if len(paragraph) > 0 {
+                out = append_block(out, render_paragraph(paragraph, width));
+                paragraph = "";
+            }
+            let marker = slice(trimmed, 0, digits + 2);
+            let body = slice(trimmed, digits + 2, len(trimmed));
+            var hanging = "";
+            var pad = 0;
+            while pad < len(marker) { hanging += " "; pad = pad + 1; }
+            out = append_block(out, render_list(body, marker, hanging, width));
+            i = i + 1;
+            continue;
+        }
+        if len(paragraph) == 0 {
+            paragraph = slice(trimmed, 0, len(trimmed));
+        } else {
+            paragraph += " " + trimmed;
+        }
+        i = i + 1;
+    }
+    if len(paragraph) > 0 {
+        out = append_block(out, render_paragraph(paragraph, width));
+    }
+    return out;
+}
+
+fn render_heading(title: &string, width: i64) -> string {
+    let wrapped = wrap_display(title, width);
+    var out = "";
+    var i = 0;
+    while i < len(wrapped) {
+        if i > 0 { out += "\n"; }
+        out += ansi_bold(wrapped[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn render_list(body: &string, first_prefix: &string, hanging: &string, width: i64) -> string {
+    let prefix_width = unicode_text_width(first_prefix);
+    var body_width = width - prefix_width;
+    if body_width < 1 { body_width = 1; }
+    let wrapped = wrap_display(body, body_width);
+    var out = "";
+    var i = 0;
+    while i < len(wrapped) {
+        if i > 0 { out += "\n"; }
+        if i == 0 {
+            out += first_prefix + inline_format(wrapped[i]);
+        } else {
+            out += hanging + inline_format(wrapped[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn render_paragraph(text: &string, width: i64) -> string {
+    let words = split(text, " ");
+    var out = "";
+    var line = "";
+    var line_width = 0;
+    var i = 0;
+    while i < len(words) {
+        let word = words[i];
+        let word_width = visible_width(word);
+        if len(line) > 0 && line_width + 1 + word_width > width {
+            out = append_line(out, inline_format(line));
+            line = "";
+            line_width = 0;
+        }
+        if len(line) > 0 {
+            line += " " + word;
+            line_width = line_width + 1 + word_width;
+        } else {
+            line = slice(word, 0, len(word));
+            line_width = word_width;
+        }
+        i = i + 1;
+    }
+    if len(line) > 0 {
+        out = append_line(out, inline_format(line));
+    }
+    return out;
+}
+
+fn visible_width(word: &string) -> i64 {
+    let raw = bytes(word);
+    var plain = "";
+    var i = 0;
+    while i < len(raw) {
+        if raw[i] == 42 && i + 1 < len(raw) && raw[i + 1] == 42 {
+            i = i + 2;
+            continue;
+        }
+        if raw[i] == 96 {
+            i = i + 1;
+            continue;
+        }
+        let end = utf8_next_boundary(&raw, i);
+        plain += to_string(slice(word, i, end));
+        i = end;
+    }
+    return unicode_text_width(plain);
+}
+
+fn append_line(out: &string, line: &string) -> string {
+    if len(out) == 0 { return slice(line, 0, len(line)); }
+    return slice(out, 0, len(out)) + "\n" + line;
+}
+
+fn inline_format(line: &string) -> string {
+    let raw = bytes(line);
+    var out = "";
+    var i = 0;
+    var bold = false;
+    var code = false;
+    while i < len(raw) {
+        if raw[i] == 42 && i + 1 < len(raw) && raw[i + 1] == 42 {
+            bold = !bold;
+            if bold { out += esc_seq("[1m"); } else { out += ansi_reset(); }
+            i = i + 2;
+            continue;
+        }
+        if raw[i] == 96 {
+            code = !code;
+            if code { out += esc_seq("[38;5;245m"); } else { out += ansi_reset(); }
+            i = i + 1;
+            continue;
+        }
+        let end = utf8_next_boundary(&raw, i);
+        out += to_string(slice(line, i, end));
+        i = end;
+    }
+    if bold || code { out += ansi_reset(); }
+    return out;
+}
+
+fn append_block(out: &string, block: &string) -> string {
+    if len(out) == 0 { return slice(block, 0, len(block)); }
+    return slice(out, 0, len(out)) + "\n" + block;
+}
+
+fn esc_seq(body: &string) -> string {
+    return to_string(27 as u32 as char) + body;
+}

@@ -1,0 +1,36 @@
+// A local vector moves into a struct literal that the function returns. The
+// literal owns the buffer, so the local's exit release is trimmed.
+struct Item {
+    name: string,
+}
+
+struct Bag {
+    items: Vec[Item],
+}
+
+struct Words {
+    items: Vec[string],
+}
+
+fn make_words() -> Words {
+    var items: Vec[string] = vec[];
+    push(items, "a");
+    push(items, "b");
+    return Words { items: items };
+}
+
+fn make_bag() -> Bag {
+    var items: Vec[Item] = vec[];
+    push(items, Item { name: "x" });
+    push(items, Item { name: "y" });
+    return Bag { items: items };
+}
+
+fn main() {
+    let words = make_words();
+    print(len(words.items));
+    print(words.items[0]);
+    let bag = make_bag();
+    print(len(bag.items));
+    print(bag.items[1].name);
+}

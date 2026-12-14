@@ -1,0 +1,148 @@
+// std/std/http_sse.ae
+// Server-Sent Events (text/event-stream) line parser.
+//
+// The parser is fed transport chunks in any split; it keeps the incomplete
+// tail between calls and returns the events completed by the current chunk.
+// A blank line dispatches the accumulated event, `:` starts a comment, and
+// the four fields follow the WHATWG rules: repeated `data` lines join with a
+// newline, `event`/`id`/`retry` keep their last value.
+//
+// The transport (TLS + HTTP body streaming) is separate: a caller reads
+// bytes, decodes them as UTF-8 text and passes each piece to `sse_feed`.
+
+pub struct SseEvent {
+    event: string,
+    data: string,
+    id: string,
+    retry: i64,
+}
+
+pub struct SseParser {
+    buffer: string,
+    event: string,
+    data: string,
+    id: string,
+    retry: i64,
+}
+
+/// A parser with no buffered text.
+#[stable]
+pub fn sse_new() -> SseParser {
+    return SseParser { buffer: "", event: "", data: "", id: "", retry: 0 };
+}
+
+/// Feed one transport chunk and return the events it completed.
+#[stable]
+pub fn sse_feed(parser: &mut SseParser, chunk: &string) -> Vec[SseEvent] {
+    let joined = slice(parser.buffer, 0, len(parser.buffer)) + chunk;
+    parser.buffer = joined;
+    var events: Vec[SseEvent] = vec[];
+    let raw = slice(parser.buffer, 0, len(parser.buffer));
+    let parts = split(raw, "\n");
+    // `split` leaves the text after the final newline as the last part. That
+    // part is a complete line only when the buffer ends with a newline; it
+    // is the partial tail otherwise.
+    var complete = len(parts) - 1;
+    if complete < 0 { complete = 0; }
+    var i = 0;
+    while i < complete {
+        if sse_process(parser, parts[i]) {
+            push(events, sse_take(parser));
+        }
+        i = i + 1;
+    }
+    var pending_tail = "";
+    var has_tail = false;
+    if !ends_with(raw, "\n") && len(parts) > 0 {
+        pending_tail = slice(parts[len(parts) - 1], 0, len(parts[len(parts) - 1]));
+        has_tail = true;
+    }
+    if has_tail {
+        parser.buffer = pending_tail;
+    } else {
+        parser.buffer = "";
+    }
+    return events;
+}
+
+/// Dispatch a pending event when the stream ends without a final blank line.
+#[stable]
+pub fn sse_finish(parser: &mut SseParser) -> Vec[SseEvent] {
+    var events: Vec[SseEvent] = vec[];
+    if len(parser.buffer) > 0 {
+        let line = slice(parser.buffer, 0, len(parser.buffer));
+        parser.buffer = "";
+        if sse_process(parser, line) {
+            push(events, sse_take(parser));
+        }
+    }
+    if len(parser.data) > 0 {
+        push(events, sse_take(parser));
+    }
+    return events;
+}
+
+fn sse_process(parser: &mut SseParser, line: &string) -> bool {
+    let line_bytes = bytes(line);
+    var end = len(line_bytes);
+    if end > 0 && line_bytes[end - 1] == 13 {
+        end = end - 1;
+    }
+    if end == 0 {
+        return len(parser.data) > 0;
+    }
+    if line_bytes[0] == 58 {
+        return false;
+    }
+    match find(line, ":") {
+        IntResult::Ok(at) => {
+            if at < end {
+                let name = slice(line, 0, at);
+                var start = at + 1;
+                if start < end && line_bytes[start] == 32 { start = start + 1; }
+                let value = slice(line, start, end);
+                sse_apply(parser, name, value);
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn sse_apply(parser: &mut SseParser, name: &string, value: &string) -> () {
+    if name == "data" {
+        if len(parser.data) == 0 {
+            parser.data = slice(value, 0, len(value));
+        } else {
+            let joined = slice(parser.data, 0, len(parser.data)) + "\n" + value;
+            parser.data = joined;
+        }
+        return;
+    }
+    if name == "event" {
+        parser.event = slice(value, 0, len(value));
+        return;
+    }
+    if name == "id" {
+        parser.id = slice(value, 0, len(value));
+        return;
+    }
+    if name == "retry" {
+        match parse_int(value) {
+            IntResult::Ok(ms) => { parser.retry = ms; }
+            IntResult::Err(_) => {}
+        }
+    }
+}
+
+fn sse_take(parser: &mut SseParser) -> SseEvent {
+    let event = SseEvent {
+        event: slice(parser.event, 0, len(parser.event)),
+        data: slice(parser.data, 0, len(parser.data)),
+        id: slice(parser.id, 0, len(parser.id)),
+        retry: parser.retry,
+    };
+    parser.event = "";
+    parser.data = "";
+    return event;
+}

@@ -1,0 +1,57 @@
+// std/std/term_frame.ae
+// A line frame with a minimal redraw.
+//
+// `frame_set` replaces the visible lines, and `frame_flush` emits cursor
+// moves plus the lines that changed since the previous flush. An unchanged
+// frame produces only cursor traffic, which is what keeps a streaming TUI
+// from flickering: the terminal rewrites a line only when its text changed.
+
+use "./term_ansi.ae";
+
+pub struct Frame {
+    rows: Vec[string],
+    drawn: Vec[string],
+}
+
+/// An empty frame with nothing drawn yet.
+#[stable]
+pub fn frame_new() -> Frame {
+    return Frame { rows: vec[], drawn: vec[] };
+}
+
+/// Replace the frame's lines.
+#[stable]
+pub fn frame_set(frame: &mut Frame, next_rows: Vec[string]) {
+    frame.rows = next_rows;
+}
+
+/// Emit the redraw for the changed lines and remember what is on screen. The
+/// result carries no trailing newline.
+#[stable]
+pub fn frame_flush(frame: &mut Frame) -> string {
+    var out = ansi_hide_cursor();
+    var row = 0;
+    while row < len(frame.rows) {
+        if row >= len(frame.drawn) || frame.drawn[row] != frame.rows[row] {
+            out += ansi_move_to(row + 1, 1);
+            out += ansi_clear_line();
+            out += to_string(frame.rows[row]);
+        }
+        row = row + 1;
+    }
+    while row < len(frame.drawn) {
+        out += ansi_move_to(row + 1, 1);
+        out += ansi_clear_line();
+        row = row + 1;
+    }
+    out += ansi_move_to(len(frame.rows) + 1, 1);
+    out += ansi_show_cursor();
+    var snapshot: Vec[string] = vec[];
+    var i = 0;
+    while i < len(frame.rows) {
+        push(snapshot, slice(frame.rows[i], 0, len(frame.rows[i])));
+        i = i + 1;
+    }
+    frame.drawn = snapshot;
+    return out;
+}

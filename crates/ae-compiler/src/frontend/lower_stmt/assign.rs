@@ -214,8 +214,16 @@ impl<'a> Parser<'a> {
             self.legacy_borrow.moved.insert(*source);
         }
         self.seek_scalar_offset(statement.range.end);
-        self.check_assignment_type(name, ty, rhs_ty, Some(&value.range))?;
-        if self.legacy_borrow.moved.contains(&slot) && !moved_before {
+        // `s += view` concatenates the view's bytes: the concat copies a
+        // non-owned operand, so the target keeps its ownership rules.
+        let compound_plus_view = matches!(compound, Some(Kind::Plus))
+            && ty == Type::String
+            && rhs_ty == Type::StrView;
+        if !compound_plus_view {
+            self.check_assignment_type(name, ty, rhs_ty, Some(&value.range))?;
+        }
+        let consumed_target = self.legacy_borrow.moved.contains(&slot) && !moved_before;
+        if consumed_target {
             return Err(moved_self_assignment_hint(self.binding_label(
                 self.error_at(
                     target.range.start,

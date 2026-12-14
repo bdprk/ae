@@ -1,5 +1,6 @@
 // std/std/term_ansi.ae
-// Pure ANSI terminal styling helpers (`ansi_fg_rgb`, `ansi_bold`, `ansi_reset`).
+// Pure ANSI terminal styling and cursor control helpers. The functions emit
+// the escape sequences; the caller decides when to write them.
 
 use "../core/utf8.ae";
 
@@ -25,22 +26,125 @@ pub fn ansi_reset() -> string {
     return ansi_escape() + "[0m";
 }
 
-/// Remove ANSI CSI escape sequences from `s`.
+/// Background color escape for 24-bit RGB values.
+#[stable]
+pub fn ansi_bg_rgb(r: i64, g: i64, b: i64) -> string {
+    return ansi_escape() + "[48;2;" + to_string(r) + ";" + to_string(g) + ";" + to_string(b) + "m";
+}
+
+/// Move the cursor to a 1-based row and column.
+#[stable]
+pub fn ansi_move_to(row: i64, column: i64) -> string {
+    return ansi_escape() + "[" + to_string(row) + ";" + to_string(column) + "H";
+}
+
+/// Move the cursor up `n` rows.
+#[stable]
+pub fn ansi_up(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "A";
+}
+
+/// Move the cursor down `n` rows.
+#[stable]
+pub fn ansi_down(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "B";
+}
+
+/// Move the cursor right `n` columns.
+#[stable]
+pub fn ansi_right(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "C";
+}
+
+/// Move the cursor left `n` columns.
+#[stable]
+pub fn ansi_left(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "D";
+}
+
+/// Clear the whole screen without moving the cursor home.
+#[stable]
+pub fn ansi_clear_screen() -> string {
+    return ansi_escape() + "[2J";
+}
+
+/// Clear the cursor's line.
+#[stable]
+pub fn ansi_clear_line() -> string {
+    return ansi_escape() + "[2K";
+}
+
+/// Hide the cursor.
+#[stable]
+pub fn ansi_hide_cursor() -> string {
+    return ansi_escape() + "[?25l";
+}
+
+/// Show the cursor.
+#[stable]
+pub fn ansi_show_cursor() -> string {
+    return ansi_escape() + "[?25h";
+}
+
+/// Enter the alternate screen buffer, leaving the scrollback intact.
+#[stable]
+pub fn ansi_alt_screen_enter() -> string {
+    return ansi_escape() + "[?1049h";
+}
+
+/// Leave the alternate screen buffer.
+#[stable]
+pub fn ansi_alt_screen_exit() -> string {
+    return ansi_escape() + "[?1049l";
+}
+
+/// Save the cursor position.
+#[stable]
+pub fn ansi_save_cursor() -> string {
+    return ansi_escape() + "7";
+}
+
+/// Restore the cursor position.
+#[stable]
+pub fn ansi_restore_cursor() -> string {
+    return ansi_escape() + "8";
+}
+
+/// Remove ANSI escape sequences from `s`: CSI (`ESC [ ... final`), OSC, DCS,
+/// SOS, PM and APC strings (terminated by BEL or ST), and two-byte escapes.
 #[stable]
 pub fn strip_ansi(s: &string) -> string {
     let raw = bytes(s);
     var out = "";
     var i: i64 = 0;
     while i < len(raw) {
-        if raw[i] == 27 && i + 1 < len(raw) && raw[i + 1] == 91 {
-            i = i + 2;
-            while i < len(raw) {
-                let b = raw[i];
-                i = i + 1;
-                if b >= 64 && b <= 126 {
-                    break;
+        if raw[i] == 27 {
+            if i + 1 >= len(raw) { i = i + 1; continue; }
+            let kind = raw[i + 1];
+            if kind == 91 {
+                // CSI: parameter and intermediate bytes, then a final byte.
+                i = i + 2;
+                while i < len(raw) {
+                    let b = raw[i];
+                    i = i + 1;
+                    if b >= 64 && b <= 126 { break; }
                 }
+                continue;
             }
+            if kind == 93 || kind == 80 || kind == 88 || kind == 94 || kind == 95 {
+                // OSC/DCS/SOS/PM/APC: run to BEL or ST.
+                i = i + 2;
+                while i < len(raw) {
+                    if raw[i] == 7 { i = i + 1; break; }
+                    if raw[i] == 27 && i + 1 < len(raw) && raw[i + 1] == 92 {
+                        i = i + 2;
+                        break;
+                    }
+                    i = i + 1;
+                }
+                continue;
+            }
+            i = i + 2;
             continue;
         }
         let end = utf8_next_boundary(&raw, i);

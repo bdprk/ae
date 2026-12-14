@@ -34,6 +34,14 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if h.owned { drop_owned_temp(out, &h, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TlsConnect(host, port, line, col) => {
+            let h = emit_expr(host, out, next, false, ctx);
+            let p = emit_expr(port, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_tls_connect(AE_VIEW({}), {}, {line}, {col});\n", h.text, p.text));
+            if h.owned { drop_owned_temp(out, &h, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpSend(handle, data, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let d = emit_expr(data, out, next, false, ctx);
@@ -42,11 +50,26 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if d.owned { drop_owned_temp(out, &d, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TlsSend(handle, data, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let d = emit_expr(data, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_tls_send({}, AE_VIEW({}), {line}, {col});\n", h.text, d.text));
+            if d.owned { drop_owned_temp(out, &d, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::TcpRecv(handle, limit, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let l = emit_expr(limit, out, next, false, ctx);
             let id = *next; *next += 1;
             out.push_str(&format!("    ae_string t{id} = ae_net_tcp_recv({}, {}, {line}, {col});\n", h.text, l.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TlsRecv(handle, limit, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_tls_recv({}, {}, {line}, {col});\n", h.text, l.text));
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
         // `tcp_recv_exact`: loop until `limit` bytes or an orderly close, so a
@@ -158,6 +181,12 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;
             out.push_str(&format!("    int64_t t{id} = ae_net_tcp_close({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TlsClose(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_tls_close({}, {line}, {col});\n", h.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
         Expr::TcpPort(handle, line, col) => {
@@ -290,6 +319,65 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             out.push_str(&format!("    int64_t t{id} = ae_now_s();\n"));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TermRawOn(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_raw_on({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermRawOff(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_raw_off({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermReadKey(timeout, line, col) => {
+            let t = emit_expr(timeout, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_term_read_key({}, {line}, {col});\n", t.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcSpawn(command, line, col) => {
+            let c = emit_expr(command, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_spawn(AE_VIEW({}), {line}, {col});\n", c.text));
+            if c.owned { drop_owned_temp(out, &c, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcRead(handle, which, limit, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let w = emit_expr(which, out, next, false, ctx);
+            let l = emit_expr(limit, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_proc_read({}, {}, {}, {line}, {col});\n", h.text, w.text, l.text));
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcWrite(handle, data, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let d = emit_expr(data, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_write({}, AE_VIEW({}), {line}, {col});\n", h.text, d.text));
+            if d.owned { drop_owned_temp(out, &d, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcWait(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_wait({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcKill(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_kill({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcClose(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_close({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+
+
         Expr::TryListDir(path, ty, line, col) => {
             let p = emit_expr(path, out, next, false, ctx);
             let id = *next; *next += 1;

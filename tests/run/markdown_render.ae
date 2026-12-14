@@ -1,0 +1,10 @@
+use "std/std/markdown_render.ae";
+use "std/std/term_ansi.ae";
+
+fn main() {
+    let out = markdown_render("# Title\n\nHello **bold** and `code`.\n\n- one\n- two\n\n```\nlet x = 1;\n```", 20);
+    assert(strip_ansi(out) == "Title\n\nHello bold and code.\n\n• one\n• two\n\n  let x = 1;");
+    let narrow = markdown_render("word word word word", 9);
+    assert(strip_ansi(narrow) == "word word\nword word");
+    print("ok");
+}

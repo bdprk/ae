@@ -1,0 +1,24 @@
+// `?` hands back the error payload of the enclosing function's own enum; the
+// payload type is part of the enum, so a struct error travels unchanged.
+struct MyErr { code: i64 }
+
+fn inner(x: i64) -> Result[i64, MyErr] {
+    if x > 0 { return Result::Ok(x); }
+    return Result::Err(MyErr { code: 7 });
+}
+
+fn outer(x: i64) -> Result[i64, MyErr] {
+    let v = inner(x)?;
+    return Result::Ok(v + 1);
+}
+
+fn main() {
+    match outer(1) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e.code); }
+    }
+    match outer(0) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e.code); }
+    }
+}

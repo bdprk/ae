@@ -1,0 +1,569 @@
+// std/core/json_value.ae
+// JSON parsing into an index-addressed tree.
+//
+// The document is an arena: every value is one JsonNode in `doc.nodes` and
+// records its parent index. Nodes are never mutated after creation, because
+// the language cannot assign through a vector element; child lookup scans
+// the arena for the parent index. That keeps the representation recursive
+// without a recursive type and gives callers stable integer handles.
+//
+// Node kinds: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object.
+// `text` holds a string value or a number lexeme; `key` holds the member name
+// when the node is an object value; `number` and `flag` hold the scalar.
+//
+// The parser validates UTF-8 up front, enforces the RFC 8259 grammar
+// (including `\uXXXX` surrogate pairs) and reports the byte offset of the
+// first error. Nesting deeper than 128 levels is rejected.
+
+use "./parse.ae";
+use "./utf8.ae";
+
+pub struct JsonNode {
+    kind: i64,
+    flag: bool,
+    number: f64,
+    text: string,
+    key: string,
+    parent: i64,
+    position: i64,
+}
+
+pub struct JsonDoc {
+    nodes: Vec[JsonNode],
+    root: i64,
+    ok: bool,
+    error: string,
+    error_offset: i64,
+    // Parser state. These fields are not part of the document surface; they
+    // live here so parsing can run in place and return the whole value.
+    raw: Vec[i64],
+    text: string,
+    at: i64,
+    failed: bool,
+}
+
+/// Parse `text` into a document. `ok` is false on the first grammar error,
+/// with `error` describing it and `error_offset` naming its byte offset.
+#[stable]
+pub fn json_parse(text: &string) -> JsonDoc {
+    let owned = slice(text, 0, len(text));
+    if !is_utf8(owned) {
+        return JsonDoc {
+            nodes: vec[],
+            root: -1,
+            ok: false,
+            error: "document is not valid UTF-8",
+            error_offset: 0,
+            raw: vec[],
+            text: "",
+            at: 0,
+            failed: true,
+        };
+    }
+    var doc = JsonDoc {
+        nodes: vec[],
+        root: -1,
+        ok: false,
+        error: "",
+        error_offset: 0,
+        raw: bytes(owned),
+        text: owned,
+        at: 0,
+        failed: false,
+    };
+    let root = doc.parse_document();
+    doc.root = root;
+    doc.ok = !doc.failed;
+    return doc;
+}
+
+/// Number of children of an array or object node.
+#[stable]
+pub fn json_count(doc: &JsonDoc, node: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return 0; }
+    var count = 0;
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// The `n`-th child of an array or object node, or -1 when out of range.
+#[stable]
+pub fn json_child(doc: &JsonDoc, node: i64, n: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) || n < 0 { return -1; }
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node && doc.nodes[i].position == n { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// The value of an object member named `key`, or -1 when absent.
+#[stable]
+pub fn json_member(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return -1; }
+    var i = 0;
+    while i < len(doc.nodes) {
+        if doc.nodes[i].parent == node && doc.nodes[i].key == key { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// The string value of a string node, or the empty string otherwise.
+#[stable]
+pub fn json_text(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    if doc.nodes[node].kind != 3 { return ""; }
+    return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+}
+
+/// The number value of a number node, or 0.0 otherwise.
+#[stable]
+pub fn json_number(doc: &JsonDoc, node: i64) -> f64 {
+    if node < 0 || node >= len(doc.nodes) { return 0.0; }
+    if doc.nodes[node].kind != 2 { return 0.0; }
+    return doc.nodes[node].number;
+}
+
+/// The boolean value of a bool node, or false otherwise.
+#[stable]
+pub fn json_boolean(doc: &JsonDoc, node: i64) -> bool {
+    if node < 0 || node >= len(doc.nodes) { return false; }
+    if doc.nodes[node].kind != 1 { return false; }
+    return doc.nodes[node].flag;
+}
+
+/// The member name of an object value, or the empty string at the root.
+#[stable]
+pub fn json_key(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    return slice(doc.nodes[node].key, 0, len(doc.nodes[node].key));
+}
+
+impl JsonDoc {
+    fn parse_document(&mut self) -> i64 {
+        self.skip_ws();
+        if self.at >= len(self.raw) {
+            self.set_error("empty document", self.at);
+            return -1;
+        }
+        let root = self.parse_value("", -1, 0, 0);
+        if self.failed { return -1; }
+        self.skip_ws();
+        if self.at < len(self.raw) {
+            self.set_error("trailing characters after the root value", self.at);
+            return -1;
+        }
+        return root;
+    }
+
+    fn parse_value(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        if depth > 128 {
+            self.set_error("nesting is deeper than 128 levels", self.at);
+            return -1;
+        }
+        self.skip_ws();
+        if self.at >= len(self.raw) {
+            self.set_error("expected a value", self.at);
+            return -1;
+        }
+        let b = self.raw[self.at];
+        if b == 123 { return self.parse_object(key, parent, position, depth); }
+        if b == 91 { return self.parse_array(key, parent, position, depth); }
+        if b == 34 {
+            let value = self.parse_string();
+            if self.failed { return -1; }
+            return self.add_node(3, false, 0.0, value, key, parent, position);
+        }
+        if b == 116 {
+            if self.expect_literal("true") { return self.add_node(1, true, 0.0, "", key, parent, position); }
+            self.set_error("expected 'true'", self.at);
+            return -1;
+        }
+        if b == 102 {
+            if self.expect_literal("false") { return self.add_node(1, false, 0.0, "", key, parent, position); }
+            self.set_error("expected 'false'", self.at);
+            return -1;
+        }
+        if b == 110 {
+            if self.expect_literal("null") { return self.add_node(0, false, 0.0, "", key, parent, position); }
+            self.set_error("expected 'null'", self.at);
+            return -1;
+        }
+        if b == 45 || (b >= 48 && b <= 57) {
+            let start = self.at;
+            let value = self.parse_number();
+            if self.failed { return -1; }
+            let lexeme = slice(self.text, start, self.at);
+            return self.add_node(2, false, value, lexeme, key, parent, position);
+        }
+        self.set_error("unexpected character where a value is expected", self.at);
+        return -1;
+    }
+
+    fn parse_object(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        let id = self.add_node(5, false, 0.0, "", key, parent, position);
+        self.at = self.at + 1;
+        self.skip_ws();
+        if self.peek() == 125 {
+            self.at = self.at + 1;
+            return id;
+        }
+        var index = 0;
+        while true {
+            self.skip_ws();
+            if self.peek() != 34 {
+                self.set_error("expected a quoted object key", self.at);
+                return -1;
+            }
+            let member = self.parse_string();
+            if self.failed { return -1; }
+            self.skip_ws();
+            if self.peek() != 58 {
+                self.set_error("expected ':' after the object key", self.at);
+                return -1;
+            }
+            self.at = self.at + 1;
+            let child = self.parse_value(member, id, index, depth + 1);
+            if self.failed { return -1; }
+            index = index + 1;
+            self.skip_ws();
+            let b = self.peek();
+            if b == 44 {
+                self.at = self.at + 1;
+                continue;
+            }
+            if b == 125 {
+                self.at = self.at + 1;
+                return id;
+            }
+            self.set_error("expected ',' or '}' in the object", self.at);
+            return -1;
+        }
+        return id;
+    }
+
+    fn parse_array(&mut self, key: &string, parent: i64, position: i64, depth: i64) -> i64 {
+        let id = self.add_node(4, false, 0.0, "", key, parent, position);
+        self.at = self.at + 1;
+        self.skip_ws();
+        if self.peek() == 93 {
+            self.at = self.at + 1;
+            return id;
+        }
+        var index = 0;
+        while true {
+            let child = self.parse_value("", id, index, depth + 1);
+            if self.failed { return -1; }
+            index = index + 1;
+            self.skip_ws();
+            let b = self.peek();
+            if b == 44 {
+                self.at = self.at + 1;
+                continue;
+            }
+            if b == 93 {
+                self.at = self.at + 1;
+                return id;
+            }
+            self.set_error("expected ',' or ']' in the array", self.at);
+            return -1;
+        }
+        return id;
+    }
+
+    fn parse_string(&mut self) -> string {
+        let start = self.at;
+        self.at = self.at + 1;
+        let content_start = self.at;
+        var escaped = false;
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if b == 34 { break; }
+            if b == 92 {
+                escaped = true;
+                self.at = self.at + 2;
+                continue;
+            }
+            self.at = self.at + 1;
+        }
+        if self.at >= len(self.raw) {
+            self.set_error("unterminated string", start);
+            return "";
+        }
+        let content_end = self.at;
+        self.at = self.at + 1;
+        if !escaped {
+            return slice(self.text, content_start, content_end);
+        }
+        return self.decode_escaped(content_start, content_end);
+    }
+
+    fn decode_escaped(&mut self, start: i64, end: i64) -> string {
+        var out: Vec[i64] = vec[];
+        var i = start;
+        while i < end {
+            let b = self.raw[i];
+            if b != 92 {
+                push(out, b);
+                i = i + 1;
+                continue;
+            }
+            i = i + 1;
+            if i >= end {
+                self.set_error("truncated escape", i);
+                return "";
+            }
+            let e = self.raw[i];
+            i = i + 1;
+            if e == 34 { push(out, 34); }
+            else if e == 92 { push(out, 92); }
+            else if e == 47 { push(out, 47); }
+            else if e == 98 { push(out, 8); }
+            else if e == 102 { push(out, 12); }
+            else if e == 110 { push(out, 10); }
+            else if e == 114 { push(out, 13); }
+            else if e == 116 { push(out, 9); }
+            else if e == 117 {
+                var scalar = self.read_hex4(i);
+                if self.failed { return ""; }
+                i = i + 4;
+                if scalar >= 55296 && scalar <= 56319 {
+                    if i + 6 <= end && self.raw[i] == 92 && self.raw[i + 1] == 117 {
+                        let low = self.read_hex4(i + 2);
+                        if self.failed { return ""; }
+                        if low < 56320 || low > 57343 {
+                            self.set_error("invalid low surrogate", i);
+                            return "";
+                        }
+                        scalar = 65536 + ((scalar - 55296) << 10) + (low - 56320);
+                        i = i + 6;
+                    } else {
+                        self.set_error("unpaired high surrogate", i);
+                        return "";
+                    }
+                } else if scalar >= 56320 && scalar <= 57343 {
+                    self.set_error("unpaired low surrogate", i);
+                    return "";
+                }
+                if scalar < 128 {
+                    push(out, scalar);
+                } else if scalar < 2048 {
+                    push(out, 192 | (scalar >> 6));
+                    push(out, 128 | (scalar &63));
+                } else if scalar < 65536 {
+                    push(out, 224 | (scalar >> 12));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
+                } else {
+                    push(out, 240 | (scalar >> 18));
+                    push(out, 128 | ((scalar >> 12) &63));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
+                }
+            } else {
+                self.set_error("invalid escape sequence", i);
+                return "";
+            }
+        }
+        return bytes_to_text(&out);
+    }
+
+    fn read_hex4(&mut self, at: i64) -> i64 {
+        var value = 0;
+        var i = 0;
+        while i < 4 {
+            if at + i >= len(self.raw) {
+                self.set_error("truncated \\u escape", at);
+                return 0;
+            }
+            let b = self.raw[at + i];
+            var digit = -1;
+            if b >= 48 && b <= 57 { digit = b - 48; }
+            else if b >= 65 && b <= 70 { digit = b - 55; }
+            else if b >= 97 && b <= 102 { digit = b - 87; }
+            if digit < 0 {
+                self.set_error("invalid hex digit in \\u escape", at + i);
+                return 0;
+            }
+            value = (value << 4) | digit;
+            i = i + 1;
+        }
+        return value;
+    }
+
+    fn parse_number(&mut self) -> f64 {
+        let start = self.at;
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if (b >= 48 && b <= 57) || b == 43 || b == 45 || b == 46 || b == 101 || b == 69 {
+                self.at = self.at + 1;
+            } else {
+                break;
+            }
+        }
+        let lexeme = slice(self.text, start, self.at);
+        match parse_float(lexeme) {
+            FloatResult::Ok(value) => { return value; }
+            FloatResult::Err(_) => {
+                self.set_error("invalid number", start);
+                return 0.0;
+            }
+        }
+    }
+
+    fn expect_literal(&mut self, word: &string) -> bool {
+        let size = len(word);
+        if self.at + size > len(self.raw) { return false; }
+        if slice(self.text, self.at, self.at + size) != word { return false; }
+        self.at = self.at + size;
+        return true;
+    }
+
+    fn add_node(&mut self, kind: i64, flag: bool, number: f64, text: &string, key: &string, parent: i64, position: i64) -> i64 {
+        let id = len(self.nodes);
+        push(self.nodes, JsonNode {
+            kind: kind,
+            flag: flag,
+            number: number,
+            text: slice(text, 0, len(text)),
+            key: slice(key, 0, len(key)),
+            parent: parent,
+            position: position,
+        });
+        return id;
+    }
+
+    fn skip_ws(&mut self) -> () {
+        while self.at < len(self.raw) {
+            let b = self.raw[self.at];
+            if b == 32 || b == 9 || b == 10 || b == 13 {
+                self.at = self.at + 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    fn peek(&self) -> i64 {
+        if self.at >= len(self.raw) { return -1; }
+        return self.raw[self.at];
+    }
+
+    fn set_error(&mut self, message: &string, offset: i64) -> () {
+        if self.failed { return; }
+        self.failed = true;
+        self.error = slice(message, 0, len(message));
+        self.error_offset = offset;
+    }
+}
+
+/// Serialize a node back to compact JSON text. Numbers keep their original
+/// lexeme, so a parse/write round trip preserves formatting inside numbers.
+#[stable]
+pub fn json_write(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return "null"; }
+    let kind = doc.nodes[node].kind;
+    if kind == 0 { return "null"; }
+    if kind == 1 {
+        if doc.nodes[node].flag { return "true"; }
+        return "false";
+    }
+    if kind == 2 {
+        return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+    }
+    if kind == 3 {
+        return json_quote(json_text(doc, node));
+    }
+    let count = json_count(doc, node);
+    var i = 0;
+    if kind == 4 {
+        var array = "[";
+        while i < count {
+            if i > 0 { array += ","; }
+            array += json_write(doc, json_child(doc, node, i));
+            i = i + 1;
+        }
+        return array + "]";
+    }
+    var object = "{";
+    while i < count {
+        if i > 0 { object += ","; }
+        let child = json_child(doc, node, i);
+        object += json_quote(json_key(doc, child));
+        object += ":";
+        object += json_write(doc, child);
+        i = i + 1;
+    }
+    return object + "}";
+}
+
+/// Quote and escape one string as a JSON string literal.
+#[stable]
+pub fn json_quote(text: &string) -> string {
+    let raw = bytes(text);
+    let quote = to_string(34 as u32 as char);
+    var out = to_string(34 as u32 as char);
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 34 { out += json_escaped(quote); }
+        else if b == 92 { out += json_escaped(to_string(92 as u32 as char)); }
+        else if b == 10 { out += json_escaped("n"); }
+        else if b == 13 { out += json_escaped("r"); }
+        else if b == 9 { out += json_escaped("t"); }
+        else if b == 8 { out += json_escaped("b"); }
+        else if b == 12 { out += json_escaped("f"); }
+        else if b < 32 {
+            out += json_escaped("u00" + json_hex_digit(b >> 4) + json_hex_digit(b &15));
+        } else {
+            let end = utf8_next_boundary(&raw, i);
+            out += to_string(slice(text, i, end));
+            i = end;
+            continue;
+        }
+        i = i + 1;
+    }
+    return out + quote;
+}
+
+fn json_escaped(body: &string) -> string {
+    return to_string(92 as u32 as char) + body;
+}
+
+fn json_hex_digit(value: i64) -> string {
+    return slice("0123456789abcdef", value, value + 1);
+}
+
+// Decode the byte vector this file builds into a string. The vector holds a
+// well-formed UTF-8 sequence produced by the escape decoder above, so each
+// lead byte names a width the decoder itself wrote.
+fn bytes_to_text(data: &Vec[i64]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(data) {
+        let b = data[i];
+        var scalar = 0;
+        var width = 1;
+        if b < 128 {
+            scalar = b;
+        } else if b < 224 {
+            scalar = ((b &31) << 6) | (data[i + 1] &63);
+            width = 2;
+        } else if b < 240 {
+            scalar = ((b &15) << 12) | ((data[i + 1] &63) << 6) | (data[i + 2] &63);
+            width = 3;
+        } else {
+            scalar = ((b &7) << 18) | ((data[i + 1] &63) << 12) | ((data[i + 2] &63) << 6) | (data[i + 3] &63);
+            width = 4;
+        }
+        out += to_string(scalar as u32 as char);
+        i = i + width;
+    }
+    return out;
+}
