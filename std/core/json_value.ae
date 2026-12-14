@@ -356,16 +356,16 @@ impl JsonDoc {
                     push(out, scalar);
                 } else if scalar < 2048 {
                     push(out, 192 | (scalar >> 6));
-                    push(out, 128 | (scalar & 63));
+                    push(out, 128 | (scalar &63));
                 } else if scalar < 65536 {
                     push(out, 224 | (scalar >> 12));
-                    push(out, 128 | ((scalar >> 6) & 63));
-                    push(out, 128 | (scalar & 63));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
                 } else {
                     push(out, 240 | (scalar >> 18));
-                    push(out, 128 | ((scalar >> 12) & 63));
-                    push(out, 128 | ((scalar >> 6) & 63));
-                    push(out, 128 | (scalar & 63));
+                    push(out, 128 | ((scalar >> 12) &63));
+                    push(out, 128 | ((scalar >> 6) &63));
+                    push(out, 128 | (scalar &63));
                 }
             } else {
                 self.set_error("invalid escape sequence", i);
@@ -522,7 +522,7 @@ pub fn json_quote(text: &string) -> string {
         else if b == 8 { out += json_escaped("b"); }
         else if b == 12 { out += json_escaped("f"); }
         else if b < 32 {
-            out += json_escaped("u00" + json_hex_digit(b >> 4) + json_hex_digit(b & 15));
+            out += json_escaped("u00" + json_hex_digit(b >> 4) + json_hex_digit(b &15));
         } else {
             let end = utf8_next_boundary(&raw, i);
             out += to_string(slice(text, i, end));

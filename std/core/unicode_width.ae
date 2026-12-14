@@ -23,12 +23,12 @@ pub fn unicode_scalar(raw: &vec, at: i64) -> i64 {
     let width = utf8_sequence_length(lead);
     if width < 2 || at + width > len(raw) { return 0; }
     if width == 2 {
-        return ((lead & 31) << 6) | (raw[at + 1] & 63);
+        return ((lead &31) << 6) | (raw[at + 1] &63);
     }
     if width == 3 {
-        return ((lead & 15) << 12) | ((raw[at + 1] & 63) << 6) | (raw[at + 2] & 63);
+        return ((lead &15) << 12) | ((raw[at + 1] &63) << 6) | (raw[at + 2] &63);
     }
-    return ((lead & 7) << 18) | ((raw[at + 1] & 63) << 12) | ((raw[at + 2] & 63) << 6) | (raw[at + 3] & 63);
+    return ((lead &7) << 18) | ((raw[at + 1] &63) << 12) | ((raw[at + 2] &63) << 6) | (raw[at + 3] &63);
 }
 
 /// Whether the code point is a combining mark, a format control or another
