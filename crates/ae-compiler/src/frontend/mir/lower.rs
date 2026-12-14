@@ -513,6 +513,8 @@ fn expr_intrinsic(expr: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut Mi
         Expr::F64VecNew(..) => ("f64vec_new", vec![]),
         Expr::TermRawOn(..) => ("term_raw_on", vec![]),
         Expr::TermRawOff(..) => ("term_raw_off", vec![]),
+        Expr::TermCols(..) => ("term_cols", Vec::new()),
+        Expr::TermRows(..) => ("term_rows", Vec::new()),
         Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![lower_operand(timeout, bindings, lowering)]),
         Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![lower_operand(command, bindings, lowering)]),
         Expr::ProcRead(handle, which, limit, ..) => ("proc_read", vec![lower_operand(handle, bindings, lowering), lower_operand(which, bindings, lowering), lower_operand(limit, bindings, lowering)]),
