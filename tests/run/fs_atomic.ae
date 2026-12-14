@@ -1,0 +1,29 @@
+use "std/std/fs.ae";
+use "std/std/fs_atomic.ae";
+
+fn main() {
+    let dir = ".ae-atomic-test-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let path = child(dir, "note.txt");
+    match write_atomic(path, "first") {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    match read_text(path) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+    match write_atomic(path, "second") {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    match read_text(path) {
+        ReadResult::Ok(value) => { print(value); }
+        ReadResult::Err(reason) => { print(reason); }
+    }
+    let _cleanup_file = remove(path);
+    let _cleanup_dir = rmdir(dir);
+}
