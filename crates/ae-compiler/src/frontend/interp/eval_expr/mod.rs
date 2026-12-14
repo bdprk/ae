@@ -187,6 +187,8 @@ pub(super) fn eval_expr(
         | Expr::TermCols(..)
         | Expr::TermRows(..)
         | Expr::ProcSpawn(..)
+        | Expr::ProcSpawnPty(..)
+        | Expr::ProcPtyResize(..)
         | Expr::ProcRead(..)
         | Expr::ProcWrite(..)
         | Expr::ProcWait(..)

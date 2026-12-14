@@ -256,6 +256,18 @@ pub(super) fn emit(
             let call = format!("ae_proc_spawn({command}, (size_t){line}, (size_t){column})");
             finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
         }
+        "proc_spawn_pty" => {
+            let command = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let call = format!("ae_proc_spawn_pty({command}, (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "proc_pty_resize" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let rows = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let cols = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_proc_pty_resize((int64_t)({handle}), (int64_t)({rows}), (int64_t)({cols}), (size_t){line}, (size_t){column})"))
+        }
         "proc_read" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let which = arg_exprs.get(1).map(String::as_str).unwrap_or("0");

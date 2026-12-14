@@ -3785,6 +3785,7 @@ typedef struct ae_proc_stream {
 
 typedef struct ae_proc_slot {
     int used;
+    int pty;
     pid_t pid;
     int stdin_fd;
     ae_proc_stream out;
@@ -3930,6 +3931,100 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
 #endif
 }
 
+static inline int64_t ae_proc_spawn_pty(ae_str command, size_t line, size_t column) {
+#ifndef _WIN32
+    int index = -1;
+    for (int i = 0; i < AE_PROC_MAX_SLOTS; i++) {
+        if (!ae_proc_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) ae_fail_at("proc_spawn_pty: too many running processes", line, column);
+    const int master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0) ae_fail_at("proc_spawn_pty: cannot open a pty", line, column);
+    if (grantpt(master) != 0 || unlockpt(master) != 0) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: cannot grant the pty", line, column);
+    }
+    const char *slave_name = ptsname(master);
+    if (!slave_name) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: no slave name", line, column);
+    }
+    struct winsize size;
+    size.ws_row = 24;
+    size.ws_col = 80;
+    size.ws_xpixel = 0;
+    size.ws_ypixel = 0;
+    (void)ioctl(master, TIOCSWINSZ, &size);
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: fork failed", line, column);
+    }
+    if (pid == 0) {
+        (void)setsid();
+        const int slave = open(slave_name, O_RDWR);
+        if (slave < 0) _exit(127);
+        (void)ioctl(slave, TIOCSCTTY, 0);
+        (void)dup2(slave, 0);
+        (void)dup2(slave, 1);
+        (void)dup2(slave, 2);
+        if (slave > 2) close(slave);
+        close(master);
+        (void)setpgid(0, 0);
+        execl("/bin/sh", "sh", "-c", command.ptr, (char *)NULL);
+        _exit(127);
+    }
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    memset(slot, 0, sizeof *slot);
+    slot->used = 1;
+    slot->pid = pid;
+    slot->pty = 1;
+    slot->stdin_fd = -1;
+    slot->status = -1;
+    slot->out.fd = master;
+    slot->err.fd = -1;
+    slot->err.eof = 1;
+    if (mtx_init(&slot->out.lock, mtx_plain) != thrd_success || cnd_init(&slot->out.cond) != thrd_success
+        || mtx_init(&slot->err.lock, mtx_plain) != thrd_success || cnd_init(&slot->err.cond) != thrd_success) {
+        close(master);
+        (void)kill(-pid, SIGKILL);
+        memset(slot, 0, sizeof *slot);
+        ae_fail_at("proc_spawn_pty: cannot initialize the reader locks", line, column);
+    }
+    slot->out_thread_valid = thrd_create(&slot->out_thread, ae_proc_reader, &slot->out) == thrd_success;
+    if (!slot->out_thread_valid) {
+        close(slot->out.fd);
+        slot->out.fd = -1;
+        slot->out.eof = 1;
+    }
+    return (int64_t)(index + 1);
+#else
+    (void)command;
+    ae_fail_at("proc_spawn_pty is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_proc_pty_resize(int64_t handle, int64_t rows, int64_t cols, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_pty_resize on a closed handle", line, column);
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (!slot->pty) ae_fail_at("proc_pty_resize on a pipe session", line, column);
+    if (rows <= 0 || cols <= 0) ae_fail_at("proc_pty_resize expects positive rows and columns", line, column);
+    struct winsize size;
+    size.ws_row = (unsigned short)rows;
+    size.ws_col = (unsigned short)cols;
+    size.ws_xpixel = 0;
+    size.ws_ypixel = 0;
+    return ioctl(slot->out.fd, TIOCSWINSZ, &size) == 0 ? 1 : 0;
+#else
+    (void)handle; (void)rows; (void)cols;
+    ae_fail_at("proc_pty_resize is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
 static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, size_t line, size_t column) {
 #ifndef _WIN32
     const int index = ae_proc_slot_of(handle);
@@ -3968,10 +4063,11 @@ static inline int64_t ae_proc_write(int64_t handle, ae_str data, size_t line, si
     const int index = ae_proc_slot_of(handle);
     if (index < 0) ae_fail_at("proc_write on a closed handle", line, column);
     ae_proc_slot *slot = &ae_proc_slots[index];
-    if (slot->stdin_fd < 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
+    const int target = slot->pty ? slot->out.fd : slot->stdin_fd;
+    if (target < 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
     size_t written = 0;
     while (written < (size_t)data.len) {
-        const ssize_t step = write(slot->stdin_fd, data.ptr + written, (size_t)data.len - written);
+        const ssize_t step = write(target, data.ptr + written, (size_t)data.len - written);
         if (step <= 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
         written += (size_t)step;
     }

@@ -352,6 +352,23 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if c.owned { drop_owned_temp(out, &c, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::ProcSpawnPty(command, line, col) => {
+            let c = emit_expr(command, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_spawn_pty(AE_VIEW({}), {line}, {col});
+", c.text));
+            if c.owned { drop_owned_temp(out, &c, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcPtyResize(handle, rows, cols, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let r = emit_expr(rows, out, next, false, ctx);
+            let c = emit_expr(cols, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_pty_resize({}, {}, {}, {line}, {col});
+", h.text, r.text, c.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::ProcRead(handle, which, limit, line, col) => {
             let h = emit_expr(handle, out, next, false, ctx);
             let w = emit_expr(which, out, next, false, ctx);

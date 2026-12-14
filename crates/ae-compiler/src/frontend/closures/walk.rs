@@ -166,7 +166,7 @@ fn walk_expr(expr: &Expr, used: &mut std::collections::HashSet<usize>, mutated: 
         Expr::MapInc(place, key, delta, ..) => { record_place(place, used, mutated); walk_expr(key, used, mutated); walk_expr(delta, used, mutated); }
         Expr::MapKeys(place, ..) | Expr::MapValues(place, ..) => { used.insert(place.slot()); }
         Expr::Binary(a, _, b, ..) | Expr::StrEq(a, b, _) | Expr::Contains(a, b, ..) | Expr::Split(a, b, ..) | Expr::WriteFile(a, b, ..) | Expr::Slice(a, b, ..) | Expr::TryWriteFile(a, b, ..) | Expr::TryCopyFile(a, b, ..) | Expr::TryRenamePath(a, b, ..) | Expr::PathJoin(a, b, ..) | Expr::StartsWith(a, b) | Expr::EndsWith(a, b) | Expr::CountLinesWith(a, b, ..) | Expr::Utf8Prefix(a, b, ..) | Expr::Find(a, b, ..) | Expr::JsonGet(a, b, ..) | Expr::JsonInt(a, b, ..) | Expr::JsonBool(a, b, ..) | Expr::JsonLen(a, b, ..) | Expr::JsonHas(a, b, ..) | Expr::TcpConnect(a, b, ..) | Expr::TcpSend(a, b, ..) | Expr::TcpRecv(a, b, ..) | Expr::TcpRecvExact(a, b, ..) | Expr::TlsConnect(a, b, ..) | Expr::TlsSend(a, b, ..) | Expr::TlsRecv(a, b, ..) | Expr::ProcWrite(a, b, ..) | Expr::TrySymlink(a, b, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); }
-        Expr::ProcRead(a, b, c, ..) | Expr::LockFile(a, b, c, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); walk_expr(c, used, mutated); }
+        Expr::ProcRead(a, b, c, ..) | Expr::LockFile(a, b, c, ..) | Expr::ProcPtyResize(a, b, c, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); walk_expr(c, used, mutated); }
         Expr::UnlockFile(a, ..) => { walk_expr(a, used, mutated); }
         Expr::TcpRecvTimeout(a, b, c, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); walk_expr(c, used, mutated); }
         Expr::UdpSendTo(a, b, c, d, ..) => { walk_expr(a, used, mutated); walk_expr(b, used, mutated); walk_expr(c, used, mutated); walk_expr(d, used, mutated); }
@@ -217,7 +217,7 @@ fn walk_expr(expr: &Expr, used: &mut std::collections::HashSet<usize>, mutated: 
         Expr::ExecRun(ex) | Expr::PoolNew(ex) | Expr::PoolJoin(ex) => walk_expr(ex, used, mutated),
         Expr::AtomicAdd(handle, value) => { walk_expr(handle, used, mutated); walk_expr(value, used, mutated); }
         Expr::AtomicCas(handle, expect, new) => { walk_expr(handle, used, mutated); walk_expr(expect, used, mutated); walk_expr(new, used, mutated); }
-        Expr::Number(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::StrLit(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..) | Expr::ProcSpawn(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::MapNew(..) => {}
+        Expr::Number(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::StrLit(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..) | Expr::ProcSpawn(..) | Expr::ProcSpawnPty(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::MapNew(..) => {}
     }
 }
 

@@ -191,7 +191,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let separator = walk_expr(sep, moved);
             base.or(separator)
         }
-        Expr::ProcRead(a, b, c, ..) | Expr::LockFile(a, b, c, ..) => {
+        Expr::ProcRead(a, b, c, ..) | Expr::LockFile(a, b, c, ..) | Expr::ProcPtyResize(a, b, c, ..) => {
             let first = walk_expr(a, moved);
             let second = walk_expr(b, moved);
             let third = walk_expr(c, moved);
@@ -278,7 +278,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let args_result = moved.read(*vid);
             program_result.or(args_result)
         }
-        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..) | Expr::ProcSpawn(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
+        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..) | Expr::ProcSpawn(..) | Expr::ProcSpawnPty(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
         // Literals and constants own nothing and reference nothing.
         Expr::Number(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::StrLit(..) => None,
     }
