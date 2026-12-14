@@ -242,6 +242,15 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target,
                 &format!("ae_tls_close((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        "term_raw_on" => finish_value(out, body, types, destination, target,
+            &format!("ae_term_raw_on((size_t){line}, (size_t){column})")),
+        "term_raw_off" => finish_value(out, body, types, destination, target,
+            &format!("ae_term_raw_off((size_t){line}, (size_t){column})")),
+        "term_read_key" => {
+            let timeout = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_term_read_key((int64_t)({timeout}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_port" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,

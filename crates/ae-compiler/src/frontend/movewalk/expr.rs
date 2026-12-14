@@ -185,7 +185,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let index_result = walk_expr(index, moved);
             base_result.or(index_result)
         }
-        Expr::Len(a, ..) | Expr::Neg(a, ..) | Expr::Not(a) | Expr::TcpListen(a, ..) | Expr::TcpAccept(a, ..) | Expr::TcpShutdownWrite(a, ..) | Expr::TcpClose(a, ..) | Expr::TlsClose(a, ..) | Expr::TcpPort(a, ..) | Expr::TcpRecvQueued(a, ..) | Expr::UdpBind(a, ..) | Expr::UdpPort(a, ..) | Expr::ReadFile(a, ..) | Expr::Bytes(a, ..) | Expr::ReadFileBytes(a, ..) | Expr::Trim(a, ..) | Expr::Lines(a, ..) | Expr::Utf8Len(a, ..) | Expr::ToString(a, ..) | Expr::FloatToString(a, ..) | Expr::ToF64(a, ..) | Expr::ParseInt(a, ..) | Expr::ParseF64(a, ..) | Expr::TryReadFile(a, ..) | Expr::TryListDir(a, ..) | Expr::PathExists(a, ..) | Expr::PathIsDir(a, ..) | Expr::PathName(a, ..) | Expr::PathParent(a, ..) | Expr::TryFileInfo(a, ..) | Expr::TryRemoveFile(a, ..) | Expr::TryRemoveDir(a, ..) | Expr::TryCreateDir(a, ..) | Expr::SetCwd(a, ..) | Expr::Env(a, ..) | Expr::ToI64(a, ..) => walk_expr(a, moved),
+        Expr::Len(a, ..) | Expr::TermReadKey(a, ..) | Expr::Neg(a, ..) | Expr::Not(a) | Expr::TcpListen(a, ..) | Expr::TcpAccept(a, ..) | Expr::TcpShutdownWrite(a, ..) | Expr::TcpClose(a, ..) | Expr::TlsClose(a, ..) | Expr::TcpPort(a, ..) | Expr::TcpRecvQueued(a, ..) | Expr::UdpBind(a, ..) | Expr::UdpPort(a, ..) | Expr::ReadFile(a, ..) | Expr::Bytes(a, ..) | Expr::ReadFileBytes(a, ..) | Expr::Trim(a, ..) | Expr::Lines(a, ..) | Expr::Utf8Len(a, ..) | Expr::ToString(a, ..) | Expr::FloatToString(a, ..) | Expr::ToF64(a, ..) | Expr::ParseInt(a, ..) | Expr::ParseF64(a, ..) | Expr::TryReadFile(a, ..) | Expr::TryListDir(a, ..) | Expr::PathExists(a, ..) | Expr::PathIsDir(a, ..) | Expr::PathName(a, ..) | Expr::PathParent(a, ..) | Expr::TryFileInfo(a, ..) | Expr::TryRemoveFile(a, ..) | Expr::TryRemoveDir(a, ..) | Expr::TryCreateDir(a, ..) | Expr::SetCwd(a, ..) | Expr::Env(a, ..) | Expr::ToI64(a, ..) => walk_expr(a, moved),
         Expr::Tokens(id, _, sep, ..) => {
             let base = moved.read(*id);
             let separator = walk_expr(sep, moved);
@@ -272,7 +272,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let args_result = moved.read(*vid);
             program_result.or(args_result)
         }
-        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
+        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
         // Literals and constants own nothing and reference nothing.
         Expr::Number(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::StrLit(..) => None,
     }

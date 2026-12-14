@@ -32,6 +32,7 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     // Effectful value builtins: each reads its arguments and returns a value
     // (plain, or a prelude result enum the caller must handle).
     "read_file", "read_file_bytes", "try_read_file_bytes", "write_file", "now_ms", "now_s", "args", "read_stdin", "cwd", "env",
+    "term_raw_on", "term_raw_off", "term_read_key",
     "try_read_file", "try_write_file", "try_append_file", "try_list_dir", "try_file_info",
     "try_copy_file", "try_rename_path", "try_remove_file", "try_remove_dir", "try_create_dir",
     "set_cwd", "path_join", "path_name", "path_parent", "path_exists", "path_is_dir",

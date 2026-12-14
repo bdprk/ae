@@ -18,6 +18,8 @@ impl PureMirBuilder<'_> {
             | Expr::TcpShutdownWrite(_, line, column)
             | Expr::TcpClose(_, line, column)
             | Expr::TlsClose(_, line, column)
+            | Expr::TermRawOn(line, column)
+            | Expr::TermRawOff(line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
             | Expr::UdpPort(_, line, column)
@@ -29,6 +31,7 @@ impl PureMirBuilder<'_> {
             | Expr::TlsConnect(_, _, line, column)
             | Expr::TlsSend(_, _, line, column)
             | Expr::TlsRecv(_, _, line, column)
+            | Expr::TermReadKey(_, line, column)
             | Expr::TcpSetNonblocking(_, _, line, column)
             | Expr::TcpWaitRead(_, _, line, column)
             | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
@@ -210,6 +213,9 @@ impl PureMirBuilder<'_> {
                 vec![self.lower_operand(handle), self.lower_operand(limit)],
             ),
             Expr::TlsClose(handle, ..) => ("tls_close", vec![self.lower_operand(handle)]),
+            Expr::TermRawOn(..) => ("term_raw_on", Vec::new()),
+            Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
+            Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
                 "tcp_recv_timeout",
                 vec![

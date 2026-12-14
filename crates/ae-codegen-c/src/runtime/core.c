@@ -3424,6 +3424,121 @@ static inline int64_t ae_net_tcp_os_recvfrom(ae_net_tcp_socket fd, char *data, i
     return (int64_t)recvfrom(fd, data, (size_t)len, 0, NULL, NULL);
 #endif
 }
+// Terminal raw mode and single-key reads. Windows flips the console mode
+// bits and enables virtual-terminal input/output; Linux uses termios. A read
+// returns the bytes that arrived (one key, or a whole escape sequence), or an
+// empty string on timeout and end of input.
+#define AE_TERM_STDIN 0xFFFFFFF6u
+#define AE_TERM_STDOUT 0xFFFFFFF5u
+
+#ifdef _WIN32
+extern void *GetStdHandle(unsigned long which);
+extern int GetConsoleMode(void *handle, unsigned long *mode);
+extern int SetConsoleMode(void *handle, unsigned long mode);
+extern unsigned long WaitForSingleObject(void *handle, unsigned long ms);
+extern int ReadFile(void *handle, void *buffer, unsigned long bytes, unsigned long *read, void *overlapped);
+static unsigned long ae_term_saved_mode = 0;
+static unsigned long ae_term_saved_out_mode = 0;
+static int ae_term_raw_active = 0;
+#else
+#include <termios.h>
+#include <sys/select.h>
+static struct termios ae_term_saved_termios;
+static int ae_term_raw_active = 0;
+#endif
+
+static inline int64_t ae_term_raw_on(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    void *input = GetStdHandle(AE_TERM_STDIN);
+    unsigned long mode = 0;
+    if (!GetConsoleMode(input, &mode)) return 0;
+    if (!ae_term_raw_active) ae_term_saved_mode = mode;
+    unsigned long raw = mode & ~(0x0001u | 0x0002u | 0x0004u);
+    raw |= 0x0200u; // ENABLE_VIRTUAL_TERMINAL_INPUT
+    if (!SetConsoleMode(input, raw)) return 0;
+    void *output = GetStdHandle(AE_TERM_STDOUT);
+    unsigned long out_mode = 0;
+    if (GetConsoleMode(output, &out_mode)) {
+        if (!ae_term_raw_active) ae_term_saved_out_mode = out_mode;
+        (void)SetConsoleMode(output, out_mode | 0x0004u); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
+    }
+    ae_term_raw_active = 1;
+    return 1;
+#else
+    struct termios saved;
+    if (tcgetattr(0, &saved) != 0) return 0;
+    if (!ae_term_raw_active) ae_term_saved_termios = saved;
+    struct termios raw = saved;
+    raw.c_lflag &= (tcflag_t)~(ICANON | ECHO);
+    raw.c_iflag &= (tcflag_t)~(IXON | ICRNL);
+    raw.c_cc[VMIN] = 1;
+    raw.c_cc[VTIME] = 0;
+    if (tcsetattr(0, TCSANOW, &raw) != 0) return 0;
+    ae_term_raw_active = 1;
+    return 1;
+#endif
+}
+
+static inline int64_t ae_term_raw_off(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    if (!ae_term_raw_active) return 0;
+    void *input = GetStdHandle(AE_TERM_STDIN);
+    (void)SetConsoleMode(input, ae_term_saved_mode);
+    if (ae_term_saved_out_mode) {
+        void *output = GetStdHandle(AE_TERM_STDOUT);
+        (void)SetConsoleMode(output, ae_term_saved_out_mode);
+    }
+    ae_term_raw_active = 0;
+    return 1;
+#else
+    if (!ae_term_raw_active) return 0;
+    (void)tcsetattr(0, TCSANOW, &ae_term_saved_termios);
+    ae_term_raw_active = 0;
+    return 1;
+#endif
+}
+
+static inline ae_str ae_term_read_key(int64_t timeout_ms, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+    char buffer[64];
+#ifdef _WIN32
+    void *input = GetStdHandle(AE_TERM_STDIN);
+    const unsigned long wait = timeout_ms < 0 ? 0xFFFFFFFFu : (unsigned long)timeout_ms;
+    if (WaitForSingleObject(input, wait) != 0) return ae_str_from_parts("", 0, false);
+    unsigned long got = 0;
+    if (!ReadFile(input, buffer, (unsigned long)sizeof buffer, &got, NULL) || got == 0) {
+        return ae_str_from_parts("", 0, false);
+    }
+    char *out = (char *)ae_alloc_try((size_t)got);
+    if (!out) ae_trap("out of memory");
+    memcpy(out, buffer, (size_t)got);
+    return ae_str_from_parts(out, (int64_t)got, true);
+#else
+    fd_set set;
+    FD_ZERO(&set);
+    FD_SET(0, &set);
+    struct timeval limit;
+    struct timeval *limit_ptr = NULL;
+    if (timeout_ms >= 0) {
+        limit.tv_sec = (time_t)(timeout_ms / 1000);
+        limit.tv_usec = (suseconds_t)((timeout_ms % 1000) * 1000);
+        limit_ptr = &limit;
+    }
+    if (select(1, &set, NULL, NULL, limit_ptr) <= 0) return ae_str_from_parts("", 0, false);
+    const ssize_t got = read(0, buffer, sizeof buffer);
+    if (got <= 0) return ae_str_from_parts("", 0, false);
+    char *out = (char *)ae_alloc_try((size_t)got);
+    if (!out) ae_trap("out of memory");
+    memcpy(out, buffer, (size_t)got);
+    return ae_str_from_parts(out, (int64_t)got, true);
+#endif
+}
+
 static inline int64_t ae_net_udp_bind(int64_t port, size_t line, size_t column) {
     if (port < 0 || port > 65535) ae_fail_at("udp_bind expects a port in 0..65535", line, column);
     const ae_net_tcp_socket fd = ae_net_tcp_os_socket_kind(2, line, column);
