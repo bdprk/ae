@@ -17,6 +17,7 @@ impl PureMirBuilder<'_> {
             | Expr::TcpAccept(_, line, column)
             | Expr::TcpShutdownWrite(_, line, column)
             | Expr::TcpClose(_, line, column)
+            | Expr::TlsClose(_, line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
             | Expr::UdpPort(_, line, column)
@@ -25,6 +26,9 @@ impl PureMirBuilder<'_> {
             | Expr::TcpSend(_, _, line, column)
             | Expr::TcpRecv(_, _, line, column)
             | Expr::TcpRecvExact(_, _, line, column)
+            | Expr::TlsConnect(_, _, line, column)
+            | Expr::TlsSend(_, _, line, column)
+            | Expr::TlsRecv(_, _, line, column)
             | Expr::TcpSetNonblocking(_, _, line, column)
             | Expr::TcpWaitRead(_, _, line, column)
             | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
@@ -193,6 +197,19 @@ impl PureMirBuilder<'_> {
                 "tcp_recv_exact",
                 vec![self.lower_operand(handle), self.lower_operand(limit)],
             ),
+            Expr::TlsConnect(host, port, ..) => (
+                "tls_connect",
+                vec![self.lower_operand(host), self.lower_operand(port)],
+            ),
+            Expr::TlsSend(handle, data, ..) => (
+                "tls_send",
+                vec![self.lower_operand(handle), self.lower_operand(data)],
+            ),
+            Expr::TlsRecv(handle, limit, ..) => (
+                "tls_recv",
+                vec![self.lower_operand(handle), self.lower_operand(limit)],
+            ),
+            Expr::TlsClose(handle, ..) => ("tls_close", vec![self.lower_operand(handle)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
                 "tcp_recv_timeout",
                 vec![

@@ -219,6 +219,29 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target,
                 &format!("ae_net_tcp_close((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        "tls_connect" => {
+            let host = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let port = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_tls_connect({host}, (int64_t)({port}), (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "tls_send" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let data = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_tls_send((int64_t)({handle}), {data}, (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "tls_recv" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let limit = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_tls_recv((int64_t)({handle}), (int64_t)({limit}), (size_t){line}, (size_t){column})"))
+        }
+        "tls_close" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_tls_close((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_port" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,

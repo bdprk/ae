@@ -66,6 +66,7 @@ pub(super) fn emit_intrinsic(
         "tcp_listen" | "tcp_accept" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_recv_exact"
         | "tcp_recv_timeout" | "tcp_accept_timeout" | "tcp_set_nonblocking" | "tcp_wait_read"
         | "tcp_try_recv" | "tcp_shutdown_write" | "tcp_close" | "tcp_port" | "tcp_recv_queued"
+        | "tls_connect" | "tls_send" | "tls_recv" | "tls_close"
         | "udp_bind" | "udp_port" | "udp_send_to" | "udp_recv_from" | "udp_recv_timeout" | "now_s"
         | "now_ms" | "env" | "cwd" => os::emit(call, types, out),
         "atomic_new" | "atomic_load" | "atomic_add" | "atomic_cas" | "atomic_store" | "chan_new"
