@@ -162,14 +162,22 @@ impl<'a> Parser<'a> {
         }
         self.seek_scalar_offset(statement.range.end);
         self.check_return_type(ty, Some(&value.range))?;
-        Ok(match field_move {
+        let returned = match field_move {
             Some(field_move) => Statement::ReturnField {
                 value: lowered,
                 field_move,
                 frees: self.live_owned(),
             },
             None => Statement::Return(lowered, self.live_owned()),
-        })
+        };
+        // The return path exits the function, so the move it records only
+        // shapes this statement's frees list. Restoring the flag keeps a
+        // later statement on another path (`if bad { return doc; } use(doc)`)
+        // from seeing a move that never reaches it.
+        if let Statement::Return(Expr::Variable(slot, ..), _) = &returned {
+            self.legacy_borrow.moved.remove(slot);
+        }
+        Ok(returned)
     }
 
     pub(super) fn lower_if_statement(
