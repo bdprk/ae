@@ -239,6 +239,61 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::TcpSend(Box::new(handle), Box::new(data), line, column), Type::Int(IntTy::I64)))
                 }
+                "tls_connect" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (host, host_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(host_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tls_connect expects a string host"));
+                    }
+                    let (port, port_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if port_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tls_connect expects an i64 port"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TlsConnect(Box::new(host), Box::new(port), line, column), Type::Int(IntTy::I64)))
+                }
+                "tls_send" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tls_send expects an i64 handle"));
+                    }
+                    let (data, data_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if !matches!(data_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tls_send expects a string or string view"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TlsSend(Box::new(handle), Box::new(data), line, column), Type::Int(IntTy::I64)))
+                }
+                "tls_recv" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tls_recv expects an i64 handle"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("tls_recv expects an i64 limit"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TlsRecv(Box::new(handle), Box::new(limit), line, column), Type::String))
+                }
+                "tls_close" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("tls_close expects an i64 handle"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TlsClose(Box::new(handle), line, column), Type::Int(IntTy::I64)))
+                }
                 "tcp_recv" | "tcp_recv_exact" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

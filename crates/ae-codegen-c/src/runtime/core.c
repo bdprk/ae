@@ -2835,6 +2835,568 @@ static inline int64_t ae_net_tcp_recv_queued(int64_t handle, size_t line, size_t
     return (int64_t)available;
 #endif
 }
+// TLS client sessions. Linux loads OpenSSL at run time (no link flag);
+// Windows loads SChannel from secur32.dll. A missing provider fails closed.
+typedef struct ae_tls_slot {
+    void *ssl;
+    void *ctx;
+    int fd;
+    int used;
+#ifdef _WIN32
+    // SChannel handles are two pointer-sized words; uintptr_t keeps the
+    // storage aligned for the casts the SSPI calls take.
+    uintptr_t cred[2];
+    uintptr_t ctxt[2];
+    int have_cred;
+    int have_ctxt;
+    unsigned long header_size;
+    unsigned long trailer_size;
+    unsigned long max_message;
+    unsigned char *in;
+    unsigned long in_len;
+    unsigned long in_cap;
+    unsigned char *pending;
+    unsigned long pending_len;
+    unsigned long pending_pos;
+    unsigned long pending_cap;
+#endif
+} ae_tls_slot;
+
+#define AE_TLS_MAX_SLOTS 64
+static ae_tls_slot ae_tls_slots[AE_TLS_MAX_SLOTS];
+
+#ifndef _WIN32
+#include <dlfcn.h>
+
+typedef struct ae_tls_api {
+    void *ssl_lib;
+    void *crypto_lib;
+    void *(*tls_client_method)(void);
+    void *(*ssl_ctx_new)(void *);
+    void (*ssl_ctx_free)(void *);
+    int (*ssl_ctx_set_default_verify_paths)(void *);
+    void (*ssl_ctx_set_verify)(void *, int, void *);
+    void *(*ssl_new)(void *);
+    void (*ssl_free)(void *);
+    int (*ssl_set_fd)(void *, int);
+    int (*ssl_connect)(void *);
+    int (*ssl_write)(void *, const void *, int);
+    int (*ssl_read)(void *, void *, int);
+    int (*ssl_get_error)(const void *, int);
+    int (*ssl_shutdown)(void *);
+    int (*ssl_ctrl)(void *, int, long, void *);
+    unsigned long (*err_get_error)(void);
+    char *(*err_error_string_n)(unsigned long, char *, size_t);
+} ae_tls_api;
+
+static ae_tls_api ae_tls;
+static int ae_tls_state = 0;
+
+static int ae_tls_load(void) {
+    if (ae_tls_state != 0) return ae_tls_state == 1;
+    ae_tls_state = 2;
+    ae_tls.ssl_lib = dlopen("libssl.so.3", RTLD_NOW);
+    if (!ae_tls.ssl_lib) ae_tls.ssl_lib = dlopen("libssl.so", RTLD_NOW);
+    if (!ae_tls.ssl_lib) return 0;
+    ae_tls.crypto_lib = dlopen("libcrypto.so.3", RTLD_NOW);
+    if (!ae_tls.crypto_lib) ae_tls.crypto_lib = dlopen("libcrypto.so", RTLD_NOW);
+    if (!ae_tls.crypto_lib) return 0;
+#define AE_TLS_RESOLVE(field, library, symbol) do { \
+        void *resolved = dlsym(ae_tls.library, symbol); \
+        if (!resolved) return 0; \
+        memcpy(&ae_tls.field, &resolved, sizeof resolved); \
+    } while (0)
+    AE_TLS_RESOLVE(tls_client_method, ssl_lib, "TLS_client_method");
+    AE_TLS_RESOLVE(ssl_ctx_new, ssl_lib, "SSL_CTX_new");
+    AE_TLS_RESOLVE(ssl_ctx_free, ssl_lib, "SSL_CTX_free");
+    AE_TLS_RESOLVE(ssl_ctx_set_default_verify_paths, ssl_lib, "SSL_CTX_set_default_verify_paths");
+    AE_TLS_RESOLVE(ssl_ctx_set_verify, ssl_lib, "SSL_CTX_set_verify");
+    AE_TLS_RESOLVE(ssl_new, ssl_lib, "SSL_new");
+    AE_TLS_RESOLVE(ssl_free, ssl_lib, "SSL_free");
+    AE_TLS_RESOLVE(ssl_set_fd, ssl_lib, "SSL_set_fd");
+    AE_TLS_RESOLVE(ssl_connect, ssl_lib, "SSL_connect");
+    AE_TLS_RESOLVE(ssl_write, ssl_lib, "SSL_write");
+    AE_TLS_RESOLVE(ssl_read, ssl_lib, "SSL_read");
+    AE_TLS_RESOLVE(ssl_get_error, ssl_lib, "SSL_get_error");
+    AE_TLS_RESOLVE(ssl_shutdown, ssl_lib, "SSL_shutdown");
+    AE_TLS_RESOLVE(ssl_ctrl, ssl_lib, "SSL_ctrl");
+    AE_TLS_RESOLVE(err_get_error, crypto_lib, "ERR_get_error");
+    AE_TLS_RESOLVE(err_error_string_n, crypto_lib, "ERR_error_string_n");
+#undef AE_TLS_RESOLVE
+    ae_tls_state = 1;
+    return 1;
+}
+
+static void ae_tls_last_error(char *out, size_t size) {
+    const unsigned long code = ae_tls.err_get_error();
+    if (code == 0) { snprintf(out, size, "no OpenSSL error recorded"); return; }
+    ae_tls.err_error_string_n(code, out, size);
+}
+#endif
+
+static int ae_tls_slot_of(int64_t handle) {
+    if (handle < 1 || handle > AE_TLS_MAX_SLOTS) return -1;
+    if (!ae_tls_slots[handle - 1].used) return -1;
+    return (int)(handle - 1);
+}
+
+#ifdef _WIN32
+// SChannel client. The runtime declares Windows entry points instead of
+// including windows.h, so the SSPI types and constants this file needs are
+// spelled out here; secur32.dll is loaded by name like ws2_32.dll.
+typedef struct ae_sec_handle {
+    uintptr_t lower;
+    uintptr_t upper;
+} ae_sec_handle;
+
+typedef struct ae_sec_buffer {
+    unsigned long cb_buffer;
+    unsigned long buffer_type;
+    void *pv_buffer;
+} ae_sec_buffer;
+
+typedef struct ae_sec_buffer_desc {
+    unsigned long version;
+    unsigned long count;
+    ae_sec_buffer *buffers;
+} ae_sec_buffer_desc;
+
+typedef struct ae_sec_stream_sizes {
+    unsigned long header;
+    unsigned long trailer;
+    unsigned long maximum_message;
+    unsigned long buffers;
+    unsigned long block_size;
+} ae_sec_stream_sizes;
+
+#define AE_SEC_E_OK 0L
+#define AE_SEC_I_CONTINUE_NEEDED 0x00090312L
+#define AE_SEC_I_INCOMPLETE_CREDENTIALS 0x0009031DL
+#define AE_SEC_I_CONTEXT_EXPIRED 0x00090317L
+#define AE_SEC_I_RENEGOTIATE 0x00090321L
+#define AE_SEC_E_INCOMPLETE_MESSAGE ((long)0x80090318)
+#define AE_SECPKG_CRED_OUTBOUND 2UL
+#define AE_SECBUFFER_VERSION 0UL
+#define AE_SECBUFFER_EMPTY 0UL
+#define AE_SECBUFFER_DATA 1UL
+#define AE_SECBUFFER_TOKEN 2UL
+#define AE_SECBUFFER_EXTRA 5UL
+#define AE_SECBUFFER_STREAM_TRAILER 6UL
+#define AE_SECBUFFER_STREAM_HEADER 7UL
+#define AE_SECPKG_ATTR_STREAM_SIZES 4UL
+#define AE_ISC_FLAGS (0x00000004UL | 0x00000008UL | 0x00000010UL | 0x00000100UL | 0x00004000UL | 0x00008000UL)
+
+typedef long (__stdcall *ae_acquire_credentials_fn)(wchar_t *, wchar_t *, unsigned long, void *, void *, void *, void *, ae_sec_handle *, void *);
+typedef long (__stdcall *ae_initialize_context_fn)(ae_sec_handle *, ae_sec_handle *, wchar_t *, unsigned long, unsigned long, unsigned long, ae_sec_buffer_desc *, unsigned long, ae_sec_handle *, ae_sec_buffer_desc *, unsigned long *, void *);
+typedef long (__stdcall *ae_query_context_attributes_fn)(ae_sec_handle *, unsigned long, void *);
+typedef long (__stdcall *ae_encrypt_message_fn)(ae_sec_handle *, unsigned long, ae_sec_buffer_desc *, unsigned long);
+typedef long (__stdcall *ae_decrypt_message_fn)(ae_sec_handle *, ae_sec_buffer_desc *, unsigned long, unsigned long *);
+typedef long (__stdcall *ae_free_context_buffer_fn)(void *);
+typedef long (__stdcall *ae_delete_security_context_fn)(ae_sec_handle *);
+typedef long (__stdcall *ae_free_credentials_handle_fn)(ae_sec_handle *);
+
+typedef struct ae_schannel_api {
+    void *library;
+    ae_acquire_credentials_fn acquire;
+    ae_initialize_context_fn initialize;
+    ae_query_context_attributes_fn query;
+    ae_encrypt_message_fn encrypt;
+    ae_decrypt_message_fn decrypt;
+    ae_free_context_buffer_fn free_buffer;
+    ae_delete_security_context_fn delete_context;
+    ae_free_credentials_handle_fn free_credentials;
+} ae_schannel_api;
+
+static ae_schannel_api ae_schannel;
+static int ae_schannel_state = 0;
+
+static int ae_schannel_load(void) {
+    if (ae_schannel_state != 0) return ae_schannel_state == 1;
+    ae_schannel_state = 2;
+    ae_schannel.library = LoadLibraryW(L"secur32.dll");
+    if (!ae_schannel.library) return 0;
+#define AE_SCHANNEL_RESOLVE(field, symbol) do { \
+        void *resolved = GetProcAddress(ae_schannel.library, symbol); \
+        if (!resolved) return 0; \
+        memcpy(&ae_schannel.field, &resolved, sizeof resolved); \
+    } while (0)
+    AE_SCHANNEL_RESOLVE(acquire, "AcquireCredentialsHandleW");
+    AE_SCHANNEL_RESOLVE(initialize, "InitializeSecurityContextW");
+    AE_SCHANNEL_RESOLVE(query, "QueryContextAttributesW");
+    AE_SCHANNEL_RESOLVE(encrypt, "EncryptMessage");
+    AE_SCHANNEL_RESOLVE(decrypt, "DecryptMessage");
+    AE_SCHANNEL_RESOLVE(free_buffer, "FreeContextBuffer");
+    AE_SCHANNEL_RESOLVE(delete_context, "DeleteSecurityContext");
+    AE_SCHANNEL_RESOLVE(free_credentials, "FreeCredentialsHandle");
+#undef AE_SCHANNEL_RESOLVE
+    ae_schannel_state = 1;
+    return 1;
+}
+
+// Send every byte of `data` on the socket.
+static int ae_tls_win_send_all(int fd, const char *data, unsigned long length) {
+    unsigned long sent = 0;
+    while (sent < length) {
+        const int64_t written = ae_net_tcp_os_send((ae_net_tcp_socket)fd, data + sent, (int64_t)(length - sent));
+        if (written <= 0) return 0;
+        sent += (unsigned long)written;
+    }
+    return 1;
+}
+
+// Grow the session input buffer and read one chunk into it. Returns the bytes
+// read, or 0 at end of stream.
+static unsigned long ae_tls_win_fill(ae_tls_slot *slot, int fd) {
+    if (slot->in_len == slot->in_cap) {
+        const unsigned long grown = slot->in_cap == 0 ? 16384UL : slot->in_cap * 2UL;
+        unsigned char *next = (unsigned char *)realloc(slot->in, grown);
+        if (!next) ae_trap("out of memory");
+        slot->in = next;
+        slot->in_cap = grown;
+    }
+    const int64_t got = ae_net_tcp_os_recv((ae_net_tcp_socket)fd, (char *)slot->in + slot->in_len, (int64_t)(slot->in_cap - slot->in_len));
+    if (got <= 0) return 0;
+    slot->in_len += (unsigned long)got;
+    return (unsigned long)got;
+}
+
+static int64_t ae_tls_win_connect(ae_str host, int64_t port, size_t line, size_t column) {
+    if (!ae_schannel_load()) ae_fail_at("tls_connect: secur32.dll is not available", line, column);
+    const int64_t fd = ae_net_tcp_connect(host, port, line, column);
+    int slot_index = -1;
+    for (int i = 0; i < AE_TLS_MAX_SLOTS; i++) {
+        if (!ae_tls_slots[i].used) { slot_index = i; break; }
+    }
+    if (slot_index < 0) {
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: too many open TLS connections", line, column);
+    }
+    ae_tls_slot *slot = &ae_tls_slots[slot_index];
+    memset(slot, 0, sizeof *slot);
+    slot->fd = (int)fd;
+    wchar_t target[512];
+    const int target_len = MultiByteToWideChar(65001 /* CP_UTF8 */, 0, host.ptr, -1, target, 512);
+    if (target_len <= 0) {
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: the host name is not valid UTF-8", line, column);
+    }
+    wchar_t package[] = L"Microsoft Unified Security Protocol Provider";
+    long status = ae_schannel.acquire(NULL, package, AE_SECPKG_CRED_OUTBOUND, NULL, NULL, NULL, NULL, (ae_sec_handle *)&slot->cred, NULL);
+    if (status != AE_SEC_E_OK) {
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: cannot acquire an SChannel credential", line, column);
+    }
+    slot->have_cred = 1;
+    unsigned long input_length = 0;
+    for (int round = 0; round < 16; round++) {
+        ae_sec_buffer output = {0, AE_SECBUFFER_TOKEN, NULL};
+        ae_sec_buffer_desc output_desc = {AE_SECBUFFER_VERSION, 1, &output};
+        ae_sec_buffer input = {input_length, AE_SECBUFFER_TOKEN, input_length ? slot->in : NULL};
+        ae_sec_buffer_desc input_desc = {AE_SECBUFFER_VERSION, 1, &input};
+        unsigned long attributes = 0;
+        status = ae_schannel.initialize((ae_sec_handle *)&slot->cred,
+                                        slot->have_ctxt ? (ae_sec_handle *)&slot->ctxt : NULL,
+                                        target, AE_ISC_FLAGS, 0, 0,
+                                        input_length ? &input_desc : NULL, 0,
+                                        (ae_sec_handle *)&slot->ctxt, &output_desc, &attributes, NULL);
+        slot->have_ctxt = 1;
+        if (output.cb_buffer) {
+            if (!ae_tls_win_send_all(slot->fd, (const char *)output.pv_buffer, output.cb_buffer)) {
+                ae_fail_at("tls_connect: cannot send the handshake token", line, column);
+            }
+            (void)ae_schannel.free_buffer(output.pv_buffer);
+        }
+        if (status == AE_SEC_E_OK) break;
+        if (status != AE_SEC_I_CONTINUE_NEEDED && status != AE_SEC_I_INCOMPLETE_CREDENTIALS && status != AE_SEC_E_INCOMPLETE_MESSAGE) {
+            char message[96];
+            snprintf(message, sizeof message, "tls_connect: handshake failed (0x%08lx)", (unsigned long)status);
+            ae_fail_at(message, line, column);
+        }
+        input_length = ae_tls_win_fill(slot, slot->fd);
+        if (input_length == 0) ae_fail_at("tls_connect: the server closed during the handshake", line, column);
+    }
+    if (status != AE_SEC_E_OK) ae_fail_at("tls_connect: the handshake did not complete", line, column);
+    ae_sec_stream_sizes sizes;
+    memset(&sizes, 0, sizeof sizes);
+    if (ae_schannel.query((ae_sec_handle *)&slot->ctxt, AE_SECPKG_ATTR_STREAM_SIZES, &sizes) != AE_SEC_E_OK) {
+        ae_fail_at("tls_connect: cannot query the stream sizes", line, column);
+    }
+    slot->header_size = sizes.header;
+    slot->trailer_size = sizes.trailer;
+    slot->max_message = sizes.maximum_message;
+    slot->used = 1;
+    return (int64_t)(slot_index + 1);
+}
+
+static int64_t ae_tls_win_send(int64_t handle, ae_str data, size_t line, size_t column) {
+    const int index = ae_tls_slot_of(handle);
+    if (index < 0) ae_fail_at("tls_send on a closed handle", line, column);
+    ae_tls_slot *slot = &ae_tls_slots[index];
+    if ((unsigned long)data.len > slot->max_message) ae_fail_at("tls_send: the message is larger than one TLS record", line, column);
+    const unsigned long total = slot->header_size + (unsigned long)data.len + slot->trailer_size;
+    unsigned char *buffer = (unsigned char *)malloc(total);
+    if (!buffer) ae_trap("out of memory");
+    memcpy(buffer + slot->header_size, data.ptr, (size_t)data.len);
+    ae_sec_buffer buffers[4];
+    buffers[0].cb_buffer = slot->header_size;
+    buffers[0].buffer_type = AE_SECBUFFER_STREAM_HEADER;
+    buffers[0].pv_buffer = buffer;
+    buffers[1].cb_buffer = (unsigned long)data.len;
+    buffers[1].buffer_type = AE_SECBUFFER_DATA;
+    buffers[1].pv_buffer = buffer + slot->header_size;
+    buffers[2].cb_buffer = slot->trailer_size;
+    buffers[2].buffer_type = AE_SECBUFFER_STREAM_TRAILER;
+    buffers[2].pv_buffer = buffer + slot->header_size + data.len;
+    buffers[3].cb_buffer = 0;
+    buffers[3].buffer_type = AE_SECBUFFER_EMPTY;
+    buffers[3].pv_buffer = NULL;
+    ae_sec_buffer_desc desc = {AE_SECBUFFER_VERSION, 4, buffers};
+    const long status = ae_schannel.encrypt((ae_sec_handle *)&slot->ctxt, 0, &desc, 0);
+    if (status != AE_SEC_E_OK) {
+        free(buffer);
+        ae_fail_at("tls_send: encryption failed", line, column);
+    }
+    const int ok = ae_tls_win_send_all(slot->fd, (const char *)buffer, total);
+    free(buffer);
+    if (!ok) ae_fail_at("tls_send: the connection closed", line, column);
+    return data.len;
+}
+
+static ae_str ae_tls_win_recv(int64_t handle, int64_t limit, size_t line, size_t column) {
+    const int index = ae_tls_slot_of(handle);
+    if (index < 0) ae_fail_at("tls_recv on a closed handle", line, column);
+    ae_tls_slot *slot = &ae_tls_slots[index];
+    if (limit < 0) limit = 0;
+    // Bytes held over from a record that was larger than the caller's limit.
+    if (slot->pending_len > slot->pending_pos) {
+        const unsigned long available = slot->pending_len - slot->pending_pos;
+        const unsigned long take = available < (unsigned long)limit ? available : (unsigned long)limit;
+        char *held = (char *)ae_alloc_try((size_t)take + 1u);
+        if (!held) ae_trap("out of memory");
+        memcpy(held, slot->pending + slot->pending_pos, take);
+        held[take] = 0;
+        slot->pending_pos += take;
+        if (slot->pending_pos == slot->pending_len) {
+            slot->pending_len = 0;
+            slot->pending_pos = 0;
+        }
+        return ae_str_from_parts(held, (int64_t)take, true);
+    }
+    for (;;) {
+        // A whole TLS record: five-byte header, then the declared length.
+        unsigned long record = 0;
+        for (;;) {
+            if (slot->in_len >= 5) {
+                record = 5UL + (((unsigned long)slot->in[3] << 8) | (unsigned long)slot->in[4]);
+                if (slot->in_len >= record) break;
+            }
+            if (ae_tls_win_fill(slot, slot->fd) == 0) return ae_str_from_parts("", 0, false);
+        }
+        ae_sec_buffer buffers[4];
+        buffers[0].cb_buffer = record;
+        buffers[0].buffer_type = AE_SECBUFFER_DATA;
+        buffers[0].pv_buffer = slot->in;
+        for (int i = 1; i < 4; i++) {
+            buffers[i].cb_buffer = 0;
+            buffers[i].buffer_type = AE_SECBUFFER_EMPTY;
+            buffers[i].pv_buffer = NULL;
+        }
+        ae_sec_buffer_desc desc = {AE_SECBUFFER_VERSION, 4, buffers};
+        unsigned long quality = 0;
+        const long status = ae_schannel.decrypt((ae_sec_handle *)&slot->ctxt, &desc, 0, &quality);
+        if (status == AE_SEC_E_INCOMPLETE_MESSAGE) {
+            if (ae_tls_win_fill(slot, slot->fd) == 0) return ae_str_from_parts("", 0, false);
+            continue;
+        }
+        if (status == AE_SEC_I_CONTEXT_EXPIRED) {
+            slot->in_len = 0;
+            return ae_str_from_parts("", 0, false);
+        }
+        if (status != AE_SEC_E_OK) ae_fail_at("tls_recv: decryption failed", line, column);
+        // The decrypted bytes are buffers[0]; any following record is
+        // buffers[3] with SECBUFFER_EXTRA.
+        unsigned long extra = 0;
+        for (int i = 0; i < 4; i++) {
+            if (buffers[i].buffer_type == AE_SECBUFFER_EXTRA) extra = buffers[i].cb_buffer;
+        }
+        const unsigned long plain = buffers[0].cb_buffer;
+        if (plain > (unsigned long)limit) {
+            // Hand back what fits; keep the remainder for the next call.
+            unsigned long keep = plain - (unsigned long)limit;
+            if (slot->pending_cap < keep) {
+                unsigned char *grown = (unsigned char *)realloc(slot->pending, keep);
+                if (!grown) ae_trap("out of memory");
+                slot->pending = grown;
+                slot->pending_cap = keep;
+            }
+            memcpy(slot->pending, (unsigned char *)buffers[0].pv_buffer + limit, keep);
+            slot->pending_len = keep;
+            slot->pending_pos = 0;
+            const unsigned long take = (unsigned long)limit;
+            char *out = (char *)ae_alloc_try((size_t)take + 1u);
+            if (!out) ae_trap("out of memory");
+            memcpy(out, buffers[0].pv_buffer, take);
+            out[take] = 0;
+            // The record is consumed; later records move to the front.
+            const unsigned long remaining = slot->in_len > record ? slot->in_len - record : 0;
+            if (remaining) memmove(slot->in, slot->in + record, remaining);
+            slot->in_len = remaining;
+            return ae_str_from_parts(out, (int64_t)take, true);
+        }
+        const unsigned long remaining = slot->in_len > record ? slot->in_len - record : 0;
+        if (remaining) memmove(slot->in, slot->in + record, remaining);
+        slot->in_len = remaining;
+        char *out = (char *)ae_alloc_try((size_t)plain + 1u);
+        if (!out) ae_trap("out of memory");
+        memcpy(out, buffers[0].pv_buffer, plain);
+        out[plain] = 0;
+        return ae_str_from_parts(out, (int64_t)plain, true);
+    }
+}
+
+static int64_t ae_tls_win_close(int64_t handle) {
+    const int index = ae_tls_slot_of(handle);
+    if (index < 0) return 0;
+    ae_tls_slot *slot = &ae_tls_slots[index];
+    if (slot->have_ctxt) (void)ae_schannel.delete_context((ae_sec_handle *)&slot->ctxt);
+    if (slot->have_cred) (void)ae_schannel.free_credentials((ae_sec_handle *)&slot->cred);
+    (void)ae_net_tcp_os_close((ae_net_tcp_socket)slot->fd);
+    free(slot->in);
+    free(slot->pending);
+    memset(slot, 0, sizeof *slot);
+    return 0;
+}
+#endif
+
+static inline int64_t ae_tls_connect(ae_str host, int64_t port, size_t line, size_t column) {
+#ifndef _WIN32
+    if (!ae_tls_load()) ae_fail_at("tls_connect: libssl.so.3 is not available", line, column);
+    const int64_t fd = ae_net_tcp_connect(host, port, line, column);
+    void *ctx = ae_tls.ssl_ctx_new(ae_tls.tls_client_method());
+    if (!ctx) {
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: cannot create a TLS context", line, column);
+    }
+    (void)ae_tls.ssl_ctx_set_default_verify_paths(ctx);
+    ae_tls.ssl_ctx_set_verify(ctx, 1, NULL);
+    void *ssl = ae_tls.ssl_new(ctx);
+    if (!ssl) {
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: cannot create a TLS session", line, column);
+    }
+    if (ae_tls.ssl_set_fd(ssl, (int)fd) != 1) {
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: cannot bind the socket", line, column);
+    }
+    (void)ae_tls.ssl_ctrl(ssl, 55, 0, (void *)host.ptr);
+    if (ae_tls.ssl_connect(ssl) != 1) {
+        char message[320];
+        char detail[240];
+        ae_tls_last_error(detail, sizeof detail);
+        snprintf(message, sizeof message, "tls_connect: handshake failed: %s", detail);
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at(message, line, column);
+    }
+    int slot = -1;
+    for (int i = 0; i < AE_TLS_MAX_SLOTS; i++) {
+        if (!ae_tls_slots[i].used) { slot = i; break; }
+    }
+    if (slot < 0) {
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: too many open TLS connections", line, column);
+    }
+    ae_tls_slots[slot].ssl = ssl;
+    ae_tls_slots[slot].ctx = ctx;
+    ae_tls_slots[slot].fd = (int)fd;
+    ae_tls_slots[slot].used = 1;
+    return (int64_t)(slot + 1);
+#else
+    return ae_tls_win_connect(host, port, line, column);
+#endif
+}
+
+static inline int64_t ae_tls_send(int64_t handle, ae_str data, size_t line, size_t column) {
+#ifdef _WIN32
+    return ae_tls_win_send(handle, data, line, column);
+#else
+    const int slot = ae_tls_slot_of(handle);
+    if (slot < 0) ae_fail_at("tls_send on a closed handle", line, column);
+    void *ssl = ae_tls_slots[slot].ssl;
+    int64_t total = 0;
+    while (total < data.len) {
+        const int written = ae_tls.ssl_write(ssl, data.ptr + total, (int)(data.len - total));
+        if (written > 0) { total += written; continue; }
+        const int err = ae_tls.ssl_get_error(ssl, written);
+        if (err == 2 || err == 3) continue;
+        char message[320];
+        char detail[240];
+        ae_tls_last_error(detail, sizeof detail);
+        snprintf(message, sizeof message, "tls_send failed: %s", detail);
+        ae_fail_at(message, line, column);
+    }
+    return total;
+#endif
+}
+
+static inline ae_str ae_tls_recv(int64_t handle, int64_t limit, size_t line, size_t column) {
+#ifdef _WIN32
+    return ae_tls_win_recv(handle, limit, line, column);
+#else
+    const int slot = ae_tls_slot_of(handle);
+    if (slot < 0) ae_fail_at("tls_recv on a closed handle", line, column);
+    if (limit < 0) limit = 0;
+    char *buffer = (char *)ae_alloc_try((size_t)limit + 1u);
+    if (!buffer) ae_trap("out of memory");
+    void *ssl = ae_tls_slots[slot].ssl;
+    for (;;) {
+        const int got = ae_tls.ssl_read(ssl, buffer, (int)limit);
+        if (got > 0) {
+            buffer[got] = 0;
+            return ae_str_from_parts(buffer, got, true);
+        }
+        const int err = ae_tls.ssl_get_error(ssl, got);
+        if (err == 6) {
+            free(buffer);
+            return ae_str_from_parts("", 0, false);
+        }
+        if (err == 2 || err == 3) continue;
+        char message[320];
+        char detail[240];
+        ae_tls_last_error(detail, sizeof detail);
+        snprintf(message, sizeof message, "tls_recv failed: %s", detail);
+        free(buffer);
+        ae_fail_at(message, line, column);
+    }
+#endif
+}
+
+static inline int64_t ae_tls_close(int64_t handle, size_t line, size_t column) {
+#ifdef _WIN32
+    (void)line;
+    (void)column;
+    return ae_tls_win_close(handle);
+#else
+    const int slot = ae_tls_slot_of(handle);
+    if (slot < 0) return 0;
+    (void)ae_tls.ssl_shutdown(ae_tls_slots[slot].ssl);
+    ae_tls.ssl_free(ae_tls_slots[slot].ssl);
+    ae_tls.ssl_ctx_free(ae_tls_slots[slot].ctx);
+    (void)ae_net_tcp_os_close((ae_net_tcp_socket)ae_tls_slots[slot].fd);
+    ae_tls_slots[slot].ssl = NULL;
+    ae_tls_slots[slot].ctx = NULL;
+    ae_tls_slots[slot].fd = -1;
+    ae_tls_slots[slot].used = 0;
+    return 0;
+#endif
+}
+
 static inline int ae_net_tcp_os_sendto(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port, const char *data, int64_t len) {
     ae_net_tcp_addr address;
     memset(&address, 0, sizeof address);
