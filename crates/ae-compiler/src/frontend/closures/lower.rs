@@ -356,6 +356,14 @@ impl Parser<'_> {
                 _ => args.push(Argument::Borrow(*outer_id, true)),
             }
         }
+        // Mutable Copy captures travel like value captures: the callee writes
+        // its own parameter slot, the enclosing variable is only read here.
+        for (outer_id, ty) in &def.mut_captures {
+            if self.is_borrowed(*outer_id) {
+                return Err(self.fail(&format!("cannot call '{name}' while one of its captured variables is borrowed")));
+            }
+            args.push(Argument::Value(Expr::Variable(*outer_id, *ty, 0, 0)));
+        }
         let visible = self.lower_value_arguments(&format!("closure {name}"), arguments, &def.params, slots)?;
         args.extend(visible);
         Ok((Expr::Call(def.fn_id, args, def.ret), def.ret))

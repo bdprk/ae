@@ -1,0 +1,24 @@
+// A directly called closure that writes a Copy capture mutates its own
+// parameter slot. The call site passes the enclosing value, so the enclosing
+// variable keeps its value and every call starts from the same number.
+// Stored closures keep their mutation in the environment struct instead
+// (tests/run/first_class_closures.ae).
+fn main() {
+    var n = 0;
+    let inc = || -> () {
+        n = n + 1;
+        return;
+    };
+    inc();
+    inc();
+    print(n);
+
+    var base = 10;
+    let step = |d: i64| -> i64 {
+        base = base + d;
+        return base;
+    };
+    print(step(5));
+    print(step(5));
+    print(base);
+}
