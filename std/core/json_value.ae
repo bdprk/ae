@@ -17,7 +17,6 @@
 
 use "./parse.ae";
 use "./utf8.ae";
-use "../alloc/bytes.ae";
 
 pub struct JsonNode {
     kind: i64,
@@ -372,8 +371,7 @@ impl JsonDoc {
                 return "";
             }
         }
-        let buffer = bytes_from_i64_vec(&out);
-        return bytes_as_text(&buffer);
+        return bytes_to_text(&out);
     }
 
     fn read_hex4(&mut self, at: i64) -> i64 {
@@ -540,4 +538,32 @@ fn json_escaped(body: &string) -> string {
 
 fn json_hex_digit(value: i64) -> string {
     return slice("0123456789abcdef", value, value + 1);
+}
+
+// Decode the byte vector this file builds into a string. The vector holds a
+// well-formed UTF-8 sequence produced by the escape decoder above, so each
+// lead byte names a width the decoder itself wrote.
+fn bytes_to_text(data: &Vec[i64]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(data) {
+        let b = data[i];
+        var scalar = 0;
+        var width = 1;
+        if b < 128 {
+            scalar = b;
+        } else if b < 224 {
+            scalar = ((b &31) << 6) | (data[i + 1] &63);
+            width = 2;
+        } else if b < 240 {
+            scalar = ((b &15) << 12) | ((data[i + 1] &63) << 6) | (data[i + 2] &63);
+            width = 3;
+        } else {
+            scalar = ((b &7) << 18) | ((data[i + 1] &63) << 12) | ((data[i + 2] &63) << 6) | (data[i + 3] &63);
+            width = 4;
+        }
+        out += to_string(scalar as u32 as char);
+        i = i + width;
+    }
+    return out;
 }
