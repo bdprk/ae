@@ -3431,20 +3431,25 @@ static inline int64_t ae_net_tcp_os_recvfrom(ae_net_tcp_socket fd, char *data, i
 #define AE_TERM_STDIN 0xFFFFFFF6u
 #define AE_TERM_STDOUT 0xFFFFFFF5u
 
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_TERM_UNUSED __attribute__((unused))
+#else
+#define AE_TERM_UNUSED
+#endif
 #ifdef _WIN32
 extern void *GetStdHandle(unsigned long which);
 extern int GetConsoleMode(void *handle, unsigned long *mode);
 extern int SetConsoleMode(void *handle, unsigned long mode);
 extern unsigned long WaitForSingleObject(void *handle, unsigned long ms);
 extern int ReadFile(void *handle, void *buffer, unsigned long bytes, unsigned long *read, void *overlapped);
-static unsigned long ae_term_saved_mode = 0;
-static unsigned long ae_term_saved_out_mode = 0;
-static int ae_term_raw_active = 0;
+static unsigned long ae_term_saved_mode AE_TERM_UNUSED = 0;
+static unsigned long ae_term_saved_out_mode AE_TERM_UNUSED = 0;
+static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #else
 #include <termios.h>
 #include <sys/select.h>
-static struct termios ae_term_saved_termios;
-static int ae_term_raw_active = 0;
+static struct termios ae_term_saved_termios AE_TERM_UNUSED;
+static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #endif
 
 static inline int64_t ae_term_raw_on(size_t line, size_t column) {
