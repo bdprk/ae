@@ -1,0 +1,57 @@
+// std/std/json_path.ae
+// Path lookup over a parsed JsonDoc.
+//
+// The path is a dotted member chain with bracket indices: `a.b[0].c`,
+// `items[2]`, `[0]`. Each step is a member lookup on an object or an index
+// lookup on an array; any failed step returns -1.
+
+use "../core/json_value.ae";
+
+/// Resolve `path` from `node`, returning the target node index or -1.
+#[stable]
+pub fn json_path(doc: &JsonDoc, node: i64, path: &string) -> i64 {
+    if len(path) == 0 { return node; }
+    var current = node;
+    let parts = split(path, ".");
+    var i = 0;
+    while i < len(parts) {
+        current = json_step(doc, current, parts[i]);
+        if current < 0 { return -1; }
+        i = i + 1;
+    }
+    return current;
+}
+
+fn json_step(doc: &JsonDoc, node: i64, segment: &string) -> i64 {
+    if node < 0 { return -1; }
+    let raw = bytes(segment);
+    match find(segment, "[") {
+        IntResult::Err(_) => {
+            return json_member(doc, node, segment);
+        }
+        IntResult::Ok(at) => {
+            var current = node;
+            if at > 0 {
+                current = json_member(doc, current, slice(segment, 0, at));
+                if current < 0 { return -1; }
+            }
+            var pos = at;
+            while pos < len(raw) {
+                if raw[pos] != 91 { return -1; }
+                pos = pos + 1;
+                var index = 0;
+                var digits = 0;
+                while pos < len(raw) && raw[pos] >= 48 && raw[pos] <= 57 {
+                    index = index * 10 + (raw[pos] - 48);
+                    pos = pos + 1;
+                    digits = digits + 1;
+                }
+                if digits == 0 || pos >= len(raw) || raw[pos] != 93 { return -1; }
+                pos = pos + 1;
+                current = json_child(doc, current, index);
+                if current < 0 { return -1; }
+            }
+            return current;
+        }
+    }
+}

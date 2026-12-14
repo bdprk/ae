@@ -1,0 +1,17 @@
+use "std/core/json_value.ae";
+use "std/std/json_path.ae";
+
+fn main() {
+    let doc = json_parse("{\"a\":{\"b\":[10,20,{\"c\":\"x\"}]},\"top\":[true,null]}");
+    let v = json_path(&doc, doc.root, "a.b[1]");
+    assert(json_number(&doc, v) == 20.0);
+    let c = json_path(&doc, doc.root, "a.b[2].c");
+    print(json_text(&doc, c));
+    let t = json_path(&doc, doc.root, "top[0]");
+    assert(json_boolean(&doc, t));
+    let z = json_path(&doc, doc.root, "top[1]");
+    assert(z >= 0);
+    assert(json_path(&doc, doc.root, "a.missing") < 0);
+    assert(json_path(&doc, doc.root, "a.b[9]") < 0);
+    print("ok");
+}
