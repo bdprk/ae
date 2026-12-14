@@ -1,0 +1,81 @@
+// std/std/text_wrap_display.ae
+// Word wrapping measured in terminal columns.
+//
+// `len()` counts bytes, which over-counts CJK text and ignores that a
+// combining sequence or an emoji family is one glyph. The wrapper therefore
+// measures each word with `unicode_text_width` and breaks a word that cannot
+// fit by grapheme clusters, so a line never exceeds the requested columns.
+//
+// Existing newlines are hard breaks; an empty paragraph yields an empty line.
+
+use "../core/unicode_width.ae";
+
+/// Wrap `text` to `width` display columns, returning one string per line.
+#[stable]
+pub fn wrap_display(text: &string, width: i64) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let paragraphs = split(text, "\n");
+    if width <= 0 {
+        var i = 0;
+        while i < len(paragraphs) {
+            push(out, paragraphs[i]);
+            i = i + 1;
+        }
+    } else {
+        var p = 0;
+        while p < len(paragraphs) {
+            let words = split(paragraphs[p], " ");
+            var line = "";
+            var line_width = 0;
+            var w = 0;
+            while w < len(words) {
+                let word = words[w];
+                let word_width = unicode_text_width(word);
+                if len(line) > 0 && line_width + 1 + word_width > width {
+                    push(out, line);
+                    line = "";
+                    line_width = 0;
+                }
+                if len(line) > 0 {
+                    let joined = line + " " + word;
+                    line = joined;
+                    line_width = line_width + 1 + word_width;
+                } else if word_width <= width {
+                    line = slice(word, 0, len(word));
+                    line_width = word_width;
+                } else {
+                    var rest = slice(word, 0, len(word));
+                    while unicode_text_width(rest) > width {
+                        let cut = fit_prefix(rest, width);
+                        let head = slice(rest, 0, cut) + "";
+                        push(out, head);
+                        let tail = slice(rest, cut, len(rest));
+                        rest = tail;
+                    }
+                    line = rest;
+                    line_width = unicode_text_width(line);
+                }
+                w = w + 1;
+            }
+            push(out, line);
+            p = p + 1;
+        }
+    }
+    return out;
+}
+
+// The byte offset of the longest grapheme prefix that fits `width` columns.
+// A single cluster wider than the limit is kept whole so the caller advances.
+fn fit_prefix(text: &string, width: i64) -> i64 {
+    var at = 0;
+    var used = 0;
+    while at < len(text) {
+        let next = unicode_grapheme_next(text, at);
+        let cluster = unicode_text_width(slice(text, at, next));
+        if used + cluster > width { break; }
+        used = used + cluster;
+        at = next;
+    }
+    if at == 0 { return unicode_grapheme_next(text, 0); }
+    return at;
+}
