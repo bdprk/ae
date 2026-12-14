@@ -1,0 +1,57 @@
+// std/std/fs_atomic.ae
+// Atomic file replacement: write a sibling temp file, then rename it over the
+// target. POSIX `rename` replaces atomically, so a reader sees either the old
+// file or the new one. Windows `_wrename` refuses an existing target, so the
+// second path removes the target first; that window is unavoidable with the
+// current runtime primitive and is documented here rather than hidden.
+//
+// The temp name carries the millisecond clock and lives in the target's own
+// directory, so the rename stays on one filesystem.
+
+use "./fs.ae";
+
+/// Replace `path` with `text`. The return value is the same StatusResult the
+/// underlying write and rename report; a failed attempt leaves no temp file.
+#[stable]
+pub fn write_atomic(path: &string, text: &string) -> StatusResult {
+    let dir = parent(path);
+    let base = name(path);
+    let tmp = child(dir, "." + base + ".tmp" + to_string(now_ms()));
+    match write_text(tmp, text) {
+        WriteResult::Ok(_) => {}
+        WriteResult::Err(reason) => {
+            return StatusResult::Err(owned(reason));
+        }
+    }
+    match rename(tmp, path) {
+        StatusResult::Ok => {
+            return StatusResult::Ok;
+        }
+        StatusResult::Err(reason) => {
+            if !exists(path) {
+                let _cleanup_first = remove(tmp);
+                return StatusResult::Err(owned(reason));
+            }
+            match remove(path) {
+                StatusResult::Ok => {}
+                StatusResult::Err(remove_reason) => {
+                    let _cleanup_second = remove(tmp);
+                    return StatusResult::Err(owned(remove_reason));
+                }
+            }
+            match rename(tmp, path) {
+                StatusResult::Ok => {
+                    return StatusResult::Ok;
+                }
+                StatusResult::Err(second_reason) => {
+                    let _cleanup_third = remove(tmp);
+                    return StatusResult::Err(owned(second_reason));
+                }
+            }
+        }
+    }
+}
+
+fn owned(text: &string) -> string {
+    return slice(text, 0, len(text));
+}
