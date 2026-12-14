@@ -329,6 +329,16 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             out.push_str(&format!("    int64_t t{id} = ae_term_raw_off({line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TermCols(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_cols({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermRows(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_rows({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::TermReadKey(timeout, line, col) => {
             let t = emit_expr(timeout, out, next, false, ctx);
             let id = *next; *next += 1;

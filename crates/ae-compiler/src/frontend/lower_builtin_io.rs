@@ -304,6 +304,16 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::TermRawOff(line, column), Type::Int(IntTy::I64)))
                 }
+                "term_cols" | "term_rows" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 0)?;
+                    self.seek_scalar_offset(expression.range.end);
+                    let value = if name == "term_cols" {
+                        Expr::TermCols(line, column)
+                    } else {
+                        Expr::TermRows(line, column)
+                    };
+                    Ok((value, Type::Int(IntTy::I64)))
+                }
                 "term_read_key" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let (timeout, timeout_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

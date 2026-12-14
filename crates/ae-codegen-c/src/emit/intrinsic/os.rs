@@ -275,6 +275,11 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target,
                 &format!("ae_{name}((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        "term_cols" | "term_rows" => {
+            let name = call.name;
+            finish_value(out, body, types, destination, target,
+                &format!("ae_{name}((size_t){line}, (size_t){column})"))
+        }
         "lock_file" => {
             let path = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let exclusive = arg_exprs.get(1).map(String::as_str).unwrap_or("0");

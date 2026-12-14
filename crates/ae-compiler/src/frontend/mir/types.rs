@@ -166,7 +166,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) | Expr::TcpRecvQueued(..)
         | Expr::TlsConnect(..) | Expr::TlsSend(..) | Expr::TlsClose(..)
-        | Expr::TermRawOn(..) | Expr::TermRawOff(..)
+        | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..)
         | Expr::ProcSpawn(..) | Expr::ProcWrite(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::LockFile(..) | Expr::UnlockFile(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::TlsRecv(..) | Expr::TermReadKey(..) | Expr::ProcRead(..) | Expr::UdpRecvFrom(..) => Type::String,

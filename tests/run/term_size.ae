@@ -1,0 +1,9 @@
+use "std/std/term_size.ae";
+
+fn main() {
+    assert(term_cols() >= 0);
+    assert(term_rows() >= 0);
+    assert(term_width(80) > 0);
+    assert(term_height(24) > 0);
+    print("ok");
+}

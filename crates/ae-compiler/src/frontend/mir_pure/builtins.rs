@@ -20,6 +20,8 @@ impl PureMirBuilder<'_> {
             | Expr::TlsClose(_, line, column)
             | Expr::TermRawOn(line, column)
             | Expr::TermRawOff(line, column)
+            | Expr::TermCols(line, column)
+            | Expr::TermRows(line, column)
             | Expr::ProcSpawn(_, line, column)
             | Expr::ProcWait(_, line, column)
             | Expr::ProcKill(_, line, column)
@@ -222,6 +224,8 @@ impl PureMirBuilder<'_> {
             ),
             Expr::TlsClose(handle, ..) => ("tls_close", vec![self.lower_operand(handle)]),
             Expr::TermRawOn(..) => ("term_raw_on", Vec::new()),
+            Expr::TermCols(..) => ("term_cols", Vec::new()),
+            Expr::TermRows(..) => ("term_rows", Vec::new()),
             Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
             Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
             Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![self.lower_operand(command)]),
