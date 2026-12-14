@@ -1,0 +1,1 @@
+ae: $DIR/field_receiver_readonly.ae:17:26: 'bump' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable

@@ -1,0 +1,1 @@
+ae: $DIR/field_receiver_immutable.ae:18:21: 'bump' borrows its receiver mutably, but the variable was declared without 'var'

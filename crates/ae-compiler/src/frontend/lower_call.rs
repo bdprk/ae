@@ -368,6 +368,22 @@ impl<'a> Parser<'a> {
         } else {
             vec![Argument::Value(Expr::Variable(slot, base_ty, 0, 0))]
         };
+        args.extend(self.lower_method_arguments(method_name, &signature, arguments, slots)?);
+        self.seek_scalar_offset(expression.range.end);
+        Ok((Expr::Call(signature.id, args, signature.ret), signature.ret))
+    }
+
+    /// The declared-argument tail shared by both receiver forms: everything
+    /// after the receiver, with the view conversion and type checks the
+    /// bare-variable path has always applied.
+    fn lower_method_arguments(
+        &mut self,
+        method_name: &str,
+        signature: &Signature,
+        arguments: &[ae_syntax::expression::Expression],
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Vec<Argument>, ae_span::Diagnostic> {
+        let mut args = Vec::with_capacity(arguments.len());
         for (index, argument) in arguments.iter().enumerate() {
             self.seek_scalar_offset(argument.range.start);
             let Some(expected) = signature.params.get(index + 1).copied() else {
@@ -388,7 +404,76 @@ impl<'a> Parser<'a> {
                 }
             args.push(Argument::Value(value));
         }
+        Ok(args)
+    }
+
+    /// A method call on a field place (`o.child.finish()`). The receiver is
+    /// a field read, not a slot, so a borrowing method takes the address of
+    /// the place exactly as a `&mut o.child` argument does for a free
+    /// function; a by-value receiver stays a separate diagnostic. `root`
+    /// names the owning binding (slot, declared mutable, type) when the
+    /// chain starts at a local, so the borrow graph keeps its variable-level
+    /// conflicts.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn lower_place_method_call(
+        &mut self,
+        method_name: &str,
+        receiver: Expr,
+        receiver_ty: Type,
+        root: Option<(usize, bool, Type)>,
+        signature: Signature,
+        expression: &ae_syntax::expression::Expression,
+        arguments: &[ae_syntax::expression::Expression],
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
+        let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
+        if !wants_mut && !wants_ref {
+            self.seek_scalar_offset(expression.range.start);
+            return Err(self.fail(&format!(
+                "'{method_name}' takes its receiver by value, and a field place has no owner to move from; bind the field into a local first"
+            )));
+        }
+        if wants_mut && matches!(receiver_ty, Type::StructRef(_)) {
+            self.seek_scalar_offset(expression.range.end);
+            return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")).with_code("E0105"));
+        }
+        if wants_mut
+            && let Some((slot, mutable, root_ty)) = root
+        {
+            if matches!(root_ty, Type::StructRef(_)) {
+                self.seek_scalar_offset(expression.range.end);
+                return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, which a read-only borrow cannot grant; call it on the owned variable")).with_code("E0105"));
+            }
+            if matches!(root_ty, Type::Struct(_)) && !mutable {
+                self.seek_scalar_offset(expression.range.start);
+                return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
+            }
+            if self.is_borrowed(slot) {
+                if !self.only_view_borrows_active(slot) {
+                    return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
+                }
+                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
+                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
+                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
+                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "mutate", None));
+            }
+            self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
+        } else if wants_ref
+            && let Some((slot, _, _)) = root
+        {
+            if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
+                return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
+            }
+            if !self.is_borrowed(slot) {
+                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
+            }
+        }
         self.seek_scalar_offset(expression.range.end);
+        let (line, column) = self.position();
+        let place = Argument::Value(Expr::BorrowAs(Box::new(receiver), wants_mut, line, column));
+        let mut args = vec![place];
+        args.extend(self.lower_method_arguments(method_name, &signature, arguments, slots)?);
         Ok((Expr::Call(signature.id, args, signature.ret), signature.ret))
     }
 

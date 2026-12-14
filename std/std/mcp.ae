@@ -67,5 +67,5 @@ pub fn mcp_read(client: &mut McpClient) -> JsonDoc {
 /// Ask the server to exit and reap it.
 #[stable]
 pub fn mcp_close(client: &mut McpClient) -> i64 {
-    return proc_wait(client.child.handle);
+    return client.child.finish();
 }

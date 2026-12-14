@@ -136,6 +136,28 @@ impl<'a> Parser<'a> {
                 return Ok(Some((Expr::DerefPtr(Box::new(operand), line, column), ty)));
             }
         }
+        // A method call on a field place (`o.child.finish()`): the field
+        // read is the receiver, and a borrowing method takes its address.
+        // Only a resolved inherent method with a `&self`/`&mut self`
+        // receiver takes this path; everything else keeps the diagnostic
+        // below.
+if matches!(base.kind, ExpressionKind::Field { .. }) {
+            let (receiver, receiver_ty) = self.lower_scalar_body_expression(base, slots)?;
+            if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, receiver_ty) {
+                if matches!(signature.params.first(), Some(Type::StructMut(_)) | Some(Type::StructRef(_))) {
+                    let root = crate::frontend::route_marks::field_chain_root(base).and_then(|node| {
+                        if let ExpressionKind::Atom(Kind::Ident(name)) = &node.kind {
+                            self.bindings.names.get(name).map(|&(slot, mutable, ty)| (slot, mutable, ty))
+                        } else {
+                            None
+                        }
+                    });
+                    return self.lower_place_method_call(method_name, receiver, receiver_ty, root, signature, expression, arguments, slots).map(Some);
+                }
+            }
+            self.seek_scalar_offset(expression.range.start);
+            return Ok(Some(self.unsupported_expression()?));
+        }
         // A method on a temporary or chained result
         // (`start.shifted(1, 2).shifted(0, -6)`): the typed postfix
         // layer owns the receiver semantics and the diagnostics;
