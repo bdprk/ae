@@ -1,0 +1,23 @@
+struct Inner {
+    handle: i64,
+}
+
+impl Inner {
+    fn bump(&mut self) -> i64 {
+        self.handle = self.handle + 1;
+        return self.handle;
+    }
+}
+
+struct Outer {
+    child: Inner,
+}
+
+fn try_readonly(o: &Outer) -> i64 {
+    return o.child.bump();
+}
+
+fn main() {
+    var o = Outer { child: Inner { handle: 1 } };
+    print(to_string(try_readonly(&o)));
+}
