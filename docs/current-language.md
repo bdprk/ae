@@ -1,8 +1,8 @@
 # ae Current Prototype Semantics (historical)
 
 > Historical 0.x notes, retained for migration context. The 1.0 source of
-> truth is the [language specification](spec/README.md) and
-> [stability chapter](spec/stability.md); this file can lag newer surfaces and
+> truth is the [language specification](../spec/README.md) and
+> [stability chapter](../spec/stability.md); this file can lag newer surfaces and
 > must not be read as the 1.0 contract.
 
 This document describes only the subset already implemented and does not represent the final design of the language.
@@ -352,7 +352,7 @@ fn main() {
 }
 ```
 
-No `set_env`: `setenv` is POSIX-specific and invisible under `-std=c11 -pedantic-errors`, while injecting `_POSIX_C_SOURCE` would violate the constraint that "the exact same C code must compile on any strict C11 compiler" (see [ADR-25](decisions.md)). When a child process needs a different environment, it currently must be passed explicitly via commands (such as the `env` program).
+No `set_env`: `setenv` is POSIX-specific and invisible under `-std=c11 -pedantic-errors`, while injecting `_POSIX_C_SOURCE` would violate the constraint that "the exact same C code must compile on any strict C11 compiler" (see ADR-25, archived). When a child process needs a different environment, it currently must be passed explicitly via commands (such as the `env` program).
 
 `grep_cli.ae` and `pipe_stats.ae` are two acceptance examples: the former treats `-` as "read from standard input", while the latter computes pipeline bytes/characters/lines/longest line (`cat notes.txt | ae run examples/pipe_stats.ae`).
 
@@ -461,7 +461,7 @@ When using, type arguments must be specified: `Option[string]::Some("x")`, `Opti
 
 `match` patterns use the **declaration name** rather than the instantiation name: values of both `Option[string]` and `Option[i64]` are matched using `Option::Some(v)` / `Option::None`, with the actual type of `v` determined by the type of the matched value (`string` payloads are still bound as views). Exhaustiveness, borrowing rules, and move semantics are identical to standard enums.
 
-The predefined `Option[T] { Some(T), None }` is public to all files and represents "a value that may be absent": `fn locate(text: &string, needle: &string) -> Option[i64]` is much clearer than using `-1` or an empty string as a sentinel, as sentinels cannot be distinguished from a legitimate `-1` or an existing empty line. An `Option`/`Result` instantiation is Copy when every payload is Copy (`Option[i64]`, `Result[i64, i64]`, `Option[Point]` for a Copy `Point`); an owned payload keeps move semantics. `?` works on `Option` as well: `None` is returned to the caller as-is, while `Some` binds the payload (see [ADR-21](decisions.md) and [ADR-34](decisions.md)).
+The predefined `Option[T] { Some(T), None }` is public to all files and represents "a value that may be absent": `fn locate(text: &string, needle: &string) -> Option[i64]` is much clearer than using `-1` or an empty string as a sentinel, as sentinels cannot be distinguished from a legitimate `-1` or an existing empty line. An `Option`/`Result` instantiation is Copy when every payload is Copy (`Option[i64]`, `Result[i64, i64]`, `Option[Point]` for a Copy `Point`); an owned payload keeps move semantics. `?` works on `Option` as well: `None` is returned to the caller as-is, while `Some` binds the payload (see ADR-21 and ADR-34, archived).
 
 Each program supports a maximum of 256 enum types (including built-in and fully instantiated ones), with an error reported at the instantiation site if exceeded; this is a code size budget, not a hard limit.
 
