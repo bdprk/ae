@@ -330,7 +330,11 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
             assert!(matches!(branch.as_slice(), [Statement::Return(Expr::Variable(80, ty, ..), owned)]
                 if *ty == owned_receiver && owned == &[(80, owned_receiver)]));
         }
-        assert!(parser.legacy_borrow.moved.remove(&80));
+        // The return's frees list records the transfer and the drops pass
+        // rewrites it from its own dataflow. The moved flag is restored, so a
+        // statement on a path after the early return still sees the receiver
+        // live.
+        assert!(!parser.legacy_borrow.moved.contains(&80));
         parser.bindings.scopes.pop();
         parser.bindings.names.remove("route");
         parser.bindings.binding_ranges.remove(&81);
