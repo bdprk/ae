@@ -3829,6 +3829,120 @@ static inline int64_t ae_proc_close(int64_t handle, size_t line, size_t column) 
 #endif
 }
 
+// Advisory whole-file locks. Each lock opens its own descriptor (or handle),
+// so two locks conflict even inside one process. A handle is a slot number
+// plus one; zero means the lock was unavailable (a non-blocking conflict) or
+// the file could not be opened.
+#ifndef _WIN32
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#else
+// The pure runtime does not include <windows.h>: the handful of Win32 entry
+// points it uses are declared here, with the OVERLAPPED layout LockFileEx
+// takes on the 64-bit targets this compiler emits.
+typedef struct ae_lock_overlapped {
+    void *internal;
+    void *internal_high;
+    unsigned long offset;
+    unsigned long offset_high;
+    void *event;
+} ae_lock_overlapped;
+extern void *CreateFileW(const wchar_t *path, unsigned long access, unsigned long share, void *security, unsigned long disposition, unsigned long flags, void *template_file);
+extern int LockFileEx(void *handle, unsigned long flags, unsigned long reserved, unsigned long low, unsigned long high, ae_lock_overlapped *overlapped);
+extern int UnlockFileEx(void *handle, unsigned long reserved, unsigned long low, unsigned long high, ae_lock_overlapped *overlapped);
+extern int CloseHandle(void *handle);
+#endif
+
+typedef struct ae_lock_slot {
+    int used;
+    int64_t fd;
+} ae_lock_slot;
+
+#define AE_LOCK_MAX_SLOTS 32
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_LOCK_UNUSED __attribute__((unused))
+#else
+#define AE_LOCK_UNUSED
+#endif
+static ae_lock_slot ae_lock_slots[AE_LOCK_MAX_SLOTS] AE_LOCK_UNUSED;
+
+static inline int64_t ae_lock_file(ae_str path, int64_t exclusive, int64_t wait, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifndef _WIN32
+    int index = -1;
+    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
+        if (!ae_lock_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) return 0;
+    char *narrow = (char *)ae_alloc_try((size_t)path.len + 1u);
+    if (!narrow) return 0;
+    memcpy(narrow, path.ptr, (size_t)path.len);
+    narrow[path.len] = 0;
+    const int fd = open(narrow, O_RDWR | O_CREAT, 0666);
+    free(narrow);
+    if (fd < 0) return 0;
+    int operation = exclusive != 0 ? LOCK_EX : LOCK_SH;
+    if (wait == 0) operation |= LOCK_NB;
+    if (flock(fd, operation) != 0) {
+        close(fd);
+        return 0;
+    }
+    ae_lock_slots[index].used = 1;
+    ae_lock_slots[index].fd = fd;
+    return (int64_t)(index + 1);
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) return 0;
+    // GENERIC_READ|GENERIC_WRITE, share read/write, OPEN_ALWAYS.
+    void *handle = CreateFileW(wide, 0xC0000000ul, 0x3ul, NULL, 4ul, 0ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) return 0;
+    ae_lock_overlapped overlapped;
+    memset(&overlapped, 0, sizeof overlapped);
+    unsigned long flags = 0;
+    if (exclusive != 0) flags |= 0x2ul; // LOCKFILE_EXCLUSIVE_LOCK
+    if (wait == 0) flags |= 0x1ul;      // LOCKFILE_FAIL_IMMEDIATELY
+    if (!LockFileEx(handle, flags, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped)) {
+        CloseHandle(handle);
+        return 0;
+    }
+    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
+        if (!ae_lock_slots[i].used) {
+            ae_lock_slots[i].used = 1;
+            ae_lock_slots[i].fd = (int64_t)(intptr_t)handle;
+            return (int64_t)(i + 1);
+        }
+    }
+    UnlockFileEx(handle, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
+    CloseHandle(handle);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_unlock_file(int64_t handle, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+    if (handle < 1 || handle > AE_LOCK_MAX_SLOTS) return 0;
+    ae_lock_slot *slot = &ae_lock_slots[handle - 1];
+    if (!slot->used) return 0;
+#ifndef _WIN32
+    const int fd = (int)slot->fd;
+    (void)flock(fd, LOCK_UN);
+    close(fd);
+#else
+    void *handle_ptr = (void *)(intptr_t)slot->fd;
+    ae_lock_overlapped overlapped;
+    memset(&overlapped, 0, sizeof overlapped);
+    (void)UnlockFileEx(handle_ptr, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
+    CloseHandle(handle_ptr);
+#endif
+    slot->used = 0;
+    slot->fd = 0;
+    return 1;
+}
+
 static inline int64_t ae_net_udp_bind(int64_t port, size_t line, size_t column) {
     if (port < 0 || port > 65535) ae_fail_at("udp_bind expects a port in 0..65535", line, column);
     const ae_net_tcp_socket fd = ae_net_tcp_os_socket_kind(2, line, column);

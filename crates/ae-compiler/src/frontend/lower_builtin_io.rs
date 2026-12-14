@@ -376,6 +376,36 @@ impl<'a> Parser<'a> {
                     };
                     Ok((value, Type::Int(IntTy::I64)))
                 }
+                "lock_file" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (path, path_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(path_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("lock_file expects a string path"));
+                    }
+                    let (exclusive, exclusive_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if exclusive_ty != Type::Bool {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("lock_file expects a bool 'exclusive'"));
+                    }
+                    let (wait, wait_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if wait_ty != Type::Bool {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("lock_file expects a bool 'wait'"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::LockFile(Box::new(path), Box::new(exclusive), Box::new(wait), line, column), Type::Int(IntTy::I64)))
+                }
+                "unlock_file" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("unlock_file expects an i64 handle"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::UnlockFile(Box::new(handle), line, column), Type::Int(IntTy::I64)))
+                }
                 "tcp_recv" | "tcp_recv_exact" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

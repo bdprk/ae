@@ -275,6 +275,18 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target,
                 &format!("ae_{name}((int64_t)({handle}), (size_t){line}, (size_t){column})"))
         }
+        "lock_file" => {
+            let path = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let exclusive = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let wait = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_lock_file({path}, (int64_t)({exclusive}), (int64_t)({wait}), (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "unlock_file" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_unlock_file((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_port" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,

@@ -376,6 +376,21 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             out.push_str(&format!("    int64_t t{id} = ae_proc_close({}, {line}, {col});\n", h.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::LockFile(path, exclusive, wait, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let e = emit_expr(exclusive, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_lock_file(AE_VIEW({}), {}, {}, {line}, {col});\n", p.text, e.text, w.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::UnlockFile(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_unlock_file({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
 
 
         Expr::TryListDir(path, ty, line, col) => {

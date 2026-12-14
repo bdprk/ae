@@ -69,6 +69,7 @@ pub(super) fn emit_intrinsic(
         | "tls_connect" | "tls_send" | "tls_recv" | "tls_close"
         | "term_raw_on" | "term_raw_off" | "term_read_key"
         | "proc_spawn" | "proc_read" | "proc_write" | "proc_wait" | "proc_kill" | "proc_close"
+        | "lock_file" | "unlock_file"
         | "udp_bind" | "udp_port" | "udp_send_to" | "udp_recv_from" | "udp_recv_timeout" | "now_s"
         | "now_ms" | "env" | "cwd" => os::emit(call, types, out),
         "atomic_new" | "atomic_load" | "atomic_add" | "atomic_cas" | "atomic_store" | "chan_new"

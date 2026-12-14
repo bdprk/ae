@@ -187,6 +187,8 @@ pub(super) fn eval_expr(
         | Expr::ProcWait(..)
         | Expr::ProcKill(..)
         | Expr::ProcClose(..)
+        | Expr::LockFile(..)
+        | Expr::UnlockFile(..)
         | Expr::TcpPort(..)
         | Expr::TcpRecvQueued(..)
         | Expr::UdpBind(..)
