@@ -1,0 +1,10 @@
+use "std/std/term_caps.ae";
+
+fn main() {
+    let level = color_level();
+    assert(level >= 0 && level <= 3);
+    if level == 0 {
+        assert(!color_enabled());
+    }
+    print("ok");
+}
