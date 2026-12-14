@@ -53,7 +53,7 @@ Digit  = "0" | ... | "9" ;
 The following spellings are reserved keywords and cannot be identifiers:
 
 ```
-fn  let  var  mut  print  if  else  while  for  in  return  break  continue
+fn  let  var  mut  print  if  else  while  loop  for  in  return  break  continue
 assert  true  false  use  struct  enum  match  trait  impl  unsafe  const  as
 extern
 ```
@@ -271,6 +271,7 @@ ReturnStmt  = "return" [ Expression ] ";" ;
 IfStmt      = "if" Expression Block
               [ "else" ( IfStmt | Block ) ] ;
 WhileStmt   = "while" Expression Block ;
+LoopStmt    = "loop" Block ;
 ForStmt     = "for" Ident "in" Expression [ ".." Expression ] Block ;
 MatchStmt   = "match" Expression "{" { MatchArm } "}" ;
 MatchArm    = Pattern "=>" Block ;
@@ -302,7 +303,8 @@ Notes:
 - `print` and `assert` are statement-only. `print` accepts scalars, strings,
   and string views; containers must be formatted element by element.
 - No free-standing block is a statement (`{ let x = 2; }` is rejected), no
-  labeled loops, no `while let`, no `do`/`loop`. [R:grammar.statements]
+  labeled loops, no `while let`, no `do`. `loop` is the unconditional form of
+  `while`. [R:grammar.statements]
 - Nesting limits: statements 64 deep. These are parser limits, not language
   promises.
 
