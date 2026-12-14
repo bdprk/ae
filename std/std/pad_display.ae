@@ -1,0 +1,44 @@
+// std/std/pad_display.ae
+// Padding measured in terminal columns.
+//
+// `str_pad` pads by byte count, which misaligns CJK text: `中文` is six bytes
+// but four columns. These helpers measure with `unicode_text_width`, so a
+// table built from them lines up whatever the script.
+
+use "../core/unicode_width.ae";
+
+/// Pad `text` on the right to `width` display columns.
+#[stable]
+pub fn pad_right_display(text: &string, width: i64) -> string {
+    let used = unicode_text_width(text);
+    if used >= width { return slice(text, 0, len(text)); }
+    return slice(text, 0, len(text)) + spaces(width - used);
+}
+
+/// Pad `text` on the left to `width` display columns.
+#[stable]
+pub fn pad_left_display(text: &string, width: i64) -> string {
+    let used = unicode_text_width(text);
+    if used >= width { return slice(text, 0, len(text)); }
+    return spaces(width - used) + text;
+}
+
+/// Center `text` in `width` display columns, biasing the extra column left.
+#[stable]
+pub fn center_display(text: &string, width: i64) -> string {
+    let used = unicode_text_width(text);
+    if used >= width { return slice(text, 0, len(text)); }
+    let left = (width - used) / 2;
+    let right = width - used - left;
+    return spaces(left) + text + spaces(right);
+}
+
+fn spaces(count: i64) -> string {
+    var out = "";
+    var i = 0;
+    while i < count {
+        out += " ";
+        i = i + 1;
+    }
+    return out;
+}
