@@ -1,0 +1,26 @@
+use "std/std/term_ansi.ae";
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn main() {
+    assert(ansi_move_to(3, 5) == esc() + "[3;5H");
+    assert(ansi_up(2) == esc() + "[2A");
+    assert(ansi_down(2) == esc() + "[2B");
+    assert(ansi_right(4) == esc() + "[4C");
+    assert(ansi_left(4) == esc() + "[4D");
+    assert(ansi_clear_screen() == esc() + "[2J");
+    assert(ansi_clear_line() == esc() + "[2K");
+    assert(ansi_hide_cursor() == esc() + "[?25l");
+    assert(ansi_show_cursor() == esc() + "[?25h");
+    assert(ansi_alt_screen_enter() == esc() + "[?1049h");
+    assert(ansi_alt_screen_exit() == esc() + "[?1049l");
+    assert(ansi_save_cursor() == esc() + "7");
+    assert(ansi_restore_cursor() == esc() + "8");
+    assert(ansi_bg_rgb(1, 2, 3) == esc() + "[48;2;1;2;3m");
+    assert(strip_ansi(esc() + "[31mred" + esc() + "[0m") == "red");
+    assert(strip_ansi(esc() + "]52;c;abc" + to_string(7 as u32 as char) + "x") == "x");
+    assert(strip_ansi(esc() + "7saved") == "saved");
+    print("ok");
+}
