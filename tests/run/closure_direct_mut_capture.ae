@@ -14,7 +14,7 @@ fn main() {
     print(n);
 
     var base = 10;
-    let step = |d: i64| -> i64 {
+    let step = | d: i64 | -> i64 {
         base = base + d;
         return base;
     };
