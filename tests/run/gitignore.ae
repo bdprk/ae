@@ -1,0 +1,15 @@
+use "std/std/gitignore.ae";
+
+fn main() {
+    let ignore = gitignore_new("# comment\nbuild/\n*.log\n!keep.log\nsrc/**/gen/*.ae\n");
+    assert(gitignore_match(&ignore, "build"));
+    assert(gitignore_match(&ignore, "build/x.o"));
+    assert(gitignore_match(&ignore, "a/b.log"));
+    assert(!gitignore_match(&ignore, "keep.log"));
+    assert(!gitignore_match(&ignore, "a/keep.log"));
+    assert(gitignore_match(&ignore, "src/a/b/gen/x.ae"));
+    assert(gitignore_match(&ignore, "src/gen/x.ae"));
+    assert(!gitignore_match(&ignore, "src/a/b/gen/x.txt"));
+    assert(!gitignore_match(&ignore, "src/main.ae"));
+    print("ok");
+}

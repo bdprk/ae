@@ -1,0 +1,128 @@
+// std/std/gitignore.ae
+// .gitignore rule matching.
+//
+// The file is a list of patterns evaluated in order; the last matching rule
+// decides, and a `!` prefix re-includes. The supported forms are the ones a
+// repository actually uses:
+//
+//   name            any file or directory with that basename, at any depth
+//   dir/            a directory with that name; its contents match too
+//   /name           anchored at the repository root
+//   a/b             anchored, because it contains a slash
+//   *  ?  [a-z]     one path segment (the glob module's matcher)
+//   **              zero or more path segments
+//
+// A pattern matches a directory and therefore everything below it, which is
+// why a matching prefix is enough for a path. The trailing slash is recorded
+// but does not change the answer: a bare path carries no file type, so a
+// directory-only rule also matches a file of the same name. Blank lines and
+// `#` comments are skipped.
+
+use "../core/glob.ae";
+
+pub struct GitignoreRule {
+    pattern: string,
+    negated: bool,
+    dir_only: bool,
+    anchored: bool,
+}
+
+/// Parse a .gitignore file body into matchable rules, in file order.
+#[stable]
+pub fn gitignore_new(text: &string) -> Vec[GitignoreRule] {
+    var rules: Vec[GitignoreRule] = vec[];
+    let raw_lines = split(text, "\n");
+    var i = 0;
+    while i < len(raw_lines) {
+        let line = trim(raw_lines[i]);
+        if len(line) > 0 && !starts_with(line, "#") {
+            var pattern = slice(line, 0, len(line));
+            var negated = false;
+            if starts_with(pattern, "!") {
+                negated = true;
+                pattern = slice(pattern, 1, len(pattern));
+            }
+            var dir_only = false;
+            if ends_with(pattern, "/") {
+                dir_only = true;
+                pattern = slice(pattern, 0, len(pattern) - 1);
+            }
+            var anchored = starts_with(pattern, "/");
+            if anchored {
+                pattern = slice(pattern, 1, len(pattern));
+            }
+            if !anchored && contains(pattern, "/") {
+                anchored = true;
+            }
+            if len(pattern) > 0 {
+                push(rules, GitignoreRule {
+                    pattern: pattern,
+                    negated: negated,
+                    dir_only: dir_only,
+                    anchored: anchored,
+                });
+            }
+        }
+        i = i + 1;
+    }
+    return rules;
+}
+
+/// Whether the relative path is ignored. The path uses `/` separators and is
+/// taken relative to the directory that owns the .gitignore file.
+#[stable]
+pub fn gitignore_match(rules: &Vec[GitignoreRule], path: &string) -> bool {
+    var normalized = slice(path, 0, len(path));
+    while starts_with(normalized, "./") {
+        normalized = slice(normalized, 2, len(normalized));
+    }
+    while ends_with(normalized, "/") {
+        normalized = slice(normalized, 0, len(normalized) - 1);
+    }
+    if len(normalized) == 0 { return false; }
+    let segments = split(normalized, "/");
+    var ignored = false;
+    var i = 0;
+    while i < len(rules) {
+        if gitignore_rule_matches(rules, i, &segments) {
+            ignored = !rules[i].negated;
+        }
+        i = i + 1;
+    }
+    return ignored;
+}
+
+fn gitignore_rule_matches(rules: &Vec[GitignoreRule], index: i64, segments: &Vec[string]) -> bool {
+    let pattern = slice(rules[index].pattern, 0, len(rules[index].pattern));
+    let parts = split(pattern, "/");
+    if rules[index].anchored {
+        var limit = 1;
+        while limit <= len(segments) {
+            if match_prefix(&parts, 0, segments, 0, limit) { return true; }
+            limit = limit + 1;
+        }
+        return false;
+    }
+    var n = 1;
+    while n <= len(segments) {
+        if glob_match(pattern, segments[n - 1]) { return true; }
+        n = n + 1;
+    }
+    return false;
+}
+
+// Match `pat[pi..]` against the first `limit` segments of `path[si..]`. A
+// `**` segment consumes zero or more path segments; the other segments use
+// the glob matcher. Running out of pattern means the pattern matched a
+// prefix, which is a match: the rest of the path lives inside that directory.
+fn match_prefix(pat: &Vec[string], pi: i64, path: &Vec[string], si: i64, limit: i64) -> bool {
+    if pi >= len(pat) { return true; }
+    if pat[pi] == "**" {
+        if match_prefix(pat, pi + 1, path, si, limit) { return true; }
+        if si < limit { return match_prefix(pat, pi, path, si + 1, limit); }
+        return false;
+    }
+    if si >= limit { return false; }
+    if !glob_match(pat[pi], path[si]) { return false; }
+    return match_prefix(pat, pi + 1, path, si + 1, limit);
+}
