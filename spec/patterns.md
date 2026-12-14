@@ -54,7 +54,7 @@ match at {
 ## 5. Interaction with `?` Propagation
 
 Propagation requires one of two variant shapes, with fixed variant names and order:
-- `{ Ok(...), Err(string) }` — all nine predefined result enums satisfy this; a custom enum with the same shape is also propagatable.
+- `{ Ok(...), Err(E) }` — all nine predefined result enums satisfy this with `E = string`; a custom enum with any single owned error payload is also propagatable.
 - `{ Some(T), None }` — the predefined `Option[T]` and custom enums of the same shape.
 
 - `let x = call()?;` binds the success payload (success variants must have exactly one payload); `call()?;` as a bare statement releases the payload and continues — it is the language's only expression-statement form and **must** end with `?`.
@@ -78,7 +78,7 @@ Exhaustiveness, duplicate arms, unknown variants, wrong subject shape, and unrea
 | P6 | Moving / reassigning the subject inside an arm | Rejected (subject borrowed) |
 | P7 | `break` inside a `match` inside a loop | Exits the loop, not the `match` |
 | P8 | Generic enum matched via `Option::Some(v)` for both `Option[string]` and `Option[i64]` | Both compile; binding type follows the subject |
-| P9 | Custom enum shaped `{ Ok(T), Err(string) }` used with `?` | Propagates like a predefined result |
+| P9 | Custom enum shaped `{ Ok(T), Err(MyErr) }` used with `?` | Propagates like a predefined result |
 | P10 | `?` crossing result families in one function | Rejected (one family per function) |
 | P11 | Enum used after being moved into a call | Rejected E0102 |
 | P12 | Scope exit / early return releases the current variant's payloads (leak check) | `--leak` clean |
