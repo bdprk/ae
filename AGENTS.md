@@ -11,6 +11,10 @@
   of batching the whole change to the end.
 - Pushing a branch is expected for agent and feature branches; a push does
   not merge the branch.
+- The contribution graph and repository activity count default-branch
+  commits only, so a branch push keeps work safe but stays invisible there.
+  Merge finished slices into `main` and push `main` at least once a day;
+  never let `main` sit more than a day behind the work on feature branches.
 
 These rules exist because several agents share one machine and one
 repository. Ignoring them produces interleaved edits, uncommitted work and
