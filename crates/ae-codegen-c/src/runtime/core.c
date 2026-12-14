@@ -1379,6 +1379,170 @@ static inline ae_status_result ae_try_copy_file_value(ae_str from, ae_str to) {
     if (failed) return ae_status_fail_value(ae_io_error());
     return ae_status_ok_value();
 }
+
+// Symbolic links as text: the target of a link, a canonical path, and link
+// creation. The POSIX calls work on the NUL-terminated copy; Windows reads the
+// reparse point the link is stored as.
+#ifdef _WIN32
+extern void *CreateFileW(const wchar_t *path, unsigned long access, unsigned long share, void *security, unsigned long disposition, unsigned long flags, void *template_file);
+extern int CloseHandle(void *handle);
+extern int DeviceIoControl(void *device, unsigned long code, void *in, unsigned long in_size, void *out, unsigned long out_size, unsigned long *returned, void *overlapped);
+extern unsigned long GetFinalPathNameByHandleW(void *handle, wchar_t *path, unsigned long capacity, unsigned long flags);
+extern unsigned char CreateSymbolicLinkW(const wchar_t *link, const wchar_t *target, unsigned long flags);
+extern unsigned long GetLastError(void);
+#endif
+
+static inline char *ae_path_narrow(ae_str path) {
+    char *narrow = (char *)ae_alloc_try((size_t)path.len + 1u);
+    if (!narrow) return NULL;
+    memcpy(narrow, path.ptr, (size_t)path.len);
+    narrow[path.len] = 0;
+    return narrow;
+}
+
+static inline ae_read_result ae_try_read_link_value(ae_str path) {
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+#ifndef _WIN32
+    char *narrow = ae_path_narrow(path);
+    if (!narrow) { out.error = ae_str_from_parts("out of memory", 13, false); return out; }
+    char buffer[4096];
+    const ssize_t length = readlink(narrow, buffer, sizeof buffer);
+    free(narrow);
+    if (length < 0) {
+        out.error = ae_io_error();
+        return out;
+    }
+    char *copy = ae_str_alloc((int64_t)length);
+    memcpy(copy, buffer, (size_t)length);
+    out.status = 0;
+    out.text = ae_str_from_parts(copy, (int64_t)length, true);
+    return out;
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) { out.error = ae_str_from_parts("invalid path", 12, false); return out; }
+    void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02200000ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
+    char buffer[8192];
+    unsigned long got = 0;
+    if (!DeviceIoControl(handle, 0x000900A4ul, NULL, 0, buffer, (unsigned long)sizeof buffer, &got, NULL)) {
+        CloseHandle(handle);
+        out.error = ae_io_error();
+        return out;
+    }
+    CloseHandle(handle);
+    unsigned long tag = 0;
+    memcpy(&tag, buffer, 4);
+    if (tag != 0xA000000Cu && tag != 0x80000003u) {
+        out.error = ae_str_from_parts("not a symbolic link", 19, false);
+        return out;
+    }
+    unsigned short sub_off = 0, sub_len = 0, print_off = 0, print_len = 0;
+    memcpy(&sub_off, buffer + 8, 2);
+    memcpy(&sub_len, buffer + 10, 2);
+    memcpy(&print_off, buffer + 12, 2);
+    memcpy(&print_len, buffer + 14, 2);
+    const size_t path_at = tag == 0xA000000Cu ? 20u : 16u;
+    const wchar_t *text = (const wchar_t *)(buffer + path_at);
+    const wchar_t *chosen = text + print_off / 2;
+    int chars = print_len / 2;
+    if (chars <= 0) {
+        chosen = text + sub_off / 2;
+        chars = sub_len / 2;
+    }
+    int bytes = WideCharToMultiByte(65001, 0, chosen, chars, NULL, 0, NULL, NULL);
+    if (bytes <= 0) { out.error = ae_io_error(); return out; }
+    char *narrow = ae_str_alloc(bytes);
+    WideCharToMultiByte(65001, 0, chosen, chars, narrow, bytes, NULL, NULL);
+    out.status = 0;
+    out.text = ae_str_from_parts(narrow, bytes, true);
+    return out;
+#endif
+}
+
+static inline ae_read_result ae_try_real_path_value(ae_str path) {
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+#ifndef _WIN32
+    char *narrow = ae_path_narrow(path);
+    if (!narrow) { out.error = ae_str_from_parts("out of memory", 13, false); return out; }
+    char *resolved = realpath(narrow, NULL);
+    free(narrow);
+    if (!resolved) {
+        out.error = ae_io_error();
+        return out;
+    }
+    const int64_t length = (int64_t)strlen(resolved);
+    char *copy = ae_str_alloc(length);
+    memcpy(copy, resolved, (size_t)length);
+    free(resolved);
+    out.status = 0;
+    out.text = ae_str_from_parts(copy, length, true);
+    return out;
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) { out.error = ae_str_from_parts("invalid path", 12, false); return out; }
+    void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02000000ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
+    wchar_t resolved[1024];
+    unsigned long length = GetFinalPathNameByHandleW(handle, resolved, 1024, 0);
+    CloseHandle(handle);
+    if (length == 0 || length >= 1024) { out.error = ae_io_error(); return out; }
+    unsigned long start = 0;
+    if (length >= 4 && resolved[0] == L'\\' && resolved[1] == L'\\' && resolved[2] == L'?' && resolved[3] == L'\\') start = 4;
+    int bytes = WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), NULL, 0, NULL, NULL);
+    if (bytes < 0) { out.error = ae_io_error(); return out; }
+    char *narrow = ae_str_alloc(bytes);
+    WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), narrow, bytes, NULL, NULL);
+    out.status = 0;
+    out.text = ae_str_from_parts(narrow, bytes, true);
+    return out;
+#endif
+}
+
+static inline ae_status_result ae_try_symlink_value(ae_str target, ae_str link) {
+#ifndef _WIN32
+    char *from = ae_path_narrow(target);
+    char *to = ae_path_narrow(link);
+    if (!from || !to) {
+        free(from);
+        free(to);
+        return ae_status_fail_value(ae_str_from_parts("out of memory", 13, false));
+    }
+    errno = 0;
+    const int status = symlink(from, to);
+    free(from);
+    free(to);
+    if (status != 0) return ae_status_fail_value(ae_io_error());
+    return ae_status_ok_value();
+#else
+    wchar_t *from = ae_path_wide(target);
+    wchar_t *to = ae_path_wide(link);
+    if (!from || !to) {
+        free(from);
+        free(to);
+        return ae_status_fail_value(ae_str_from_parts("invalid path", 12, false));
+    }
+    // ALLOW_UNPRIVILEGED_CREATE when the OS supports it; older systems refuse
+    // the flag instead of the link.
+    unsigned char created = CreateSymbolicLinkW(to, from, 0x2ul);
+    if (!created) created = CreateSymbolicLinkW(to, from, 0ul);
+    free(from);
+    free(to);
+    if (!created) {
+        if (GetLastError() == 1314ul) return ae_status_fail_value(ae_str_from_parts("symlink privilege not held", 26, false));
+        return ae_status_fail_value(ae_io_error());
+    }
+    return ae_status_ok_value();
+#endif
+}
+
 static inline ae_write_result ae_try_append_file_value(ae_str path, ae_str content) {
     // Appending reports the byte count like writing does: the language's
     // `try_append_file` returns a WriteResult, not a payload-less status.
@@ -3437,6 +3601,10 @@ static inline int64_t ae_net_tcp_os_recvfrom(ae_net_tcp_socket fd, char *data, i
 #define AE_TERM_UNUSED
 #endif
 #ifdef _WIN32
+extern int DeviceIoControl(void *device, unsigned long code, void *in, unsigned long in_size, void *out, unsigned long out_size, unsigned long *returned, void *overlapped);
+extern unsigned long GetFinalPathNameByHandleW(void *handle, wchar_t *path, unsigned long capacity, unsigned long flags);
+extern unsigned char CreateSymbolicLinkW(const wchar_t *link, const wchar_t *target, unsigned long flags);
+extern unsigned long GetLastError(void);
 extern void *GetStdHandle(unsigned long which);
 extern int GetConsoleMode(void *handle, unsigned long *mode);
 extern int SetConsoleMode(void *handle, unsigned long mode);

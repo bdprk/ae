@@ -449,6 +449,29 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if b.owned { drop_owned_temp(out, &b, ctx); }
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::TryReadLink(path, ty, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_read_link({}.ptr, {line}, {col});\n", ty.c_temp(ctx), p.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TryRealPath(path, ty, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_real_path({}.ptr, {line}, {col});\n", ty.c_temp(ctx), p.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TrySymlink(target, link, ty, line, col) => {
+            let a = emit_expr(target, out, next, false, ctx);
+            let b = emit_expr(link, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_symlink({}.ptr, {}.ptr, {line}, {col});\n", ty.c_temp(ctx), a.text, b.text));
+            if a.owned { drop_owned_temp(out, &a, ctx); }
+            if b.owned { drop_owned_temp(out, &b, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::TryRenamePath(from, to, ty, line, col) => {
             let a = emit_expr(from, out, next, false, ctx);
             let b = emit_expr(to, out, next, false, ctx);

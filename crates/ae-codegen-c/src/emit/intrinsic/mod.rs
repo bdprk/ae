@@ -62,7 +62,7 @@ pub(super) fn emit_intrinsic(
         | "path_join" | "path_name" | "path_parent" | "path_exists" | "path_is_dir" | "list_dir"
         | "file_info" | "run_command" | "json_get" | "json_int" | "json_len" | "json_bool"
         | "json_has" | "append_file" | "copy_file" | "rename_path" | "remove_file" | "remove_dir"
-        | "create_dir" | "set_cwd" => io::emit(call, types, out),
+        | "create_dir" | "set_cwd" | "read_link" | "real_path" | "symlink" => io::emit(call, types, out),
         "tcp_listen" | "tcp_accept" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_recv_exact"
         | "tcp_recv_timeout" | "tcp_accept_timeout" | "tcp_set_nonblocking" | "tcp_wait_read"
         | "tcp_try_recv" | "tcp_shutdown_write" | "tcp_close" | "tcp_port" | "tcp_recv_queued"

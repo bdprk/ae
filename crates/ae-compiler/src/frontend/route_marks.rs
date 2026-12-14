@@ -36,7 +36,7 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "proc_spawn", "proc_read", "proc_write", "proc_wait", "proc_kill", "proc_close",
     "lock_file", "unlock_file",
     "try_read_file", "try_write_file", "try_append_file", "try_list_dir", "try_file_info",
-    "try_copy_file", "try_rename_path", "try_remove_file", "try_remove_dir", "try_create_dir",
+    "try_copy_file", "try_rename_path", "try_remove_file", "try_remove_dir", "try_create_dir", "try_read_link", "try_real_path", "try_symlink",
     "set_cwd", "path_join", "path_name", "path_parent", "path_exists", "path_is_dir",
     "count_lines_with", "run_command", "utf8_len", "utf8_prefix", "lines", "strvec_new", "f64vec_new",
     // The thread pair: `spawn` moves captures into the thread and returns its
@@ -59,7 +59,7 @@ pub(super) const ENUM_RESULT_BUILTINS: &[(&str, &str)] = &[
     ("try_file_info", "FileResult"), ("env", "ReadResult"),
     ("cwd", "ReadResult"), ("read_stdin", "ReadResult"),
     ("try_write_file", "WriteResult"), ("try_append_file", "WriteResult"),
-    ("try_copy_file", "StatusResult"), ("try_rename_path", "StatusResult"),
+    ("try_copy_file", "StatusResult"), ("try_rename_path", "StatusResult"), ("try_read_link", "ReadResult"), ("try_real_path", "ReadResult"), ("try_symlink", "StatusResult"),
     ("try_remove_file", "StatusResult"), ("try_remove_dir", "StatusResult"),
     ("try_create_dir", "StatusResult"), ("set_cwd", "StatusResult"),
     ("run_command", "CommandResult"),

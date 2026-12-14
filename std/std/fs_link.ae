@@ -1,0 +1,23 @@
+// std/std/fs_link.ae
+// Symbolic links: the target a link stores, the canonical path it resolves to,
+// and link creation. Each function is the builtin's result enum passed
+// through; the builtin names are reserved, so the module uses the short verb
+// forms a caller reads at the use site.
+
+/// The target a symbolic link stores (as written at creation), or an error.
+#[stable]
+pub fn read_link(path: &string) -> ReadResult {
+    return try_read_link(path);
+}
+
+/// The canonical absolute path `path` resolves to, or an error.
+#[stable]
+pub fn real_path(path: &string) -> ReadResult {
+    return try_real_path(path);
+}
+
+/// Create a symbolic link named `link` that points at `target`.
+#[stable]
+pub fn make_symlink(target: &string, link: &string) -> StatusResult {
+    return try_symlink(target, link);
+}
