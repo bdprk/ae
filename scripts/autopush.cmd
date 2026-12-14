@@ -4,7 +4,7 @@ REM `ae-autopush` scheduled task every 15 minutes. Push-only, never force;
 REM a no-op when nothing is ahead. Conflicts are logged for manual
 REM `git pull --rebase` (never auto-resolved).
 setlocal
-set REPO=D:\用户\trevv\桌面\projects-bdprk-副号\ae
+set REPO=%~dp0..
 set STATE=C:\Users\trevv\.local\state\git-autopush
 if not exist "%STATE%" mkdir "%STATE%" >nul 2>&1
 cd /d "%REPO%" || exit /b 1
