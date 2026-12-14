@@ -349,7 +349,9 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let body = parser.lower_resolved_scalar_body().expect("resolved receiver argument").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(13, args, Type::Int(IntTy::I64)), _)]
             if matches!(args.as_slice(), [Argument::Value(Expr::Variable(80, ty, ..))] if *ty == owned_receiver)));
-        assert!(parser.legacy_borrow.moved.remove(&80));
+        // The argument move belongs to the return path: the dispatcher
+        // restores it once the statement is built.
+        assert!(!parser.legacy_borrow.moved.contains(&80));
         let twice_binding = source.find("send_twice(self)").unwrap() + "send_twice(".len();
         let next_slot = parser.bindings.next_var;
         parser.bindings.binding_ranges.insert(80, twice_binding..twice_binding + "self".len());
