@@ -1,5 +1,17 @@
 # Working rules for every agent in this repository
 
+## Pushing to GitHub
+
+- Push the current branch to `origin` as soon as each coherent commit
+  lands. Do not let unpushed commits accumulate locally.
+- Keep the gap between pushes short: push after every commit slice and
+  never leave more than roughly 30 minutes, or one unfinished slice, of
+  work unpushed.
+- Split large changes into several commits and push incrementally instead
+  of batching the whole change to the end.
+- Pushing a branch is expected for agent and feature branches; a push does
+  not merge the branch.
+
 These rules exist because several agents share one machine and one
 repository. Ignoring them produces interleaved edits, uncommitted work and
 commits attributed to the wrong account.
@@ -60,18 +72,6 @@ commits attributed to the wrong account.
 - Uncommitted work is snapshotted every 10 minutes into local
   `refs/wip/<timestamp>`; `git wip` forces a snapshot, `git wip-list`
   lists them. Snapshots are local-only and never pushed.
-
-## Pushing to GitHub
-
-- Push the current branch to `origin` as soon as each coherent commit
-  lands. Do not let unpushed commits accumulate locally.
-- Keep the gap between pushes short: push after every commit slice and
-  never leave more than roughly 30 minutes, or one unfinished slice, of
-  work unpushed.
-- Split large changes into several commits and push incrementally instead
-  of batching the whole change to the end.
-- Pushing a branch is expected for agent and feature branches; a push does
-  not merge the branch.
 
 ## Testing servers
 
