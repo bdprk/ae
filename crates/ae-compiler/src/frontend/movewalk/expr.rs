@@ -191,7 +191,13 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let separator = walk_expr(sep, moved);
             base.or(separator)
         }
-        Expr::StrEq(a, b, _) | Expr::Contains(a, b, ..) | Expr::Split(a, b, ..) | Expr::WriteFile(a, b, ..) | Expr::Slice(a, b, ..) | Expr::TryWriteFile(a, b, ..) | Expr::TryCopyFile(a, b, ..) | Expr::TryRenamePath(a, b, ..) | Expr::PathJoin(a, b, ..) | Expr::StartsWith(a, b) | Expr::EndsWith(a, b) | Expr::CountLinesWith(a, b, ..) | Expr::Find(a, b, ..) | Expr::JsonGet(a, b, ..) | Expr::JsonInt(a, b, ..) | Expr::JsonBool(a, b, ..) | Expr::JsonLen(a, b, ..) | Expr::TryAppendFile(a, b, ..) | Expr::Utf8Prefix(a, b, ..) | Expr::TcpConnect(a, b, ..) | Expr::TcpSend(a, b, ..) | Expr::TcpRecv(a, b, ..) | Expr::TcpRecvExact(a, b, ..) | Expr::TlsConnect(a, b, ..) | Expr::TlsSend(a, b, ..) | Expr::TlsRecv(a, b, ..) => {
+        Expr::ProcRead(a, b, c, ..) => {
+            let first = walk_expr(a, moved);
+            let second = walk_expr(b, moved);
+            let third = walk_expr(c, moved);
+            first.or(second).or(third)
+        }
+        Expr::StrEq(a, b, _) | Expr::Contains(a, b, ..) | Expr::Split(a, b, ..) | Expr::WriteFile(a, b, ..) | Expr::Slice(a, b, ..) | Expr::TryWriteFile(a, b, ..) | Expr::TryCopyFile(a, b, ..) | Expr::TryRenamePath(a, b, ..) | Expr::PathJoin(a, b, ..) | Expr::StartsWith(a, b) | Expr::EndsWith(a, b) | Expr::CountLinesWith(a, b, ..) | Expr::Find(a, b, ..) | Expr::JsonGet(a, b, ..) | Expr::JsonInt(a, b, ..) | Expr::JsonBool(a, b, ..) | Expr::JsonLen(a, b, ..) | Expr::TryAppendFile(a, b, ..) | Expr::Utf8Prefix(a, b, ..) | Expr::TcpConnect(a, b, ..) | Expr::TcpSend(a, b, ..) | Expr::TcpRecv(a, b, ..) | Expr::TcpRecvExact(a, b, ..) | Expr::TlsConnect(a, b, ..) | Expr::TlsSend(a, b, ..) | Expr::TlsRecv(a, b, ..) | Expr::ProcWrite(a, b, ..) => {
             let left = walk_expr(a, moved);
             let right = walk_expr(b, moved);
             left.or(right)
@@ -272,7 +278,13 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
             let args_result = moved.read(*vid);
             program_result.or(args_result)
         }
-        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
+        Expr::ProcRead(a, b, c, ..) => {
+            let first = walk_expr(a, moved);
+            let second = walk_expr(b, moved);
+            let third = walk_expr(c, moved);
+            first.or(second).or(third)
+        }
+        Expr::ClosureLit(_) | Expr::FnRef(..) | Expr::NowMs | Expr::NowS | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::ProcSpawn(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::Args(..) | Expr::ReadStdin(..) | Expr::Cwd(..) | Expr::StrVecNew(..) | Expr::F64VecNew(..) | Expr::MapNew(..) | Expr::JsonHas(..) => None,
         // Literals and constants own nothing and reference nothing.
         Expr::Number(_) | Expr::FloatLit(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::StrLit(..) => None,
     }

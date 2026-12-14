@@ -314,6 +314,68 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::TermReadKey(Box::new(timeout), line, column), Type::String))
                 }
+                "proc_spawn" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (command, command_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(command_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("proc_spawn expects a string command"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ProcSpawn(Box::new(command), line, column), Type::Int(IntTy::I64)))
+                }
+                "proc_read" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 3)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("proc_read expects an i64 handle"));
+                    }
+                    let (which, which_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if which_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("proc_read expects 1 (stdout) or 2 (stderr)"));
+                    }
+                    let (limit, limit_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
+                    if limit_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[2].range.end);
+                        return Err(self.fail("proc_read expects an i64 limit"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ProcRead(Box::new(handle), Box::new(which), Box::new(limit), line, column), Type::String))
+                }
+                "proc_write" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("proc_write expects an i64 handle"));
+                    }
+                    let (data, data_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if !matches!(data_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("proc_write expects a string or string view"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::ProcWrite(Box::new(handle), Box::new(data), line, column), Type::Int(IntTy::I64)))
+                }
+                "proc_wait" | "proc_kill" | "proc_close" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if handle_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail(&format!("{name} expects an i64 handle")));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    let value = if name == "proc_wait" {
+                        Expr::ProcWait(Box::new(handle), line, column)
+                    } else if name == "proc_kill" {
+                        Expr::ProcKill(Box::new(handle), line, column)
+                    } else {
+                        Expr::ProcClose(Box::new(handle), line, column)
+                    };
+                    Ok((value, Type::Int(IntTy::I64)))
+                }
                 "tcp_recv" | "tcp_recv_exact" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 2)?;
                     let (handle, handle_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

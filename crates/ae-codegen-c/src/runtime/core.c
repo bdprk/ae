@@ -3544,6 +3544,291 @@ static inline ae_str ae_term_read_key(int64_t timeout_ms, size_t line, size_t co
 #endif
 }
 
+// Subprocess sessions with three independent streams. Each child gets its
+// own stdin pipe and one reader thread per output pipe, so reading stdout
+// never blocks on a child that is filling stderr. The child runs in its own
+// process group, which `proc_kill` signals as a whole.
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <threads.h>
+
+typedef struct ae_proc_stream {
+    int fd;
+    char *data;
+    size_t len;
+    size_t cap;
+    size_t pos;
+    int eof;
+    mtx_t lock;
+    cnd_t cond;
+} ae_proc_stream;
+
+typedef struct ae_proc_slot {
+    int used;
+    pid_t pid;
+    int stdin_fd;
+    ae_proc_stream out;
+    ae_proc_stream err;
+    thrd_t out_thread;
+    thrd_t err_thread;
+    int out_thread_valid;
+    int err_thread_valid;
+    int waited;
+    int status;
+} ae_proc_slot;
+
+#define AE_PROC_MAX_SLOTS 32
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_PROC_UNUSED __attribute__((unused))
+#else
+#define AE_PROC_UNUSED
+#endif
+static ae_proc_slot ae_proc_slots[AE_PROC_MAX_SLOTS] AE_PROC_UNUSED;
+
+static int ae_proc_reader(void *arg) {
+    ae_proc_stream *stream = (ae_proc_stream *)arg;
+    char buffer[8192];
+    for (;;) {
+        const ssize_t got = read(stream->fd, buffer, sizeof buffer);
+        mtx_lock(&stream->lock);
+        if (got > 0) {
+            const size_t need = stream->len + (size_t)got;
+            if (need > stream->cap) {
+                size_t cap = stream->cap == 0 ? 8192 : stream->cap;
+                while (cap < need) cap *= 2;
+                char *grown = (char *)realloc(stream->data, cap);
+                if (!grown) {
+                    mtx_unlock(&stream->lock);
+                    return 0;
+                }
+                stream->data = grown;
+                stream->cap = cap;
+            }
+            memcpy(stream->data + stream->len, buffer, (size_t)got);
+            stream->len = need;
+            cnd_broadcast(&stream->cond);
+            mtx_unlock(&stream->lock);
+        } else {
+            stream->eof = 1;
+            cnd_broadcast(&stream->cond);
+            mtx_unlock(&stream->lock);
+            break;
+        }
+    }
+    close(stream->fd);
+    return 0;
+}
+
+static int ae_proc_slot_of(int64_t handle) {
+    if (handle < 1 || handle > AE_PROC_MAX_SLOTS) return -1;
+    if (!ae_proc_slots[handle - 1].used) return -1;
+    return (int)(handle - 1);
+}
+
+static void ae_proc_release_slot(ae_proc_slot *slot) {
+    if (slot->out_thread_valid) (void)thrd_join(slot->out_thread, NULL);
+    if (slot->err_thread_valid) (void)thrd_join(slot->err_thread, NULL);
+    if (slot->stdin_fd >= 0) close(slot->stdin_fd);
+    mtx_destroy(&slot->out.lock);
+    cnd_destroy(&slot->out.cond);
+    mtx_destroy(&slot->err.lock);
+    cnd_destroy(&slot->err.cond);
+    free(slot->out.data);
+    free(slot->err.data);
+    memset(slot, 0, sizeof *slot);
+}
+#endif
+
+static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) {
+#ifndef _WIN32
+    int index = -1;
+    for (int i = 0; i < AE_PROC_MAX_SLOTS; i++) {
+        if (!ae_proc_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) ae_fail_at("proc_spawn: too many running processes", line, column);
+    int in_pipe[2];
+    int out_pipe[2];
+    int err_pipe[2];
+    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
+        ae_fail_at("proc_spawn: cannot create pipes", line, column);
+    }
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(in_pipe[0]); close(in_pipe[1]);
+        close(out_pipe[0]); close(out_pipe[1]);
+        close(err_pipe[0]); close(err_pipe[1]);
+        ae_fail_at("proc_spawn: fork failed", line, column);
+    }
+    if (pid == 0) {
+        (void)setpgid(0, 0);
+        (void)dup2(in_pipe[0], 0);
+        (void)dup2(out_pipe[1], 1);
+        (void)dup2(err_pipe[1], 2);
+        close(in_pipe[0]); close(in_pipe[1]);
+        close(out_pipe[0]); close(out_pipe[1]);
+        close(err_pipe[0]); close(err_pipe[1]);
+        execl("/bin/sh", "sh", "-c", command.ptr, (char *)NULL);
+        _exit(127);
+    }
+    close(in_pipe[0]);
+    close(out_pipe[1]);
+    close(err_pipe[1]);
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    memset(slot, 0, sizeof *slot);
+    slot->used = 1;
+    slot->pid = pid;
+    slot->stdin_fd = in_pipe[1];
+    slot->status = -1;
+    slot->out.fd = out_pipe[0];
+    slot->err.fd = err_pipe[0];
+    if (mtx_init(&slot->out.lock, mtx_plain) != thrd_success || cnd_init(&slot->out.cond) != thrd_success
+        || mtx_init(&slot->err.lock, mtx_plain) != thrd_success || cnd_init(&slot->err.cond) != thrd_success) {
+        close(slot->stdin_fd);
+        close(slot->out.fd);
+        close(slot->err.fd);
+        (void)kill(-pid, SIGKILL);
+        memset(slot, 0, sizeof *slot);
+        ae_fail_at("proc_spawn: cannot initialize the reader locks", line, column);
+    }
+    slot->out_thread_valid = thrd_create(&slot->out_thread, ae_proc_reader, &slot->out) == thrd_success;
+    if (!slot->out_thread_valid) {
+        close(slot->out.fd);
+        slot->out.fd = -1;
+        slot->out.eof = 1;
+    }
+    slot->err_thread_valid = thrd_create(&slot->err_thread, ae_proc_reader, &slot->err) == thrd_success;
+    if (!slot->err_thread_valid) {
+        close(slot->err.fd);
+        slot->err.fd = -1;
+        slot->err.eof = 1;
+    }
+    return (int64_t)(index + 1);
+#else
+    (void)command;
+    ae_fail_at("proc_spawn is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
+static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_read on a closed handle", line, column);
+    if (limit < 0) limit = 0;
+    ae_proc_stream *stream = which == 2 ? &ae_proc_slots[index].err : &ae_proc_slots[index].out;
+    mtx_lock(&stream->lock);
+    while (stream->pos == stream->len && !stream->eof) {
+        cnd_wait(&stream->cond, &stream->lock);
+    }
+    size_t take = stream->len - stream->pos;
+    if (take > (size_t)limit) take = (size_t)limit;
+    char *out = (char *)ae_alloc_try(take + 1u);
+    if (!out) {
+        mtx_unlock(&stream->lock);
+        ae_trap("out of memory");
+    }
+    memcpy(out, stream->data + stream->pos, take);
+    out[take] = 0;
+    stream->pos += take;
+    if (stream->pos == stream->len) {
+        stream->len = 0;
+        stream->pos = 0;
+    }
+    mtx_unlock(&stream->lock);
+    return ae_str_from_parts(out, (int64_t)take, true);
+#else
+    (void)handle; (void)which; (void)limit;
+    ae_fail_at("proc_read is not implemented on Windows yet", line, column);
+    return ae_str_from_parts("", 0, false);
+#endif
+}
+
+static inline int64_t ae_proc_write(int64_t handle, ae_str data, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_write on a closed handle", line, column);
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (slot->stdin_fd < 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
+    size_t written = 0;
+    while (written < (size_t)data.len) {
+        const ssize_t step = write(slot->stdin_fd, data.ptr + written, (size_t)data.len - written);
+        if (step <= 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
+        written += (size_t)step;
+    }
+    return (int64_t)written;
+#else
+    (void)handle; (void)data;
+    ae_fail_at("proc_write is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_proc_wait(int64_t handle, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_wait on a closed handle", line, column);
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (!slot->waited) {
+        int status = 0;
+        while (waitpid(slot->pid, &status, 0) < 0) {
+            if (errno != EINTR) ae_fail_at("proc_wait: waitpid failed", line, column);
+        }
+        slot->waited = 1;
+        slot->status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    }
+    return slot->status;
+#else
+    (void)handle;
+    ae_fail_at("proc_wait is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_proc_kill(int64_t handle, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) return 0;
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (!slot->waited) {
+        (void)kill(-slot->pid, SIGKILL);
+        int status = 0;
+        while (waitpid(slot->pid, &status, 0) < 0) {
+            if (errno != EINTR) break;
+        }
+        slot->waited = 1;
+        slot->status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    }
+    return slot->status;
+#else
+    (void)handle; (void)line; (void)column;
+    return 0;
+#endif
+}
+
+static inline int64_t ae_proc_close(int64_t handle, size_t line, size_t column) {
+#ifndef _WIN32
+    (void)line;
+    (void)column;
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) return 0;
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (!slot->waited) {
+        (void)kill(-slot->pid, SIGKILL);
+        int status = 0;
+        while (waitpid(slot->pid, &status, 0) < 0) {
+            if (errno != EINTR) break;
+        }
+    }
+    ae_proc_release_slot(slot);
+    return 0;
+#else
+    (void)handle; (void)line; (void)column;
+    return 0;
+#endif
+}
+
 static inline int64_t ae_net_udp_bind(int64_t port, size_t line, size_t column) {
     if (port < 0 || port > 65535) ae_fail_at("udp_bind expects a port in 0..65535", line, column);
     const ae_net_tcp_socket fd = ae_net_tcp_os_socket_kind(2, line, column);

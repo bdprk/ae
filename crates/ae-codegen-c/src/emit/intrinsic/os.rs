@@ -251,6 +251,30 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target,
                 &format!("ae_term_read_key((int64_t)({timeout}), (size_t){line}, (size_t){column})"))
         }
+        "proc_spawn" => {
+            let command = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let call = format!("ae_proc_spawn({command}, (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "proc_read" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let which = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let limit = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
+            finish_value(out, body, types, destination, target,
+                &format!("ae_proc_read((int64_t)({handle}), (int64_t)({which}), (int64_t)({limit}), (size_t){line}, (size_t){column})"))
+        }
+        "proc_write" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let data = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
+            let call = format!("ae_proc_write((int64_t)({handle}), {data}, (size_t){line}, (size_t){column})");
+            finish_value_releasing(out, body, types, destination, target, &call, &string_temp_releases(body, args))
+        }
+        "proc_wait" | "proc_kill" | "proc_close" => {
+            let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let name = call.name;
+            finish_value(out, body, types, destination, target,
+                &format!("ae_{name}((int64_t)({handle}), (size_t){line}, (size_t){column})"))
+        }
         "tcp_port" => {
             let handle = arg_exprs.first().map(String::as_str).unwrap_or("0");
             finish_value(out, body, types, destination, target,
