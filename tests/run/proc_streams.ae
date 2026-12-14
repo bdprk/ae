@@ -1,0 +1,18 @@
+use "std/std/proc.ae";
+
+fn main() {
+    var child = proc_start("printf 'out'; printf 'err' >&2; exit 3");
+    let out = child.stdout(1024);
+    let err = child.stderr(1024);
+    let code = child.finish();
+    print(out);
+    print(err);
+    print(code);
+
+    var echo = proc_start("read line; printf '%s' \"$line\"");
+    let _n = echo.write("hello\n");
+    let echoed = echo.stdout(1024);
+    let echo_code = echo.finish();
+    print(echoed);
+    print(echo_code);
+}

@@ -20,6 +20,10 @@ impl PureMirBuilder<'_> {
             | Expr::TlsClose(_, line, column)
             | Expr::TermRawOn(line, column)
             | Expr::TermRawOff(line, column)
+            | Expr::ProcSpawn(_, line, column)
+            | Expr::ProcWait(_, line, column)
+            | Expr::ProcKill(_, line, column)
+            | Expr::ProcClose(_, line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
             | Expr::UdpPort(_, line, column)
@@ -32,9 +36,11 @@ impl PureMirBuilder<'_> {
             | Expr::TlsSend(_, _, line, column)
             | Expr::TlsRecv(_, _, line, column)
             | Expr::TermReadKey(_, line, column)
+            | Expr::ProcWrite(_, _, line, column)
             | Expr::TcpSetNonblocking(_, _, line, column)
             | Expr::TcpWaitRead(_, _, line, column)
             | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
+            Expr::ProcRead(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpSendTo(_, _, _, _, line, column) => Some((*line, *column)),
@@ -216,6 +222,15 @@ impl PureMirBuilder<'_> {
             Expr::TermRawOn(..) => ("term_raw_on", Vec::new()),
             Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
             Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
+            Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![self.lower_operand(command)]),
+            Expr::ProcRead(handle, which, limit, ..) => (
+                "proc_read",
+                vec![self.lower_operand(handle), self.lower_operand(which), self.lower_operand(limit)],
+            ),
+            Expr::ProcWrite(handle, data, ..) => ("proc_write", vec![self.lower_operand(handle), self.lower_operand(data)]),
+            Expr::ProcWait(handle, ..) => ("proc_wait", vec![self.lower_operand(handle)]),
+            Expr::ProcKill(handle, ..) => ("proc_kill", vec![self.lower_operand(handle)]),
+            Expr::ProcClose(handle, ..) => ("proc_close", vec![self.lower_operand(handle)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
                 "tcp_recv_timeout",
                 vec![

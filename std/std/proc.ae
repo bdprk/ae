@@ -1,0 +1,56 @@
+// std/std/proc.ae
+// A child process with three independent streams.
+//
+// `proc_start` runs a shell command with its own stdin pipe and one reader
+// thread per output pipe, so a child that fills stderr never blocks a
+// stdout read. The child runs in its own process group: `terminate` signals
+// the group, and `Drop` kills and reaps whatever is still running.
+
+pub struct Child {
+    handle: i64,
+}
+
+/// Start `command` through the platform shell (`/bin/sh -c`).
+#[stable]
+pub fn proc_start(command: &string) -> Child {
+    return Child { handle: proc_spawn(command) };
+}
+
+impl Child {
+    /// Read up to `limit` bytes from the child's stdout. An empty string
+    /// marks end of stream.
+    pub fn stdout(&self, limit: i64) -> string {
+        return proc_read(self.handle, 1, limit);
+    }
+    /// Read up to `limit` bytes from the child's stderr.
+    pub fn stderr(&self, limit: i64) -> string {
+        return proc_read(self.handle, 2, limit);
+    }
+    /// Write to the child's stdin; returns the bytes written.
+    pub fn write(&self, text: &string) -> i64 {
+        return proc_write(self.handle, text);
+    }
+    /// Wait for the child and return its exit code (128 + signal number when
+    /// it was killed).
+    pub fn finish(&mut self) -> i64 {
+        return proc_wait(self.handle);
+    }
+    /// Kill the child's process group and reap it.
+    pub fn terminate(&mut self) -> i64 {
+        return proc_kill(self.handle);
+    }
+    /// Release the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = proc_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = proc_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}
