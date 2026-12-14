@@ -1,0 +1,27 @@
+use "std/std/http_sse.ae";
+
+fn main() {
+    var parser = sse_new();
+    let first = sse_feed(&mut parser, "data: hel");
+    print(len(first));
+    let second = sse_feed(&mut parser, "lo\n\n");
+    print(len(second));
+    print(second[0].data);
+
+    let multi = sse_feed(&mut parser, "event: delta\ndata: a\ndata: b\n\n");
+    print(multi[0].event);
+    print(multi[0].data);
+
+    let retry = sse_feed(&mut parser, "retry: 1500\nid: 7\ndata: x\n\n");
+    print(retry[0].retry);
+    print(retry[0].id);
+
+    let comment = sse_feed(&mut parser, ": keepalive\n\n");
+    print(len(comment));
+
+    let tail = sse_feed(&mut parser, "data: end");
+    print(len(tail));
+    let finished = sse_finish(&mut parser);
+    print(len(finished));
+    print(finished[0].data);
+}
