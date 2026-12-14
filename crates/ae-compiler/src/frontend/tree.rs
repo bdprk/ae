@@ -609,6 +609,9 @@ impl<'a> TreePrinter<'a> {
             Expr::TcpAccept(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_accept @ {}:{}", line, col)); }
             Expr::TcpConnect(host, port, line, col) => { self.expression(host, out); out.push(' '); self.expression(port, out); out.push_str(&format!(" tcp_connect @ {}:{}", line, col)); }
             Expr::TcpSend(handle, data, line, col) => { self.expression(handle, out); out.push(' '); self.expression(data, out); out.push_str(&format!(" tcp_send @ {}:{}", line, col)); }
+            Expr::TlsConnect(host, port, line, col) => { self.expression(host, out); out.push(' '); self.expression(port, out); out.push_str(&format!(" tls_connect @ {}:{}", line, col)); }
+            Expr::TlsSend(handle, data, line, col) => { self.expression(handle, out); out.push(' '); self.expression(data, out); out.push_str(&format!(" tls_send @ {}:{}", line, col)); }
+            Expr::TlsRecv(handle, limit, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push_str(&format!(" tls_recv @ {}:{}", line, col)); }
             Expr::TcpRecv(handle, limit, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push_str(&format!(" tcp_recv @ {}:{}", line, col)); }
             Expr::TcpRecvExact(handle, limit, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push_str(&format!(" tcp_recv_exact @ {}:{}", line, col)); }
             Expr::TcpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push(' '); self.expression(wait, out); out.push_str(&format!(" tcp_recv_timeout @ {}:{}", line, col)); }
@@ -623,6 +626,7 @@ impl<'a> TreePrinter<'a> {
             Expr::UdpRecvFrom(handle, limit, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push_str(&format!(" udp_recv_from @ {}:{}", line, col)); }
             Expr::UdpRecvTimeout(handle, limit, wait, _, line, col) => { self.expression(handle, out); out.push(' '); self.expression(limit, out); out.push(' '); self.expression(wait, out); out.push_str(&format!(" udp_recv_timeout @ {}:{}", line, col)); }
             Expr::TcpClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_close @ {}:{}", line, col)); }
+            Expr::TlsClose(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tls_close @ {}:{}", line, col)); }
             Expr::TcpPort(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_port @ {}:{}", line, col)); }
             Expr::TcpRecvQueued(handle, line, col) => { self.expression(handle, out); out.push_str(&format!(" tcp_recv_queued @ {}:{}", line, col)); }
             Expr::MathCall(index, args, line, col) => {

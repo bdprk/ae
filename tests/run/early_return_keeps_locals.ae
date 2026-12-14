@@ -1,0 +1,33 @@
+// An early return exits its path; the locals it moved stay usable on the
+// paths that continue.
+struct Doc {
+    items: Vec[string],
+}
+
+impl Doc {
+    fn count(&self) -> i64 {
+        return len(self.items);
+    }
+}
+
+fn build(flag: bool) -> i64 {
+    var doc = Doc { items: vec["a", "b"] };
+    if flag {
+        return 0;
+    }
+    return doc.count();
+}
+
+fn pick(flag: bool) -> Doc {
+    var doc = Doc { items: vec["x"] };
+    if flag {
+        return doc;
+    }
+    return doc;
+}
+
+fn main() {
+    print(build(false));
+    print(build(true));
+    print(pick(false).items[0]);
+}

@@ -1,0 +1,20 @@
+use "std/std/term_input.ae";
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn main() {
+    assert(term_key_name(esc() + "[A") == "up");
+    assert(term_key_name(esc() + "[B") == "down");
+    assert(term_key_name(esc() + "[3~") == "delete");
+    assert(term_key_name(esc()) == "esc");
+    assert(term_key_name("\r") == "enter");
+    assert(term_key_name(to_string(3 as u32 as char)) == "ctrl-c");
+    assert(term_key_name("a") == "a");
+    assert(term_key_name("") == "none");
+    let guard = term_raw_enter();
+    let key = term_key(10);
+    assert(len(key) == 0);
+    print("ok");
+}

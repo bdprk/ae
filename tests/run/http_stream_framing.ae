@@ -1,0 +1,32 @@
+use "std/net/tcp.ae";
+use "std/net/http_stream.ae";
+
+fn main() {
+    let length_listener = tcp_bind(0);
+    let length_port = length_listener.port();
+    let length_server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&length_listener);
+        let _request = conn.recv(4096);
+        let _n = conn.send("HTTP/1.1 200 OK\r\nContent-Length: 11\r\n\r\nhello world");
+        conn.close();
+        return 1;
+    });
+    var length_body = http_stream_open("127.0.0.1", length_port, "GET", "/", "", "");
+    print(http_stream_next(&mut length_body));
+    print(len(http_stream_next(&mut length_body)));
+    let _a = wait(length_server);
+
+    let close_listener = tcp_bind(0);
+    let close_port = close_listener.port();
+    let close_server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&close_listener);
+        let _request = conn.recv(4096);
+        let _n = conn.send("HTTP/1.1 200 OK\r\n\r\nbye");
+        conn.close();
+        return 1;
+    });
+    var close_body = http_stream_open("127.0.0.1", close_port, "GET", "/", "", "");
+    print(http_stream_next(&mut close_body));
+    print(len(http_stream_next(&mut close_body)));
+    let _b = wait(close_server);
+}

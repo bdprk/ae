@@ -1,0 +1,22 @@
+use "std/std/text_wrap_display.ae";
+
+fn main() {
+    let a = wrap_display("a b c", 3);
+    print(len(a));
+    print(a[0]);
+    print(a[1]);
+
+    let b = wrap_display("中文中文", 4);
+    print(len(b));
+    print(b[0]);
+
+    let c = wrap_display("abcdef", 3);
+    print(c[0]);
+    print(c[1]);
+
+    let d = wrap_display("x\n\ny", 5);
+    print(len(d));
+
+    let e = wrap_display("a b", 0);
+    print(len(e));
+}

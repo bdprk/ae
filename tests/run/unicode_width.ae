@@ -1,0 +1,16 @@
+use "std/core/unicode_width.ae";
+
+fn main() {
+    print(unicode_text_width("abc"));
+    print(unicode_text_width("中文"));
+    print(unicode_text_width("🙂"));
+    print(unicode_text_width("👨‍👩‍👧"));
+    print(unicode_text_width("🇨🇳"));
+    print(unicode_char_width(769));
+    print(unicode_char_width(8205));
+    print(unicode_char_width(128578));
+    print(unicode_char_width(65));
+    print(unicode_grapheme_count("a🙂🇨🇳"));
+    print(unicode_grapheme_count("👨‍👩‍👧"));
+    print(unicode_grapheme_count("a\r\nb"));
+}

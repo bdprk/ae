@@ -28,10 +28,12 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "chan_new", "chan_send", "chan_try_send", "chan_recv", "chan_select",
     "exec_new", "exec_run", "scope_new", "pool_new", "pool_join",
     "json_get", "json_int", "json_bool", "json_len", "json_has",
-    "tcp_listen", "tcp_accept", "tcp_connect", "tcp_send", "tcp_recv", "tcp_recv_exact", "tcp_recv_timeout", "tcp_set_nonblocking", "tcp_wait_read", "tcp_try_recv", "tcp_accept_timeout", "tcp_shutdown_write", "udp_bind", "udp_port", "udp_send_to", "udp_recv_from", "udp_recv_timeout", "tcp_close", "tcp_port", "tcp_recv_queued",
+    "tcp_listen", "tcp_accept", "tcp_connect", "tcp_send", "tcp_recv", "tcp_recv_exact", "tcp_recv_timeout", "tcp_set_nonblocking", "tcp_wait_read", "tcp_try_recv", "tcp_accept_timeout", "tcp_shutdown_write", "udp_bind", "udp_port", "udp_send_to", "udp_recv_from", "udp_recv_timeout", "tcp_close", "tcp_port", "tcp_recv_queued", "tls_connect", "tls_send", "tls_recv", "tls_close",
     // Effectful value builtins: each reads its arguments and returns a value
     // (plain, or a prelude result enum the caller must handle).
     "read_file", "read_file_bytes", "try_read_file_bytes", "write_file", "now_ms", "now_s", "args", "read_stdin", "cwd", "env",
+    "term_raw_on", "term_raw_off", "term_read_key",
+    "proc_spawn", "proc_read", "proc_write", "proc_wait", "proc_kill", "proc_close",
     "try_read_file", "try_write_file", "try_append_file", "try_list_dir", "try_file_info",
     "try_copy_file", "try_rename_path", "try_remove_file", "try_remove_dir", "try_create_dir",
     "set_cwd", "path_join", "path_name", "path_parent", "path_exists", "path_is_dir",

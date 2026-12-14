@@ -1,0 +1,9 @@
+use "std/std/pad_display.ae";
+
+fn main() {
+    print(pad_right_display("中文", 6) + "|");
+    print(pad_left_display("中文", 6) + "|");
+    print(center_display("中文", 6) + "|");
+    print(pad_right_display("abcdef", 3));
+    print(center_display("ab", 5) + "|");
+}

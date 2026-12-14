@@ -1,0 +1,9 @@
+use "std/std/term_table.ae";
+
+fn main() {
+    var table = table_new("name,value");
+    assert(table_row(&mut table, "中文,4"));
+    assert(table_row(&mut table, "ab,10"));
+    assert(!table_row(&mut table, "only"));
+    print(table_render(&table));
+}

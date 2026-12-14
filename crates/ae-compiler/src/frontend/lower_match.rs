@@ -17,12 +17,13 @@ impl<'a> Parser<'a> {
         // prelude enum - a user enum with the same shape behaves identically.
         let result_shaped = def.variants.len() == 2
             && def.variants[0].0 == "Ok" && def.variants[1].0 == "Err"
-            && def.variants[1].1 == [Type::String];
+            && def.variants[0].1.len() <= 1
+            && def.variants[1].1.len() == 1;
         let option_shaped = def.variants.len() == 2
             && def.variants[0].0 == "Some" && def.variants[1].0 == "None"
             && def.variants[1].1.is_empty() && def.variants[0].1.len() == 1;
         if !result_shaped && !option_shaped {
-            return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(string) }} or {{ Some(T), None }}, and '{}' is not one", def.name)).with_code("E0210"));
+            return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(E) }} or {{ Some(T), None }}, and '{}' is not one", def.name)).with_code("E0210"));
         }
         if self.sig.in_main || self.sig.return_type != ty {
             return Err(self.fail(&format!("'?' needs the enclosing function to return {}, so the failure can be handed on", def.name)));

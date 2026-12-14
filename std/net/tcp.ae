@@ -107,6 +107,13 @@ impl Drop for TcpStream {
     }
 }
 
+/// A stream value with no handle: `close` and `Drop` are no-ops. The HTTP
+/// transport uses it when the connection is carried by TLS instead.
+#[stable]
+pub fn tcp_closed() -> TcpStream {
+    return TcpStream { handle: 0 };
+}
+
 /// Adopt a handle from `tcp_accept`/`tcp_accept_timeout` as a stream value.
 pub fn tcp_stream_of(handle: i64) -> TcpStream {
     return TcpStream { handle: handle };

@@ -51,10 +51,10 @@ Specifics pinned elsewhere in the docs: `env` distinguishes "exists but empty" (
 
 A custom enum participates in the error mechanism when it matches one of two shapes, with fixed variant names and order:
 
-- `{ Ok(...), Err(string) }` — the shape of all nine preset families, and of the prelude `Result[T, string]` instantiation.
+- `{ Ok(...), Err(E) }` — the shape of all nine preset families (`E = string`), of the prelude `Result[T, E]` instantiation, and of a custom enum whose `Err` carries any single owned payload.
 - `{ Some(T), None }` — the shape of the preset `Option[T]` (also public to all files without import). [R:errors.propagatable-shapes]
 
-The success payload may be any owned type (`string`, `vec`, struct, enum); the failure path releases it per the type's release routine when dropped. `Result[T, E]` itself is predefined (ADR-0233): `Result[i64, string]` propagates like any preset family. `ReadResult`, `IntResult`, `DirResult`, `StatusResult`, `BoolResult` and `FloatResult` are the `Result[string, string]`, `Result[i64, string]`, `Result[vec[string], string]`, `Result[(), string]`, `Result[bool, string]` and `Result[f64, string]` instantiations; `WriteResult` shares the `IntResult` instantiation. Either spelling names the same type, and a pattern may use either declaration name. A variant whose single payload is `()` writes the arm without bindings (`Result::Ok =>`); a `let` binding on `?` is rejected because there is no value to bind.
+The success payload may be any owned type (`string`, `vec`, struct, enum); the failure path releases it per the type's release routine when dropped. The error payload may be any owned type as well; the failure path moves the enum value back to the caller unchanged, so no conversion happens. `Result[T, E]` itself is predefined (ADR-0233): `Result[i64, string]` propagates like any preset family. `ReadResult`, `IntResult`, `DirResult`, `StatusResult`, `BoolResult` and `FloatResult` are the `Result[string, string]`, `Result[i64, string]`, `Result[vec[string], string]`, `Result[(), string]`, `Result[bool, string]` and `Result[f64, string]` instantiations; `WriteResult` shares the `IntResult` instantiation. Either spelling names the same type, and a pattern may use either declaration name. A variant whose single payload is `()` writes the arm without bindings (`Result::Ok =>`); a `let` binding on `?` is rejected because there is no value to bind.
 
 The two families whose success carries several values bind one read-only payload struct (ADR-0234): `FileResult::Ok(info)` exposes `info.size`, `info.mtime` and `info.is_dir`; `CommandResult::Ok(result)` exposes `result.status` and `result.output`. The enum keeps ownership of the payload for the duration of the match arm, so the fields are read, never moved out.
 
@@ -71,7 +71,7 @@ The two families whose success carries several values bind one read-only payload
 | E1 | `try_read_file` miss unwrapped by `match` | `Err(reason)` arm runs, no termination |
 | E2 | `let x = parse_int(text)?;` in a function returning `IntResult` | Propagates `Err` as-is; releases live owned values first |
 | E3 | Bare `try_list_dir(p)?;` statement | Payload released, execution continues |
-| E4 | Custom enum `{ Ok(string), Err(string) }` used with `?` | Propagates like a preset family |
+| E4 | Custom enum `{ Ok(string), Err(MyErr) }` used with `?` | Propagates like a preset family; the error payload arrives unchanged |
 | E5 | `?` propagating a family different from the function's return type | Rejected |
 | E6 | Two families propagated in one function | Rejected (one family per function) |
 | E7 | `?` in `main` | Rejected |

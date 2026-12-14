@@ -54,10 +54,14 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                             if name != "self" && resolved.scalar_reads.get(&field.value.range.start)
                                 .is_some_and(|id| resolved.owned_text_bindings.contains(id)
                                     || resolved.owned_string_bindings.contains(id)
-                                    // An owned struct or enum value moves into
-                                    // the field (`SocketAddrV4 { ip: ip, .. }`).
+                                    // An owned struct, enum, vector or map
+                                    // value moves into the field
+                                    // (`SocketAddrV4 { ip: ip, .. }`,
+                                    // `Table { cells: cells }`).
                                     || resolved.struct_definitions.contains(id)
                                     || resolved.owned_struct_bindings.contains(id)
+                                    || resolved.owned_vectors.contains(id)
+                                    || resolved.map_definitions.contains(id)
                                     || resolved.enum_bindings.contains(id)))
                 })
         }
