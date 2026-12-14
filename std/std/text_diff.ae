@@ -1,0 +1,135 @@
+// std/std/text_diff.ae
+// Line diff by longest common subsequence.
+//
+// The table is (n + 1) x (m + 1) i64 cells. Files whose product exceeds
+// 4,000,000 cells (about 2000 x 2000 lines) fall back to a positional
+// comparison: same-line edits stay readable, and memory stays bounded.
+//
+// Kinds: 0 equal, 1 inserted (present only in the new text), 2 deleted
+// (present only in the old text).
+
+pub struct DiffLine {
+    kind: i64,
+    text: string,
+}
+
+/// Compare `a` and `b` line by line and return the edit script.
+#[stable]
+pub fn diff_lcs(a: &string, b: &string) -> Vec[DiffLine] {
+    let old_lines = lines(a);
+    let new_lines = lines(b);
+    let old_count = len(old_lines);
+    let new_count = len(new_lines);
+    var out: Vec[DiffLine] = vec[];
+    if old_count == 0 && new_count == 0 { return vec[]; }
+    if old_count * new_count > 4000000 {
+        return diff_positional(&old_lines, &new_lines);
+    }
+    let width = new_count + 1;
+    var table: Vec[i64] = vec[];
+    var cells = (old_count + 1) * width;
+    var c = 0;
+    while c < cells {
+        push(table, 0);
+        c = c + 1;
+    }
+    var x = old_count - 1;
+    while x >= 0 {
+        var y = new_count - 1;
+        while y >= 0 {
+            if old_lines[x] == new_lines[y] {
+                table[x * width + y] = table[(x + 1) * width + (y + 1)] + 1;
+            } else {
+                let down = table[(x + 1) * width + y];
+                let right = table[x * width + (y + 1)];
+                if down >= right {
+                    table[x * width + y] = down;
+                } else {
+                    table[x * width + y] = right;
+                }
+            }
+            y = y - 1;
+        }
+        x = x - 1;
+    }
+    var i = 0;
+    var j = 0;
+    while i < old_count && j < new_count {
+        if old_lines[i] == new_lines[j] {
+            let text = slice(old_lines[i], 0, len(old_lines[i]));
+            push(out, DiffLine { kind: 0, text: text });
+            i = i + 1;
+            j = j + 1;
+        } else if table[(i + 1) * width + j] >= table[i * width + (j + 1)] {
+            let text = slice(old_lines[i], 0, len(old_lines[i]));
+            push(out, DiffLine { kind: 2, text: text });
+            i = i + 1;
+        } else {
+            let text = slice(new_lines[j], 0, len(new_lines[j]));
+            push(out, DiffLine { kind: 1, text: text });
+            j = j + 1;
+        }
+    }
+    while i < old_count {
+        let text = slice(old_lines[i], 0, len(old_lines[i]));
+        push(out, DiffLine { kind: 2, text: text });
+        i = i + 1;
+    }
+    while j < new_count {
+        let text = slice(new_lines[j], 0, len(new_lines[j]));
+        push(out, DiffLine { kind: 1, text: text });
+        j = j + 1;
+    }
+    return out;
+}
+
+/// Render the edit script with a one-character prefix per line: ` ` equal,
+/// `-` deleted, `+` inserted. The result has no trailing newline.
+#[stable]
+pub fn diff_render(ops: &Vec[DiffLine]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(ops) {
+        if i > 0 { out += "\n"; }
+        if ops[i].kind == 0 {
+            out += " ";
+        } else if ops[i].kind == 1 {
+            out += "+";
+        } else {
+            out += "-";
+        }
+        out += to_string(ops[i].text);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn diff_positional(old_lines: &Vec[string], new_lines: &Vec[string]) -> Vec[DiffLine] {
+    var out: Vec[DiffLine] = vec[];
+    var shared = len(new_lines);
+    if len(old_lines) < len(new_lines) { shared = len(old_lines); }
+    var i = 0;
+    while i < shared {
+        if old_lines[i] == new_lines[i] {
+            let text = slice(old_lines[i], 0, len(old_lines[i]));
+            push(out, DiffLine { kind: 0, text: text });
+        } else {
+            let old_text = slice(old_lines[i], 0, len(old_lines[i]));
+            push(out, DiffLine { kind: 2, text: old_text });
+            let new_text = slice(new_lines[i], 0, len(new_lines[i]));
+            push(out, DiffLine { kind: 1, text: new_text });
+        }
+        i = i + 1;
+    }
+    while i < len(old_lines) {
+        let text = slice(old_lines[i], 0, len(old_lines[i]));
+        push(out, DiffLine { kind: 2, text: text });
+        i = i + 1;
+    }
+    while i < len(new_lines) {
+        let text = slice(new_lines[i], 0, len(new_lines[i]));
+        push(out, DiffLine { kind: 1, text: text });
+        i = i + 1;
+    }
+    return out;
+}
