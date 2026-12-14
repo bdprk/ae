@@ -1,0 +1,71 @@
+// std/std/mcp.ae
+// A minimal MCP client over a child process's stdout/stdin.
+//
+// MCP's stdio transport is newline-delimited JSON-RPC 2.0: requests are
+// written to the server's stdin and responses arrive one per line on its
+// stdout. `mcp_start` runs the server command through the child-process
+// session, and `mcp_read` buffers partial lines across reads.
+
+use "./proc.ae";
+use "./json_rpc.ae";
+use "../core/json_value.ae";
+
+pub struct McpClient {
+    child: Child,
+    next_id: i64,
+    buffer: string,
+}
+
+/// Start an MCP server command and return the client.
+#[stable]
+pub fn mcp_start(command: &string) -> McpClient {
+    return McpClient { child: proc_start(command), next_id: 1, buffer: "" };
+}
+
+/// Send a request and return its id.
+#[stable]
+pub fn mcp_send(client: &mut McpClient, method: &string, params_json: &string) -> i64 {
+    let id = client.next_id;
+    client.next_id = client.next_id + 1;
+    let message = jsonrpc_request(id, method, params_json) + "\n";
+    let _written = proc_write(client.child.handle, message);
+    return id;
+}
+
+/// Send a notification (no response follows).
+#[stable]
+pub fn mcp_notify(client: &mut McpClient, method: &string, params_json: &string) -> i64 {
+    let message = jsonrpc_notification(method, params_json) + "\n";
+    return proc_write(client.child.handle, message);
+}
+
+/// Read one response line and parse it. An empty document with `ok` false
+/// means the server closed the stream.
+#[stable]
+pub fn mcp_read(client: &mut McpClient) -> JsonDoc {
+    while true {
+        match find(client.buffer, "\n") {
+            IntResult::Ok(at) => {
+                let line = slice(client.buffer, 0, at);
+                let rest = slice(client.buffer, at + 1, len(client.buffer));
+                client.buffer = rest;
+                return json_parse(line);
+            }
+            IntResult::Err(_) => {
+                let chunk = proc_read(client.child.handle, 1, 4096);
+                if len(chunk) == 0 {
+                    return json_parse("");
+                }
+                let merged = slice(client.buffer, 0, len(client.buffer)) + chunk;
+                client.buffer = merged;
+            }
+        }
+    }
+    return json_parse("");
+}
+
+/// Ask the server to exit and reap it.
+#[stable]
+pub fn mcp_close(client: &mut McpClient) -> i64 {
+    return proc_wait(client.child.handle);
+}

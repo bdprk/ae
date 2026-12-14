@@ -1,0 +1,15 @@
+use "std/std/mcp.ae";
+use "std/std/json_rpc.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var client = mcp_start("printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n'");
+    let id = mcp_send(&mut client, "ping", "{}");
+    let response = mcp_read(&mut client);
+    assert(response.ok);
+    let result = json_member(&response, response.root, "result");
+    print(json_text(&response, result));
+    print(id);
+    print(jsonrpc_id(&response, response.root));
+    print(mcp_close(&mut client));
+}
