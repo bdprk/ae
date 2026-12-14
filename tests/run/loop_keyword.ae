@@ -1,0 +1,20 @@
+// `loop` is the unconditional form of `while`: the grammar lowers it to
+// `while true` so break/continue keep their meaning.
+fn main() {
+    var n = 0;
+    var total = 0;
+    loop {
+        if n == 3 { break; }
+        total += n;
+        n += 1;
+    }
+    print(total);
+
+    var i = 0;
+    loop {
+        i += 1;
+        if i >= 2 { break; }
+        continue;
+    }
+    print(i);
+}
