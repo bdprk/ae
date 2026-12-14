@@ -8,11 +8,48 @@
 
 use "../net/http_stream.ae";
 use "../core/json_value.ae";
+use "../alloc/bytes.ae";
+use "./deflate.ae";
 
 pub struct HttpsResponse {
     status: i64,
     body: string,
     error: string,
+}
+
+// An ASCII case-insensitive compare, kept local so the module does not pull
+// another helper namespace in for one header.
+fn encoding_is(value: &string, wanted: &string) -> bool {
+    let raw = bytes(value);
+    let want = bytes(wanted);
+    if len(raw) != len(want) { return false; }
+    var i = 0;
+    while i < len(raw) {
+        var byte = raw[i];
+        if byte >= 65 && byte <= 90 { byte = byte + 32; }
+        if byte != want[i] { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// `Content-Encoding` covers gzip and deflate; a body that fails to decode
+// stays as delivered so the caller can inspect it.
+fn decode_content(text: &string, encoding: &string) -> string {
+    let raw = bytes(text);
+    let input = bytes_from_i64_vec(&raw);
+    if encoding_is(encoding, "gzip") || encoding_is(encoding, "x-gzip") {
+        let out = inflate_gzip(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        return slice(text, 0, len(text));
+    }
+    if encoding_is(encoding, "deflate") {
+        let out = inflate_zlib(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        let raw_out = inflate_raw(&input, 67108864);
+        if raw_out.ok { return bytes_as_text(&raw_out.data); }
+    }
+    return slice(text, 0, len(text));
 }
 
 /// Send a request and read the whole body.
@@ -25,6 +62,10 @@ pub fn https_request(host: &string, port: i64, method: &string, target: &string,
         if len(chunk) == 0 { break; }
         text += chunk;
     }
+    let encoding = http_stream_header(&stream, "content-encoding");
+    if len(encoding) > 0 {
+        text = decode_content(text, encoding);
+    }
     return HttpsResponse {
         status: http_stream_status(&stream),
         body: text,
@@ -35,7 +76,7 @@ pub fn https_request(host: &string, port: i64, method: &string, target: &string,
 /// GET `target` and buffer the response.
 #[stable]
 pub fn https_get(host: &string, port: i64, target: &string, authorization: &string) -> HttpsResponse {
-    var headers = "";
+    var headers = "Accept-Encoding: gzip, deflate\r\n";
     if len(authorization) > 0 {
         headers += "Authorization: " + authorization + "\r\n";
     }
@@ -45,7 +86,7 @@ pub fn https_get(host: &string, port: i64, target: &string, authorization: &stri
 /// POST a JSON body and buffer the response.
 #[stable]
 pub fn https_post_json(host: &string, port: i64, target: &string, authorization: &string, json: &string) -> HttpsResponse {
-    var headers = "Content-Type: application/json\r\n";
+    var headers = "Content-Type: application/json\r\nAccept-Encoding: gzip, deflate\r\n";
     if len(authorization) > 0 {
         headers += "Authorization: " + authorization + "\r\n";
     }
