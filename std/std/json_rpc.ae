@@ -1,0 +1,56 @@
+// std/std/json_rpc.ae
+// JSON-RPC 2.0 message construction.
+//
+// The wire shape is one JSON object per line: a request carries `id` and
+// `method`, a notification drops the id, and a response carries either
+// `result` or `error`. Building the text here keeps the escaping in one
+// place; parsing a response reuses the JSON tree.
+
+use "../core/json_value.ae";
+
+/// A request message, newline-terminated by the transport.
+#[stable]
+pub fn jsonrpc_request(id: i64, method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
+/// A notification: a request without an id.
+#[stable]
+pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
+/// The `id` of a response message, or -1 when absent.
+#[stable]
+pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return -1; }
+    match parse_int(json_text(doc, field)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Whether the message carries an `error` member.
+#[stable]
+pub fn jsonrpc_is_error(doc: &JsonDoc, node: i64) -> bool {
+    return json_member(doc, node, "error") >= 0;
+}
+
+/// The `error.message` text, or the empty string.
+#[stable]
+pub fn jsonrpc_error_message(doc: &JsonDoc, node: i64) -> string {
+    let error = json_member(doc, node, "error");
+    if error < 0 { return ""; }
+    let message = json_member(doc, error, "message");
+    if message < 0 { return ""; }
+    return json_text(doc, message);
+}
