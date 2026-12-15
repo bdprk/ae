@@ -1,0 +1,13 @@
+use "../../std/core/unicode_width.ae";
+
+fn main() {
+    print(unicode_truncate_cols("你好世界", 5));
+    print(unicode_truncate_cols("a中b文", 4));
+    let wrapped = unicode_wrap_cols("你好a世界", 4);
+    print(len(wrapped));
+    var i = 0;
+    while i < len(wrapped) {
+        print(wrapped[i]);
+        i = i + 1;
+    }
+}
