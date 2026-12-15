@@ -22,6 +22,11 @@ fn main() {
     let ev_after = event_loop_poll(&mut el, token, 10);
     print(loop_event_name(ev_after.kind) + "|" + to_string(ev_after.id));
 
+    event_loop_add_timer(&mut el, 99, 5000);
+    print(event_loop_active_timers(&el));
+    event_loop_clear_timers(&mut el);
+    print(event_loop_active_timers(&el));
+
     let _t = cancel_trigger(token);
     let ev3 = event_loop_poll(&mut el, token, 100);
     print(loop_event_name(ev3.kind) + "|" + to_string(ev3.id));
