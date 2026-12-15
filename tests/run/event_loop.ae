@@ -16,8 +16,11 @@ fn main() {
     event_loop_add_proc(&mut el, 7, child.handle_for_cancel(), 1);
     let ev_proc = event_loop_poll(&mut el, token, 500);
     print(loop_event_name(ev_proc.kind) + "|" + to_string(ev_proc.id));
+    event_loop_remove_proc(&mut el, 7);
     let _out = child.stdout(1024);
     let _code = child.finish();
+    let ev_after = event_loop_poll(&mut el, token, 10);
+    print(loop_event_name(ev_after.kind) + "|" + to_string(ev_after.id));
 
     let _t = cancel_trigger(token);
     let ev3 = event_loop_poll(&mut el, token, 100);
