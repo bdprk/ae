@@ -82,6 +82,26 @@ pub fn sse_finish(parser: &mut SseParser) -> Vec[SseEvent] {
     return events;
 }
 
+#[stable]
+pub fn sse_event_name(event: &SseEvent) -> string {
+    return slice(event.event, 0, len(event.event));
+}
+
+#[stable]
+pub fn sse_event_data(event: &SseEvent) -> string {
+    return slice(event.data, 0, len(event.data));
+}
+
+#[stable]
+pub fn sse_event_id(event: &SseEvent) -> string {
+    return slice(event.id, 0, len(event.id));
+}
+
+#[stable]
+pub fn sse_event_retry(event: &SseEvent) -> i64 {
+    return event.retry;
+}
+
 fn sse_process(parser: &mut SseParser, line: &string) -> bool {
     let line_bytes = bytes(line);
     var end = len(line_bytes);

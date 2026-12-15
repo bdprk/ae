@@ -1,0 +1,31 @@
+use "../../std/net/tcp.ae";
+use "../../std/std/mcp_http.ae";
+use "../../std/core/json_value.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let _request = conn.recv(4096);
+        let payload = "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"echo\"},{\"name\":\"read\"}]}}\n\n";
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nMcp-Session-Id: sess-1\r\nContent-Length: " + to_string(len(payload)) + "\r\n\r\n";
+        let _h = conn.send(head);
+        let _b = conn.send(payload);
+        conn.close();
+        return 1;
+    });
+
+    var client = mcp_http_new("127.0.0.1", port, false, "/mcp", "");
+    let reply = mcp_http_list_tools(&mut client);
+    print(mcp_http_reply_status(&reply));
+    print(mcp_http_session(&client));
+    print(mcp_http_reply_ok(&reply));
+    let doc = mcp_http_reply_json(&reply);
+    print(doc.ok);
+    let result = mcp_http_result(&doc, doc.root);
+    let tools = json_member(&doc, result, "tools");
+    print(json_count(&doc, tools));
+    print(json_text(&doc, json_member(&doc, json_child(&doc, tools, 0), "name")));
+    let _v = wait(server);
+}

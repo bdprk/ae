@@ -1,0 +1,242 @@
+// std/std/mcp_http.ae
+// MCP Streamable HTTP transport.
+//
+// One request is one HTTP POST. The server may answer with a JSON body or a
+// short `text/event-stream` body; both are normalized to the JSON-RPC text
+// selected by request id. `Mcp-Session-Id` is captured and sent on later
+// requests, which is the stateful half of the Streamable HTTP transport.
+
+use "../net/http_stream.ae";
+use "./json_rpc.ae";
+use "./http_sse.ae";
+use "../core/json_value.ae";
+
+pub struct McpHttpClient {
+    host: string,
+    port: i64,
+    tls: bool,
+    target: string,
+    authorization: string,
+    session_id: string,
+    next_id: i64,
+    protocol_version: string,
+}
+
+pub struct McpHttpReply {
+    status: i64,
+    content_type: string,
+    session_id: string,
+    json_body: string,
+    raw_body: string,
+    error: string,
+}
+
+/// Create a client for one MCP endpoint.
+#[stable]
+pub fn mcp_http_new(host: &string, port: i64, tls: bool, target: &string, authorization: &string) -> McpHttpClient {
+    return McpHttpClient {
+        host: slice(host, 0, len(host)),
+        port: port,
+        tls: tls,
+        target: slice(target, 0, len(target)),
+        authorization: slice(authorization, 0, len(authorization)),
+        session_id: "",
+        next_id: 1,
+        protocol_version: "2025-06-18",
+    };
+}
+
+/// Override the MCP protocol version sent by `mcp_http_initialize`.
+#[stable]
+pub fn mcp_http_set_protocol_version(client: &mut McpHttpClient, version: &string) -> () {
+    client.protocol_version = slice(version, 0, len(version));
+}
+
+/// The server-assigned session id, or the empty string before the first
+/// response.
+#[stable]
+pub fn mcp_http_session(client: &McpHttpClient) -> string {
+    return slice(client.session_id, 0, len(client.session_id));
+}
+
+fn request_headers(client: &mut McpHttpClient) -> string {
+    var headers = "Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n";
+    if len(client.authorization) > 0 {
+        headers += "Authorization: " + client.authorization + "\r\n";
+    }
+    if len(client.session_id) > 0 {
+        headers += "Mcp-Session-Id: " + client.session_id + "\r\n";
+    }
+    return headers;
+}
+
+fn extract_sse_json(body: &string, expected_id: i64) -> string {
+    var parser = sse_new();
+    var events = sse_feed(&mut parser, body);
+    let tail = sse_finish(&mut parser);
+    var payloads: Vec[string] = vec[];
+    var i = 0;
+    while i < len(events) {
+        push(payloads, sse_event_data(&events[i]));
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(tail) {
+        push(payloads, sse_event_data(&tail[i]));
+        i = i + 1;
+    }
+    var first = "";
+    i = 0;
+    while i < len(payloads) {
+        let data = slice(payloads[i], 0, len(payloads[i]));
+        if len(data) > 0 {
+            if len(first) == 0 { first = slice(data, 0, len(data)); }
+            let doc = json_parse(data);
+            if doc.ok && jsonrpc_id(&doc, doc.root) == expected_id {
+                return data;
+            }
+        }
+        i = i + 1;
+    }
+    return first;
+}
+
+fn read_reply(var stream: HttpBody, expected_id: i64) -> McpHttpReply {
+    var body = "";
+    while true {
+        let chunk = http_stream_next(&mut stream);
+        if len(chunk) == 0 { break; }
+        body += chunk;
+    }
+    let content_type = http_stream_header(&stream, "content-type");
+    var json_body = slice(body, 0, len(body));
+    if contains(content_type, "text/event-stream") && len(body) > 0 {
+        json_body = extract_sse_json(body, expected_id);
+    }
+    var error = http_stream_error(&stream);
+    if len(error) == 0 && http_stream_status(&stream) == 0 {
+        error = "no HTTP response";
+    }
+    return McpHttpReply {
+        status: http_stream_status(&stream),
+        content_type: content_type,
+        session_id: http_stream_header(&stream, "mcp-session-id"),
+        json_body: json_body,
+        raw_body: body,
+        error: error,
+    };
+}
+
+fn send_payload(client: &mut McpHttpClient, payload: &string, expected_id: i64) -> McpHttpReply {
+    let headers = request_headers(client);
+    if client.tls {
+        var stream = https_stream_open(client.host, client.port, "POST", client.target, headers, payload);
+        let reply = read_reply(stream, expected_id);
+        if len(reply.session_id) > 0 {
+            client.session_id = slice(reply.session_id, 0, len(reply.session_id));
+        }
+        return reply;
+    }
+    var stream = http_stream_open(client.host, client.port, "POST", client.target, headers, payload);
+    let reply = read_reply(stream, expected_id);
+    if len(reply.session_id) > 0 {
+        client.session_id = slice(reply.session_id, 0, len(reply.session_id));
+    }
+    return reply;
+}
+
+/// Send one request, incrementing the client's JSON-RPC id.
+#[stable]
+pub fn mcp_http_send(client: &mut McpHttpClient, method: &string, params_json: &string) -> McpHttpReply {
+    let id = client.next_id;
+    client.next_id = client.next_id + 1;
+    let payload = jsonrpc_request(id, method, params_json);
+    return send_payload(client, payload, id);
+}
+
+/// Send a notification (no id, no response body expected).
+#[stable]
+pub fn mcp_http_notify(client: &mut McpHttpClient, method: &string, params_json: &string) -> McpHttpReply {
+    let payload = jsonrpc_notification(method, params_json);
+    return send_payload(client, payload, -1);
+}
+
+/// Send `initialize` with the standard client capabilities.
+#[stable]
+pub fn mcp_http_initialize(client: &mut McpHttpClient, client_name: &string, client_version: &string) -> McpHttpReply {
+    let params = "{\"protocolVersion\":" + json_quote(client.protocol_version)
+        + ",\"capabilities\":{},\"clientInfo\":{\"name\":" + json_quote(client_name)
+        + ",\"version\":" + json_quote(client_version) + "}}";
+    let reply = mcp_http_send(client, "initialize", params);
+    if mcp_http_reply_ok(&reply) {
+        let _ack = mcp_http_notify(client, "notifications/initialized", "");
+    }
+    return reply;
+}
+
+/// Request the server's tool list.
+#[stable]
+pub fn mcp_http_list_tools(client: &mut McpHttpClient) -> McpHttpReply {
+    return mcp_http_send(client, "tools/list", "");
+}
+
+/// Invoke one tool with a JSON object as its arguments.
+#[stable]
+pub fn mcp_http_call_tool(client: &mut McpHttpClient, name: &string, arguments_json: &string) -> McpHttpReply {
+    let params = "{\"name\":" + json_quote(name) + ",\"arguments\":" + arguments_json + "}";
+    return mcp_http_send(client, "tools/call", params);
+}
+
+/// Whether the HTTP exchange completed and carried no transport error.
+#[stable]
+pub fn mcp_http_reply_ok(reply: &McpHttpReply) -> bool {
+    return reply.status >= 200 && reply.status < 300 && len(reply.error) == 0;
+}
+
+/// The HTTP status.
+#[stable]
+pub fn mcp_http_reply_status(reply: &McpHttpReply) -> i64 {
+    return reply.status;
+}
+
+/// The response Content-Type.
+#[stable]
+pub fn mcp_http_reply_content_type(reply: &McpHttpReply) -> string {
+    return slice(reply.content_type, 0, len(reply.content_type));
+}
+
+/// The JSON-RPC text selected from a JSON or SSE response.
+#[stable]
+pub fn mcp_http_reply_text(reply: &McpHttpReply) -> string {
+    return slice(reply.json_body, 0, len(reply.json_body));
+}
+
+/// The complete HTTP body before SSE extraction.
+#[stable]
+pub fn mcp_http_reply_raw(reply: &McpHttpReply) -> string {
+    return slice(reply.raw_body, 0, len(reply.raw_body));
+}
+
+/// Transport or protocol failure text.
+#[stable]
+pub fn mcp_http_reply_error(reply: &McpHttpReply) -> string {
+    return slice(reply.error, 0, len(reply.error));
+}
+
+/// Parse the selected JSON-RPC text.
+#[stable]
+pub fn mcp_http_reply_json(reply: &McpHttpReply) -> JsonDoc {
+    return json_parse(reply.json_body);
+}
+
+/// JSON-RPC `result` node, or -1.
+#[stable]
+pub fn mcp_http_result(doc: &JsonDoc, node: i64) -> i64 {
+    return jsonrpc_result_node(doc, node);
+}
+
+/// JSON-RPC `error.message`, or the empty string.
+#[stable]
+pub fn mcp_http_error(doc: &JsonDoc, node: i64) -> string {
+    return jsonrpc_error_message(doc, node);
+}
