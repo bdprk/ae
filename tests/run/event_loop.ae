@@ -1,0 +1,17 @@
+use "../../std/std/event_loop.ae";
+use "../../std/std/sync/cancel.ae";
+
+fn main() {
+    let token = cancel_new();
+    var el = event_loop_new();
+    event_loop_add_timer(&mut el, 42, 10);
+    let ev1 = event_loop_poll(&mut el, token, 200);
+    print(loop_event_name(ev1.kind) + "|" + to_string(ev1.id));
+
+    let ev2 = event_loop_poll(&mut el, token, 15);
+    print(loop_event_name(ev2.kind) + "|" + to_string(ev2.id));
+
+    let _t = cancel_trigger(token);
+    let ev3 = event_loop_poll(&mut el, token, 100);
+    print(loop_event_name(ev3.kind) + "|" + to_string(ev3.id));
+}
