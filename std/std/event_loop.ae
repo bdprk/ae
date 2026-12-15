@@ -1,0 +1,155 @@
+// std/std/event_loop.ae
+// Unified non-blocking event loop multiplexing timers, TCP sockets,
+// child process stdout/stderr streams, and a shared Cancel token.
+
+use "./io_cancel.ae";
+use "./sync/cancel.ae";
+use "./time.ae";
+
+#[derive(Copy)]
+#[stable]
+pub enum LoopEventKind {
+    None,
+    TcpReady,
+    TcpClosed,
+    ProcReady,
+    ProcClosed,
+    TimerFired,
+    Cancelled,
+}
+
+#[stable]
+pub struct LoopEvent {
+    kind: LoopEventKind,
+    id: i64,
+}
+
+#[stable]
+pub struct EventLoop {
+    tcp_ids: Vec[i64],
+    tcp_handles: Vec[i64],
+    proc_ids: Vec[i64],
+    proc_handles: Vec[i64],
+    proc_streams: Vec[i64],
+    timer_ids: Vec[i64],
+    timer_deadlines: Vec[i64],
+}
+
+#[stable]
+pub fn event_loop_new() -> EventLoop {
+    return EventLoop {
+        tcp_ids: Vec[],
+        tcp_handles: Vec[],
+        proc_ids: Vec[],
+        proc_handles: Vec[],
+        proc_streams: Vec[],
+        timer_ids: Vec[],
+        timer_deadlines: Vec[],
+    };
+}
+
+#[stable]
+pub fn event_loop_add_tcp(el: &mut EventLoop, id: i64, handle: i64) -> () {
+    push(el.tcp_ids, id);
+    push(el.tcp_handles, handle);
+}
+
+#[stable]
+pub fn event_loop_add_proc(el: &mut EventLoop, id: i64, handle: i64, which: i64) -> () {
+    push(el.proc_ids, id);
+    push(el.proc_handles, handle);
+    push(el.proc_streams, which);
+}
+
+#[stable]
+pub fn event_loop_add_timer(el: &mut EventLoop, id: i64, delay_ms: i64) -> () {
+    var d = delay_ms;
+    if d < 0 { d = 0; }
+    push(el.timer_ids, id);
+    push(el.timer_deadlines, monotonic_millis() + d);
+}
+
+#[stable]
+pub fn loop_event_name(kind: LoopEventKind) -> string {
+    match kind {
+        LoopEventKind::None => { return "none"; }
+        LoopEventKind::TcpReady => { return "tcp-ready"; }
+        LoopEventKind::TcpClosed => { return "tcp-closed"; }
+        LoopEventKind::ProcReady => { return "proc-ready"; }
+        LoopEventKind::ProcClosed => { return "proc-closed"; }
+        LoopEventKind::TimerFired => { return "timer"; }
+        LoopEventKind::Cancelled => { return "cancelled"; }
+    }
+}
+
+#[stable]
+pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> LoopEvent {
+    var budget = timeout_ms;
+    if budget < 0 { budget = 0; }
+    let deadline = monotonic_millis() + budget;
+    while true {
+        if cancel_is_set(token) {
+            return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+        }
+        let now = monotonic_millis();
+        var ti = 0;
+        while ti < len(el.timer_ids) {
+            let td = el.timer_deadlines[ti];
+            if td >= 0 && now >= td {
+                el.timer_deadlines[ti] = -1;
+                return LoopEvent { kind: LoopEventKind::TimerFired, id: el.timer_ids[ti] };
+            }
+            ti = ti + 1;
+        }
+        var si = 0;
+        while si < len(el.tcp_ids) {
+            let h = el.tcp_handles[si];
+            if h > 0 {
+                match io_wait_tcp(h, token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::TcpReady, id: el.tcp_ids[si] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::TcpClosed, id: el.tcp_ids[si] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            si = si + 1;
+        }
+        var pi = 0;
+        while pi < len(el.proc_ids) {
+            let h = el.proc_handles[pi];
+            if h > 0 {
+                match io_wait_proc(h, el.proc_streams[pi], token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::ProcReady, id: el.proc_ids[pi] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::ProcClosed, id: el.proc_ids[pi] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            pi = pi + 1;
+        }
+        let after = monotonic_millis();
+        if after >= deadline {
+            return LoopEvent { kind: LoopEventKind::None, id: 0 };
+        }
+        var step = deadline - after;
+        if step > 5 { step = 5; }
+        if len(el.tcp_ids) > 0 && el.tcp_handles[0] > 0 {
+            let _w = io_wait_tcp(el.tcp_handles[0], token, step);
+        } else if len(el.proc_ids) > 0 && el.proc_handles[0] > 0 {
+            let _w = io_wait_proc(el.proc_handles[0], el.proc_streams[0], token, step);
+        }
+    }
+    return LoopEvent { kind: LoopEventKind::None, id: 0 };
+}
