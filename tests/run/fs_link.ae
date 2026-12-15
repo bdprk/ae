@@ -1,30 +1,26 @@
-use "std/std/fs.ae";
-use "std/std/fs_link.ae";
+use "../../std/std/fs.ae";
+use "../../std/std/fs_link.ae";
 
 fn main() {
-    let _c1 = remove("ae_link_target.txt");
-    let _c2 = remove("ae_link_alias.txt");
-    let _w = write_text("ae_link_target.txt", "linked");
-    let made = make_symlink("ae_link_target.txt", "ae_link_alias.txt");
-    match made {
-        StatusResult::Ok => { print("made"); }
-        StatusResult::Err(_reason) => { print("failed"); }
+    let target = "fs_link_target_test.txt";
+    let link = "fs_link_sym_test.txt";
+    let _c0 = remove(link);
+    let _c1 = remove(target);
+    let _w = write_text(target, "hello symlink");
+    match make_symlink(target, link) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
     }
-    let target = read_link("ae_link_alias.txt");
-    match target {
-        ReadResult::Ok(text) => { print(text); }
-        ReadResult::Err(_reason) => { print("no target"); }
+    print(is_symlink(link));
+    print(is_symlink(target));
+    match read_link(link) {
+        ReadResult::Ok(dest) => { print(dest); }
+        ReadResult::Err(_) => { print("err"); }
     }
-    let resolved = real_path("ae_link_alias.txt");
-    match resolved {
-        ReadResult::Ok(text) => { print(len(text) > 0); }
-        ReadResult::Err(_reason) => { print(false); }
+    match real_path(link) {
+        ReadResult::Ok(rp) => { print(ends_with(rp, target)); }
+        ReadResult::Err(_) => { print(false); }
     }
-    let missing = read_link("ae_link_missing.txt");
-    match missing {
-        ReadResult::Ok(_text) => { print(false); }
-        ReadResult::Err(_reason) => { print(true); }
-    }
-    let _c3 = remove("ae_link_alias.txt");
-    let _c4 = remove("ae_link_target.txt");
+    let _d0 = remove(link);
+    let _d1 = remove(target);
 }
