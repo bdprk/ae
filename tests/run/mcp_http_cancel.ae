@@ -1,0 +1,11 @@
+use "../../std/std/mcp_http.ae";
+use "../../std/std/sync/cancel.ae";
+
+fn main() {
+    var client = mcp_http_new("127.0.0.1", 1, false, "/mcp", "");
+    let token = cancel_new();
+    let _t = cancel_trigger(token);
+    let reply = mcp_http_send_cancel(&mut client, "tools/list", "", token);
+    print(mcp_http_reply_ok(&reply));
+    print(mcp_http_reply_error(&reply));
+}
