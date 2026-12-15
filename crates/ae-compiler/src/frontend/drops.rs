@@ -320,7 +320,7 @@ fn rewrite(statement: Statement, state: &mut State, stats: &mut DropStats, funct
             for id in effects.moved {
                 state.insert(id, DropState::Dropped);
             }
-            let Statement::Propagate(expr, ty, fields, binding, releases) = prop else { unreachable!("matched above") };
+            let Statement::Propagate(expr, ty, fields, binding, releases, target) = prop else { unreachable!("matched above") };
             let mut error_state = state.clone();
             let kept = rewrite_list(releases, &mut error_state, stats, function, block);
             for id in effects.revived {
@@ -328,7 +328,7 @@ fn rewrite(statement: Statement, state: &mut State, stats: &mut DropStats, funct
             }
             // The statement itself always survives: it still unwraps and
             // returns on the error path; only its release list thins.
-            Some(Statement::Propagate(expr, ty, fields, binding, kept))
+            Some(Statement::Propagate(expr, ty, fields, binding, kept, target))
         }
         other => {
             apply_effects(&other, state);

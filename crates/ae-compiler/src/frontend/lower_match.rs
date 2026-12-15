@@ -25,10 +25,64 @@ impl<'a> Parser<'a> {
         if !result_shaped && !option_shaped {
             return Err(self.fail(&format!("'?' needs an enum shaped {{ Ok(...), Err(E) }} or {{ Some(T), None }}, and '{}' is not one", def.name)).with_code("E0210"));
         }
-        if self.sig.in_main || self.sig.return_type != ty {
+        if self.sig.in_main {
             return Err(self.fail(&format!("'?' needs the enclosing function to return {}, so the failure can be handed on", def.name)));
         }
         let fields = def.variants[0].1.clone();
+        let target_ty = self.sig.return_type;
+        let target = if target_ty == ty {
+            PropagationTarget::Same
+        } else {
+            let Type::Enum(_, target_eid) = target_ty else {
+                return Err(self.fail(&format!(
+                    "'?' propagates {} but the enclosing function returns {}; both must be result-shaped",
+                    def.name,
+                    target_ty.name(self.tables.ctx)
+                )).with_code("E0210"));
+            };
+            let target_def = self.tables.enums[target_eid].clone();
+            let target_result_shaped = target_def.variants.len() == 2
+                && target_def.variants[0].0 == "Ok"
+                && target_def.variants[1].0 == "Err"
+                && target_def.variants[0].1 == fields
+                && target_def.variants[1].1.len() == 1;
+            if !target_result_shaped {
+                return Err(self.fail(&format!(
+                    "'?' propagates {} with Ok payloads [{}], but the enclosing function returns {} whose Ok payloads differ",
+                    def.name,
+                    fields.iter().map(|ty| ty.name(self.tables.ctx)).collect::<Vec<_>>().join(", "),
+                    target_ty.name(self.tables.ctx)
+                )).with_code("E0210"));
+            }
+            if result_shaped && def.variants[1].1 == target_def.variants[1].1 {
+                PropagationTarget::Same
+            } else {
+                let source_error = def.variants[1].1[0];
+                let target_error = target_def.variants[1].1[0];
+                match (source_error, target_error) {
+                    (Type::String, Type::Struct(sid)) if self.is_error_context_struct(sid) => {
+                        let context = if self.sig.fn_name.is_empty() {
+                            "propagation".to_owned()
+                        } else {
+                            self.sig.fn_name.clone()
+                        };
+                        PropagationTarget::ErrorContextFromString {
+                            target_ty,
+                            target_error,
+                            struct_id: sid,
+                            context,
+                        }
+                    }
+                    _ => {
+                        return Err(self.fail(&format!(
+                            "'?' cannot convert error type {} into {}; return the same error type or convert it before propagating",
+                            source_error.name(self.tables.ctx),
+                            target_error.name(self.tables.ctx)
+                        )).with_code("E0210"));
+                    }
+                }
+            }
+        };
         let bound = match binding {
             Some(id) => {
                 if fields.len() == 1 && fields[0] == Type::Unit {
@@ -42,7 +96,14 @@ impl<'a> Parser<'a> {
             None => None,
         };
         let bound_ty = bound.map(|(_, ty)| ty);
-        Ok((Statement::Propagate(value, ty, fields, bound, self.live_owned()), bound_ty))
+        Ok((Statement::Propagate(value, ty, fields, bound, self.live_owned(), target), bound_ty))
+    }
+
+    fn is_error_context_struct(&self, sid: usize) -> bool {
+        let def = &self.tables.structs[sid];
+        def.name == "ErrorContext"
+            && def.fields.iter().map(|(name, _)| name.as_str()).eq(["code", "message", "context"])
+            && def.fields.iter().map(|(_, ty)| *ty).eq([Type::Int(IntTy::I64), Type::String, Type::String])
     }
 
     pub(super) fn lower_match(

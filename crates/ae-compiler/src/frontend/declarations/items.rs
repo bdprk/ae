@@ -52,6 +52,7 @@ impl Parser<'_> {
                 let exposed = self.tables.functions.get(&exposure_name).map(|sig| !sig.extern_c).unwrap_or(false);
                 if exposed {
                     let id = self.tables.id_order[result.len()];
+                    self.sig.fn_name = exposure_name.clone();
                     result.push(self.function_rest_with_parameters(false, id, parsed_parameters)?);
                     continue;
                 }
@@ -72,6 +73,7 @@ impl Parser<'_> {
             if is_main && main_found { return Err(self.fail("duplicate main function")); }
             if is_main { main_found = true; }
             let id = self.tables.id_order[result.len()];
+            self.sig.fn_name = name.clone();
             result.push(self.function_rest_with_parameters(is_main, id, parsed_parameters)?);
         }
         // Instantiations discovered while parsing bodies have no place in the
@@ -332,6 +334,7 @@ impl Parser<'_> {
                 pending: Vec::new(),
             },
             sig: FnSignatureContext {
+                fn_name: def.name.clone(),
                 subst,
                 trait_bounds,
                 fn_once_type_params,
@@ -430,6 +433,7 @@ impl Parser<'_> {
                 pending: Vec::new(),
             },
             sig: FnSignatureContext {
+                fn_name: format!("{impl_name}::{method}"),
                 subst,
                 receiver: receiver_ty,
                 impl_self: Some(impl_self_ty),

@@ -1,0 +1,24 @@
+use "../../std/core/error.ae";
+
+fn parse_value(raw: string) -> Result[i64, string] {
+    if raw == "oops" {
+        return Result::Err("bad input");
+    }
+    return Result::Ok(42);
+}
+
+fn load(raw: string) -> Result[i64, ErrorContext] {
+    let value = parse_value(raw)?;
+    return Result::Ok(value);
+}
+
+fn main() {
+    match load("ok") {
+        Result::Ok(value) => { print(value); }
+        Result::Err(_) => { print("unexpected failure"); }
+    }
+    match load("oops") {
+        Result::Ok(_) => { print("unexpected success"); }
+        Result::Err(err) => { print(error_format(&err)); }
+    }
+}

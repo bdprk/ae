@@ -330,7 +330,7 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             let joined = join_all(&joins, lowering);
             (joined, all_ended)
         }
-        Statement::Propagate(value, ty, fields, binding, frees) => {
+        Statement::Propagate(value, ty, fields, binding, frees, target) => {
             let Type::Enum(_, layout) = *ty else { unreachable!("propagation requires an enum") };
             // Source locals use dense increasing IDs. Compiler-generated slots
             // occupy the opposite end of the ID space.
@@ -346,13 +346,47 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                 vec![(0, success), (1, failure)],
                 None,
             );
-            let failed = lowering.block(failure);
             if !frees.is_empty() {
-                failed.statements.push(Statement::Frees(frees.clone()));
+                lowering.block(failure).statements.push(Statement::Frees(frees.clone()));
             }
-            failed.terminator = CfgTerminator::Return(Expr::Variable(subject, *ty, 0, 0));
+            match target {
+                PropagationTarget::Same => {
+                    lowering.block(failure).terminator = CfgTerminator::Return(Expr::Variable(subject, *ty, 0, 0));
+                }
+                PropagationTarget::ErrorContextFromString { target_ty, target_error, struct_id, context } => {
+                    let Type::Enum(target_name, target_eid) = *target_ty else {
+                        unreachable!("the parser admits only result-shaped conversion targets");
+                    };
+                    let message = lowering.synthetic_local();
+                    let error = lowering.synthetic_local();
+                    let converted = lowering.synthetic_local();
+                    let failed = lowering.block(failure);
+                    failed.statements.push(Statement::TakePropagationPayload(
+                        subject,
+                        *ty,
+                        1,
+                        vec![Type::String],
+                        Some((message, Type::String)),
+                    ));
+                    failed.statements.push(Statement::Declare(
+                        error,
+                        Expr::StructLit(*struct_id, vec![
+                            Expr::Number(0),
+                            Expr::Variable(message, Type::String, 0, 0),
+                            Expr::StrLit(context.clone(), 0, 0),
+                        ]),
+                    ));
+                    failed.statements.push(Statement::Declare(
+                        converted,
+                        Expr::EnumLit(target_name, target_eid, 1, vec![
+                            Expr::Variable(error, *target_error, 0, 0),
+                        ]),
+                    ));
+                    failed.terminator = CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
+                }
+            }
             lowering.block(success).statements.push(
-                Statement::TakePropagationPayload(subject, *ty, fields.clone(), *binding),
+                Statement::TakePropagationPayload(subject, *ty, 0, fields.clone(), *binding),
             );
             (success, false)
         }

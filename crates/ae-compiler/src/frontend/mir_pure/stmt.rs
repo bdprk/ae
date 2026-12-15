@@ -169,7 +169,7 @@ impl PureMirBuilder<'_> {
                     rvalue,
                 ));
             }
-            Statement::TakePropagationPayload(subject, ty, _fields, binding) => {
+            Statement::TakePropagationPayload(subject, ty, variant, _fields, binding) => {
                 let (subj_local, _) = self.ensure_var(*subject, *ty);
                 if let Some((bid, pty)) = binding {
                     // A propagation extracts the success payload from a
@@ -179,7 +179,7 @@ impl PureMirBuilder<'_> {
                     // zeroed payload, so its own release stays a no-op.
                     let (dest_local, _) = self.ensure_var(*bid, *pty);
                     let src_place = Place::from_local(subj_local)
-                        .project(ProjectionElem::Downcast(0))
+                        .project(ProjectionElem::Downcast(*variant))
                         .project(ProjectionElem::Field(0));
                     let operand = if pty.owned() && !self.is_copy_ty(*pty) {
                         Operand::Move(src_place)

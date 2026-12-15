@@ -28,13 +28,13 @@ pub(in crate::frontend) fn emit_print(printed: &Printed, out: &mut String, next:
         }
     }
 }
-fn emit_propagation_payload(out: &mut String, subject: &str, layout: usize, fields: &[Type], binding: Option<(usize, Type)>, ctx: &CodegenCtx<'_>) {
+fn emit_propagation_payload(out: &mut String, subject: &str, layout: usize, variant: usize, fields: &[Type], binding: Option<(usize, Type)>, ctx: &CodegenCtx<'_>) {
     if let Some((id, ty)) = binding {
-        out.push_str(&format!("    {}v{id} = {subject}.u.v0.p0;\n", ty.c_temp(ctx)));
+        out.push_str(&format!("    {}v{id} = {subject}.u.v{variant}.p0;\n", ty.c_temp(ctx)));
     } else {
         for (index, field) in fields.iter().enumerate() {
             if is_owned_type(*field, ctx.structs, ctx.enums) {
-                release_member(out, &format!("{subject}.u.v0.p{index}"), *field, ctx);
+                release_member(out, &format!("{subject}.u.v{variant}.p{index}"), *field, ctx);
             }
         }
     }
@@ -480,7 +480,7 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
             // the caller could reach. The Ok payload moves out of the enum and
             // the enum is then forfeited, which is what keeps it from being
             // freed twice.
-            Statement::Propagate(value, ty, fields, binding, frees) => {
+            Statement::Propagate(value, ty, fields, binding, frees, target) => {
                 let t = emit_expr(value, out, next, true, ctx);
                 let eid = match ty { Type::Enum(_, k) => *k, _ => unreachable!("propagation is enum-typed") };
                 null_moves(out, &t.moves, ctx);
@@ -489,8 +489,29 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
                     if t.moves.iter().any(|&(m, _)| m == id) { continue; }
                     release_var(out, id, vty, ctx);
                 }
-                out.push_str(&format!("        return {};\n    }}\n", t.text));
-                emit_propagation_payload(out, &t.text, eid, fields, *binding, ctx);
+                match target {
+                    PropagationTarget::Same => {
+                        out.push_str(&format!("        return {};\n", t.text));
+                    }
+                    PropagationTarget::ErrorContextFromString { target_ty, struct_id, context, .. } => {
+                        let Type::Enum(_, target_eid) = *target_ty else {
+                            unreachable!("the parser admits only enum targets");
+                        };
+                        let error_id = *next; *next += 1;
+                        out.push_str(&format!(
+                            "        ae_t{struct_id} t{error_id} = {{ 0, {}.u.v1.p0, ae_str_from(\"{context}\", 0, 0) }};\n",
+                            t.text
+                        ));
+                        out.push_str(&format!("        ae_e{eid}_forfeit(&{});\n", t.text));
+                        let converted = *next; *next += 1;
+                        out.push_str(&format!(
+                            "        ae_e{target_eid} t{converted} = {{ AE_E{target_eid}_1, {{ .v1 = {{ t{error_id} }} }} }};\n"
+                        ));
+                        out.push_str(&format!("        return t{converted};\n"));
+                    }
+                }
+                out.push_str("    }\n");
+                emit_propagation_payload(out, &t.text, eid, 0, fields, *binding, ctx);
             }
             // Arms become an if/else chain rather than a C switch: a `break`
             // in an arm body must leave the enclosing loop, which a switch
@@ -529,9 +550,9 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
             // bindings at the top of the arm's block. The parser never emits
             // one into the tree, so this arm runs only when the MIR backend
             // emits a match's arm blocks.
-            Statement::TakePropagationPayload(subject, ty, fields, binding) => {
+            Statement::TakePropagationPayload(subject, ty, variant, fields, binding) => {
                 let Type::Enum(_, layout) = *ty else { unreachable!("propagation requires an enum") };
-                emit_propagation_payload(out, &format!("v{subject}"), layout, fields, *binding, ctx);
+                emit_propagation_payload(out, &format!("v{subject}"), layout, *variant, fields, *binding, ctx);
             }
             Statement::BindPayload(bid, subject, path, pty) => {
                 emit_payload_binding(out, *bid, *subject, path, *pty, ctx);
