@@ -79,27 +79,53 @@ pub(super) fn emit_terminator(
             // switch keeps the table.
             let bool_discr = match discr {
                 Operand::Copy(place) | Operand::Move(place) if place.projection.is_empty() => {
-                    matches!(body.locals.get(place.local.0 as usize).map(|local| local.ty), Some(TyKind::Bool))
+                    matches!(
+                        body.locals
+                            .get(place.local.0 as usize)
+                            .map(|local| local.ty),
+                        Some(TyKind::Bool)
+                    )
                 }
                 _ => false,
             };
             if bool_discr && targets.cases.len() <= 2 {
-                let zero = targets.cases.iter().find(|(value, _)| *value == 0).map(|(_, target)| *target);
-                let one = targets.cases.iter().find(|(value, _)| *value == 1).map(|(_, target)| *target);
+                let zero = targets
+                    .cases
+                    .iter()
+                    .find(|(value, _)| *value == 0)
+                    .map(|(_, target)| *target);
+                let one = targets
+                    .cases
+                    .iter()
+                    .find(|(value, _)| *value == 1)
+                    .map(|(_, target)| *target);
                 match (zero, one) {
                     (Some(zero), Some(one)) => {
-                        let _ = writeln!(out, "    if ({discr_expr}) goto bb{}; else goto bb{};", one.0, zero.0);
+                        let _ = writeln!(
+                            out,
+                            "    if ({discr_expr}) goto bb{}; else goto bb{};",
+                            one.0, zero.0
+                        );
                     }
                     (Some(zero), None) => {
-                        let _ = writeln!(out, "    if (!({discr_expr})) goto bb{}; else goto bb{};", zero.0, targets.otherwise.0);
+                        let _ = writeln!(
+                            out,
+                            "    if (!({discr_expr})) goto bb{}; else goto bb{};",
+                            zero.0, targets.otherwise.0
+                        );
                     }
                     (None, Some(one)) => {
-                        let _ = writeln!(out, "    if ({discr_expr}) goto bb{}; else goto bb{};", one.0, targets.otherwise.0);
+                        let _ = writeln!(
+                            out,
+                            "    if ({discr_expr}) goto bb{}; else goto bb{};",
+                            one.0, targets.otherwise.0
+                        );
                     }
                     (None, None) => {
                         let _ = writeln!(out, "    switch ((uint64_t)({discr_expr})) {{");
                         for (val, target) in &targets.cases {
-                            let _ = writeln!(out, "        case UINT64_C({val}): goto bb{};", target.0);
+                            let _ =
+                                writeln!(out, "        case UINT64_C({val}): goto bb{};", target.0);
                         }
                         let _ = writeln!(out, "        default: goto bb{};", targets.otherwise.0);
                         out.push_str("    }\n");
@@ -109,11 +135,16 @@ pub(super) fn emit_terminator(
             }
             let _ = writeln!(out, "    switch ((uint64_t)({discr_expr})) {{");
             for (val, target) in &targets.cases {
-                let val_u64 = u64::try_from(*val).map_err(|_| CodegenError::UnsupportedFeature {
-                    body_name: body.name.clone(),
-                    detail: format!("SwitchInt case value {val} exceeds 64 bits"),
-                })?;
-                let _ = writeln!(out, "        case UINT64_C({val_u64}): goto bb{};", target.0);
+                let val_u64 =
+                    u64::try_from(*val).map_err(|_| CodegenError::UnsupportedFeature {
+                        body_name: body.name.clone(),
+                        detail: format!("SwitchInt case value {val} exceeds 64 bits"),
+                    })?;
+                let _ = writeln!(
+                    out,
+                    "        case UINT64_C({val_u64}): goto bb{};",
+                    target.0
+                );
             }
             let _ = writeln!(out, "        default: goto bb{};", targets.otherwise.0);
             out.push_str("    }\n");
@@ -200,11 +231,7 @@ pub(super) fn emit_terminator(
             }
             let dest_ty = types.infer_place_ty(body, destination);
             let dest_expr = emit_place(body, destination, types, dest_ty)?;
-            let _ = writeln!(
-                out,
-                "    {dest_expr} = {callee}({});",
-                arg_exprs.join(", ")
-            );
+            let _ = writeln!(out, "    {dest_expr} = {callee}({});", arg_exprs.join(", "));
             if let Some(next_bb) = target {
                 let _ = writeln!(out, "    goto bb{};", next_bb.0);
             } else {
@@ -319,11 +346,24 @@ fn runtime_extern(symbol: &str) -> bool {
     // one only reads, the owned one releases an `ae_std_alloc` buffer.
     matches!(
         symbol,
-        "ae_std_alloc" | "ae_std_free" | "ae_std_alloc_aligned" | "ae_std_free_aligned"
-            | "ae_extern_probe" | "ae_exposure_trampoline"
-            | "ae_borrowed_probe" | "ae_owned_probe" | "ae_callback_probe"
-            | "ae_callback_register" | "ae_callback_invoke" | "ae_callback_unregister"
-            | "ae_callback_registered" | "ae_f64_bits" | "ae_bits_f64"
+        "ae_std_alloc"
+            | "ae_std_free"
+            | "ae_std_alloc_aligned"
+            | "ae_std_free_aligned"
+            | "ae_extern_probe"
+            | "ae_exposure_trampoline"
+            | "ae_borrowed_probe"
+            | "ae_owned_probe"
+            | "ae_callback_probe"
+            | "ae_callback_register"
+            | "ae_callback_invoke"
+            | "ae_callback_unregister"
+            | "ae_callback_registered"
+            | "ae_f64_bits"
+            | "ae_bits_f64"
+            | "ae_proc_wait_read_ffi"
+            | "ae_tls_wait_read_ffi"
+            | "ae_mono_ms"
     )
 }
 

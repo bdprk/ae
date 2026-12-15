@@ -6,8 +6,57 @@
 // stdout read. The child runs in its own process group: `terminate` signals
 // the group, and `Drop` kills and reaps whatever is still running.
 
+use "./sync/cancel.ae";
+use "./time.ae";
+
 pub struct Child {
     handle: i64,
+}
+
+extern "C" fn ae_proc_wait_read_ffi(handle: i64, which: i64, timeout_ms: i64) -> i64;
+
+/// Whether a child stream has bytes ready or has reached end of stream.
+/// Returns 0 when the wait timed out, and -1 for a closed handle.
+#[stable]
+pub fn proc_wait_read(handle: i64, which: i64, timeout_ms: i64) -> i64 {
+    var ready = 0;
+    unsafe { ready = ae_proc_wait_read_ffi(handle, which, timeout_ms); }
+    return ready;
+}
+
+/// Wait for a child stream while observing a cancellation token. The budget
+/// is checked in 50ms slices so a UI event loop can interrupt a pending read
+/// without closing the process.
+#[stable]
+pub fn proc_wait_read_cancel(handle: i64, which: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        let ready = proc_wait_read(handle, which, wait_ms);
+        if ready == 1 {
+            return CancelWait::Ready;
+        }
+        if ready < 0 {
+            return CancelWait::Closed;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
 }
 
 /// Start `command` through the platform shell (`/bin/sh -c`).
@@ -25,6 +74,26 @@ impl Child {
     /// Read up to `limit` bytes from the child's stderr.
     pub fn stderr(&self, limit: i64) -> string {
         return proc_read(self.handle, 2, limit);
+    }
+    /// Wait for stdout readiness without consuming bytes.
+    pub fn wait_stdout(&self, timeout_ms: i64) -> bool {
+        return proc_wait_read(self.handle, 1, timeout_ms) == 1;
+    }
+    /// Wait for stderr readiness without consuming bytes.
+    pub fn wait_stderr(&self, timeout_ms: i64) -> bool {
+        return proc_wait_read(self.handle, 2, timeout_ms) == 1;
+    }
+    /// Wait for stdout readiness while observing `token`.
+    pub fn wait_stdout_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return proc_wait_read_cancel(self.handle, 1, token, timeout_ms);
+    }
+    /// Wait for stderr readiness while observing `token`.
+    pub fn wait_stderr_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return proc_wait_read_cancel(self.handle, 2, token, timeout_ms);
+    }
+    /// The opaque runtime handle, for event-loop adapters.
+    pub fn handle_for_cancel(&self) -> i64 {
+        return self.handle;
     }
     /// Write to the child's stdin; returns the bytes written.
     pub fn write(&self, text: &string) -> i64 {

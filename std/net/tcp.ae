@@ -7,6 +7,41 @@
 // port 0 asks the OS for an ephemeral port. A stream's Drop closes the handle
 // once; an explicit close zeroes it first, so the drop's close is a no-op.
 
+use "../std/sync/cancel.ae";
+use "../std/time.ae";
+
+/// Wait for a raw TCP handle while observing a cancellation token.
+#[stable]
+pub fn tcp_wait_read_cancel(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if handle == 0 {
+        return CancelWait::Closed;
+    }
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        if tcp_wait_read(handle, wait_ms) {
+            return CancelWait::Ready;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
+}
+
 /// A bound loopback TCP listener; the OS handle is closed on drop.
 pub struct TcpListener {
     handle: i64,
@@ -22,6 +57,14 @@ impl TcpListener {
     /// milliseconds.
     pub fn wait_read(&self, ms: i64) -> bool {
         return tcp_wait_read(self.handle, ms);
+    }
+    /// Whether a connection is waiting, observed in cancellable slices.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tcp_wait_read_cancel(self.handle, token, timeout_ms);
+    }
+    /// Accept one connection within `ms`; Ok carries the new stream handle.
+    pub fn accept_timeout(&self, ms: i64) -> IntResult {
+        return tcp_accept_timeout(self.handle, ms);
     }
     /// Bytes already readable in this socket's receive queue (FIONREAD).
     /// A slow-reader backpressure loop can ask how much is queued before it
@@ -86,6 +129,10 @@ impl TcpStream {
     /// Whether the stream is readable; waits up to `ms` milliseconds.
     pub fn wait_read(&self, ms: i64) -> bool {
         return tcp_wait_read(self.handle, ms);
+    }
+    /// Whether the stream is readable, observed in cancellable slices.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tcp_wait_read_cancel(self.handle, token, timeout_ms);
     }
     /// Set or clear nonblocking mode on the stream.
     pub fn set_nonblocking(&self, on: bool) -> () {

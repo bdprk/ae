@@ -4,6 +4,8 @@ use std::collections::HashMap;
 
 use super::super::*;
 
+static MONO_ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 pub(in super::super) fn read_var(
     locals: &HashMap<usize, Val>,
     caller_locals: &Option<&mut HashMap<usize, Val>>,
@@ -41,7 +43,7 @@ pub(in super::super) fn invoke_fn_val(
         _ => {
             return Err(Flow::Trap(
                 "internal: indirect call on non-function".to_owned(),
-            ))
+            ));
         }
     };
     invoke_call(env, target_fn, args, locals, caller_locals)
@@ -54,6 +56,15 @@ pub(in super::super) fn invoke_call(
     locals: &mut HashMap<usize, Val>,
     caller_locals: &mut Option<&mut HashMap<usize, Val>>,
 ) -> Result<Val, Flow> {
+    if let Some(name) = env.program.ctx.extern_name(fn_id)
+        && name == "ae_mono_ms"
+        && args.is_empty()
+    {
+        let origin = MONO_ORIGIN.get_or_init(std::time::Instant::now);
+        return Ok(Val::Int(
+            origin.elapsed().as_millis().min(i64::MAX as u128) as i64
+        ));
+    }
     // Bit-preserving float transport used by Chan[f64] (B7) is a pure
     // primitive with no foreign body; the interpreter supplies it directly
     // instead of rejecting the extern.
@@ -62,7 +73,8 @@ pub(in super::super) fn invoke_call(
     {
         match name.as_str() {
             "ae_f64_bits" => {
-                if let Val::Float(value) = eval_expr(env, expression, locals, caller_locals, true)? {
+                if let Val::Float(value) = eval_expr(env, expression, locals, caller_locals, true)?
+                {
                     return Ok(Val::Int(value.to_bits() as i64));
                 }
             }
@@ -74,14 +86,15 @@ pub(in super::super) fn invoke_call(
             _ => {}
         }
     }
-    let callee = *env.fns.get(&fn_id).ok_or_else(|| {
-        match env.program.ctx.extern_name(fn_id) {
+    let callee = *env
+        .fns
+        .get(&fn_id)
+        .ok_or_else(|| match env.program.ctx.extern_name(fn_id) {
             Some(name) => Flow::Trap(format!(
                 "extern '{name}' cannot run in the interpreter; run the compiled program"
             )),
             None => Flow::Trap(format!("internal: missing fn #{fn_id}")),
-        }
-    })?;
+        })?;
     let mut callee_locals: HashMap<usize, Val> = HashMap::new();
     let mut copy_backs: Vec<(usize, usize)> = Vec::new();
     let mut slot_copy_backs: Vec<(usize, usize)> = Vec::new();
@@ -106,21 +119,21 @@ pub(in super::super) fn invoke_call(
                         len: owner_len(locals, slot)?,
                     },
                     Expr::SliceRange(slot, Type::Vector(_), _, start_expr, end_expr, line, col) => {
-                        let start =
-                            match eval_expr(env, start_expr, locals, caller_locals, false)? {
-                                Val::Int(n) => n,
-                                _ => {
-                                    return Err(Flow::Trap(
-                                        "internal: slice range bound type".to_owned(),
-                                    ))
-                                }
-                            };
+                        let start = match eval_expr(env, start_expr, locals, caller_locals, false)?
+                        {
+                            Val::Int(n) => n,
+                            _ => {
+                                return Err(Flow::Trap(
+                                    "internal: slice range bound type".to_owned(),
+                                ));
+                            }
+                        };
                         let end = match eval_expr(env, end_expr, locals, caller_locals, false)? {
                             Val::Int(n) => n,
                             _ => {
                                 return Err(Flow::Trap(
                                     "internal: slice range bound type".to_owned(),
-                                ))
+                                ));
                             }
                         };
                         let len = owner_len(locals, slot)?;

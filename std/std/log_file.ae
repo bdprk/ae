@@ -1,0 +1,39 @@
+// std/std/log_file.ae
+// File-backed structured logging. One line per event; stdout stays available
+// for a TUI that owns the terminal.
+
+use "./log.ae";
+use "./fs.ae";
+
+#[stable]
+pub fn log_file_write(path: &string, min_level: LogLevel, level: LogLevel, target: &string, message: &string) -> bool {
+    if !log_enabled(min_level, level) {
+        return false;
+    }
+    let safe_target = replace(replace(target, "\r", "\\r"), "\n", "\\n");
+    let safe_message = replace(replace(message, "\r", "\\r"), "\n", "\\n");
+    match append_text(path, log_format(level, safe_target, safe_message) + "\n") {
+        WriteResult::Ok(_) => { return true; }
+        WriteResult::Err(_) => { return false; }
+    }
+}
+
+#[stable]
+pub fn log_file_debug(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Debug, target, message);
+}
+
+#[stable]
+pub fn log_file_info(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Info, target, message);
+}
+
+#[stable]
+pub fn log_file_warn(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Warn, target, message);
+}
+
+#[stable]
+pub fn log_file_error(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Error, target, message);
+}

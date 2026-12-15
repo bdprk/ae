@@ -1,0 +1,33 @@
+// std/std/plugin.ae
+// Native extension handle. The ABI is deliberately one string in and one
+// string out: `const char *entry(const char *input)`. The runtime copies both
+// sides, so extension memory never enters the AE allocator.
+
+pub struct Plugin {
+    handle: i64,
+}
+
+#[stable]
+pub fn plugin_load(path: &string) -> Plugin {
+    return Plugin { handle: plugin_open(path) };
+}
+
+impl Plugin {
+    pub fn call(&self, symbol: &string, input: &string) -> string {
+        return plugin_call(self.handle, symbol, input);
+    }
+
+    pub fn close(&mut self) -> () {
+        let _closed = plugin_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for Plugin {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = plugin_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}

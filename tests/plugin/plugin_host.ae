@@ -1,0 +1,13 @@
+use "std/std/plugin.ae";
+
+fn main() {
+    let argv = args();
+    if len(argv) < 2 {
+        print("missing plugin path");
+        return;
+    }
+    var plugin = plugin_load(argv[1]);
+    print(plugin.call("ae_echo", "hello"));
+    print(plugin.call("ae_echo", "pi"));
+    plugin.close();
+}

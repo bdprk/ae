@@ -1,0 +1,34 @@
+use "std/net/tcp.ae";
+use "std/net/http_stream.ae";
+use "std/std/http_sse.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let _request = conn.recv(4096);
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+        let _h = conn.send(head);
+        let _a = conn.send("b\r\ndata: one\n\n\r\n");
+        let started = now_ms();
+        while now_ms() - started < 150 { }
+        let _b = conn.send("b\r\ndata: two\n\n\r\n");
+        let _c = conn.send("0\r\n\r\n");
+        conn.close();
+        return 1;
+    });
+    var body = http_stream_open("127.0.0.1", port, "GET", "/events", "", "");
+    print(http_stream_status(&body));
+    let token = cancel_new();
+    let first = http_stream_next_cancel(&mut body, token, 3000);
+    var parser = sse_new();
+    let events = sse_feed(&mut parser, first);
+    print(events[0].data);
+    let _set = cancel_trigger(token);
+    let second = http_stream_next_cancel(&mut body, token, 3000);
+    print(len(second) == 0);
+    print(http_stream_error(&body));
+    let _v = wait(server);
+}

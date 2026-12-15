@@ -1695,6 +1695,16 @@ static inline int64_t ae_now_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 #endif
 }
+static inline int64_t ae_mono_ms(void) {
+#ifdef _WIN32
+    extern unsigned long long __stdcall GetTickCount64(void);
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+#endif
+}
 static inline ae_status_result ae_try_create_dir_value(ae_str path) {
     if (path.len == 0) {
         return ae_status_fail_value(ae_str_alloc_copy("empty path", (int64_t)strlen("empty path")));
@@ -2479,8 +2489,8 @@ static inline ae_vec ae_maps_values(const ae_maps *m) {
 // ephemeral ports, dotted-quad / "localhost" hosts, and ws2_32 loaded by name
 // unit: ae_net_tcp_socket ae_net_tcp_addr ae_net_tcp_lib ae_net_tcp_started
 #ifdef _WIN32
-extern __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
-extern __declspec(dllimport) void *GetProcAddress(void *module, const char *name);
+extern __declspec(dllimport) void * __stdcall LoadLibraryW(const wchar_t *name);
+extern __declspec(dllimport) void * __stdcall GetProcAddress(void *module, const char *name);
 typedef uintptr_t ae_net_tcp_socket;
 #define AE_NET_TCP_BAD ((uintptr_t)~(uintptr_t)0)
 typedef struct { int16_t family; uint16_t port; uint32_t addr; char zero[8]; } ae_net_tcp_addr;
@@ -3051,6 +3061,7 @@ typedef struct ae_tls_api {
     int (*ssl_connect)(void *);
     int (*ssl_write)(void *, const void *, int);
     int (*ssl_read)(void *, void *, int);
+    int (*ssl_pending)(const void *);
     int (*ssl_get_error)(const void *, int);
     int (*ssl_shutdown)(void *);
     int (*ssl_ctrl)(void *, int, long, void *);
@@ -3086,6 +3097,7 @@ static int ae_tls_load(void) {
     AE_TLS_RESOLVE(ssl_connect, ssl_lib, "SSL_connect");
     AE_TLS_RESOLVE(ssl_write, ssl_lib, "SSL_write");
     AE_TLS_RESOLVE(ssl_read, ssl_lib, "SSL_read");
+    AE_TLS_RESOLVE(ssl_pending, ssl_lib, "SSL_pending");
     AE_TLS_RESOLVE(ssl_get_error, ssl_lib, "SSL_get_error");
     AE_TLS_RESOLVE(ssl_shutdown, ssl_lib, "SSL_shutdown");
     AE_TLS_RESOLVE(ssl_ctrl, ssl_lib, "SSL_ctrl");
@@ -3546,12 +3558,36 @@ static inline ae_str ae_tls_recv(int64_t handle, int64_t limit, size_t line, siz
 #endif
 }
 
+static int64_t ae_tls_wait_read_ffi(int64_t handle, int64_t timeout_ms) {
+#ifndef _WIN32
+    const int index = ae_tls_slot_of(handle);
+    if (index < 0 || timeout_ms < 0 || timeout_ms > 3600000) return -1;
+    ae_tls_slot *slot = &ae_tls_slots[index];
+    if (slot->fd < 0) return -1;
+    if (ae_tls_state == 1 && ae_tls.ssl_pending && ae_tls.ssl_pending(slot->ssl) > 0) return 1;
+    const int ready = ae_net_tcp_os_wait_read(
+        (ae_net_tcp_socket)(intptr_t)slot->fd, timeout_ms, 0, 0);
+    return ready < 0 ? -1 : (ready > 0 ? 1 : 0);
+#else
+    const int index = ae_tls_slot_of(handle);
+    if (index < 0 || timeout_ms < 0 || timeout_ms > 3600000) return -1;
+    ae_tls_slot *slot = &ae_tls_slots[index];
+    if (slot->pending_len > slot->pending_pos) return 1;
+    if (slot->fd < 0) return -1;
+    const int ready = ae_net_tcp_os_wait_read(
+        (ae_net_tcp_socket)(intptr_t)slot->fd, timeout_ms, 0, 0);
+    return ready < 0 ? -1 : (ready > 0 ? 1 : 0);
+#endif
+}
+
 static inline int64_t ae_tls_close(int64_t handle, size_t line, size_t column) {
 #ifdef _WIN32
     (void)line;
     (void)column;
     return ae_tls_win_close(handle);
 #else
+    (void)line;
+    (void)column;
     const int slot = ae_tls_slot_of(handle);
     if (slot < 0) return 0;
     (void)ae_tls.ssl_shutdown(ae_tls_slots[slot].ssl);
@@ -3564,6 +3600,147 @@ static inline int64_t ae_tls_close(int64_t handle, size_t line, size_t column) {
     ae_tls_slots[slot].used = 0;
     return 0;
 #endif
+}
+
+// Native plugin host. A plugin exports `const char *entry(const char *input)`.
+// The host copies both directions, so plugin-owned static memory never enters
+// the AE allocator and a plugin may reuse one result buffer per call.
+#define AE_PLUGIN_MAX_SLOTS 32
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_PLUGIN_UNUSED __attribute__((unused))
+#else
+#define AE_PLUGIN_UNUSED
+#endif
+typedef struct {
+    void *library;
+    int used;
+} ae_plugin_slot;
+static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS] AE_PLUGIN_UNUSED;
+static atomic_flag ae_plugin_table_lock AE_PLUGIN_UNUSED = ATOMIC_FLAG_INIT;
+
+static inline void ae_plugin_table_acquire(void) {
+    while (atomic_flag_test_and_set_explicit(&ae_plugin_table_lock, memory_order_acquire)) {
+    }
+}
+
+static inline void ae_plugin_table_release(void) {
+    atomic_flag_clear_explicit(&ae_plugin_table_lock, memory_order_release);
+}
+
+static inline size_t ae_plugin_text_length(const char *text) {
+    const size_t limit = 16u * 1024u * 1024u;
+    size_t length = 0;
+    while (length <= limit && text[length]) length++;
+    return length;
+}
+
+static inline int ae_plugin_slot_of(int64_t handle) {
+    if (handle < 1 || handle > AE_PLUGIN_MAX_SLOTS) return -1;
+    if (!ae_plugin_slots[handle - 1].used) return -1;
+    return (int)(handle - 1);
+}
+
+static inline char *ae_plugin_cstr(ae_str text) {
+    char *out = (char *)ae_alloc_try((size_t)text.len + 1u);
+    if (!out) ae_trap("out of memory");
+    if (text.len > 0) memcpy(out, text.ptr, (size_t)text.len);
+    out[text.len] = 0;
+    return out;
+}
+
+static inline int64_t ae_plugin_open(ae_str path, size_t line, size_t column) {
+    ae_plugin_table_acquire();
+    int index = -1;
+    for (int i = 0; i < AE_PLUGIN_MAX_SLOTS; i++) {
+        if (!ae_plugin_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) {
+        ae_plugin_table_release();
+        ae_fail_at("plugin_open: too many loaded plugins", line, column);
+    }
+    void *library = NULL;
+#ifdef _WIN32
+    extern __declspec(dllimport) int __stdcall FreeLibrary(void *module);
+    wchar_t *wide = ae_path_wide(path);
+    if (wide) {
+        library = LoadLibraryW(wide);
+        free(wide);
+    }
+#else
+    char *name = ae_plugin_cstr(path);
+    library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    free(name);
+#endif
+    if (!library) {
+        ae_plugin_table_release();
+        ae_fail_at("plugin_open: cannot load the shared library", line, column);
+    }
+    ae_plugin_slots[index].library = library;
+    ae_plugin_slots[index].used = 1;
+    ae_plugin_table_release();
+    return (int64_t)(index + 1);
+}
+
+static inline ae_str ae_plugin_call(int64_t handle, ae_str symbol, ae_str input, size_t line, size_t column) {
+    ae_plugin_table_acquire();
+    const int index = ae_plugin_slot_of(handle);
+    if (index < 0) {
+        ae_plugin_table_release();
+        ae_fail_at("plugin_call on a closed handle", line, column);
+    }
+    char *name = ae_plugin_cstr(symbol);
+    char *argument = ae_plugin_cstr(input);
+    void *raw = NULL;
+#ifdef _WIN32
+    raw = GetProcAddress(ae_plugin_slots[index].library, name);
+#else
+    raw = dlsym(ae_plugin_slots[index].library, name);
+#endif
+    if (!raw) {
+        free(name);
+        free(argument);
+        ae_plugin_table_release();
+        ae_fail_at("plugin_call: the export is missing", line, column);
+    }
+    typedef const char *(*ae_plugin_entry)(const char *);
+    ae_plugin_entry entry = NULL;
+    memcpy(&entry, &raw, sizeof entry);
+    const char *result = entry(argument);
+    if (!result) result = "";
+    const size_t length = ae_plugin_text_length(result);
+    if (length > 16u * 1024u * 1024u) {
+        free(name);
+        free(argument);
+        ae_plugin_table_release();
+        ae_fail_at("plugin_call: result exceeds 16 MiB", line, column);
+    }
+    ae_str out = ae_str_alloc_copy(result, (int64_t)length);
+    free(name);
+    free(argument);
+    ae_plugin_table_release();
+    return out;
+}
+
+static inline int64_t ae_plugin_close(int64_t handle, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+    ae_plugin_table_acquire();
+    const int index = ae_plugin_slot_of(handle);
+    if (index < 0) {
+        ae_plugin_table_release();
+        return 0;
+    }
+    void *library = ae_plugin_slots[index].library;
+    ae_plugin_slots[index].library = NULL;
+    ae_plugin_slots[index].used = 0;
+    ae_plugin_table_release();
+#ifdef _WIN32
+    extern __declspec(dllimport) int __stdcall FreeLibrary(void *module);
+    (void)FreeLibrary(library);
+#else
+    (void)dlclose(library);
+#endif
+    return 0;
 }
 
 static inline int ae_net_tcp_os_sendto(ae_net_tcp_socket fd, uint32_t addr_host_order, uint16_t port, const char *data, int64_t len) {
@@ -3617,6 +3794,7 @@ static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #include <termios.h>
 #include <sys/select.h>
 #include <sys/ioctl.h>
+#include <execinfo.h>
 static struct termios ae_term_saved_termios AE_TERM_UNUSED;
 static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #endif
@@ -3819,8 +3997,10 @@ static int ae_proc_reader(void *arg) {
                 while (cap < need) cap *= 2;
                 char *grown = (char *)realloc(stream->data, cap);
                 if (!grown) {
+                    stream->eof = 1;
+                    cnd_broadcast(&stream->cond);
                     mtx_unlock(&stream->lock);
-                    return 0;
+                    break;
                 }
                 stream->data = grown;
                 stream->cap = cap;
@@ -4058,6 +4238,52 @@ static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, 
 #endif
 }
 
+static int64_t ae_proc_wait_read_ffi(int64_t handle, int64_t which, int64_t timeout_ms) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0 || (which != 1 && which != 2)) return -1;
+    ae_proc_stream *stream = which == 2 ? &ae_proc_slots[index].err : &ae_proc_slots[index].out;
+    struct timespec deadline;
+    if (timeout_ms >= 0) {
+        (void)timespec_get(&deadline, TIME_UTC);
+        const int64_t seconds = timeout_ms / 1000;
+        const int64_t nanos = (timeout_ms % 1000) * 1000000;
+        deadline.tv_sec += (time_t)seconds;
+        deadline.tv_nsec += (long)nanos;
+        if (deadline.tv_nsec >= 1000000000L) {
+            deadline.tv_sec += 1;
+            deadline.tv_nsec -= 1000000000L;
+        }
+    }
+    int ready = 1;
+    mtx_lock(&stream->lock);
+    while (stream->pos == stream->len && !stream->eof) {
+        if (timeout_ms == 0) {
+            ready = 0;
+            break;
+        }
+        const int status = timeout_ms < 0
+            ? cnd_wait(&stream->cond, &stream->lock)
+            : cnd_timedwait(&stream->cond, &stream->lock, &deadline);
+        if (status == thrd_timedout) {
+            ready = 0;
+            break;
+        }
+        if (status != thrd_success) {
+            ready = -1;
+            break;
+        }
+    }
+    mtx_unlock(&stream->lock);
+    return ready;
+#else
+    (void)handle;
+    (void)which;
+    (void)timeout_ms;
+    return -1;
+#endif
+}
+
 static inline int64_t ae_proc_write(int64_t handle, ae_str data, size_t line, size_t column) {
 #ifndef _WIN32
     const int index = ae_proc_slot_of(handle);
@@ -4102,6 +4328,8 @@ static inline int64_t ae_proc_wait(int64_t handle, size_t line, size_t column) {
 
 static inline int64_t ae_proc_kill(int64_t handle, size_t line, size_t column) {
 #ifndef _WIN32
+    (void)line;
+    (void)column;
     const int index = ae_proc_slot_of(handle);
     if (index < 0) return 0;
     ae_proc_slot *slot = &ae_proc_slots[index];
@@ -5493,6 +5721,32 @@ static inline int64_t ae_exec_run(ae_exec ex) {
 #endif
 }
 
+#define AE_BACKTRACE_FRAMES 64
+static int ae_backtrace_requested(void) {
+    const char *trace = getenv("AE_BACKTRACE");
+    return trace && *trace && *trace != '0';
+}
+
+static void ae_backtrace_capture(void **frames, unsigned short *count) {
+#ifdef _WIN32
+    extern unsigned short __stdcall CaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    *count = CaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
+#else
+    const int got = backtrace(frames, AE_BACKTRACE_FRAMES);
+    *count = got < 0 ? 0 : (unsigned short)got;
+#endif
+}
+
+static void ae_backtrace_write(void *const *frames, unsigned short count) {
+    if (count == 0) return;
+    fprintf(stderr, "ae: backtrace:\n");
+#ifdef _WIN32
+    for (unsigned short i = 0; i < count; i++) fprintf(stderr, "  %p\n", frames[i]);
+#else
+    backtrace_symbols_fd(frames, (int)count, 2);
+#endif
+}
+
 // OS threads (spec/concurrency.md §12): spawn runs a void fn(void*) on an
 // operating-system thread; the language layer packages the typed return value
 // and captured slots into the context, and wait joins before reading them
@@ -5506,9 +5760,16 @@ extern void ExitThread(unsigned long exit_code);
 #else
 #include <threads.h>
 #endif
-typedef struct { int failed; const char *message; size_t line; size_t column; } ae_thread_failure;
+typedef struct {
+    int failed;
+    const char *message;
+    size_t line;
+    size_t column;
+    void *frames[AE_BACKTRACE_FRAMES];
+    unsigned short frame_count;
+} ae_thread_failure;
 static _Thread_local ae_thread_failure *ae_thread_current_failure = NULL;
-static ae_thread_failure ae_thread_latched = { 0, NULL, 0, 0 };
+static ae_thread_failure ae_thread_latched = { 0 };
 typedef void (*ae_thread_entry_fn)(void *);
 typedef struct { ae_thread_entry_fn fn; void *ctx; ae_thread_failure *failure; } ae_thread_job;
 typedef struct { void *native; void *ctx; } ae_thread_slot;
@@ -5540,6 +5801,7 @@ static int ae_thread_body(void *raw) {
 #endif
 static void ae_thread_report_failure(const ae_thread_failure *failure) {
     fprintf(stderr, "ae:%zu:%zu: %s\n", failure->line, failure->column, failure->message);
+    ae_backtrace_write(failure->frames, failure->frame_count);
     fflush(stdout);
     _Exit(1);
 }
@@ -5554,6 +5816,7 @@ static inline ae_thread_slot *ae_thread_spawn_ctx(ae_thread_entry_fn entry, void
     handle->failure.message = NULL;
     handle->failure.line = 0;
     handle->failure.column = 0;
+    handle->failure.frame_count = 0;
     ae_thread_job *job = (ae_thread_job *)malloc(sizeof(ae_thread_job));
     if (!job) {
         free(handle);
@@ -5621,6 +5884,9 @@ static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
         ae_thread_current_failure->message = msg;
         ae_thread_current_failure->line = line;
         ae_thread_current_failure->column = column;
+        if (ae_backtrace_requested()) {
+            ae_backtrace_capture(ae_thread_current_failure->frames, &ae_thread_current_failure->frame_count);
+        }
         ae_thread_latched = *ae_thread_current_failure;
 #ifdef _WIN32
         ExitThread(1);
@@ -5630,6 +5896,12 @@ static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
     }
 #endif
     fprintf(stderr, "ae:%zu:%zu: %s\n", line, column, msg);
+    if (ae_backtrace_requested()) {
+        void *frames[64];
+        unsigned short count = 0;
+        ae_backtrace_capture(frames, &count);
+        ae_backtrace_write(frames, count);
+    }
     fflush(stdout);
     exit(1);
 }

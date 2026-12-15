@@ -1,0 +1,24 @@
+use "../../std/std/log_file.ae";
+use "../../std/std/log.ae";
+use "../../std/std/fs.ae";
+
+fn main() {
+    let path = "log_file_test.log";
+    let _cleanup = remove(path);
+    print(log_file_debug(path, LogLevel::Info, "ui", "hidden"));
+    print(log_file_info(path, LogLevel::Info, "ui", "visible"));
+    print(log_file_error(path, LogLevel::Info, "net", "failed"));
+    print(log_file_warn(path, LogLevel::Info, "ui", "bad\nline"));
+    match read_text(path) {
+        ReadResult::Ok(text) => {
+            print(len(split(text, "\n")) - 1);
+            print(contains(text, "[INFO] ui: visible"));
+            print(contains(text, "[ERROR] net: failed"));
+            print(contains(text, "bad\\nline"));
+        }
+        ReadResult::Err(_) => {
+            print("read failed");
+        }
+    }
+    let _remove = remove(path);
+}

@@ -13,6 +13,8 @@
 
 use "./tcp.ae";
 use "./tls.ae";
+use "../std/sync/cancel.ae";
+use "../std/time.ae";
 
 pub struct HttpBody {
     tcp: TcpStream,
@@ -179,11 +181,207 @@ pub fn http_stream_next(body: &mut HttpBody) -> string {
     return next_plain(body);
 }
 
+/// The next body bytes while observing `token`. A cancellation, deadline or
+/// transport stop leaves the session done and records `"cancelled"`,
+/// `"timed out"` or the framing error in `http_stream_error`.
+#[stable]
+pub fn http_stream_next_cancel(body: &mut HttpBody, token: atomic, timeout_ms: i64) -> string {
+    if body.done { return ""; }
+    if cancel_is_set(token) {
+        body.done = true;
+        body.error = "cancelled";
+        return "";
+    }
+    let started = monotonic_millis();
+    if body.chunked {
+        return next_chunked_cancel(body, token, started, timeout_ms);
+    }
+    return next_plain_cancel(body, token, started, timeout_ms);
+}
+
 /// Set the per-read deadline in milliseconds; 0 restores blocking reads
 /// (TLS body reads are always blocking).
 #[stable]
 pub fn http_stream_set_timeout(body: &mut HttpBody, ms: i64) -> () {
     body.timeout_ms = ms;
+}
+
+fn cancel_slice(started: i64, budget: i64) -> i64 {
+    if budget < 0 { return 50; }
+    let elapsed = monotonic_millis() - started;
+    let left = budget - elapsed;
+    if left <= 0 { return 0; }
+    if left > 50 { return 50; }
+    return left;
+}
+
+fn body_wait_read(body: &mut HttpBody, token: atomic, wait_ms: i64) -> CancelWait {
+    if body.tls != 0 {
+        return tls_wait_read_cancel(body.tls, token, wait_ms);
+    }
+    return tcp_wait_read_cancel(body.tcp.handle, token, wait_ms);
+}
+
+fn next_plain_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64) -> string {
+    while len(body.buffer) == 0 && !body.done {
+        let wait_ms = cancel_slice(started, budget);
+        match body_wait_read(body, token, wait_ms) {
+            CancelWait::Ready => {}
+            CancelWait::TimedOut => {
+                if wait_ms == 0 {
+                    body.done = true;
+                    body.error = "timed out";
+                    return "";
+                }
+                continue;
+            }
+            CancelWait::Cancelled => {
+                body.done = true;
+                body.error = "cancelled";
+                return "";
+            }
+            CancelWait::Closed => {
+                body.done = true;
+                body.error = "connection closed";
+                return "";
+            }
+        }
+        match body.recv_chunk(4096, 0) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    body.done = true;
+                } else {
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + text;
+                    body.buffer = merged;
+                }
+            }
+            ReadResult::Err(_) => {
+                body.done = true;
+                body.error = "read failed";
+                return "";
+            }
+        }
+    }
+    if len(body.buffer) == 0 {
+        body.done = true;
+        return "";
+    }
+    var take = len(body.buffer);
+    if body.remaining >= 0 && take > body.remaining { take = body.remaining; }
+    let out = slice(body.buffer, 0, take);
+    let rest = slice(body.buffer, take, len(body.buffer));
+    body.buffer = rest;
+    if body.remaining >= 0 {
+        body.remaining = body.remaining - take;
+        if body.remaining == 0 { body.done = true; }
+    }
+    return out;
+}
+
+fn recv_more_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64, limit: i64, closed_error: &string) -> string {
+    loop {
+        let wait_ms = cancel_slice(started, budget);
+        match body_wait_read(body, token, wait_ms) {
+            CancelWait::Ready => { break; }
+            CancelWait::TimedOut => {
+                if wait_ms == 0 {
+                    body.done = true;
+                    body.error = "timed out";
+                    return "";
+                }
+                continue;
+            }
+            CancelWait::Cancelled => {
+                body.done = true;
+                body.error = "cancelled";
+                return "";
+            }
+            CancelWait::Closed => {
+                body.done = true;
+                body.error = "connection closed";
+                return "";
+            }
+        }
+    }
+    match body.recv_chunk(limit, 0) {
+        ReadResult::Ok(chunk) => {
+            let text = to_string(chunk);
+            if len(text) == 0 {
+                body.done = true;
+                body.error = slice(closed_error, 0, len(closed_error));
+            }
+            return text;
+        }
+        ReadResult::Err(_) => {
+            body.done = true;
+            body.error = "read failed";
+            return "";
+        }
+    }
+}
+
+fn next_chunked_cancel(body: &mut HttpBody, token: atomic, started: i64, budget: i64) -> string {
+    var size = -1;
+    while size < 0 && !body.done {
+        match find(body.buffer, "\r\n") {
+            IntResult::Ok(at) => {
+                let line = slice(body.buffer, 0, at);
+                size = parse_hex_size(line);
+                let rest = slice(body.buffer, at + 2, len(body.buffer));
+                body.buffer = rest;
+            }
+            IntResult::Err(_) => {
+                let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk header");
+                if len(chunk) == 0 {
+                    if !body.done { continue; }
+                    return "";
+                }
+                let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                body.buffer = merged;
+            }
+        }
+    }
+    if size < 0 {
+        body.done = true;
+        return "";
+    }
+    if size == 0 {
+        var trailers = 0;
+        while trailers < 100 {
+            match find(body.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(body.buffer, 0, at);
+                    let rest = slice(body.buffer, at + 2, len(body.buffer));
+                    body.buffer = rest;
+                    if len(line) == 0 { break; }
+                    trailers = trailers + 1;
+                }
+                IntResult::Err(_) => {
+                    let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk trailer");
+                    if len(chunk) == 0 { break; }
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+                    body.buffer = merged;
+                }
+            }
+        }
+        body.done = true;
+        return "";
+    }
+    while len(body.buffer) < size + 2 && !body.done {
+        let chunk = recv_more_cancel(body, token, started, budget, 4096, "connection closed inside a chunk");
+        if len(chunk) == 0 { return ""; }
+        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
+        body.buffer = merged;
+    }
+    if len(body.buffer) < size + 2 {
+        body.done = true;
+        return "";
+    }
+    let out = slice(body.buffer, 0, size);
+    let rest = slice(body.buffer, size + 2, len(body.buffer));
+    body.buffer = rest;
+    return out;
 }
 
 fn next_plain(body: &mut HttpBody) -> string {

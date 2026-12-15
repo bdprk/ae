@@ -1,0 +1,11 @@
+use "../../std/std/proc.ae";
+
+fn main() {
+    var child = proc_start("sleep 0.15; printf 'out'; printf 'err' >&2");
+    print(child.wait_stdout(10));
+    print(child.wait_stdout(2000));
+    print(child.stdout(1024));
+    print(child.wait_stderr(2000));
+    print(child.stderr(1024));
+    print(child.finish());
+}

@@ -8,7 +8,10 @@ use super::types::vector_ty;
 use crate::frontend::{Expr, MATH_FNS, Type};
 
 impl PureMirBuilder<'_> {
-    pub(super) fn lower_expr_intrinsic_args(&mut self, expr: &Expr) -> (&'static str, Vec<Operand>) {
+    pub(super) fn lower_expr_intrinsic_args(
+        &mut self,
+        expr: &Expr,
+    ) -> (&'static str, Vec<Operand>) {
         // The network intrinsics trap at their call site; the span is applied
         // after the arms build the operands, because materializing an
         // argument temporary would otherwise consume it.
@@ -27,6 +30,8 @@ impl PureMirBuilder<'_> {
             | Expr::ProcWait(_, line, column)
             | Expr::ProcKill(_, line, column)
             | Expr::ProcClose(_, line, column)
+            | Expr::PluginOpen(_, line, column)
+            | Expr::PluginClose(_, line, column)
             | Expr::UnlockFile(_, line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
@@ -45,6 +50,7 @@ impl PureMirBuilder<'_> {
             | Expr::TcpWaitRead(_, _, line, column)
             | Expr::UdpRecvFrom(_, _, line, column) => Some((*line, *column)),
             Expr::ProcRead(_, _, _, line, column) => Some((*line, *column)),
+            Expr::PluginCall(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpSendTo(_, _, _, _, line, column)
@@ -68,14 +74,20 @@ impl PureMirBuilder<'_> {
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 let idx_op = self.lower_operand(index);
                 self.pending_span = Some(self.span_at(*line, *column));
-                ("vec_index", vec![Operand::Copy(Place::from_local(local)), idx_op])
+                (
+                    "vec_index",
+                    vec![Operand::Copy(Place::from_local(local)), idx_op],
+                )
             }
             Expr::StrVecIndex(id, index, line, column, borrowed) => {
                 let vec_ty = vector_ty(self.ctx, Type::String, *borrowed);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 let idx_op = self.lower_operand(index);
                 self.pending_span = Some(self.span_at(*line, *column));
-                ("vec_index", vec![Operand::Copy(Place::from_local(local)), idx_op])
+                (
+                    "vec_index",
+                    vec![Operand::Copy(Place::from_local(local)), idx_op],
+                )
             }
             Expr::VecIndexOf(base, index, line, column, _) => {
                 let b = self.lower_operand(base);
@@ -96,7 +108,10 @@ impl PureMirBuilder<'_> {
                 let (local, _) = self.ensure_var(*slot, ty);
                 let idx_op = self.lower_operand(index);
                 self.pending_span = Some(self.span_at(*line, *column));
-                ("slice_index", vec![Operand::Copy(Place::from_local(local)), idx_op])
+                (
+                    "slice_index",
+                    vec![Operand::Copy(Place::from_local(local)), idx_op],
+                )
             }
             Expr::SliceRange(slot, source, elem, start, end, line, column) => {
                 let ty = match *source {
@@ -107,7 +122,10 @@ impl PureMirBuilder<'_> {
                 let s = self.lower_operand(start);
                 let e = self.lower_operand(end);
                 self.pending_span = Some(self.span_at(*line, *column));
-                ("slice_range", vec![Operand::Copy(Place::from_local(local)), s, e])
+                (
+                    "slice_range",
+                    vec![Operand::Copy(Place::from_local(local)), s, e],
+                )
             }
             Expr::SliceView(id, field, start, end, line, column) => {
                 let base = self.string_base_operand(*id, field);
@@ -165,15 +183,9 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("read_file", vec![self.lower_operand(p)])
             }
-            Expr::TryReadFile(p, ..) => {
-                ("read_file", vec![self.lower_operand(p)])
-            }
-            Expr::TryReadLink(p, ..) => {
-                ("read_link", vec![self.lower_operand(p)])
-            }
-            Expr::TryRealPath(p, ..) => {
-                ("real_path", vec![self.lower_operand(p)])
-            }
+            Expr::TryReadFile(p, ..) => ("read_file", vec![self.lower_operand(p)]),
+            Expr::TryReadLink(p, ..) => ("read_link", vec![self.lower_operand(p)]),
+            Expr::TryRealPath(p, ..) => ("real_path", vec![self.lower_operand(p)]),
             Expr::TrySymlink(a, b, ..) => {
                 let a_op = self.lower_operand(a);
                 let b_op = self.lower_operand(b);
@@ -242,22 +254,49 @@ impl PureMirBuilder<'_> {
             Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
             Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
             Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![self.lower_operand(command)]),
-            Expr::ProcSpawnPty(command, ..) => ("proc_spawn_pty", vec![self.lower_operand(command)]),
+            Expr::ProcSpawnPty(command, ..) => {
+                ("proc_spawn_pty", vec![self.lower_operand(command)])
+            }
             Expr::ProcPtyResize(handle, rows, cols, ..) => (
                 "proc_pty_resize",
-                vec![self.lower_operand(handle), self.lower_operand(rows), self.lower_operand(cols)],
+                vec![
+                    self.lower_operand(handle),
+                    self.lower_operand(rows),
+                    self.lower_operand(cols),
+                ],
             ),
             Expr::ProcRead(handle, which, limit, ..) => (
                 "proc_read",
-                vec![self.lower_operand(handle), self.lower_operand(which), self.lower_operand(limit)],
+                vec![
+                    self.lower_operand(handle),
+                    self.lower_operand(which),
+                    self.lower_operand(limit),
+                ],
             ),
-            Expr::ProcWrite(handle, data, ..) => ("proc_write", vec![self.lower_operand(handle), self.lower_operand(data)]),
+            Expr::ProcWrite(handle, data, ..) => (
+                "proc_write",
+                vec![self.lower_operand(handle), self.lower_operand(data)],
+            ),
             Expr::ProcWait(handle, ..) => ("proc_wait", vec![self.lower_operand(handle)]),
             Expr::ProcKill(handle, ..) => ("proc_kill", vec![self.lower_operand(handle)]),
             Expr::ProcClose(handle, ..) => ("proc_close", vec![self.lower_operand(handle)]),
+            Expr::PluginOpen(path, ..) => ("plugin_open", vec![self.lower_operand(path)]),
+            Expr::PluginCall(handle, symbol, input, ..) => (
+                "plugin_call",
+                vec![
+                    self.lower_operand(handle),
+                    self.lower_operand(symbol),
+                    self.lower_operand(input),
+                ],
+            ),
+            Expr::PluginClose(handle, ..) => ("plugin_close", vec![self.lower_operand(handle)]),
             Expr::LockFile(path, exclusive, wait, ..) => (
                 "lock_file",
-                vec![self.lower_operand(path), self.lower_operand(exclusive), self.lower_operand(wait)],
+                vec![
+                    self.lower_operand(path),
+                    self.lower_operand(exclusive),
+                    self.lower_operand(wait),
+                ],
             ),
             Expr::UnlockFile(handle, ..) => ("unlock_file", vec![self.lower_operand(handle)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
@@ -362,7 +401,10 @@ impl PureMirBuilder<'_> {
                 let prog_op = self.lower_operand(prog);
                 let vec_ty = vector_ty(self.ctx, Type::String, false);
                 let (local, _) = self.ensure_var(*vid, vec_ty);
-                ("run_command", vec![prog_op, Operand::Copy(Place::from_local(local))])
+                (
+                    "run_command",
+                    vec![prog_op, Operand::Copy(Place::from_local(local))],
+                )
             }
             Expr::Lines(e, ..) => ("lines", vec![self.lower_operand(e)]),
             Expr::CountLinesWith(t, p, ..) => {
@@ -484,10 +526,8 @@ impl PureMirBuilder<'_> {
                 (kind.mir_name(), ops)
             }
             Expr::Spawn(slots, callable, ..) => {
-                let mut ops: Vec<Operand> = slots
-                    .iter()
-                    .map(|s| self.lower_operand_moving(s))
-                    .collect();
+                let mut ops: Vec<Operand> =
+                    slots.iter().map(|s| self.lower_operand_moving(s)).collect();
                 // A spawned closure may also read parent storage: its lifted
                 // function takes those borrow-capture views/refs after the
                 // moved captures, and the join keeps the storage alive.
@@ -538,7 +578,14 @@ impl PureMirBuilder<'_> {
             Expr::PtrOffset(p, c, bytewise, ..) => {
                 let p_op = self.lower_operand(p);
                 let c_op = self.lower_operand(c);
-                (if *bytewise { "byte_offset" } else { "ptr_offset" }, vec![p_op, c_op])
+                (
+                    if *bytewise {
+                        "byte_offset"
+                    } else {
+                        "ptr_offset"
+                    },
+                    vec![p_op, c_op],
+                )
             }
             Expr::PtrCast(p, mutable, ..) => (
                 if *mutable { "ptr_cast_mut" } else { "ptr_cast" },

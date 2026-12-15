@@ -1,0 +1,13 @@
+use "../../std/std/proc.ae";
+use "../../std/std/io_cancel.ae";
+use "../../std/std/sync/cancel.ae";
+
+fn main() {
+    var child = proc_start("sleep 5");
+    let token = cancel_new();
+    let _set = cancel_trigger(token);
+    print(cancel_wait_name(child.wait_stdout_cancel(token, 2000)));
+    print(cancel_wait_name(io_wait_proc(child.handle_for_cancel(), 1, cancel_new(), 20)));
+    let code = child.terminate();
+    print(code == 137);
+}
