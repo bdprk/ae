@@ -122,6 +122,21 @@ pub fn json_text(doc: &JsonDoc, node: i64) -> string {
     return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
 }
 
+/// The structural kind: 0 null, 1 bool, 2 number, 3 string, 4 array, 5 object.
+#[stable]
+pub fn json_kind(doc: &JsonDoc, node: i64) -> i64 {
+    if node < 0 || node >= len(doc.nodes) { return -1; }
+    return doc.nodes[node].kind;
+}
+
+/// The original number lexeme of a number node, or the empty string.
+#[stable]
+pub fn json_number_text(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 || node >= len(doc.nodes) { return ""; }
+    if doc.nodes[node].kind != 2 { return ""; }
+    return slice(doc.nodes[node].text, 0, len(doc.nodes[node].text));
+}
+
 /// The number value of a number node, or 0.0 otherwise.
 #[stable]
 pub fn json_number(doc: &JsonDoc, node: i64) -> f64 {

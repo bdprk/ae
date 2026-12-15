@@ -1,0 +1,10 @@
+use "std/std/json_rpc.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let response = json_parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}");
+    assert(response.ok);
+    print(jsonrpc_is_error(&response, response.root));
+    print(jsonrpc_error_code(&response, response.root));
+    print(jsonrpc_error_message(&response, response.root));
+}
