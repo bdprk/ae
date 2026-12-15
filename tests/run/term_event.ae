@@ -1,0 +1,43 @@
+use "../../std/std/term_event.ae";
+use "../../std/std/base64.ae";
+
+fn b(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn print_event(event: KeyEvent) {
+    print(key_event_key(&event) + "|" + b(key_event_ctrl(&event)) + "|" + b(key_event_alt(&event)) + "|" + b(key_event_shift(&event)));
+}
+
+fn main() {
+    print_event(term_key_event(esc() + "[A"));
+    print_event(term_key_event(esc() + "[1;5A"));
+    print_event(term_key_event(esc() + "[1;2A"));
+    print_event(term_key_event(esc() + "[3;3~"));
+    print_event(term_key_event(esc() + "x"));
+    print_event(term_key_event(to_string(3 as u32 as char)));
+
+    let mouse = term_key_event(esc() + "[<0;12;34M");
+    print(key_event_kind(&mouse) + "|" + to_string(key_event_button(&mouse)) + "|" + to_string(key_event_x(&mouse)) + "|" + to_string(key_event_y(&mouse)));
+
+    var stream = term_key_stream_new();
+    let opened = term_key_stream_feed(&mut stream, esc() + "[200~");
+    print(key_event_key(&opened[0]) + "|" + b(term_key_stream_is_pasting(&stream)));
+    let buffered = term_key_stream_feed(&mut stream, "hello\nworld");
+    print(len(buffered));
+    let closed = term_key_stream_feed(&mut stream, esc() + "[201~");
+    print(key_event_key(&closed[0]) + "|" + key_event_text(&closed[0]));
+    print(term_key_stream_is_pasting(&stream));
+
+    let response = esc() + "]52;c;" + base64_encode("clip") + to_string(7 as u32 as char);
+    print(term_clipboard_parse(response));
+
+    var watch = term_resize_watch_new();
+    print(term_resize_poll(&mut watch));
+    print(term_resize_poll(&mut watch));
+}

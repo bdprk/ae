@@ -1,0 +1,364 @@
+// std/std/term_event.ae
+// Structured terminal events built from raw key reads.
+//
+// `term_key_event` normalizes CSI/SS3 sequences, control bytes and Alt
+// prefixes into one shape with stable key names and modifier flags.
+// `KeyStream` tracks bracketed-paste state across reads, and
+// `TermResizeWatch` reports dimension changes without requiring the caller to
+// remember the previous size.
+
+use "./base64.ae";
+
+pub struct KeyEvent {
+    key: string,
+    text: string,
+    kind: string,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    button: i64,
+    x: i64,
+    y: i64,
+}
+
+pub struct KeyStream {
+    pasting: bool,
+    paste_text: string,
+    paste_overflow: bool,
+}
+
+pub struct TermResizeWatch {
+    cols: i64,
+    rows: i64,
+    generation: i64,
+}
+
+fn key_event(key: &string, text: &string, kind: &string, ctrl: bool, alt: bool, shift: bool) -> KeyEvent {
+    return KeyEvent {
+        key: slice(key, 0, len(key)),
+        text: slice(text, 0, len(text)),
+        kind: slice(kind, 0, len(kind)),
+        ctrl: ctrl,
+        alt: alt,
+        shift: shift,
+        button: 0,
+        x: 0,
+        y: 0,
+    };
+}
+
+fn mouse_event(button: i64, x: i64, y: i64, release: bool) -> KeyEvent {
+    var key = "mouse";
+    if release { key = "mouse-release"; }
+    return KeyEvent {
+        key: key,
+        text: "",
+        kind: "mouse",
+        ctrl: false,
+        alt: false,
+        shift: false,
+        button: button,
+        x: x,
+        y: y,
+    };
+}
+
+fn modifier_flags(encoded: i64, event: &mut KeyEvent) -> () {
+    var bits = encoded - 1;
+    if bits < 0 { bits = 0; }
+    event.shift = bits % 2 == 1;
+    event.alt = (bits / 2) % 2 == 1;
+    event.ctrl = (bits / 4) % 2 == 1;
+}
+
+fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
+    let fields = split(params, ";");
+    var code = slice(params, 0, len(params));
+    if len(fields) > 0 { code = slice(fields[0], 0, len(fields[0])); }
+    var modifier = 1;
+    if len(fields) > 1 {
+        match parse_int(fields[1]) {
+            IntResult::Ok(value) => { modifier = value; }
+            IntResult::Err(_) => {}
+        }
+    }
+    modifier_flags(modifier, event);
+    if final == "A" { event.key = "up"; return true; }
+    if final == "B" { event.key = "down"; return true; }
+    if final == "C" { event.key = "right"; return true; }
+    if final == "D" { event.key = "left"; return true; }
+    if final == "H" { event.key = "home"; return true; }
+    if final == "F" { event.key = "end"; return true; }
+    if final == "Z" {
+        event.key = "tab";
+        event.shift = true;
+        return true;
+    }
+    if final != "~" { return false; }
+    match parse_int(code) {
+        IntResult::Ok(number) => {
+            if number == 2 {
+                event.key = "insert";
+                return true;
+            }
+            if number == 3 {
+                event.key = "delete";
+                return true;
+            }
+            if number == 5 {
+                event.key = "page-up";
+                return true;
+            }
+            if number == 6 {
+                event.key = "page-down";
+                return true;
+            }
+            if number >= 15 && number <= 24 {
+                event.key = "f" + to_string(number - 10);
+                return true;
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> bool {
+    let fields = split(params, ";");
+    if len(fields) < 3 { return false; }
+    match parse_int(fields[0]) {
+        IntResult::Ok(button) => {
+            match parse_int(fields[1]) {
+                IntResult::Ok(x) => {
+                    match parse_int(fields[2]) {
+                        IntResult::Ok(y) => {
+                            let parsed = mouse_event(button, x, y, final == "m");
+                            event.key = parsed.key;
+                            event.kind = parsed.kind;
+                            event.button = parsed.button;
+                            event.x = parsed.x;
+                            event.y = parsed.y;
+                            return true;
+                        }
+                        IntResult::Err(_) => { return false; }
+                    }
+                }
+                IntResult::Err(_) => { return false; }
+            }
+        }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+/// Normalize one raw terminal read into a `KeyEvent`.
+#[stable]
+pub fn term_key_event(raw: &string) -> KeyEvent {
+    if len(raw) == 0 {
+        return key_event("none", "", "none", false, false, false);
+    }
+    let raw_bytes = bytes(raw);
+    let first = raw_bytes[0];
+    let begin = to_string(27 as u32 as char) + "[200~";
+    let end = to_string(27 as u32 as char) + "[201~";
+    if raw == begin { return key_event("paste-start", "", "paste", false, false, false); }
+    if raw == end { return key_event("paste-end", "", "paste", false, false, false); }
+    if first == 27 {
+        if len(raw) == 1 { return key_event("esc", "", "press", false, false, false); }
+        if raw_bytes[1] == 91 {
+            var event = key_event("escape", "", "press", false, false, false);
+            if len(raw) >= 3 {
+                let final = slice(raw, len(raw) - 1, len(raw));
+                let params = slice(raw, 2, len(raw) - 1);
+                if len(params) > 0 && slice(params, 0, 1) == "<" {
+                    if parse_sgr_mouse(slice(params, 1, len(params)), final, &mut event) {
+                        return event;
+                    }
+                }
+                if csi_key(final, params, &mut event) {
+                    return event;
+                }
+            }
+            return event;
+        }
+        if raw_bytes[1] == 79 && len(raw) >= 3 {
+            let final = slice(raw, 2, 3);
+            var event = key_event("escape", "", "press", false, false, false);
+            if final == "A" { event.key = "up"; return event; }
+            if final == "B" { event.key = "down"; return event; }
+            if final == "C" { event.key = "right"; return event; }
+            if final == "D" { event.key = "left"; return event; }
+            if final == "H" { event.key = "home"; return event; }
+            if final == "F" { event.key = "end"; return event; }
+            return event;
+        }
+        return key_event(slice(raw, 1, len(raw)), slice(raw, 1, len(raw)), "press", false, true, false);
+    }
+    if first == 13 || first == 10 { return key_event("enter", "", "press", false, false, false); }
+    if first == 9 { return key_event("tab", "", "press", false, false, false); }
+    if first == 127 || first == 8 { return key_event("backspace", "", "press", false, false, false); }
+    if first == 0 { return key_event("space", " ", "press", true, false, false); }
+    if first == 28 { return key_event("\\", "", "press", true, false, false); }
+    if first == 29 { return key_event("]", "", "press", true, false, false); }
+    if first == 30 { return key_event("^", "", "press", true, false, false); }
+    if first == 31 { return key_event("_", "", "press", true, false, false); }
+    if first > 0 && first < 27 {
+        let letter = to_string((96 + first) as u32 as char);
+        return key_event(letter, "", "press", true, false, false);
+    }
+    return key_event(slice(raw, 0, len(raw)), slice(raw, 0, len(raw)), "text", false, false, false);
+}
+
+#[stable]
+pub fn key_event_key(event: &KeyEvent) -> string { return slice(event.key, 0, len(event.key)); }
+
+#[stable]
+pub fn key_event_text(event: &KeyEvent) -> string { return slice(event.text, 0, len(event.text)); }
+
+#[stable]
+pub fn key_event_kind(event: &KeyEvent) -> string { return slice(event.kind, 0, len(event.kind)); }
+
+#[stable]
+pub fn key_event_ctrl(event: &KeyEvent) -> bool { return event.ctrl; }
+
+#[stable]
+pub fn key_event_alt(event: &KeyEvent) -> bool { return event.alt; }
+
+#[stable]
+pub fn key_event_shift(event: &KeyEvent) -> bool { return event.shift; }
+
+#[stable]
+pub fn key_event_button(event: &KeyEvent) -> i64 { return event.button; }
+
+#[stable]
+pub fn key_event_x(event: &KeyEvent) -> i64 { return event.x; }
+
+#[stable]
+pub fn key_event_y(event: &KeyEvent) -> i64 { return event.y; }
+
+/// A stream that remembers whether a bracketed paste is open.
+#[stable]
+pub fn term_key_stream_new() -> KeyStream {
+    return KeyStream { pasting: false, paste_text: "", paste_overflow: false };
+}
+
+/// Feed one raw read. Events completed by this read are returned in order.
+#[stable]
+pub fn term_key_stream_feed(stream: &mut KeyStream, raw: &string) -> Vec[KeyEvent] {
+    var events: Vec[KeyEvent] = Vec[];
+    if !stream.pasting {
+        let event = term_key_event(raw);
+        push(events, event);
+        if events[len(events) - 1].key == "paste-start" {
+            stream.pasting = true;
+            stream.paste_text = "";
+            stream.paste_overflow = false;
+        }
+        return events;
+    }
+    let marker_end = to_string(27 as u32 as char) + "[201~";
+    if raw == marker_end {
+        stream.pasting = false;
+        push(events, key_event("paste", slice(stream.paste_text, 0, len(stream.paste_text)), "paste", false, false, false));
+        stream.paste_text = "";
+        return events;
+    }
+    let merged = slice(stream.paste_text, 0, len(stream.paste_text)) + raw;
+    match find(merged, marker_end) {
+        IntResult::Ok(at) => {
+            let text = slice(merged, 0, at);
+            stream.pasting = false;
+            push(events, key_event("paste", text, "paste", false, false, false));
+            let rest_start = at + len(marker_end);
+            if rest_start < len(merged) {
+                push(events, term_key_event(slice(merged, rest_start, len(merged))));
+            }
+            stream.paste_text = "";
+        }
+        IntResult::Err(_) => {
+            if len(merged) <= 1048576 {
+                stream.paste_text = merged;
+            } else {
+                stream.paste_overflow = true;
+            }
+        }
+    }
+    return events;
+}
+
+#[stable]
+pub fn term_key_stream_is_pasting(stream: &KeyStream) -> bool { return stream.pasting; }
+
+#[stable]
+pub fn term_key_stream_overflowed(stream: &KeyStream) -> bool { return stream.paste_overflow; }
+
+/// Create a resize watcher at the current dimensions.
+#[stable]
+pub fn term_resize_watch_new() -> TermResizeWatch {
+    return TermResizeWatch { cols: term_cols(), rows: term_rows(), generation: 0 };
+}
+
+/// Whether the terminal has resized since the previous poll. The dimensions
+/// are refreshed on every call, so repeated calls report one change once.
+#[stable]
+pub fn term_resize_poll(watch: &mut TermResizeWatch) -> bool {
+    let cols = term_cols();
+    let rows = term_rows();
+    if cols == watch.cols && rows == watch.rows { return false; }
+    watch.cols = cols;
+    watch.rows = rows;
+    watch.generation = watch.generation + 1;
+    return true;
+}
+
+/// Number of observed resize transitions.
+#[stable]
+pub fn term_resize_generation(watch: &TermResizeWatch) -> i64 {
+    return watch.generation;
+}
+
+/// Current tracked column count.
+#[stable]
+pub fn term_resize_cols(watch: &TermResizeWatch) -> i64 {
+    return watch.cols;
+}
+
+/// Current tracked row count.
+#[stable]
+pub fn term_resize_rows(watch: &TermResizeWatch) -> i64 {
+    return watch.rows;
+}
+
+/// OSC 52 clipboard read request. The terminal replies with
+/// `ESC ]52;c;<base64> BEL`; pass that read to `term_clipboard_parse`.
+#[stable]
+pub fn term_clipboard_query() -> string {
+    return to_string(27 as u32 as char) + "]52;c;?" + to_string(7 as u32 as char);
+}
+
+/// Decode the clipboard payload from an OSC 52 response. An unsupported or
+/// malformed response yields the empty string.
+#[stable]
+pub fn term_clipboard_parse(raw: &string) -> string {
+    match find(raw, "]52;") {
+        IntResult::Ok(start) => {
+            let content = slice(raw, start + 4, len(raw));
+            match find(content, ";") {
+                IntResult::Ok(separator) => {
+                    var payload = slice(content, separator + 1, len(content));
+                    if ends_with(payload, to_string(7 as u32 as char)) {
+                        payload = slice(payload, 0, len(payload) - 1);
+                    }
+                    if ends_with(payload, to_string(27 as u32 as char) + "\\") {
+                        payload = slice(payload, 0, len(payload) - 2);
+                    }
+                    match base64_decode(payload) {
+                        ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
+                        ReadResult::Err(_) => { return ""; }
+                    }
+                }
+                IntResult::Err(_) => { return ""; }
+            }
+        }
+        IntResult::Err(_) => { return ""; }
+    }
+}
