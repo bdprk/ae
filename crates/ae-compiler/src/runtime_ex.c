@@ -63,6 +63,34 @@ static int64_t ae_term_rows(size_t line, size_t column) {
 #endif
 }
 
+#ifndef _WIN32
+#include <signal.h>
+static volatile sig_atomic_t ae_term_sigwinch_flag = 0;
+static int ae_term_sigwinch_installed = 0;
+static void ae_term_on_sigwinch(int sig) {
+    (void)sig;
+    ae_term_sigwinch_flag = 1;
+}
+#endif
+
+int64_t ae_term_resize_pending_ffi(void) {
+#ifndef _WIN32
+    if (!ae_term_sigwinch_installed) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = ae_term_on_sigwinch;
+        sa.sa_flags = SA_RESTART;
+        sigaction(SIGWINCH, &sa, NULL);
+        ae_term_sigwinch_installed = 1;
+    }
+    if (ae_term_sigwinch_flag) {
+        ae_term_sigwinch_flag = 0;
+        return 1;
+    }
+#endif
+    return 0;
+}
+
 // min/max for f64 (ADR-64): implemented in the runtime, not libm, so the
 // result is bit-identical on every platform. NaN is ignored: one NaN operand
 // yields the other, two NaNs yield NaN. The ±0.0 tie follows the IEEE
