@@ -1,0 +1,15 @@
+up|false|false|false
+up|true|false|false
+up|false|false|true
+delete|false|true|false
+x|false|true|false
+c|true|false|false
+mouse|0|12|34
+paste-start|true
+0
+paste|hello
+world
+false
+clip
+false
+false
