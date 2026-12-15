@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#if !defined(_WIN32) && (defined(__GLIBC__) || defined(__APPLE__))
+#include <execinfo.h>
+#endif
 
 // Generated program functions keep internal linkage (two programs must not
 // collide when their C is combined), but `static` alone lets gcc inline the
@@ -134,11 +137,48 @@ _Noreturn static void ae_exit(int64_t code) {
 // the failure point (ADR-0217); the thread unit installs this sink. With no
 // sink installed — or on a thread without a record — the failure is fatal
 // immediately, exactly as before.
+#define AE_BACKTRACE_FRAMES 64
+static int ae_backtrace_requested(void) {
+    const char *trace = getenv("AE_BACKTRACE");
+    return trace && *trace && *trace != '0';
+}
+
+static void ae_backtrace_capture(void **frames, unsigned short *count) {
+#ifdef _WIN32
+    extern unsigned short __stdcall CaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    *count = CaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
+#elif defined(__GLIBC__) || defined(__APPLE__)
+    const int got = backtrace(frames, AE_BACKTRACE_FRAMES);
+    *count = got < 0 ? 0 : (unsigned short)got;
+#else
+    (void)frames;
+    *count = 0;
+#endif
+}
+
+static void ae_backtrace_write(void *const *frames, unsigned short count) {
+    if (count == 0) return;
+    fprintf(stderr, "ae: backtrace:\n");
+#ifdef _WIN32
+    for (unsigned short i = 0; i < count; i++) fprintf(stderr, "  %p\n", frames[i]);
+#elif defined(__GLIBC__) || defined(__APPLE__)
+    backtrace_symbols_fd(frames, (int)count, 2);
+#else
+    (void)frames;
+#endif
+}
+
 typedef void (*ae_fail_sink_fn)(const char *message, size_t line, size_t column);
 static ae_fail_sink_fn ae_fail_sink = NULL;
 _Noreturn static void ae_fail(const char *message, size_t line, size_t column) {
     if (ae_fail_sink) ae_fail_sink(message, line, column);
     fprintf(stderr, "ae:%zu:%zu: %s\n", line, column, message);
+    if (ae_backtrace_requested()) {
+        void *frames[AE_BACKTRACE_FRAMES];
+        unsigned short count = 0;
+        ae_backtrace_capture(frames, &count);
+        ae_backtrace_write(frames, count);
+    }
     exit(1);
 }
 // unit: ae_allocator_impl
