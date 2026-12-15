@@ -366,6 +366,12 @@ pub fn term_clipboard_query() -> string {
     return to_string(27 as u32 as char) + "]52;c;?" + to_string(7 as u32 as char);
 }
 
+/// OSC 52 clipboard write sequence (`ESC ]52;c;<base64> BEL`).
+#[stable]
+pub fn term_clipboard_write_seq(text: &string) -> string {
+    return to_string(27 as u32 as char) + "]52;c;" + base64_encode(text) + to_string(7 as u32 as char);
+}
+
 /// Decode the clipboard payload from an OSC 52 response. An unsupported or
 /// malformed response yields the empty string.
 #[stable]
