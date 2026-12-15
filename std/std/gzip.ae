@@ -1,10 +1,10 @@
 // std/std/gzip.ae
-// gzip encoding (RFC 1952) over a fixed-Huffman DEFLATE block (RFC 1951).
+// gzip encoding (RFC 1952) over fixed-Huffman DEFLATE blocks (RFC 1951).
 //
-// The encoder emits every byte as a literal under the fixed code tables and
-// closes with the end-of-block symbol. It has no LZ77 matcher yet, so the
-// output is larger than a compressor's; the container, checksum and trailer
-// are exact, and the result round-trips through any gzip decoder.
+// A greedy LZ77 matcher (3-byte hash chains, 32 KiB window) emits length/
+// distance pairs where a match of at least three bytes exists and literals
+// otherwise; the block closes with the end-of-block symbol. The container,
+// checksum and trailer follow the RFC exactly.
 
 use "../alloc/bytes.ae";
 
@@ -19,6 +19,11 @@ struct BitWriter {
     bytes: Vec[i64],
     current: i64,
     count: i64,
+}
+
+struct Match {
+    length: i64,
+    distance: i64,
 }
 
 fn put_bit(writer: &mut BitWriter, bit: i64) -> () {
@@ -59,18 +64,113 @@ fn flush_bits(writer: &mut BitWriter) -> () {
     }
 }
 
-fn fixed_literal(writer: &mut BitWriter, symbol: i64) -> () {
+// The fixed literal/length code tables (RFC 1951 3.2.6).
+fn put_fixed_symbol(writer: &mut BitWriter, symbol: i64) -> () {
     if symbol <= 143 {
         put_code(writer, 48 + symbol, 8);
-    } else {
+    } else if symbol <= 255 {
         put_code(writer, 400 + (symbol - 144), 9);
+    } else if symbol <= 279 {
+        put_code(writer, symbol - 256, 7);
+    } else {
+        put_code(writer, 192 + (symbol - 280), 8);
     }
 }
 
-// Fixed-Huffman literals 256..279 use the 7-bit codes 0..23; only the
-// end-of-block symbol is emitted from that range.
 fn put_end_of_block(writer: &mut BitWriter) -> () {
-    put_code(writer, 0, 7);
+    put_fixed_symbol(writer, 256);
+}
+
+fn gzip_length_base(symbol: i64) -> i64 {
+    if symbol == 285 { return 258; }
+    if symbol <= 264 { return symbol - 254; }
+    if symbol <= 268 { return 11 + (symbol - 265) * 2; }
+    if symbol <= 272 { return 19 + (symbol - 269) * 4; }
+    if symbol <= 276 { return 35 + (symbol - 273) * 8; }
+    if symbol <= 280 { return 67 + (symbol - 277) * 16; }
+    return 131 + (symbol - 281) * 32;
+}
+
+fn length_extra_bits(symbol: i64) -> i64 {
+    if symbol <= 264 { return 0; }
+    if symbol <= 268 { return 1; }
+    if symbol <= 272 { return 2; }
+    if symbol <= 276 { return 3; }
+    if symbol <= 280 { return 4; }
+    if symbol <= 284 { return 5; }
+    return 0;
+}
+
+fn gzip_distance_base(symbol: i64) -> i64 {
+    if symbol < 4 { return symbol + 1; }
+    let index = symbol - 2;
+    let extra = index / 2;
+    return (1 << (extra + 1)) + 1 + (index % 2) * (1 << extra);
+}
+
+fn distance_extra_bits(symbol: i64) -> i64 {
+    if symbol < 4 { return 0; }
+    return (symbol - 2) / 2;
+}
+
+// Both symbol ranges are contiguous and their bases increase, so the highest
+// symbol whose base is not above the value is the encoding.
+fn emit_match(writer: &mut BitWriter, length: i64, distance: i64) -> () {
+    var symbol = 285;
+    while symbol > 257 && length < gzip_length_base(symbol) {
+        symbol = symbol - 1;
+    }
+    put_fixed_symbol(writer, symbol);
+    let extra = length_extra_bits(symbol);
+    if extra > 0 {
+        put_bits_low(writer, length - gzip_length_base(symbol), extra);
+    }
+    var dsymbol = 29;
+    while dsymbol > 0 && distance < gzip_distance_base(dsymbol) {
+        dsymbol = dsymbol - 1;
+    }
+    put_code(writer, dsymbol, 5);
+    let dextra = distance_extra_bits(dsymbol);
+    if dextra > 0 {
+        put_bits_low(writer, distance - gzip_distance_base(dsymbol), dextra);
+    }
+}
+
+fn hash3(a: i64, b: i64, c: i64) -> i64 {
+    return (((a * 31) + b) * 31 + c) & 65535;
+}
+
+fn find_match(raw: &Vec[i64], at: i64, head: &Vec[i64], prev: &Vec[i64], total: i64) -> Match {
+    var best_len = 0;
+    var best_dist = 0;
+    if at + 2 >= total {
+        return Match { length: 0, distance: 0 };
+    }
+    var max_len = total - at;
+    if max_len > 258 { max_len = 258; }
+    let key = hash3(raw[at], raw[at + 1], raw[at + 2]);
+    var candidate = head[key];
+    var chain = 0;
+    while candidate >= 0 && chain < 64 {
+        let distance = at - candidate;
+        if distance > 0 && distance <= 32768 {
+            var l = 0;
+            while l < max_len && raw[candidate + l] == raw[at + l] {
+                l = l + 1;
+            }
+            if l > best_len {
+                best_len = l;
+                best_dist = distance;
+            }
+            if l >= max_len { break; }
+        }
+        candidate = prev[candidate & 32767];
+        chain = chain + 1;
+    }
+    if best_len < 3 {
+        return Match { length: 0, distance: 0 };
+    }
+    return Match { length: best_len, distance: best_dist };
 }
 
 fn crc32_of_bytes(raw: &Vec[i64], count: i64) -> i64 {
@@ -127,10 +227,49 @@ fn encode_raw(raw: Vec[i64]) -> GzipOut {
     var writer = BitWriter { bytes: vec[], current: 0, count: 0 };
     put_bit(&mut writer, 1);
     put_bits_low(&mut writer, 1, 2);
+    let total = len(raw);
+    var head: Vec[i64] = vec[];
     var i = 0;
-    while i < len(raw) {
-        fixed_literal(&mut writer, raw[i]);
+    while i < 65536 {
+        push(head, -1);
         i = i + 1;
+    }
+    var prev: Vec[i64] = vec[];
+    i = 0;
+    while i < 32768 {
+        push(prev, -1);
+        i = i + 1;
+    }
+    var at = 0;
+    while at < total {
+        var length = 0;
+        var distance = 0;
+        if at + 2 < total {
+            let found = find_match(&raw, at, &head, &prev, total);
+            length = found.length;
+            distance = found.distance;
+        }
+        if length >= 3 {
+            emit_match(&mut writer, length, distance);
+            var k = 0;
+            while k < length {
+                if at + k + 2 < total {
+                    let key = hash3(raw[at + k], raw[at + k + 1], raw[at + k + 2]);
+                    prev[(at + k) & 32767] = head[key];
+                    head[key] = at + k;
+                }
+                k = k + 1;
+            }
+            at = at + length;
+        } else {
+            put_fixed_symbol(&mut writer, raw[at]);
+            if at + 2 < total {
+                let key = hash3(raw[at], raw[at + 1], raw[at + 2]);
+                prev[at & 32767] = head[key];
+                head[key] = at;
+            }
+            at = at + 1;
+        }
     }
     put_end_of_block(&mut writer);
     flush_bits(&mut writer);
@@ -139,12 +278,12 @@ fn encode_raw(raw: Vec[i64]) -> GzipOut {
         push(out, writer.bytes[b]);
         b = b + 1;
     }
-    let crc = crc32_of_bytes(&raw, len(raw));
+    let crc = crc32_of_bytes(&raw, total);
     push(out, crc & 255);
     push(out, (crc >> 8) & 255);
     push(out, (crc >> 16) & 255);
     push(out, (crc >> 24) & 255);
-    let isize_value = len(raw) % 4294967296;
+    let isize_value = total % 4294967296;
     push(out, isize_value & 255);
     push(out, (isize_value >> 8) & 255);
     push(out, (isize_value >> 16) & 255);
