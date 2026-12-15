@@ -1,0 +1,30 @@
+use "../../std/std/mcp_server.ae";
+use "../../std/std/json_rpc.ae";
+use "../../std/core/json_value.ae";
+
+fn main() {
+    let tools = "[{\"name\":\"echo\",\"description\":\"echo input\"}]";
+
+    let init_req = jsonrpc_request(1, "initialize", "{}");
+    let init_res = mcp_server_dispatch(init_req, "ae-mcp", "1.0.0", tools);
+    let init_doc = json_parse(init_res);
+    assert(init_doc.ok);
+    print(jsonrpc_id(&init_doc, init_doc.root));
+    print(contains(init_res, "\"protocolVersion\":\"2025-06-18\""));
+
+    let notif = jsonrpc_notification("notifications/initialized", "");
+    print(len(mcp_server_dispatch(notif, "ae-mcp", "1.0.0", tools)));
+
+    let list_req = jsonrpc_request_str_id("list-1", "tools/list", "");
+    let list_res = mcp_server_dispatch(list_req, "ae-mcp", "1.0.0", tools);
+    let list_doc = json_parse(list_res);
+    assert(list_doc.ok);
+    print(jsonrpc_id_text(&list_doc, list_doc.root));
+    print(contains(list_res, "\"name\":\"echo\""));
+
+    let bad_req = jsonrpc_request(9, "unknown/method", "{}");
+    let bad_res = mcp_server_dispatch(bad_req, "ae-mcp", "1.0.0", tools);
+    let bad_doc = json_parse(bad_res);
+    assert(bad_doc.ok);
+    print(jsonrpc_error_code(&bad_doc, bad_doc.root));
+}

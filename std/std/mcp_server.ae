@@ -1,0 +1,61 @@
+// std/std/mcp_server.ae
+// Minimal MCP stdio JSON-RPC 2.0 server dispatcher.
+// Handles `initialize`, `ping`, `tools/list`, notifications (empty reply),
+// and unknown methods (-32601), preserving numeric or string request ids.
+
+use "./json_rpc.ae";
+use "../core/json_value.ae";
+
+fn reply_ok(doc: &JsonDoc, root: i64, result_json: &string) -> string {
+    let id_node = json_member(doc, root, "id");
+    if id_node < 0 { return ""; }
+    if json_kind(doc, id_node) == 2 {
+        return jsonrpc_result_response(jsonrpc_id(doc, root), result_json);
+    }
+    let id_str = jsonrpc_id_text(doc, root);
+    return jsonrpc_result_response_str_id(id_str, result_json);
+}
+
+fn reply_err(doc: &JsonDoc, root: i64, code: i64, message: &string) -> string {
+    let id_node = json_member(doc, root, "id");
+    if id_node < 0 { return ""; }
+    if json_kind(doc, id_node) == 2 {
+        return jsonrpc_error_response(jsonrpc_id(doc, root), code, message);
+    }
+    let id_str = jsonrpc_id_text(doc, root);
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id_str) + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}
+
+/// Dispatch one incoming JSON-RPC 2.0 line for an MCP server.
+/// `tools_json` is a JSON array string of tool descriptors, e.g. `[]`.
+/// Returns an empty string for notifications that require no response.
+#[stable]
+pub fn mcp_server_dispatch(line: &string, server_name: &string, server_version: &string, tools_json: &string) -> string {
+    let doc = json_parse(line);
+    if !doc.ok {
+        return jsonrpc_error_response(0, -32700, "parse error");
+    }
+    if jsonrpc_is_notification(&doc, doc.root) {
+        return "";
+    }
+    if !jsonrpc_is_request(&doc, doc.root) {
+        return jsonrpc_error_response(0, -32600, "invalid request");
+    }
+    let method = jsonrpc_method(&doc, doc.root);
+    if method == "initialize" {
+        let res = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":"
+            + json_quote(server_name) + ",\"version\":" + json_quote(server_version) + "}}";
+        return reply_ok(&doc, doc.root, res);
+    }
+    if method == "ping" {
+        return reply_ok(&doc, doc.root, "{}");
+    }
+    if method == "tools/list" {
+        var list_json = "[]";
+        if len(tools_json) > 0 {
+            list_json = slice(tools_json, 0, len(tools_json));
+        }
+        return reply_ok(&doc, doc.root, "{\"tools\":" + list_json + "}");
+    }
+    return reply_err(&doc, doc.root, -32601, "method not found");
+}
