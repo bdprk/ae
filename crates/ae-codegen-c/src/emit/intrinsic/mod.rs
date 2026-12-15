@@ -3,6 +3,7 @@
 //! The dispatch match below routes a name to its family module; each family
 //! module owns the emission of its own intrinsics.
 
+mod dyn_obj;
 mod io;
 mod map;
 mod math;
@@ -79,6 +80,7 @@ pub(super) fn emit_intrinsic(
         | "pool_join" | "thread_spawn" | "thread_wait" => sync::emit(call, types, out),
         "ptr_offset" | "byte_offset" | "ptr_cast" | "ptr_cast_mut" | "ptr_null" | "ptr_is_null"
         | "ptr_drop_in_place" | "ptr_write" => ptr::emit(call, types, out),
+        "dyn_cast" | "dyn_call" => dyn_obj::emit(call, types, out),
         other => Err(CodegenError::UnsupportedFeature {
             body_name: call.body.name.clone(),
             detail: format!("intrinsic '{other}' is not supported by the pure C backend yet"),

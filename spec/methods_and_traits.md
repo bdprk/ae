@@ -7,8 +7,9 @@
 > the call form `Type::f(...)`, `&self` receivers with auto-borrow (ADR-0184),
 > `&mut self` receivers over exclusive mutable borrows (ADR-0185), and `Self`
 > in impl signatures and expressions (ADR-0186). Generic impl blocks
-> landed in ADR-0187. Not implemented from this
-> spec: trait objects, associated types, and the
+> landed in ADR-0187. Trait objects (`dyn Trait`, ADR-0263) are implemented
+> for user traits, including `self`/`&self`/`&mut self` dispatch. Not
+> implemented from this spec: associated types, and the
 > orphan rule in its general form (only "same file as the type" is enforced).
 
 ## 1. Syntax and Grammar

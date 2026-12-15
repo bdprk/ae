@@ -2,11 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use ae_mir::{BasicBlockId, Body, Terminator, TerminatorKind};
-use ae_ty::TyKind;
+use ae_mir::{
+    BasicBlockId, Body, DynReceiver, DynVtableInfo, DynVtableMethodInfo, Terminator,
+    TerminatorKind,
+};
+use ae_ty::{DefId, TyKind};
 
 use super::PureMirBuilder;
-use crate::frontend::{CompileContext, MapKind, StructDef, Type};
+use crate::frontend::{CompileContext, MapKind, ReceiverKind, StructDef, Type};
 
 impl PureMirBuilder<'_> {
     pub(super) fn finish(mut self) -> Body {
@@ -109,6 +112,35 @@ impl PureMirBuilder<'_> {
             .enumerate()
             .map(|(id, def)| (id, def.fields.iter().map(|(_, ty)| *ty).collect()))
             .collect();
+        let dyn_vtables: BTreeMap<usize, DynVtableInfo> = self
+            .dyn_vtables_used
+            .iter()
+            .map(|&vtid| {
+                let vtable = &self.ctx.dyn_vtables()[vtid];
+                let methods = vtable
+                    .methods
+                    .iter()
+                    .map(|method| DynVtableMethodInfo {
+                        function: DefId(method.function_id as u32),
+                        params: method.params.clone(),
+                        ret: method.ret,
+                        receiver: match method.receiver {
+                            ReceiverKind::Shared => DynReceiver::Shared,
+                            ReceiverKind::Mutable => DynReceiver::Mutable,
+                            ReceiverKind::ByValue => DynReceiver::ByValue,
+                        },
+                    })
+                    .collect();
+                (
+                    vtid,
+                    DynVtableInfo {
+                        trait_id: vtable.trait_id,
+                        concrete: vtable.concrete,
+                        methods,
+                    },
+                )
+            })
+            .collect();
         Body {
             name: self.name,
             exposure: self.exposure,
@@ -128,6 +160,7 @@ impl PureMirBuilder<'_> {
             slice_elems,
             map_types,
             struct_layouts,
+            dyn_vtables,
             span: None,
         }
     }

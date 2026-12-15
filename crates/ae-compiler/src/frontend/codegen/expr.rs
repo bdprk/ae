@@ -55,6 +55,66 @@ fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut S
     Emitted { text: format!("t{t}"), ty: ret, owned: is_owned_type(ret, ctx.structs, ctx.enums), moves: Vec::new(), materialized: true }
 }
 
+fn emit_dyn_call(
+    receiver: &Expr,
+    tid: usize,
+    mid: usize,
+    args: &[Argument],
+    ret: Type,
+    line: usize,
+    column: usize,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let r = emit_expr(receiver, out, next, false, ctx);
+    let obj = *next;
+    *next += 1;
+    out.push_str(&format!("    AeDynObj *o{obj} = {};\n", r.text));
+    out.push_str(&format!("    if (!o{obj}) ae_fail(\"use of moved trait object\", {line}, {column});\n"));
+    let mut moves = Vec::new();
+    let mut view_temps: Vec<String> = Vec::new();
+    let mut parts = vec![format!("o{obj}->data")];
+    for arg in args {
+        let text = match arg {
+            Argument::Value(e) => {
+                let t = emit_expr(e, out, next, true, ctx);
+                moves.extend(t.moves);
+                if t.ty == Type::Unit { None } else { Some(t.text) }
+            }
+            Argument::Borrow(id, is_vec) => Some(if *is_vec { format!("&v{id}") } else { format!("v{id}") }),
+            Argument::View(e) => {
+                let t = emit_expr(e, out, next, false, ctx);
+                moves.extend(t.moves);
+                if t.owned { view_temps.push(t.text.clone()); }
+                Some(format!("AE_VIEW({})", t.text))
+            }
+            Argument::FnPtr(id, _) => Some(ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}"))),
+        };
+        if let Some(text) = text { parts.push(text); }
+    }
+    let callee = format!("((const ae_vt_{tid} *)o{obj}->vt)->m{mid}");
+    let call = format!("{callee}({})", parts.join(", "));
+    if ret == Type::Unit {
+        out.push_str(&format!("    {call};\n"));
+        for text in &view_temps { out.push_str(&format!("    ae_str_release(&{text});\n")); }
+        null_moves(out, &moves, ctx);
+        return Emitted { text: String::new(), ty: Type::Unit, owned: false, moves: Vec::new(), materialized: true };
+    }
+    let id = *next;
+    *next += 1;
+    out.push_str(&format!("    {}t{id} = {call};\n", ret.c_temp(ctx)));
+    for text in &view_temps { out.push_str(&format!("    ae_str_release(&{text});\n")); }
+    null_moves(out, &moves, ctx);
+    Emitted {
+        text: format!("t{id}"),
+        ty: ret,
+        owned: is_owned_type(ret, ctx.structs, ctx.enums),
+        moves: Vec::new(),
+        materialized: true,
+    }
+}
+
 pub(in crate::frontend) fn emit_expr(expr: &Expr, out: &mut String, next: &mut usize, moving: bool, ctx: &CodegenCtx<'_>) -> Emitted {
     let emitted = if let Some(emitted) = expr_io::try_emit(expr, out, next, moving, ctx) {
         emitted
@@ -221,6 +281,19 @@ pub(in crate::frontend) fn emit_expr(expr: &Expr, out: &mut String, next: &mut u
         Expr::ClosureLit(cid) => {
             let fn_id = ctx.closure_fn_id(*cid);
             Emitted { text: format!("ae_fn_{fn_id}"), ty: Type::Closure(*cid), owned: false, moves: Vec::new(), materialized: false }
+        }
+        Expr::DynCast(value, vtid, line, column) => {
+            let inner = emit_expr(value, out, next, true, ctx);
+            let id = *next;
+            *next += 1;
+            out.push_str(&format!("    AeDynObj *t{id} = ae_dyn_new_{vtid}({});\n", inner.text));
+            out.push_str(&format!("    if (!t{id}) ae_fail(\"trait-object allocation failed\", {line}, {column});\n"));
+            null_moves(out, &inner.moves, ctx);
+            let tid = ctx.dyn_vtables()[*vtid].trait_id;
+            Emitted { text: format!("t{id}"), ty: Type::DynTrait(tid), owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::DynCall(receiver, tid, mid, args, ret, line, column) => {
+            return emit_dyn_call(receiver, *tid, *mid, args, *ret, *line, *column, out, next, ctx);
         }
         // ADR-0214 / spec/concurrency.md: the captures move into a heap
         // context whose first member is the return slot, so wait reads it

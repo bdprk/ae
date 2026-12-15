@@ -85,8 +85,10 @@ changes that keep observable behavior identical.
 ### 2.5 Traits, generics and iteration
 
 - Generics are monomorphized. Constraints are the built-in `Add`/`Eq`/`Ord`/
-  `Copy` families and user traits; dispatch is static. There is no `dyn Trait`
-  or trait-object ABI in 1.0.
+  `Copy` families and user traits; generic dispatch is static. `dyn Trait`
+  values use a compiler-generated owned trait-object ABI (ADR-0263): a
+  vtable pointer, a payload pointer and a drop thunk, with one indirection
+  per dynamic call.
 - Traits may declare methods with a receiver spelled `self`, `&self` or
   `&mut self`; trait methods borrow and mutate through the same rules as
   inherent methods.

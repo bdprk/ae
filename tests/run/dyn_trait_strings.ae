@@ -1,0 +1,29 @@
+trait Label {
+    fn text(&self) -> string;
+}
+
+struct Tag {
+    name: string,
+    count: i64,
+}
+
+impl Label for Tag {
+    fn text(&self) -> string {
+        return self.name + ":" + to_string(self.count);
+    }
+}
+
+fn show(item: dyn Label) -> string {
+    return item.text();
+}
+
+fn main() {
+    var tag = Tag { name: "ae", count: 3 };
+    let item = tag as dyn Label;
+    print(item.text());
+    print(show(item));
+
+    var boxed: Vec[dyn Label] = Vec[];
+    push(boxed, Tag { name: "pi", count: 7 } as dyn Label);
+    print(boxed[0].text());
+}

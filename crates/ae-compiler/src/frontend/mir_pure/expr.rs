@@ -129,6 +129,43 @@ impl PureMirBuilder<'_> {
                 let op = self.lower_operand(inner);
                 Rvalue::Cast(classify_cast(*from, *to), op, *to)
             }
+            Expr::DynCast(value, vtid, line, column) => {
+                self.dyn_vtables_used.insert(*vtid);
+                let op = self.lower_operand_moving(value);
+                let marker = Operand::Constant(Constant::new(
+                    TyKind::Int(IntTy::I64),
+                    ConstValue::Int(*vtid as i128),
+                ));
+                let trait_id = self.ctx.dyn_vtables()[*vtid].trait_id;
+                self.pending_span = Some(self.span_at(*line, *column));
+                let dest = self.emit_intrinsic_call(
+                    "dyn_cast",
+                    vec![op, marker],
+                    TyKind::DynTrait(trait_id),
+                );
+                Rvalue::Use(Operand::Copy(Place::from_local(dest)))
+            }
+            Expr::DynCall(receiver, tid, mid, args, ret, line, column) => {
+                let mut ops = vec![
+                    self.lower_operand(receiver),
+                    Operand::Constant(Constant::new(
+                        TyKind::Int(IntTy::I64),
+                        ConstValue::Int(*tid as i128),
+                    )),
+                    Operand::Constant(Constant::new(
+                        TyKind::Int(IntTy::I64),
+                        ConstValue::Int(*mid as i128),
+                    )),
+                ];
+                let (arg_ops, arg_drops) = self.lower_args(args);
+                ops.extend(arg_ops);
+                self.pending_span = Some(self.span_at(*line, *column));
+                let dest = self.emit_intrinsic_call("dyn_call", ops, *ret);
+                for temp in arg_drops {
+                    self.push_stmt(StatementKind::Drop(Place::from_local(temp)));
+                }
+                Rvalue::Use(Operand::Copy(Place::from_local(dest)))
+            }
             Expr::ToF64(inner, line, column) => {
                 let from = expr_type(inner, self.ctx);
                 let op = self.lower_operand(inner);

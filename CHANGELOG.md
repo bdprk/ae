@@ -6,6 +6,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added
 
+- `dyn Trait` trait objects: `value as dyn Trait`, trait-object parameters,
+  returns and `Vec[dyn Trait]` elements, with dynamic dispatch for `self`,
+  `&self` and `&mut self` methods on both the legacy and pure backends.
 - `std/std/gzip.ae` adds `gzip_encode` and `gzip_encode_bytes`, which build
   RFC 1952 members over fixed-Huffman DEFLATE blocks with a greedy 32 KiB
   LZ77 matcher, so repeated input is compressed rather than emitted literally.

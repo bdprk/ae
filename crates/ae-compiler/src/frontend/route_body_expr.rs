@@ -204,6 +204,8 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
         // lowering owns the conversion rules.
         ExpressionKind::ScalarCast { base, .. } => {
             scalar_body_expression(base, resolved, supports_call, supports_field)
+                || matches!(&base.kind, ExpressionKind::Atom(Kind::Ident(name))
+                    if name != "self" && resolved.scalar_reads.contains_key(&base.range.start))
         }
         ExpressionKind::Group(inner) | ExpressionKind::Prefix { operand: inner, .. } => {
             scalar_body_expression(inner, resolved, supports_call, supports_field)
@@ -293,7 +295,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                 // admissible arguments); the lowering's re-check resolves the
                 // method and rejects the rest, which falls the body back to
                 // the typed route.
-                return (supports_field(callee, ae_resolve::Role::Call) || supports_field(callee, ae_resolve::Role::Read))
+                let method_ok = (supports_field(callee, ae_resolve::Role::Call) || supports_field(callee, ae_resolve::Role::Read))
                     && arguments.iter().all(|argument| {
                         scalar_body_expression(argument, resolved, supports_call, supports_field)
                             || matches!(argument.kind, ExpressionKind::Atom(Kind::Text(_)))
@@ -321,6 +323,7 @@ pub(super) fn scalar_body_expression(expression: &ae_syntax::expression::Express
                             // lowering delegates a method call that carries one.
                             || matches!(argument.kind, ExpressionKind::BorrowArgument { .. })
                     });
+                return method_ok;
             }
             // A call through a function-typed value: the binding names the
             // pointer the caller passed (`Expr::FnCall` on its slot).

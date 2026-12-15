@@ -25,6 +25,8 @@ pub enum TypeSpelling {
     Slice { mutable: bool, element: Box<TypeSpelling>, length: Option<usize> },
     /// `fn(T, …) -> R`.
     FnValue { parameters: Vec<TypeSpelling>, returns: Box<TypeSpelling> },
+    /// `dyn Trait`: an owned trait object.
+    DynTrait { trait_name: String },
     /// A struct or enum of this module.
     Named { def: DefId },
     /// A generic declaration's parameter (`T` in `fn report[T: Area]`).
@@ -67,6 +69,7 @@ impl TypeSpelling {
                 let inner: Vec<String> = parameters.iter().map(|parameter| parameter.describe()).collect();
                 format!("fn({}) -> {}", inner.join(", "), returns.describe())
             }
+            TypeSpelling::DynTrait { trait_name } => format!("dyn {trait_name}"),
             TypeSpelling::Named { def: DefId(id) } => format!("#{id}"),
             TypeSpelling::TypeParameter(name) => name.clone(),
             TypeSpelling::GenericInstance { def: DefId(id), arguments } => {

@@ -56,6 +56,7 @@ pub(crate) fn c_type_name(ty: TyKind) -> String {
         TyKind::MapOf(_) | TyKind::MapRef(_) => "ae_map".to_owned(),
         TyKind::Exec => "ae_exec".to_owned(),
         TyKind::Thread(_) => "ae_thread_slot *".to_owned(),
+        TyKind::DynTrait(_) => "AeDynObj *".to_owned(),
         TyKind::Shared(_) => "ae_shared".to_owned(),
         TyKind::Mutex => "ae_mutex".to_owned(),
         TyKind::Guard => "ae_guard".to_owned(),

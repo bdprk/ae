@@ -537,10 +537,18 @@ impl Parser<'_> {
                 Kind::As => {
                     if matches!(self.current().kind, Kind::Ident(_)) {
                         let token = self.current().clone();
-                        self.cursor += 1;
+                        let end = if matches!(&token.kind, Kind::Ident(name) if name == "dyn")
+                            && self.tokens.get(self.cursor + 1).is_some_and(|next| matches!(next.kind, Kind::Ident(_)))
+                        {
+                            self.cursor += 2;
+                            self.tokens[self.cursor - 1].end
+                        } else {
+                            self.cursor += 1;
+                            token.end
+                        };
                         ExpressionKind::ScalarCast {
                             base: Box::new(base),
-                            target: token.offset..token.end,
+                            target: token.offset..end,
                         }
                     } else {
                         let (mutable, pointee) = self.pointer_cast_target()?;

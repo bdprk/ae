@@ -1,0 +1,57 @@
+trait Tool {
+    fn name(&self) -> string;
+    fn run(&mut self, x: i64) -> i64;
+}
+
+struct Adder {
+    base: i64,
+    calls: i64,
+}
+
+impl Tool for Adder {
+    fn name(&self) -> string {
+        return "adder";
+    }
+
+    fn run(&mut self, x: i64) -> i64 {
+        self.calls = self.calls + 1;
+        return self.base + x;
+    }
+}
+
+struct Doubler {
+    scale: i64,
+}
+
+impl Tool for Doubler {
+    fn name(&self) -> string {
+        return "doubler";
+    }
+
+    fn run(&mut self, x: i64) -> i64 {
+        return x * self.scale;
+    }
+}
+
+fn apply(tool: dyn Tool, x: i64) -> i64 {
+    return tool.run(x);
+}
+
+fn main() {
+    var adder = Adder { base: 10, calls: 0 };
+    let first = adder as dyn Tool;
+    print(first.name());
+    print(first.run(5));
+    print(first.run(7));
+    var doubler = Doubler { scale: 3 };
+    let second = doubler as dyn Tool;
+    print(second.name());
+    print(apply(second, 5));
+
+    var tools: Vec[dyn Tool] = Vec[];
+    push(tools, Adder { base: 20, calls: 0 } as dyn Tool);
+    push(tools, Doubler { scale: 4 } as dyn Tool);
+    print(len(tools));
+    print(tools[0].name());
+    print(tools[1].name());
+}

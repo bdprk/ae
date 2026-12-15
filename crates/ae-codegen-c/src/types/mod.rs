@@ -1,12 +1,14 @@
 //! Type discovery, C11 type mapping, and topological `typedef` emission.
 
 mod collect;
+mod dyn_vtables;
 mod emit;
 mod infer;
 mod names;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use ae_mir::DynVtableInfo;
 use ae_ty::{DefId, TyKind};
 
 pub(crate) use names::{c_type_name, c_type_name_in, int_c_bounds};
@@ -49,6 +51,11 @@ pub(crate) struct ModuleTypes {
     /// closure literal. The callable rides the context, so each signature
     /// needs its own context struct and trampoline (ADR-0214).
     pub thread_fn_spawns: BTreeSet<usize>,
+    /// Vtable id -> trait object layout, merged from the module's bodies.
+    pub dyn_vtables: BTreeMap<usize, DynVtableInfo>,
+    /// Whether any type in the module mentions `dyn Trait`; the prelude
+    /// defines `AeDynObj` only when it is needed.
+    pub has_dyn_traits: bool,
 }
 
 impl ModuleTypes {
@@ -98,6 +105,7 @@ impl ModuleTypes {
                 };
                 format!("{family}_release_elem")
             }
+            TyKind::DynTrait(_) => "ae_dyn_release_elem".to_owned(),
             _ => "NULL".to_owned(),
         }
     }

@@ -92,6 +92,7 @@ pub fn format_ty(ty: TyKind) -> String {
         TyKind::Fn(id) => format!("Fn#{id}"),
         TyKind::Ptr(id) => format!("*const #{id}"),
         TyKind::PtrMut(id) => format!("*mut #{id}"),
+        TyKind::DynTrait(id) => format!("dyn #{id}"),
         TyKind::Thread(id) => format!("Thread#{id}"),
         TyKind::Atomic => "Atomic".to_owned(),
         TyKind::Shared(id) => format!("Shared#{id}"),

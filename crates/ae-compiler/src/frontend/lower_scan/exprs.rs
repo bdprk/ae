@@ -131,6 +131,7 @@ impl<'a> Parser<'a> {
                                 // .deref()`); the deref arm re-checks the
                                 // receiver is a pointer.
                                 | ae_syntax::expression::ExpressionKind::Call { .. }
+                                | ae_syntax::expression::ExpressionKind::Index { .. }
                                 | ae_syntax::expression::ExpressionKind::Group(_)
                                 | ae_syntax::expression::ExpressionKind::Field { .. }));
                     }

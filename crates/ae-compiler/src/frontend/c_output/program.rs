@@ -50,6 +50,9 @@ pub(in crate::frontend) fn emit_program(program: &mut Program) -> Result<Generat
         .map(|eid| prelude_enum_pieces(enums, eid, structs, &program.ctx))
         .collect();
     let mut out = String::new();
+    if program.ctx.has_dyn_traits() {
+        out.push_str("typedef struct AeDynObj AeDynObj;\n");
+    }
     // Struct layouts and their ownership helpers. Release zeroes every field
     // and frees owned ones; forfeit only zeroes (the value moved elsewhere).
     // The prelude payload structs (ADR-0234) ride with the prelude enum layout
@@ -209,6 +212,7 @@ typedef struct {{
             }
         }
     }
+    out.push_str(&emit_dyn_support(&program.ctx, structs, enums));
     // Function bodies are emitted into their own buffer: a generic vector of
     // owned elements needs one drop thunk per element type, and the thunks
     // must be defined before their first use. Scanning the finished bodies

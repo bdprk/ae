@@ -95,6 +95,11 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(expression.range.end);
             return Ok(Some(parsed));
         }
+        if let Some(Type::DynTrait(tid)) = self.chain_call_type(base, &HashMap::new()) {
+            let (receiver, _) = self.lower_scalar_body_expression(base, slots)?;
+            let call = self.lower_dyn_method_call(tid, method_name, receiver, arguments, expression, slots)?;
+            return Ok(Some(call));
+        }
         // A method on a temporary whose receiver is taken by
         // value (`Counter::starting(1, 2).value()`): the
         // associated call's return type resolves without lowering,
@@ -581,6 +586,70 @@ if matches!(base.kind, ExpressionKind::Field { .. }) {
             self.legacy_borrow.borrows.push((vid, depth, BorrowKind::View));
         }
         Ok(Some((Expr::Tokens(vid, field, Box::new(sep), line, col), Type::Tokens)))
+    }
+
+    fn lower_dyn_method_call(
+        &mut self,
+        tid: usize,
+        method_name: &str,
+        receiver: Expr,
+        arguments: &[ae_syntax::expression::Expression],
+        expression: &ae_syntax::expression::Expression,
+        slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<(Expr, Type), ae_span::Diagnostic> {
+        let trait_def = self.tables.generics.traits.get(tid).cloned()
+            .ok_or_else(|| self.fail("unknown trait for dynamic dispatch"))?;
+        let Some(mid) = trait_def.methods.iter().position(|method| method.name == method_name) else {
+            let mut names: Vec<String> = trait_def.methods.iter().map(|method| method.name.clone()).collect();
+            names.sort();
+            return Err(self.error_at(
+                expression.range.end,
+                &format!("trait '{}' has no method '{method_name}'; it has {}", trait_def.name, names.join(", ")),
+            ).with_code("E0301"));
+        };
+        let method = &trait_def.methods[mid];
+        let expected_params: Vec<Type> = method.params.iter().skip(1).map(|payload| match payload {
+            Payload::Concrete(ty) => *ty,
+            _ => Type::Unit,
+        }).collect();
+        if arguments.len() != expected_params.len() {
+            return Err(self.error_at(
+                expression.range.end,
+                &format!("method '{method_name}' expects {} argument(s), got {}", expected_params.len(), arguments.len()),
+            ).with_code("E0212"));
+        }
+        let mut args = Vec::with_capacity(arguments.len());
+        for (index, argument) in arguments.iter().enumerate() {
+            self.seek_scalar_offset(argument.range.start);
+            let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
+            let expected = expected_params[index];
+            if expected == Type::Unit {
+                return Err(self.error_at(
+                    expression.range.end,
+                    &format!("trait '{}' is not object-safe: method '{method_name}' mentions T outside its receiver", trait_def.name),
+                ).with_code("E0301"));
+            }
+            self.check_value_argument_type(method_name, index, expected, actual, Some(&argument.range))?;
+            if self.is_owned(actual)
+                && let Expr::Variable(slot, ..) = &value
+            {
+                self.check_variable_move(*slot)?;
+                self.legacy_borrow.moved.insert(*slot);
+            }
+            args.push(Argument::Value(value));
+        }
+        let ret = match method.returns {
+            Payload::Concrete(ty) => ty,
+            _ => {
+                return Err(self.error_at(
+                    expression.range.end,
+                    &format!("trait '{}' is not object-safe: method '{method_name}' returns T", trait_def.name),
+                ).with_code("E0301"));
+            }
+        };
+        self.seek_scalar_offset(expression.range.end);
+        let (line, column) = self.position();
+        Ok((Expr::DynCall(Box::new(receiver), tid, mid, args, ret, line, column), ret))
     }
 
 }

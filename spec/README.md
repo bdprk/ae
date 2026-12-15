@@ -86,7 +86,7 @@ Do not infer these features from a chapter that describes a future target:
   `Vec[u8]`, but it is a standard-library type, not a compiler built-in. A
   validated `String` newtype with its own layout remains future work (B5).
 - **Tuples, slices as general values, `const` items, module blocks, `where`
-  clauses, associated types, trait objects, default trait bodies.**
+  clauses, associated types, default trait bodies.**
 - **`if`/`match`/`unsafe` as expressions, `?` in expression position, map
   literals, map index reads, or implicit numeric conversions.**
 - **`i128`/`u128`.** `spec/types.md` lists them as long-term width names; the

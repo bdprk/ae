@@ -118,6 +118,17 @@ fn walk_expr(expr: &Expr, used: &mut std::collections::HashSet<usize>, mutated: 
         }
         // A retag uses the base without consuming it.
         Expr::PtrCast(e, ..) | Expr::PtrDropInPlace(e, ..) | Expr::ScalarCast(e, ..) => walk_expr(e, used, mutated),
+        Expr::DynCast(e, ..) => walk_expr(e, used, mutated),
+        Expr::DynCall(receiver, _, _, args, ..) => {
+            walk_expr(receiver, used, mutated);
+            for arg in args {
+                match arg {
+                    Argument::Value(e) | Argument::View(e) => walk_expr(e, used, mutated),
+                    Argument::Borrow(id, _) => { used.insert(*id); }
+                    Argument::FnPtr(..) => {}
+                }
+            }
+        }
         Expr::IntMethod(_, recv, arg, ..) => {
             walk_expr(recv, used, mutated);
             if let Some(arg) = arg { walk_expr(arg, used, mutated); }

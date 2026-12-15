@@ -115,6 +115,10 @@ impl<'a> Parser<'a> {
             ExpressionKind::Atom(Kind::Float(_)) => Some(Type::Float(FloatTy::F64)),
             ExpressionKind::Atom(Kind::True) | ExpressionKind::Atom(Kind::False) => Some(Type::Bool),
             ExpressionKind::Group(inner) => self.chain_call_type(inner, local_structs),
+            ExpressionKind::Index { base, .. } => match self.chain_call_type(base, local_structs)? {
+                Type::Vector(id) | Type::VectorRef(id) => Some(self.tables.ctx.vector_elem(id)),
+                _ => None,
+            },
             ExpressionKind::Field { base, name } => {
                 // A field read types its chain: the base's struct supplies the
                 // field's declared type (`self.ptr` is *mut i64, `buf.len` i64).
@@ -148,6 +152,11 @@ impl<'a> Parser<'a> {
                 let id = self.tables.ctx.intern_pointee(pointee);
                 Some(if *mutable { Type::PtrMut(id) } else { Type::Ptr(id) })
             }
+            ExpressionKind::ScalarCast { target, .. } => {
+                let spelling = self.cursor.source.get(target.clone())?;
+                let trait_name = spelling.strip_prefix("dyn ")?;
+                self.tables.generics.trait_names.get(trait_name).copied().map(Type::DynTrait)
+            }
             ExpressionKind::Call { callee, arguments } => match &callee.kind {
                 ExpressionKind::Field { base, name } => {
                     let ty = self.chain_call_type(base, local_structs)?;
@@ -157,6 +166,16 @@ impl<'a> Parser<'a> {
                         return match (name.as_str(), arguments.len()) {
                             ("offset" | "byte_offset", 1) => Some(ty),
                             ("deref", 0) => Some(self.tables.ctx.ptr_pointee(id)),
+                            _ => None,
+                        };
+                    }
+                    if let Type::DynTrait(tid) = ty {
+                        let method = self.tables.generics.traits.get(tid)?.methods.iter().find(|method| method.name == *name)?;
+                        if arguments.len() + 1 != method.params.len() {
+                            return None;
+                        }
+                        return match method.returns {
+                            Payload::Concrete(ret) => Some(ret),
                             _ => None,
                         };
                     }

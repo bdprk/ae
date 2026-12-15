@@ -83,6 +83,19 @@ impl<'a> Parser<'a> {
                         // The callee offset names the binding being called:
                         // `Expr::FnCall` needs it (a function value).
                         expressions.call_definitions.insert(occurrence.range.start, definition.id);
+                        // A dyn receiver is read from its slot by the dynamic
+                        // call arm; other local callees resolve through
+                        // `call_definitions` alone.
+                        let dyn_receiver = match definition.inferred.as_ref() {
+                            Some(ae_resolve::TypeSpelling::DynTrait { .. }) => true,
+                            Some(ae_resolve::TypeSpelling::Composite { family: "vec", arguments }) => {
+                                matches!(arguments.first(), Some(ae_resolve::TypeSpelling::DynTrait { .. }))
+                            }
+                            _ => false,
+                        };
+                        if dyn_receiver {
+                            expressions.scalar_reads.insert(occurrence.range.start, definition.id);
+                        }
                         if matches!(definition.inferred.as_ref(),
                             Some(ae_resolve::TypeSpelling::Pointer { pointee, .. })
                                 // `string` and the container families join the
@@ -95,7 +108,6 @@ impl<'a> Parser<'a> {
                                     | ae_resolve::TypeSpelling::Composite { family: "map", .. }))
                         {
                             expressions.scalar_pointer_receivers.insert(occurrence.range.start);
-                            expressions.scalar_reads.insert(occurrence.range.start, definition.id);
                         }
                     }
                     ae_resolve::Role::Construct if definition.kind == ae_resolve::DefKind::Struct

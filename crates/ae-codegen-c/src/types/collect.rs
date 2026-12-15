@@ -16,6 +16,13 @@ impl ModuleTypes {
 
         // Register all declared nominal/array types first.
         for body in bodies {
+            for (vtid, vtable) in &body.dyn_vtables {
+                types
+                    .dyn_vtables
+                    .entry(*vtid)
+                    .or_insert_with(|| vtable.clone());
+                types.has_dyn_traits = true;
+            }
             for decl in &body.locals {
                 types.register_ty(decl.ty);
             }
@@ -33,16 +40,37 @@ impl ModuleTypes {
             }
             for (elem_id, elem_ty) in &body.vector_elems {
                 types.vector_elems.entry(*elem_id).or_insert(*elem_ty);
+                if matches!(elem_ty, TyKind::DynTrait(_)) {
+                    types.has_dyn_traits = true;
+                }
             }
             for (elem_id, elem_ty) in &body.slice_elems {
                 types.slice_elems.entry(*elem_id).or_insert(*elem_ty);
+                if matches!(elem_ty, TyKind::DynTrait(_)) {
+                    types.has_dyn_traits = true;
+                }
             }
             for (map_id, pair) in &body.map_types {
                 types.map_types.entry(*map_id).or_insert(*pair);
+                if matches!(pair.0, TyKind::DynTrait(_))
+                    || matches!(pair.1, TyKind::DynTrait(_))
+                {
+                    types.has_dyn_traits = true;
+                }
+            }
+            for variants in body.enum_layouts.values() {
+                for fields in variants {
+                    if fields.iter().any(|ty| matches!(ty, TyKind::DynTrait(_))) {
+                        types.has_dyn_traits = true;
+                    }
+                }
             }
             // Declared field layouts are authoritative; the fixed-point pass
             // below only fills shapes the body never spelled out.
             for (sid, fields) in &body.struct_layouts {
+                if fields.iter().any(|ty| matches!(ty, TyKind::DynTrait(_))) {
+                    types.has_dyn_traits = true;
+                }
                 let slots = types.structs.entry(*sid).or_default();
                 if slots.len() < fields.len() {
                     slots.resize(fields.len(), None);
@@ -99,6 +127,9 @@ impl ModuleTypes {
             }
             TyKind::ArrayOf(elem_id, len) => {
                 self.arrays.entry((elem_id, len)).or_insert(None);
+            }
+            TyKind::DynTrait(_) => {
+                self.has_dyn_traits = true;
             }
             _ => {}
         }

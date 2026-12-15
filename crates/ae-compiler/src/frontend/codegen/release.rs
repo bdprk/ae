@@ -7,6 +7,7 @@ pub(in crate::frontend) fn release_var(out: &mut String, id: usize, ty: Type, ct
         Type::MapOf(map_id) => out.push_str(&format!("    {}_release(&v{id});\n", c_output::map_family(ctx, map_id))),
         Type::Struct(k) => out.push_str(&format!("    ae_t{k}_release(&v{id});\n")),
         Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_release(&v{id});\n")),
+        Type::DynTrait(_) => out.push_str(&format!("    ae_dyn_release(&v{id});\n")),
         // A never-joined handle leaks its thread slot (spec/concurrency.md
         // §1 rule 3); the release is idempotent because wait nulls the
         // variable first.
@@ -39,6 +40,7 @@ pub(in crate::frontend) fn release_member(out: &mut String, member: &str, ty: Ty
         Type::MapOf(map_id) => out.push_str(&format!("    {}_release(&{member});\n", c_output::map_family(ctx, map_id))),
         Type::Struct(k) => out.push_str(&format!("    ae_t{k}_release(&{member});\n")),
         Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_release(&{member});\n")),
+        Type::DynTrait(_) => out.push_str(&format!("    ae_dyn_release(&{member});\n")),
         // A view member releases nothing (it borrows another owner's bytes).
         Type::StrView => {}
         Type::VectorRef(_) | Type::MapRef(_) => {}
@@ -53,6 +55,7 @@ pub(in crate::frontend) fn drop_owned_temp(out: &mut String, emitted: &Emitted, 
         Type::MapOf(map_id) => out.push_str(&format!("    {}_release(&{});\n", c_output::map_family(ctx, map_id), emitted.text)),
         Type::Struct(k) => out.push_str(&format!("    ae_t{k}_release(&{});\n", emitted.text)),
         Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_release(&{});\n", emitted.text)),
+        Type::DynTrait(_) => out.push_str(&format!("    ae_dyn_release(&{});\n", emitted.text)),
         Type::Guard => out.push_str(&format!("    ae_mutex_unlock(&{});\n", emitted.text)),
         Type::TaskScope => out.push_str(&format!("    ae_scope_release(&{});\n", emitted.text)),
         // Shared/mutex handles are copy-semantics: no temporary release
@@ -69,6 +72,7 @@ pub(in crate::frontend) fn null_moves(out: &mut String, moves: &[(usize, Type)],
             Type::MapOf(map_id) => out.push_str(&format!("    {}_forfeit(&v{id});\n", c_output::map_family(ctx, map_id))),
             Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&v{id});\n")),
             Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_forfeit(&v{id});\n")),
+            Type::DynTrait(_) => out.push_str(&format!("    v{id} = NULL;\n")),
             Type::Guard => out.push_str(&format!("    v{id}.lock = NULL;\n")),
             Type::TaskScope => out.push_str(&format!("    v{id}.state = NULL;\n")),
             _ => out.push_str(&format!("    v{id} = NULL;\n")),
@@ -85,6 +89,7 @@ pub(in crate::frontend) fn forfeit_member(out: &mut String, member: &str, ty: Ty
         Type::MapOf(map_id) => out.push_str(&format!("    {}_forfeit(&{member});\n", c_output::map_family(ctx, map_id))),
         Type::Struct(k) => out.push_str(&format!("    ae_t{k}_forfeit(&{member});\n")),
         Type::Enum(_, k) => out.push_str(&format!("    ae_e{k}_forfeit(&{member});\n")),
+        Type::DynTrait(_) => out.push_str(&format!("    {member} = NULL;\n")),
         Type::Thread(_) => out.push_str(&format!("    {member} = NULL;\n")),
         Type::Guard => out.push_str(&format!("    {member}.lock = NULL;\n")),
         Type::TaskScope => out.push_str(&format!("    {member}.state = NULL;\n")),

@@ -105,6 +105,11 @@ impl<'a> VisitCtx<'a> {
         for &(def_id, _, _) in self.body.drop_fns.values() {
             self.mark_def(def_id);
         }
+        for vtable in self.body.dyn_vtables.values() {
+            for method in &vtable.methods {
+                self.mark_def(method.function);
+            }
+        }
 
         for block in &self.body.basic_blocks {
             for stmt in &block.statements {

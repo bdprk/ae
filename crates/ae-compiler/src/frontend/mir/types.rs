@@ -134,6 +134,8 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // A retag's type is the new pointer, taken from the variant's own
         // fields — recursing on the same expression here would not terminate.
         Expr::ScalarCast(_, _, to, ..) => *to,
+        Expr::DynCast(_, vtid, ..) => Type::DynTrait(ctx.dyn_vtables()[*vtid].trait_id),
+        Expr::DynCall(_, _, _, _, ret, ..) => *ret,
         Expr::IntMethod(_, _, _, ty, ..) => *ty,
         Expr::PtrCast(_, mutable, pointee_id, ..) => {
             if *mutable { Type::PtrMut(*pointee_id) } else { Type::Ptr(*pointee_id) }

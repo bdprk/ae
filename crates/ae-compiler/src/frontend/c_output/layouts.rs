@@ -97,6 +97,10 @@ pub(in crate::frontend) fn prelude_enum_pieces(enums: &[EnumDef], eid: usize, st
                     let _ = writeln!(release, "        ae_e{k}_release(&v->u.v{vidx}.p{index});");
                     let _ = writeln!(forfeit, "        ae_e{k}_forfeit(&v->u.v{vidx}.p{index});");
                 }
+                Type::DynTrait(_) => {
+                    let _ = writeln!(release, "        ae_dyn_release(&v->u.v{vidx}.p{index});");
+                    let _ = writeln!(forfeit, "        v->u.v{vidx}.p{index} = NULL;");
+                }
                 _ => {
                     let _ = writeln!(release, "        v->u.v{vidx}.p{index} = 0;");
                     let _ = writeln!(forfeit, "        v->u.v{vidx}.p{index} = 0;");
@@ -215,6 +219,10 @@ pub(in crate::frontend) fn emit_user_struct_layout(
             Type::Enum(_, k) if !enums[*k].is_copy => {
                 let _ = writeln!(release, "    ae_e{k}_release(&v->{n});");
                 let _ = writeln!(forfeit, "    ae_e{k}_forfeit(&v->{n});");
+            }
+            Type::DynTrait(_) => {
+                let _ = writeln!(release, "    ae_dyn_release(&v->{n});");
+                let _ = writeln!(forfeit, "    v->{n} = NULL;");
             }
             other => {
                 // Owned fields got a release/forfeit call above. Scalars

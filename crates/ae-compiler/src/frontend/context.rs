@@ -9,6 +9,22 @@ use super::{
     PRELUDE_F64_MAP_ID, PRELUDE_F64_VEC_ELEM_ID, PRELUDE_I64_ARRAY_ELEM_ID,
     PRELUDE_I64_MAP_ID, PRELUDE_I64_VEC_ELEM_ID, PRELUDE_STR_VEC_ELEM_ID,
 };
+use super::ReceiverKind;
+
+#[derive(Debug, Clone)]
+pub(super) struct DynVtableMethod {
+    pub(super) function_id: usize,
+    pub(super) params: Vec<Type>,
+    pub(super) ret: Type,
+    pub(super) receiver: ReceiverKind,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct DynVtable {
+    pub(super) trait_id: usize,
+    pub(super) concrete: Type,
+    pub(super) methods: Vec<DynVtableMethod>,
+}
 
 #[derive(Debug, Clone)]
 pub struct CompileContext {
@@ -19,6 +35,8 @@ pub struct CompileContext {
     closure_fn_ids: Vec<usize>,
     spawned_threads: Vec<closures::SpawnedThread>,
     closure_borrow_captures: Vec<Vec<(usize, Type)>>,
+    trait_names: Vec<String>,
+    dyn_vtables: Vec<DynVtable>,
     package_imports: PackageImports,
     /// Names declared `#[deprecated]` (S1.D.1); `warned_deprecated` keeps the
     /// warning to one line per name per compilation.
@@ -49,6 +67,8 @@ impl CompileContext {
             closure_fn_ids: Vec::new(),
             spawned_threads: Vec::new(),
             closure_borrow_captures: Vec::new(),
+            trait_names: Vec::new(),
+            dyn_vtables: Vec::new(),
             package_imports: PackageImports::default(),
             deprecated_fns: HashSet::new(),
             warned_deprecated: HashSet::new(),
@@ -243,6 +263,35 @@ impl CompileContext {
         self.closure_fn_ids.push(fn_id);
     }
 
+    pub(super) fn register_trait_name(&mut self, id: usize, name: String) {
+        if self.trait_names.len() <= id {
+            self.trait_names.resize(id + 1, String::new());
+        }
+        self.trait_names[id] = name;
+    }
+
+    pub(super) fn trait_name(&self, id: usize) -> &str {
+        self.trait_names.get(id).map(String::as_str).unwrap_or("Trait")
+    }
+
+    pub(super) fn register_dyn_vtable(&mut self, vtable: DynVtable) -> usize {
+        if let Some(index) = self.dyn_vtables.iter().position(|existing| {
+            existing.trait_id == vtable.trait_id && existing.concrete == vtable.concrete
+        }) {
+            return index;
+        }
+        self.dyn_vtables.push(vtable);
+        self.dyn_vtables.len() - 1
+    }
+
+    pub(super) fn dyn_vtables(&self) -> &[DynVtable] {
+        &self.dyn_vtables
+    }
+
+    pub(super) fn has_dyn_traits(&self) -> bool {
+        !self.dyn_vtables.is_empty()
+    }
+
     pub(super) fn package_imports(&self) -> &PackageImports {
         &self.package_imports
     }
@@ -306,6 +355,7 @@ impl TypeDisplay for Type {
             // A raw pointer (M2.12): an address typed by pointee layout only.
             Type::Ptr(id) => format!("*const {}", ctx.ptr_pointee(id).name(ctx)),
             Type::PtrMut(id) => format!("*mut {}", ctx.ptr_pointee(id).name(ctx)),
+            Type::DynTrait(id) => format!("dyn {}", ctx.trait_name(id)),
             // A thread handle (ADR-0214 / spec/concurrency.md): owns its heap
             // slot; the return type rides the interned slot, not the spelling.
             Type::Thread(id) => format!("Thread#{}", id),
@@ -355,6 +405,7 @@ impl TypeDisplay for Type {
             Type::Fn(sig) => format!("ae_fn_t{sig} "),
             Type::Ptr(id) => format!("const {}* ", ctx.ptr_pointee(id).c_temp(ctx).trim_end()),
             Type::PtrMut(id) => format!("{}* ", ctx.ptr_pointee(id).c_temp(ctx).trim_end()),
+            Type::DynTrait(_) => "AeDynObj *".to_owned(),
             Type::Thread(_) => "void *".to_owned(),
             Type::Atomic => "ae_atomic ".to_owned(),
             Type::Shared(_) => "ae_shared ".to_owned(),

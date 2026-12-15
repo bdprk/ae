@@ -33,6 +33,7 @@ pub(in crate::frontend) fn gvec_drop_thunk(ctx: &CompileContext, elem: usize, st
         Type::MapOf(id) => format!("{}_release", map_family(ctx, id)),
         Type::Struct(k) => format!("ae_t{k}_release"),
         Type::Enum(_, k) => format!("ae_e{k}_release"),
+        Type::DynTrait(_) => return Some(format!("static void ae_gdrop{elem}(void *p) {{ ae_dyn_release((AeDynObj **)p); }}\n")),
         // A string element rides its own family, so a gvec never stores one.
         _ => return None,
     };
@@ -116,6 +117,7 @@ pub(in crate::frontend) fn c_type_field(ty: Type, ctx: &CompileContext) -> Strin
             Type::Enum(_, k) => format!("struct ae_e{k} *"),
             other => format!("{} *", c_type_field(other, ctx)),
         },
+        Type::DynTrait(_) => "AeDynObj *".to_owned(),
     }
 }
 
@@ -186,6 +188,8 @@ pub(in crate::frontend) fn c_type(ty: Type, id: usize, declaration: bool, ctx: &
         Type::Ptr(pid) => format!("const {} *", c_type_field(ctx.ptr_pointee(pid), ctx)),
         Type::PtrMut(pid) if declaration => format!("{} *v{id}", c_type_field(ctx.ptr_pointee(pid), ctx)),
         Type::PtrMut(pid) => format!("{} *", c_type_field(ctx.ptr_pointee(pid), ctx)),
+        Type::DynTrait(_) if declaration => format!("AeDynObj *v{id}"),
+        Type::DynTrait(_) => "AeDynObj *".to_owned(),
     }
 }
 
@@ -221,6 +225,7 @@ pub(in crate::frontend) fn c_return(ty: Type, ctx: &CompileContext) -> String {
         // bridge returns int64_t* from a void* wrapper).
         Type::Ptr(id) => format!("const {} *", c_type_field(ctx.ptr_pointee(id), ctx)),
         Type::PtrMut(id) => format!("{} *", c_type_field(ctx.ptr_pointee(id), ctx)),
+        Type::DynTrait(_) => "AeDynObj *".to_owned(),
         _ => "int64_t".to_owned(),
     }
 }
