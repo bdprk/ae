@@ -1,7 +1,18 @@
 // std/std/time.ae
-// Hosted wall-clock surface (P4.3): seconds and milliseconds since the Unix
-// epoch from the compiler's clock builtins. Monotonic time and durations live
-// in std/core/time.ae; this module is the wall-clock face a program imports.
+// Hosted clock surface (P4.3): wall-clock seconds/milliseconds since the Unix
+// epoch plus a monotonic millisecond reading for deadlines. Duration values
+// remain in std/core/time.ae.
+
+extern "C" fn ae_mono_ms() -> i64;
+
+/// Monotonic milliseconds since an unspecified origin, for deadlines and
+/// cancellation budgets.
+#[stable]
+pub fn monotonic_millis() -> i64 {
+    var value = 0;
+    unsafe { value = ae_mono_ms(); }
+    return value;
+}
 
 /// Seconds since the Unix epoch.
 #[stable]

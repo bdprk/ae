@@ -8,6 +8,23 @@
 // old builtin exactly: trigger and complete each succeed only from the active
 // state, and is_set reports only the cancelled state (1), never completed (2).
 
+#[derive(Copy)]
+pub enum CancelWait {
+    Ready,
+    TimedOut,
+    Cancelled,
+    Closed,
+}
+
+pub fn cancel_wait_name(state: CancelWait) -> string {
+    match state {
+        CancelWait::Ready => { return "ready"; }
+        CancelWait::TimedOut => { return "timed out"; }
+        CancelWait::Cancelled => { return "cancelled"; }
+        CancelWait::Closed => { return "closed"; }
+    }
+}
+
 pub fn cancel_new() -> atomic {
     return cell_new(0);
 }

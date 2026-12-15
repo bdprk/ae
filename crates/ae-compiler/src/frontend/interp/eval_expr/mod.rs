@@ -79,7 +79,9 @@ pub(super) fn eval_expr(
         | Expr::MapGet(..)
         | Expr::MapInc(..)
         | Expr::MapKeys(..)
-        | Expr::MapValues(..) => collections::eval_collection_expr(env, expr, locals, caller_locals),
+        | Expr::MapValues(..) => {
+            collections::eval_collection_expr(env, expr, locals, caller_locals)
+        }
         Expr::Join(..)
         | Expr::Bytes(..)
         | Expr::Contains(..)
@@ -146,9 +148,9 @@ pub(super) fn eval_expr(
         | Expr::ToF64(..)
         | Expr::Binary(..) => scalars::eval_scalar_expr(env, expr, locals, caller_locals),
         Expr::ClosureLit(cid) => Ok(Val::Closure(*cid)),
-        Expr::DynCast(..) | Expr::DynCall(..) => {
-            Err(Flow::Trap("trait objects require the compiled backend; run without --interp".to_owned()))
-        }
+        Expr::DynCast(..) | Expr::DynCall(..) => Err(Flow::Trap(
+            "trait objects require the compiled backend; run without --interp".to_owned(),
+        )),
         Expr::Call(fn_id, args, _) => invoke_call(env, *fn_id, args, locals, caller_locals),
         Expr::FnRef(fid, _) => Ok(Val::FnPtr(*fid)),
         Expr::FnCall(var_id, args, ..) => {
@@ -197,6 +199,9 @@ pub(super) fn eval_expr(
         | Expr::ProcWait(..)
         | Expr::ProcKill(..)
         | Expr::ProcClose(..)
+        | Expr::PluginOpen(..)
+        | Expr::PluginCall(..)
+        | Expr::PluginClose(..)
         | Expr::LockFile(..)
         | Expr::UnlockFile(..)
         | Expr::TcpPort(..)

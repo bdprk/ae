@@ -9,8 +9,50 @@
 // The value owns one session: `close` releases it early, and `Drop` releases
 // it at scope exit. A handle of 0 means the session is already closed.
 
+use "../std/sync/cancel.ae";
+use "../std/time.ae";
+
 pub struct TlsStream {
     handle: i64,
+}
+
+extern "C" fn ae_tls_wait_read_ffi(handle: i64, timeout_ms: i64) -> i64;
+
+/// Wait for plaintext readiness while observing a cancellation token.
+#[stable]
+pub fn tls_wait_read_cancel(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    if handle == 0 {
+        return CancelWait::Closed;
+    }
+    if cancel_is_set(token) {
+        return CancelWait::Cancelled;
+    }
+    let started = monotonic_millis();
+    var remaining = timeout_ms;
+    loop {
+        var wait_ms = 50;
+        if remaining >= 0 && remaining < wait_ms {
+            wait_ms = remaining;
+        }
+        var ready = 0;
+        unsafe { ready = ae_tls_wait_read_ffi(handle, wait_ms); }
+        if ready == 1 {
+            return CancelWait::Ready;
+        }
+        if ready < 0 {
+            return CancelWait::Closed;
+        }
+        if cancel_is_set(token) {
+            return CancelWait::Cancelled;
+        }
+        if timeout_ms >= 0 {
+            remaining = timeout_ms - (monotonic_millis() - started);
+            if remaining <= 0 {
+                return CancelWait::TimedOut;
+            }
+        }
+    }
+    return CancelWait::TimedOut;
 }
 
 /// Open a TLS connection to `host:port` and complete the handshake.

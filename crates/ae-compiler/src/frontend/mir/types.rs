@@ -16,7 +16,11 @@ pub(super) fn map_kind_type(kind: &MapKind, ctx: &CompileContext) -> Type {
 
 pub(super) fn vector_type(ctx: &CompileContext, elem: Type, borrowed: bool) -> Type {
     let id = ctx.find_vector_elem(elem).unwrap_or(0);
-    if borrowed { Type::VectorRef(id) } else { Type::Vector(id) }
+    if borrowed {
+        Type::VectorRef(id)
+    } else {
+        Type::Vector(id)
+    }
 }
 
 pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type {
@@ -32,7 +36,9 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MutexLock(..) => Type::Guard,
         Expr::ChanNew(..) => Type::Chan,
         Expr::ChanSend(..) | Expr::ChanTrySend(..) => Type::Bool,
-        Expr::ChanRecv(..) | Expr::ChanSelect(..) | Expr::ExecRun(..) | Expr::PoolJoin(..) => Type::Int(IntTy::I64),
+        Expr::ChanRecv(..) | Expr::ChanSelect(..) | Expr::ExecRun(..) | Expr::PoolJoin(..) => {
+            Type::Int(IntTy::I64)
+        }
         Expr::ExecNew => Type::Exec,
         Expr::ScopeNew => Type::TaskScope,
         Expr::PoolNew(..) => Type::Pool,
@@ -57,9 +63,16 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // The printed place types are evidence, so the string-shaped
         // expressions name their real types instead of the integer
         // catch-all (a string literal bound to `v0 (i64)` misleads).
-        Expr::StrLit(..) | Expr::ReadFile(..) | Expr::Join(..) | Expr::Trim(..)
-        | Expr::Slice(..) | Expr::FloatToString(..) | Expr::ToString(..)
-        | Expr::PathJoin(..) | Expr::PathName(..) | Expr::PathParent(..)
+        Expr::StrLit(..)
+        | Expr::ReadFile(..)
+        | Expr::Join(..)
+        | Expr::Trim(..)
+        | Expr::Slice(..)
+        | Expr::FloatToString(..)
+        | Expr::ToString(..)
+        | Expr::PathJoin(..)
+        | Expr::PathName(..)
+        | Expr::PathParent(..)
         | Expr::Utf8Prefix(..) => Type::String,
         Expr::Bytes(..) => vector_type(ctx, Type::Int(IntTy::I64), false),
         Expr::Neg(value, ..) => expr_type(value, ctx),
@@ -68,10 +81,16 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::MapHas(..) | Expr::MapRemove(..) => Type::Bool,
         Expr::SliceView(..) => Type::StrView,
         Expr::Tokens(..) => Type::Tokens,
-        Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) => vector_type(ctx, Type::String, false),
+        Expr::Split(..) | Expr::Args(..) | Expr::Lines(..) | Expr::StrVecNew(..) => {
+            vector_type(ctx, Type::String, false)
+        }
         // keys(m) keeps the map's key kind: string or i64.
         Expr::MapKeys(place, ..) => {
-            let elem = if place.kind().int_key() { Type::Int(IntTy::I64) } else { Type::String };
+            let elem = if place.kind().int_key() {
+                Type::Int(IntTy::I64)
+            } else {
+                Type::String
+            };
             vector_type(ctx, elem, false)
         }
         // values(m) keeps the map's value kind: i64, f64 or string.
@@ -84,7 +103,12 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::IntMathCall(..) => Type::Int(IntTy::I64),
         Expr::StrReplace(..) => Type::String,
         Expr::StrRepeat(..) => Type::String,
-        Expr::Not(..) | Expr::PathExists(..) | Expr::PathIsDir(..) | Expr::StartsWith(..) | Expr::EndsWith(..) | Expr::JsonHas(..) => Type::Bool,
+        Expr::Not(..)
+        | Expr::PathExists(..)
+        | Expr::PathIsDir(..)
+        | Expr::StartsWith(..)
+        | Expr::EndsWith(..)
+        | Expr::JsonHas(..) => Type::Bool,
         // M2.12 slice 2: the address takes the pointee's pointer shape; a
         // deref yields the pointee. A borrow of an aggregate keeps its
         // dedicated view type: `&vec`/`&struct` are `VectorRef`/`StructRef`,
@@ -97,18 +121,26 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
             // dump when the pointee was never interned).
             Type::MapOf(id) => Type::MapRef(id),
             Type::Struct(sid) => {
-                if *mutable { Type::StructMut(sid) } else { Type::StructRef(sid) }
+                if *mutable {
+                    Type::StructMut(sid)
+                } else {
+                    Type::StructRef(sid)
+                }
             }
             pointee => {
                 if let Some(pid) = ctx.find_pointee(pointee) {
-                    if *mutable { Type::PtrMut(pid) } else { Type::Ptr(pid) }
+                    if *mutable {
+                        Type::PtrMut(pid)
+                    } else {
+                        Type::Ptr(pid)
+                    }
                 } else if *mutable {
                     Type::PtrMut(0)
                 } else {
                     Type::Ptr(0)
                 }
             }
-        }
+        },
         // Both pointer forms deref to their pointee — PtrMut was missing
         // here, so a *mut f64 deref printed through the i64 printer (the
         // slice-3 shapes were i64-only and matched the fallback by luck).
@@ -138,21 +170,42 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         Expr::DynCall(_, _, _, _, ret, ..) => *ret,
         Expr::IntMethod(_, _, _, ty, ..) => *ty,
         Expr::PtrCast(_, mutable, pointee_id, ..) => {
-            if *mutable { Type::PtrMut(*pointee_id) } else { Type::Ptr(*pointee_id) }
+            if *mutable {
+                Type::PtrMut(*pointee_id)
+            } else {
+                Type::Ptr(*pointee_id)
+            }
         }
         Expr::PtrNull(pointee_id, ..) => Type::PtrMut(*pointee_id),
         Expr::PtrIsNull(_) => Type::Bool,
         // Result-returning built-ins carry their result type; the printed
         // temp names the enum the program must match on.
-        Expr::ReadFileBytes(_, _, _, ty, ..) | Expr::TryReadFile(_, ty, ..) | Expr::TryListDir(_, ty, ..) | Expr::ParseInt(_, ty, ..)
-        | Expr::TryFileInfo(_, ty, ..) | Expr::TryRemoveFile(_, ty, ..) | Expr::TryRemoveDir(_, ty, ..)
-        | Expr::TryReadLink(_, ty, ..) | Expr::TryRealPath(_, ty, ..)
-        | Expr::TryCreateDir(_, ty, ..) | Expr::SetCwd(_, ty, ..) | Expr::Env(_, ty, ..)
-        | Expr::RunCommand(_, _, ty, ..) | Expr::MapGet(_, _, ty, ..)
-        | Expr::ReadStdin(ty, ..) | Expr::Cwd(ty, ..) => *ty,
-        Expr::TryWriteFile(_, _, ty, ..) | Expr::TryCopyFile(_, _, ty, ..) | Expr::TryRenamePath(_, _, ty, ..)
-        | Expr::TryAppendFile(_, _, ty, ..) | Expr::JsonGet(_, _, ty, ..) | Expr::JsonInt(_, _, ty, ..)
-        | Expr::JsonBool(_, _, ty, ..) | Expr::JsonLen(_, _, ty, ..) | Expr::Find(_, _, ty, ..) | Expr::TrySymlink(_, _, ty, ..) => *ty,
+        Expr::ReadFileBytes(_, _, _, ty, ..)
+        | Expr::TryReadFile(_, ty, ..)
+        | Expr::TryListDir(_, ty, ..)
+        | Expr::ParseInt(_, ty, ..)
+        | Expr::TryFileInfo(_, ty, ..)
+        | Expr::TryRemoveFile(_, ty, ..)
+        | Expr::TryRemoveDir(_, ty, ..)
+        | Expr::TryReadLink(_, ty, ..)
+        | Expr::TryRealPath(_, ty, ..)
+        | Expr::TryCreateDir(_, ty, ..)
+        | Expr::SetCwd(_, ty, ..)
+        | Expr::Env(_, ty, ..)
+        | Expr::RunCommand(_, _, ty, ..)
+        | Expr::MapGet(_, _, ty, ..)
+        | Expr::ReadStdin(ty, ..)
+        | Expr::Cwd(ty, ..) => *ty,
+        Expr::TryWriteFile(_, _, ty, ..)
+        | Expr::TryCopyFile(_, _, ty, ..)
+        | Expr::TryRenamePath(_, _, ty, ..)
+        | Expr::TryAppendFile(_, _, ty, ..)
+        | Expr::JsonGet(_, _, ty, ..)
+        | Expr::JsonInt(_, _, ty, ..)
+        | Expr::JsonBool(_, _, ty, ..)
+        | Expr::JsonLen(_, _, ty, ..)
+        | Expr::Find(_, _, ty, ..)
+        | Expr::TrySymlink(_, _, ty, ..) => *ty,
         // to_i64 is fallible: its type is the IntResult enum the parser
         // attached, not a plain i64.
         Expr::ToI64(_, ty, ..) => *ty,
@@ -164,17 +217,53 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
                 Type::Int(IntTy::I64)
             }
         }
-        Expr::WriteFile(..) | Expr::CountLinesWith(..) | Expr::Utf8Len(..)
-        | Expr::NowMs | Expr::NowS
-        | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
-        | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) | Expr::TcpRecvQueued(..)
-        | Expr::TlsConnect(..) | Expr::TlsSend(..) | Expr::TlsClose(..)
-        | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..)
-        | Expr::ProcSpawn(..) | Expr::ProcSpawnPty(..) | Expr::ProcPtyResize(..) | Expr::ProcWrite(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::LockFile(..) | Expr::UnlockFile(..) => Type::Int(IntTy::I64),
+        Expr::WriteFile(..)
+        | Expr::CountLinesWith(..)
+        | Expr::Utf8Len(..)
+        | Expr::NowMs
+        | Expr::NowS
+        | Expr::TcpListen(..)
+        | Expr::TcpAccept(..)
+        | Expr::TcpConnect(..)
+        | Expr::TcpSend(..)
+        | Expr::TcpClose(..)
+        | Expr::TcpPort(..)
+        | Expr::TcpRecvQueued(..)
+        | Expr::TlsConnect(..)
+        | Expr::TlsSend(..)
+        | Expr::TlsClose(..)
+        | Expr::TermRawOn(..)
+        | Expr::TermRawOff(..)
+        | Expr::TermCols(..)
+        | Expr::TermRows(..)
+        | Expr::ProcSpawn(..)
+        | Expr::ProcSpawnPty(..)
+        | Expr::ProcPtyResize(..)
+        | Expr::ProcWrite(..)
+        | Expr::ProcWait(..)
+        | Expr::ProcKill(..)
+        | Expr::ProcClose(..)
+        | Expr::PluginOpen(..)
+        | Expr::PluginClose(..)
+        | Expr::LockFile(..)
+        | Expr::UnlockFile(..) => Type::Int(IntTy::I64),
+        Expr::PluginCall(..) => Type::String,
         // The receive side returns an owned byte string.
-        Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::TlsRecv(..) | Expr::TermReadKey(..) | Expr::ProcRead(..) | Expr::UdpRecvFrom(..) => Type::String,
-        Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,
-        Expr::TcpSetNonblocking(..) | Expr::TcpShutdownWrite(..) | Expr::UdpBind(..) | Expr::UdpPort(..) | Expr::UdpSendTo(..) => Type::Int(IntTy::I64),
+        Expr::TcpRecv(..)
+        | Expr::TcpRecvExact(..)
+        | Expr::TlsRecv(..)
+        | Expr::TermReadKey(..)
+        | Expr::ProcRead(..)
+        | Expr::UdpRecvFrom(..) => Type::String,
+        Expr::TcpRecvTimeout(_, _, _, ty, ..)
+        | Expr::TcpTryRecv(_, _, ty, ..)
+        | Expr::TcpAcceptTimeout(_, _, ty, ..)
+        | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,
+        Expr::TcpSetNonblocking(..)
+        | Expr::TcpShutdownWrite(..)
+        | Expr::UdpBind(..)
+        | Expr::UdpPort(..)
+        | Expr::UdpSendTo(..) => Type::Int(IntTy::I64),
         Expr::TcpWaitRead(..) => Type::Bool,
     }
 }

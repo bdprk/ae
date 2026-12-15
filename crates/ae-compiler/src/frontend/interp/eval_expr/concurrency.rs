@@ -19,7 +19,8 @@ pub(super) fn eval_concurrency_expr(
                 "internal: pointer operand is not a variable".to_owned(),
             )),
         },
-        Expr::PtrCast(operand, ..) => match eval_expr(env, operand, locals, caller_locals, moving)? {
+        Expr::PtrCast(operand, ..) => match eval_expr(env, operand, locals, caller_locals, moving)?
+        {
             Val::Usize(addr) => Ok(Val::Ptr(addr.wrapping_sub(0x1000))),
             other => Ok(other),
         },
@@ -50,7 +51,7 @@ pub(super) fn eval_concurrency_expr(
                 _ => {
                     return Err(Flow::Trap(
                         "internal: ptr_write through a non-pointer".to_owned(),
-                    ))
+                    ));
                 }
             };
             let written = eval_expr(env, value, locals, caller_locals, true)?;
@@ -109,6 +110,9 @@ pub(super) fn eval_concurrency_expr(
         | Expr::ProcWait(..)
         | Expr::ProcKill(..)
         | Expr::ProcClose(..)
+        | Expr::PluginOpen(..)
+        | Expr::PluginCall(..)
+        | Expr::PluginClose(..)
         | Expr::LockFile(..)
         | Expr::UnlockFile(..)
         | Expr::TcpPort(..)
@@ -129,9 +133,12 @@ pub(super) fn eval_concurrency_expr(
                 Expr::ClosureLit(cid) => {
                     for (outer_id, hidden) in env.program.ctx.closure_borrow_captures(*cid) {
                         match hidden {
-                            Type::StrView => {
-                                args.push(Argument::View(Expr::Variable(outer_id, Type::String, 0, 0)))
-                            }
+                            Type::StrView => args.push(Argument::View(Expr::Variable(
+                                outer_id,
+                                Type::String,
+                                0,
+                                0,
+                            ))),
                             _ => args.push(Argument::Borrow(
                                 outer_id,
                                 matches!(hidden, Type::VectorRef(_)),
@@ -149,9 +156,12 @@ pub(super) fn eval_concurrency_expr(
                 Expr::Variable(_, Type::Closure(cid), ..) => {
                     for (outer_id, hidden) in env.program.ctx.closure_borrow_captures(*cid) {
                         match hidden {
-                            Type::StrView => {
-                                args.push(Argument::View(Expr::Variable(outer_id, Type::String, 0, 0)))
-                            }
+                            Type::StrView => args.push(Argument::View(Expr::Variable(
+                                outer_id,
+                                Type::String,
+                                0,
+                                0,
+                            ))),
                             _ => args.push(Argument::Borrow(
                                 outer_id,
                                 matches!(hidden, Type::VectorRef(_)),
@@ -172,7 +182,7 @@ pub(super) fn eval_concurrency_expr(
                         _ => {
                             return Err(Flow::Trap(
                                 "internal: spawn of a non-function value".to_owned(),
-                            ))
+                            ));
                         }
                     };
                     invoke_call(env, target, &args, locals, caller_locals)
@@ -191,7 +201,9 @@ pub(super) fn eval_concurrency_expr(
             Val::Thread(seq) => match env.threads[seq].take() {
                 Some(Ok(value)) => Ok(value),
                 Some(Err(flow)) => Err(flow),
-                None => Err(Flow::Trap("internal: thread value already taken".to_owned())),
+                None => Err(Flow::Trap(
+                    "internal: thread value already taken".to_owned(),
+                )),
             },
             _ => Err(Flow::Trap("internal: wait on a non-handle".to_owned())),
         },
@@ -247,22 +259,29 @@ pub(super) fn eval_concurrency_expr(
         }
         Expr::SharedGet(handle, _) => match eval_expr(env, handle, locals, caller_locals, false)? {
             Val::Shared(id) => Ok(env.shared[id].clone()),
-            _ => Err(Flow::Trap("internal: shared_get on a non-handle".to_owned())),
+            _ => Err(Flow::Trap(
+                "internal: shared_get on a non-handle".to_owned(),
+            )),
         },
         Expr::MutexNew => Ok(Val::Mutex),
         Expr::MutexLock(handle) => match eval_expr(env, handle, locals, caller_locals, false)? {
             Val::Mutex => Ok(Val::Guard),
-            _ => Err(Flow::Trap("internal: mutex_lock on a non-handle".to_owned())),
+            _ => Err(Flow::Trap(
+                "internal: mutex_lock on a non-handle".to_owned(),
+            )),
         },
         Expr::ChanNew(cap) => {
             let c = match eval_expr(env, cap, locals, caller_locals, false)? {
                 Val::Int(n) if n >= 0 => n,
                 Val::Int(_) => {
-                    return Err(Flow::Trap("chan_new capacity must be non-negative".to_owned()))
+                    return Err(Flow::Trap(
+                        "chan_new capacity must be non-negative".to_owned(),
+                    ));
                 }
                 _ => return Err(Flow::Trap("internal: chan_new capacity".to_owned())),
             };
-            env.chans.push((std::collections::VecDeque::new(), c, false));
+            env.chans
+                .push((std::collections::VecDeque::new(), c, false));
             Ok(Val::Chan(env.chans.len() - 1))
         }
         Expr::ExecNew => {
@@ -317,7 +336,7 @@ pub(super) fn eval_concurrency_expr(
                 _ => {
                     return Err(Flow::Trap(
                         "internal: chan_try_send on a non-handle".to_owned(),
-                    ))
+                    ));
                 }
             };
             let v = match eval_expr(env, val, locals, caller_locals, false)? {
@@ -346,7 +365,7 @@ pub(super) fn eval_concurrency_expr(
                 _ => {
                     return Err(Flow::Trap(
                         "internal: chan_select on a non-handle".to_owned(),
-                    ))
+                    ));
                 }
             };
             let id2 = match eval_expr(env, c2, locals, caller_locals, false)? {
@@ -354,7 +373,7 @@ pub(super) fn eval_concurrency_expr(
                 _ => {
                     return Err(Flow::Trap(
                         "internal: chan_select on a non-handle".to_owned(),
-                    ))
+                    ));
                 }
             };
             let closed1 = env.chans[id1].2;

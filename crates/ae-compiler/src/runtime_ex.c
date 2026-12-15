@@ -10,6 +10,7 @@
 #include <errno.h>
 #include <math.h>
 #ifndef _WIN32
+#include <dlfcn.h>
 #include <sys/ioctl.h>
 #endif
 
@@ -192,6 +193,16 @@ static int64_t ae_now_s(void) {
     const int64_t ms = ae_now_ms();
     // Floor division, so a negative timestamp still rounds consistently.
     return ms / 1000 - (ms % 1000 < 0 ? 1 : 0);
+}
+static inline int64_t ae_mono_ms(void) {
+#ifdef _WIN32
+    extern unsigned long long __stdcall GetTickCount64(void);
+    return (int64_t)GetTickCount64();
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
+#endif
 }
 
 static ae_string ae_io_message(int code, size_t line, size_t column) {
@@ -1747,8 +1758,8 @@ static ae_strvec ae_maps_values(const ae_maps *m, size_t line, size_t column) {
 // The loader is imported under private C names with assembler labels: the
 // symbols are the Win32 ones, but the declarations cannot collide with
 // <windows.h> when another kept unit (threads, clocks) forces that header in.
-extern void *ae_net_win_load_library(const uint16_t *name) __asm__("LoadLibraryW"); /* win32-declared */
-extern void *ae_net_win_get_proc(void *module, const char *name) __asm__("GetProcAddress"); /* win32-declared */
+extern void * __stdcall ae_net_win_load_library(const uint16_t *name) __asm__("LoadLibraryW"); /* win32-declared */
+extern void * __stdcall ae_net_win_get_proc(void *module, const char *name) __asm__("GetProcAddress"); /* win32-declared */
 typedef uintptr_t ae_net_tcp_socket;
 #define AE_NET_TCP_BAD ((uintptr_t)~(uintptr_t)0)
 typedef struct { int16_t family; uint16_t port; uint32_t addr; char zero[8]; } ae_net_tcp_addr;
@@ -3150,4 +3161,143 @@ static int64_t *ae_std_free_aligned(int64_t *block) {
     const uintptr_t address = (uintptr_t)block;
     if (block) free(((void **)block)[-1]);
     return (int64_t *)address;
+}
+
+// ---- native plugin host -----------------------------------------------------
+// A plugin exports `const char *entry(const char *input)`. Both the path and
+// the payload are copied at the boundary, so the AE allocator never owns
+// memory that belongs to the loaded object.
+#define AE_PLUGIN_MAX_SLOTS 32
+typedef struct {
+    void *library;
+    int used;
+} ae_plugin_slot;
+static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS];
+static atomic_flag ae_plugin_table_lock = ATOMIC_FLAG_INIT;
+
+static inline void ae_plugin_table_acquire(void) {
+    while (atomic_flag_test_and_set_explicit(&ae_plugin_table_lock, memory_order_acquire)) {
+    }
+}
+
+static inline void ae_plugin_table_release(void) {
+    atomic_flag_clear_explicit(&ae_plugin_table_lock, memory_order_release);
+}
+
+static inline size_t ae_plugin_text_length(const char *text) {
+    const size_t limit = 16u * 1024u * 1024u;
+    size_t length = 0;
+    while (length <= limit && text[length]) length++;
+    return length;
+}
+
+static inline int ae_plugin_slot_of(int64_t handle) {
+    if (handle < 1 || handle > AE_PLUGIN_MAX_SLOTS) return -1;
+    if (!ae_plugin_slots[handle - 1].used) return -1;
+    return (int)(handle - 1);
+}
+
+static inline char *ae_plugin_cstr(ae_strview text) {
+    char *out = ae_alloc_try((size_t)text.len + 1u);
+    if (!out) ae_fail("out of memory", 0, 0);
+    if (text.len > 0) memcpy(out, text.ptr, (size_t)text.len);
+    out[text.len] = 0;
+    return out;
+}
+
+static int64_t ae_plugin_open(ae_strview path, size_t line, size_t column) {
+    ae_plugin_table_acquire();
+    int index = -1;
+    for (int i = 0; i < AE_PLUGIN_MAX_SLOTS; i++) {
+        if (!ae_plugin_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) {
+        ae_plugin_table_release();
+        ae_fail("plugin_open: too many loaded plugins", line, column);
+    }
+    void *library = NULL;
+#ifdef _WIN32
+    extern int __stdcall ae_win_plugin_free_library(void *module) __asm__("FreeLibrary"); /* win32-declared */
+    char *name = ae_plugin_cstr(path);
+    wchar_t *wide = ae_widen(name);
+    ae_free(name);
+    if (wide) {
+        library = ae_net_win_load_library((const uint16_t *)wide);
+        ae_free(wide);
+    }
+#else
+    char *name = ae_plugin_cstr(path);
+    library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    ae_free(name);
+#endif
+    if (!library) {
+        ae_plugin_table_release();
+        ae_fail("plugin_open: cannot load the shared library", line, column);
+    }
+    ae_plugin_slots[index].library = library;
+    ae_plugin_slots[index].used = 1;
+    ae_plugin_table_release();
+    return (int64_t)(index + 1);
+}
+
+static ae_string ae_plugin_call(int64_t handle, ae_strview symbol, ae_strview input, size_t line, size_t column) {
+    ae_plugin_table_acquire();
+    const int index = ae_plugin_slot_of(handle);
+    if (index < 0) {
+        ae_plugin_table_release();
+        ae_fail("plugin_call on a closed handle", line, column);
+    }
+    char *name = ae_plugin_cstr(symbol);
+    char *argument = ae_plugin_cstr(input);
+    void *raw = NULL;
+#ifdef _WIN32
+    raw = ae_net_win_get_proc(ae_plugin_slots[index].library, name);
+#else
+    raw = dlsym(ae_plugin_slots[index].library, name);
+#endif
+    if (!raw) {
+        ae_free(name);
+        ae_free(argument);
+        ae_plugin_table_release();
+        ae_fail("plugin_call: the export is missing", line, column);
+    }
+    typedef const char *(*ae_plugin_entry)(const char *);
+    ae_plugin_entry entry = NULL;
+    memcpy(&entry, &raw, sizeof entry);
+    const char *result = entry(argument);
+    if (!result) result = "";
+    const size_t length = ae_plugin_text_length(result);
+    if (length > 16u * 1024u * 1024u) {
+        ae_free(name);
+        ae_free(argument);
+        ae_plugin_table_release();
+        ae_fail("plugin_call: result exceeds 16 MiB", line, column);
+    }
+    ae_string out = ae_str_from_len(result, (int64_t)length, line, column);
+    ae_free(name);
+    ae_free(argument);
+    ae_plugin_table_release();
+    return out;
+}
+
+static int64_t ae_plugin_close(int64_t handle, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+    ae_plugin_table_acquire();
+    const int index = ae_plugin_slot_of(handle);
+    if (index < 0) {
+        ae_plugin_table_release();
+        return 0;
+    }
+    void *library = ae_plugin_slots[index].library;
+    ae_plugin_slots[index].library = NULL;
+    ae_plugin_slots[index].used = 0;
+    ae_plugin_table_release();
+#ifdef _WIN32
+    extern int __stdcall ae_win_plugin_free_library(void *module) __asm__("FreeLibrary"); /* win32-declared */
+    (void)ae_win_plugin_free_library(library);
+#else
+    (void)dlclose(library);
+#endif
+    return 0;
 }
