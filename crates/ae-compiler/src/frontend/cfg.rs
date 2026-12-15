@@ -25,7 +25,10 @@ pub(super) fn cfg_path(path: &Path) -> Result<String, String> {
     cfg_path_with_imports(path, &PackageImports::new())
 }
 
-pub(super) fn cfg_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
+pub(super) fn cfg_path_with_imports(
+    path: &Path,
+    imports: &PackageImports,
+) -> Result<String, String> {
     let program = loader::load_program_with_imports(path, imports)?;
     let mut out = String::new();
     for file in &program.files {
@@ -62,7 +65,13 @@ pub(super) enum CfgTerminator {
     Branch(Expr, usize, usize),
     // Enum dispatch: the subject variable id, nested field path, its layout id,
     // `(variant, target)` pairs, and an optional default target for wildcards.
-    Switch(usize, Vec<(usize, usize)>, usize, Vec<(usize, usize)>, Option<usize>),
+    Switch(
+        usize,
+        Vec<(usize, usize)>,
+        usize,
+        Vec<(usize, usize)>,
+        Option<usize>,
+    ),
     Return(Expr),
     Exit(Expr),
     // A block that no path reaches: the lowering's pending tail, or the
@@ -102,7 +111,11 @@ impl<'a> Lowering<'a> {
     fn new_block(&mut self) -> usize {
         let id = self.next_block;
         self.next_block += 1;
-        self.blocks.push(CfgBlock { id, statements: Vec::new(), terminator: CfgTerminator::Unreachable });
+        self.blocks.push(CfgBlock {
+            id,
+            statements: Vec::new(),
+            terminator: CfgTerminator::Unreachable,
+        });
         id
     }
     fn block(&mut self, id: usize) -> &mut CfgBlock {
@@ -114,7 +127,13 @@ pub(super) fn build_cfg(function: &Function, ctx: &CompileContext) -> CfgFunctio
     let mut lowering = Lowering::new(ctx);
     let entry = lowering.new_block();
     lower_statements(&function.body, entry, &mut lowering);
-    CfgFunction { id: function.id, is_main: function.is_main, params: function.params.clone(), returns: function.returns, blocks: lowering.blocks }
+    CfgFunction {
+        id: function.id,
+        is_main: function.is_main,
+        params: function.params.clone(),
+        returns: function.returns,
+        blocks: lowering.blocks,
+    }
 }
 
 // Lower a statement list into `entry`. The bool answers "did every path
@@ -122,11 +141,17 @@ pub(super) fn build_cfg(function: &Function, ctx: &CompileContext) -> CfgFunctio
 // when true, the block the list nominally continues in is unreachable, and
 // statements after the list (the tree's function-tail releases) are dead.
 // Statements *within* the list after such an end are dropped by the loop.
-fn lower_statements(statements: &[Statement], entry: usize, lowering: &mut Lowering) -> (usize, bool) {
+fn lower_statements(
+    statements: &[Statement],
+    entry: usize,
+    lowering: &mut Lowering,
+) -> (usize, bool) {
     let mut current = entry;
     let mut ended = false;
     for statement in statements {
-        if ended { break; }
+        if ended {
+            break;
+        }
         let (next, list_ended) = lower_statement(statement, current, lowering);
         current = next;
         ended = list_ended;
@@ -153,12 +178,17 @@ fn lower_condition(condition: &Expr, entry: usize, yes: usize, no: usize, loweri
 
 fn lower_boolean_value(condition: &Expr, current: usize, lowering: &mut Lowering) -> (usize, Expr) {
     let result = lowering.synthetic_local();
-    lowering.block(current).statements.push(Statement::Declare(result, Expr::BoolLit(false)));
+    lowering
+        .block(current)
+        .statements
+        .push(Statement::Declare(result, Expr::BoolLit(false)));
     let yes = lowering.new_block();
     let join = lowering.new_block();
     lower_condition(condition, current, yes, join, lowering);
     let taken = lowering.block(yes);
-    taken.statements.push(Statement::Assign(result, Expr::BoolLit(true), false));
+    taken
+        .statements
+        .push(Statement::Assign(result, Expr::BoolLit(true), false));
     taken.terminator = CfgTerminator::Goto(join);
     (join, Expr::Variable(result, Type::Bool, 0, 0))
 }
@@ -173,30 +203,49 @@ fn is_short_circuit(expression: &Expr) -> bool {
 
 fn lower_exit_operand(expr: &Expr, current: usize, lowering: &mut Lowering) -> (usize, Expr) {
     match expr {
-        Expr::Number(_) | Expr::BoolLit(_) | Expr::FloatLit(_) | Expr::CharLit(_) | Expr::Unit | Expr::Variable(..) => {
-            (current, expr.clone())
-        }
+        Expr::Number(_)
+        | Expr::BoolLit(_)
+        | Expr::FloatLit(_)
+        | Expr::CharLit(_)
+        | Expr::Unit
+        | Expr::Variable(..) => (current, expr.clone()),
         _ if is_short_circuit(expr) => lower_boolean_value(expr, current, lowering),
         _ => {
             let result = lowering.synthetic_local();
-            lowering.block(current).statements.push(Statement::Declare(result, expr.clone()));
-            (current, Expr::Variable(result, super::mir::expr_type(expr, lowering.ctx), 0, 0))
+            lowering
+                .block(current)
+                .statements
+                .push(Statement::Declare(result, expr.clone()));
+            (
+                current,
+                Expr::Variable(result, super::mir::expr_type(expr, lowering.ctx), 0, 0),
+            )
         }
     }
 }
 
 // Lower one statement; returns the continuation block and whether every
 // path through it ended unconditionally.
-fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowering) -> (usize, bool) {
+fn lower_statement(
+    statement: &Statement,
+    current: usize,
+    lowering: &mut Lowering,
+) -> (usize, bool) {
     match statement {
         Statement::Declare(id, value) if is_short_circuit(value) => {
             let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering.block(join).statements.push(Statement::Declare(*id, value));
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Declare(*id, value));
             (join, false)
         }
         Statement::Assign(id, value, release_old) if is_short_circuit(value) => {
             let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering.block(join).statements.push(Statement::Assign(*id, value, *release_old));
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Assign(*id, value, *release_old));
             (join, false)
         }
         Statement::If(cond, yes, no) => {
@@ -267,19 +316,30 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                 *col,
                 Type::Int(IntTy::I64),
             );
-            lowering.block(step).statements.push(Statement::Assign(*var, increment, false));
+            lowering
+                .block(step)
+                .statements
+                .push(Statement::Assign(*var, increment, false));
             lowering.block(step).terminator = CfgTerminator::Goto(head);
             (exit, false)
         }
         Statement::ForTokens(cursor, element, body, ..) => {
             let iteration = lowering.synthetic_local();
-            lowering.block(current).statements.push(Statement::ResetTokens(*cursor, iteration));
+            lowering
+                .block(current)
+                .statements
+                .push(Statement::ResetTokens(*cursor, iteration));
             let head = lowering.new_block();
             lowering.block(current).terminator = CfgTerminator::Goto(head);
             let body_block = lowering.new_block();
             let exit = lowering.new_block();
             let advanced = lowering.synthetic_local();
-            lowering.block(head).statements.push(Statement::AdvanceTokens(*cursor, iteration, *element, advanced));
+            lowering
+                .block(head)
+                .statements
+                .push(Statement::AdvanceTokens(
+                    *cursor, iteration, *element, advanced,
+                ));
             let has_element = Expr::Variable(advanced, Type::Bool, 0, 0);
 
             lowering.block(head).terminator = CfgTerminator::Branch(has_element, body_block, exit);
@@ -303,12 +363,10 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             for arm in arms {
                 let block = lowering.new_block();
                 for (bid, pty, path) in &arm.bindings {
-                    lowering.block(block).statements.push(Statement::BindPayload(
-                        *bid,
-                        *subject,
-                        path.clone(),
-                        *pty,
-                    ));
+                    lowering
+                        .block(block)
+                        .statements
+                        .push(Statement::BindPayload(*bid, *subject, path.clone(), *pty));
                 }
                 let (after, ended) = lower_statements(&arm.body, block, lowering);
                 arm_blocks.push(block);
@@ -331,14 +389,18 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             (joined, all_ended)
         }
         Statement::Propagate(value, ty, fields, binding, frees, target) => {
-            let Type::Enum(_, layout) = *ty else { unreachable!("propagation requires an enum") };
+            let Type::Enum(_, layout) = *ty else {
+                unreachable!("propagation requires an enum")
+            };
             // Source locals use dense increasing IDs. Compiler-generated slots
             // occupy the opposite end of the ID space.
             let subject = lowering.synthetic_local();
             let success = lowering.new_block();
             let failure = lowering.new_block();
             let entry = lowering.block(current);
-            entry.statements.push(Statement::Declare(subject, value.clone()));
+            entry
+                .statements
+                .push(Statement::Declare(subject, value.clone()));
             entry.terminator = CfgTerminator::Switch(
                 subject,
                 Vec::new(),
@@ -347,13 +409,22 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                 None,
             );
             if !frees.is_empty() {
-                lowering.block(failure).statements.push(Statement::Frees(frees.clone()));
+                lowering
+                    .block(failure)
+                    .statements
+                    .push(Statement::Frees(frees.clone()));
             }
             match target {
                 PropagationTarget::Same => {
-                    lowering.block(failure).terminator = CfgTerminator::Return(Expr::Variable(subject, *ty, 0, 0));
+                    lowering.block(failure).terminator =
+                        CfgTerminator::Return(Expr::Variable(subject, *ty, 0, 0));
                 }
-                PropagationTarget::ErrorContextFromString { target_ty, target_error, struct_id, context } => {
+                PropagationTarget::ErrorContextFromString {
+                    target_ty,
+                    target_error,
+                    struct_id,
+                    context,
+                } => {
                     let Type::Enum(target_name, target_eid) = *target_ty else {
                         unreachable!("the parser admits only result-shaped conversion targets");
                     };
@@ -370,21 +441,33 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                     ));
                     failed.statements.push(Statement::Declare(
                         error,
-                        Expr::StructLit(*struct_id, vec![
-                            Expr::Number(0),
-                            Expr::Variable(message, Type::String, 0, 0),
-                            Expr::StrLit(context.clone(), 0, 0),
-                        ]),
+                        Expr::StructLit(
+                            *struct_id,
+                            vec![
+                                Expr::Number(0),
+                                Expr::Variable(message, Type::String, 0, 0),
+                                Expr::StrLit(context.clone(), 0, 0),
+                            ],
+                        ),
                     ));
                     failed.statements.push(Statement::Declare(
                         converted,
-                        Expr::EnumLit(target_name, target_eid, 1, vec![
-                            Expr::Variable(error, *target_error, 0, 0),
-                        ]),
+                        Expr::EnumLit(
+                            target_name,
+                            target_eid,
+                            1,
+                            vec![Expr::Variable(error, *target_error, 0, 0)],
+                        ),
                     ));
-                    failed.terminator = CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
+                    failed.terminator =
+                        CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
                 }
-                PropagationTarget::FromFn { target_ty, target_error, source_error, fn_id } => {
+                PropagationTarget::FromFn {
+                    target_ty,
+                    target_error,
+                    source_error,
+                    fn_id,
+                } => {
                     let Type::Enum(target_name, target_eid) = *target_ty else {
                         unreachable!("the parser admits only result-shaped conversion targets");
                     };
@@ -409,26 +492,43 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                     ));
                     failed.statements.push(Statement::Declare(
                         converted,
-                        Expr::EnumLit(target_name, target_eid, 1, vec![
-                            Expr::Variable(error, *target_error, 0, 0),
-                        ]),
+                        Expr::EnumLit(
+                            target_name,
+                            target_eid,
+                            1,
+                            vec![Expr::Variable(error, *target_error, 0, 0)],
+                        ),
                     ));
-                    failed.terminator = CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
+                    failed.terminator =
+                        CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
                 }
             }
-            lowering.block(success).statements.push(
-                Statement::TakePropagationPayload(subject, *ty, 0, fields.clone(), *binding),
-            );
+            lowering
+                .block(success)
+                .statements
+                .push(Statement::TakePropagationPayload(
+                    subject,
+                    *ty,
+                    0,
+                    fields.clone(),
+                    *binding,
+                ));
             (success, false)
         }
         Statement::Print(Printed::Expr(value)) if is_short_circuit(value) => {
             let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering.block(join).statements.push(Statement::Print(Printed::Expr(value)));
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Print(Printed::Expr(value)));
             (join, false)
         }
         Statement::Assert(value, line, column) if is_short_circuit(value) => {
             let (join, value) = lower_boolean_value(value, current, lowering);
-            lowering.block(join).statements.push(Statement::Assert(value, *line, *column));
+            lowering
+                .block(join)
+                .statements
+                .push(Statement::Assert(value, *line, *column));
             (join, false)
         }
         Statement::Return(expr, frees) => {
@@ -436,33 +536,50 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             // The release annotations ride the return: they are statements
             // the lowering keeps in order, then the return edge.
             if !frees.is_empty() {
-                lowering.block(current).statements.push(Statement::Frees(frees.clone()));
+                lowering
+                    .block(current)
+                    .statements
+                    .push(Statement::Frees(frees.clone()));
             }
             lowering.block(current).terminator = CfgTerminator::Return(value);
             (lowering.new_block(), true)
         }
-        Statement::ReturnField { value: expr, field_move, frees } => {
+        Statement::ReturnField {
+            value: expr,
+            field_move,
+            frees,
+        } => {
             // ADR-0250: materialize the moved field into a synthetic local
             // (the DeclareFromField statement performs the field forfeit),
             // run the scope releases, then return that local. The MIR and
             // pure-MIR backends see the same statement shapes a `let` field
             // move produces.
             let temp = lowering.synthetic_local();
-            lowering.block(current).statements.push(Statement::DeclareFromField {
-                dest: temp,
-                value: expr.clone(),
-                field_move: field_move.clone(),
-            });
+            lowering
+                .block(current)
+                .statements
+                .push(Statement::DeclareFromField {
+                    dest: temp,
+                    value: expr.clone(),
+                    field_move: field_move.clone(),
+                });
             if !frees.is_empty() {
-                lowering.block(current).statements.push(Statement::Frees(frees.clone()));
+                lowering
+                    .block(current)
+                    .statements
+                    .push(Statement::Frees(frees.clone()));
             }
-            lowering.block(current).terminator = CfgTerminator::Return(Expr::Variable(temp, field_move.field_ty(), 0, 0));
+            lowering.block(current).terminator =
+                CfgTerminator::Return(Expr::Variable(temp, field_move.field_ty(), 0, 0));
             (lowering.new_block(), true)
         }
         Statement::Exit(code, frees) => {
             let (current, value) = lower_exit_operand(code, current, lowering);
             if !frees.is_empty() {
-                lowering.block(current).statements.push(Statement::Frees(frees.clone()));
+                lowering
+                    .block(current)
+                    .statements
+                    .push(Statement::Frees(frees.clone()));
             }
             lowering.block(current).terminator = CfgTerminator::Exit(value);
             (lowering.new_block(), true)
@@ -484,7 +601,12 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
             (lowering.new_block(), true)
         }
         Statement::Continue(depth) => {
-            let index = match depth { Some(d) if *d > 0 && *d <= lowering.loop_continues.len() => lowering.loop_continues.len() - *d, _ => lowering.loop_continues.len().saturating_sub(1) };
+            let index = match depth {
+                Some(d) if *d > 0 && *d <= lowering.loop_continues.len() => {
+                    lowering.loop_continues.len() - *d
+                }
+                _ => lowering.loop_continues.len().saturating_sub(1),
+            };
             let Some(head) = lowering.loop_continues.get(index).copied() else {
                 lowering.block(current).terminator = CfgTerminator::Unreachable;
                 return (lowering.new_block(), true);
@@ -505,7 +627,12 @@ struct MatchRow<'a> {
     arm_block: usize,
 }
 
-fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, lowering: &mut Lowering) {
+fn lower_match_matrix(
+    subject: usize,
+    rows: &[MatchRow<'_>],
+    current: usize,
+    lowering: &mut Lowering,
+) {
     let Some(first) = rows.first() else {
         return;
     };
@@ -525,10 +652,8 @@ fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, low
 
     let mut variants_seen = Vec::new();
     for row in rows {
-        if let Some((_, CompiledPattern::Variant { variant, .. })) = row
-            .tests
-            .iter()
-            .find(|(p, _)| *p == test_path)
+        if let Some((_, CompiledPattern::Variant { variant, .. })) =
+            row.tests.iter().find(|(p, _)| *p == test_path)
             && !variants_seen.contains(variant)
         {
             variants_seen.push(*variant);
@@ -541,7 +666,9 @@ fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, low
         for row in rows {
             if let Some(pos) = row.tests.iter().position(|(p, _)| *p == test_path) {
                 match row.tests[pos].1 {
-                    CompiledPattern::Variant { variant, fields, .. } if variant == v => {
+                    CompiledPattern::Variant {
+                        variant, fields, ..
+                    } if variant == v => {
                         let mut new_tests = row.tests.clone();
                         new_tests.remove(pos);
                         let mut insert_at = pos;
@@ -553,21 +680,33 @@ fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, low
                                 insert_at += 1;
                             }
                         }
-                        sub_rows.push(MatchRow { tests: new_tests, arm_block: row.arm_block });
+                        sub_rows.push(MatchRow {
+                            tests: new_tests,
+                            arm_block: row.arm_block,
+                        });
                     }
                     CompiledPattern::Variant { .. } => {}
                     CompiledPattern::Wildcard | CompiledPattern::Binding => {
                         let mut new_tests = row.tests.clone();
                         new_tests.remove(pos);
-                        sub_rows.push(MatchRow { tests: new_tests, arm_block: row.arm_block });
+                        sub_rows.push(MatchRow {
+                            tests: new_tests,
+                            arm_block: row.arm_block,
+                        });
                     }
                 }
             } else {
-                sub_rows.push(MatchRow { tests: row.tests.clone(), arm_block: row.arm_block });
+                sub_rows.push(MatchRow {
+                    tests: row.tests.clone(),
+                    arm_block: row.arm_block,
+                });
             }
         }
         let target = if let Some(first_sub) = sub_rows.first()
-            && !first_sub.tests.iter().any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
+            && !first_sub
+                .tests
+                .iter()
+                .any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
         {
             first_sub.arm_block
         } else {
@@ -588,13 +727,19 @@ fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, low
         if matches_default {
             let mut new_tests = row.tests.clone();
             new_tests.retain(|(p, _)| *p != test_path);
-            default_rows.push(MatchRow { tests: new_tests, arm_block: row.arm_block });
+            default_rows.push(MatchRow {
+                tests: new_tests,
+                arm_block: row.arm_block,
+            });
         }
     }
     let default_target = if default_rows.is_empty() {
         None
     } else if let Some(first_def) = default_rows.first()
-        && !first_def.tests.iter().any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
+        && !first_def
+            .tests
+            .iter()
+            .any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
     {
         Some(first_def.arm_block)
     } else {
@@ -603,12 +748,15 @@ fn lower_match_matrix(subject: usize, rows: &[MatchRow<'_>], current: usize, low
         Some(dispatch)
     };
 
-    lowering.block(current).terminator = CfgTerminator::Switch(subject, test_path, eid, targets, default_target);
+    lowering.block(current).terminator =
+        CfgTerminator::Switch(subject, test_path, eid, targets, default_target);
 }
 
 // Redirect two paths into one continuation block; identical paths stay one.
 fn join(a: usize, b: usize, lowering: &mut Lowering) -> usize {
-    if a == b { return a; }
+    if a == b {
+        return a;
+    }
     let join = lowering.new_block();
     redirect(a, join, lowering);
     redirect(b, join, lowering);
@@ -618,7 +766,9 @@ fn join(a: usize, b: usize, lowering: &mut Lowering) -> usize {
 // Merge a set of path continuations into one block.
 fn join_all(joins: &[(usize, bool)], lowering: &mut Lowering) -> usize {
     let mut blocks: Vec<usize> = joins.iter().map(|(block, _)| *block).collect();
-    let Some(first) = blocks.first().copied() else { return lowering.new_block(); };
+    let Some(first) = blocks.first().copied() else {
+        return lowering.new_block();
+    };
     let mut joined = first;
     for next in blocks.drain(1..) {
         joined = join(joined, next, lowering);
@@ -644,30 +794,64 @@ fn validate(function: &CfgFunction) {
             CfgTerminator::Unreachable => {
                 if !block.statements.is_empty() && !function.is_main {
                     if std::env::var_os("AE_DEBUG_CFG").is_some() {
-                        eprintln!("cfg debug: fn #{} block {} holds {} statements:", function.id, block.id, block.statements.len());
+                        eprintln!(
+                            "cfg debug: fn #{} block {} holds {} statements:",
+                            function.id,
+                            block.id,
+                            block.statements.len()
+                        );
                         for other in &function.blocks {
                             let shape = match &other.terminator {
                                 CfgTerminator::Goto(t) => format!("goto {}", t),
                                 CfgTerminator::Branch(_, a, b) => format!("branch {} {}", a, b),
-                                CfgTerminator::Switch(_, _, _, ts, def) => format!("switch {:?} default {:?}", ts, def),
+                                CfgTerminator::Switch(_, _, _, ts, def) => {
+                                    format!("switch {:?} default {:?}", ts, def)
+                                }
                                 CfgTerminator::Return(_) => "return".to_owned(),
                                 CfgTerminator::Exit(_) => "exit".to_owned(),
                                 CfgTerminator::Unreachable => "unreachable".to_owned(),
                             };
-                            eprintln!("  block {} -> {} ({} statements)", other.id, shape, other.statements.len());
+                            eprintln!(
+                                "  block {} -> {} ({} statements)",
+                                other.id,
+                                shape,
+                                other.statements.len()
+                            );
                         }
                     }
-                    panic!("internal: block {} of fn #{} holds statements but never terminates", block.id, function.id);
+                    panic!(
+                        "internal: block {} of fn #{} holds statements but never terminates",
+                        block.id, function.id
+                    );
                 }
             }
-            CfgTerminator::Goto(target) => assert!(*target < count, "internal: fn #{} block {} branches to missing block {}", function.id, block.id, target),
-            CfgTerminator::Branch(_, a, b) => assert!(*a < count && *b < count, "internal: fn #{} block {} branches to missing block", function.id, block.id),
+            CfgTerminator::Goto(target) => assert!(
+                *target < count,
+                "internal: fn #{} block {} branches to missing block {}",
+                function.id,
+                block.id,
+                target
+            ),
+            CfgTerminator::Branch(_, a, b) => assert!(
+                *a < count && *b < count,
+                "internal: fn #{} block {} branches to missing block",
+                function.id,
+                block.id
+            ),
             CfgTerminator::Switch(_, _, _, targets, default) => {
                 for (_, t) in targets {
-                    assert!(*t < count, "internal: fn #{} switch target missing", function.id);
+                    assert!(
+                        *t < count,
+                        "internal: fn #{} switch target missing",
+                        function.id
+                    );
                 }
                 if let Some(d) = default {
-                    assert!(*d < count, "internal: fn #{} switch default target missing", function.id);
+                    assert!(
+                        *d < count,
+                        "internal: fn #{} switch default target missing",
+                        function.id
+                    );
                 }
             }
             CfgTerminator::Return(_) | CfgTerminator::Exit(_) => {}
@@ -676,9 +860,24 @@ fn validate(function: &CfgFunction) {
 }
 
 fn print_function(function: &CfgFunction, out: &mut String, ctx: &CompileContext) {
-    let name = if function.is_main { "main".to_owned() } else { format!("#{}", function.id) };
-    let params = function.params.iter().map(|(id, t)| format!("v{}: {}", id, t.name(ctx))).collect::<Vec<_>>().join(", ");
-    out.push_str(&format!("fn {}({}) -> {} ({} blocks)\n", name, params, function.returns.name(ctx), function.blocks.len()));
+    let name = if function.is_main {
+        "main".to_owned()
+    } else {
+        format!("#{}", function.id)
+    };
+    let params = function
+        .params
+        .iter()
+        .map(|(id, t)| format!("v{}: {}", id, t.name(ctx)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    out.push_str(&format!(
+        "fn {}({}) -> {} ({} blocks)\n",
+        name,
+        params,
+        function.returns.name(ctx),
+        function.blocks.len()
+    ));
     for block in &function.blocks {
         out.push_str(&format!("  block {}:\n", block.id));
         for statement in &block.statements {
@@ -688,18 +887,36 @@ fn print_function(function: &CfgFunction, out: &mut String, ctx: &CompileContext
         }
         let tail = match &block.terminator {
             CfgTerminator::Goto(target) => format!("goto block {}", target),
-            CfgTerminator::Branch(cond, a, b) => format!("branch on {} -> then block {} else block {}", crate::frontend::tree::expression_text(cond, ctx), a, b),
+            CfgTerminator::Branch(cond, a, b) => format!(
+                "branch on {} -> then block {} else block {}",
+                crate::frontend::tree::expression_text(cond, ctx),
+                a,
+                b
+            ),
             CfgTerminator::Switch(subject, _, eid, targets, default) => format!(
                 "switch v{} (enum #{}) -> {}{}",
                 subject,
                 eid,
-                targets.iter().map(|(v, t)| format!("v{v}: block {t}")).collect::<Vec<_>>().join(", "),
-                default.map(|d| format!(", default: block {d}")).unwrap_or_default(),
+                targets
+                    .iter()
+                    .map(|(v, t)| format!("v{v}: block {t}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                default
+                    .map(|d| format!(", default: block {d}"))
+                    .unwrap_or_default(),
             ),
-            CfgTerminator::Return(expr) => format!("return {}", crate::frontend::tree::expression_text(expr, ctx)),
-            CfgTerminator::Exit(code) => format!("exit {}", crate::frontend::tree::expression_text(code, ctx)),
+            CfgTerminator::Return(expr) => format!(
+                "return {}",
+                crate::frontend::tree::expression_text(expr, ctx)
+            ),
+            CfgTerminator::Exit(code) => {
+                format!("exit {}", crate::frontend::tree::expression_text(code, ctx))
+            }
             // Only main can end this way: the implicit exit-0.
-            CfgTerminator::Unreachable if function.is_main && !block.statements.is_empty() => "implicit exit (main)".to_owned(),
+            CfgTerminator::Unreachable if function.is_main && !block.statements.is_empty() => {
+                "implicit exit (main)".to_owned()
+            }
             CfgTerminator::Unreachable => "unreachable".to_owned(),
         };
         out.push_str(&format!("    {}\n", tail));
