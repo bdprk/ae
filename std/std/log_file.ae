@@ -81,3 +81,21 @@ pub fn log_file_write_rotated(path: &string, max_bytes: i64, max_backups: i64, m
     let _rotated = log_file_rotate_if_needed(path, max_bytes, max_backups);
     return log_file_write(path, min_level, level, target, message);
 }
+
+#[stable]
+pub fn log_level_parse(name: &string, fallback: LogLevel) -> LogLevel {
+    let s = trim(name);
+    if s == "debug" || s == "DEBUG" || s == "Debug" { return LogLevel::Debug; }
+    if s == "info" || s == "INFO" || s == "Info" { return LogLevel::Info; }
+    if s == "warn" || s == "WARN" || s == "Warn" || s == "warning" || s == "WARNING" { return LogLevel::Warn; }
+    if s == "error" || s == "ERROR" || s == "Error" { return LogLevel::Error; }
+    return fallback;
+}
+
+#[stable]
+pub fn log_file_level_from_env(var_name: &string, fallback: LogLevel) -> LogLevel {
+    match env(var_name) {
+        ReadResult::Ok(val) => { return log_level_parse(val, fallback); }
+        ReadResult::Err(_) => { return fallback; }
+    }
+}
