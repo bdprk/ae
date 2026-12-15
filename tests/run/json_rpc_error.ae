@@ -5,6 +5,12 @@ fn main() {
     let response = json_parse("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"method not found\"}}");
     assert(response.ok);
     print(jsonrpc_is_error(&response, response.root));
+    print(jsonrpc_id_text(&response, response.root));
     print(jsonrpc_error_code(&response, response.root));
     print(jsonrpc_error_message(&response, response.root));
+
+    let str_req = jsonrpc_request_str_id("req-42", "ping", "{}");
+    let parsed_req = json_parse(str_req);
+    assert(parsed_req.ok);
+    print(jsonrpc_id_text(&parsed_req, parsed_req.root));
 }

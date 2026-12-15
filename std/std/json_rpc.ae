@@ -18,6 +18,16 @@ pub fn jsonrpc_request(id: i64, method: &string, params_json: &string) -> string
     return message + "}";
 }
 
+/// A request message with a string id, newline-terminated by the transport.
+#[stable]
+pub fn jsonrpc_request_str_id(id: &string, method: &string, params_json: &string) -> string {
+    var message = "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id) + ",\"method\":" + json_quote(method);
+    if len(params_json) > 0 {
+        message += ",\"params\":" + params_json;
+    }
+    return message + "}";
+}
+
 /// A notification: a request without an id.
 #[stable]
 pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
@@ -43,6 +53,21 @@ pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
         IntResult::Ok(value) => { return value; }
         IntResult::Err(_) => { return -1; }
     }
+}
+
+/// The `id` of a response message as text (string or number), or "" when absent.
+#[stable]
+pub fn jsonrpc_id_text(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return ""; }
+    let kind = json_kind(doc, field);
+    if kind == 2 {
+        return json_number_text(doc, field);
+    }
+    if kind == 3 {
+        return json_text(doc, field);
+    }
+    return "";
 }
 
 /// Whether the message carries an `error` member.
