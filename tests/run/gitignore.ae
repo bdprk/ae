@@ -11,5 +11,7 @@ fn main() {
     assert(gitignore_match(&ignore, "src/gen/x.ae"));
     assert(!gitignore_match(&ignore, "src/a/b/gen/x.txt"));
     assert(!gitignore_match(&ignore, "src/main.ae"));
+    let missing = gitignore_from_file("nonexistent_gitignore_xyz_123");
+    assert(!gitignore_match(&missing, "src/main.ae"));
     print("ok");
 }

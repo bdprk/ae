@@ -27,6 +27,16 @@ pub struct GitignoreRule {
     anchored: bool,
 }
 
+/// Load rules from a `.gitignore` file path, returning an empty rule set when
+/// the file does not exist or cannot be read.
+#[stable]
+pub fn gitignore_from_file(path: &string) -> Vec[GitignoreRule] {
+    match try_read_file(path) {
+        ReadResult::Ok(text) => { return gitignore_new(text); }
+        ReadResult::Err(_) => { return vec[]; }
+    }
+}
+
 /// Parse a .gitignore file body into matchable rules, in file order.
 #[stable]
 pub fn gitignore_new(text: &string) -> Vec[GitignoreRule] {
