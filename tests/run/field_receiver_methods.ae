@@ -1,0 +1,34 @@
+// A method call on a field place: the receiver is the field, so a
+// borrowing method takes that field's address. A one-level `&self` read
+// and a two-level `&mut self` write both reach the storage the owner holds.
+struct Inner {
+    handle: i64,
+}
+
+impl Inner {
+    fn peek(&self) -> i64 {
+        return self.handle;
+    }
+    fn add(&mut self, delta: i64) -> i64 {
+        self.handle = self.handle + delta;
+        return self.handle;
+    }
+}
+
+struct Mid {
+    inner: Inner,
+}
+
+struct Outer {
+    child: Inner,
+    mid: Mid,
+}
+
+fn main() {
+    var o = Outer { child: Inner { handle: 40 }, mid: Mid { inner: Inner { handle: 1 } } };
+    print(o.child.peek());
+    print(o.mid.inner.add(2));
+    print(o.mid.inner.handle);
+    print(o.child.add(2));
+    print(o.child.handle);
+}

@@ -10,7 +10,7 @@ use std::ops::Range;
 
 use ae_span::Diagnostic;
 
-use crate::expression::{parse_expression_tokens, parse_expression_tokens_no_struct, Expression};
+use crate::expression::{parse_expression_tokens, parse_expression_tokens_no_struct, Expression, ExpressionKind};
 use crate::operator::infix_binding_power;
 use crate::{diagnostic_range, Kind, Token};
 
@@ -234,6 +234,14 @@ impl Parser<'_> {
                 self.pos += 1;
                 let condition = self.expression(false, false)?;
                 let body = self.block()?;
+                StatementKind::While { condition, body }
+            }
+            Kind::Loop => {
+                // `loop { .. }` is an unconditional while: the grammar
+                // desugars it so every later stage keeps one loop shape.
+                self.pos += 1;
+                let body = self.block()?;
+                let condition = Expression { kind: ExpressionKind::Atom(Kind::True), range: start..start + 4 };
                 StatementKind::While { condition, body }
             }
             Kind::For => {

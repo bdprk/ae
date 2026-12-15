@@ -1,0 +1,31 @@
+use "std/std/pty.ae";
+
+fn read_all(terminal: &Pty, limit: i64) -> string {
+    var text = "";
+    while true {
+        let chunk = terminal.read(limit);
+        if len(chunk) == 0 { break; }
+        let merged = slice(text, 0, len(text)) + chunk;
+        text = merged;
+    }
+    return text;
+}
+
+fn main() {
+    var probe = pty_start("[ -t 1 ] && echo tty || echo nope");
+    let probe_text = read_all(&probe, 1024);
+    print(contains(probe_text, "tty"));
+    print(contains(probe_text, "nope"));
+    let _probe_code = probe.finish();
+
+    var sized = pty_start("stty size");
+    let size_text = read_all(&sized, 1024);
+    print(contains(size_text, "24 80"));
+    let _size_code = sized.finish();
+
+    var resized = pty_start("sleep 0.2; stty size");
+    let _resized_ok = resized.resize(40, 100);
+    let resized_text = read_all(&resized, 1024);
+    print(contains(resized_text, "40 100"));
+    let _resized_code = resized.finish();
+}

@@ -1,0 +1,55 @@
+// std/std/pty.ae
+// A child process on a pseudo-terminal.
+//
+// The runtime opens a pty pair, puts the child on the slave side as its
+// controlling terminal, and keeps the master for the parent. Both directions
+// share the master descriptor, so `read` returns whatever the child wrote and
+// `write` feeds its input. `resize` changes the window size the child sees.
+
+pub struct Pty {
+    handle: i64,
+}
+
+/// Start `command` on a pseudo-terminal through the platform shell.
+#[stable]
+pub fn pty_start(command: &string) -> Pty {
+    return Pty { handle: proc_spawn_pty(command) };
+}
+
+impl Pty {
+    /// Read up to `limit` bytes the child wrote; an empty string marks end of
+    /// stream.
+    pub fn read(&self, limit: i64) -> string {
+        return proc_read(self.handle, 1, limit);
+    }
+    /// Write to the child's input.
+    pub fn write(&self, text: &string) -> i64 {
+        return proc_write(self.handle, text);
+    }
+    /// Set the terminal window size the child sees.
+    pub fn resize(&mut self, rows: i64, cols: i64) -> i64 {
+        return proc_pty_resize(self.handle, rows, cols);
+    }
+    /// Wait for the child and return its exit code.
+    pub fn finish(&mut self) -> i64 {
+        return proc_wait(self.handle);
+    }
+    /// Kill the child's process group and reap it.
+    pub fn terminate(&mut self) -> i64 {
+        return proc_kill(self.handle);
+    }
+    /// Release the session now; a later drop is a no-op.
+    pub fn close(&mut self) -> () {
+        let _closed = proc_close(self.handle);
+        self.handle = 0;
+    }
+}
+
+impl Drop for Pty {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _closed = proc_close(self.handle);
+            self.handle = 0;
+        }
+    }
+}

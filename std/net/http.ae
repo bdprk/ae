@@ -10,6 +10,7 @@
 // a response with status 0 and a non-empty `error` is the failure case.
 
 use "tcp.ae";
+use "../std/content_encoding.ae";
 
 // A parsed HTTP response. `status` is 0 when `error` explains why parsing
 // stopped; `headers` keys are lower-cased.
@@ -229,6 +230,10 @@ pub fn read_response(stream: &TcpStream) -> HttpResponse {
             }
         }
     }
+    let encoding = header(&response, "content-encoding");
+    if len(encoding) > 0 {
+        body = decode_content(body, encoding);
+    }
     response.body = body;
     return response;
 }
@@ -279,6 +284,7 @@ target: &string, extra_headers: &string, body: &string) -> HttpResponse {
     var head = to_string(method) + " " + to_string(target) + " HTTP/1.1\r\n";
     head += "Host: " + to_string(host) + ":" + to_string(port) + "\r\n";
     head += "Connection: close\r\n";
+    head += "Accept-Encoding: gzip, deflate\r\n";
     head += to_string(extra_headers);
     if len(body) > 0 {
         head += "Content-Length: " + to_string(len(body)) + "\r\n";

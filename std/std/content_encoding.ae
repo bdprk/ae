@@ -1,0 +1,41 @@
+// std/std/content_encoding.ae
+// HTTP `Content-Encoding` decoding shared by the plain and TLS clients.
+
+use "../alloc/bytes.ae";
+use "./deflate.ae";
+
+/// ASCII case-insensitive compare of `value` with `wanted`.
+#[stable]
+pub fn encoding_is(value: &string, wanted: &string) -> bool {
+    let raw = bytes(value);
+    let want = bytes(wanted);
+    if len(raw) != len(want) { return false; }
+    var i = 0;
+    while i < len(raw) {
+        var byte = raw[i];
+        if byte >= 65 && byte <= 90 { byte = byte + 32; }
+        if byte != want[i] { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Decode `text` according to a `Content-Encoding` value. A body that fails
+/// to decode is returned unchanged so the caller can inspect it.
+#[stable]
+pub fn decode_content(text: &string, encoding: &string) -> string {
+    let raw = bytes(text);
+    let input = bytes_from_i64_vec(&raw);
+    if encoding_is(encoding, "gzip") || encoding_is(encoding, "x-gzip") {
+        let out = inflate_gzip(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        return slice(text, 0, len(text));
+    }
+    if encoding_is(encoding, "deflate") {
+        let out = inflate_zlib(&input, 67108864);
+        if out.ok { return bytes_as_text(&out.data); }
+        let raw_out = inflate_raw(&input, 67108864);
+        if raw_out.ok { return bytes_as_text(&raw_out.data); }
+    }
+    return slice(text, 0, len(text));
+}

@@ -62,13 +62,14 @@ pub(super) fn emit_intrinsic(
         | "path_join" | "path_name" | "path_parent" | "path_exists" | "path_is_dir" | "list_dir"
         | "file_info" | "run_command" | "json_get" | "json_int" | "json_len" | "json_bool"
         | "json_has" | "append_file" | "copy_file" | "rename_path" | "remove_file" | "remove_dir"
-        | "create_dir" | "set_cwd" => io::emit(call, types, out),
+        | "create_dir" | "set_cwd" | "read_link" | "real_path" | "symlink" => io::emit(call, types, out),
         "tcp_listen" | "tcp_accept" | "tcp_connect" | "tcp_send" | "tcp_recv" | "tcp_recv_exact"
         | "tcp_recv_timeout" | "tcp_accept_timeout" | "tcp_set_nonblocking" | "tcp_wait_read"
         | "tcp_try_recv" | "tcp_shutdown_write" | "tcp_close" | "tcp_port" | "tcp_recv_queued"
         | "tls_connect" | "tls_send" | "tls_recv" | "tls_close"
-        | "term_raw_on" | "term_raw_off" | "term_read_key"
-        | "proc_spawn" | "proc_read" | "proc_write" | "proc_wait" | "proc_kill" | "proc_close"
+        | "term_raw_on" | "term_raw_off" | "term_read_key" | "term_cols" | "term_rows"
+        | "proc_spawn" | "proc_spawn_pty" | "proc_pty_resize" | "proc_read" | "proc_write" | "proc_wait" | "proc_kill" | "proc_close"
+        | "lock_file" | "unlock_file"
         | "udp_bind" | "udp_port" | "udp_send_to" | "udp_recv_from" | "udp_recv_timeout" | "now_s"
         | "now_ms" | "env" | "cwd" => os::emit(call, types, out),
         "atomic_new" | "atomic_load" | "atomic_add" | "atomic_cas" | "atomic_store" | "chan_new"

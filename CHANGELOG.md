@@ -6,6 +6,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added
 
+- `std/std/gzip.ae` adds `gzip_encode` and `gzip_encode_bytes`, which build
+  RFC 1952 members over fixed-Huffman DEFLATE blocks with a greedy 32 KiB
+  LZ77 matcher, so repeated input is compressed rather than emitted literally.
+- `std/net/http_pool.ae` adds a caller-owned idle pool over HTTP/1.1
+  keep-alive sessions, with host/port/TLS keying, bounded slots, one retry on
+  a stale connection, and `http_pool_request` for the full request/body cycle.
 - `ae help`, `ae --help` and `ae -h` print the full command list to stdout
   and exit 0; the usage text now lists `ae release` and the help spellings.
 - `replace(s, from, to) -> string` and `repeat(s, count) -> string` string builtins.

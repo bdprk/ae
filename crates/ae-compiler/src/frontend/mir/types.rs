@@ -144,12 +144,13 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         // temp names the enum the program must match on.
         Expr::ReadFileBytes(_, _, _, ty, ..) | Expr::TryReadFile(_, ty, ..) | Expr::TryListDir(_, ty, ..) | Expr::ParseInt(_, ty, ..)
         | Expr::TryFileInfo(_, ty, ..) | Expr::TryRemoveFile(_, ty, ..) | Expr::TryRemoveDir(_, ty, ..)
+        | Expr::TryReadLink(_, ty, ..) | Expr::TryRealPath(_, ty, ..)
         | Expr::TryCreateDir(_, ty, ..) | Expr::SetCwd(_, ty, ..) | Expr::Env(_, ty, ..)
         | Expr::RunCommand(_, _, ty, ..) | Expr::MapGet(_, _, ty, ..)
         | Expr::ReadStdin(ty, ..) | Expr::Cwd(ty, ..) => *ty,
         Expr::TryWriteFile(_, _, ty, ..) | Expr::TryCopyFile(_, _, ty, ..) | Expr::TryRenamePath(_, _, ty, ..)
         | Expr::TryAppendFile(_, _, ty, ..) | Expr::JsonGet(_, _, ty, ..) | Expr::JsonInt(_, _, ty, ..)
-        | Expr::JsonBool(_, _, ty, ..) | Expr::JsonLen(_, _, ty, ..) | Expr::Find(_, _, ty, ..) => *ty,
+        | Expr::JsonBool(_, _, ty, ..) | Expr::JsonLen(_, _, ty, ..) | Expr::Find(_, _, ty, ..) | Expr::TrySymlink(_, _, ty, ..) => *ty,
         // to_i64 is fallible: its type is the IntResult enum the parser
         // attached, not a plain i64.
         Expr::ToI64(_, ty, ..) => *ty,
@@ -166,8 +167,8 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::TcpListen(..) | Expr::TcpAccept(..) | Expr::TcpConnect(..)
         | Expr::TcpSend(..) | Expr::TcpClose(..) | Expr::TcpPort(..) | Expr::TcpRecvQueued(..)
         | Expr::TlsConnect(..) | Expr::TlsSend(..) | Expr::TlsClose(..)
-        | Expr::TermRawOn(..) | Expr::TermRawOff(..)
-        | Expr::ProcSpawn(..) | Expr::ProcWrite(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) => Type::Int(IntTy::I64),
+        | Expr::TermRawOn(..) | Expr::TermRawOff(..) | Expr::TermCols(..) | Expr::TermRows(..)
+        | Expr::ProcSpawn(..) | Expr::ProcSpawnPty(..) | Expr::ProcPtyResize(..) | Expr::ProcWrite(..) | Expr::ProcWait(..) | Expr::ProcKill(..) | Expr::ProcClose(..) | Expr::LockFile(..) | Expr::UnlockFile(..) => Type::Int(IntTy::I64),
         // The receive side returns an owned byte string.
         Expr::TcpRecv(..) | Expr::TcpRecvExact(..) | Expr::TlsRecv(..) | Expr::TermReadKey(..) | Expr::ProcRead(..) | Expr::UdpRecvFrom(..) => Type::String,
         Expr::TcpRecvTimeout(_, _, _, ty, ..) | Expr::TcpTryRecv(_, _, ty, ..) | Expr::TcpAcceptTimeout(_, _, ty, ..) | Expr::UdpRecvTimeout(_, _, _, ty, ..) => *ty,

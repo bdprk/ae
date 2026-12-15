@@ -85,11 +85,16 @@ pub(super) fn emit(
                 }),
             }
         }
-        "read_file" => {
+        "read_file" | "read_link" | "real_path" => {
             let path = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let helper = match name {
+                "read_file" => "ae_try_read_file_value",
+                "read_link" => "ae_try_read_link_value",
+                _ => "ae_try_real_path_value",
+            };
             let dest_ty = types.infer_place_ty(body, destination);
             match dest_ty {
-                Some(TyKind::String) => finish_value_releasing(
+                Some(TyKind::String) if name == "read_file" => finish_value_releasing(
                     out,
                     body,
                     types,
@@ -108,7 +113,7 @@ pub(super) fn emit(
                     );
                     let _ = writeln!(
                         out,
-                        "    {{ ae_read_result _read = ae_try_read_file_value({path});\n      if (_read.status == 0) {{ {dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
+                        "    {{ ae_read_result _read = {helper}({path});\n      if (_read.status == 0) {{ {dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
                     );
                     for release in string_temp_releases(body, args) {
                 let _ = writeln!(out, "    {release};");
@@ -122,7 +127,7 @@ pub(super) fn emit(
                 }
                 other => Err(CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
-                    detail: format!("read_file into {other:?} is not supported yet"),
+                    detail: format!("{name} into {other:?} is not supported yet"),
                 }),
             }
         }
@@ -624,11 +629,12 @@ pub(super) fn emit(
             }
         }
         "copy_file" | "rename_path" | "remove_file" | "remove_dir" | "create_dir"
-        | "set_cwd" => {
+        | "set_cwd" | "symlink" => {
             let a = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let b = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let call = match name {
                 "copy_file" => format!("ae_try_copy_file_value({a}, {b})"),
+                "symlink" => format!("ae_try_symlink_value({a}, {b})"),
                 "rename_path" => format!("ae_try_rename_path_value({a}, {b})"),
                 "remove_file" => format!("ae_try_remove_file_value({a})"),
                 "remove_dir" => format!("ae_try_remove_dir_value({a})"),

@@ -1,0 +1,203 @@
+// std/net/http_pool.ae
+// Bounded idle pool over HTTP/1.1 keep-alive sessions.
+//
+// Each slot holds one connected socket that has finished a framed response
+// and can carry another request. `http_pool_acquire` returns an owned
+// `HttpSession`; `http_pool_release` detaches a reusable session back into its
+// slot or lets it close. Keys and handles live in parallel arrays because a
+// slot is cleared by writing zero into `handles`, not by removing an element.
+
+use "./tcp.ae";
+use "./tls.ae";
+use "./http_keepalive.ae";
+
+pub struct HttpPool {
+    max_idle: i64,
+    hosts: Vec[string],
+    ports: Vec[i64],
+    tls_flags: Vec[i64],
+    handles: Vec[i64],
+}
+
+pub struct HttpPoolResponse {
+    status: i64,
+    body: string,
+    error: string,
+}
+
+/// Create a pool with room for at most `max_idle` idle connections. A zero or
+/// negative limit closes every released session.
+#[stable]
+pub fn http_pool_new(max_idle: i64) -> HttpPool {
+    var limit = max_idle;
+    if limit < 0 { limit = 0; }
+    return HttpPool {
+        max_idle: limit,
+        hosts: vec[],
+        ports: vec[],
+        tls_flags: vec[],
+        handles: vec[],
+    };
+}
+
+/// The number of idle connections currently parked in the pool.
+#[stable]
+pub fn http_pool_idle_count(pool: &HttpPool) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(pool.handles) {
+        if pool.handles[i] != 0 { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn pool_dial(host: &string, port: i64, tls: bool) -> HttpSession {
+    if tls {
+        return https_session_open(host, port);
+    }
+    return http_session_open(host, port);
+}
+
+fn pool_close_handle(handle: i64, tls: bool) -> () {
+    if handle == 0 { return; }
+    if tls {
+        let _closed = tls_close(handle);
+    } else {
+        let _closed = tcp_close(handle);
+    }
+}
+
+fn pool_key_matches(pool: &mut HttpPool, at: i64, host: &string, port: i64, tls: bool) -> bool {
+    if pool.handles[at] == 0 { return false; }
+    var expected = 0;
+    if tls { expected = 1; }
+    return pool.ports[at] == port && pool.tls_flags[at] == expected && pool.hosts[at] == host;
+}
+
+/// Take an idle connection for `host:port`, or open one when no slot matches.
+#[stable]
+pub fn http_pool_acquire(pool: &mut HttpPool, host: &string, port: i64, tls: bool) -> HttpSession {
+    var at = 0;
+    while at < len(pool.handles) {
+        if pool_key_matches(pool, at, host, port, tls) {
+            let handle = pool.handles[at];
+            pool.handles[at] = 0;
+            return http_session_adopt(host, port, tls, handle);
+        }
+        at = at + 1;
+    }
+    return pool_dial(host, port, tls);
+}
+
+fn pool_close_slot(pool: &mut HttpPool, at: i64) -> () {
+    let handle = pool.handles[at];
+    pool_close_handle(handle, pool.tls_flags[at] != 0);
+    pool.handles[at] = 0;
+}
+
+fn pool_store(pool: &mut HttpPool, host: string, port: i64, tls: bool, handle: i64) -> () {
+    var at = -1;
+    var i = 0;
+    while i < len(pool.handles) {
+        if pool.handles[i] == 0 {
+            at = i;
+            i = len(pool.handles);
+        } else {
+            i = i + 1;
+        }
+    }
+    if at < 0 {
+        if len(pool.handles) < pool.max_idle {
+            push(pool.hosts, "");
+            push(pool.ports, 0);
+            push(pool.tls_flags, 0);
+            push(pool.handles, 0);
+            at = len(pool.handles) - 1;
+        } else {
+            at = 0;
+            pool_close_slot(pool, at);
+        }
+    }
+    pool.hosts[at] = host;
+    pool.ports[at] = port;
+    if tls { pool.tls_flags[at] = 1; } else { pool.tls_flags[at] = 0; }
+    pool.handles[at] = handle;
+}
+
+/// Park a detached reusable handle under its key. The caller owns the
+/// reusable/detach decision; a zero handle is ignored.
+#[stable]
+pub fn http_pool_release(pool: &mut HttpPool, host: string, port: i64, tls: bool, handle: i64) -> () {
+    if handle == 0 || pool.max_idle == 0 {
+        pool_close_handle(handle, tls);
+        return;
+    }
+    pool_store(pool, host, port, tls, handle);
+}
+
+/// Close every idle connection and empty all slots.
+#[stable]
+pub fn http_pool_close_all(pool: &mut HttpPool) -> () {
+    var i = 0;
+    while i < len(pool.handles) {
+        pool_close_slot(pool, i);
+        i = i + 1;
+    }
+}
+
+fn pool_send(host: &string, port: i64, tls: bool, method: &string, target: &string, headers: &string, body: &string) -> HttpPoolResponse {
+    var session = pool_dial(host, port, tls);
+    let status = http_session_request(&mut session, method, target, headers, body);
+    if status == 0 {
+        return HttpPoolResponse {
+            status: 0,
+            body: "",
+            error: http_session_error(&session),
+        };
+    }
+    let text = http_session_read_all(&mut session);
+    return HttpPoolResponse {
+        status: status,
+        body: text,
+        error: http_session_error(&session),
+    };
+}
+
+/// Send one request through an idle pooled connection, opening a fresh
+/// connection when no slot matches. A failed request is retried once on a new
+/// connection so a server-side keep-alive timeout does not fail the call.
+#[stable]
+pub fn http_pool_request(pool: &mut HttpPool, host: &string, port: i64, tls: bool, method: &string, target: &string, headers: &string, body: &string) -> HttpPoolResponse {
+    var session = http_pool_acquire(pool, host, port, tls);
+    var status = http_session_request(&mut session, method, target, headers, body);
+    if status == 0 {
+        let first_error = http_session_error(&session);
+        let retried = pool_send(host, port, tls, method, target, headers, body);
+        if retried.status == 0 {
+            return HttpPoolResponse {
+                status: 0,
+                body: "",
+                error: first_error + "; retry: " + retried.error,
+            };
+        }
+        return retried;
+    }
+    let text = http_session_read_all(&mut session);
+    let failure = http_session_error(&session);
+    let response = HttpPoolResponse { status: status, body: text, error: failure };
+    if http_session_reusable(&session) {
+        let session_host = http_session_host(&session);
+        let session_port = http_session_port(&session);
+        let session_tls = http_session_is_tls(&session);
+        let handle = http_session_detach(&mut session);
+        http_pool_release(pool, session_host, session_port, session_tls, handle);
+    }
+    return response;
+}
+
+impl Drop for HttpPool {
+    fn drop(&mut self) {
+        http_pool_close_all(self);
+    }
+}

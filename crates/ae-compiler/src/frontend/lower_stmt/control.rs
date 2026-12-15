@@ -170,13 +170,8 @@ impl<'a> Parser<'a> {
             },
             None => Statement::Return(lowered, self.live_owned()),
         };
-        // The return path exits the function, so the move it records only
-        // shapes this statement's frees list. Restoring the flag keeps a
-        // later statement on another path (`if bad { return doc; } use(doc)`)
-        // from seeing a move that never reaches it.
-        if let Statement::Return(Expr::Variable(slot, ..), _) = &returned {
-            self.legacy_borrow.moved.remove(slot);
-        }
+        // The return path exits the function; the caller of this lowering
+        // restores the moves this statement recorded once it is built.
         Ok(returned)
     }
 
