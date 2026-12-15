@@ -16,7 +16,11 @@ use "./fs.ae";
 pub fn write_atomic(path: &string, text: &string) -> StatusResult {
     let dir = parent(path);
     let base = name(path);
-    let tmp = child(dir, "." + base + ".tmp" + to_string(now_ms()));
+    let tmp_name = "." + base + ".tmp" + to_string(now_ms());
+    var tmp = slice(tmp_name, 0, len(tmp_name));
+    if len(dir) > 0 {
+        tmp = child(dir, tmp_name);
+    }
     match write_text(tmp, text) {
         WriteResult::Ok(_) => {}
         WriteResult::Err(reason) => {
