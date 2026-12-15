@@ -316,9 +316,13 @@ pub fn term_key_stream_is_pasting(stream: &KeyStream) -> bool { return stream.pa
 #[stable]
 pub fn term_key_stream_overflowed(stream: &KeyStream) -> bool { return stream.paste_overflow; }
 
+extern "C" fn ae_term_resize_pending_ffi() -> i64;
+
 /// Create a resize watcher at the current dimensions.
 #[stable]
 pub fn term_resize_watch_new() -> TermResizeWatch {
+    var _init = 0;
+    unsafe { _init = ae_term_resize_pending_ffi(); }
     return TermResizeWatch { cols: term_cols(), rows: term_rows(), generation: 0 };
 }
 
@@ -326,9 +330,11 @@ pub fn term_resize_watch_new() -> TermResizeWatch {
 /// are refreshed on every call, so repeated calls report one change once.
 #[stable]
 pub fn term_resize_poll(watch: &mut TermResizeWatch) -> bool {
+    var signaled = 0;
+    unsafe { signaled = ae_term_resize_pending_ffi(); }
     let cols = term_cols();
     let rows = term_rows();
-    if cols == watch.cols && rows == watch.rows { return false; }
+    if signaled == 0 && cols == watch.cols && rows == watch.rows { return false; }
     watch.cols = cols;
     watch.rows = rows;
     watch.generation = watch.generation + 1;

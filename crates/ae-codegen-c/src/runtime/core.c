@@ -3903,6 +3903,33 @@ static inline int64_t ae_term_rows(size_t line, size_t column) {
 #endif
 }
 
+#ifndef _WIN32
+static volatile sig_atomic_t ae_term_sigwinch_flag = 0;
+static int ae_term_sigwinch_installed = 0;
+static void ae_term_on_sigwinch(int sig) {
+    (void)sig;
+    ae_term_sigwinch_flag = 1;
+}
+#endif
+
+int64_t ae_term_resize_pending_ffi(void) {
+#ifndef _WIN32
+    if (!ae_term_sigwinch_installed) {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = ae_term_on_sigwinch;
+        sa.sa_flags = SA_RESTART;
+        sigaction(SIGWINCH, &sa, NULL);
+        ae_term_sigwinch_installed = 1;
+    }
+    if (ae_term_sigwinch_flag) {
+        ae_term_sigwinch_flag = 0;
+        return 1;
+    }
+#endif
+    return 0;
+}
+
 static inline ae_str ae_term_read_key(int64_t timeout_ms, size_t line, size_t column) {
     (void)line;
     (void)column;

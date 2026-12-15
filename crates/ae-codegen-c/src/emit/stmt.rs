@@ -364,6 +364,7 @@ fn runtime_extern(symbol: &str) -> bool {
             | "ae_proc_wait_read_ffi"
             | "ae_tls_wait_read_ffi"
             | "ae_mono_ms"
+            | "ae_term_resize_pending_ffi"
     )
 }
 
