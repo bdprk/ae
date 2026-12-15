@@ -9,6 +9,58 @@
 
 #include <errno.h>
 #include <math.h>
+#ifndef _WIN32
+#include <sys/ioctl.h>
+#endif
+
+#ifdef _WIN32
+typedef struct ae_console_screen_buffer_info {
+    short size_x;
+    short size_y;
+    short cursor_x;
+    short cursor_y;
+    unsigned short attributes;
+    short left;
+    short top;
+    short right;
+    short bottom;
+    short max_x;
+    short max_y;
+} ae_console_screen_buffer_info;
+extern __declspec(dllimport) int GetConsoleScreenBufferInfo(void *handle, ae_console_screen_buffer_info *info);
+#endif
+
+static int64_t ae_term_cols(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    void *output = GetStdHandle(AE_TERM_STDOUT);
+    ae_console_screen_buffer_info info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    const int width = (int)info.right - (int)info.left + 1;
+    return width > 0 ? (int64_t)width : 0;
+#else
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) != 0) return 0;
+    return (int64_t)ws.ws_col;
+#endif
+}
+
+static int64_t ae_term_rows(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    void *output = GetStdHandle(AE_TERM_STDOUT);
+    ae_console_screen_buffer_info info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    const int height = (int)info.bottom - (int)info.top + 1;
+    return height > 0 ? (int64_t)height : 0;
+#else
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) != 0) return 0;
+    return (int64_t)ws.ws_row;
+#endif
+}
 
 // min/max for f64 (ADR-64): implemented in the runtime, not libm, so the
 // result is bit-identical on every platform. NaN is ignored: one NaN operand

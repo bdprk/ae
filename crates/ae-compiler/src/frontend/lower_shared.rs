@@ -440,6 +440,19 @@ impl<'a> Parser<'a> {
         let mut args = Vec::with_capacity(arguments.len());
         for (argument, expected) in arguments.iter().zip(params.iter().copied()) {
             if matches!(expected, Type::VectorRef(_) | Type::ArrayOf(..) | Type::StructRef(_) | Type::StructMut(_)) {
+                if let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind {
+                    let (Expr::Variable(slot, ..), actual) = self.lower_resolved_local(name, argument.range.start)? else {
+                        return None;
+                    };
+                    use super::declarations::CallBorrow;
+                    if matches!(CallBorrow::classify(expected, actual), Some(borrow) if !borrow.address()) {
+                        if effects.moves.contains(&slot) {
+                            return None;
+                        }
+                        args.push(Argument::Borrow(slot, false));
+                        continue;
+                    }
+                }
                 let ExpressionKind::BorrowArgument { name, name_range, mutable, index, fields } = &argument.kind else {
                     return None;
                 };
