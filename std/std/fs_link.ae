@@ -21,3 +21,12 @@ pub fn real_path(path: &string) -> ReadResult {
 pub fn make_symlink(target: &string, link: &string) -> StatusResult {
     return try_symlink(target, link);
 }
+
+/// Whether `path` is a symbolic link.
+#[stable]
+pub fn is_symlink(path: &string) -> bool {
+    match try_read_link(path) {
+        ReadResult::Ok(_) => { return true; }
+        ReadResult::Err(_) => { return false; }
+    }
+}
