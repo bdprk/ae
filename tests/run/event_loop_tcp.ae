@@ -1,0 +1,24 @@
+use "../../std/net/tcp.ae";
+use "../../std/std/event_loop.ae";
+use "../../std/std/sync/cancel.ae";
+
+fn main() {
+    let listener = tcp_listen(0);
+    let port = tcp_port(listener);
+    let client = tcp_connect("127.0.0.1", port);
+    let server = tcp_accept(listener);
+
+    let _sent = tcp_send(client, "ping");
+    let token = cancel_new();
+    var el = event_loop_new();
+    event_loop_add_tcp(&mut el, 9, server);
+    let ev = event_loop_poll(&mut el, token, 500);
+    print(loop_event_name(ev.kind) + "|" + to_string(ev.id));
+    let got = tcp_recv(server, 64);
+    print(got);
+    event_loop_remove_tcp(&mut el, 9);
+
+    let _c1 = tcp_close(server);
+    let _c2 = tcp_close(client);
+    let _c3 = tcp_close(listener);
+}
