@@ -1,0 +1,27 @@
+use "../../std/std/base64.ae";
+
+fn main() {
+    var bin: Vec[i64] = Vec[0, 255, 128, 65, 254];
+    let enc = base64_encode_bytes(&bin);
+    print(enc);
+    match base64_decode_bytes(enc) {
+        BytesResult::Ok(dec) => {
+            print(len(dec));
+            print(to_string(dec[0]) + "," + to_string(dec[1]) + "," + to_string(dec[4]));
+        }
+        BytesResult::Err(e) => { print(e); }
+    }
+
+    var big: Vec[i64] = Vec[];
+    var i = 0;
+    while i < 12000 {
+        push(big, i % 256);
+        i = i + 1;
+    }
+    let big_enc = base64_encode_bytes(&big);
+    print(len(big_enc));
+    match base64_decode_bytes(big_enc) {
+        BytesResult::Ok(dec2) => { print(len(dec2)); }
+        BytesResult::Err(e) => { print(e); }
+    }
+}
