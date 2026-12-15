@@ -175,7 +175,12 @@ pub(super) fn eval_control_stmt(
                     }
                     match target {
                         PropagationTarget::Same => Flow::Return(Val::Enum(eid, vidx, payloads)),
-                        PropagationTarget::ErrorContextFromString { target_ty, struct_id, context, .. } => {
+                        PropagationTarget::ErrorContextFromString {
+                            target_ty,
+                            struct_id,
+                            context,
+                            ..
+                        } => {
                             let Type::Enum(_, target_eid) = *target_ty else {
                                 return Flow::Trap("internal: error conversion target".to_owned());
                             };
@@ -193,7 +198,12 @@ pub(super) fn eval_control_stmt(
                                 vec![Val::Struct(*struct_id, fields)],
                             ))
                         }
-                        PropagationTarget::FromFn { target_ty, source_error, fn_id, .. } => {
+                        PropagationTarget::FromFn {
+                            target_ty,
+                            source_error,
+                            fn_id,
+                            ..
+                        } => {
                             let Type::Enum(_, target_eid) = *target_ty else {
                                 return Flow::Trap("internal: error conversion target".to_owned());
                             };
@@ -203,7 +213,9 @@ pub(super) fn eval_control_stmt(
                             let mut arg_locals = HashMap::from([(0usize, payload)]);
                             let arg = [Argument::Value(Expr::Variable(0, *source_error, 0, 0))];
                             match invoke_call(env, *fn_id, &arg, &mut arg_locals, &mut None) {
-                                Ok(converted) => Flow::Return(Val::Enum(target_eid, 1, vec![converted])),
+                                Ok(converted) => {
+                                    Flow::Return(Val::Enum(target_eid, 1, vec![converted]))
+                                }
                                 Err(flow) => flow,
                             }
                         }

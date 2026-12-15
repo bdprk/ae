@@ -15,7 +15,10 @@ pub(in crate::frontend) struct FieldMove {
 
 impl FieldMove {
     pub(in crate::frontend) fn field_ty(&self) -> Type {
-        self.path.last().map(|(_, ty)| *ty).expect("a field move names at least one field")
+        self.path
+            .last()
+            .map(|(_, ty)| *ty)
+            .expect("a field move names at least one field")
     }
 }
 
@@ -67,7 +70,10 @@ impl PartialMoves {
     }
 
     pub(in crate::frontend) fn field_key(path: &[(String, Type)]) -> String {
-        path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".")
+        path.iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(".")
     }
 
     pub(in crate::frontend) fn record_path(&mut self, root: usize, path: &[(String, Type)]) {
@@ -82,7 +88,9 @@ impl PartialMoves {
     // A constant index whose element was moved: a later read or move of the
     // same slot is a use after move.
     pub(in crate::frontend) fn element_moved(&self, root: usize, index: i64) -> bool {
-        self.elements.get(&root).is_some_and(|moved| moved.indices.contains(&index))
+        self.elements
+            .get(&root)
+            .is_some_and(|moved| moved.indices.contains(&index))
     }
 
     // A move through a non-constant index could have taken any slot, so no
@@ -99,7 +107,9 @@ impl PartialMoves {
     pub(in crate::frontend) fn record_element(&mut self, root: usize, index: Option<i64>) {
         let moved = self.elements.entry(root).or_default();
         match index {
-            Some(index) => { moved.indices.insert(index); }
+            Some(index) => {
+                moved.indices.insert(index);
+            }
             None => moved.dynamic = true,
         }
     }
@@ -128,37 +138,135 @@ impl PartialMoves {
 #[derive(Debug, Clone)]
 pub(in crate::frontend) enum PropagationTarget {
     Same,
-    ErrorContextFromString { target_ty: Type, target_error: Type, struct_id: usize, context: String },
-    FromFn { target_ty: Type, target_error: Type, source_error: Type, fn_id: usize },
+    ErrorContextFromString {
+        target_ty: Type,
+        target_error: Type,
+        struct_id: usize,
+        context: String,
+    },
+    FromFn {
+        target_ty: Type,
+        target_error: Type,
+        source_error: Type,
+        fn_id: usize,
+    },
 }
 
 #[derive(Debug, Clone)]
-pub(in crate::frontend) enum Statement { Return(Expr, Vec<(usize, Type)>), Declare(usize, Expr), Array(usize, Vec<Expr>, Type), Assign(usize, Expr, bool), Store(usize, usize, Expr, Expr, usize, usize, Type), Sort(usize, Type, usize, usize), Reverse(usize, Type, usize, usize), VecSwap(usize, Type, Expr, Expr, usize, usize), VecInsert(usize, Expr, Expr, Type, usize, usize), VecRemoveAt(usize, Expr, Type, usize, usize), StrVecPush(usize, Expr, usize, usize, bool), StrVecPop(usize, usize, usize), StrVecStore(usize, Expr, Expr, usize, usize, bool), GVecPush(usize, Expr, Type, usize, usize), GVecPop(usize, Type, usize, usize), GVecStore(usize, Expr, Expr, Type, usize, usize), SliceStore(usize, Expr, Expr, Type, usize, usize), FieldStore(usize, Vec<(String, Type)>, Type, Expr, Type), Print(Printed), Assert(Expr, usize, usize), If(Expr, Vec<Statement>, Vec<Statement>), While(Expr, Vec<Statement>), For(usize, usize, Vec<Statement>, usize, usize, usize), ForTokens(usize, usize, Vec<Statement>, usize, usize, usize), ResetTokens(usize, usize), AdvanceTokens(usize, usize, usize, usize), Match(usize, Type, Vec<MatchArm>), BindPayload(usize, usize, Vec<(usize, usize)>, Type), TakePropagationPayload(usize, Type, usize, Vec<Type>, Option<(usize, Type)>), MapPut(MapPlace, Expr, Expr, usize, usize), Propagate(Expr, Type, Vec<Type>, Option<(usize, Type)>, Vec<(usize, Type)>, PropagationTarget), Break, Continue(Option<usize>), Exit(Expr, Vec<(usize, Type)>), Frees(Vec<(usize, Type)>), Unsafe(Vec<Statement>), PtrStore(usize, Expr, usize, usize), AtomicStore(Box<Expr>, Box<Expr>), SharedSet(Box<Expr>, Box<Expr>, usize), ChanClose(Box<Expr>), TaskSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize), TaskYield, ScopeSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize), PoolSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize),
+pub(in crate::frontend) enum Statement {
+    Return(Expr, Vec<(usize, Type)>),
+    Declare(usize, Expr),
+    Array(usize, Vec<Expr>, Type),
+    Assign(usize, Expr, bool),
+    Store(usize, usize, Expr, Expr, usize, usize, Type),
+    Sort(usize, Type, usize, usize),
+    Reverse(usize, Type, usize, usize),
+    VecSwap(usize, Type, Expr, Expr, usize, usize),
+    VecInsert(usize, Expr, Expr, Type, usize, usize),
+    VecRemoveAt(usize, Expr, Type, usize, usize),
+    StrVecPush(usize, Expr, usize, usize, bool),
+    StrVecPop(usize, usize, usize),
+    StrVecStore(usize, Expr, Expr, usize, usize, bool),
+    GVecPush(usize, Expr, Type, usize, usize),
+    GVecPop(usize, Type, usize, usize),
+    GVecStore(usize, Expr, Expr, Type, usize, usize),
+    SliceStore(usize, Expr, Expr, Type, usize, usize),
+    FieldStore(usize, Vec<(String, Type)>, Type, Expr, Type),
+    Print(Printed),
+    Assert(Expr, usize, usize),
+    If(Expr, Vec<Statement>, Vec<Statement>),
+    While(Expr, Vec<Statement>),
+    For(usize, usize, Vec<Statement>, usize, usize, usize),
+    ForTokens(usize, usize, Vec<Statement>, usize, usize, usize),
+    ResetTokens(usize, usize),
+    AdvanceTokens(usize, usize, usize, usize),
+    Match(usize, Type, Vec<MatchArm>),
+    BindPayload(usize, usize, Vec<(usize, usize)>, Type),
+    TakePropagationPayload(usize, Type, usize, Vec<Type>, Option<(usize, Type)>),
+    MapPut(MapPlace, Expr, Expr, usize, usize),
+    Propagate(
+        Expr,
+        Type,
+        Vec<Type>,
+        Option<(usize, Type)>,
+        Vec<(usize, Type)>,
+        PropagationTarget,
+    ),
+    Break,
+    Continue(Option<usize>),
+    Exit(Expr, Vec<(usize, Type)>),
+    Frees(Vec<(usize, Type)>),
+    Unsafe(Vec<Statement>),
+    PtrStore(usize, Expr, usize, usize),
+    AtomicStore(Box<Expr>, Box<Expr>),
+    SharedSet(Box<Expr>, Box<Expr>, usize),
+    ChanClose(Box<Expr>),
+    TaskSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize),
+    TaskYield,
+    ScopeSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize),
+    PoolSpawn(Box<Expr>, Vec<Expr>, Box<Expr>, usize, usize, usize),
     // P2.4: vector operations on a struct's vector field (`r.cells`).
     // The statement carries the root slot, the field name and the root's
     // declared type (a `&mut` root reads through its pointer), so the
     // codegen can address the field lvalue and the interpreter can
     // mutate the field value in place.
-    VecPushField(usize, Vec<(String, Type)>, Type, Expr, Type, bool, usize, usize),
+    VecPushField(
+        usize,
+        Vec<(String, Type)>,
+        Type,
+        Expr,
+        Type,
+        bool,
+        usize,
+        usize,
+    ),
     VecPopField(usize, Vec<(String, Type)>, Type, Type, usize, usize),
-    VecStoreField(usize, Vec<(String, Type)>, Type, Expr, Expr, Type, bool, usize, usize),
+    VecStoreField(
+        usize,
+        Vec<(String, Type)>,
+        Type,
+        Expr,
+        Expr,
+        Type,
+        bool,
+        usize,
+        usize,
+    ),
     VecSortField(usize, Vec<(String, Type)>, Type, Type, bool, usize, usize),
     // ADR-0250: `let dest = source.field` moves one owned field out of a
     // local struct. `FieldMove` names the source place explicitly; the
     // destination owns the bytes and only that field is forfeited.
-    DeclareFromField { dest: usize, value: Expr, field_move: FieldMove },
+    DeclareFromField {
+        dest: usize,
+        value: Expr,
+        field_move: FieldMove,
+    },
     // ADR-0250 return-position rung: `return source.path` moves one owned
     // field out of a local struct and hands it to the caller. The field is
     // forfeited in place before the scope releases run, so the remaining
     // fields free exactly once.
-    ReturnField { value: Expr, field_move: FieldMove, frees: Vec<(usize, Type)> },
+    ReturnField {
+        value: Expr,
+        field_move: FieldMove,
+        frees: Vec<(usize, Type)>,
+    },
     // ADR-0250 vector rung: `let dest = source[index]` moves one owned
     // element out of a local vector. The value is the element read used by
     // display/walks; `ElementMove` carries the place the codegen forfeits.
-    DeclareFromElement { dest: usize, value: Expr, element_move: ElementMove } }
-#[derive(Debug)]
-#[derive(Clone)]
-pub(in crate::frontend) struct Function { pub(in crate::frontend) id: usize, pub(in crate::frontend) params: Vec<(usize, Type)>, pub(in crate::frontend) body: Vec<Statement>, pub(in crate::frontend) is_main: bool, pub(in crate::frontend) returns: Type}
+    DeclareFromElement {
+        dest: usize,
+        value: Expr,
+        element_move: ElementMove,
+    },
+}
+#[derive(Debug, Clone)]
+pub(in crate::frontend) struct Function {
+    pub(in crate::frontend) id: usize,
+    pub(in crate::frontend) params: Vec<(usize, Type)>,
+    pub(in crate::frontend) body: Vec<Statement>,
+    pub(in crate::frontend) is_main: bool,
+    pub(in crate::frontend) returns: Type,
+}
 pub(in crate::frontend) fn returns(stmts: &[Statement]) -> bool {
     stmts.iter().any(|s| match s {
         Statement::Return(..) | Statement::ReturnField { .. } => true,
@@ -171,12 +279,23 @@ pub(in crate::frontend) fn returns(stmts: &[Statement]) -> bool {
         Statement::Unsafe(body) => returns(body),
         // Exhaustive coverage means the match always runs one arm, so the
         // match returns whenever every arm does.
-        Statement::Match(_, _, arms) => !arms.is_empty() && arms.iter().all(|arm| returns(&arm.body)),
+        Statement::Match(_, _, arms) => {
+            !arms.is_empty() && arms.iter().all(|arm| returns(&arm.body))
+        }
         _ => false,
     })
 }
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct StructDef { pub(in crate::frontend) name: String, pub(in crate::frontend) fields: Vec<(String, Type)>, pub(in crate::frontend) file: String, pub(in crate::frontend) public: bool, pub(in crate::frontend) repr_c: bool, pub(in crate::frontend) is_copy: bool, pub(in crate::frontend) drop_fn: Option<usize>, pub(in crate::frontend) drop_returns_unit: bool}
+pub(in crate::frontend) struct StructDef {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) fields: Vec<(String, Type)>,
+    pub(in crate::frontend) file: String,
+    pub(in crate::frontend) public: bool,
+    pub(in crate::frontend) repr_c: bool,
+    pub(in crate::frontend) is_copy: bool,
+    pub(in crate::frontend) drop_fn: Option<usize>,
+    pub(in crate::frontend) drop_returns_unit: bool,
+}
 
 impl StructDef {
     // The C layout of a `#[repr(C)]` struct: each field sits at its natural
@@ -186,8 +305,13 @@ impl StructDef {
     // rejects it — so scalars and nested `#[repr(C)]` structs cover all
     // shapes. Returns None for a struct without the attribute: its layout
     // is the compiler's choice, not a promise.
-    pub(in crate::frontend) fn c_layout(&self, structs: &[StructDef]) -> Option<(i64, i64, Vec<i64>)> {
-        if !self.repr_c { return None; }
+    pub(in crate::frontend) fn c_layout(
+        &self,
+        structs: &[StructDef],
+    ) -> Option<(i64, i64, Vec<i64>)> {
+        if !self.repr_c {
+            return None;
+        }
         let (mut offset, mut max_align) = (0i64, 1i64);
         let mut offsets = Vec::with_capacity(self.fields.len());
         for (_, ty) in &self.fields {
@@ -225,12 +349,23 @@ impl StructDef {
     /// field may be smaller, so the allocation is never short), and a struct
     /// with a drop routine adds the backend's trailing liveness flag. A field
     /// type with no modelled layout returns None.
-    pub(in crate::frontend) fn natural_layout(&self, structs: &[StructDef], enums: &[EnumDef]) -> Option<(i64, i64, Vec<i64>)> {
+    pub(in crate::frontend) fn natural_layout(
+        &self,
+        structs: &[StructDef],
+        enums: &[EnumDef],
+    ) -> Option<(i64, i64, Vec<i64>)> {
         self.natural_layout_at(structs, enums, 0)
     }
 
-    fn natural_layout_at(&self, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64, Vec<i64>)> {
-        if depth > 64 { return None; }
+    fn natural_layout_at(
+        &self,
+        structs: &[StructDef],
+        enums: &[EnumDef],
+        depth: u32,
+    ) -> Option<(i64, i64, Vec<i64>)> {
+        if depth > 64 {
+            return None;
+        }
         let (mut offset, mut max_align) = (0i64, 1i64);
         let mut offsets = Vec::with_capacity(self.fields.len());
         for (_, ty) in &self.fields {
@@ -244,7 +379,9 @@ impl StructDef {
         // a drop routine (a move-out clears it so the drop is skipped). It is
         // one byte at the end, before the final padding, and part of the
         // allocated size.
-        if self.drop_fn.is_some() { offset += 1; }
+        if self.drop_fn.is_some() {
+            offset += 1;
+        }
         let size = (offset + max_align - 1) / max_align * max_align;
         Some((size, max_align, offsets))
     }
@@ -277,12 +414,17 @@ impl EnumDef {
             let (mut v_offset, mut v_max_align) = (0i64, 1i64);
             for ty in fields {
                 let (sz, al) = match ty {
-                    Type::Int(IntTy::I64) | Type::Float(FloatTy::F64) | Type::Bool => ty.scalar_c_layout().unwrap_or((8, 8)),
+                    Type::Int(IntTy::I64) | Type::Float(FloatTy::F64) | Type::Bool => {
+                        ty.scalar_c_layout().unwrap_or((8, 8))
+                    }
                     // The unit payload occupies no storage (the C field is one
                     // `uint8_t`, but it never participates in a layout query).
                     Type::Unit => (0, 1),
                     Type::String => (16, 8),
-                    Type::Struct(k) => structs[*k].c_layout(structs).map(|(s, a, _)| (s, a)).unwrap_or((8, 8)),
+                    Type::Struct(k) => structs[*k]
+                        .c_layout(structs)
+                        .map(|(s, a, _)| (s, a))
+                        .unwrap_or((8, 8)),
                     _ => (8, 8),
                 };
                 v_offset = (v_offset + al - 1) / al * al;
@@ -297,8 +439,10 @@ impl EnumDef {
             max_payload_size = 1;
         }
         let total_align = tag_align.max(max_payload_align);
-        let union_offset = (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
-        let total_size = (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
+        let union_offset =
+            (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
+        let total_size =
+            (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
         (total_size, total_align)
     }
 
@@ -306,8 +450,15 @@ impl EnumDef {
     /// variant payload, at the payload's alignment. Payload types use the
     /// same [`natural_ty_layout`] constants as a struct field, so a recursive
     /// `Option[Box[Node]]` field sizes the box the emitter actually writes.
-    fn natural_layout_at(&self, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64)> {
-        if depth > 64 { return None; }
+    fn natural_layout_at(
+        &self,
+        structs: &[StructDef],
+        enums: &[EnumDef],
+        depth: u32,
+    ) -> Option<(i64, i64)> {
+        if depth > 64 {
+            return None;
+        }
         let (tag_size, tag_align) = (4i64, 4i64);
         let mut max_payload_size = 0i64;
         let mut max_payload_align = 1i64;
@@ -323,10 +474,14 @@ impl EnumDef {
             max_payload_size = max_payload_size.max(v_size);
             max_payload_align = max_payload_align.max(v_max_align);
         }
-        if max_payload_size == 0 { max_payload_size = 1; }
+        if max_payload_size == 0 {
+            max_payload_size = 1;
+        }
         let total_align = tag_align.max(max_payload_align);
-        let union_offset = (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
-        let total_size = (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
+        let union_offset =
+            (tag_size + max_payload_align - 1) / max_payload_align * max_payload_align;
+        let total_size =
+            (union_offset + max_payload_size + total_align - 1) / total_align * total_align;
         Some((total_size, total_align))
     }
 }
@@ -336,18 +491,38 @@ impl EnumDef {
 /// recursive struct/enum lookup bounded by depth. A type with no modelled
 /// layout answers None (the allocation query reports that instead of
 /// guessing a short size).
-fn natural_ty_layout(ty: Type, structs: &[StructDef], enums: &[EnumDef], depth: u32) -> Option<(i64, i64)> {
-    if depth > 64 { return None; }
+fn natural_ty_layout(
+    ty: Type,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    depth: u32,
+) -> Option<(i64, i64)> {
+    if depth > 64 {
+        return None;
+    }
     match ty {
         Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char => ty.scalar_c_layout(),
         Type::Unit => Some((0, 1)),
-        Type::Ptr(_) | Type::PtrMut(_) | Type::Fn(_) | Type::Atomic | Type::Shared(_) | Type::Mutex
-        | Type::Guard | Type::Chan | Type::Exec | Type::TaskScope | Type::Pool | Type::Thread(_) => Some((8, 8)),
+        Type::Ptr(_)
+        | Type::PtrMut(_)
+        | Type::Fn(_)
+        | Type::Atomic
+        | Type::Shared(_)
+        | Type::Mutex
+        | Type::Guard
+        | Type::Chan
+        | Type::Exec
+        | Type::TaskScope
+        | Type::Pool
+        | Type::Thread(_) => Some((8, 8)),
         Type::String => Some((24, 8)),
         Type::StrView | Type::Slice(_) | Type::SliceMut(_) => Some((16, 8)),
         Type::Vector(_) | Type::VectorRef(_) => Some((48, 8)),
         Type::MapOf(_) | Type::MapRef(_) => Some((40, 8)),
-        Type::Struct(k) => structs.get(k)?.natural_layout_at(structs, enums, depth + 1).map(|(s, a, _)| (s, a)),
+        Type::Struct(k) => structs
+            .get(k)?
+            .natural_layout_at(structs, enums, depth + 1)
+            .map(|(s, a, _)| (s, a)),
         Type::Enum(_, eid) => enums.get(eid)?.natural_layout_at(structs, enums, depth + 1),
         _ => None,
     }
@@ -376,25 +551,57 @@ pub(in crate::frontend) enum Payload {
 // itself a type parameter of the enclosing declaration. Recorded at
 // declaration-parse time; instantiated recursively per argument list.
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct NestedShape { pub(in crate::frontend) gid: usize, pub(in crate::frontend) is_struct: bool, pub(in crate::frontend) args: Vec<Payload>}
+pub(in crate::frontend) struct NestedShape {
+    pub(in crate::frontend) gid: usize,
+    pub(in crate::frontend) is_struct: bool,
+    pub(in crate::frontend) args: Vec<Payload>,
+}
 // `enum Option[T] { Some(T), None }` before it is instantiated. Kept apart from
 // EnumDef because a declaration has no layout: only instantiations do.
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct GenericEnum { pub(in crate::frontend) name: String, pub(in crate::frontend) params: Vec<String>, pub(in crate::frontend) variants: Vec<(String, Vec<Payload>)>, pub(in crate::frontend) file: String, pub(in crate::frontend) public: bool, pub(in crate::frontend) is_copy: bool}
+pub(in crate::frontend) struct GenericEnum {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) params: Vec<String>,
+    pub(in crate::frontend) variants: Vec<(String, Vec<Payload>)>,
+    pub(in crate::frontend) file: String,
+    pub(in crate::frontend) public: bool,
+    pub(in crate::frontend) is_copy: bool,
+}
 // A trait declares the method signatures every impl must provide. The trait's
 // type parameter is always spelled `T`; `Payload::Param(0)` marks the positions
 // that stand for it, and every other type must be concrete. V1 deliberately
 // has no generic impls and no default method bodies.
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct TraitMethod { pub(in crate::frontend) name: String, pub(in crate::frontend) params: Vec<Payload>, pub(in crate::frontend) returns: Payload, pub(in crate::frontend) receiver: ReceiverKind}
+pub(in crate::frontend) struct TraitMethod {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) params: Vec<Payload>,
+    pub(in crate::frontend) returns: Payload,
+    pub(in crate::frontend) receiver: ReceiverKind,
+}
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct TraitDef { pub(in crate::frontend) name: String, pub(in crate::frontend) methods: Vec<TraitMethod>, pub(in crate::frontend) file: String, pub(in crate::frontend) public: bool}
+pub(in crate::frontend) struct TraitDef {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) methods: Vec<TraitMethod>,
+    pub(in crate::frontend) file: String,
+    pub(in crate::frontend) public: bool,
+}
 // `struct Pair[K, V] { left: K, right: V }` before it is instantiated. Same
 // reason as GenericEnum: a declaration is a shape, not a layout.
 #[derive(Debug, Clone)]
-pub(in crate::frontend) struct GenericStruct { pub(in crate::frontend) name: String, pub(in crate::frontend) params: Vec<String>, pub(in crate::frontend) fields: Vec<(String, Payload)>, pub(in crate::frontend) file: String, pub(in crate::frontend) public: bool, pub(in crate::frontend) is_copy: bool}
+pub(in crate::frontend) struct GenericStruct {
+    pub(in crate::frontend) name: String,
+    pub(in crate::frontend) params: Vec<String>,
+    pub(in crate::frontend) fields: Vec<(String, Payload)>,
+    pub(in crate::frontend) file: String,
+    pub(in crate::frontend) public: bool,
+    pub(in crate::frontend) is_copy: bool,
+}
 
-pub(in crate::frontend) fn is_copy_type(ty: Type, structs: &[StructDef], enums: &[EnumDef]) -> bool {
+pub(in crate::frontend) fn is_copy_type(
+    ty: Type,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> bool {
     match ty {
         Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Unit => true,
         Type::Ptr(_) | Type::PtrMut(_) => true,
@@ -409,7 +616,10 @@ pub(in crate::frontend) fn is_copy_type(ty: Type, structs: &[StructDef], enums: 
     }
 }
 
-pub(in crate::frontend) fn is_owned_type(ty: Type, structs: &[StructDef], enums: &[EnumDef]) -> bool {
+pub(in crate::frontend) fn is_owned_type(
+    ty: Type,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> bool {
     ty.owned() && !is_copy_type(ty, structs, enums)
 }
-
