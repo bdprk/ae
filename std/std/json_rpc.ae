@@ -33,7 +33,13 @@ pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
 pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
     let field = json_member(doc, node, "id");
     if field < 0 { return -1; }
-    match parse_int(json_text(doc, field)) {
+    var raw = "";
+    if json_kind(doc, field) == 2 {
+        raw = json_number_text(doc, field);
+    } else {
+        raw = json_text(doc, field);
+    }
+    match parse_int(raw) {
         IntResult::Ok(value) => { return value; }
         IntResult::Err(_) => { return -1; }
     }
@@ -62,7 +68,13 @@ pub fn jsonrpc_error_code(doc: &JsonDoc, node: i64) -> i64 {
     if error < 0 { return 0; }
     let code = json_member(doc, error, "code");
     if code < 0 { return 0; }
-    match parse_int(json_text(doc, code)) {
+    var raw = "";
+    if json_kind(doc, code) == 2 {
+        raw = json_number_text(doc, code);
+    } else {
+        raw = json_text(doc, code);
+    }
+    match parse_int(raw) {
         IntResult::Ok(value) => { return value; }
         IntResult::Err(_) => { return 0; }
     }
