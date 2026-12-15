@@ -10,6 +10,9 @@ paste-start|true
 paste|hello
 world
 false
+4
+a|paste-start|paste:inline paste|b
+false
 clip
 false
 false

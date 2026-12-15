@@ -34,6 +34,11 @@ fn main() {
     print(key_event_key(&closed[0]) + "|" + key_event_text(&closed[0]));
     print(term_key_stream_is_pasting(&stream));
 
+    let combined = term_key_stream_feed(&mut stream, "a" + esc() + "[200~inline paste" + esc() + "[201~b");
+    print(len(combined));
+    print(key_event_key(&combined[0]) + "|" + key_event_key(&combined[1]) + "|" + key_event_key(&combined[2]) + ":" + key_event_text(&combined[2]) + "|" + key_event_key(&combined[3]));
+    print(term_key_stream_is_pasting(&stream));
+
     let response = esc() + "]52;c;" + base64_encode("clip") + to_string(7 as u32 as char);
     print(term_clipboard_parse(response));
 
