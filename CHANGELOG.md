@@ -8,14 +8,20 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 - `std/std/term_event.ae` adds structured terminal events: normalized
   CSI/SS3 keys with Ctrl/Alt/Shift flags, SGR mouse events, bracketed-paste
-  accumulation with a 1 MiB cap, resize polling, and OSC 52 clipboard
-  query/decoding.
+  accumulation with inline marker splitting and a 1 MiB cap, resize polling,
+  and OSC 52 clipboard query/decoding.
+- `std/std/json_rpc.ae` adds `jsonrpc_request_str_id` and `jsonrpc_id_text`
+  to support string and numeric JSON-RPC 2.0 request/response identifiers.
+- `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
+  timers, TCP sockets, child process stdout/stderr streams, and a shared
+  `Cancel` token.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   that POSTs JSON-RPC requests, accepts JSON or `text/event-stream` replies,
   carries `Mcp-Session-Id`, and covers initialize, `tools/list` and
   `tools/call`.
 - `std/std/log_file.ae` adds file-backed structured logging with level
-  filtering and one line appended per event.
+  filtering, size-based log rotation (`log_file_rotate_if_needed`,
+  `log_file_write_rotated`), and one line appended per event.
 - `std/std/time.ae` adds `monotonic_millis`, backed by a monotonic runtime
   clock, for deadlines and cancellation budgets.
 - `proc_wait_read` and `Child.wait_stdout`/`wait_stderr` wait for child-process
@@ -25,9 +31,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/io_cancel.ae` and `CancelWait` unify readiness waiting for process
   and TCP sources under `Ready`, `TimedOut`, `Cancelled` and `Closed`, with a
   cancellation token observed in 50 ms slices and monotonic deadlines.
-- `AE_BACKTRACE=1` prints a native stack trace on the pure C runtime failure
-  path, including worker-thread failures (`backtrace_symbols_fd` on POSIX,
-  `CaptureStackBackTrace` on Windows). The legacy backend does not emit it.
+- `AE_BACKTRACE=1` prints a native stack trace on both the pure C and legacy
+  C runtime failure paths, including worker-thread failures
+  (`backtrace_symbols_fd` on POSIX, `CaptureStackBackTrace` on Windows).
 - `std/std/plugin.ae` and the `plugin_open`/`plugin_call`/`plugin_close`
   builtins load native shared libraries, invoke an exported
   `const char *entry(const char *input)` function, copy the UTF-8 result into
