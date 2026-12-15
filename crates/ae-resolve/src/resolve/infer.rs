@@ -150,6 +150,9 @@ impl Walker<'_> {
             }
             ExpressionKind::ScalarCast { target, .. } => {
                 let name = self.module.source.get(target.clone())?.trim();
+                if let Some(trait_name) = name.strip_prefix("dyn ") {
+                    return Some(TypeSpelling::DynTrait { trait_name: trait_name.trim().to_owned() });
+                }
                 let scalar = crate::typecheck::Scalar::from_spelling(name)?;
                 matches!(
                     scalar,

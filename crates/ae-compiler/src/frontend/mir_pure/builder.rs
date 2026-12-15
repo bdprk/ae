@@ -164,6 +164,9 @@ pub(super) struct PureMirBuilder<'a> {
     pub(super) drop_fns: &'a BTreeMap<usize, (DefId, TyKind, String)>,
     pub(super) copy_structs: &'a BTreeSet<usize>,
     pub(super) copy_enums: &'a BTreeSet<usize>,
+    /// Vtable ids this body constructs; only those are carried into MIR so a
+    /// pruned program does not emit constructors nothing calls.
+    pub(super) dyn_vtables_used: BTreeSet<usize>,
     /// Shapes this function uses that the pure pipeline cannot lower yet;
     /// a non-empty list turns the whole lowering into an error (fail closed)
     /// instead of emitting ill-formed MIR.
@@ -251,6 +254,7 @@ impl<'a> PureMirBuilder<'a> {
             drop_fns,
             copy_structs,
             copy_enums,
+            dyn_vtables_used: BTreeSet::new(),
             unsupported: Vec::new(),
             pending_span: None,
         }

@@ -146,6 +146,9 @@ pub(super) fn eval_expr(
         | Expr::ToF64(..)
         | Expr::Binary(..) => scalars::eval_scalar_expr(env, expr, locals, caller_locals),
         Expr::ClosureLit(cid) => Ok(Val::Closure(*cid)),
+        Expr::DynCast(..) | Expr::DynCall(..) => {
+            Err(Flow::Trap("trait objects require the compiled backend; run without --interp".to_owned()))
+        }
         Expr::Call(fn_id, args, _) => invoke_call(env, *fn_id, args, locals, caller_locals),
         Expr::FnRef(fid, _) => Ok(Val::FnPtr(*fid)),
         Expr::FnCall(var_id, args, ..) => {

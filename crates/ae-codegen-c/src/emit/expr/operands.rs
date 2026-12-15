@@ -72,6 +72,7 @@ pub(in super::super) fn emit_operand(
                 Some(TyKind::Thread(_)) => Ok(format!("ae_thread_take(&{expr})")),
                 Some(TyKind::Guard) => Ok(format!("ae_guard_take(&{expr})")),
                 Some(TyKind::TaskScope) => Ok(format!("ae_task_scope_take(&{expr})")),
+                Some(TyKind::DynTrait(_)) => Ok(format!("ae_dyn_take(&{expr})")),
                 Some(other) if other.owned() => Err(CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
                     detail: format!("moving a {other:?} value is not supported yet"),

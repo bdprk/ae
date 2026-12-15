@@ -38,6 +38,17 @@ impl Parser<'_> {
             let sig = self.parse_callable_sig()?;
             return Ok(Type::Fn(sig));
         }
+        if matches!(self.current(), Kind::Ident(text) if text == "dyn") {
+            let offset = self.cursor.tokens[self.cursor.pos].offset;
+            self.cursor.pos += 1;
+            let trait_name = self.identifier()?;
+            let Some(&tid) = self.tables.generics.trait_names.get(&trait_name) else {
+                return Err(self.error_at(offset, &format!("unknown trait '{trait_name}' in 'dyn {trait_name}'")).with_code("E0301"));
+            };
+            let def = &self.tables.generics.traits[tid];
+            self.require_public("trait", &def.name.clone(), &def.file.clone(), def.public)?;
+            return Ok(Type::DynTrait(tid));
+        }
         let name = self.identifier()?;
         // Inside a generic instantiation a type parameter stands for the
         // argument the call site supplied; nothing must reach code generation

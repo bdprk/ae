@@ -310,6 +310,9 @@ impl ModuleTypes {
                 };
                 let _ = writeln!(out, "    {family}_release(&{accessor});");
             }
+            TyKind::DynTrait(_) => {
+                let _ = writeln!(out, "    ae_dyn_release(&{accessor});");
+            }
             _ => {}
         }
     }

@@ -155,7 +155,8 @@ Full grammar: `spec/grammar.md` §6.2. Examples: `-a * b` is `(-a) * b`;
   parameter is the receiver. A by-value receiver moves the value; a `&self`
   receiver auto-borrows it for the call and the caller keeps ownership; a
   `&mut self` receiver requires a `var` binding and exclusive access for the
-  call. There is no method table and no dynamic dispatch.
+  call. Ordinary calls have no method table; a call through `dyn Trait`
+  dispatches through the trait object's vtable (ADR-0263).
 - An associated function `Type::new(args)` has no receiver. `Enum::Variant(...)`
   is a variant construction, not a call.
 - A callable value (`fn(T) -> R`, a non-capturing closure, or a safe function

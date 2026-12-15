@@ -1,4 +1,5 @@
 use crate::frontend::*;
+use crate::frontend::context::{DynVtable, DynVtableMethod};
 
 impl Parser<'_> {
     // ---- traits and impls (ADR-47) ------------------------------------------
@@ -87,6 +88,7 @@ impl Parser<'_> {
         self.take(Kind::RBrace)?;
         let tid = self.tables.generics.traits.len();
         self.tables.generics.trait_names.insert(name.clone(), tid);
+        self.tables.ctx.register_trait_name(tid, name.clone());
         self.tables.generics.traits.push(TraitDef { name, methods, file: self.cursor.file.clone(), public });
         Ok(())
     }
@@ -147,6 +149,98 @@ impl Parser<'_> {
             )).with_code("E0207"));
         }
         Err(self.error_at(offset, &format!("unknown function '{method}'")).with_code("E0207"))
+    }
+
+    pub(in crate::frontend) fn register_dyn_vtable_for(
+        &mut self,
+        tid: usize,
+        concrete: Type,
+        offset: usize,
+    ) -> Result<usize, ae_span::Diagnostic> {
+        let Type::Struct(sid) = concrete else {
+            return Err(self.error_at(
+                offset,
+                &format!("'{}' cannot be coerced to a trait object; only struct types can back 'dyn'", concrete.name(self.tables.ctx)),
+            ).with_code("E0301"));
+        };
+        let trait_def = self.tables.generics.traits.get(tid).cloned()
+            .ok_or_else(|| self.error_at(offset, "unknown trait in trait-object coercion"))?;
+        let concrete_name = concrete.name(self.tables.ctx);
+        let mut methods = Vec::with_capacity(trait_def.methods.len());
+        for method in &trait_def.methods {
+            if method.receiver == ReceiverKind::ByValue {
+                return Err(self.error_at(
+                    offset,
+                    &format!(
+                        "trait '{}' is not object-safe: method '{}' takes 'self' by value; use '&self' or '&mut self'",
+                        trait_def.name, method.name,
+                    ),
+                ).with_code("E0301"));
+            }
+            let key = format!("{}#{}#{}", trait_def.name, method.name, concrete_name);
+            let signature = self.tables.functions.get(&key).cloned().ok_or_else(|| {
+                self.error_at(
+                    offset,
+                    &format!("no impl of trait '{}' for '{}'", trait_def.name, concrete_name),
+                ).with_code("E0301")
+            })?;
+            let expected_receiver = match method.receiver {
+                ReceiverKind::Shared => Type::StructRef(sid),
+                ReceiverKind::Mutable => Type::StructMut(sid),
+                ReceiverKind::ByValue => unreachable!("by-value receivers were rejected above"),
+            };
+            if signature.params.first() != Some(&expected_receiver) {
+                return Err(self.error_at(
+                    offset,
+                    &format!(
+                        "impl method '{}.{}' does not have the borrowed receiver required by its trait object",
+                        trait_def.name, method.name,
+                    ),
+                ).with_code("E0301"));
+            }
+            let mut params = Vec::with_capacity(method.params.len().saturating_sub(1));
+            for payload in method.params.iter().skip(1) {
+                let Payload::Concrete(param) = payload else {
+                    return Err(self.error_at(
+                        offset,
+                        &format!(
+                            "trait '{}' is not object-safe: method '{}' mentions T outside its receiver",
+                            trait_def.name, method.name,
+                        ),
+                    ).with_code("E0301"));
+                };
+                if matches!(param, Type::DynTrait(_) | Type::StrView | Type::VectorRef(_) | Type::StructRef(_) | Type::StructMut(_) | Type::MapRef(_) | Type::ArrayOf(..) | Type::Slice(_) | Type::SliceMut(_)) {
+                    return Err(self.error_at(
+                        offset,
+                        &format!(
+                            "trait '{}' is not object-safe: method '{}' uses a borrowed parameter type",
+                            trait_def.name, method.name,
+                        ),
+                    ).with_code("E0301"));
+                }
+                params.push(*param);
+            }
+            let Payload::Concrete(ret) = method.returns else {
+                return Err(self.error_at(
+                    offset,
+                    &format!(
+                        "trait '{}' is not object-safe: method '{}' returns T",
+                        trait_def.name, method.name,
+                    ),
+                ).with_code("E0301"));
+            };
+            methods.push(DynVtableMethod {
+                function_id: signature.id,
+                params,
+                ret,
+                receiver: method.receiver,
+            });
+        }
+        Ok(self.tables.ctx.register_dyn_vtable(DynVtable {
+            trait_id: tid,
+            concrete,
+            methods,
+        }))
     }
 
     // The same dispatch, but a miss is not an error: a method call first asks

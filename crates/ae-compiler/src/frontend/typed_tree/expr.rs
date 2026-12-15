@@ -51,7 +51,9 @@ pub(in crate::frontend) enum Expr { Number(i64), FloatLit(f64), ToF64(Box<Expr>,
     // element read through a slice parameter, and a sub-range of any of the
     // three (`&v[start..end]`, rung 3: start/end are i64 expressions).
     SliceOf(usize, Type, Type, usize, usize), SliceIndex(usize, Box<Expr>, usize, usize, Type),
-    SliceRange(usize, Type, Type, Box<Expr>, Box<Expr>, usize, usize) }
+    SliceRange(usize, Type, Type, Box<Expr>, Box<Expr>, usize, usize),
+    DynCast(Box<Expr>, usize, usize, usize),
+    DynCall(Box<Expr>, usize, usize, Vec<Argument>, Type, usize, usize) }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::frontend) enum IntMethodKind {

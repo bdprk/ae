@@ -46,6 +46,8 @@ pub enum TyKind {
     Fn(usize),
     Ptr(usize),
     PtrMut(usize),
+    /// An owned trait object: a heap-allocated value plus a vtable pointer.
+    DynTrait(usize),
     Thread(usize),
     Atomic,
     Shared(usize),
@@ -77,7 +79,7 @@ impl TyKind {
     /// slots, which may hold strings. A raw pointer is a plain value: copying
     /// it moves nothing, so it neither moves nor releases.
     pub fn owned(self) -> bool {
-        matches!(self, TyKind::String | TyKind::Vector(_) | TyKind::MapOf(_) | TyKind::Struct(_) | TyKind::Enum(..) | TyKind::Thread(_) | TyKind::Guard | TyKind::TaskScope)
+        matches!(self, TyKind::String | TyKind::Vector(_) | TyKind::MapOf(_) | TyKind::Struct(_) | TyKind::Enum(..) | TyKind::DynTrait(_) | TyKind::Thread(_) | TyKind::Guard | TyKind::TaskScope)
     }
 }
 

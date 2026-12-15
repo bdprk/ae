@@ -453,12 +453,13 @@ the resulting tree shape.
 
 The grammar deliberately does not include features the implementation does not
 have: tuples, `const` items, module blocks, `where` clauses, associated types,
-trait objects, default trait bodies, `if let`/`let else`/`while let`, match
-guards, or-patterns, range patterns, free-standing block expressions, `if`/
-`match` expressions, `?` in expression position, map literals, or map index
-reads. `i128`/`u128` remain aspirational in `spec/types.md` and are rejected by
-the current parser. `dyn Iterator` trait objects and a nominal `String` type
-are also not implemented; a concrete user struct implementing `Iterator` is a
-valid `for` source, and `Bytes` is a nominal standard-library struct over
-`Vec[u8]`, not a compiler type name (see `spec/iterators.md` and
-`spec/bytes.md`).
+default trait bodies, `if let`/`let else`/`while let`, match guards,
+or-patterns, range patterns, free-standing block expressions, `if`/`match`
+expressions, `?` in expression position, map literals, or map index reads.
+`i128`/`u128` remain aspirational in `spec/types.md` and are rejected by the
+current parser. `dyn Trait` trait objects are implemented for user traits
+(ADR-0263); `dyn Iterator` as a `for`-loop source is not part of the iterator
+protocol, and a nominal `String` type is not implemented. A concrete user
+struct implementing `Iterator` is a valid `for` source, and `Bytes` is a
+nominal standard-library struct over `Vec[u8]`, not a compiler type name (see
+`spec/iterators.md` and `spec/bytes.md`).

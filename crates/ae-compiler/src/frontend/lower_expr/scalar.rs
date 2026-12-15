@@ -169,6 +169,21 @@ impl<'a> Parser<'a> {
                 let (operand, from) = self.lower_scalar_body_expression(base, slots)?;
                 let name = self.cursor.source.get(target.clone())
                     .ok_or_else(|| self.error_at(target.start, "cannot read the cast's target type"))?;
+                if let Some(trait_name) = name.strip_prefix("dyn ") {
+                    let Some(&tid) = self.tables.generics.trait_names.get(trait_name) else {
+                        return Err(self.error_at(target.start, &format!("unknown trait '{trait_name}'")).with_code("E0301"));
+                    };
+                    let vtid = self.register_dyn_vtable_for(tid, from, target.start)?;
+                    if self.is_owned(from)
+                        && let Expr::Variable(slot, ..) = &operand
+                    {
+                        self.check_variable_move(*slot)?;
+                        self.legacy_borrow.moved.insert(*slot);
+                    }
+                    let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
+                    let token = self.cursor.tokens.get(end).ok_or_else(|| self.fail("expected the end of the trait-object cast"))?;
+                    return Ok((Expr::DynCast(Box::new(operand), vtid, token.line, token.column), Type::DynTrait(tid)));
+                }
                 let to = self.sig.subst.get(name).copied().or_else(|| super::types::scalar_type(name))
                     .ok_or_else(|| self.error_at(target.start, &format!("'{name}' is not a scalar type")))?;
                 if matches!(from, Type::Ptr(_) | Type::PtrMut(_)) && to == Type::Int(IntTy::Usize) {

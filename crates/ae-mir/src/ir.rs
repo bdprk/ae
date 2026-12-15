@@ -8,6 +8,32 @@ use std::collections::{BTreeMap, BTreeSet};
 use ae_span::Span;
 use ae_ty::{DefId, TyKind};
 
+/// How a trait-object vtable method receives its receiver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DynReceiver {
+    Shared,
+    Mutable,
+    ByValue,
+}
+
+/// One method slot in a trait-object vtable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynVtableMethodInfo {
+    pub function: DefId,
+    pub params: Vec<TyKind>,
+    pub ret: TyKind,
+    pub receiver: DynReceiver,
+}
+
+/// The vtable a `concrete as dyn Trait` coercion builds: the concrete struct
+/// and the impl methods that fill each trait method slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DynVtableInfo {
+    pub trait_id: usize,
+    pub concrete: TyKind,
+    pub methods: Vec<DynVtableMethodInfo>,
+}
+
 /// Index into [`Body::basic_blocks`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BasicBlockId(pub u32);
@@ -83,6 +109,9 @@ pub struct Body {
     /// runtime-built payload (FileInfo, CommandOutput) knows its layout
     /// without inferring it from field accesses.
     pub struct_layouts: BTreeMap<usize, Vec<TyKind>>,
+    /// Vtable id -> trait object layout, so a standalone backend can emit the
+    /// constructor, adapters and drop function for every coercion site.
+    pub dyn_vtables: BTreeMap<usize, DynVtableInfo>,
     /// A `#[no_mangle]` exposure (M2.12 U7): the body defines a symbol C code
     /// can call, so the backend emits it under this name with external
     /// linkage instead of the sanitized `ae_fn_*` form.
@@ -110,6 +139,7 @@ impl Body {
             slice_elems: BTreeMap::new(),
             map_types: BTreeMap::new(),
             struct_layouts: BTreeMap::new(),
+            dyn_vtables: BTreeMap::new(),
             exposure: None,
             span: None,
         }

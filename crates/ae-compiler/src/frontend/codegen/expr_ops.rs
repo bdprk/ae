@@ -31,7 +31,7 @@ pub(super) fn emit_variable_expr(
                 Type::Struct(_) | Type::Enum(_, _) => {}
                 // A thread handle or mutex guard is a plain handle: no runtime
                 // string/vec sentinel backstop here.
-                Type::Thread(_) | Type::Guard | Type::TaskScope => {}
+                Type::Thread(_) | Type::Guard | Type::TaskScope | Type::DynTrait(_) => {}
                 _ => {
                     let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("!v{id}.slots"), _ => format!("!v{id}.ptr") };
                     let message = match ty { Type::Vector(_) => "use of moved vector", Type::MapOf(_) => "use of moved map", _ => "use of moved string" };

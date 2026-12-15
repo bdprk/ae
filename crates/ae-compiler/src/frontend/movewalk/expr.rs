@@ -68,6 +68,19 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         }
         // A retag moves no value either.
         Expr::PtrCast(e, ..) | Expr::PtrDropInPlace(e, ..) | Expr::ScalarCast(e, ..) => walk_expr(e, moved),
+        Expr::DynCast(e, ..) => walk_moving_expr(e, moved),
+        Expr::DynCall(receiver, _, _, args, ..) => {
+            if let Some(violation) = walk_expr(receiver, moved) { return Some(violation); }
+            for arg in args {
+                match arg {
+                    Argument::Value(e) => { if let Some(violation) = walk_moving_expr(e, moved) { return Some(violation); } }
+                    Argument::View(e) => { if let Some(violation) = walk_expr(e, moved) { return Some(violation); } }
+                    Argument::Borrow(id, _) => { if let Some(violation) = moved.read(*id) { return Some(violation); } }
+                    Argument::FnPtr(..) => {}
+                }
+            }
+            None
+        }
         Expr::IntMethod(_, recv, arg, ..) => {
             if let Some(slot) = walk_expr(recv, moved) { return Some(slot); }
             if let Some(arg) = arg { return walk_expr(arg, moved); }

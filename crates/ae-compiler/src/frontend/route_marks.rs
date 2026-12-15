@@ -352,7 +352,9 @@ pub(super) fn visit_expression_tree(expression: &ae_syntax::expression::Expressi
         ExpressionKind::Group(inner) | ExpressionKind::Propagate(inner) | ExpressionKind::Prefix { operand: inner, .. } => {
             visit_expression_tree(inner, visit);
         }
-        ExpressionKind::PointerCast { base, .. } => visit_expression_tree(base, visit),
+        ExpressionKind::PointerCast { base, .. } | ExpressionKind::ScalarCast { base, .. } => {
+            visit_expression_tree(base, visit)
+        }
         ExpressionKind::Binary { left, right, .. } => {
             visit_expression_tree(left, visit);
             visit_expression_tree(right, visit);

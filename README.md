@@ -146,9 +146,11 @@ without a flag.
 - No formal safety proof yet; the borrow checker is calibrated against the
   accepted corpus but a machine-checked model is future work.
 - No async networking/reactor yet; `std/net` is the blocking TCP/UDP surface.
-- Traits are static dispatch only: no `dyn Trait` objects, associated types,
-  default bodies or `where` clauses. Trait methods do support `self`, `&self`
-  and `&mut self` receivers.
+- Trait bounds and concrete calls use static dispatch; `dyn Trait` trait
+  objects add checked dynamic dispatch through compiler-generated vtables
+  (ADR-0263). Associated types, default bodies and `where` clauses are not
+  implemented. Trait methods support `self`, `&self` and `&mut self`
+  receivers.
 - `Set[T]` and the vector-backed `Deque[T]` helpers are value-threaded: a
   generic struct field cannot yet own `vec[T]`, and `Set` elements ride the
   string-keyed map (i64 and string codecs only). The io writer surface has no

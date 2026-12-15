@@ -210,7 +210,17 @@ impl SpellingParser<'_> {
             }
             Kind::Ident(name) => {
                 self.cursor += 1;
-                self.named(name)
+                if name == "dyn" {
+                    match self.current().map(|token| token.kind.clone()) {
+                        Some(Kind::Ident(trait_name)) => {
+                            self.cursor += 1;
+                            TypeSpelling::DynTrait { trait_name }
+                        }
+                        _ => TypeSpelling::Unknown("dyn".to_owned()),
+                    }
+                } else {
+                    self.named(name)
+                }
             }
             Kind::LParen => {
                 self.cursor += 1;

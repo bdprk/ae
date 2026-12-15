@@ -54,6 +54,9 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     let (fn_names, def_map) = build_fn_name_map(bodies);
 
     let mut program = String::with_capacity(bodies.len() * 512 + 256);
+    if types.has_dyn_traits {
+        types.emit_dyn_prelude(&mut program);
+    }
     // Ownership helpers name the user drop functions, so the function name
     // map is built first; forward declarations for the bodies still follow
     // the typedefs.
@@ -69,6 +72,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     // Spawn entry trampolines call the lifted functions, so they follow the
     // forward declarations and precede the definitions.
     types.emit_task_entries(&mut program, &def_map)?;
+    types.emit_dyn_support(&mut program, &def_map)?;
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
         emit_fn_body(&mut program, body, c_name, &types, &def_map)?;

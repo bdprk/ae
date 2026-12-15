@@ -33,7 +33,7 @@ impl<'a> Parser<'a> {
         // body off the route: the guard is the one rejection path with no
         // statement to point at.
         let subst_supported = self.sig.subst.values().copied().all(|ty| {
-            scalar_type(ty) || matches!(ty, Type::String | Type::Enum(..) | Type::Vector(_) | Type::Fn(_))
+            scalar_type(ty) || matches!(ty, Type::String | Type::Enum(..) | Type::Vector(_) | Type::Fn(_) | Type::DynTrait(_))
                 || owned_plain_struct(ty, self.tables.structs)
                 || owned_field_struct(ty, self.tables.structs)
                 // A drop-carrying struct with plain fields as a substitution:
@@ -49,7 +49,7 @@ impl<'a> Parser<'a> {
         // A raw pointer is a copy-semantics value: returning one moves no
         // ownership and releases nothing, so any pointee routes (`*mut Node`
         // out of a builder, for instance).
-        let return_supported = scalar_type(self.sig.return_type) || matches!(self.sig.return_type, Type::Enum(..) | Type::String | Type::Fn(_) | Type::Ptr(_) | Type::PtrMut(_))
+        let return_supported = scalar_type(self.sig.return_type) || matches!(self.sig.return_type, Type::Enum(..) | Type::String | Type::Fn(_) | Type::Ptr(_) | Type::PtrMut(_) | Type::DynTrait(_))
             || matches!(self.sig.return_type, Type::Vector(_) | Type::MapOf(_))
             || matches!(self.sig.return_type, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool)
             || (matches!(self.sig.return_type, Type::Struct(_))
@@ -73,7 +73,7 @@ impl<'a> Parser<'a> {
             // value (a value capture, the FnOnce shape): the exit Frees
             // releases it unless the body moved it out, and the move checks
             // reject a second read after a move.
-            let ok = scalar_type(ty) || matches!(ty, Type::ArrayOf(..) | Type::Slice(_) | Type::SliceMut(_) | Type::StructRef(_) | Type::StructMut(_) | Type::VectorRef(_) | Type::Vector(_) | Type::MapOf(_) | Type::MapRef(_) | Type::Enum(..) | Type::Fn(_) | Type::Closure(_))
+            let ok = scalar_type(ty) || matches!(ty, Type::ArrayOf(..) | Type::Slice(_) | Type::SliceMut(_) | Type::StructRef(_) | Type::StructMut(_) | Type::VectorRef(_) | Type::Vector(_) | Type::MapOf(_) | Type::MapRef(_) | Type::Enum(..) | Type::Fn(_) | Type::Closure(_) | Type::DynTrait(_))
                 || matches!(ty, Type::String)
                 // A captured token cursor: the closure borrows the outer
                 // cursor (the capture form is the cursor itself), and the
@@ -258,7 +258,7 @@ impl<'a> Parser<'a> {
                     // type then answers `items[0].field` before the slot
                     // exists).
                     if let Some(ret @ (Type::Enum(..) | Type::Struct(_) | Type::Ptr(_) | Type::PtrMut(_)
-                        | Type::Vector(_)
+                        | Type::Vector(_) | Type::DynTrait(_)
                         | Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::Unit)) = self.chain_call_type(initializer, &local_structs)
                     {
                         local_structs.insert(name.clone(), ret);
@@ -358,7 +358,7 @@ impl<'a> Parser<'a> {
                     // enforces the `unsafe` block (so the pinned E0701 travels
                     // the same path).
                     && (scalar_type(signature.ret) || owned_plain_struct(signature.ret, self.tables.structs)
-                        || matches!(signature.ret, Type::String | Type::Enum(..) | Type::Vector(_) | Type::MapOf(_) | Type::Fn(_))
+                        || matches!(signature.ret, Type::String | Type::Enum(..) | Type::Vector(_) | Type::MapOf(_) | Type::Fn(_) | Type::DynTrait(_))
                         || matches!(signature.ret, Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool)
                         // A raw pointer of any pointee (`extern "C" fn
                         // ae_std_alloc(..) -> *mut i64`, or a builder
@@ -394,6 +394,7 @@ impl<'a> Parser<'a> {
                             // A function-typed parameter takes a closure
                             // literal or a function name (`Argument::FnPtr`).
                             | Type::Fn(_)
+                            | Type::DynTrait(_)
                             // A raw-pointer parameter (`extern "C" fn
                             // ae_std_free(block: *mut i64)`): a pointer is a
                             // copy-semantics handle, so the argument passes by
@@ -466,6 +467,7 @@ impl<'a> Parser<'a> {
                     // the deref arm re-checks the receiver is a pointer and
                     // its diagnostics stay authoritative.
                     return matches!(base.kind, ae_syntax::expression::ExpressionKind::Call { .. }
+                        | ae_syntax::expression::ExpressionKind::Index { .. }
                         | ae_syntax::expression::ExpressionKind::Group(_)
                         | ae_syntax::expression::ExpressionKind::Field { .. });
                 };
@@ -488,7 +490,14 @@ impl<'a> Parser<'a> {
                 if matches!(ty, Type::Ptr(_) | Type::PtrMut(_)) {
                     return matches!(name.as_str(), "deref" | "is_null" | "offset" | "byte_offset");
                 }
-                return matches!(ty, Type::Struct(_) | Type::StructMut(_) | Type::StructRef(_) | Type::Enum(..));
+                return matches!(
+                    ty,
+                    Type::Struct(_)
+                        | Type::StructMut(_)
+                        | Type::StructRef(_)
+                        | Type::Enum(..)
+                        | Type::DynTrait(_)
+                );
             }
             let Some(root) = field_chain_root(expression) else { return false };
             // A field store through an index (`v[i].x = ..`) has no lowering:

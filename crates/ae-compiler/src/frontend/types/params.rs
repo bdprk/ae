@@ -65,6 +65,7 @@ impl Parser<'_> {
         ty == Type::String
             || self.is_array_element_type(ty)
             || matches!(ty, Type::Vector(_) | Type::MapOf(_))
+            || matches!(ty, Type::DynTrait(_))
             || matches!(ty, Type::Struct(sid) if !self.tables.structs[sid].is_copy)
     }
 

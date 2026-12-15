@@ -1,6 +1,17 @@
 use crate::frontend::*;
 use super::{drop_owned_temp, emit_expr, null_moves, slice_type, vector_type, CodegenCtx, Emitted};
 
+/// A const pointer to storage of `c_elem`. For pointer elements the
+/// qualifier belongs on the pointer slot, not the pointee, so a trait-object
+/// element (`AeDynObj *`) keeps its pointee mutable.
+fn const_storage(c_elem: &str) -> String {
+    if c_elem.trim_end().ends_with('*') {
+        format!("{c_elem} const *")
+    } else {
+        format!("const {c_elem} *")
+    }
+}
+
 pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: bool, ctx: &CodegenCtx<'_>) -> Option<Emitted> {
     let emitted = match expr {
         Expr::VecLit(..) => emit_vec_lit_expr(expr, out, next, moving, ctx),
@@ -14,7 +25,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let i = emit_expr(index, out, next, false, ctx);
             let c_elem = c_output::c_type_field(*elem_ty, ctx);
             let ptr_recv = if *by_ref { format!("v{id}") } else { format!("&v{id}") };
-            let get = format!("(*((const {c_elem} *)ae_gvec_at({ptr_recv}, {}, {line}, {col})))", i.text);
+            let storage = const_storage(&c_elem);
+            let get = format!("(*(({storage})ae_gvec_at({ptr_recv}, {}, {line}, {col})))", i.text);
             Emitted { text: get, ty: *elem_ty, owned: false, moves: i.moves, materialized: true }
         }
         Expr::VecIndexOf(..) => emit_vec_index_of_expr(expr, out, next, moving, ctx),
@@ -43,7 +55,8 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
         Expr::SliceIndex(slot, index, line, col, elem) => {
             let i = emit_expr(index, out, next, false, ctx);
             let c_elem = c_output::c_type_field(*elem, ctx);
-            let get = format!("(*((const {c_elem} *)ae_slice_at(v{slot}, {}, {line}, {col})))", i.text);
+            let storage = const_storage(&c_elem);
+            let get = format!("(*(({storage})ae_slice_at(v{slot}, {}, {line}, {col})))", i.text);
             // A String element is a view into the slice's storage.
             let (text, ty) = if *elem == Type::String {
                 (format!("AE_VIEW({get})"), Type::StrView)
@@ -318,7 +331,8 @@ fn emit_vec_index_of_expr(
             format!("(*ae_strvec_get_const({ptr}, {}, {line}, {col}))", i.text)
         } else {
             let c_elem = c_output::c_type_field(*elem_ty, ctx);
-            format!("(*((const {c_elem} *)ae_gvec_at({ptr}, {}, {line}, {col})))", i.text)
+            let storage = const_storage(&c_elem);
+            format!("(*(({storage})ae_gvec_at({ptr}, {}, {line}, {col})))", i.text)
         };
         // A String element borrows the vector's bytes: the bound value
         // is a view (an owned-shape copy would double-release).

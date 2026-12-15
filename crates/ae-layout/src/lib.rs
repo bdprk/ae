@@ -371,6 +371,7 @@ pub fn layout_of(
         | TyKind::StructMut(_)
         | TyKind::VectorRef(_)
         | TyKind::MapRef(_)
+        | TyKind::DynTrait(_)
         | TyKind::Thread(_)
         | TyKind::Fn(_) => Ok(Layout {
             size: target.pointer_size(),

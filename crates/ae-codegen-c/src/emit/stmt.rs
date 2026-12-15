@@ -289,6 +289,9 @@ fn emit_drop(
         Some(TyKind::TaskScope) => {
             let _ = writeln!(out, "    ae_scope_release(&{place_expr});");
         }
+        Some(TyKind::DynTrait(_)) => {
+            let _ = writeln!(out, "    ae_dyn_release(&{place_expr});");
+        }
         Some(other) if other.owned() => {
             // Fail closed: a drop we cannot emit would silently leak.
             return Err(CodegenError::UnsupportedFeature {
