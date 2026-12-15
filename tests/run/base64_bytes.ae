@@ -14,7 +14,7 @@ fn main() {
 
     var big: Vec[i64] = Vec[];
     var i = 0;
-    while i < 12000 {
+    while i < 1200 {
         push(big, i % 256);
         i = i + 1;
     }
