@@ -344,6 +344,9 @@ impl<'a> TreePrinter<'a> {
                     PropagationTarget::ErrorContextFromString { target_ty, context, .. } => {
                         format!(" convert to {} with context '{}'", target_ty.name(self.ctx), context)
                     }
+                    PropagationTarget::FromFn { target_ty, fn_id, .. } => {
+                        format!(" convert to {} via fn#{fn_id}", target_ty.name(self.ctx))
+                    }
                 };
                 self.line(&format!("propagate {} ({}) -> {}{}{}{}", expr_text, oks, ty.name(self.ctx), conversion, bound, drops));
             }

@@ -6,6 +6,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added
 
+- `?` error propagation now supports custom error type conversions via
+  `TargetError::from(source_err) -> TargetError` (inherent or `From` trait
+  impl) across the pure, legacy, and interpreter backends, in addition to the
+  built-in `string -> ErrorContext` conversion.
 - `std/std/term_event.ae` adds structured terminal events: normalized
   CSI/SS3 keys with Ctrl/Alt/Shift flags, SGR mouse events, bracketed-paste
   accumulation with inline marker splitting and a 1 MiB cap, resize polling,

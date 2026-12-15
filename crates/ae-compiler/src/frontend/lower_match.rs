@@ -59,26 +59,36 @@ impl<'a> Parser<'a> {
             } else {
                 let source_error = def.variants[1].1[0];
                 let target_error = target_def.variants[1].1[0];
-                match (source_error, target_error) {
-                    (Type::String, Type::Struct(sid)) if self.is_error_context_struct(sid) => {
-                        let context = if self.sig.fn_name.is_empty() {
-                            "propagation".to_owned()
-                        } else {
-                            self.sig.fn_name.clone()
-                        };
-                        PropagationTarget::ErrorContextFromString {
-                            target_ty,
-                            target_error,
-                            struct_id: sid,
-                            context,
-                        }
+                if let Some(fn_id) = self.find_from_converter(source_error, target_error) {
+                    PropagationTarget::FromFn {
+                        target_ty,
+                        target_error,
+                        source_error,
+                        fn_id,
                     }
-                    _ => {
-                        return Err(self.fail(&format!(
-                            "'?' cannot convert error type {} into {}; return the same error type or convert it before propagating",
-                            source_error.name(self.tables.ctx),
-                            target_error.name(self.tables.ctx)
-                        )).with_code("E0210"));
+                } else {
+                    match (source_error, target_error) {
+                        (Type::String, Type::Struct(sid)) if self.is_error_context_struct(sid) => {
+                            let context = if self.sig.fn_name.is_empty() {
+                                "propagation".to_owned()
+                            } else {
+                                self.sig.fn_name.clone()
+                            };
+                            PropagationTarget::ErrorContextFromString {
+                                target_ty,
+                                target_error,
+                                struct_id: sid,
+                                context,
+                            }
+                        }
+                        _ => {
+                            return Err(self.fail(&format!(
+                                "'?' cannot convert error type {} into {}; return the same error type or define `{}::from`",
+                                source_error.name(self.tables.ctx),
+                                target_error.name(self.tables.ctx),
+                                target_error.name(self.tables.ctx)
+                            )).with_code("E0210"));
+                        }
                     }
                 }
             }
@@ -97,6 +107,32 @@ impl<'a> Parser<'a> {
         };
         let bound_ty = bound.map(|(_, ty)| ty);
         Ok((Statement::Propagate(value, ty, fields, bound, self.live_owned(), target), bound_ty))
+    }
+
+    fn find_from_converter(&self, source_error: Type, target_error: Type) -> Option<usize> {
+        let target_name: &str = match target_error {
+            Type::Struct(sid) => self.tables.structs[sid].name.as_str(),
+            Type::Enum(_, eid) => self.tables.enums[eid].name,
+            _ => return None,
+        };
+        let key = format!("{target_name}#from");
+        if let Some(def) = self.tables.generics.inherent.get(&key)
+            && def.receiver.is_none()
+            && def.signature.params.len() == 1
+            && def.signature.params[0] == source_error
+            && def.signature.ret == target_error
+        {
+            return Some(def.signature.id);
+        }
+        let trait_key = format!("From#from#{target_name}");
+        if let Some(sig) = self.tables.functions.get(&trait_key)
+            && sig.params.len() == 1
+            && sig.params[0] == source_error
+            && sig.ret == target_error
+        {
+            return Some(sig.id);
+        }
+        None
     }
 
     fn is_error_context_struct(&self, sid: usize) -> bool {

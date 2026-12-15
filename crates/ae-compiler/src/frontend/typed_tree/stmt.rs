@@ -129,6 +129,7 @@ impl PartialMoves {
 pub(in crate::frontend) enum PropagationTarget {
     Same,
     ErrorContextFromString { target_ty: Type, target_error: Type, struct_id: usize, context: String },
+    FromFn { target_ty: Type, target_error: Type, source_error: Type, fn_id: usize },
 }
 
 #[derive(Debug, Clone)]
