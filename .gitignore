@@ -30,3 +30,9 @@ bench/results/*/summary.json
 # `examples/word_frequency.ae` writes this next to the working directory and
 # removes it on a successful run; a refused or interrupted run leaves it.
 /ae_word_freq_poem.txt
+
+# local agent scratch, editor state and deployment caches; process records
+# belong to the external archive, not the source tree
+/.local/
+/.zcode/
+/.wrangler/

@@ -28,14 +28,15 @@ pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
     return message + "}";
 }
 
-/// The `id` of a response message as an integer, or -1 when absent. A
-/// string id reads as 0 (this client sends integer ids and treats a text
-/// id as a protocol mismatch).
+/// The `id` of a response message, or -1 when absent.
 #[stable]
 pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
     let field = json_member(doc, node, "id");
     if field < 0 { return -1; }
-    return json_number(doc, field) as i64;
+    match parse_int(json_text(doc, field)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
 }
 
 /// Whether the message carries an `error` member.

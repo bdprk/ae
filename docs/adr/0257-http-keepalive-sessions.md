@@ -19,7 +19,7 @@ socket back for the next request.
 |---|---|---|---|
 | A. Session struct owning the socket handle and a pull buffer | One connection for many requests; exact framing under the session's control | Re-implements the framing loop (about 300 lines) | none |
 | B. Reuse `HttpBody` across requests | No duplicate framing | `HttpBody` owns the stream and closes TLS on drop; moving the socket out of it is unsafe across the Drop impl | refactor of http_stream and its callers |
-| C. A generic connection pool keyed by host:port | Automatic reuse for all callers | Needs a process-wide map, eviction, and thread-safety rules; premature for a single-threaded CLI | none |
+| C. A caller-owned pool keyed by host:port | Automatic reuse without a process-wide map; eviction is explicit | Callers share one pool value; concurrent use needs one pool per thread | none |
 
 ## Decision
 
@@ -37,6 +37,23 @@ response head and a pull buffer. The API is:
 - `http_session_read` yields body pieces; `http_session_read_all` buffers and
   then applies the shared `Content-Encoding` decoder.
 - `http_session_close` releases the handle; `Drop` does the same.
+- `http_session_adopt` restores a detached handle with its key, and
+  `http_session_detach` moves the handle out without closing it; both exist
+  for the pool.
+
+`std/net/http_pool.ae` adds the caller-owned Option C layer:
+
+- `http_pool_new(max_idle)` bounds the idle set; `http_pool_acquire` matches
+  `host`, `port` and TLS, detaching the oldest matching slot, and opens a new
+  connection when none matches.
+- `http_pool_release` parks a detached reusable handle; a full pool closes and
+  reuses slot 0. Non-reusable sessions never enter the pool.
+- `http_pool_request` combines acquire, request, body read and release, and
+  retries one failed request on a fresh connection so a server-side keep-alive
+  timeout does not surface as a caller error.
+- Slots are parallel key/handle arrays: clearing a slot writes zero into its
+  handle instead of removing an element, so owned strings and sockets never
+  move between slots.
 
 Reads use `tcp_recv_timeout` (a 30-second wait turns into a framing error) or
 `tls_recv` for TLS. Header lookup reuses `encoding_is` from the content
@@ -53,11 +70,16 @@ comparison rule.
   same connection.
 - The run was on the eva server with `ae run` against the Python server on
   127.0.0.1.
+- `tests/run/http_pool.ae` makes two requests through one pool. The local
+  server accepts one connection, serves both requests on it, and prints `2`;
+  the client prints `200 one true 1 200 two true 1 2 0`.
 
 ## Consequences
 
 - Callers that make more than one request to a host use `http_session_*`;
   one-shot helpers keep their current shape.
+- Callers that want automatic reuse hold one `HttpPool`; the pool is a value,
+  not a global, so its lifetime and thread affinity are explicit.
 - A session is single-threaded by construction (the handle and buffer are
   mutable state); concurrent requests need separate sessions.
 - A close-delimited response (no length, no chunking, HTTP/1.0) ends the

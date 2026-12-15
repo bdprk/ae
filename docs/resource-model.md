@@ -1,6 +1,6 @@
 # Resource Model (Formal Specification)
 
-This document is the **specification** for ownership and deallocation: it describes what the current implementation actually guarantees, where checks are performed, and which properties are not yet guaranteed. Any behavior inconsistent with this document is a defect; for any property marked "not guaranteed," the implementation must not imply its existence in documentation or external communications. See [ADR-5/6/8](decisions.md) for design motivations.
+This document is the **specification** for ownership and deallocation: it describes what the current implementation actually guarantees, where checks are performed, and which properties are not yet guaranteed. Any behavior inconsistent with this document is a defect; for any property marked "not guaranteed," the implementation must not imply its existence in documentation or external communications. See ADR-5/6/8 (archived) for design motivations.
 
 ## 1. Classification of Values
 
@@ -73,12 +73,12 @@ Deallocation of owned values is **deterministic and idempotent** (handles are cl
 
 - Runtime errors (out-of-bounds, overflow, division-by-zero, use-after-move, allocation failure, UTF-8 boundaries) uniformly trigger `ae_fail`: prints `ae:line:col: message` and exits with status code 1.
 - **Termination does not guarantee cleanup**: There is no destructor stack unwinding; buffers not deallocated upon process exit are reclaimed by the OS. This is consistent with §4.5 "Abnormal termination does not guarantee cleanup" and is the cost of "not introducing unwind."
-- Allocation failure is terminal, except for built-ins that return values (e.g., `try_*` returns `Err("out of memory")`); see [ADR-16](decisions.md).
-- There are no `panic`/`catch`/destructors, nor recoverable runtime errors: recoverable errors must be expressed via `Result`-shaped enum values ([ADR-11](decisions.md)).
+- Allocation failure is terminal, except for built-ins that return values (e.g., `try_*` returns `Err("out of memory")`); see ADR-16 (archived).
+- There are no `panic`/`catch`/destructors, nor recoverable runtime errors: recoverable errors must be expressed via `Result`-shaped enum values (ADR-11, archived).
 
 ## 7. Concurrency and `unsafe`
 
-The concurrency surface is implemented (`spawn`/`wait`, channels, atomic cells, shared boxes, mutex guards, scoped tasks and the worker pool). The thread-boundary ground rules are fixed by [ADR-0214](adr/0214-threaded-execution-ground-rules.md): a thread boundary accepts **owned data only** — views (`StrView`), borrows (`VecRef`/`StructRef`/`StructMut`), and raw pointers are rejected at the `spawn` call site, reusing the existing escape proof that a borrow never outlives its frame; strings, vectors, enums, structs, and own-capturing closures move. 1.0 has no implied `Send`/`Sync` bound: thread safety is checked by the owned-value move. The allocator budget is exact under concurrency via atomics, and a substituted allocator must be thread-safe by contract. Unsafe pointer crossings carry the spec/unsafe.md 2.4 promise.
+The concurrency surface is implemented (`spawn`/`wait`, channels, atomic cells, shared boxes, mutex guards, scoped tasks and the worker pool). The thread-boundary ground rules are fixed by ADR-0214 (archived): a thread boundary accepts **owned data only** — views (`StrView`), borrows (`VecRef`/`StructRef`/`StructMut`), and raw pointers are rejected at the `spawn` call site, reusing the existing escape proof that a borrow never outlives its frame; strings, vectors, enums, structs, and own-capturing closures move. 1.0 has no implied `Send`/`Sync` bound: thread safety is checked by the owned-value move. The allocator budget is exact under concurrency via atomics, and a substituted allocator must be thread-safe by contract. Unsafe pointer crossings carry the spec/unsafe.md 2.4 promise.
 
 `unsafe` exists since M2.12 (`spec/unsafe.md`, ADR-0207): `unsafe {}` blocks, `unsafe fn`, raw pointers, `extern "C"` declarations/exposures, and `#[repr(C)]`. The boundary does not weaken this model — it sits beside it:
 
@@ -92,7 +92,7 @@ The concurrency surface is implemented (`spawn`/`wait`, channels, atomic cells, 
 - No cross-function lifetime checking: `&string` parameters cannot be stored, so escaping is syntactically impossible, but the compiler does not "prove" this; it relies on the prohibition against storing borrows in variables or return values.
 - No alias analysis: A single string may have multiple views, all read-only; as long as a view exists, writes to the base variable are prohibited, but views are not mutually exclusive.
 - No general field-granular partial moves: ADR-0250 supports owned-leaf moves out of local struct trees with no Drop impl at any level — `let s = p.field;`, nested `let s = a.b.c;`, and the return-position forms `return p.field;` / `return a.b.c;`. Only the moved leaf is forfeited, disjoint Copy fields stay readable, and further owned leaves may be moved one at a time; a return-position move transfers the leaf to the caller and releases the source's remaining fields at return. The vector rung allows `let x = v[i];` to move an owned element (string, nested vector or owned struct) out of a local vector: the vector keeps its length and every other element, the moved slot is zeroed so the vector's release does not double-free it, and a Copy element remains a copy/read. A vector with a moved element cannot itself be moved as a whole; reading or moving a moved constant index is rejected, and a dynamic index cannot be proven disjoint after an element move. Borrowed receivers, fields of borrowed or `&mut` receivers, and any struct level with a Drop impl remain rejected. Pinned by `tests/run/partial_field_move.ae`, `partial_multi_owned.ae`, `partial_sequential_fields.ae`, `partial_return_field.ae`, `partial_nested_field.ae` and `partial_vector_element.ae` on legacy, `--pure` and `--interp`.
-- No loop fixed-point iteration: As an alternative, **the loop body must not move owned values declared outside the loop**, unless they are re-initialized before the end of the loop body. This rule eliminates the entire class of "reading a moved value in the second iteration" errors, at the cost of rejecting some actually safe patterns (e.g., moves at the end of a loop body). Diagnostics point to the loop keyword; see [ADR-20](decisions.md).
+- No loop fixed-point iteration: As an alternative, **the loop body must not move owned values declared outside the loop**, unless they are re-initialized before the end of the loop body. This rule eliminates the entire class of "reading a moved value in the second iteration" errors, at the cost of rejecting some actually safe patterns (e.g., moves at the end of a loop body). Diagnostics point to the loop keyword; see ADR-20 (archived).
 - No runtime sentinels for structs/enums; the move set at branch merges is a conservative union (a move on any path is treated as a move).
 - Deallocation order is the order of declaration, not reverse order; therefore, **do not** rely on deallocation order across variables (currently, all deallocations are independent).
 - Memory safety currently relies on: compile-time move/borrow checking + runtime handle sentinels + leak testing via allocation counts. These are all covered by tests but **do not constitute** a formal proof.
@@ -108,4 +108,5 @@ When adding any feature involving values to the language, answer each of the fol
 5. Do new builtins drop temporary owned values when consuming or borrowing them (`drop_owned_temp`)?
 6. Do failure paths (including allocation failure) leave no dangling handles, just like success paths?
 7. Is the block count for leak verification (`scripts/verify_generated_c.py --leak`) still equal to the baseline?
-8. Have the documentation files (this document and `current-language.md`) been
+8. Have this document and the owning `spec/` chapter been updated, with a
+   conformance case when the rule is observable?

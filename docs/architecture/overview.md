@@ -70,9 +70,9 @@ position mapping, and an RFC 8259 JSON parser/serializer). The compiler's
 
 1. **One concept, one module.** A file answers one question. When a second
    unrelated responsibility appears, create a directory module and move it.
-2. **Small files.** A hand-written Rust file stays under roughly 1,000 lines.
-   Generated tables and C runtime text are the exceptions, and they live in
-   data files, not in a Rust string literal.
+2. **Small files.** A hand-written Rust file stays under the 750-line ceiling
+   in `scripts/arch_lint.py`. Generated tables and C runtime text are the
+   exceptions, and they live in data files, not in a Rust string literal.
 3. **Directory modules over monoliths.** `foo/mod.rs` composes `foo/*.rs`;
    `mod.rs` contains wiring and the public surface, not algorithms.
 4. **Explicit data flow.** State is passed as a value or owned by an explicit
@@ -156,7 +156,7 @@ Before a structural change lands:
 - The new module has one reason to change.
 - The old duplicated path is gone; no compatibility shim was added without a
   named 1.x removal.
-- `python scripts/arch_lint.py --check` is green (no forbidden crate edges, no new >1,000-line files, no monolith ratchet regressions, no `thread_local!`/`static mut`).
+- `python scripts/arch_lint.py --check` is green (no forbidden crate edges, no files over the 750-line ceiling, no monolith ratchet regressions, no `thread_local!`/`static mut`).
 - `cargo check --workspace --locked` is clean.
 - The narrowest fixture or integration test that covers the behavior is green.
 - The change does not add a public item to the stable surface.
