@@ -121,6 +121,10 @@ changes that keep observable behavior identical.
   preset `*Result` enums remain the stable shape-compatible aliases for the
   `Result[payload, string]` family. `?` propagates a result to the enclosing
   function and releases live locals exactly once on the error path.
+- `?` requires matching `Ok` payloads. The error side may be the same type or
+  convert `Result[T, string]` into `Result[T, ErrorContext]`; the conversion
+  stores code 0, the original error text as `message`, and the current function
+  name as `context`. Other error-type differences remain compile errors.
 - A `match` over an enum is exhaustive; a non-exhaustive match is a compile
   error naming the uncovered variant.
 
@@ -139,6 +143,32 @@ Adding a new std item is not breaking. A module marked `unstable` or `internal`
 in the review is not part of the promise and may change or move. `Box`/`Rc`,
 the HTTP application layer, CSV/JSON/regex helpers and the prototype
 `std/core` files are explicitly outside the 1.0 stable set.
+
+### 3.1 Additive runtime and host surfaces
+
+The following additions keep existing stable signatures unchanged:
+
+- `std/std/term_event.ae` parses keys, mouse reports, bracketed paste, resize
+  transitions and OSC 52 clipboard responses.
+- `std/std/mcp_http.ae` is a request/response MCP Streamable HTTP client with
+  JSON or buffered SSE replies; TLS transport requires the pure C backend.
+- `std/std/log_file.ae` appends structured log lines to a caller-supplied file.
+- `std/std/io_cancel.ae` and `CancelWait` unify process/TCP readiness outcomes;
+  TLS and HTTP streaming expose their cancel-aware waits separately. Deadline
+  arithmetic uses a monotonic clock.
+- `AE_BACKTRACE=1` adds crash diagnostics on stderr for the pure C backend,
+  including worker-thread failures, and does not alter exit status or normal
+  output. The legacy backend does not implement it.
+
+The native plugin host is available through `std/std/plugin.ae`, `plugin_open`,
+`plugin_call` and `plugin_close`. Its external ABI is
+`const char *entry(const char *input)`; each export is selected by the
+`plugin_call` symbol argument. Plugin loading and calls trap on failure, cap a
+result at 16 MiB, and run in-process without isolation. The ABI is not a stable
+cross-compiler object interface beyond the C string signature. The host
+serializes plugin table changes so a close cannot unload a library while a call
+is in flight. The interpreter has no native loader, so the surface is limited
+to the compiled C backends. The three `plugin_*` builtin names are reserved.
 
 ## 4. Package format and CLI
 
