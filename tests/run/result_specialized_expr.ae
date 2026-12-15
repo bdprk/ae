@@ -1,0 +1,24 @@
+use "std/core/error.ae";
+
+fn inner(x: i64) -> Result[i64, string] {
+    if x < 0 {
+        return Result[i64, string]::Err("negative");
+    }
+    return Result[i64, string]::Ok(x);
+}
+
+fn outer(x: i64) -> Result[i64, ErrorContext] {
+    let v = inner(x)?;
+    return Result[i64, ErrorContext]::Ok(v + 1);
+}
+
+fn main() {
+    match outer(4) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(error_format(&e)); }
+    }
+    match outer(-1) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(error_format(&e)); }
+    }
+}
