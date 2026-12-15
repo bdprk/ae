@@ -6,6 +6,35 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Added
 
+- `std/std/term_event.ae` adds structured terminal events: normalized
+  CSI/SS3 keys with Ctrl/Alt/Shift flags, SGR mouse events, bracketed-paste
+  accumulation with a 1 MiB cap, resize polling, and OSC 52 clipboard
+  query/decoding.
+- `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
+  that POSTs JSON-RPC requests, accepts JSON or `text/event-stream` replies,
+  carries `Mcp-Session-Id`, and covers initialize, `tools/list` and
+  `tools/call`.
+- `std/std/log_file.ae` adds file-backed structured logging with level
+  filtering and one line appended per event.
+- `std/std/time.ae` adds `monotonic_millis`, backed by a monotonic runtime
+  clock, for deadlines and cancellation budgets.
+- `proc_wait_read` and `Child.wait_stdout`/`wait_stderr` wait for child-process
+  stdout or stderr readiness without consuming bytes; POSIX child sessions use
+  a monotonic timeout budget, and the cancellation variants return a
+  `CancelWait`.
+- `std/std/io_cancel.ae` and `CancelWait` unify readiness waiting for process
+  and TCP sources under `Ready`, `TimedOut`, `Cancelled` and `Closed`, with a
+  cancellation token observed in 50 ms slices and monotonic deadlines.
+- `AE_BACKTRACE=1` prints a native stack trace on the pure C runtime failure
+  path, including worker-thread failures (`backtrace_symbols_fd` on POSIX,
+  `CaptureStackBackTrace` on Windows). The legacy backend does not emit it.
+- `std/std/plugin.ae` and the `plugin_open`/`plugin_call`/`plugin_close`
+  builtins load native shared libraries, invoke an exported
+  `const char *entry(const char *input)` function, copy the UTF-8 result into
+  an ae string, and unload on `Plugin.close` or `Drop`. The host allows 32
+  loaded libraries, caps each result at 16 MiB, and serializes table changes
+  so a close cannot unload a library while a call is in flight. The compiled
+  C backends provide this surface; the interpreter has no native loader.
 - `dyn Trait` trait objects: `value as dyn Trait`, trait-object parameters,
   returns and `Vec[dyn Trait]` elements, with dynamic dispatch for `self`,
   `&self` and `&mut self` methods on both the legacy and pure backends.
@@ -70,6 +99,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Changed
 
+- `?` now converts `Err(string)` from `Result[T, string]` into
+  `Result[T, ErrorContext]` when the enclosing function returns the latter.
+  The converted context carries code 0, the original error text as `message`,
+  and the current function name as `context` (`Type::method` for an inherent
+  impl, `Trait::method` for a trait impl); all other error-type differences
+  remain compile errors.
 - `lines` treats `\r\n` as one line break and leaves the trailing `\r` out of
   the line, so text files read on Windows split into the same lines as on
   Linux. `split(s, "\n")` still returns the raw bytes when exact endings are
@@ -83,6 +118,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- JSON-RPC responses with numeric `id` or `error.code` members now read the
+  original number lexeme instead of returning the `-1`/`0` fallback.
 - `std/core/csv` `split_line`/`format_field` no longer trap on non-ASCII
   text: bytes are copied one UTF-8 character at a time instead of one byte.
 - `std/core/json` `escape`/`quote` no longer trap on non-ASCII text; UTF-8

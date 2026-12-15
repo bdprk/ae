@@ -390,6 +390,12 @@ Propagation    = Expression "?" ;                  (* statement tail only *)
   empty parameter list; `||` otherwise remains logical-or.
 - `?` is folded into the expression only at the tail of a statement binding or
   call statement; it cannot appear inside a larger expression or in `main`.
+  The grammar adds no conversion production: semantic lowering propagates a
+  matching result type directly, or converts `Result[T, string]` to
+  `Result[T, ErrorContext]` when the enclosing function returns the latter.
+  That conversion fills `code = 0`, `message` from the source error, and
+  `context` from the current function name (`Type::method` for an inherent
+  impl method, `Trait::method` for a trait impl).
 - `c_size_of[T]()`, `c_align_of[T]()`, and `c_offset_of[T]("field")` are
   bracketed call targets: an identifier followed by a type-argument list and
   `(`. The same bracket syntax also spells generic calls (`identity[i64](41)`)
@@ -463,3 +469,19 @@ protocol, and a nominal `String` type is not implemented. A concrete user
 struct implementing `Iterator` is a valid `for` source, and `Bytes` is a
 nominal standard-library struct over `Vec[u8]`, not a compiler type name (see
 `spec/iterators.md` and `spec/bytes.md`).
+
+## 9. Library and native boundaries
+
+The following surfaces use the existing grammar and add no productions:
+
+- Terminal events are parsed by `std/std/term_event.ae` from ordinary `string`
+  reads; raw mode and terminal mode-control sequences remain runtime calls.
+- MCP Streamable HTTP is a standard-library client over the existing network
+  and JSON surfaces.
+- Cancellable waits pass an `atomic` token and return the `CancelWait` enum;
+  there is no cancellation syntax.
+- The native plugin host uses the C ABI entry
+  `const char *entry(const char *input)` behind `plugin_open`,
+  `plugin_call` and `plugin_close`. `plugin_call` selects the exported symbol
+  and exchanges one UTF-8 string in and one out. The language boundary is the
+  existing `extern "C"` pointer surface, not a new grammar form.

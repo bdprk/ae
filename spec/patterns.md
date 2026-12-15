@@ -58,8 +58,8 @@ Propagation requires one of two variant shapes, with fixed variant names and ord
 - `{ Some(T), None }` — the predefined `Option[T]` and custom enums of the same shape.
 
 - `let x = call()?;` binds the success payload (success variants must have exactly one payload); `call()?;` as a bare statement releases the payload and continues — it is the language's only expression-statement form and **must** end with `?`.
-- On the failure path, all still-alive owned variables in the current function are released first, then the result value is returned to the caller.
-- Propagation requires the enclosing function to return the **same** enum type; one function propagates one family only (crossing `DirResult` and `StatusResult` needs a `match` at the boundary); `?` cannot be used in `main`.
+- On the failure path, all still-alive owned variables in the current function are released first, then the result value is returned to the caller. When the enclosing function returns `Result[T, ErrorContext]` and the propagated value is `Result[T, string]`, the error string is converted to `ErrorContext { code: 0, message: <text>, context: <current function name> }`.
+- The enclosing result must have the same `Ok` payload types. The error type must match exactly or use the `string -> ErrorContext` conversion above; other differences (including crossing `DirResult` and `StatusResult`) need a `match` at the boundary. `?` cannot be used in `main`.
 - `?` is a statement, not an expression — it cannot appear inside a larger expression. [R:patterns.propagation]
 
 ## 6. Diagnostics Summary
@@ -79,12 +79,13 @@ Exhaustiveness, duplicate arms, unknown variants, wrong subject shape, and unrea
 | P7 | `break` inside a `match` inside a loop | Exits the loop, not the `match` |
 | P8 | Generic enum matched via `Option::Some(v)` for both `Option[string]` and `Option[i64]` | Both compile; binding type follows the subject |
 | P9 | Custom enum shaped `{ Ok(T), Err(MyErr) }` used with `?` | Propagates like a predefined result |
-| P10 | `?` crossing result families in one function | Rejected (one family per function) |
+| P10 | `?` crossing result shapes with different `Ok` payloads in one function | Rejected |
 | P11 | Enum used after being moved into a call | Rejected E0102 |
 | P12 | Scope exit / early return releases the current variant's payloads (leak check) | `--leak` clean |
 | P13 | Wildcard `_` arm and payload `_` across all 4 backends | Runs; catch-all and ignored payloads behave identically |
 | P14 | Nested enum destructuring (concrete and generic, e.g. `Holder::Full(Option::Some(v))`) | Runs across all 4 backends |
 | P15 | Missing nested sub-variant, arm after `_`, or redundant `_` | Rejected (exhaustiveness / unreachable / redundant) |
 | P16 | Directly-bound non-Copy enum payload (`Outer::Wrap(inner)`) moved/returned vs matched | Move/return rejected (`while it is borrowed`); nested `match inner` runs |
+| P17 | `Result[i64, string]` propagated by a function returning `Result[i64, ErrorContext]` | Runs; code 0 and the current function name are attached |
 
-See `tests/run/enum_methods.ae`, `tests/run/enum_generic_impls.ae`, `tests/run/pattern_matching_p25.ae`, `tests/pattern_matching_p25.rs`, `examples/enums.ae`, `examples/enum_methods.ae`, `examples/option_propagate.ae`, and the corresponding `ui` snapshots (`tests/ui/pattern_after_wildcard.ae`, `tests/ui/pattern_nested_non_exhaustive.ae`, `tests/ui/pattern_wildcard_redundant.ae`).
+See `tests/run/enum_methods.ae`, `tests/run/enum_generic_impls.ae`, `tests/run/pattern_matching_p25.ae`, `tests/run/result_error_chain.ae`, `tests/pattern_matching_p25.rs`, `examples/enums.ae`, `examples/enum_methods.ae`, `examples/option_propagate.ae`, and the corresponding `ui` snapshots (`tests/ui/pattern_after_wildcard.ae`, `tests/ui/pattern_nested_non_exhaustive.ae`, `tests/ui/pattern_wildcard_redundant.ae`).

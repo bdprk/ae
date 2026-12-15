@@ -68,3 +68,19 @@ When resolving `expr.method(args...)`:
    - `Trait` is defined in the current crate/module, OR
    - `Type` is defined in the current crate/module.
 2. Overlapping implementations for the same type are rejected at compile-time. [R:methods.traits-coherence]
+
+## 4. Native and Std Extension Boundaries
+
+- A `dyn Trait` value is an in-program value. Its vtable layout, drop thunk and
+  mangled method names are compiler output, not an external ABI. Another
+  compiler version or a native library cannot populate that vtable by
+  contract.
+- The native plugin host (ADR-0268) crosses a separate C ABI:
+  `plugin_open`, `plugin_call` and `plugin_close` around
+  `const char *entry(const char *input)`. `plugin_call` selects an exported
+  symbol by name. It neither consumes nor produces ae trait objects; the
+  exchange is UTF-8 text and the host copies the result before returning.
+- Terminal events, MCP Streamable HTTP and cancellable I/O waits are ordinary
+  std functions and enums. They do not add trait bounds, receivers or method
+  resolution rules: callers invoke named functions such as `term_key_event`,
+  `mcp_http_send` and `io_wait_tcp` directly.

@@ -289,15 +289,18 @@ A call argument may borrow a place instead of moving or copying it:
 ## 12. Propagation (`?`)
 
 - `let x = call()?;` and `call()?;` are the two statement forms. The operand
-  must be a result-shaped enum: `{ Ok(T), Err(string) }` or
+  must be a result-shaped enum: `{ Ok(T), Err(E) }` or
   `{ Some(T), None }` (the nine preset families and shape-compatible custom
   enums count).
 - On success, the `let` form binds the single success payload; the bare form
   releases the payload and continues. On failure, every live owned local is
   released exactly once, then the result value is returned to the caller.
-- The enclosing function must return the same enum type; one function
-  propagates one family only. `?` is rejected in `main` (there is no caller to
-  return to) and cannot be used inside a larger expression.
+- The enclosing result must have the same `Ok` payload types. Its error type
+  must match exactly, or `Result[T, string]` may convert to
+  `Result[T, ErrorContext]` with code 0, the source message, and the current
+  function name as `context`. Other error conversions need an explicit
+  `match`. `?` is rejected in `main` (there is no caller to return to) and
+  cannot be used inside a larger expression.
 - A bare call statement without `?` is rejected unless the call is a statement
   builtin or returns unit.
 
