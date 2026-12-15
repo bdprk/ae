@@ -132,12 +132,15 @@ fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> boo
                 IntResult::Ok(x) => {
                     match parse_int(fields[2]) {
                         IntResult::Ok(y) => {
-                            let parsed = mouse_event(button, x, y, final == "m");
-                            event.key = parsed.key;
-                            event.kind = parsed.kind;
-                            event.button = parsed.button;
-                            event.x = parsed.x;
-                            event.y = parsed.y;
+                            if final == "m" {
+                                event.key = "mouse-release";
+                            } else {
+                                event.key = "mouse";
+                            }
+                            event.kind = "mouse";
+                            event.button = button;
+                            event.x = x;
+                            event.y = y;
                             return true;
                         }
                         IntResult::Err(_) => { return false; }
@@ -245,40 +248,62 @@ pub fn term_key_stream_new() -> KeyStream {
 #[stable]
 pub fn term_key_stream_feed(stream: &mut KeyStream, raw: &string) -> Vec[KeyEvent] {
     var events: Vec[KeyEvent] = Vec[];
-    if !stream.pasting {
-        let event = term_key_event(raw);
-        push(events, event);
-        if events[len(events) - 1].key == "paste-start" {
-            stream.pasting = true;
-            stream.paste_text = "";
-            stream.paste_overflow = false;
-        }
-        return events;
-    }
+    let marker_start = to_string(27 as u32 as char) + "[200~";
     let marker_end = to_string(27 as u32 as char) + "[201~";
-    if raw == marker_end {
-        stream.pasting = false;
-        push(events, key_event("paste", slice(stream.paste_text, 0, len(stream.paste_text)), "paste", false, false, false));
-        stream.paste_text = "";
+    let total = len(raw);
+    if total == 0 && !stream.pasting {
+        let ev = term_key_event(raw);
+        push(events, ev);
         return events;
     }
-    let merged = slice(stream.paste_text, 0, len(stream.paste_text)) + raw;
-    match find(merged, marker_end) {
-        IntResult::Ok(at) => {
-            let text = slice(merged, 0, at);
-            stream.pasting = false;
-            push(events, key_event("paste", text, "paste", false, false, false));
-            let rest_start = at + len(marker_end);
-            if rest_start < len(merged) {
-                push(events, term_key_event(slice(merged, rest_start, len(merged))));
+    var pos = 0;
+    while pos < total {
+        let chunk = slice(raw, pos, total);
+        if !stream.pasting {
+            match find(chunk, marker_start) {
+                IntResult::Ok(at) => {
+                    if at > 0 {
+                        let before_ev = term_key_event(slice(chunk, 0, at));
+                        push(events, before_ev);
+                    }
+                    let start_ev = key_event("paste-start", "", "paste", false, false, false);
+                    push(events, start_ev);
+                    stream.pasting = true;
+                    stream.paste_text = "";
+                    stream.paste_overflow = false;
+                    pos = pos + at + len(marker_start);
+                }
+                IntResult::Err(_) => {
+                    let ev = term_key_event(chunk);
+                    push(events, ev);
+                    pos = total;
+                }
             }
-            stream.paste_text = "";
-        }
-        IntResult::Err(_) => {
-            if len(merged) <= 1048576 {
-                stream.paste_text = merged;
-            } else {
-                stream.paste_overflow = true;
+        } else {
+            let prev_len = len(stream.paste_text);
+            let merged = slice(stream.paste_text, 0, prev_len) + chunk;
+            match find(merged, marker_end) {
+                IntResult::Ok(at) => {
+                    let text = slice(merged, 0, at);
+                    stream.pasting = false;
+                    let paste_ev = key_event("paste", text, "paste", false, false, false);
+                    push(events, paste_ev);
+                    stream.paste_text = "";
+                    let consumed = at + len(marker_end) - prev_len;
+                    if consumed > 0 {
+                        pos = pos + consumed;
+                    } else {
+                        pos = total;
+                    }
+                }
+                IntResult::Err(_) => {
+                    if len(merged) <= 1048576 {
+                        stream.paste_text = slice(merged, 0, len(merged));
+                    } else {
+                        stream.paste_overflow = true;
+                    }
+                    pos = total;
+                }
             }
         }
     }
