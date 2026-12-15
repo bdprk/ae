@@ -27,4 +27,12 @@ fn main() {
     let bad_doc = json_parse(bad_res);
     assert(bad_doc.ok);
     print(jsonrpc_error_code(&bad_doc, bad_doc.root));
+
+    let call_req = jsonrpc_request_str_id("call-7", "tools/call", "{\"name\":\"echo\",\"arguments\":{\"x\":1}}");
+    let call_doc = json_parse(call_req);
+    assert(call_doc.ok);
+    print(mcp_server_call_name(&call_doc, call_doc.root));
+    let call_res = mcp_server_tool_text_reply(&call_doc, call_doc.root, "hello tool", false);
+    print(contains(call_res, "\"type\":\"text\",\"text\":\"hello tool\""));
+    print(contains(call_res, "\"isError\":false"));
 }
