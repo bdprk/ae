@@ -54,3 +54,28 @@ pub fn jsonrpc_error_message(doc: &JsonDoc, node: i64) -> string {
     if message < 0 { return ""; }
     return json_text(doc, message);
 }
+
+/// The `error.code` integer, or 0 when absent.
+#[stable]
+pub fn jsonrpc_error_code(doc: &JsonDoc, node: i64) -> i64 {
+    let error = json_member(doc, node, "error");
+    if error < 0 { return 0; }
+    let code = json_member(doc, error, "code");
+    if code < 0 { return 0; }
+    match parse_int(json_text(doc, code)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+}
+
+/// The `result` node, or -1 when absent.
+#[stable]
+pub fn jsonrpc_result_node(doc: &JsonDoc, node: i64) -> i64 {
+    return json_member(doc, node, "result");
+}
+
+/// Whether `node` is a response carrying either `result` or `error`.
+#[stable]
+pub fn jsonrpc_is_response(doc: &JsonDoc, node: i64) -> bool {
+    return json_member(doc, node, "result") >= 0 || json_member(doc, node, "error") >= 0;
+}
