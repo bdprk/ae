@@ -1,0 +1,82 @@
+use "../../std/std/event_loop.ae";
+use "../../std/std/json_rpc.ae";
+use "../../std/std/log.ae";
+use "../../std/std/log_file.ae";
+use "../../std/std/proc.ae";
+use "../../std/std/sync/cancel.ae";
+use "../../std/std/term_event.ae";
+use "../../std/std/fs.ae";
+use "../../std/core/json_value.ae";
+
+trait Tool {
+    fn name(&self) -> string;
+    fn run(&self, arg: string) -> string;
+}
+
+struct EchoTool {}
+impl Tool for EchoTool {
+    fn name(&self) -> string { return "echo"; }
+    fn run(&self, arg: string) -> string { return "echo:" + arg; }
+}
+
+struct ToolErr { code: i64, msg: string }
+struct AgentErr { summary: string }
+impl AgentErr {
+    pub fn from(e: ToolErr) -> AgentErr {
+        return AgentErr { summary: "tool#" + to_string(e.code) + ":" + e.msg };
+    }
+}
+
+fn check_tool(ok: bool) -> Result[string, ToolErr] {
+    if !ok { return Result::Err(ToolErr { code: 12, msg: "denied" }); }
+    return Result::Ok("allowed");
+}
+
+fn dispatch_checked(ok: bool) -> Result[string, AgentErr] {
+    let status = check_tool(ok)?;
+    return Result::Ok(status);
+}
+
+fn main() {
+    // 1. dyn Trait heterogeneous tool registry
+    var tools: Vec[dyn Tool] = Vec[];
+    push(tools, EchoTool {} as dyn Tool);
+    print(tools[0].name() + "|" + tools[0].run("ping"));
+
+    // 2. ? + From error chain
+    match dispatch_checked(false) {
+        Result::Ok(s) => { print(s); }
+        Result::Err(e) => { print(e.summary); }
+    }
+
+    // 3. Bidirectional JSON-RPC 2.0 with string id
+    let req = jsonrpc_request_str_id("call-1", "tools/call", "{\"name\":\"echo\"}");
+    let doc = json_parse(req);
+    assert(doc.ok);
+    print(jsonrpc_method(&doc, doc.root) + "|" + jsonrpc_id_text(&doc, doc.root));
+
+    // 4. Terminal inline bracketed paste
+    let esc1 = to_string(27 as u32 as char);
+    let esc2 = to_string(27 as u32 as char);
+    var ks = term_key_stream_new();
+    let evs = term_key_stream_feed(&mut ks, esc1 + "[200~fix bug" + esc2 + "[201~");
+    print(key_event_key(&evs[1]) + "|" + key_event_text(&evs[1]));
+
+    // 5. Event loop multiplexing child process + timer + cancel
+    let tok = cancel_new();
+    var el = event_loop_new();
+    var child = proc_start("printf 'ok'; sleep 0.2");
+    event_loop_add_proc(&mut el, 1, child.handle_for_cancel(), 1);
+    let ev = event_loop_poll(&mut el, tok, 500);
+    print(loop_event_name(ev.kind) + "|" + to_string(ev.id));
+    let _out = child.stdout(64);
+    let _rc = child.finish();
+
+    // 6. Rotated structured log file
+    let lp = "pi_agent_core_test.log";
+    let _c0 = remove(lp);
+    let _c1 = remove("pi_agent_core_test.log.1");
+    print(log_file_write_rotated(lp, 1024, 2, LogLevel::Info, LogLevel::Info, "agent", "ready"));
+    let _d0 = remove(lp);
+    let _d1 = remove("pi_agent_core_test.log.1");
+}
