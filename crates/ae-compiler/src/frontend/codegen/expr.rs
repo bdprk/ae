@@ -2,6 +2,13 @@ use crate::frontend::*;
 use super::expr_ops::{emit_binary_expr, emit_int_method_expr, emit_scalar_cast_expr, emit_spawn_expr, emit_string_concat_expr, emit_variable_expr};
 use super::{c_float_literal, expr_builtins, expr_containers, expr_io, null_moves, CodegenCtx, Emitted};
 
+fn forwarded_borrow_argument(expr: &Expr) -> Option<String> {
+    match expr {
+        Expr::Variable(id, Type::StructRef(_) | Type::StructMut(_) | Type::VectorRef(_), ..) => Some(format!("v{id}")),
+        _ => None,
+    }
+}
+
 fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut String, next: &mut usize, ctx: &CodegenCtx<'_>) -> Emitted {
     let mut moves = Vec::new();
     // A read-only argument only borrows its value, so a temporary
@@ -17,6 +24,9 @@ fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut S
     let mut handle_temps: Vec<String> = Vec::new();
     let arguments = args.iter().filter_map(|arg| match arg {
         Argument::Value(e) => {
+            if let Some(text) = forwarded_borrow_argument(e) {
+                return Some(text);
+            }
             let t = emit_expr(e, out, next, true, ctx);
             moves.extend(t.moves);
             if matches!(t.ty, Type::Mutex) {
@@ -78,6 +88,10 @@ fn emit_dyn_call(
     for arg in args {
         let text = match arg {
             Argument::Value(e) => {
+                if let Some(text) = forwarded_borrow_argument(e) {
+                    parts.push(text);
+                    continue;
+                }
                 let t = emit_expr(e, out, next, true, ctx);
                 moves.extend(t.moves);
                 if t.ty == Type::Unit { None } else { Some(t.text) }
