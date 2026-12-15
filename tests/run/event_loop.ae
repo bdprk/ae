@@ -24,6 +24,8 @@ fn main() {
 
     event_loop_add_timer(&mut el, 99, 5000);
     print(event_loop_active_timers(&el));
+    let ev_once = event_loop_poll_once(&mut el, token);
+    print(loop_event_name(ev_once.kind) + "|" + to_string(ev_once.id));
     event_loop_clear_timers(&mut el);
     print(event_loop_active_timers(&el));
 

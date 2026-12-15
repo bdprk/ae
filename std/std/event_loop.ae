@@ -127,6 +127,11 @@ pub fn loop_event_name(kind: LoopEventKind) -> string {
 }
 
 #[stable]
+pub fn event_loop_poll_once(el: &mut EventLoop, token: atomic) -> LoopEvent {
+    return event_loop_poll(el, token, 0);
+}
+
+#[stable]
 pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> LoopEvent {
     var budget = timeout_ms;
     if budget < 0 { budget = 0; }
