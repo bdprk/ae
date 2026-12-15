@@ -10,6 +10,8 @@
 // The transport (TLS + HTTP body streaming) is separate: a caller reads
 // bytes, decodes them as UTF-8 text and passes each piece to `sse_feed`.
 
+use "../core/json_value.ae";
+
 pub struct SseEvent {
     event: string,
     data: string,
@@ -165,4 +167,16 @@ fn sse_take(parser: &mut SseParser) -> SseEvent {
     parser.event = "";
     parser.data = "";
     return event;
+}
+
+/// Whether the event carries the standard LLM streaming `[DONE]` sentinel.
+#[stable]
+pub fn sse_is_done(ev: &SseEvent) -> bool {
+    return trim(ev.data) == "[DONE]";
+}
+
+/// Parse the event's `data` payload as a JSON document.
+#[stable]
+pub fn sse_event_json(ev: &SseEvent) -> JsonDoc {
+    return json_parse(ev.data);
 }

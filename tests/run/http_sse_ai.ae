@@ -1,0 +1,16 @@
+use "../../std/std/http_sse.ae";
+use "../../std/core/json_value.ae";
+
+fn main() {
+    var parser = sse_new();
+    let e1 = sse_feed(&mut parser, "data: {\"delta\":\"hel");
+    print(len(e1));
+    let e2 = sse_feed(&mut parser, "lo\"}\n\ndata: [DONE]\n\n");
+    print(len(e2));
+    let doc = sse_event_json(&e2[0]);
+    assert(doc.ok);
+    let delta = json_member(&doc, doc.root, "delta");
+    print(json_text(&doc, delta));
+    print(sse_is_done(&e2[0]));
+    print(sse_is_done(&e2[1]));
+}
