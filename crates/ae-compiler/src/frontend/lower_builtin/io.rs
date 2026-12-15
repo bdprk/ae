@@ -121,12 +121,14 @@ impl<'a> Parser<'a> {
                         Expr::PathParent(Box::new(path), line, column)
                     }, Type::String))
                 }
-                "try_read_file" | "try_list_dir" | "try_file_info" | "env" => {
+                "try_read_file" | "try_list_dir" | "try_file_info" | "try_read_link" | "try_real_path" | "env" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let (ty, message) = match name {
                         "try_read_file" => (self.prelude_type("ReadResult"), "try_read_file expects a string path"),
                         "try_list_dir" => (self.prelude_type("DirResult"), "try_list_dir expects a string path"),
                         "try_file_info" => (self.prelude_type("FileResult"), "try_file_info expects a string path"),
+                        "try_read_link" => (self.prelude_type("ReadResult"), "try_read_link expects a string path"),
+                        "try_real_path" => (self.prelude_type("ReadResult"), "try_real_path expects a string path"),
                         _ => (self.prelude_type("ReadResult"), "env expects a string variable name"),
                     };
                     let (operand, operand_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
@@ -139,6 +141,8 @@ impl<'a> Parser<'a> {
                         "try_read_file" => Expr::TryReadFile(Box::new(operand), ty, line, column),
                         "try_list_dir" => Expr::TryListDir(Box::new(operand), ty, line, column),
                         "try_file_info" => Expr::TryFileInfo(Box::new(operand), ty, line, column),
+                        "try_read_link" => Expr::TryReadLink(Box::new(operand), ty, line, column),
+                        "try_real_path" => Expr::TryRealPath(Box::new(operand), ty, line, column),
                         _ => Expr::Env(Box::new(operand), ty, line, column),
                     }, ty))
                 }
@@ -181,6 +185,22 @@ impl<'a> Parser<'a> {
                     } else {
                         Expr::TryRenamePath(Box::new(from), Box::new(to), ty, line, column)
                     }, ty))
+                }
+                "try_symlink" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 2)?;
+                    let ty = self.prelude_type("StatusResult");
+                    let (target, target_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(target_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("try_symlink expects a string target"));
+                    }
+                    let (link, link_ty) = self.lower_scalar_body_expression(&arguments[1], slots)?;
+                    if !matches!(link_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[1].range.end);
+                        return Err(self.fail("try_symlink expects a string link path"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::TrySymlink(Box::new(target), Box::new(link), ty, line, column), ty))
                 }
                 "try_remove_file" | "try_remove_dir" | "try_create_dir" | "set_cwd" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;

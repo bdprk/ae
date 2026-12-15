@@ -1,0 +1,53 @@
+// std/std/fs_lock.ae
+// Advisory whole-file locks.
+//
+// The runtime's `lock_file` opens the path once per lock, so two locks on the
+// same file conflict even inside one process. `lock_exclusive`/`lock_shared`
+// block until the lock is granted; the `try_` forms return an unheld handle
+// instead. `FileLock` releases at scope exit.
+
+pub struct FileLock {
+    handle: i64,
+}
+
+/// Take an exclusive (writer) lock, blocking until it is granted.
+#[stable]
+pub fn lock_exclusive(path: &string) -> FileLock {
+    return FileLock { handle: lock_file(path, true, true) };
+}
+
+/// Take a shared (reader) lock, blocking until it is granted.
+#[stable]
+pub fn lock_shared(path: &string) -> FileLock {
+    return FileLock { handle: lock_file(path, false, true) };
+}
+
+/// Take an exclusive lock only if it is free right now.
+#[stable]
+pub fn try_lock_exclusive(path: &string) -> FileLock {
+    return FileLock { handle: lock_file(path, true, false) };
+}
+
+impl FileLock {
+    /// Whether the lock was granted.
+    pub fn held(&self) -> bool {
+        return self.handle != 0;
+    }
+    /// Release the lock now; a later drop is a no-op. Returns true when a
+    /// held lock was released.
+    pub fn release(&mut self) -> bool {
+        if self.handle == 0 { return false; }
+        let released = unlock_file(self.handle);
+        self.handle = 0;
+        return released != 0;
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            let _released = unlock_file(self.handle);
+            self.handle = 0;
+        }
+    }
+}

@@ -12,7 +12,7 @@ pub mod statement;
 use ae_span::{Diagnostic, SourceFile};
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
-    Ident(String), Number(i64), Float(f64), Text(String), Char(char), Fn, Let, Var, Mut, Print, If, Else, While, For, In, Return, Break, Continue, Assert, True, False, Use,
+    Ident(String), Number(i64), Float(f64), Text(String), Char(char), Fn, Let, Var, Mut, Print, If, Else, While, Loop, For, In, Return, Break, Continue, Assert, True, False, Use,
     EqEq, NotEq, Less, LessEq, Greater, GreaterEq, And, Or, Bang, Pipe,
     LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Colon, Arrow, Amp, Semi, Equal, Plus, Minus, Star, Slash, Percent, Caret, Shl, Shr, PlusEqual, MinusEqual, StarEqual, SlashEqual, PercentEqual, Dot, DotDot, Struct,
     Enum, Match, ColonColon, FatArrow, Question, Trait, Impl, Unsafe, Const, As, Extern, Hash, Eof,
@@ -66,7 +66,7 @@ pub(crate) fn kind_name(kind: &Kind) -> &'static str {
     match kind {
         Kind::Ident(_) => "Ident", Kind::Number(_) => "Number", Kind::Float(_) => "Float", Kind::Text(_) => "Text", Kind::Char(_) => "Char",
         Kind::Fn => "Fn", Kind::Let => "Let", Kind::Var => "Var", Kind::Mut => "Mut", Kind::Print => "Print",
-        Kind::If => "If", Kind::Else => "Else", Kind::While => "While", Kind::For => "For",
+        Kind::If => "If", Kind::Else => "Else", Kind::While => "While", Kind::Loop => "Loop", Kind::For => "For",
         Kind::In => "In", Kind::Return => "Return", Kind::Break => "Break", Kind::Continue => "Continue",
         Kind::Assert => "Assert", Kind::True => "True", Kind::False => "False", Kind::Use => "Use",
         Kind::Struct => "Struct", Kind::Enum => "Enum", Kind::Match => "Match",
@@ -351,7 +351,7 @@ fn lex_inner(source: &str, mut recovered: Option<&mut Vec<Diagnostic>>) -> Resul
             while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') { i += 1; }
             match &source[start..i] {
                 "fn" => Kind::Fn, "let" => Kind::Let, "var" => Kind::Var, "mut" => Kind::Mut, "print" => Kind::Print,
-                "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While, "return" => Kind::Return,
+                "if" => Kind::If, "else" => Kind::Else, "while" => Kind::While, "loop" => Kind::Loop, "return" => Kind::Return,
                 "for" => Kind::For, "in" => Kind::In,
                 "break" => Kind::Break, "continue" => Kind::Continue, "assert" => Kind::Assert,
                 "true" => Kind::True, "false" => Kind::False, "use" => Kind::Use, "struct" => Kind::Struct,

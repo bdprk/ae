@@ -55,6 +55,12 @@ When resolving `expr.method(args...)`:
 1. Check inherent methods on `Type` where receiver matches `Type`, `&Type`, `&mut Type`.
 2. Check in-scope trait methods for `Type`.
 3. Auto-borrow (`&` or `&mut`) is applied implicitly when calling methods expecting a reference. [R:methods.receiver-resolution]
+4. A field chain is a receiver place (ADR-0253): `o.child.finish()` lowers the
+   field read and passes the address of that place, so a `&mut self` method
+   writes through to the owner's field. The chain's root binding must be a
+   `var` local or a `&mut` parameter for a `&mut self` call; a `&T` parameter
+   or a `let` binding rejects it, and a by-value receiver on a field is not
+   supported (bind the field into a local first).
 
 ## 3. Coherence and Orphan Rules
 1. An `impl Trait for Type` block is allowed only if:

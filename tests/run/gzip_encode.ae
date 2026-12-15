@@ -1,0 +1,43 @@
+use "std/alloc/bytes.ae";
+use "std/std/deflate.ae";
+use "std/std/gzip.ae";
+
+fn main() {
+    let text = "hello gzip encoder hello gzip encoder\n";
+    let encoded = gzip_encode(text);
+    print(encoded.ok);
+    print(bytes_byte_at(&encoded.data, 0) == 31 && bytes_byte_at(&encoded.data, 1) == 139 && bytes_byte_at(&encoded.data, 2) == 8);
+    let decoded = inflate_gzip(&encoded.data, 4096);
+    assert(decoded.ok);
+    print(bytes_as_text(&decoded.data) == text);
+
+    let long_text = "the quick brown fox jumps over the lazy dog; the quick brown fox jumps over the lazy dog;\n";
+    let second = gzip_encode(long_text);
+    let second_decoded = inflate_gzip(&second.data, 4096);
+    assert(second_decoded.ok);
+    print(bytes_as_text(&second_decoded.data) == long_text);
+
+    var repetitive = "";
+    var r = 0;
+    while r < 100 {
+        repetitive += "abcd";
+        r = r + 1;
+    }
+    let packed = gzip_encode(repetitive);
+    let packed_decoded = inflate_gzip(&packed.data, 65536);
+    assert(packed_decoded.ok);
+    print(bytes_length(&packed.data) < len(repetitive));
+    print(bytes_as_text(&packed_decoded.data) == repetitive);
+
+    var large = "";
+    var n = 0;
+    while n < 512 {
+        large += "0123456789abcdef";
+        n = n + 1;
+    }
+    let large_packed = gzip_encode(large);
+    let large_decoded = inflate_gzip(&large_packed.data, 16384);
+    assert(large_decoded.ok);
+    print(bytes_length(&large_packed.data) < len(large));
+    print(bytes_as_text(&large_decoded.data) == large);
+}

@@ -172,6 +172,33 @@ pub(super) fn eval_io_os_expr(
                 Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
             }
         }
+        Expr::TryReadLink(path, ty, ..) => {
+            let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
+            match std::fs::read_link(&p) {
+                Ok(target) => result_value(env, ty, true, vec![Val::Str(target.to_string_lossy().to_string())]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
+            }
+        }
+        Expr::TryRealPath(path, ty, ..) => {
+            let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
+            match std::fs::canonicalize(&p) {
+                Ok(target) => result_value(env, ty, true, vec![Val::Str(target.to_string_lossy().to_string())]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
+            }
+        }
+        Expr::TrySymlink(target, link, ty, ..) => {
+            let t = path_operand(eval_expr(env, target, locals, caller_locals, false))?;
+            let l = path_operand(eval_expr(env, link, locals, caller_locals, false))?;
+            #[cfg(unix)]
+            let created = std::os::unix::fs::symlink(&t, &l);
+            #[cfg(windows)]
+            let created = std::os::windows::fs::symlink_file(&t, &l)
+                .or_else(|_| std::os::windows::fs::symlink_dir(&t, &l));
+            match created {
+                Ok(()) => result_value(env, ty, true, vec![]),
+                Err(error) => result_value(env, ty, false, vec![Val::Str(os_error_text(&error))]),
+            }
+        }
         Expr::TryRenamePath(from, to, ty, ..) => {
             let from = path_operand(eval_expr(env, from, locals, caller_locals, false))?;
             let to = path_operand(eval_expr(env, to, locals, caller_locals, false))?;

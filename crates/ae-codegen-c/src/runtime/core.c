@@ -1379,6 +1379,170 @@ static inline ae_status_result ae_try_copy_file_value(ae_str from, ae_str to) {
     if (failed) return ae_status_fail_value(ae_io_error());
     return ae_status_ok_value();
 }
+
+// Symbolic links as text: the target of a link, a canonical path, and link
+// creation. The POSIX calls work on the NUL-terminated copy; Windows reads the
+// reparse point the link is stored as.
+#ifdef _WIN32
+extern void *CreateFileW(const wchar_t *path, unsigned long access, unsigned long share, void *security, unsigned long disposition, unsigned long flags, void *template_file);
+extern int CloseHandle(void *handle);
+extern int DeviceIoControl(void *device, unsigned long code, void *in, unsigned long in_size, void *out, unsigned long out_size, unsigned long *returned, void *overlapped);
+extern unsigned long GetFinalPathNameByHandleW(void *handle, wchar_t *path, unsigned long capacity, unsigned long flags);
+extern unsigned char CreateSymbolicLinkW(const wchar_t *link, const wchar_t *target, unsigned long flags);
+extern unsigned long GetLastError(void);
+#endif
+
+static inline char *ae_path_narrow(ae_str path) {
+    char *narrow = (char *)ae_alloc_try((size_t)path.len + 1u);
+    if (!narrow) return NULL;
+    memcpy(narrow, path.ptr, (size_t)path.len);
+    narrow[path.len] = 0;
+    return narrow;
+}
+
+static inline ae_read_result ae_try_read_link_value(ae_str path) {
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+#ifndef _WIN32
+    char *narrow = ae_path_narrow(path);
+    if (!narrow) { out.error = ae_str_from_parts("out of memory", 13, false); return out; }
+    char buffer[4096];
+    const ssize_t length = readlink(narrow, buffer, sizeof buffer);
+    free(narrow);
+    if (length < 0) {
+        out.error = ae_io_error();
+        return out;
+    }
+    char *copy = ae_str_alloc((int64_t)length);
+    memcpy(copy, buffer, (size_t)length);
+    out.status = 0;
+    out.text = ae_str_from_parts(copy, (int64_t)length, true);
+    return out;
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) { out.error = ae_str_from_parts("invalid path", 12, false); return out; }
+    void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02200000ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
+    char buffer[8192];
+    unsigned long got = 0;
+    if (!DeviceIoControl(handle, 0x000900A4ul, NULL, 0, buffer, (unsigned long)sizeof buffer, &got, NULL)) {
+        CloseHandle(handle);
+        out.error = ae_io_error();
+        return out;
+    }
+    CloseHandle(handle);
+    unsigned long tag = 0;
+    memcpy(&tag, buffer, 4);
+    if (tag != 0xA000000Cu && tag != 0x80000003u) {
+        out.error = ae_str_from_parts("not a symbolic link", 19, false);
+        return out;
+    }
+    unsigned short sub_off = 0, sub_len = 0, print_off = 0, print_len = 0;
+    memcpy(&sub_off, buffer + 8, 2);
+    memcpy(&sub_len, buffer + 10, 2);
+    memcpy(&print_off, buffer + 12, 2);
+    memcpy(&print_len, buffer + 14, 2);
+    const size_t path_at = tag == 0xA000000Cu ? 20u : 16u;
+    const wchar_t *text = (const wchar_t *)(buffer + path_at);
+    const wchar_t *chosen = text + print_off / 2;
+    int chars = print_len / 2;
+    if (chars <= 0) {
+        chosen = text + sub_off / 2;
+        chars = sub_len / 2;
+    }
+    int bytes = WideCharToMultiByte(65001, 0, chosen, chars, NULL, 0, NULL, NULL);
+    if (bytes <= 0) { out.error = ae_io_error(); return out; }
+    char *narrow = ae_str_alloc(bytes);
+    WideCharToMultiByte(65001, 0, chosen, chars, narrow, bytes, NULL, NULL);
+    out.status = 0;
+    out.text = ae_str_from_parts(narrow, bytes, true);
+    return out;
+#endif
+}
+
+static inline ae_read_result ae_try_real_path_value(ae_str path) {
+    ae_read_result out;
+    out.status = 1;
+    out.text = ae_str_from_parts("", 0, false);
+    out.error = ae_str_from_parts("", 0, false);
+#ifndef _WIN32
+    char *narrow = ae_path_narrow(path);
+    if (!narrow) { out.error = ae_str_from_parts("out of memory", 13, false); return out; }
+    char *resolved = realpath(narrow, NULL);
+    free(narrow);
+    if (!resolved) {
+        out.error = ae_io_error();
+        return out;
+    }
+    const int64_t length = (int64_t)strlen(resolved);
+    char *copy = ae_str_alloc(length);
+    memcpy(copy, resolved, (size_t)length);
+    free(resolved);
+    out.status = 0;
+    out.text = ae_str_from_parts(copy, length, true);
+    return out;
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) { out.error = ae_str_from_parts("invalid path", 12, false); return out; }
+    void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02000000ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
+    wchar_t resolved[1024];
+    unsigned long length = GetFinalPathNameByHandleW(handle, resolved, 1024, 0);
+    CloseHandle(handle);
+    if (length == 0 || length >= 1024) { out.error = ae_io_error(); return out; }
+    unsigned long start = 0;
+    if (length >= 4 && resolved[0] == L'\\' && resolved[1] == L'\\' && resolved[2] == L'?' && resolved[3] == L'\\') start = 4;
+    int bytes = WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), NULL, 0, NULL, NULL);
+    if (bytes < 0) { out.error = ae_io_error(); return out; }
+    char *narrow = ae_str_alloc(bytes);
+    WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), narrow, bytes, NULL, NULL);
+    out.status = 0;
+    out.text = ae_str_from_parts(narrow, bytes, true);
+    return out;
+#endif
+}
+
+static inline ae_status_result ae_try_symlink_value(ae_str target, ae_str link) {
+#ifndef _WIN32
+    char *from = ae_path_narrow(target);
+    char *to = ae_path_narrow(link);
+    if (!from || !to) {
+        free(from);
+        free(to);
+        return ae_status_fail_value(ae_str_from_parts("out of memory", 13, false));
+    }
+    errno = 0;
+    const int status = symlink(from, to);
+    free(from);
+    free(to);
+    if (status != 0) return ae_status_fail_value(ae_io_error());
+    return ae_status_ok_value();
+#else
+    wchar_t *from = ae_path_wide(target);
+    wchar_t *to = ae_path_wide(link);
+    if (!from || !to) {
+        free(from);
+        free(to);
+        return ae_status_fail_value(ae_str_from_parts("invalid path", 12, false));
+    }
+    // ALLOW_UNPRIVILEGED_CREATE when the OS supports it; older systems refuse
+    // the flag instead of the link.
+    unsigned char created = CreateSymbolicLinkW(to, from, 0x2ul);
+    if (!created) created = CreateSymbolicLinkW(to, from, 0ul);
+    free(from);
+    free(to);
+    if (!created) {
+        if (GetLastError() == 1314ul) return ae_status_fail_value(ae_str_from_parts("symlink privilege not held", 26, false));
+        return ae_status_fail_value(ae_io_error());
+    }
+    return ae_status_ok_value();
+#endif
+}
+
 static inline ae_write_result ae_try_append_file_value(ae_str path, ae_str content) {
     // Appending reports the byte count like writing does: the language's
     // `try_append_file` returns a WriteResult, not a payload-less status.
@@ -3437,6 +3601,10 @@ static inline int64_t ae_net_tcp_os_recvfrom(ae_net_tcp_socket fd, char *data, i
 #define AE_TERM_UNUSED
 #endif
 #ifdef _WIN32
+extern int DeviceIoControl(void *device, unsigned long code, void *in, unsigned long in_size, void *out, unsigned long out_size, unsigned long *returned, void *overlapped);
+extern unsigned long GetFinalPathNameByHandleW(void *handle, wchar_t *path, unsigned long capacity, unsigned long flags);
+extern unsigned char CreateSymbolicLinkW(const wchar_t *link, const wchar_t *target, unsigned long flags);
+extern unsigned long GetLastError(void);
 extern void *GetStdHandle(unsigned long which);
 extern int GetConsoleMode(void *handle, unsigned long *mode);
 extern int SetConsoleMode(void *handle, unsigned long mode);
@@ -3448,6 +3616,7 @@ static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #else
 #include <termios.h>
 #include <sys/select.h>
+#include <sys/ioctl.h>
 static struct termios ae_term_saved_termios AE_TERM_UNUSED;
 static int ae_term_raw_active AE_TERM_UNUSED = 0;
 #endif
@@ -3504,6 +3673,55 @@ static inline int64_t ae_term_raw_off(size_t line, size_t column) {
     (void)tcsetattr(0, TCSANOW, &ae_term_saved_termios);
     ae_term_raw_active = 0;
     return 1;
+#endif
+}
+
+#ifdef _WIN32
+typedef struct ae_console_screen_buffer_info {
+    short size_x;
+    short size_y;
+    short cursor_x;
+    short cursor_y;
+    unsigned short attributes;
+    short left;
+    short top;
+    short right;
+    short bottom;
+    short max_x;
+    short max_y;
+} ae_console_screen_buffer_info;
+extern __declspec(dllimport) int GetConsoleScreenBufferInfo(void *handle, ae_console_screen_buffer_info *info);
+#endif
+
+static inline int64_t ae_term_cols(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    void *output = GetStdHandle(AE_TERM_STDOUT);
+    ae_console_screen_buffer_info info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    const int width = (int)info.right - (int)info.left + 1;
+    return width > 0 ? (int64_t)width : 0;
+#else
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) != 0) return 0;
+    return (int64_t)ws.ws_col;
+#endif
+}
+
+static inline int64_t ae_term_rows(size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifdef _WIN32
+    void *output = GetStdHandle(AE_TERM_STDOUT);
+    ae_console_screen_buffer_info info;
+    if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
+    const int height = (int)info.bottom - (int)info.top + 1;
+    return height > 0 ? (int64_t)height : 0;
+#else
+    struct winsize ws;
+    if (ioctl(1, TIOCGWINSZ, &ws) != 0) return 0;
+    return (int64_t)ws.ws_row;
 #endif
 }
 
@@ -3567,6 +3785,7 @@ typedef struct ae_proc_stream {
 
 typedef struct ae_proc_slot {
     int used;
+    int pty;
     pid_t pid;
     int stdin_fd;
     ae_proc_stream out;
@@ -3712,6 +3931,100 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
 #endif
 }
 
+static inline int64_t ae_proc_spawn_pty(ae_str command, size_t line, size_t column) {
+#ifndef _WIN32
+    int index = -1;
+    for (int i = 0; i < AE_PROC_MAX_SLOTS; i++) {
+        if (!ae_proc_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) ae_fail_at("proc_spawn_pty: too many running processes", line, column);
+    const int master = posix_openpt(O_RDWR | O_NOCTTY);
+    if (master < 0) ae_fail_at("proc_spawn_pty: cannot open a pty", line, column);
+    if (grantpt(master) != 0 || unlockpt(master) != 0) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: cannot grant the pty", line, column);
+    }
+    const char *slave_name = ptsname(master);
+    if (!slave_name) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: no slave name", line, column);
+    }
+    struct winsize size;
+    size.ws_row = 24;
+    size.ws_col = 80;
+    size.ws_xpixel = 0;
+    size.ws_ypixel = 0;
+    (void)ioctl(master, TIOCSWINSZ, &size);
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: fork failed", line, column);
+    }
+    if (pid == 0) {
+        (void)setsid();
+        const int slave = open(slave_name, O_RDWR);
+        if (slave < 0) _exit(127);
+        (void)ioctl(slave, TIOCSCTTY, 0);
+        (void)dup2(slave, 0);
+        (void)dup2(slave, 1);
+        (void)dup2(slave, 2);
+        if (slave > 2) close(slave);
+        close(master);
+        (void)setpgid(0, 0);
+        execl("/bin/sh", "sh", "-c", command.ptr, (char *)NULL);
+        _exit(127);
+    }
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    memset(slot, 0, sizeof *slot);
+    slot->used = 1;
+    slot->pid = pid;
+    slot->pty = 1;
+    slot->stdin_fd = -1;
+    slot->status = -1;
+    slot->out.fd = master;
+    slot->err.fd = -1;
+    slot->err.eof = 1;
+    if (mtx_init(&slot->out.lock, mtx_plain) != thrd_success || cnd_init(&slot->out.cond) != thrd_success
+        || mtx_init(&slot->err.lock, mtx_plain) != thrd_success || cnd_init(&slot->err.cond) != thrd_success) {
+        close(master);
+        (void)kill(-pid, SIGKILL);
+        memset(slot, 0, sizeof *slot);
+        ae_fail_at("proc_spawn_pty: cannot initialize the reader locks", line, column);
+    }
+    slot->out_thread_valid = thrd_create(&slot->out_thread, ae_proc_reader, &slot->out) == thrd_success;
+    if (!slot->out_thread_valid) {
+        close(slot->out.fd);
+        slot->out.fd = -1;
+        slot->out.eof = 1;
+    }
+    return (int64_t)(index + 1);
+#else
+    (void)command;
+    ae_fail_at("proc_spawn_pty is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_proc_pty_resize(int64_t handle, int64_t rows, int64_t cols, size_t line, size_t column) {
+#ifndef _WIN32
+    const int index = ae_proc_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_pty_resize on a closed handle", line, column);
+    ae_proc_slot *slot = &ae_proc_slots[index];
+    if (!slot->pty) ae_fail_at("proc_pty_resize on a pipe session", line, column);
+    if (rows <= 0 || cols <= 0) ae_fail_at("proc_pty_resize expects positive rows and columns", line, column);
+    struct winsize size;
+    size.ws_row = (unsigned short)rows;
+    size.ws_col = (unsigned short)cols;
+    size.ws_xpixel = 0;
+    size.ws_ypixel = 0;
+    return ioctl(slot->out.fd, TIOCSWINSZ, &size) == 0 ? 1 : 0;
+#else
+    (void)handle; (void)rows; (void)cols;
+    ae_fail_at("proc_pty_resize is not implemented on Windows yet", line, column);
+    return 0;
+#endif
+}
+
 static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, size_t line, size_t column) {
 #ifndef _WIN32
     const int index = ae_proc_slot_of(handle);
@@ -3750,10 +4063,11 @@ static inline int64_t ae_proc_write(int64_t handle, ae_str data, size_t line, si
     const int index = ae_proc_slot_of(handle);
     if (index < 0) ae_fail_at("proc_write on a closed handle", line, column);
     ae_proc_slot *slot = &ae_proc_slots[index];
-    if (slot->stdin_fd < 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
+    const int target = slot->pty ? slot->out.fd : slot->stdin_fd;
+    if (target < 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
     size_t written = 0;
     while (written < (size_t)data.len) {
-        const ssize_t step = write(slot->stdin_fd, data.ptr + written, (size_t)data.len - written);
+        const ssize_t step = write(target, data.ptr + written, (size_t)data.len - written);
         if (step <= 0) ae_fail_at("proc_write: the child's stdin is closed", line, column);
         written += (size_t)step;
     }
@@ -3827,6 +4141,120 @@ static inline int64_t ae_proc_close(int64_t handle, size_t line, size_t column) 
     (void)handle; (void)line; (void)column;
     return 0;
 #endif
+}
+
+// Advisory whole-file locks. Each lock opens its own descriptor (or handle),
+// so two locks conflict even inside one process. A handle is a slot number
+// plus one; zero means the lock was unavailable (a non-blocking conflict) or
+// the file could not be opened.
+#ifndef _WIN32
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#else
+// The pure runtime does not include <windows.h>: the handful of Win32 entry
+// points it uses are declared here, with the OVERLAPPED layout LockFileEx
+// takes on the 64-bit targets this compiler emits.
+typedef struct ae_lock_overlapped {
+    void *internal;
+    void *internal_high;
+    unsigned long offset;
+    unsigned long offset_high;
+    void *event;
+} ae_lock_overlapped;
+extern void *CreateFileW(const wchar_t *path, unsigned long access, unsigned long share, void *security, unsigned long disposition, unsigned long flags, void *template_file);
+extern int LockFileEx(void *handle, unsigned long flags, unsigned long reserved, unsigned long low, unsigned long high, ae_lock_overlapped *overlapped);
+extern int UnlockFileEx(void *handle, unsigned long reserved, unsigned long low, unsigned long high, ae_lock_overlapped *overlapped);
+extern int CloseHandle(void *handle);
+#endif
+
+typedef struct ae_lock_slot {
+    int used;
+    int64_t fd;
+} ae_lock_slot;
+
+#define AE_LOCK_MAX_SLOTS 32
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_LOCK_UNUSED __attribute__((unused))
+#else
+#define AE_LOCK_UNUSED
+#endif
+static ae_lock_slot ae_lock_slots[AE_LOCK_MAX_SLOTS] AE_LOCK_UNUSED;
+
+static inline int64_t ae_lock_file(ae_str path, int64_t exclusive, int64_t wait, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+#ifndef _WIN32
+    int index = -1;
+    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
+        if (!ae_lock_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) return 0;
+    char *narrow = (char *)ae_alloc_try((size_t)path.len + 1u);
+    if (!narrow) return 0;
+    memcpy(narrow, path.ptr, (size_t)path.len);
+    narrow[path.len] = 0;
+    const int fd = open(narrow, O_RDWR | O_CREAT, 0666);
+    free(narrow);
+    if (fd < 0) return 0;
+    int operation = exclusive != 0 ? LOCK_EX : LOCK_SH;
+    if (wait == 0) operation |= LOCK_NB;
+    if (flock(fd, operation) != 0) {
+        close(fd);
+        return 0;
+    }
+    ae_lock_slots[index].used = 1;
+    ae_lock_slots[index].fd = fd;
+    return (int64_t)(index + 1);
+#else
+    wchar_t *wide = ae_path_wide(path);
+    if (!wide) return 0;
+    // GENERIC_READ|GENERIC_WRITE, share read/write, OPEN_ALWAYS.
+    void *handle = CreateFileW(wide, 0xC0000000ul, 0x3ul, NULL, 4ul, 0ul, NULL);
+    free(wide);
+    if (handle == (void *)-1) return 0;
+    ae_lock_overlapped overlapped;
+    memset(&overlapped, 0, sizeof overlapped);
+    unsigned long flags = 0;
+    if (exclusive != 0) flags |= 0x2ul; // LOCKFILE_EXCLUSIVE_LOCK
+    if (wait == 0) flags |= 0x1ul;      // LOCKFILE_FAIL_IMMEDIATELY
+    if (!LockFileEx(handle, flags, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped)) {
+        CloseHandle(handle);
+        return 0;
+    }
+    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
+        if (!ae_lock_slots[i].used) {
+            ae_lock_slots[i].used = 1;
+            ae_lock_slots[i].fd = (int64_t)(intptr_t)handle;
+            return (int64_t)(i + 1);
+        }
+    }
+    UnlockFileEx(handle, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
+    CloseHandle(handle);
+    return 0;
+#endif
+}
+
+static inline int64_t ae_unlock_file(int64_t handle, size_t line, size_t column) {
+    (void)line;
+    (void)column;
+    if (handle < 1 || handle > AE_LOCK_MAX_SLOTS) return 0;
+    ae_lock_slot *slot = &ae_lock_slots[handle - 1];
+    if (!slot->used) return 0;
+#ifndef _WIN32
+    const int fd = (int)slot->fd;
+    (void)flock(fd, LOCK_UN);
+    close(fd);
+#else
+    void *handle_ptr = (void *)(intptr_t)slot->fd;
+    ae_lock_overlapped overlapped;
+    memset(&overlapped, 0, sizeof overlapped);
+    (void)UnlockFileEx(handle_ptr, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
+    CloseHandle(handle_ptr);
+#endif
+    slot->used = 0;
+    slot->fd = 0;
+    return 1;
 }
 
 static inline int64_t ae_net_udp_bind(int64_t port, size_t line, size_t column) {

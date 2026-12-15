@@ -48,6 +48,8 @@ pub fn term_key_name(raw: &string) -> string {
             if code == 70 { return "end"; }
             if code == 90 { return "shift-tab"; }
             if code == 51 && len(raw) >= 4 && bytes_read[3] == 126 { return "delete"; }
+            if code == 50 && len(raw) >= 6 && bytes_read[3] == 48 && bytes_read[4] == 48 && bytes_read[5] == 126 { return "paste-begin"; }
+            if code == 50 && len(raw) >= 6 && bytes_read[3] == 48 && bytes_read[4] == 49 && bytes_read[5] == 126 { return "paste-end"; }
         }
         if len(raw) >= 3 && bytes_read[1] == 79 {
             let code = bytes_read[2];
@@ -63,6 +65,41 @@ pub fn term_key_name(raw: &string) -> string {
     if first == 4 { return "ctrl-d"; }
     if first == 26 { return "ctrl-z"; }
     return slice(raw, 0, len(raw));
+}
+
+/// Read a bracketed paste (ESC[200~ ... ESC[201~) as one text. The caller has
+/// already entered raw mode; without a begin marker the first read returns as
+/// a single key. A marker may share its read with pasted text.
+#[stable]
+pub fn term_paste(timeout_ms: i64) -> string {
+    let marker_begin = to_string(27 as u32 as char) + "[200~";
+    let marker_end = to_string(27 as u32 as char) + "[201~";
+    var text = "";
+    var started = false;
+    while true {
+        let raw = term_read_key(timeout_ms);
+        if len(raw) == 0 { break; }
+        var chunk = slice(raw, 0, len(raw));
+        if !started {
+            if chunk == marker_begin {
+                started = true;
+                continue;
+            }
+            if len(chunk) > len(marker_begin) && slice(chunk, 0, len(marker_begin)) == marker_begin {
+                started = true;
+                chunk = slice(chunk, len(marker_begin), len(chunk));
+            } else {
+                text += slice(chunk, 0, len(chunk));
+                break;
+            }
+        }
+        if len(chunk) >= len(marker_end) && slice(chunk, len(chunk) - len(marker_end), len(chunk)) == marker_end {
+            text += slice(chunk, 0, len(chunk) - len(marker_end));
+            break;
+        }
+        text += slice(chunk, 0, len(chunk));
+    }
+    return text;
 }
 
 impl Drop for RawGuard {

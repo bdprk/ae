@@ -329,6 +329,16 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             out.push_str(&format!("    int64_t t{id} = ae_term_raw_off({line}, {col});\n"));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
+        Expr::TermCols(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_cols({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::TermRows(line, col) => {
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_term_rows({line}, {col});\n"));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
         Expr::TermReadKey(timeout, line, col) => {
             let t = emit_expr(timeout, out, next, false, ctx);
             let id = *next; *next += 1;
@@ -340,6 +350,23 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let id = *next; *next += 1;
             out.push_str(&format!("    int64_t t{id} = ae_proc_spawn(AE_VIEW({}), {line}, {col});\n", c.text));
             if c.owned { drop_owned_temp(out, &c, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcSpawnPty(command, line, col) => {
+            let c = emit_expr(command, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_spawn_pty(AE_VIEW({}), {line}, {col});
+", c.text));
+            if c.owned { drop_owned_temp(out, &c, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::ProcPtyResize(handle, rows, cols, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let r = emit_expr(rows, out, next, false, ctx);
+            let c = emit_expr(cols, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_proc_pty_resize({}, {}, {}, {line}, {col});
+", h.text, r.text, c.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
         Expr::ProcRead(handle, which, limit, line, col) => {
@@ -374,6 +401,21 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let h = emit_expr(handle, out, next, false, ctx);
             let id = *next; *next += 1;
             out.push_str(&format!("    int64_t t{id} = ae_proc_close({}, {line}, {col});\n", h.text));
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::LockFile(path, exclusive, wait, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let e = emit_expr(exclusive, out, next, false, ctx);
+            let w = emit_expr(wait, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_lock_file(AE_VIEW({}), {}, {}, {line}, {col});\n", p.text, e.text, w.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
+        }
+        Expr::UnlockFile(handle, line, col) => {
+            let h = emit_expr(handle, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_unlock_file({}, {line}, {col});\n", h.text));
             Emitted { text: format!("t{id}"), ty: Type::Int(IntTy::I64), owned: false, moves: Vec::new(), materialized: true }
         }
 
@@ -420,6 +462,29 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             let b = emit_expr(to, out, next, false, ctx);
             let id = *next; *next += 1;
             out.push_str(&format!("    {}t{id} = ae_try_copy_file({}.ptr, {}.ptr, {line}, {col});\n", ty.c_temp(ctx), a.text, b.text));
+            if a.owned { drop_owned_temp(out, &a, ctx); }
+            if b.owned { drop_owned_temp(out, &b, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TryReadLink(path, ty, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_read_link({}.ptr, {line}, {col});\n", ty.c_temp(ctx), p.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TryRealPath(path, ty, line, col) => {
+            let p = emit_expr(path, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_real_path({}.ptr, {line}, {col});\n", ty.c_temp(ctx), p.text));
+            if p.owned { drop_owned_temp(out, &p, ctx); }
+            Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }
+        }
+        Expr::TrySymlink(target, link, ty, line, col) => {
+            let a = emit_expr(target, out, next, false, ctx);
+            let b = emit_expr(link, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    {}t{id} = ae_try_symlink({}.ptr, {}.ptr, {line}, {col});\n", ty.c_temp(ctx), a.text, b.text));
             if a.owned { drop_owned_temp(out, &a, ctx); }
             if b.owned { drop_owned_temp(out, &b, ctx); }
             Emitted { text: format!("t{id}"), ty: *ty, owned: true, moves: Vec::new(), materialized: true }

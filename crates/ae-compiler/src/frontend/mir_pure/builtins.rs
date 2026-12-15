@@ -20,10 +20,14 @@ impl PureMirBuilder<'_> {
             | Expr::TlsClose(_, line, column)
             | Expr::TermRawOn(line, column)
             | Expr::TermRawOff(line, column)
+            | Expr::TermCols(line, column)
+            | Expr::TermRows(line, column)
             | Expr::ProcSpawn(_, line, column)
+            | Expr::ProcSpawnPty(_, line, column)
             | Expr::ProcWait(_, line, column)
             | Expr::ProcKill(_, line, column)
             | Expr::ProcClose(_, line, column)
+            | Expr::UnlockFile(_, line, column)
             | Expr::TcpPort(_, line, column)
             | Expr::UdpBind(_, line, column)
             | Expr::UdpPort(_, line, column)
@@ -43,7 +47,9 @@ impl PureMirBuilder<'_> {
             Expr::ProcRead(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpRecvTimeout(_, _, _, _, line, column)
             | Expr::UdpRecvTimeout(_, _, _, _, line, column)
-            | Expr::UdpSendTo(_, _, _, _, line, column) => Some((*line, *column)),
+            | Expr::UdpSendTo(_, _, _, _, line, column)
+            | Expr::LockFile(_, _, _, line, column) => Some((*line, *column)),
+            Expr::ProcPtyResize(_, _, _, line, column) => Some((*line, *column)),
             Expr::TcpTryRecv(_, _, _, line, column)
             | Expr::TcpAcceptTimeout(_, _, _, line, column) => Some((*line, *column)),
             _ => None,
@@ -162,6 +168,17 @@ impl PureMirBuilder<'_> {
             Expr::TryReadFile(p, ..) => {
                 ("read_file", vec![self.lower_operand(p)])
             }
+            Expr::TryReadLink(p, ..) => {
+                ("read_link", vec![self.lower_operand(p)])
+            }
+            Expr::TryRealPath(p, ..) => {
+                ("real_path", vec![self.lower_operand(p)])
+            }
+            Expr::TrySymlink(a, b, ..) => {
+                let a_op = self.lower_operand(a);
+                let b_op = self.lower_operand(b);
+                ("symlink", vec![a_op, b_op])
+            }
             Expr::ReadFileBytes(p, o, l, ..) => {
                 let p_op = self.lower_operand(p);
                 let o_op = self.lower_operand(o);
@@ -220,9 +237,16 @@ impl PureMirBuilder<'_> {
             ),
             Expr::TlsClose(handle, ..) => ("tls_close", vec![self.lower_operand(handle)]),
             Expr::TermRawOn(..) => ("term_raw_on", Vec::new()),
+            Expr::TermCols(..) => ("term_cols", Vec::new()),
+            Expr::TermRows(..) => ("term_rows", Vec::new()),
             Expr::TermRawOff(..) => ("term_raw_off", Vec::new()),
             Expr::TermReadKey(timeout, ..) => ("term_read_key", vec![self.lower_operand(timeout)]),
             Expr::ProcSpawn(command, ..) => ("proc_spawn", vec![self.lower_operand(command)]),
+            Expr::ProcSpawnPty(command, ..) => ("proc_spawn_pty", vec![self.lower_operand(command)]),
+            Expr::ProcPtyResize(handle, rows, cols, ..) => (
+                "proc_pty_resize",
+                vec![self.lower_operand(handle), self.lower_operand(rows), self.lower_operand(cols)],
+            ),
             Expr::ProcRead(handle, which, limit, ..) => (
                 "proc_read",
                 vec![self.lower_operand(handle), self.lower_operand(which), self.lower_operand(limit)],
@@ -231,6 +255,11 @@ impl PureMirBuilder<'_> {
             Expr::ProcWait(handle, ..) => ("proc_wait", vec![self.lower_operand(handle)]),
             Expr::ProcKill(handle, ..) => ("proc_kill", vec![self.lower_operand(handle)]),
             Expr::ProcClose(handle, ..) => ("proc_close", vec![self.lower_operand(handle)]),
+            Expr::LockFile(path, exclusive, wait, ..) => (
+                "lock_file",
+                vec![self.lower_operand(path), self.lower_operand(exclusive), self.lower_operand(wait)],
+            ),
+            Expr::UnlockFile(handle, ..) => ("unlock_file", vec![self.lower_operand(handle)]),
             Expr::TcpRecvTimeout(handle, limit, wait, ..) => (
                 "tcp_recv_timeout",
                 vec![

@@ -23,6 +23,7 @@ pub struct HttpBody {
     remaining: i64,
     buffer: string,
     done: bool,
+    timeout_ms: i64,
     error: string,
 }
 
@@ -42,16 +43,21 @@ pub fn http_stream_open(host: &string, port: i64, method: &string, target: &stri
     var head_end = -1;
     var guard = 0;
     while head_end < 0 && guard < 100 {
-        let chunk = stream.recv(4096);
-        if len(chunk) == 0 { break; }
-        buffer += chunk;
+        match stream.recv_timeout(4096, 30000) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 { break; }
+                buffer += text;
+            }
+            ReadResult::Err(_) => { head_end = -2; }
+        }
         match find(buffer, "\r\n\r\n") {
             IntResult::Ok(at) => { head_end = at; }
             IntResult::Err(_) => {}
         }
         guard = guard + 1;
     }
-    return make_body(head_end, buffer, stream, 0);
+    return make_body(head_end, buffer, stream, 0, 30000);
 }
 
 /// Send a request over TLS and read its response head. The body is left
@@ -80,10 +86,10 @@ pub fn https_stream_open(host: &string, port: i64, method: &string, target: &str
         }
         guard = guard + 1;
     }
-    return make_body(head_end, buffer, tcp_closed(), handle);
+    return make_body(head_end, buffer, tcp_closed(), handle, 30000);
 }
 
-fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64) -> HttpBody {
+fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64, timeout_ms: i64) -> HttpBody {
     var head = "";
     var rest = "";
     var status = 0;
@@ -91,7 +97,10 @@ fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64) -> HttpBo
     var remaining = -1;
     var done = false;
     var error = "";
-    if head_end < 0 {
+    if head_end == -2 {
+        done = true;
+        error = "timed out";
+    } else if head_end < 0 {
         done = true;
         error = "no response head";
     } else {
@@ -116,16 +125,20 @@ fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64) -> HttpBo
         remaining: remaining,
         buffer: rest,
         done: done,
+        timeout_ms: timeout_ms,
         error: error,
     };
 }
 
 impl HttpBody {
-    fn recv_chunk(&self, limit: i64) -> string {
+    fn recv_chunk(&self, limit: i64, timeout_ms: i64) -> ReadResult {
         if self.tls != 0 {
-            return tls_recv(self.tls, limit);
+            return ReadResult::Ok(tls_recv(self.tls, limit));
         }
-        return tcp_recv(self.tcp.handle, limit);
+        if timeout_ms > 0 {
+            return tcp_recv_timeout(self.tcp.handle, limit, timeout_ms);
+        }
+        return ReadResult::Ok(tcp_recv(self.tcp.handle, limit));
     }
 }
 
@@ -166,15 +179,30 @@ pub fn http_stream_next(body: &mut HttpBody) -> string {
     return next_plain(body);
 }
 
+/// Set the per-read deadline in milliseconds; 0 restores blocking reads
+/// (TLS body reads are always blocking).
+#[stable]
+pub fn http_stream_set_timeout(body: &mut HttpBody, ms: i64) -> () {
+    body.timeout_ms = ms;
+}
+
 fn next_plain(body: &mut HttpBody) -> string {
     while len(body.buffer) == 0 && !body.done {
-        let chunk = body.recv_chunk(4096);
-        if len(chunk) == 0 {
-            body.done = true;
-            break;
+        match body.recv_chunk(4096, body.timeout_ms) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    body.done = true;
+                } else {
+                    let merged = slice(body.buffer, 0, len(body.buffer)) + text;
+                    body.buffer = merged;
+                }
+            }
+            ReadResult::Err(_) => {
+                body.done = true;
+                body.error = "timed out";
+            }
         }
-        let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
-        body.buffer = merged;
     }
     if len(body.buffer) == 0 {
         body.done = true;
@@ -192,6 +220,26 @@ fn next_plain(body: &mut HttpBody) -> string {
     return out;
 }
 
+/// Read more body bytes under the session's deadline. An end of stream or a
+/// timeout marks the body done; `closed_error` names the framing context.
+fn recv_more(body: &mut HttpBody, limit: i64, closed_error: &string) -> string {
+    match body.recv_chunk(limit, body.timeout_ms) {
+        ReadResult::Ok(chunk) => {
+            let text = to_string(chunk);
+            if len(text) == 0 {
+                body.done = true;
+                body.error = slice(closed_error, 0, len(closed_error));
+            }
+            return text;
+        }
+        ReadResult::Err(_) => {
+            body.done = true;
+            body.error = "timed out";
+            return "";
+        }
+    }
+}
+
 fn next_chunked(body: &mut HttpBody) -> string {
     var size = -1;
     while size < 0 && !body.done {
@@ -203,12 +251,8 @@ fn next_chunked(body: &mut HttpBody) -> string {
                 body.buffer = rest;
             }
             IntResult::Err(_) => {
-                let chunk = body.recv_chunk(4096);
-                if len(chunk) == 0 {
-                    body.done = true;
-                    body.error = "connection closed inside a chunk header";
-                    return "";
-                }
+                let chunk = recv_more(body, 4096, "connection closed inside a chunk header");
+                if len(chunk) == 0 { return ""; }
                 let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
                 body.buffer = merged;
             }
@@ -231,7 +275,7 @@ fn next_chunked(body: &mut HttpBody) -> string {
                     trailers = trailers + 1;
                 }
                 IntResult::Err(_) => {
-                    let chunk = body.recv_chunk(4096);
+                    let chunk = recv_more(body, 4096, "connection closed inside a chunk trailer");
                     if len(chunk) == 0 { break; }
                     let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
                     body.buffer = merged;
@@ -242,12 +286,8 @@ fn next_chunked(body: &mut HttpBody) -> string {
         return "";
     }
     while len(body.buffer) < size + 2 && !body.done {
-        let chunk = body.recv_chunk(4096);
-        if len(chunk) == 0 {
-            body.done = true;
-            body.error = "connection closed inside a chunk";
-            return "";
-        }
+        let chunk = recv_more(body, 4096, "connection closed inside a chunk");
+        if len(chunk) == 0 { return ""; }
         let merged = slice(body.buffer, 0, len(body.buffer)) + chunk;
         body.buffer = merged;
     }

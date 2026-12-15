@@ -1,4 +1,5 @@
 use "std/std/term_input.ae";
+use "std/std/term_ansi.ae";
 
 fn esc() -> string {
     return to_string(27 as u32 as char);
@@ -8,13 +9,19 @@ fn main() {
     assert(term_key_name(esc() + "[A") == "up");
     assert(term_key_name(esc() + "[B") == "down");
     assert(term_key_name(esc() + "[3~") == "delete");
+    assert(term_key_name(esc() + "[200~") == "paste-begin");
+    assert(term_key_name(esc() + "[201~") == "paste-end");
     assert(term_key_name(esc()) == "esc");
     assert(term_key_name("\r") == "enter");
     assert(term_key_name(to_string(3 as u32 as char)) == "ctrl-c");
     assert(term_key_name("a") == "a");
     assert(term_key_name("") == "none");
+    let copy = ansi_osc52_copy("hi");
+    assert(copy == esc() + "]52;c;aGk=" + to_string(7 as u32 as char));
     let guard = term_raw_enter();
     let key = term_key(10);
     assert(len(key) == 0);
+    let paste = term_paste(10);
+    assert(len(paste) == 0);
     print("ok");
 }

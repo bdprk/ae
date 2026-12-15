@@ -1,0 +1,101 @@
+use "std/alloc/bytes.ae";
+use "std/std/deflate.ae";
+
+fn repeat_expected() -> string {
+    var out = "";
+    var i = 0;
+    while i < 40 {
+        out += "abcabcabcabcabcabcabcabc";
+        i = i + 1;
+    }
+    return out + "\n";
+}
+
+fn dynamic_expected() -> string {
+    var out = "";
+    var i = 0;
+    while i < 5 {
+        out += "the quick brown fox jumps over the lazy dog; ";
+        i = i + 1;
+    }
+    i = 0;
+    while i < 3 {
+        out += "pack my box with five dozen liquor jugs; ";
+        i = i + 1;
+    }
+    i = 0;
+    while i < 7 {
+        out += "0123456789";
+        i = i + 1;
+    }
+    return out + "\n";
+}
+
+fn main() {
+    let short_text = "hello deflate hello deflate\n";
+    let repeat_text = repeat_expected();
+    let stored_text = "stored block payload stored block payload\n";
+    let gzip_text = "gzip member body gzip member body gzip member body\n";
+
+    let short_raw: Vec[i64] = vec[203, 72, 205, 201, 201, 87, 72, 73, 77, 203, 73, 44, 73, 85, 200, 64, 230, 113, 1, 0];
+    let short_zlib: Vec[i64] = vec[120, 218, 203, 72, 205, 201, 201, 87, 72, 73, 77, 203, 73, 44, 73, 85, 200, 64, 230, 113, 1, 0, 152, 148, 10, 61];
+    let repeat_raw: Vec[i64] = vec[75, 76, 74, 78, 28, 69, 163, 104, 20, 13, 77, 196, 5, 0];
+    let repeat_zlib: Vec[i64] = vec[120, 218, 75, 76, 74, 78, 28, 69, 163, 104, 20, 13, 77, 196, 5, 0, 97, 8, 111, 154];
+    let stored_raw: Vec[i64] = vec[1, 42, 0, 213, 255, 115, 116, 111, 114, 101, 100, 32, 98, 108, 111, 99, 107, 32, 112, 97, 121, 108, 111, 97, 100, 32, 115, 116, 111, 114, 101, 100, 32, 98, 108, 111, 99, 107, 32, 112, 97, 121, 108, 111, 97, 100, 10];
+    let dynamic_raw: Vec[i64] = vec[213, 203, 199, 13, 128, 64, 16, 3, 192, 63, 85, 184, 4, 114, 16, 213, 16, 14, 56, 210, 194, 5, 82, 245, 172, 104, 1, 241, 224, 103, 203, 99, 211, 9, 172, 86, 86, 3, 74, 69, 251, 140, 134, 14, 244, 118, 90, 52, 104, 19, 10, 134, 231, 177, 184, 78, 212, 212, 230, 79, 251, 27, 94, 10, 118, 211, 137, 146, 209, 46, 77, 135, 70, 110, 130, 167, 75, 204, 24, 229, 106, 73, 241, 183, 213, 95, 64, 215, 243, 131, 48, 138, 147, 52, 123, 147, 156, 27];
+    let gzip: Vec[i64] = vec[31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 175, 202, 44, 80, 200, 77, 205, 77, 74, 45, 82, 72, 202, 79, 169, 84, 72, 39, 36, 192, 5, 0, 141, 120, 16, 155, 51, 0, 0, 0];
+    let truncated: Vec[i64] = vec[203, 72, 205, 201, 201, 87, 72, 73, 77, 203];
+    let corrupt_zlib: Vec[i64] = vec[120, 218, 203, 72, 205, 201, 201, 87, 72, 73, 77, 203, 73, 44, 73, 85, 200, 64, 230, 113, 1, 0, 152, 148, 10, 62];
+
+    let raw_bytes = bytes_from_i64_vec(&short_raw);
+    let raw_out = inflate_raw(&raw_bytes, 4096);
+    assert(raw_out.ok);
+    assert(bytes_as_text(&raw_out.data) == short_text);
+    print(raw_out.ok);
+
+    let zlib_bytes = bytes_from_i64_vec(&short_zlib);
+    let zlib_out = inflate_zlib(&zlib_bytes, 4096);
+    assert(zlib_out.ok);
+    assert(bytes_as_text(&zlib_out.data) == short_text);
+    print(zlib_out.ok);
+
+    let repeat_bytes = bytes_from_i64_vec(&repeat_raw);
+    let repeat_out = inflate_raw(&repeat_bytes, 65536);
+    assert(repeat_out.ok);
+    assert(bytes_as_text(&repeat_out.data) == repeat_text);
+    print(repeat_out.ok);
+
+    let repeat_zlib_bytes = bytes_from_i64_vec(&repeat_zlib);
+    let repeat_zlib_out = inflate_zlib(&repeat_zlib_bytes, 65536);
+    assert(repeat_zlib_out.ok);
+    print(repeat_zlib_out.ok);
+
+    let dynamic_bytes = bytes_from_i64_vec(&dynamic_raw);
+    let dynamic_out = inflate_raw(&dynamic_bytes, 65536);
+    assert(dynamic_out.ok);
+    assert(bytes_as_text(&dynamic_out.data) == dynamic_expected());
+    print(dynamic_out.ok);
+
+    let stored_bytes = bytes_from_i64_vec(&stored_raw);
+    let stored_out = inflate_raw(&stored_bytes, 4096);
+    assert(stored_out.ok);
+    assert(bytes_as_text(&stored_out.data) == stored_text);
+    print(stored_out.ok);
+
+    let gzip_bytes = bytes_from_i64_vec(&gzip);
+    let gzip_out = inflate_gzip(&gzip_bytes, 4096);
+    assert(gzip_out.ok);
+    assert(bytes_as_text(&gzip_out.data) == gzip_text);
+    print(gzip_out.ok);
+
+    let limited = inflate_raw(&raw_bytes, 4);
+    print(limited.ok);
+
+    let truncated_bytes = bytes_from_i64_vec(&truncated);
+    let truncated_out = inflate_raw(&truncated_bytes, 4096);
+    print(truncated_out.ok);
+
+    let corrupt_bytes = bytes_from_i64_vec(&corrupt_zlib);
+    let corrupt_out = inflate_zlib(&corrupt_bytes, 4096);
+    print(corrupt_out.ok);
+}

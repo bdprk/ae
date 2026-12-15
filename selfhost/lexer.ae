@@ -81,6 +81,7 @@ fn keyword_kind(name: &string) -> string {
     if name == "if" { return "If"; }
     if name == "else" { return "Else"; }
     if name == "while" { return "While"; }
+    if name == "loop" { return "Loop"; }
     if name == "return" { return "Return"; }
     if name == "for" { return "For"; }
     if name == "in" { return "In"; }

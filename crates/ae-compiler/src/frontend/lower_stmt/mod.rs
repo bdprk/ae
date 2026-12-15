@@ -91,7 +91,17 @@ impl<'a> Parser<'a> {
                 Statement::Assert(condition, line, column)
             }
             StatementKind::Return(value) => {
-                return self.lower_return_statement(statement, value, slots);
+                // A return path's moves only shape that statement's frees
+                // list; a later statement on another path must not see them.
+                let moved_before = self.legacy_borrow.moved.clone();
+                let result = self.lower_return_statement(statement, value, slots);
+                if result.is_ok() {
+                    let newly: Vec<usize> = self.legacy_borrow.moved.difference(&moved_before).copied().collect();
+                    for slot in newly {
+                        self.legacy_borrow.moved.remove(&slot);
+                    }
+                }
+                return result;
             }
             StatementKind::If {
                 condition,
