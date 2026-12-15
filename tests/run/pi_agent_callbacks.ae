@@ -1,0 +1,18 @@
+fn run_hook(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x);
+}
+
+fn main() {
+    let prefix = "tool:";
+    let tag = |name: string| -> string { return prefix + name; };
+    print(tag("read_file"));
+    print(tag("edit_file"));
+
+    let offset = 10;
+    let scale = |n: i64| -> i64 { return n * 2 + offset; };
+    print(scale(5));
+    print(scale(12));
+
+    let pure_cb = |n: i64| -> i64 { return n + 1; };
+    print(run_hook(pure_cb, 41));
+}
