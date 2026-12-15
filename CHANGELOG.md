@@ -17,8 +17,19 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/json_rpc.ae` adds `jsonrpc_request_str_id` and `jsonrpc_id_text`
   to support string and numeric JSON-RPC 2.0 request/response identifiers.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
-  timers, TCP sockets, child process stdout/stderr streams, and a shared
-  `Cancel` token.
+  timers, TCP sockets, child process stdout/stderr streams, handle removal
+  (`event_loop_remove_tcp`, `event_loop_remove_proc`), and a shared `Cancel`
+  token.
+- `std/std/mcp_server.ae` adds a local MCP stdio JSON-RPC 2.0 server
+  dispatcher (`mcp_server_dispatch`, `mcp_server_call_name`,
+  `mcp_server_tool_text_reply`) supporting `initialize`, `ping`, `tools/list`,
+  notifications, and numeric or string ids.
+- `std/std/base64.ae` upgrades encoding to linear O(N) byte buffering and adds
+  binary `base64_encode_bytes` and `base64_decode_bytes`.
+- `std/std/fs_link.ae` adds `is_symlink` alongside `read_link`, `real_path`,
+  and `make_symlink`.
+- `std/core/unicode_width.ae` adds grapheme-safe `unicode_truncate_cols` and
+  `unicode_wrap_cols` for terminal layout and border alignment.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   that POSTs JSON-RPC requests, accepts JSON or `text/event-stream` replies,
   carries `Mcp-Session-Id`, and covers initialize, `tools/list` and
