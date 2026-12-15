@@ -3195,6 +3195,8 @@ static int64_t *ae_std_free_aligned(int64_t *block) {
 // A plugin exports `const char *entry(const char *input)`. Both the path and
 // the payload are copied at the boundary, so the AE allocator never owns
 // memory that belongs to the loaded object.
+// unit: -
+// unit: ae_plugin_open
 #define AE_PLUGIN_MAX_SLOTS 32
 typedef struct {
     void *library;
@@ -3202,37 +3204,31 @@ typedef struct {
 } ae_plugin_slot;
 static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS];
 static atomic_flag ae_plugin_table_lock = ATOMIC_FLAG_INIT;
-
-static inline void ae_plugin_table_acquire(void) {
+static void ae_plugin_table_acquire(void) {
     while (atomic_flag_test_and_set_explicit(&ae_plugin_table_lock, memory_order_acquire)) {
     }
 }
-
-static inline void ae_plugin_table_release(void) {
+static void ae_plugin_table_release(void) {
     atomic_flag_clear_explicit(&ae_plugin_table_lock, memory_order_release);
 }
-
-static inline size_t ae_plugin_text_length(const char *text) {
+static size_t ae_plugin_text_length(const char *text) {
     const size_t limit = 16u * 1024u * 1024u;
     size_t length = 0;
     while (length <= limit && text[length]) length++;
     return length;
 }
-
-static inline int ae_plugin_slot_of(int64_t handle) {
+static int ae_plugin_slot_of(int64_t handle) {
     if (handle < 1 || handle > AE_PLUGIN_MAX_SLOTS) return -1;
     if (!ae_plugin_slots[handle - 1].used) return -1;
     return (int)(handle - 1);
 }
-
-static inline char *ae_plugin_cstr(ae_strview text) {
+static char *ae_plugin_cstr(ae_strview text) {
     char *out = ae_alloc_try((size_t)text.len + 1u);
     if (!out) ae_fail("out of memory", 0, 0);
     if (text.len > 0) memcpy(out, text.ptr, (size_t)text.len);
     out[text.len] = 0;
     return out;
 }
-
 static int64_t ae_plugin_open(ae_strview path, size_t line, size_t column) {
     ae_plugin_table_acquire();
     int index = -1;
@@ -3329,3 +3325,5 @@ static int64_t ae_plugin_close(int64_t handle, size_t line, size_t column) {
 #endif
     return 0;
 }
+
+// unit: -
