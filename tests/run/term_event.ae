@@ -41,6 +41,8 @@ fn main() {
 
     let response = esc() + "]52;c;" + base64_encode("clip") + to_string(7 as u32 as char);
     print(term_clipboard_parse(response));
+    let write_seq = term_clipboard_write_seq("hello-clip");
+    print(term_clipboard_parse(write_seq));
 
     var watch = term_resize_watch_new();
     print(term_resize_poll(&mut watch));
