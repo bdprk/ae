@@ -59,6 +59,7 @@ pub(super) struct LoweringTables<'a> {
 /// Active function or impl signature context.
 pub(super) struct FnSignatureContext {
     pub(super) in_main: bool,
+    pub(super) fn_name: String,
     pub(super) return_type: Type,
     pub(super) subst: HashMap<String, Type>,
     pub(super) trait_bounds: HashMap<String, Vec<usize>>,
@@ -74,6 +75,7 @@ impl Default for FnSignatureContext {
     fn default() -> Self {
         Self {
             in_main: false,
+            fn_name: String::new(),
             return_type: Type::Int(IntTy::I64),
             subst: HashMap::new(),
             trait_bounds: HashMap::new(),

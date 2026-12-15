@@ -150,7 +150,7 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
             moved.revive(*advanced);
             source_violation.or(violation)
         }
-        Statement::TakePropagationPayload(subject, _, _, binding) => {
+        Statement::TakePropagationPayload(subject, _, _, _, binding) => {
             let violation = moved.read(*subject);
             moved.mark(*subject);
             if let Some((id, _)) = binding { moved.revive(*id); }
@@ -164,7 +164,7 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
         // `?` binds its Ok payload in the slot the statement declared; the
         // releases it carries belong to the error path, which leaves the
         // function, so they say nothing about the continuing path.
-        Statement::Propagate(expr, _, _, binding, _) => {
+        Statement::Propagate(expr, _, _, binding, _, _) => {
             // The binding revives even when the value walk is clean: `?` on
             // the walk returned the arm's None outright, the revive never
             // ran, the drop pass saw the bound slot as Uninit, and the

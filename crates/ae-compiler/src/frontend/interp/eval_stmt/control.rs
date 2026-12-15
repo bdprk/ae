@@ -163,7 +163,7 @@ pub(super) fn eval_control_stmt(
             }
             Flow::Exit(code)
         }
-        Statement::Propagate(expr, _, _, binding, frees) => {
+        Statement::Propagate(expr, _, _, binding, frees, target) => {
             let value = match eval_expr(env, expr, locals, caller_locals, false) {
                 Ok(v) => v,
                 Err(f) => return f,
@@ -173,7 +173,27 @@ pub(super) fn eval_control_stmt(
                     if let Err(f) = release_frees(env, locals, frees) {
                         return f;
                     }
-                    Flow::Return(Val::Enum(eid, vidx, payloads))
+                    match target {
+                        PropagationTarget::Same => Flow::Return(Val::Enum(eid, vidx, payloads)),
+                        PropagationTarget::ErrorContextFromString { target_ty, struct_id, context, .. } => {
+                            let Type::Enum(_, target_eid) = *target_ty else {
+                                return Flow::Trap("internal: error conversion target".to_owned());
+                            };
+                            let Some(message) = payloads.first().cloned() else {
+                                return Flow::Trap("internal: error conversion payload".to_owned());
+                            };
+                            let fields = HashMap::from([
+                                ("code".to_owned(), Val::Int(0)),
+                                ("message".to_owned(), message),
+                                ("context".to_owned(), Val::Str(context.clone())),
+                            ]);
+                            Flow::Return(Val::Enum(
+                                target_eid,
+                                1,
+                                vec![Val::Struct(*struct_id, fields)],
+                            ))
+                        }
+                    }
                 }
                 Val::Enum(_, _, payloads) => {
                     if let (Some((id, _)), Some(payload)) = (binding, payloads.first()) {

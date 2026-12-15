@@ -319,18 +319,19 @@ impl<'a> TreePrinter<'a> {
             Statement::AdvanceTokens(_, cursor, element, advanced) => {
                 self.line(&format!("v{advanced}: bool = advance cursor v{cursor} into v{element}"));
             }
-            Statement::TakePropagationPayload(subject, ty, _, binding) => {
+            Statement::TakePropagationPayload(subject, ty, variant, _, binding) => {
                 let destination = match binding {
                     Some((id, ty)) => format!(" into v{id}: {}", ty.name(self.ctx)),
                     None => " and discard it".to_owned(),
                 };
-                self.line(&format!("take success payload of v{subject}: {}{destination}", ty.name(self.ctx)));
+                let variant_name = if *variant == 0 { "success" } else { "failure" };
+                self.line(&format!("take {variant_name} payload of v{subject}: {}{destination}", ty.name(self.ctx)));
             }
             Statement::BindPayload(bid, subject, path, ty) => {
                 let p = path.iter().map(|(v, f)| format!("#{v}.#{f}")).collect::<Vec<_>>().join(".");
                 self.line(&format!("bind v{bid} = payload {p} of v{subject} ({})", ty.name(self.ctx)));
             }
-            Statement::Propagate(expr, ty, ok_types, binding, frees) => {
+            Statement::Propagate(expr, ty, ok_types, binding, frees, target) => {
                 let expr_text = self.expression_text(expr);
                 let bound = match binding {
                     Some((id, t)) => format!(" bind v{}: {}", id, t.name(self.ctx)),
@@ -338,7 +339,13 @@ impl<'a> TreePrinter<'a> {
                 };
                 let oks = ok_types.iter().map(|t| t.name(self.ctx)).collect::<Vec<_>>().join(", ");
                 let drops = self.frees_text(frees);
-                self.line(&format!("propagate {} ({}) -> {}{}{}", expr_text, oks, ty.name(self.ctx), bound, drops));
+                let conversion = match target {
+                    PropagationTarget::Same => String::new(),
+                    PropagationTarget::ErrorContextFromString { target_ty, context, .. } => {
+                        format!(" convert to {} with context '{}'", target_ty.name(self.ctx), context)
+                    }
+                };
+                self.line(&format!("propagate {} ({}) -> {}{}{}{}", expr_text, oks, ty.name(self.ctx), conversion, bound, drops));
             }
             Statement::Break => self.line("break"),
             Statement::Continue(depth) => self.line(&format!("continue (depth {})", depth.unwrap_or(0))),

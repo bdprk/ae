@@ -281,7 +281,7 @@ fn statement_intrinsic(statement: &Statement, bindings: &mut Vec<MirBinding>, lo
             MirOperand::Place(MirPlace::Local(*element, Type::StrView)),
             MirOperand::Place(MirPlace::Local(*advanced, Type::Bool)),
         ]),
-        Statement::TakePropagationPayload(subject, ty, _, binding) => {
+        Statement::TakePropagationPayload(subject, ty, _, _, binding) => {
             let mut operands = vec![MirOperand::Place(MirPlace::Local(*subject, *ty))];
             if let Some((id, ty)) = binding {
                 operands.push(MirOperand::Place(MirPlace::Local(*id, *ty)));

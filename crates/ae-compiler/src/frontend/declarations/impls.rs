@@ -563,6 +563,7 @@ impl Parser<'_> {
             self.take(Kind::Fn)?;
             let method = self.identifier()?;
             let id = self.tables.id_order[result.len()];
+            self.sig.fn_name = format!("{first}::{method}");
             // The body pass binds `self` to the type the signature pass gave
             // THIS method — by value or as a read-only borrow — so an impl
             // block can mix `self` and `&self` methods. A trait impl has no

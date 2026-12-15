@@ -80,7 +80,7 @@ fn walk_statements(statements: &[Statement], used: &mut std::collections::HashSe
             Statement::BindPayload(_, subject, ..) | Statement::TakePropagationPayload(subject, ..) => { used.insert(*subject); }
             Statement::MapPut(place, key, value, _, _) => { record_place(place, used, mutated); walk_expr(key, used, mutated); walk_expr(value, used, mutated); }
             Statement::ResetTokens(cursor, _) | Statement::AdvanceTokens(cursor, ..) => { used.insert(*cursor); }
-            Statement::Propagate(expr, _, _, _, _) => walk_expr(expr, used, mutated),
+            Statement::Propagate(expr, _, _, _, _, _) => walk_expr(expr, used, mutated),
             Statement::Exit(code, _) => walk_expr(code, used, mutated),
             Statement::Break | Statement::Continue(_) | Statement::Frees(_) => {}
         }
