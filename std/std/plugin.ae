@@ -13,13 +13,19 @@ pub fn plugin_load(path: &string) -> Plugin {
 }
 
 impl Plugin {
+    pub fn is_open(&self) -> bool {
+        return self.handle != 0;
+    }
+
     pub fn call(&self, symbol: &string, input: &string) -> string {
         return plugin_call(self.handle, symbol, input);
     }
 
     pub fn close(&mut self) -> () {
-        let _closed = plugin_close(self.handle);
-        self.handle = 0;
+        if self.handle != 0 {
+            let _closed = plugin_close(self.handle);
+            self.handle = 0;
+        }
     }
 }
 
