@@ -509,6 +509,27 @@ pub(in crate::frontend) fn emit_statements(stmts: &[Statement], out: &mut String
                         ));
                         out.push_str(&format!("        return t{converted};\n"));
                     }
+                    PropagationTarget::FromFn { target_ty, target_error, fn_id, .. } => {
+                        let Type::Enum(_, target_eid) = *target_ty else {
+                            unreachable!("the parser admits only enum targets");
+                        };
+                        let err_c_ty = match *target_error {
+                            Type::Struct(sid) => format!("ae_t{sid}"),
+                            Type::Enum(_, eid) => format!("ae_e{eid}"),
+                            _ => unreachable!("the parser admits only struct/enum From targets"),
+                        };
+                        let error_id = *next; *next += 1;
+                        out.push_str(&format!(
+                            "        {err_c_ty} t{error_id} = ae_fn_{fn_id}({}.u.v1.p0);\n",
+                            t.text
+                        ));
+                        out.push_str(&format!("        ae_e{eid}_forfeit(&{});\n", t.text));
+                        let converted = *next; *next += 1;
+                        out.push_str(&format!(
+                            "        ae_e{target_eid} t{converted} = {{ AE_E{target_eid}_1, {{ .v1 = {{ t{error_id} }} }} }};\n"
+                        ));
+                        out.push_str(&format!("        return t{converted};\n"));
+                    }
                 }
                 out.push_str("    }\n");
                 emit_propagation_payload(out, &t.text, eid, 0, fields, *binding, ctx);

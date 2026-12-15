@@ -384,6 +384,37 @@ fn lower_statement(statement: &Statement, current: usize, lowering: &mut Lowerin
                     ));
                     failed.terminator = CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
                 }
+                PropagationTarget::FromFn { target_ty, target_error, source_error, fn_id } => {
+                    let Type::Enum(target_name, target_eid) = *target_ty else {
+                        unreachable!("the parser admits only result-shaped conversion targets");
+                    };
+                    let raw = lowering.synthetic_local();
+                    let error = lowering.synthetic_local();
+                    let converted = lowering.synthetic_local();
+                    let failed = lowering.block(failure);
+                    failed.statements.push(Statement::TakePropagationPayload(
+                        subject,
+                        *ty,
+                        1,
+                        vec![*source_error],
+                        Some((raw, *source_error)),
+                    ));
+                    failed.statements.push(Statement::Declare(
+                        error,
+                        Expr::Call(
+                            *fn_id,
+                            vec![Argument::Value(Expr::Variable(raw, *source_error, 0, 0))],
+                            *target_error,
+                        ),
+                    ));
+                    failed.statements.push(Statement::Declare(
+                        converted,
+                        Expr::EnumLit(target_name, target_eid, 1, vec![
+                            Expr::Variable(error, *target_error, 0, 0),
+                        ]),
+                    ));
+                    failed.terminator = CfgTerminator::Return(Expr::Variable(converted, *target_ty, 0, 0));
+                }
             }
             lowering.block(success).statements.push(
                 Statement::TakePropagationPayload(subject, *ty, 0, fields.clone(), *binding),

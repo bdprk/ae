@@ -1,0 +1,38 @@
+struct IoErr {
+    code: i64,
+    msg: string,
+}
+
+struct AppErr {
+    code: i64,
+    detail: string,
+}
+
+impl AppErr {
+    pub fn from(e: IoErr) -> AppErr {
+        return AppErr { code: e.code, detail: "io: " + e.msg };
+    }
+}
+
+fn read_item(ok: bool) -> Result[i64, IoErr] {
+    if !ok {
+        return Result::Err(IoErr { code: 404, msg: "missing" });
+    }
+    return Result::Ok(41);
+}
+
+fn run_step(ok: bool) -> Result[i64, AppErr] {
+    let v = read_item(ok)?;
+    return Result::Ok(v + 1);
+}
+
+fn main() {
+    match run_step(true) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(to_string(e.code) + ":" + e.detail); }
+    }
+    match run_step(false) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(to_string(e.code) + ":" + e.detail); }
+    }
+}
