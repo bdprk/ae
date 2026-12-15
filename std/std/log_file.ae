@@ -37,3 +37,47 @@ pub fn log_file_warn(path: &string, min_level: LogLevel, target: &string, messag
 pub fn log_file_error(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
     return log_file_write(path, min_level, LogLevel::Error, target, message);
 }
+
+#[stable]
+pub fn log_file_rotate_if_needed(path: &string, max_bytes: i64, max_backups: i64) -> bool {
+    if max_bytes <= 0 {
+        return false;
+    }
+    var size = 0;
+    match info(path) {
+        FileResult::Ok(meta) => { size = meta.size; }
+        FileResult::Err(_) => { return false; }
+    }
+    if size < max_bytes {
+        return false;
+    }
+    if max_backups <= 0 {
+        let _rm = remove(path);
+        return true;
+    }
+    var index = max_backups - 1;
+    while index >= 1 {
+        let src = path + "." + to_string(index);
+        if exists(src) {
+            let dst = path + "." + to_string(index + 1);
+            let _rm = remove(dst);
+            let _mv = rename(src, dst);
+        }
+        index = index - 1;
+    }
+    let first = path + ".1";
+    let _rm_first = remove(first);
+    match rename(path, first) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+}
+
+#[stable]
+pub fn log_file_write_rotated(path: &string, max_bytes: i64, max_backups: i64, min_level: LogLevel, level: LogLevel, target: &string, message: &string) -> bool {
+    if !log_enabled(min_level, level) {
+        return false;
+    }
+    let _rotated = log_file_rotate_if_needed(path, max_bytes, max_backups);
+    return log_file_write(path, min_level, level, target, message);
+}

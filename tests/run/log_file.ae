@@ -21,4 +21,21 @@ fn main() {
         }
     }
     let _remove = remove(path);
+
+    let rot_path = "log_file_rot_test.log";
+    let rot_1 = "log_file_rot_test.log.1";
+    let rot_2 = "log_file_rot_test.log.2";
+    let _c0 = remove(rot_path);
+    let _c1 = remove(rot_1);
+    let _c2 = remove(rot_2);
+    print(log_file_write_rotated(rot_path, 20, 2, LogLevel::Info, LogLevel::Info, "rot", "first-entry-12345"));
+    print(log_file_write_rotated(rot_path, 20, 2, LogLevel::Info, LogLevel::Info, "rot", "second-entry"));
+    print(exists(rot_1));
+    match read_text(rot_path) {
+        ReadResult::Ok(text) => { print(contains(text, "second-entry")); }
+        ReadResult::Err(_) => { print(false); }
+    }
+    let _d0 = remove(rot_path);
+    let _d1 = remove(rot_1);
+    let _d2 = remove(rot_2);
 }
