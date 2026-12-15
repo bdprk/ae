@@ -59,3 +59,23 @@ pub fn mcp_server_dispatch(line: &string, server_name: &string, server_version: 
     }
     return reply_err(&doc, doc.root, -32601, "method not found");
 }
+
+/// Extract `params.name` from a `tools/call` request, or "" when absent.
+#[stable]
+pub fn mcp_server_call_name(doc: &JsonDoc, root: i64) -> string {
+    let params = jsonrpc_params_node(doc, root);
+    if params < 0 { return ""; }
+    let name = json_member(doc, params, "name");
+    if name < 0 { return ""; }
+    return json_text(doc, name);
+}
+
+/// Build a standard MCP `tools/call` text content response preserving the
+/// request's numeric or string id.
+#[stable]
+pub fn mcp_server_tool_text_reply(doc: &JsonDoc, root: i64, text: &string, is_error: bool) -> string {
+    var err_str = "false";
+    if is_error { err_str = "true"; }
+    let result = "{\"content\":[{\"type\":\"text\",\"text\":" + json_quote(text) + "}],\"isError\":" + err_str + "}";
+    return reply_ok(doc, root, result);
+}
