@@ -357,3 +357,63 @@ fn cluster_has_vs16(raw: &vec, at: i64, end: i64) -> bool {
     }
     return false;
 }
+
+/// Truncate `text` to at most `max_cols` terminal display columns without
+/// splitting a grapheme cluster or wide character.
+#[stable]
+pub fn unicode_truncate_cols(text: &string, max_cols: i64) -> string {
+    if max_cols <= 0 { return ""; }
+    let total = len(text);
+    var at = 0;
+    var cols = 0;
+    while at < total {
+        let next = unicode_grapheme_next(text, at);
+        let cluster = slice(text, at, next);
+        let w = unicode_text_width(cluster);
+        if cols + w > max_cols {
+            break;
+        }
+        cols = cols + w;
+        at = next;
+    }
+    return slice(text, 0, at);
+}
+
+/// Wrap `text` into lines of at most `max_cols` display columns without
+/// splitting a grapheme cluster or wide character.
+#[stable]
+pub fn unicode_wrap_cols(text: &string, max_cols: i64) -> Vec[string] {
+    var out_lines: Vec[string] = Vec[];
+    if max_cols <= 0 { return out_lines; }
+    let total = len(text);
+    if total == 0 {
+        push(out_lines, "");
+        return out_lines;
+    }
+    var line_start = 0;
+    var at = 0;
+    var cols = 0;
+    while at < total {
+        let next = unicode_grapheme_next(text, at);
+        let cluster = slice(text, at, next);
+        if cluster == "\n" || cluster == "\r\n" {
+            push(out_lines, slice(text, line_start, at));
+            line_start = next;
+            at = next;
+            cols = 0;
+            continue;
+        }
+        let w = unicode_text_width(cluster);
+        if cols > 0 && cols + w > max_cols {
+            push(out_lines, slice(text, line_start, at));
+            line_start = at;
+            cols = 0;
+        }
+        cols = cols + w;
+        at = next;
+    }
+    if line_start < total {
+        push(out_lines, slice(text, line_start, total));
+    }
+    return out_lines;
+}
