@@ -13,6 +13,7 @@ use "../std/content_encoding.ae";
 
 pub struct HttpSession {
     host: string,
+    port: i64,
     handle: i64,
     tls: bool,
     buffer: string,
@@ -28,9 +29,10 @@ pub struct HttpSession {
     error: string,
 }
 
-fn session_new(host: &string, handle: i64, tls: bool) -> HttpSession {
+fn session_new(host: &string, port: i64, handle: i64, tls: bool) -> HttpSession {
     return HttpSession {
         host: slice(host, 0, len(host)),
+        port: port,
         handle: handle,
         tls: tls,
         buffer: "",
@@ -54,7 +56,7 @@ pub fn http_session_open(host: &string, port: i64) -> HttpSession {
     var stream = tcp_dial(host, port);
     let handle = stream.handle;
     stream.handle = 0;
-    return session_new(host, handle, false);
+    return session_new(host, port, handle, false);
 }
 
 /// Open a TLS session, same ownership transfer.
@@ -63,7 +65,44 @@ pub fn https_session_open(host: &string, port: i64) -> HttpSession {
     var stream = tls_dial(host, port);
     let handle = stream.handle;
     stream.handle = 0;
-    return session_new(host, handle, true);
+    return session_new(host, port, handle, true);
+}
+
+/// Take ownership of an already-connected socket handle. The pool in
+/// `http_pool.ae` uses this to restore an idle connection; application code
+/// normally opens sessions through the two constructors above.
+#[stable]
+pub fn http_session_adopt(host: &string, port: i64, tls: bool, handle: i64) -> HttpSession {
+    return session_new(host, port, handle, tls);
+}
+
+/// Move the socket handle out of the session without closing it. The session
+/// becomes closed and empty; the caller takes over the close duty.
+#[stable]
+pub fn http_session_detach(session: &mut HttpSession) -> i64 {
+    let handle = session.handle;
+    session.handle = 0;
+    session.open = false;
+    session.reusable = false;
+    return handle;
+}
+
+/// The host the session was opened for.
+#[stable]
+pub fn http_session_host(session: &HttpSession) -> string {
+    return slice(session.host, 0, len(session.host));
+}
+
+/// The port the session was opened for.
+#[stable]
+pub fn http_session_port(session: &HttpSession) -> i64 {
+    return session.port;
+}
+
+/// Whether the session carries TLS.
+#[stable]
+pub fn http_session_is_tls(session: &HttpSession) -> bool {
+    return session.tls;
 }
 
 fn session_recv(session: &mut HttpSession, limit: i64) -> string {

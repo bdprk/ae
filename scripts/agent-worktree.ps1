@@ -10,6 +10,19 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Claimable areas are defined here, next to the claim mechanism, so AGENTS.md
+# no longer has to keep a parallel prose list.
+$ValidAreas = @(
+    'parser', 'borrow', 'resolver', 'typecheck', 'mir', 'codegen',
+    'runtime', 'stdlib', 'docs', 'scripts', 'packaging'
+)
+
+function Assert-Area([string]$Area) {
+    if ($Area -notin $ValidAreas) {
+        throw "unknown area '$Area'; valid areas: $($ValidAreas -join ', ')"
+    }
+}
+
 # Windows PowerShell 5.1 decodes native command output with the console code
 # page; git emits UTF-8 paths. Read them as UTF-8 so a repository root such as
 # `D:\用户\...` is not mangled into `D:\鐢ㄦ埛\...` before Resolve-Path runs.
@@ -87,6 +100,8 @@ switch ($Action) {
         Show-Worktrees
         ""
         Show-Claims
+        ""
+        "areas: $($ValidAreas -join ' ')"
     }
     'remove' {
         if (-not $Name) { throw '-Name is required' }
@@ -98,6 +113,7 @@ switch ($Action) {
     }
     'claim' {
         if (-not $Name -or -not $Area) { throw '-Name and -Area are required' }
+        Assert-Area $Area
         New-Item -ItemType Directory -Force -Path $claimsDir | Out-Null
         $conflict = Get-Claims | Where-Object {
             $_.Area -eq $Area -and $_.Agent -ne $Name -and $_.Age -lt $claimLifetime
@@ -120,6 +136,7 @@ switch ($Action) {
     }
     'release' {
         if (-not $Name -or -not $Area) { throw '-Name and -Area are required' }
+        Assert-Area $Area
         $file = Join-Path $claimsDir ("{0}__{1}.json" -f $Area, $Name)
         if (Test-Path -LiteralPath $file) {
             Remove-Item -LiteralPath $file -Force

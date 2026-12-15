@@ -1,0 +1,38 @@
+use "std/net/tcp.ae";
+use "std/net/http_pool.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        var served = 0;
+        while served < 2 {
+            let request = conn.recv(4096);
+            if len(request) == 0 { break; }
+            var body = "one";
+            if served == 1 { body = "two"; }
+            let _sent = conn.send("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: keep-alive\r\n\r\n" + body);
+            served = served + 1;
+        }
+        conn.close();
+        return served;
+    });
+
+    var pool = http_pool_new(4);
+    let first = http_pool_request(&mut pool, "127.0.0.1", port, false, "GET", "/first", "", "");
+    print(first.status);
+    print(first.body);
+    print(first.error == "");
+    print(http_pool_idle_count(&pool));
+
+    let second = http_pool_request(&mut pool, "127.0.0.1", port, false, "GET", "/second", "", "");
+    print(second.status);
+    print(second.body);
+    print(second.error == "");
+    print(http_pool_idle_count(&pool));
+
+    print(wait(server));
+    http_pool_close_all(&mut pool);
+    print(http_pool_idle_count(&pool));
+}

@@ -10,6 +10,12 @@ user-visible 1.0 compatibility contract lives in
 [docs/code-style.md](../code-style.md); the mechanical gate that enforces these
 laws on every change is [scripts/arch_lint.py](../../scripts/arch_lint.py).
 
+The normative constants — 750-line `.rs` ceiling, 250-line `mod.rs`,
+100-line `src/main.rs`, allowed crate edges and forbidden global-state
+patterns — are the values in `scripts/arch_lint.py`. This document explains
+the laws and their intent. When prose and the script disagree, the script wins;
+update the script and the prose in the same commit.
+
 ---
 
 ## 1. The Layer DAG Law
