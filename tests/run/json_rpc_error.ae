@@ -13,4 +13,23 @@ fn main() {
     let parsed_req = json_parse(str_req);
     assert(parsed_req.ok);
     print(jsonrpc_id_text(&parsed_req, parsed_req.root));
+    print(jsonrpc_is_request(&parsed_req, parsed_req.root));
+    print(jsonrpc_method(&parsed_req, parsed_req.root));
+
+    let notif = jsonrpc_notification("notifications/initialized", "");
+    let parsed_notif = json_parse(notif);
+    assert(parsed_notif.ok);
+    print(jsonrpc_is_notification(&parsed_notif, parsed_notif.root));
+
+    let ok_resp = jsonrpc_result_response_str_id("req-42", "{\"ok\":true}");
+    let parsed_ok = json_parse(ok_resp);
+    assert(parsed_ok.ok);
+    print(jsonrpc_is_response(&parsed_ok, parsed_ok.root));
+    print(jsonrpc_id_text(&parsed_ok, parsed_ok.root));
+
+    let err_resp = jsonrpc_error_response(9, -32600, "invalid request");
+    let parsed_err = json_parse(err_resp);
+    assert(parsed_err.ok);
+    print(jsonrpc_error_code(&parsed_err, parsed_err.root));
+    print(jsonrpc_error_message(&parsed_err, parsed_err.root));
 }

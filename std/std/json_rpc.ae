@@ -116,3 +116,47 @@ pub fn jsonrpc_result_node(doc: &JsonDoc, node: i64) -> i64 {
 pub fn jsonrpc_is_response(doc: &JsonDoc, node: i64) -> bool {
     return json_member(doc, node, "result") >= 0 || json_member(doc, node, "error") >= 0;
 }
+
+/// Whether `node` is a request carrying both `method` and `id`.
+#[stable]
+pub fn jsonrpc_is_request(doc: &JsonDoc, node: i64) -> bool {
+    return json_member(doc, node, "method") >= 0 && json_member(doc, node, "id") >= 0;
+}
+
+/// Whether `node` is a notification carrying `method` without `id`.
+#[stable]
+pub fn jsonrpc_is_notification(doc: &JsonDoc, node: i64) -> bool {
+    return json_member(doc, node, "method") >= 0 && json_member(doc, node, "id") < 0;
+}
+
+/// The `method` name of a request or notification, or "" when absent.
+#[stable]
+pub fn jsonrpc_method(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "method");
+    if field < 0 { return ""; }
+    return json_text(doc, field);
+}
+
+/// The `params` node of a request or notification, or -1 when absent.
+#[stable]
+pub fn jsonrpc_params_node(doc: &JsonDoc, node: i64) -> i64 {
+    return json_member(doc, node, "params");
+}
+
+/// Build a JSON-RPC 2.0 success response with a numeric id.
+#[stable]
+pub fn jsonrpc_result_response(id: i64, result_json: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"result\":" + result_json + "}";
+}
+
+/// Build a JSON-RPC 2.0 success response with a string id.
+#[stable]
+pub fn jsonrpc_result_response_str_id(id: &string, result_json: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id) + ",\"result\":" + result_json + "}";
+}
+
+/// Build a JSON-RPC 2.0 error response with a numeric id.
+#[stable]
+pub fn jsonrpc_error_response(id: i64, code: i64, message: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}

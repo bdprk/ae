@@ -3,3 +3,10 @@ true
 -32601
 method not found
 req-42
+true
+ping
+true
+true
+req-42
+-32600
+invalid request
