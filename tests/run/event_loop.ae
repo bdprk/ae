@@ -1,4 +1,5 @@
 use "../../std/std/event_loop.ae";
+use "../../std/std/proc.ae";
 use "../../std/std/sync/cancel.ae";
 
 fn main() {
@@ -10,6 +11,13 @@ fn main() {
 
     let ev2 = event_loop_poll(&mut el, token, 15);
     print(loop_event_name(ev2.kind) + "|" + to_string(ev2.id));
+
+    var child = proc_start("printf 'hi'; sleep 0.3");
+    event_loop_add_proc(&mut el, 7, child.handle_for_cancel(), 1);
+    let ev_proc = event_loop_poll(&mut el, token, 500);
+    print(loop_event_name(ev_proc.kind) + "|" + to_string(ev_proc.id));
+    let _out = child.stdout(1024);
+    let _code = child.finish();
 
     let _t = cancel_trigger(token);
     let ev3 = event_loop_poll(&mut el, token, 100);
