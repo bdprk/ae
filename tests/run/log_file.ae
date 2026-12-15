@@ -38,4 +38,10 @@ fn main() {
     let _d0 = remove(rot_path);
     let _d1 = remove(rot_1);
     let _d2 = remove(rot_2);
+
+    let parsed_warn = log_level_parse("WARN", LogLevel::Info);
+    print(log_enabled(parsed_warn, LogLevel::Info));
+    print(log_enabled(parsed_warn, LogLevel::Error));
+    let from_missing = log_file_level_from_env("AE_NONEXISTENT_LOG_LEVEL_XYZ", LogLevel::Debug);
+    print(log_enabled(from_missing, LogLevel::Debug));
 }
