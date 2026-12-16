@@ -1,0 +1,16 @@
+use "std/std/agent_outline.ae";
+
+fn main() {
+    let src = "// header\npub struct Config {\n    x: i64,\n}\ntrait Tool {\n    fn run(&self) -> string;\n}\npub fn main() {\n}\n";
+    let syms = outline_extract_symbols(src);
+    print(len(syms) == 4);
+    print(syms[0].kind == "struct" && syms[0].line_no == 2);
+    print(syms[1].kind == "trait" && syms[1].line_no == 5);
+    print(syms[2].kind == "fn" && syms[2].line_no == 6);
+    print(syms[3].kind == "fn" && syms[3].line_no == 8);
+
+    let text = outline_format(&syms);
+    print(contains(text, "L2 [struct] pub struct Config {"));
+    print(contains(text, "L8 [fn] pub fn main() {"));
+    print("AGENT_OUTLINE_OK");
+}
