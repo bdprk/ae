@@ -64,11 +64,15 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_context.ae`, `std/std/edit_patch.ae`, `std/std/code_search.ae`,
   `std/std/agent_loop.ae`, `std/std/tool_schema.ae`, `std/std/prompt_template.ae`,
   `std/std/agent_memory.ae`, `std/std/agent_plan.ae`, `std/std/tool_policy.ae`,
-  and `std/std/agent_retry.ae` add high-level Coding Agent primitives (token-budget
+  `std/std/agent_retry.ae`, `std/std/agent_cost.ae`, `std/std/agent_trace.ae`,
+  `std/std/agent_cache.ae`, `std/std/agent_events.ae`, and
+  `std/std/agent_config.ae` add 15 high-level Coding Agent modules (token-budget
   context compaction, exact-once unique file editing, `.gitignore`-aware repo
   grep, bounded multi-turn loop orchestration, OpenAI/MCP JSON Schema builders,
   `{{var}}` prompt rendering, JSONL-backed persistent memory, task checklist
-  planning, shell/path safety guardrails, and HTTP/LLM rate-limit retry backoff).
+  planning, shell/path safety guardrails, HTTP/LLM rate-limit retry backoff,
+  integer micro-USD cost ledger, monotonic span tracing, bounded tool-result
+  caching, lifecycle event bus, and layered runtime configuration).
 - `std/alloc/bytes.ae`, `std/net/http_keepalive.ae`, and `std/core/url.ae`
   replace quadratic `slice(out, 0, len(out)) + ...` string-copy loops with
   linear in-place `+=` appends.
