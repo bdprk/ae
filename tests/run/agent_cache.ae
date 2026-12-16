@@ -1,0 +1,21 @@
+use "std/std/agent_cache.ae";
+
+fn main() {
+    var c = cache_new(2);
+    cache_put(&mut c, "k1", "v1");
+    cache_put(&mut c, "k2", "v2");
+    print(cache_len(&c) == 2);
+    print(cache_get(&mut c, "k1") == "v1");
+    print(cache_get(&mut c, "missing") == "");
+    print(c.hits == 1 && c.misses == 1);
+
+    // Inserting k3 evicts oldest (k1)
+    cache_put(&mut c, "k3", "v3");
+    print(cache_len(&c) == 2);
+    print(cache_get(&mut c, "k1") == "");
+    print(cache_get(&mut c, "k3") == "v3");
+
+    cache_clear(&mut c);
+    print(cache_len(&c) == 0);
+    print("AGENT_CACHE_OK");
+}
