@@ -1,0 +1,68 @@
+// std/std/code_search.ae
+// `.gitignore`-aware repository text search (grep) for Coding Agents.
+
+use "./fs.ae";
+use "./gitignore.ae";
+
+pub struct SearchHit {
+    path: string,
+    line_no: i64,
+    line_text: string,
+}
+
+/// Search `content` line by line for `needle`, returning up to `max_hits`
+/// 1-based line matches. An empty `needle` returns no hits.
+#[stable]
+pub fn code_search_text(path: &string, content: &string, needle: &string, max_hits: i64) -> Vec[SearchHit] {
+    var hits: Vec[SearchHit] = vec[];
+    if len(needle) == 0 || max_hits <= 0 {
+        return hits;
+    }
+    let all_lines = lines(content);
+    var i = 0;
+    while i < len(all_lines) && len(hits) < max_hits {
+        if contains(all_lines[i], needle) {
+            push(hits, SearchHit {
+                path: slice(path, 0, len(path)),
+                line_no: i + 1,
+                line_text: slice(all_lines[i], 0, len(all_lines[i])),
+            });
+        }
+        i = i + 1;
+    }
+    return hits;
+}
+
+/// Walk `root` respecting `<root>/.gitignore` (up to `max_depth`) and collect
+/// up to `max_hits` line matches containing `needle`.
+#[stable]
+pub fn code_search_repo(root: &string, needle: &string, max_depth: i64, max_hits: i64) -> Vec[SearchHit] {
+    var out: Vec[SearchHit] = vec[];
+    if len(needle) == 0 || max_hits <= 0 {
+        return out;
+    }
+    let ig = gitignore_from_file(child(root, ".gitignore"));
+    let files = gitignore_walk_files(root, &ig, max_depth);
+    var f = 0;
+    while f < len(files) && len(out) < max_hits {
+        let p = slice(files[f], 0, len(files[f]));
+        match read_text(p) {
+            ReadResult::Ok(txt) => {
+                let remaining = max_hits - len(out);
+                let found = code_search_text(p, txt, needle, remaining);
+                var j = 0;
+                while j < len(found) {
+                    push(out, SearchHit {
+                        path: slice(found[j].path, 0, len(found[j].path)),
+                        line_no: found[j].line_no,
+                        line_text: slice(found[j].line_text, 0, len(found[j].line_text)),
+                    });
+                    j = j + 1;
+                }
+            }
+            ReadResult::Err(_) => {}
+        }
+        f = f + 1;
+    }
+    return out;
+}
