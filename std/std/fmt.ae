@@ -16,8 +16,7 @@ fn fmt_repeat(text: &string, count: i64) -> string {
     var out = "";
     var at = 0;
     while at < count {
-        let grown = out + slice(text, 0, len(text));
-        out = grown;
+        out += text;
         at = at + 1;
     }
     return out;

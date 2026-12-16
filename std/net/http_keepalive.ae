@@ -371,8 +371,7 @@ pub fn http_session_request(session: &mut HttpSession, method: &string, target: 
     while head_end < 0 && guard < 100 {
         let chunk = session_recv(session, 8192);
         if len(chunk) == 0 { break; }
-        let merged = slice(raw, 0, len(raw)) + chunk;
-        raw = merged;
+        raw += chunk;
         match find(raw, "\r\n\r\n") {
             IntResult::Ok(at) => { head_end = at; }
             IntResult::Err(_) => {}
