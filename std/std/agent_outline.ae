@@ -1,0 +1,52 @@
+// std/std/agent_outline.ae
+// Fast line-oriented source symbol outline extractor (`fn`, `struct`, `enum`,
+// `trait`, `impl`) for Coding Agent repository navigation.
+
+pub struct OutlineSymbol {
+    line_no: i64,
+    kind: string,
+    signature: string,
+}
+
+fn classify_decl(trimmed: &string) -> string {
+    if starts_with(trimmed, "pub fn ") || starts_with(trimmed, "fn ") { return "fn"; }
+    if starts_with(trimmed, "pub struct ") || starts_with(trimmed, "struct ") { return "struct"; }
+    if starts_with(trimmed, "pub enum ") || starts_with(trimmed, "enum ") { return "enum"; }
+    if starts_with(trimmed, "pub trait ") || starts_with(trimmed, "trait ") { return "trait"; }
+    if starts_with(trimmed, "impl ") { return "impl"; }
+    return "";
+}
+
+/// Extract top-level/indented declaration headers with 1-based line numbers.
+#[stable]
+pub fn outline_extract_symbols(source: &string) -> Vec[OutlineSymbol] {
+    let rows = lines(source);
+    var out: Vec[OutlineSymbol] = vec[];
+    var i = 0;
+    while i < len(rows) {
+        let t = trim(rows[i]);
+        let kind = classify_decl(t);
+        if len(kind) > 0 {
+            push(out, OutlineSymbol {
+                line_no: i + 1,
+                kind: kind,
+                signature: t,
+            });
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Render extracted symbols as a compact `L<n> [<kind>] <signature>` outline.
+#[stable]
+pub fn outline_format(symbols: &Vec[OutlineSymbol]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(symbols) {
+        if i > 0 { out += "\n"; }
+        out += "L" + to_string(symbols[i].line_no) + " [" + symbols[i].kind + "] " + symbols[i].signature;
+        i = i + 1;
+    }
+    return out;
+}
