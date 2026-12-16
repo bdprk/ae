@@ -1,0 +1,72 @@
+// std/std/agent_diff_apply.ae
+// Deterministic 1-based line-range replacement and insertion for Coding Agents.
+
+pub struct PatchResult {
+    ok: bool,
+    content: string,
+    error: string,
+}
+
+/// Replace inclusive 1-based line range `[start_line, end_line]` in `source`
+/// with `replacement`.
+#[stable]
+pub fn patch_replace_lines(source: &string, start_line: i64, end_line: i64, replacement: &string) -> PatchResult {
+    let rows = lines(source);
+    let n = len(rows);
+    if start_line < 1 || end_line < start_line || end_line > n {
+        return PatchResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "line range out of bounds",
+        };
+    }
+    var out = "";
+    var i = 0;
+    var emitted = false;
+    while i < n {
+        let line_no = i + 1;
+        if line_no == start_line {
+            if emitted { out += "\n"; }
+            out += replacement;
+            emitted = true;
+        } else if line_no < start_line || line_no > end_line {
+            if emitted { out += "\n"; }
+            out += rows[i];
+            emitted = true;
+        }
+        i = i + 1;
+    }
+    return PatchResult { ok: true, content: out, error: "" };
+}
+
+/// Insert `addition` after 1-based `after_line` (`0` inserts at the very top).
+#[stable]
+pub fn patch_insert_after_line(source: &string, after_line: i64, addition: &string) -> PatchResult {
+    let rows = lines(source);
+    let n = len(rows);
+    if after_line < 0 || after_line > n {
+        return PatchResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "insert line out of bounds",
+        };
+    }
+    var out = "";
+    var emitted = false;
+    if after_line == 0 {
+        out += addition;
+        emitted = true;
+    }
+    var i = 0;
+    while i < n {
+        if emitted { out += "\n"; }
+        out += rows[i];
+        emitted = true;
+        if i + 1 == after_line {
+            out += "\n";
+            out += addition;
+        }
+        i = i + 1;
+    }
+    return PatchResult { ok: true, content: out, error: "" };
+}
