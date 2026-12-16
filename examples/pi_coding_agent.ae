@@ -17,6 +17,8 @@ use "../std/std/gitignore.ae";
 use "../std/std/proc.ae";
 use "../std/std/sync/cancel.ae";
 use "../std/std/http_sse.ae";
+use "../std/net/tcp.ae";
+use "../std/net/http_pool.ae";
 use "../std/core/json_value.ae";
 use "../std/std/jsonl.ae";
 use "../std/std/term_screen.ae";
@@ -102,10 +104,26 @@ fn main() {
     let _rm_log = remove(log_path);
     let _logged = log_file_write_rotated(log_path, 65536, 3, LogLevel::Info, LogLevel::Info, "agent", "started mode=" + slice(mode, 0, len(mode)));
 
-    // 2. Parse a simulated LLM SSE tool-call stream
+    // 2. Receive LLM tool-call stream over real loopback HTTP/1.1 + SSE
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let mock_llm = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let _req = conn.recv(4096);
+        let body = "data: {\"tool\":\"bash\",\"arg\":\"echo ae_agent_ready\"}\n\ndata: [DONE]\n\n";
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+        let _h = conn.send(head);
+        let _b = conn.send(body);
+        conn.close();
+        return 1;
+    });
+
+    var pool = http_pool_new(2);
+    let resp = http_pool_request(&mut pool, "127.0.0.1", port, false, "POST", "/v1/chat/completions", "Content-Type: application/json\r\n", "{\"stream\":true}");
+    let _srv = wait(mock_llm);
+
     var sse = sse_new();
-    let stream_chunk = "data: {\"tool\":\"bash\",\"arg\":\"echo ae_agent_ready\"}\n\ndata: [DONE]\n\n";
-    let events = sse_feed(&mut sse, stream_chunk);
+    let events = sse_feed(&mut sse, resp.body);
     var tool_name = "";
     var tool_arg = "";
     var done = false;
