@@ -1,0 +1,14 @@
+use "std/std/agent_git.ae";
+
+fn main() {
+    print(!git_is_dirty(""));
+    let sample = " M src/main.ae\nA  std/std/new.ae\n?? scratch.tmp\n M tests/a.ae\n";
+    print(git_is_dirty(sample));
+    let entries = git_parse_status_porcelain(sample);
+    print(len(entries) == 4);
+    print(entries[0].code == "M" && entries[0].path == "src/main.ae");
+    print(entries[2].code == "??" && entries[2].path == "scratch.tmp");
+    print(git_count_status(&entries, "M") == 2);
+    print(git_count_status(&entries, "A") == 1);
+    print("AGENT_GIT_OK");
+}
