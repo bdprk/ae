@@ -13,6 +13,7 @@ use "std/std/term_screen.ae";
 use "std/std/gitignore.ae";
 use "std/std/text_diff.ae";
 use "std/std/table.ae";
+use "std/std/csv_table.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -281,6 +282,17 @@ fn prop_table_no_trailing_newline() -> bool {
     return true;
 }
 
+// Property 14 (9a454ec5): UTF-8 CSV fields (including quoted commas and CJK) parse intact.
+fn prop_csv_utf8_roundtrip() -> bool {
+    let doc = "name,note\n\"张,三\",中文测试\n李四,ok\n";
+    let rows = csv_rows(doc);
+    if len(rows) != 3 { return false; }
+    let idx = csv_header_index(&rows, "note");
+    if idx != 1 { return false; }
+    let col = csv_column(&rows, 1);
+    return len(col) == 3 && col[1] == "中文测试" && rows[1][0] == "张,三";
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -295,5 +307,6 @@ fn main() {
     print(prop_gitignore_negation());
     print(prop_diff_lcs_reconstruction());
     print(prop_table_no_trailing_newline());
+    print(prop_csv_utf8_roundtrip());
     print("PROP_INVARIANTS_OK");
 }
