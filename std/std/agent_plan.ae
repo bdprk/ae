@@ -1,0 +1,99 @@
+// std/std/agent_plan.ae
+// Structured task/checklist planner for Coding Agents.
+
+pub struct PlanStep {
+    title: string,
+    status: string,
+}
+
+pub struct AgentPlan {
+    goal: string,
+    steps: Vec[PlanStep],
+}
+
+/// Create a new empty plan for `goal`.
+#[stable]
+pub fn plan_new(goal: &string) -> AgentPlan {
+    return AgentPlan {
+        goal: slice(goal, 0, len(goal)),
+        steps: vec[],
+    };
+}
+
+/// Append a new pending step to `plan` and return its 0-based index.
+#[stable]
+pub fn plan_add_step(plan: &mut AgentPlan, title: &string) -> i64 {
+    push(plan.steps, PlanStep {
+        title: slice(title, 0, len(title)),
+        status: "pending",
+    });
+    return len(plan.steps) - 1;
+}
+
+fn copy_step_title(plan: &mut AgentPlan, index: i64) -> string {
+    return "" + plan.steps[index].title;
+}
+
+/// Update the status (`pending`, `in_progress`, `done`, `failed`) of step `index`.
+#[stable]
+pub fn plan_set_status(plan: &mut AgentPlan, index: i64, status: &string) -> bool {
+    if index < 0 || index >= len(plan.steps) {
+        return false;
+    }
+    let t = copy_step_title(plan, index);
+    plan.steps[index] = PlanStep {
+        title: t,
+        status: "" + status,
+    };
+    return true;
+}
+
+/// Return the 0-based index of the first `pending` step, or `-1` when none remain.
+#[stable]
+pub fn plan_next_pending(plan: &AgentPlan) -> i64 {
+    var i = 0;
+    while i < len(plan.steps) {
+        if plan.steps[i].status == "pending" {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Integer completion percentage (0..100) based on `done` steps.
+#[stable]
+pub fn plan_progress_pct(plan: &AgentPlan) -> i64 {
+    let total = len(plan.steps);
+    if total == 0 { return 100; }
+    var done = 0;
+    var i = 0;
+    while i < total {
+        if plan.steps[i].status == "done" {
+            done = done + 1;
+        }
+        i = i + 1;
+    }
+    return (done * 100) / total;
+}
+
+/// Render the plan as a compact Markdown checklist.
+#[stable]
+pub fn plan_render_markdown(plan: &AgentPlan) -> string {
+    var out = "# " + slice(plan.goal, 0, len(plan.goal));
+    var i = 0;
+    while i < len(plan.steps) {
+        let st = slice(plan.steps[i].status, 0, len(plan.steps[i].status));
+        var box = "[ ]";
+        if st == "done" {
+            box = "[x]";
+        } else if st == "in_progress" {
+            box = "[/]";
+        } else if st == "failed" {
+            box = "[!]";
+        }
+        out += "\n- " + box + " " + slice(plan.steps[i].title, 0, len(plan.steps[i].title));
+        i = i + 1;
+    }
+    return out;
+}

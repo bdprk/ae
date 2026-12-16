@@ -1,0 +1,23 @@
+use "std/std/agent_plan.ae";
+
+fn main() {
+    var p = plan_new("Ship ae Coding Agent");
+    let s0 = plan_add_step(&mut p, "Scan repository");
+    let s1 = plan_add_step(&mut p, "Edit code");
+    let s2 = plan_add_step(&mut p, "Run tests");
+
+    print(s0 == 0 && s1 == 1 && s2 == 2);
+    print(plan_next_pending(&p) == 0);
+    print(plan_progress_pct(&p) == 0);
+
+    print(plan_set_status(&mut p, 0, "done"));
+    print(plan_set_status(&mut p, 1, "in_progress"));
+    print(plan_next_pending(&p) == 2);
+    print(plan_progress_pct(&p) == 33);
+
+    let md = plan_render_markdown(&p);
+    print(contains(md, "- [x] Scan repository"));
+    print(contains(md, "- [/] Edit code"));
+    print(contains(md, "- [ ] Run tests"));
+    print("AGENT_PLAN_OK");
+}
