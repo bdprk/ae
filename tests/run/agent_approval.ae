@@ -1,0 +1,16 @@
+use "std/std/agent_approval.ae";
+
+fn main() {
+    var eng = approval_new();
+    approval_add_rule(&mut eng, "bash", "cargo ", "allow");
+    approval_add_rule(&mut eng, "bash", "cargo publish", "deny");
+    approval_add_rule(&mut eng, "read", "/workspace/", "allow");
+
+    print(approval_evaluate(&eng, "bash", "cargo test --locked") == "allow");
+    // Deny takes precedence over broader allow
+    print(approval_evaluate(&eng, "bash", "cargo publish --dry-run") == "deny");
+    print(approval_evaluate(&eng, "bash", "python script.py") == "ask");
+    print(approval_evaluate(&eng, "read", "/workspace/src/main.ae") == "allow");
+    print(approval_evaluate(&eng, "write", "/workspace/src/main.ae") == "ask");
+    print("AGENT_APPROVAL_OK");
+}

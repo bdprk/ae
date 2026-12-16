@@ -1,0 +1,50 @@
+// std/std/agent_approval.ae
+// Session-scoped rule-based approval engine for Coding Agent tool calls.
+
+pub struct ApprovalRule {
+    tool: string,
+    prefix: string,
+    action: string,
+}
+
+pub struct ApprovalEngine {
+    rules: Vec[ApprovalRule],
+}
+
+/// Create an empty approval engine.
+#[stable]
+pub fn approval_new() -> ApprovalEngine {
+    return ApprovalEngine { rules: vec[] };
+}
+
+/// Register a rule for `(tool, prefix)` with `action` (`"allow"` or `"deny"`).
+/// Deny rules always take precedence over allow rules during evaluation.
+#[stable]
+pub fn approval_add_rule(eng: &mut ApprovalEngine, tool: &string, prefix: &string, action: &string) -> () {
+    push(eng.rules, ApprovalRule {
+        tool: slice(tool, 0, len(tool)),
+        prefix: slice(prefix, 0, len(prefix)),
+        action: slice(action, 0, len(action)),
+    });
+}
+
+/// Evaluate `(tool, arg)` against registered rules.
+/// Returns `"deny"`, `"allow"`, or `"ask"` (when no rule matches).
+#[stable]
+pub fn approval_evaluate(eng: &ApprovalEngine, tool: &string, arg: &string) -> string {
+    var matched_allow = false;
+    var i = 0;
+    while i < len(eng.rules) {
+        if eng.rules[i].tool == tool && starts_with(arg, eng.rules[i].prefix) {
+            if eng.rules[i].action == "deny" {
+                return "deny";
+            }
+            if eng.rules[i].action == "allow" {
+                matched_allow = true;
+            }
+        }
+        i = i + 1;
+    }
+    if matched_allow { return "allow"; }
+    return "ask";
+}
