@@ -1,0 +1,108 @@
+// std/std/term_screen.ae
+// Double-buffered terminal screen with grapheme-safe width clamping and
+// line-level ANSI differential rendering (pi-tui rendering foundation).
+
+use "../core/unicode_width.ae";
+
+pub struct TermScreen {
+    width: i64,
+    height: i64,
+    front: Vec[string],
+    back: Vec[string],
+}
+
+fn make_blank_rows(height: i64) -> Vec[string] {
+    var rows: Vec[string] = Vec[];
+    var i = 0;
+    while i < height {
+        push(rows, "");
+        i = i + 1;
+    }
+    return rows;
+}
+
+/// Create a double-buffered screen of `width` columns by `height` rows.
+#[stable]
+pub fn term_screen_new(width: i64, height: i64) -> TermScreen {
+    var w = width;
+    var h = height;
+    if w < 0 { w = 0; }
+    if h < 0 { h = 0; }
+    return TermScreen {
+        width: w,
+        height: h,
+        front: make_blank_rows(h),
+        back: make_blank_rows(h),
+    };
+}
+
+/// Resize the screen and invalidate the front buffer so the next diff repaints.
+#[stable]
+pub fn term_screen_resize(screen: &mut TermScreen, width: i64, height: i64) -> () {
+    var w = width;
+    var h = height;
+    if w < 0 { w = 0; }
+    if h < 0 { h = 0; }
+    screen.width = w;
+    screen.height = h;
+    screen.front = make_blank_rows(h);
+    screen.back = make_blank_rows(h);
+}
+
+/// Clear all rows in the back buffer.
+#[stable]
+pub fn term_screen_clear(screen: &mut TermScreen) -> () {
+    var i = 0;
+    while i < screen.height {
+        screen.back[i] = "";
+        i = i + 1;
+    }
+}
+
+/// Write `text` to `row` in the back buffer, clamped to `screen.width`
+/// display columns without splitting a grapheme cluster or wide character.
+#[stable]
+pub fn term_screen_set_line(screen: &mut TermScreen, row: i64, text: &string) -> () {
+    if row < 0 || row >= screen.height {
+        return;
+    }
+    screen.back[row] = unicode_truncate_cols(text, screen.width);
+}
+
+/// Count how many rows differ between the back and front buffers.
+#[stable]
+pub fn term_screen_dirty_count(screen: &TermScreen) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < screen.height {
+        if screen.back[i] != screen.front[i] {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn copy_row(screen: &mut TermScreen, row: i64) -> string {
+    return "" + screen.back[row];
+}
+
+/// Emit the minimal ANSI escape sequence needed to update changed rows, and
+/// commit the back buffer into the front buffer.
+#[stable]
+pub fn term_screen_diff_ansi(screen: &mut TermScreen) -> string {
+    var out = "";
+    var i = 0;
+    while i < screen.height {
+        if screen.back[i] != screen.front[i] {
+            let line = copy_row(screen, i);
+            let line_copy = copy_row(screen, i);
+            let e1 = to_string(27 as u32 as char);
+            let e2 = to_string(27 as u32 as char);
+            out += e1 + "[" + to_string(i + 1) + ";1H" + e2 + "[2K" + line;
+            screen.front[i] = line_copy;
+        }
+        i = i + 1;
+    }
+    return out;
+}
