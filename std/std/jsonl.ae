@@ -3,6 +3,7 @@
 // One compact JSON record per line; embedded newlines are escaped on append.
 
 use "./fs.ae";
+use "./fs_atomic.ae";
 use "../core/json_value.ae";
 
 /// Append one JSON line to `path`, normalizing embedded CR/LF so each record
@@ -54,4 +55,21 @@ pub fn jsonl_tail(path: &string, limit: i64) -> Vec[string] {
         i = i + 1;
     }
     return out;
+}
+
+/// Atomically rewrite `path` keeping only the last `keep_last` valid JSON
+/// records (dropping blank and corrupt lines).
+#[stable]
+pub fn jsonl_compact(path: &string, keep_last: i64) -> bool {
+    let kept = jsonl_tail(path, keep_last);
+    var body = "";
+    var i = 0;
+    while i < len(kept) {
+        body += kept[i] + "\n";
+        i = i + 1;
+    }
+    match write_atomic(path, body) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
 }

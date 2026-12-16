@@ -15,5 +15,10 @@ fn main() {
     print(len(tail));
     print(contains(tail[0], "assistant"));
     print(contains(tail[1], "next"));
+
+    print(jsonl_compact(path, 2));
+    let compacted = jsonl_read_valid(path);
+    print(len(compacted));
+    print(contains(compacted[0], "assistant"));
     let _d = remove(path);
 }
