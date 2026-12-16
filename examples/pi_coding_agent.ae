@@ -10,6 +10,9 @@
 // - Double-buffered differential terminal UI (`TermScreen`)
 
 use "../std/std/fs.ae";
+use "../std/std/fs_atomic.ae";
+use "../std/std/env.ae";
+use "../std/std/log_file.ae";
 use "../std/std/gitignore.ae";
 use "../std/std/proc.ae";
 use "../std/std/sync/cancel.ae";
@@ -30,6 +33,25 @@ impl Tool for ReadTool {
         match read_text(arg) {
             ReadResult::Ok(txt) => { return "" + txt; }
             ReadResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+struct WriteTool {}
+impl Tool for WriteTool {
+    fn name(&self) -> string { return "write"; }
+    fn run(&self, arg: string) -> string {
+        // Format: "<path>\n<content>"
+        match find(arg, "\n") {
+            IntResult::Ok(at) => {
+                let path = slice(arg, 0, at);
+                let body = slice(arg, at + 1, len(arg));
+                match write_atomic(path, body) {
+                    StatusResult::Ok => { return "ok: wrote " + path; }
+                    StatusResult::Err(err) => { return "error: " + err; }
+                }
+            }
+            IntResult::Err(_) => { return "error: expected <path>\\n<content>"; }
         }
     }
 }
@@ -69,8 +91,16 @@ fn main() {
     // 1. Register tools dynamically via `Vec[dyn Tool]`
     var tools: Vec[dyn Tool] = Vec[];
     push(tools, ReadTool {} as dyn Tool);
+    push(tools, WriteTool {} as dyn Tool);
     push(tools, BashTool { timeout_ms: 3000 } as dyn Tool);
     push(tools, ScanTool { max_depth: 2 } as dyn Tool);
+
+    let api_key = env_or("OPENAI_API_KEY", "");
+    var mode = "offline-demo";
+    if len(api_key) > 0 { mode = "live"; }
+    let log_path = "/tmp/ae_example_agent.log";
+    let _rm_log = remove(log_path);
+    let _logged = log_file_write_rotated(log_path, 65536, 3, LogLevel::Info, LogLevel::Info, "agent", "started mode=" + slice(mode, 0, len(mode)));
 
     // 2. Parse a simulated LLM SSE tool-call stream
     var sse = sse_new();
@@ -118,6 +148,8 @@ fn main() {
     let _w = term_screen_write_wrapped(&mut screen, 3, "tool=" + slice(tool_name, 0, len(tool_name)) + " done=" + bstr(done));
     let frame = term_screen_diff_ansi(&mut screen);
 
+    let _rm_log2 = remove(log_path);
+    print("AGENT_MODE=" + mode + " TOOLS=" + to_string(len(tools)));
     print("AGENT_TOOL=" + tool_name);
     print("AGENT_OUT=" + trim(tool_out));
     print("AGENT_DONE=" + bstr(done));
