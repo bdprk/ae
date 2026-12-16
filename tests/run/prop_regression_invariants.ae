@@ -14,6 +14,7 @@ use "std/std/gitignore.ae";
 use "std/std/text_diff.ae";
 use "std/std/table.ae";
 use "std/std/csv_table.ae";
+use "std/std/mcp_server.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -328,6 +329,25 @@ fn prop_closure_mut_copy_capture() -> bool {
     return a == 3 && b == 7 && c == 5 && total == 0;
 }
 
+// Property 18: MCP stdio server obeys JSON-RPC 2.0 invariants:
+// notifications yield empty output, unknown methods yield -32601, and ids round-trip.
+fn prop_mcp_server_jsonrpc_invariants() -> bool {
+    let tools = "[{\"name\":\"read\"}]";
+    let notif = jsonrpc_notification("notifications/initialized", "");
+    if len(mcp_server_dispatch(notif, "ae-mcp", "1.0.0", tools)) != 0 { return false; }
+
+    let unk = jsonrpc_request(404, "no/such/method", "{}");
+    let unk_res = mcp_server_dispatch(unk, "ae-mcp", "1.0.0", tools);
+    let unk_doc = json_parse(unk_res);
+    if !unk_doc.ok || jsonrpc_error_code(&unk_doc, unk_doc.root) != -32601 { return false; }
+    if jsonrpc_id(&unk_doc, unk_doc.root) != 404 { return false; }
+
+    let list_req = jsonrpc_request_str_id("mcp-list-9", "tools/list", "");
+    let list_res = mcp_server_dispatch(list_req, "ae-mcp", "1.0.0", tools);
+    let list_doc = json_parse(list_res);
+    return list_doc.ok && jsonrpc_id_text(&list_doc, list_doc.root) == "mcp-list-9";
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -346,5 +366,6 @@ fn main() {
     print(prop_early_return_move_isolation());
     print(prop_crlf_single_line_break());
     print(prop_closure_mut_copy_capture());
+    print(prop_mcp_server_jsonrpc_invariants());
     print("PROP_INVARIANTS_OK");
 }
