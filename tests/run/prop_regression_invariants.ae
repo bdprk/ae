@@ -1,0 +1,183 @@
+use "std/std/term_event.ae";
+use "std/std/json_rpc.ae";
+use "std/core/json_value.ae";
+use "std/core/unicode_width.ae";
+use "std/std/base64.ae";
+use "std/alloc/bytes.ae";
+use "std/std/gzip.ae";
+use "std/std/deflate.ae";
+use "std/std/fs_atomic.ae";
+use "std/std/fs.ae";
+
+// Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
+// and preserves surrounding keys without leaking paste state.
+fn prop_bracketed_paste() -> bool {
+    let payloads = vec["", "hello", "line1\nline2", "a\tb\rc", "中文测试"];
+    var i = 0;
+    while i < len(payloads) {
+        let p = "" + payloads[i];
+        let p_expect = "" + payloads[i];
+        var stream = term_key_stream_new();
+        let e1 = to_string(27 as u32 as char);
+        let e2 = to_string(27 as u32 as char);
+        let chunk = e1 + "[200~" + p + e2 + "[201~";
+        let events = term_key_stream_feed(&mut stream, chunk);
+        if len(events) < 2 { return false; }
+        let last = events[len(events) - 1];
+        if key_event_key(&last) != "paste" || key_event_text(&last) != p_expect { return false; }
+        if term_key_stream_is_pasting(&stream) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Property 2 (486b1891, 8c86f048): JSON-RPC numeric & string ids and error codes round-trip.
+fn prop_jsonrpc_roundtrip() -> bool {
+    let ids = vec[0, 1, 7, 42, 999999];
+    var i = 0;
+    while i < len(ids) {
+        let req = jsonrpc_request(ids[i], "ping", "{}");
+        let doc = json_parse(req);
+        if !doc.ok { return false; }
+        if jsonrpc_id(&doc, doc.root) != ids[i] { return false; }
+        i = i + 1;
+    }
+    let sids = vec["a", "req-1", "ns:42"];
+    var j = 0;
+    while j < len(sids) {
+        let sid = "" + sids[j];
+        let req = jsonrpc_request_str_id(sid, "ping", "{}");
+        let doc = json_parse(req);
+        if !doc.ok { return false; }
+        if jsonrpc_id_text(&doc, doc.root) != sid { return false; }
+        j = j + 1;
+    }
+    let codes = vec[-32700, -32600, -32601, -32602, -32603];
+    var k = 0;
+    while k < len(codes) {
+        let resp = jsonrpc_error_response(1, codes[k], "err");
+        let doc = json_parse(resp);
+        if !doc.ok { return false; }
+        if jsonrpc_error_code(&doc, doc.root) != codes[k] { return false; }
+        k = k + 1;
+    }
+    return true;
+}
+
+// Property 3 (74e7e4a4, cd30476b): unicode_truncate_cols satisfies width(trunc(s, w)) <= w
+// for all widths w in 0..16 across ASCII and CJK inputs.
+fn prop_unicode_width_invariant() -> bool {
+    let samples = vec["", "a", "hello world", "中文", "a中b文c", "你好世界123"];
+    var i = 0;
+    while i < len(samples) {
+        let s = "" + samples[i];
+        var w = 0;
+        while w <= 16 {
+            let t = unicode_truncate_cols(s, w);
+            if unicode_text_width(t) > w {
+                return false;
+            }
+            w = w + 1;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Property 4 (d19255ad, e718edbc): base64_decode_bytes(base64_encode_bytes(b)) == b
+// for all lengths 0..40 covering all byte values 0..255.
+fn prop_base64_bijection() -> bool {
+    var n = 0;
+    while n <= 40 {
+        var raw: Vec[i64] = vec[];
+        var expected: Vec[i64] = vec[];
+        var i = 0;
+        while i < n {
+            let v = (i * 37 + n * 13) % 256;
+            push(raw, v);
+            push(expected, v);
+            i = i + 1;
+        }
+        let enc = base64_encode_bytes(&raw);
+        match base64_decode_bytes(enc) {
+            BytesResult::Ok(dec) => {
+                if len(dec) != n { return false; }
+                var j = 0;
+                while j < n {
+                    if dec[j] != expected[j] { return false; }
+                    j = j + 1;
+                }
+            }
+            BytesResult::Err(_) => { return false; }
+        }
+        n = n + 1;
+    }
+    return true;
+}
+
+// Property 5 (e5803f29): inflate_gzip(gzip_encode_bytes(b)) == b across payload shapes.
+fn prop_gzip_roundtrip() -> bool {
+    let samples = vec["", "a", "aaaaaaaaaaaaaaaaaaaa", "hello world! 0123456789 hello world!"];
+    var i = 0;
+    while i < len(samples) {
+        let s = "" + samples[i];
+        let raw = bytes(s);
+        let inp = bytes_from_i64_vec(&raw);
+        let gz = gzip_encode_bytes(&inp);
+        if !gz.ok { return false; }
+        let out = inflate_gzip(&gz.data, 65536);
+        if !out.ok { return false; }
+        if bytes_as_text(&out.data) != s { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Property 6 (9b9a0410): write_atomic works with bare filename (empty parent) and overwrites cleanly.
+fn prop_fs_atomic_bare() -> bool {
+    let p = "ae_prop_atomic_bare.tmp";
+    let _r0 = remove(p);
+    var ok1 = false;
+    match write_atomic(p, "first") {
+        StatusResult::Ok => { ok1 = true; }
+        StatusResult::Err(_) => {}
+    }
+    var ok2 = false;
+    match write_atomic(p, "second") {
+        StatusResult::Ok => { ok2 = true; }
+        StatusResult::Err(_) => {}
+    }
+    var content = "";
+    match read_text(p) {
+        ReadResult::Ok(txt) => { content = "" + txt; }
+        ReadResult::Err(_) => {}
+    }
+    let _r1 = remove(p);
+    return ok1 && ok2 && content == "second";
+}
+
+// Property 7 (f03f73e6): mutable borrow forwarding mutates caller state across levels.
+struct Counter { value: i64 }
+fn mut_leaf(c: &mut Counter, delta: i64) -> () { c.value = c.value + delta; }
+fn mut_mid(c: &mut Counter, delta: i64) -> () { mut_leaf(c, delta); }
+
+fn prop_mut_borrow_forward() -> bool {
+    var c = Counter { value: 10 };
+    var i = 1;
+    while i <= 5 {
+        mut_mid(&mut c, i);
+        i = i + 1;
+    }
+    return c.value == 25;
+}
+
+fn main() {
+    print(prop_bracketed_paste());
+    print(prop_jsonrpc_roundtrip());
+    print(prop_unicode_width_invariant());
+    print(prop_base64_bijection());
+    print(prop_gzip_roundtrip());
+    print(prop_fs_atomic_bare());
+    print(prop_mut_borrow_forward());
+    print("PROP_INVARIANTS_OK");
+}
