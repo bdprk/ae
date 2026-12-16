@@ -12,6 +12,8 @@ fn main() {
     print(first.release());
     let again = try_lock_exclusive(path);
     print(again.held());
+    var r1 = try_lock_shared(path);
+    print(r1.held());
 
     let _cleanup = remove(path);
 }
