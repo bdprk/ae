@@ -1,0 +1,52 @@
+use "std/std/gitignore.ae";
+use "std/std/proc.ae";
+use "std/std/sync/cancel.ae";
+use "std/std/mcp_server.ae";
+use "std/core/json_value.ae";
+use "std/std/jsonl.ae";
+use "std/std/term_screen.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    // 1. Subprocess tool execution with cancellation + timeout
+    let tok = cancel_new();
+    let res = proc_run_cancel("echo agent_tool_ok", tok, 3000);
+    print(res.exit_code == 0);
+    print(contains(res.stdout, "agent_tool_ok"));
+
+    // 2. MCP server tool dispatch
+    let call_req = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"bash\",\"arguments\":{\"cmd\":\"echo hi\"}}}";
+    let call_doc = json_parse(call_req);
+    let tool_name = mcp_server_call_name(&call_doc, call_doc.root);
+    print(tool_name == "bash");
+    let reply = mcp_server_tool_text_reply(&call_doc, call_doc.root, "agent_tool_ok", false);
+    print(contains(reply, "\"id\":7"));
+    print(contains(reply, "agent_tool_ok"));
+
+    // 3. JSONL session persistence & compaction
+    let sess_path = "/tmp/ae_pi_e2e_session.jsonl";
+    let _rm = remove(sess_path);
+    let _a1 = jsonl_append(sess_path, "{\"role\":\"user\",\"text\":\"run\"}");
+    let _a2 = jsonl_append(sess_path, "{\"role\":\"assistant\",\"text\":\"agent_tool_ok\"}");
+    let tail = jsonl_tail(sess_path, 1);
+    print(len(tail) == 1);
+    print(contains(tail[0], "agent_tool_ok"));
+    let kept = jsonl_compact(sess_path, 2);
+    print(kept);
+    let _rm2 = remove(sess_path);
+
+    // 4. Differential terminal UI rendering
+    var screen = term_screen_new(24, 4);
+    term_screen_draw_box(&mut screen, 0, 3, "Pi Agent");
+    print(term_screen_dirty_count(&screen) == 3);
+    let ansi = term_screen_diff_ansi(&mut screen);
+    print(contains(ansi, "Pi Agent"));
+    print(term_screen_dirty_count(&screen) == 0);
+
+    // 5. Gitignore matcher smoke check
+    let ig = gitignore_new("*.log\nbuild/\n");
+    print(gitignore_match(&ig, "debug.log"));
+    print(!gitignore_match(&ig, "src/main.ae"));
+
+    print("PI_CODING_AGENT_E2E_OK");
+}

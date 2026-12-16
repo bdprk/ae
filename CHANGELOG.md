@@ -48,10 +48,14 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `log_file_write_rotated`), and one line appended per event.
 - `std/std/time.ae` adds `monotonic_millis`, backed by a monotonic runtime
   clock, for deadlines and cancellation budgets.
-- `proc_wait_read` and `Child.wait_stdout`/`wait_stderr` wait for child-process
-  stdout or stderr readiness without consuming bytes; POSIX child sessions use
-  a monotonic timeout budget, and the cancellation variants return a
-  `CancelWait`.
+- `proc_wait_read`, `Child.wait_stdout`/`wait_stderr`, and `proc_run_cancel`
+  wait for child-process stdout or stderr readiness without consuming bytes and
+  run commands with timeout and cancellation process-group cleanup; POSIX child
+  sessions use a monotonic timeout budget, and the cancellation variants return
+  a `CancelWait`.
+- `std/std/fs_lock.ae` adds non-blocking `try_lock_shared` alongside
+  `lock_shared` and `try_lock_exclusive`.
+- `std/net/tls.ae` adds `TlsStream.is_open` and `TlsStream.wait_read_cancel`.
 - `std/std/io_cancel.ae` and `CancelWait` unify readiness waiting for process
   and TCP sources under `Ready`, `TimedOut`, `Cancelled` and `Closed`, with a
   cancellation token observed in 50 ms slices and monotonic deadlines.
