@@ -1,0 +1,26 @@
+use "../../std/std/term_screen.ae";
+
+fn main() {
+    var scr = term_screen_new(6, 3);
+    term_screen_set_line(&mut scr, 0, "你好世界");
+    term_screen_set_line(&mut scr, 1, "status: ok");
+    print(term_screen_dirty_count(&scr));
+
+    let frame1 = term_screen_diff_ansi(&mut scr);
+    print(contains(frame1, "[1;1H"));
+    print(contains(frame1, "你好世"));
+    print(contains(frame1, "status"));
+    print(term_screen_dirty_count(&scr));
+
+    // No-op frame emits empty diff
+    let frame2 = term_screen_diff_ansi(&mut scr);
+    print(len(frame2));
+
+    // Single-line update emits only row 2
+    term_screen_set_line(&mut scr, 1, "done");
+    print(term_screen_dirty_count(&scr));
+    let frame3 = term_screen_diff_ansi(&mut scr);
+    print(contains(frame3, "[1;1H"));
+    print(contains(frame3, "[2;1H"));
+    print(contains(frame3, "done"));
+}
