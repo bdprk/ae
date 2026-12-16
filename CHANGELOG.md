@@ -69,8 +69,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `std/std/agent_hooks.ae`, `std/std/agent_skills.ae`, `std/std/agent_approval.ae`,
   `std/std/agent_prompt_pack.ae`, `std/std/agent_workspace.ae`,
   `std/std/agent_subagent.ae`, `std/std/agent_eval.ae`,
-  `std/std/agent_diff_apply.ae`, `std/std/agent_outline.ae`, and
-  `std/std/agent_diagnostics.ae` add 25 high-level Coding Agent modules.
+  `std/std/agent_diff_apply.ae`, `std/std/agent_outline.ae`,
+  `std/std/agent_diagnostics.ae`, `std/std/agent_git.ae`,
+  `std/std/agent_markdown.ae`, `std/std/agent_chunker.ae`,
+  `std/std/agent_ratelimit.ae`, and `std/std/agent_summary.ae` add 30
+  high-level Coding Agent modules.
 - `std/alloc/bytes.ae`, `std/net/http_keepalive.ae`, and `std/core/url.ae`
   replace quadratic `slice(out, 0, len(out)) + ...` string-copy loops with
   linear in-place `+=` appends.
