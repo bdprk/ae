@@ -1,0 +1,20 @@
+use "std/std/agent_retry.ae";
+
+fn main() {
+    print(retry_is_retryable_status(429));
+    print(retry_is_retryable_status(503));
+    print(!retry_is_retryable_status(400));
+    print(!retry_is_retryable_status(401));
+    print(!retry_is_retryable_status(200));
+
+    print(retry_backoff_ms(0, 100, 1000) == 100);
+    print(retry_backoff_ms(1, 100, 1000) == 200);
+    print(retry_backoff_ms(3, 100, 1000) == 800);
+    print(retry_backoff_ms(4, 100, 1000) == 1000);
+    print(retry_backoff_ms(50, 100, 1000) == 1000);
+
+    print(retry_parse_after_ms("5", 500) == 5000);
+    print(retry_parse_after_ms("  12 ", 500) == 12000);
+    print(retry_parse_after_ms("not-a-num", 500) == 500);
+    print("AGENT_RETRY_OK");
+}
