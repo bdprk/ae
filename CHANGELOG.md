@@ -67,16 +67,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `std/std/agent_retry.ae`, `std/std/agent_cost.ae`, `std/std/agent_trace.ae`,
   `std/std/agent_cache.ae`, `std/std/agent_events.ae`, `std/std/agent_config.ae`,
   `std/std/agent_hooks.ae`, `std/std/agent_skills.ae`, `std/std/agent_approval.ae`,
-  `std/std/agent_prompt_pack.ae`, and `std/std/agent_workspace.ae` add 20
-  high-level Coding Agent modules (token-budget context compaction, exact-once
-  unique file editing, `.gitignore`-aware repo grep, bounded multi-turn loop
-  orchestration, OpenAI/MCP JSON Schema builders, `{{var}}` prompt rendering,
-  JSONL-backed persistent memory, task checklist planning, shell/path safety
-  guardrails, HTTP/LLM rate-limit retry backoff, integer micro-USD cost ledger,
-  monotonic span tracing, bounded tool-result caching, lifecycle event bus,
-  layered runtime configuration, secret redaction hooks, `SKILL.md` frontmatter
-  parsing, rule-based tool approval, system prompt packing, and file content
-  fingerprinting).
+  `std/std/agent_prompt_pack.ae`, `std/std/agent_workspace.ae`,
+  `std/std/agent_subagent.ae`, `std/std/agent_eval.ae`,
+  `std/std/agent_diff_apply.ae`, `std/std/agent_outline.ae`, and
+  `std/std/agent_diagnostics.ae` add 25 high-level Coding Agent modules.
 - `std/alloc/bytes.ae`, `std/net/http_keepalive.ae`, and `std/core/url.ae`
   replace quadratic `slice(out, 0, len(out)) + ...` string-copy loops with
   linear in-place `+=` appends.
