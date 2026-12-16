@@ -1,0 +1,17 @@
+use "std/std/agent_ratelimit.ae";
+
+fn main() {
+    var b = bucket_new(5, 2, 1000);
+    print(bucket_try_acquire(&mut b, 3, 1000));
+    print(b.tokens == 2);
+    print(!bucket_try_acquire(&mut b, 3, 1000));
+
+    // After 1000ms at 2 tokens/sec -> +2 tokens (total 4)
+    print(bucket_try_acquire(&mut b, 3, 2000));
+    print(b.tokens == 1);
+
+    // Long idle refills up to capacity (5), never above capacity
+    bucket_refill(&mut b, 100000);
+    print(b.tokens == 5);
+    print("AGENT_RATELIMIT_OK");
+}

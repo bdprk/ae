@@ -1,0 +1,51 @@
+// std/std/agent_ratelimit.ae
+// Monotonic token-bucket rate limiter for Coding Agent LLM and tool calls.
+
+pub struct TokenBucket {
+    capacity: i64,
+    tokens: i64,
+    refill_per_sec: i64,
+    last_ms: i64,
+}
+
+/// Create a full token bucket with `capacity` tokens and `refill_per_sec` rate
+/// starting at `ts_ms`.
+#[stable]
+pub fn bucket_new(capacity: i64, refill_per_sec: i64, ts_ms: i64) -> TokenBucket {
+    var cap = capacity;
+    if cap < 1 { cap = 1; }
+    var rate = refill_per_sec;
+    if rate < 0 { rate = 0; }
+    return TokenBucket {
+        capacity: cap,
+        tokens: cap,
+        refill_per_sec: rate,
+        last_ms: ts_ms,
+    };
+}
+
+/// Refill `bucket` up to `capacity` based on elapsed milliseconds since `last_ms`.
+#[stable]
+pub fn bucket_refill(bucket: &mut TokenBucket, ts_ms: i64) -> () {
+    if ts_ms <= bucket.last_ms { return; }
+    let elapsed = ts_ms - bucket.last_ms;
+    let added = (elapsed * bucket.refill_per_sec) / 1000;
+    if added > 0 {
+        var next = bucket.tokens + added;
+        if next > bucket.capacity { next = bucket.capacity; }
+        bucket.tokens = next;
+        bucket.last_ms = ts_ms;
+    }
+}
+
+/// Attempt to acquire `cost` tokens at `ts_ms`. Returns `true` if allowed.
+#[stable]
+pub fn bucket_try_acquire(bucket: &mut TokenBucket, cost: i64, ts_ms: i64) -> bool {
+    bucket_refill(bucket, ts_ms);
+    if cost <= 0 { return true; }
+    if bucket.tokens >= cost {
+        bucket.tokens = bucket.tokens - cost;
+        return true;
+    }
+    return false;
+}
