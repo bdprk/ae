@@ -1,0 +1,62 @@
+// std/std/agent_cost.ae
+// Exact integer micro-USD (1 USD = 1,000,000 micro-USD) LLM token & cost ledger.
+//
+// Prices are specified in micro-USD per 1,000 tokens (e.g. \$3.00 / 1M tokens
+// = 3,000 micro-USD / 1K tokens), eliminating floating-point accumulation drift.
+
+pub struct CostLedger {
+    input_per_1k_micro: i64,
+    output_per_1k_micro: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    calls: i64,
+}
+
+/// Create a cost ledger with per-1K-token rates in micro-USD.
+#[stable]
+pub fn cost_ledger_new(input_per_1k_micro: i64, output_per_1k_micro: i64) -> CostLedger {
+    return CostLedger {
+        input_per_1k_micro: input_per_1k_micro,
+        output_per_1k_micro: output_per_1k_micro,
+        input_tokens: 0,
+        output_tokens: 0,
+        calls: 0,
+    };
+}
+
+/// Record token usage from one LLM completion call.
+#[stable]
+pub fn cost_record_usage(ledger: &mut CostLedger, input_toks: i64, output_toks: i64) -> () {
+    if input_toks > 0 { ledger.input_tokens = ledger.input_tokens + input_toks; }
+    if output_toks > 0 { ledger.output_tokens = ledger.output_tokens + output_toks; }
+    ledger.calls = ledger.calls + 1;
+}
+
+/// Total input + output tokens recorded so far.
+#[stable]
+pub fn cost_total_tokens(ledger: &CostLedger) -> i64 {
+    return ledger.input_tokens + ledger.output_tokens;
+}
+
+/// Total accumulated cost in micro-USD.
+#[stable]
+pub fn cost_total_micro_usd(ledger: &CostLedger) -> i64 {
+    let in_cost = (ledger.input_tokens * ledger.input_per_1k_micro) / 1000;
+    let out_cost = (ledger.output_tokens * ledger.output_per_1k_micro) / 1000;
+    return in_cost + out_cost;
+}
+
+/// Format micro-USD as `"$D.CCCC"` (4 decimal places).
+#[stable]
+pub fn cost_format_usd(micro_usd: i64) -> string {
+    var v = micro_usd;
+    if v < 0 { v = 0; }
+    let dollars = v / 1000000;
+    let frac = (v % 1000000) / 100;
+    let frac_s = to_string(frac);
+    var pad = "";
+    if len(frac_s) < 4 {
+        pad = repeat("0", 4 - len(frac_s));
+    }
+    return "$" + to_string(dollars) + "." + pad + frac_s;
+}
