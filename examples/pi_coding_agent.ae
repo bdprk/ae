@@ -22,6 +22,7 @@ use "../std/net/http_pool.ae";
 use "../std/core/json_value.ae";
 use "../std/std/jsonl.ae";
 use "../std/std/term_screen.ae";
+use "../std/std/text_diff.ae";
 
 trait Tool {
     fn name(&self) -> string;
@@ -84,6 +85,23 @@ impl Tool for ScanTool {
     }
 }
 
+struct DiffTool {}
+impl Tool for DiffTool {
+    fn name(&self) -> string { return "diff"; }
+    fn run(&self, arg: string) -> string {
+        // Format: "<old>\n---\n<new>"
+        match find(arg, "\n---\n") {
+            IntResult::Ok(at) => {
+                let old_txt = slice(arg, 0, at);
+                let new_txt = slice(arg, at + 5, len(arg));
+                let ops = diff_lcs(old_txt, new_txt);
+                return "diff_ops=" + to_string(len(ops));
+            }
+            IntResult::Err(_) => { return "error: expected <old>\\n---\\n<new>"; }
+        }
+    }
+}
+
 fn bstr(v: bool) -> string {
     if v { return "true"; }
     return "false";
@@ -96,6 +114,7 @@ fn main() {
     push(tools, WriteTool {} as dyn Tool);
     push(tools, BashTool { timeout_ms: 3000 } as dyn Tool);
     push(tools, ScanTool { max_depth: 2 } as dyn Tool);
+    push(tools, DiffTool {} as dyn Tool);
 
     let api_key = env_or("OPENAI_API_KEY", "");
     var mode = "offline-demo";
