@@ -12,6 +12,7 @@ use "std/std/jsonl.ae";
 use "std/std/term_screen.ae";
 use "std/std/gitignore.ae";
 use "std/std/text_diff.ae";
+use "std/std/table.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -265,6 +266,21 @@ fn prop_diff_lcs_reconstruction() -> bool {
     return rec_a == a && rec_b == b;
 }
 
+// Property 13 (38a344cf): format_grid_table never emits a trailing newline for 0, 1, or N rows.
+fn prop_table_no_trailing_newline() -> bool {
+    var empty: Vec[Vec[string]] = vec[];
+    if format_grid_table(&empty) != "" { return false; }
+    var rows: Vec[Vec[string]] = vec[];
+    push(rows, vec["name", "status"]);
+    let one = format_grid_table(&rows);
+    if len(one) == 0 || ends_with(one, "\n") { return false; }
+    push(rows, vec["bash", "ok"]);
+    push(rows, vec["diff", "ok"]);
+    let multi = format_grid_table(&rows);
+    if !contains(multi, "\n") || ends_with(multi, "\n") { return false; }
+    return true;
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -278,5 +294,6 @@ fn main() {
     print(prop_term_screen_idempotent());
     print(prop_gitignore_negation());
     print(prop_diff_lcs_reconstruction());
+    print(prop_table_no_trailing_newline());
     print("PROP_INVARIANTS_OK");
 }
