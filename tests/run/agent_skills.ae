@@ -1,0 +1,16 @@
+use "std/std/agent_skills.ae";
+
+fn main() {
+    let raw = "---\nname: git-commit\ndescription: Write clean conventional commits\n---\n\n# Instructions\n1. Check git diff.\n";
+    let doc = skill_parse_markdown(raw);
+    print(doc.ok);
+    print(doc.name == "git-commit");
+    print(doc.description == "Write clean conventional commits");
+    print(contains(doc.body, "# Instructions"));
+    print(contains(doc.body, "Check git diff."));
+
+    let bad = "no frontmatter here";
+    let bad_doc = skill_parse_markdown(bad);
+    print(!bad_doc.ok);
+    print("AGENT_SKILLS_OK");
+}
