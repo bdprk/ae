@@ -1,0 +1,45 @@
+use "../../std/std/http_sse.ae";
+use "../../std/std/sync/cancel.ae";
+use "../../std/core/json_value.ae";
+
+trait Provider {
+    fn provider_name(&self) -> string;
+    fn stream_chunk(&self, prompt: string) -> string;
+}
+
+struct OpenAiMock {}
+impl Provider for OpenAiMock {
+    fn provider_name(&self) -> string { return "openai"; }
+    fn stream_chunk(&self, prompt: string) -> string {
+        return "data: {\"delta\":\"oai:" + prompt + "\"}\n\ndata: [DONE]\n\n";
+    }
+}
+
+struct AnthropicMock {}
+impl Provider for AnthropicMock {
+    fn provider_name(&self) -> string { return "anthropic"; }
+    fn stream_chunk(&self, prompt: string) -> string {
+        return "data: {\"delta\":\"ant:" + prompt + "\"}\n\ndata: [DONE]\n\n";
+    }
+}
+
+fn main() {
+    var providers: Vec[dyn Provider] = Vec[];
+    push(providers, OpenAiMock {} as dyn Provider);
+    push(providers, AnthropicMock {} as dyn Provider);
+
+    let tok = cancel_new();
+    var i = 0;
+    while i < len(providers) && !cancel_is_set(tok) {
+        let name = providers[i].provider_name();
+        let raw = providers[i].stream_chunk("hi");
+        var parser = sse_new();
+        let evs = sse_feed(&mut parser, raw);
+        let doc = sse_event_json(&evs[0]);
+        assert(doc.ok);
+        let d = json_member(&doc, doc.root, "delta");
+        print(name + "|" + json_text(&doc, d) + "|" + to_string(len(evs)));
+        print(sse_is_done(&evs[1]));
+        i = i + 1;
+    }
+}

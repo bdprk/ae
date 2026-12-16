@@ -28,6 +28,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   binary `base64_encode_bytes` and `base64_decode_bytes`.
 - `std/std/fs_link.ae` adds `is_symlink` alongside `read_link`, `real_path`,
   and `make_symlink`.
+- `std/std/term_screen.ae` adds a double-buffered differential terminal
+  renderer (`term_screen_new`, `term_screen_set_line`,
+  `term_screen_write_wrapped`, `term_screen_diff_ansi`, `term_screen_resize`)
+  with grapheme-safe width clamping.
 - `std/core/unicode_width.ae` adds grapheme-safe `unicode_truncate_cols` and
   `unicode_wrap_cols` for terminal layout and border alignment.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
