@@ -1,0 +1,18 @@
+use "std/std/agent_hooks.ae";
+
+fn main() {
+    let raw = "OPENAI_API_KEY=sk-proj123456789\nAuthorization: Bearer tok_abc.xyz\nGH=ghp_secret999 done";
+    let clean = agent_redact_secrets(raw);
+    print(!contains(clean, "sk-proj123456789"));
+    print(!contains(clean, "tok_abc.xyz"));
+    print(!contains(clean, "ghp_secret999"));
+    print(contains(clean, "[REDACTED]"));
+    print(contains(clean, "done"));
+
+    let short = agent_clip_output("hello", 10);
+    print(short == "hello");
+    let clipped = agent_clip_output("0123456789abcdef", 8);
+    print(starts_with(clipped, "01234567"));
+    print(contains(clipped, "[truncated]"));
+    print("AGENT_HOOKS_OK");
+}
