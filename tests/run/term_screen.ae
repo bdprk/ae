@@ -23,4 +23,11 @@ fn main() {
     print(contains(frame3, "[1;1H"));
     print(contains(frame3, "[2;1H"));
     print(contains(frame3, "done"));
+
+    term_screen_clear(&mut scr);
+    let rows_used = term_screen_write_wrapped(&mut scr, 0, "你好世界ab");
+    print(rows_used);
+    let frame4 = term_screen_diff_ansi(&mut scr);
+    print(contains(frame4, "你好世"));
+    print(contains(frame4, "界ab"));
 }

@@ -69,6 +69,24 @@ pub fn term_screen_set_line(screen: &mut TermScreen, row: i64, text: &string) ->
     screen.back[row] = unicode_truncate_cols(text, screen.width);
 }
 
+/// Wrap `text` to `screen.width` columns and write consecutive rows starting at
+/// `start_row`, returning the number of rows written.
+#[stable]
+pub fn term_screen_write_wrapped(screen: &mut TermScreen, start_row: i64, text: &string) -> i64 {
+    if start_row < 0 || start_row >= screen.height || screen.width <= 0 {
+        return 0;
+    }
+    let wrapped = unicode_wrap_cols(text, screen.width);
+    var written = 0;
+    var i = 0;
+    while i < len(wrapped) && start_row + written < screen.height {
+        screen.back[start_row + written] = "" + wrapped[i];
+        written = written + 1;
+        i = i + 1;
+    }
+    return written;
+}
+
 /// Count how many rows differ between the back and front buffers.
 #[stable]
 pub fn term_screen_dirty_count(screen: &TermScreen) -> i64 {
