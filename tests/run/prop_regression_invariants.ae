@@ -11,6 +11,7 @@ use "std/std/fs.ae";
 use "std/std/jsonl.ae";
 use "std/std/term_screen.ae";
 use "std/std/gitignore.ae";
+use "std/std/text_diff.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -233,6 +234,37 @@ fn prop_gitignore_negation() -> bool {
         && !gitignore_match(&ig, "dir/keep.log");
 }
 
+// Property 12: diff_lcs satisfies reflexivity (all kind==0 for diff(a,a)) and
+// exact reconstruction of both old (kind 0|2) and new (kind 0|1) line sequences.
+fn prop_diff_lcs_reconstruction() -> bool {
+    let a = "header1\nheader2\nold_mid\nfooter1\nfooter2";
+    let b = "header1\nheader2\nnew_mid1\nnew_mid2\nfooter1\nfooter2";
+    let same = diff_lcs(a, a);
+    var s = 0;
+    while s < len(same) {
+        let d = same[s];
+        if d.kind != 0 { return false; }
+        s = s + 1;
+    }
+    let script = diff_lcs(a, b);
+    var rec_a = "";
+    var rec_b = "";
+    var i = 0;
+    while i < len(script) {
+        let d = script[i];
+        if d.kind == 0 || d.kind == 2 {
+            if len(rec_a) > 0 { rec_a += "\n"; }
+            rec_a += d.text;
+        }
+        if d.kind == 0 || d.kind == 1 {
+            if len(rec_b) > 0 { rec_b += "\n"; }
+            rec_b += d.text;
+        }
+        i = i + 1;
+    }
+    return rec_a == a && rec_b == b;
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -245,5 +277,6 @@ fn main() {
     print(prop_jsonl_compact_bound());
     print(prop_term_screen_idempotent());
     print(prop_gitignore_negation());
+    print(prop_diff_lcs_reconstruction());
     print("PROP_INVARIANTS_OK");
 }
