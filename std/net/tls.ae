@@ -62,6 +62,14 @@ pub fn tls_dial(host: &string, port: i64) -> TlsStream {
 }
 
 impl TlsStream {
+    /// Whether the session handle is still open.
+    pub fn is_open(&self) -> bool {
+        return self.handle != 0;
+    }
+    /// Wait for plaintext readiness while observing a cancellation token.
+    pub fn wait_read_cancel(&self, token: atomic, timeout_ms: i64) -> CancelWait {
+        return tls_wait_read_cancel(self.handle, token, timeout_ms);
+    }
     /// Encrypt and send `text`; returns the bytes written.
     pub fn send(&self, text: &string) -> i64 {
         return tls_send(self.handle, text);
