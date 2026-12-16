@@ -1,0 +1,23 @@
+use "std/std/tool_schema.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var spec = tool_spec_new("edit", "Replace a unique target snippet in a file");
+    tool_spec_add_param(&mut spec, "path", "string", "Target file path", true);
+    tool_spec_add_param(&mut spec, "target", "string", "Exact text to replace", true);
+    tool_spec_add_param(&mut spec, "dry_run", "boolean", "Preview only", false);
+
+    let mcp = tool_spec_to_mcp_json(&spec);
+    let mcp_doc = json_parse(mcp);
+    print(mcp_doc.ok);
+    print(json_text(&mcp_doc, json_member(&mcp_doc, mcp_doc.root, "name")) == "edit");
+    print(contains(mcp, "\"inputSchema\":{\"type\":\"object\""));
+    print(contains(mcp, "\"required\":[\"path\",\"target\"]"));
+
+    let oai = tool_spec_to_openai_json(&spec);
+    let oai_doc = json_parse(oai);
+    print(oai_doc.ok);
+    print(json_text(&oai_doc, json_member(&oai_doc, oai_doc.root, "type")) == "function");
+    print(contains(oai, "\"parameters\":{\"type\":\"object\""));
+    print("TOOL_SCHEMA_OK");
+}
