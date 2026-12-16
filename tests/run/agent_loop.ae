@@ -1,0 +1,30 @@
+use "std/std/agent_loop.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let tok = cancel_new();
+
+    // 1. Consecutive error circuit breaker
+    var s1 = agent_state_new(10, 2);
+    print(!agent_should_stop(&mut s1, tok));
+    agent_record_turn(&mut s1, "bash", false, "exit 1");
+    print(!agent_should_stop(&mut s1, tok));
+    agent_record_turn(&mut s1, "bash", false, "exit 1");
+    print(agent_should_stop(&mut s1, tok));
+    print(s1.stop_reason == "max_consecutive_errors");
+
+    // 2. Max turns budget
+    var s2 = agent_state_new(2, 5);
+    agent_record_turn(&mut s2, "read", true, "ok");
+    agent_record_turn(&mut s2, "edit", true, "ok");
+    print(agent_should_stop(&mut s2, tok));
+    print(s2.stop_reason == "max_turns");
+    print(len(s2.history) == 2);
+
+    // 3. Cancellation token stops loop immediately
+    var s3 = agent_state_new(10, 5);
+    let _c = cancel_trigger(tok);
+    print(agent_should_stop(&mut s3, tok));
+    print(s3.stop_reason == "cancelled");
+    print("AGENT_LOOP_OK");
+}

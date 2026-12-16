@@ -1,0 +1,89 @@
+// std/std/agent_loop.ae
+// Bounded multi-turn Coding Agent loop controller with consecutive-error
+// circuit breaking and cancellation-token integration.
+
+use "./sync/cancel.ae";
+
+pub struct AgentTurn {
+    turn_index: i64,
+    tool_name: string,
+    ok: bool,
+    summary: string,
+}
+
+pub struct AgentState {
+    max_turns: i64,
+    max_consecutive_errors: i64,
+    turns_run: i64,
+    consecutive_errors: i64,
+    finished: bool,
+    stop_reason: string,
+    history: Vec[AgentTurn],
+}
+
+/// Create a bounded agent loop state. Non-positive limits are clamped to 1.
+#[stable]
+pub fn agent_state_new(max_turns: i64, max_consecutive_errors: i64) -> AgentState {
+    var mt = max_turns;
+    if mt < 1 { mt = 1; }
+    var me = max_consecutive_errors;
+    if me < 1 { me = 1; }
+    return AgentState {
+        max_turns: mt,
+        max_consecutive_errors: me,
+        turns_run: 0,
+        consecutive_errors: 0,
+        finished: false,
+        stop_reason: "",
+        history: vec[],
+    };
+}
+
+/// Check whether the loop must stop before starting the next turn, observing
+/// cancellation, turn budget, error circuit breaker, and explicit completion.
+#[stable]
+pub fn agent_should_stop(state: &mut AgentState, token: atomic) -> bool {
+    if state.finished {
+        return true;
+    }
+    if cancel_is_set(token) {
+        state.finished = true;
+        state.stop_reason = "cancelled";
+        return true;
+    }
+    if state.turns_run >= state.max_turns {
+        state.finished = true;
+        state.stop_reason = "max_turns";
+        return true;
+    }
+    if state.consecutive_errors >= state.max_consecutive_errors {
+        state.finished = true;
+        state.stop_reason = "max_consecutive_errors";
+        return true;
+    }
+    return false;
+}
+
+/// Record the outcome of one completed turn and update circuit-breaker counters.
+#[stable]
+pub fn agent_record_turn(state: &mut AgentState, tool_name: &string, ok: bool, summary: &string) -> () {
+    state.turns_run = state.turns_run + 1;
+    if ok {
+        state.consecutive_errors = 0;
+    } else {
+        state.consecutive_errors = state.consecutive_errors + 1;
+    }
+    push(state.history, AgentTurn {
+        turn_index: state.turns_run,
+        tool_name: slice(tool_name, 0, len(tool_name)),
+        ok: ok,
+        summary: slice(summary, 0, len(summary)),
+    });
+}
+
+/// Explicitly mark the agent goal as completed.
+#[stable]
+pub fn agent_mark_done(state: &mut AgentState, reason: &string) -> () {
+    state.finished = true;
+    state.stop_reason = slice(reason, 0, len(reason));
+}
