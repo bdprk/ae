@@ -1,0 +1,19 @@
+use "std/std/agent_config.ae";
+
+fn main() {
+    var cfg = agent_config_default();
+    print(cfg.model == "gpt-4.1");
+    print(cfg.max_turns == 16);
+    print(cfg.timeout_ms == 30000);
+
+    let file_txt = "# agent config\nMODEL = claude-sonnet\nMAX_TURNS = 32\nTIMEOUT_MS = 60000\nBASE_URL = http://127.0.0.1:8080/v1\n";
+    agent_config_parse_kv(&mut cfg, file_txt);
+    print(cfg.model == "claude-sonnet");
+    print(cfg.max_turns == 32);
+    print(cfg.timeout_ms == 60000);
+    print(cfg.base_url == "http://127.0.0.1:8080/v1");
+
+    agent_config_apply_env(&mut cfg);
+    print(len(cfg.model) > 0);
+    print("AGENT_CONFIG_OK");
+}
