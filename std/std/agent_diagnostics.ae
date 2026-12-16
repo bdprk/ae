@@ -1,0 +1,91 @@
+// std/std/agent_diagnostics.ae
+// Structured parser for `ae: <path>:<line>:<col>: <message>` compiler diagnostics.
+
+pub struct DiagnosticItem {
+    ok: bool,
+    path: string,
+    line_no: i64,
+    col_no: i64,
+    message: string,
+}
+
+fn parse_u64_digits(text: &string) -> i64 {
+    let s = trim(text);
+    if len(s) == 0 { return -1; }
+    let raw = bytes(s);
+    var acc = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 { return -1; }
+        acc = acc * 10 + (b - 48);
+        i = i + 1;
+    }
+    return acc;
+}
+
+/// Parse one compiler diagnostic line of the form `ae: <path>:<line>:<col>: <msg>`.
+#[stable]
+pub fn diag_parse_ae_line(line: &string) -> DiagnosticItem {
+    let trimmed = trim(line);
+    if !starts_with(trimmed, "ae: ") {
+        return DiagnosticItem { ok: false, path: "", line_no: 0, col_no: 0, message: "" };
+    }
+    let body = slice(trimmed, 4, len(trimmed));
+    var c1 = -1;
+    match find(body, ":") {
+        IntResult::Ok(p) => { c1 = p; }
+        IntResult::Err(_) => {}
+    }
+    if c1 <= 0 {
+        return DiagnosticItem { ok: false, path: "", line_no: 0, col_no: 0, message: "" };
+    }
+    let path = slice(body, 0, c1);
+    let rest1 = slice(body, c1 + 1, len(body));
+    var c2 = -1;
+    match find(rest1, ":") {
+        IntResult::Ok(p) => { c2 = p; }
+        IntResult::Err(_) => {}
+    }
+    if c2 <= 0 {
+        return DiagnosticItem { ok: false, path: "", line_no: 0, col_no: 0, message: "" };
+    }
+    let ln = parse_u64_digits(slice(rest1, 0, c2));
+    let rest2 = slice(rest1, c2 + 1, len(rest1));
+    var c3 = -1;
+    match find(rest2, ":") {
+        IntResult::Ok(p) => { c3 = p; }
+        IntResult::Err(_) => {}
+    }
+    if c3 <= 0 || ln < 0 {
+        return DiagnosticItem { ok: false, path: "", line_no: 0, col_no: 0, message: "" };
+    }
+    let col = parse_u64_digits(slice(rest2, 0, c3));
+    if col < 0 {
+        return DiagnosticItem { ok: false, path: "", line_no: 0, col_no: 0, message: "" };
+    }
+    let msg = trim(slice(rest2, c3 + 1, len(rest2)));
+    return DiagnosticItem {
+        ok: true,
+        path: path,
+        line_no: ln,
+        col_no: col,
+        message: msg,
+    };
+}
+
+/// Extract all valid `ae:` diagnostics from multi-line stderr output.
+#[stable]
+pub fn diag_extract_all(stderr_text: &string) -> Vec[DiagnosticItem] {
+    let rows = lines(stderr_text);
+    var out: Vec[DiagnosticItem] = vec[];
+    var i = 0;
+    while i < len(rows) {
+        let item = diag_parse_ae_line(rows[i]);
+        if item.ok {
+            push(out, item);
+        }
+        i = i + 1;
+    }
+    return out;
+}

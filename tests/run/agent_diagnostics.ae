@@ -1,0 +1,14 @@
+use "std/std/agent_diagnostics.ae";
+
+fn main() {
+    let stderr = "compiling...\nae: src/main.ae:42:10: unknown variable 'foo'\nwarning: ignored\nae: std/std/fs.ae:7:3: type mismatch\n";
+    let items = diag_extract_all(stderr);
+    print(len(items) == 2);
+    print(items[0].path == "src/main.ae");
+    print(items[0].line_no == 42 && items[0].col_no == 10);
+    print(items[0].message == "unknown variable 'foo'");
+    print(items[1].path == "std/std/fs.ae");
+    print(items[1].line_no == 7 && items[1].col_no == 3);
+    print(items[1].message == "type mismatch");
+    print("AGENT_DIAGNOSTICS_OK");
+}
