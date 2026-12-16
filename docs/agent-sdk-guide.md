@@ -1,0 +1,57 @@
+# Building Coding Agents in `ae`
+
+`ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`) targeting Linux/POSIX with the `--pure` backend.
+
+## Quick Start
+
+Run the self-contained 7-tool Coding Agent example:
+
+```sh
+ae run --pure examples/pi_coding_agent.ae
+```
+
+`examples/pi_coding_agent.ae` demonstrates:
+- Dynamic tool dispatch via `Vec[dyn Tool]` (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`)
+- Real loopback HTTP/1.1 + SSE streaming (`std/net/tcp.ae`, `std/net/http_pool.ae`, `std/std/http_sse.ae`)
+- Bounded multi-turn orchestration (`std/std/agent_loop.ae`) and token-budgeted context compaction (`std/std/agent_context.ae`)
+- JSONL session persistence (`std/std/jsonl.ae`), rotated file logging (`std/std/log_file.ae`), and differential terminal rendering (`std/std/term_screen.ae`)
+
+## Agent Standard Library Modules (`std/std/`)
+
+### Orchestration, Context & Memory
+- `agent_loop.ae` — Bounded multi-turn loop controller (`max_turns`, consecutive-error circuit breaker, `Cancel` token).
+- `agent_context.ae` — Token-budgeted context window manager with pinned system prompt preservation.
+- `agent_summary.ae` — Turn-history compaction summarizer for dropped context windows.
+- `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall.
+- `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
+- `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
+- `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`).
+
+### Prompting, Schemas & Skills
+- `prompt_template.ae` — Linear O(N) `{{var}}` prompt renderer and unresolved-placeholder checker.
+- `agent_prompt_pack.ae` — Sectioned system-prompt assembler with token estimation.
+- `agent_skills.ae` — `SKILL.md` frontmatter (`name`, `description`) and Markdown body parser.
+- `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`.
+- `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.
+
+### Code Reading, Editing & Navigation
+- `edit_patch.ae` — Exact-once unique search-and-replace editor (`edit_replace_unique`, `edit_file_unique` via `write_atomic`).
+- `agent_diff_apply.ae` — Deterministic 1-based line-range replacement and insertion.
+- `code_search.ae` — `.gitignore`-aware repository code grep with `max_hits` cap.
+- `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
+- `agent_chunker.ae` — Line-aware overlapping code chunker for large-file indexing and RAG.
+- `agent_workspace.ae` — File content fingerprinting for optimistic concurrency checks between `read` and `edit`.
+- `agent_diagnostics.ae` — Compiler diagnostic parser (`ae: <path>:<line>:<col>: <message>`).
+- `agent_git.ae` — `git status --porcelain` parser and dirty-state detector.
+
+### Safety, Reliability & Observability
+- `tool_policy.ae` — Shell command and workspace-boundary safety guardrails.
+- `agent_approval.ae` — Session-scoped rule-based tool approval engine (`deny` > `allow` > `ask`).
+- `agent_hooks.ae` — Secret redaction (`sk-`, `ghp_`, `Bearer `) and output clipping hooks.
+- `agent_retry.ae` — HTTP/LLM rate-limit status detection, capped exponential backoff, and `Retry-After` parsing.
+- `agent_ratelimit.ae` — Monotonic token-bucket rate limiter.
+- `agent_cost.ae` — Exact integer micro-USD LLM token and cost ledger.
+- `agent_trace.ae` — Monotonic-clock span tracer with JSONL export.
+- `agent_cache.ae` — Bounded in-memory tool-result cache with eviction.
+- `agent_events.ae` — Structured lifecycle event bus with JSONL export.
+- `agent_eval.ae` — Lightweight benchmark and regression evaluation harness.
