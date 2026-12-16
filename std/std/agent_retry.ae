@@ -1,0 +1,49 @@
+// std/std/agent_retry.ae
+// HTTP/LLM rate-limit and transient-failure retry policy helpers for Agents.
+
+/// Whether an HTTP status code represents a transient failure worth retrying
+/// (408 Request Timeout, 429 Too Many Requests, 500/502/503/504 5xx).
+#[stable]
+pub fn retry_is_retryable_status(status: i64) -> bool {
+    return status == 408 || status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
+}
+
+/// Capped exponential backoff in milliseconds (`base_ms * 2^attempt`, capped at
+/// `max_ms`). Safe against integer overflow for large `attempt`.
+#[stable]
+pub fn retry_backoff_ms(attempt: i64, base_ms: i64, max_ms: i64) -> i64 {
+    if base_ms <= 0 || max_ms <= 0 { return 0; }
+    var delay = base_ms;
+    if delay > max_ms { return max_ms; }
+    var i = 0;
+    while i < attempt {
+        if delay >= max_ms / 2 {
+            return max_ms;
+        }
+        delay = delay * 2;
+        i = i + 1;
+    }
+    if delay > max_ms { return max_ms; }
+    return delay;
+}
+
+/// Parse an integer `Retry-After` header value (in seconds) into milliseconds,
+/// falling back to `fallback_ms` when empty or non-numeric.
+#[stable]
+pub fn retry_parse_after_ms(header_val: &string, fallback_ms: i64) -> i64 {
+    let s = trim(header_val);
+    if len(s) == 0 { return fallback_ms; }
+    let raw = bytes(s);
+    var secs = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 {
+            return fallback_ms;
+        }
+        secs = secs * 10 + (b - 48);
+        if secs > 3600 { return 3600000; }
+        i = i + 1;
+    }
+    return secs * 1000;
+}
