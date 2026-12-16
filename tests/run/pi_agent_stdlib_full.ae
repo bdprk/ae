@@ -1,0 +1,85 @@
+use "std/std/agent_config.ae";
+use "std/std/agent_skills.ae";
+use "std/std/agent_prompt_pack.ae";
+use "std/std/tool_schema.ae";
+use "std/std/tool_policy.ae";
+use "std/std/agent_approval.ae";
+use "std/std/agent_hooks.ae";
+use "std/std/agent_workspace.ae";
+use "std/std/agent_diff_apply.ae";
+use "std/std/agent_outline.ae";
+use "std/std/agent_diagnostics.ae";
+use "std/std/agent_cost.ae";
+use "std/std/agent_trace.ae";
+use "std/std/agent_cache.ae";
+use "std/std/agent_events.ae";
+use "std/std/agent_plan.ae";
+use "std/std/agent_subagent.ae";
+use "std/std/agent_eval.ae";
+use "std/std/agent_retry.ae";
+
+fn main() {
+    var cfg = agent_config_default();
+    agent_config_parse_kv(&mut cfg, "MODEL=ae-coder\nMAX_TURNS=12\n");
+    print(cfg.model == "ae-coder" && cfg.max_turns == 12);
+
+    let sk = skill_parse_markdown("---\nname: review\ndescription: Code review\n---\nCheck invariants.");
+    var pack = prompt_pack_new();
+    prompt_pack_add_section(&mut pack, sk.name, sk.body);
+    print(prompt_pack_est_tokens(&pack) > 0);
+
+    var schema = tool_spec_new("edit", "Edit file");
+    tool_spec_add_param(&mut schema, "path", "string", "File path", true);
+    print(contains(tool_spec_to_mcp_json(&schema), "\"name\":\"edit\""));
+
+    let pol = policy_check_shell("cargo test");
+    var app = approval_new();
+    approval_add_rule(&mut app, "bash", "cargo ", "allow");
+    print(pol.allowed && approval_evaluate(&app, "bash", "cargo test") == "allow");
+
+    let safe = agent_redact_secrets("key=sk-secret123 ok");
+    print(!contains(safe, "sk-secret123") && contains(safe, "[REDACTED]"));
+
+    let st1 = workspace_stamp_text("a.ae", "fn main() {}\n");
+    let st2 = workspace_stamp_text("a.ae", "fn main() {}\n");
+    print(workspace_stamp_matches(&st1, &st2));
+
+    let patched = patch_replace_lines("a\nb\nc", 2, 2, "B");
+    print(patched.ok && patched.content == "a\nB\nc");
+
+    let syms = outline_extract_symbols("pub fn run() {}\n");
+    print(len(syms) == 1 && syms[0].kind == "fn");
+
+    let diags = diag_extract_all("ae: a.ae:1:1: oops\n");
+    print(len(diags) == 1 && diags[0].line_no == 1);
+
+    var ledger = cost_ledger_new(3000, 15000);
+    cost_record_usage(&mut ledger, 1000, 1000);
+    print(cost_total_micro_usd(&ledger) == 18000);
+
+    var sp = trace_start("eval", "agent");
+    let dur = trace_finish(&mut sp, true, "done");
+    print(dur >= 0);
+
+    var cache = cache_new(4);
+    cache_put(&mut cache, "k", "v");
+    print(cache_get(&mut cache, "k") == "v");
+
+    var bus = event_bus_new();
+    let _seq = event_bus_emit(&mut bus, "done", "ok");
+    print(event_bus_count_kind(&bus, "done") == 1);
+
+    var pl = plan_new("Ship");
+    let _i = plan_add_step(&mut pl, "Verify");
+    let _u = plan_set_status(&mut pl, 0, "done");
+    print(plan_progress_pct(&pl) == 100);
+
+    let sub = subagent_result_ok("t1", 2, "all green");
+    print(sub.ok && contains(subagent_result_to_json(&sub), "all green"));
+
+    var rep = eval_report_new("full");
+    eval_record(&mut rep, "c1", true, 5, "ok");
+    print(eval_pass_rate_pct(&rep) == 100 && retry_is_retryable_status(429));
+
+    print("PI_AGENT_STDLIB_FULL_OK");
+}
