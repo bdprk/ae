@@ -308,6 +308,12 @@ fn prop_early_return_move_isolation() -> bool {
         && early_return_helper(false) == "live-after-branch-ok";
 }
 
+// Property 16 (45c56869): CRLF is treated as a single line break with no stray CR in lines().
+fn prop_crlf_single_line_break() -> bool {
+    let parts = lines("alpha\r\nbeta\r\ngamma");
+    return len(parts) == 3 && parts[0] == "alpha" && parts[1] == "beta" && parts[2] == "gamma";
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -324,5 +330,6 @@ fn main() {
     print(prop_table_no_trailing_newline());
     print(prop_csv_utf8_roundtrip());
     print(prop_early_return_move_isolation());
+    print(prop_crlf_single_line_break());
     print("PROP_INVARIANTS_OK");
 }
