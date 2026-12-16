@@ -15,6 +15,7 @@ use "std/std/text_diff.ae";
 use "std/std/table.ae";
 use "std/std/csv_table.ae";
 use "std/std/mcp_server.ae";
+use "std/std/sync/cancel.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -348,6 +349,23 @@ fn prop_mcp_server_jsonrpc_invariants() -> bool {
     return list_doc.ok && jsonrpc_id_text(&list_doc, list_doc.root) == "mcp-list-9";
 }
 
+// Property 19: Cancel state machine irreversibility invariants (0->1 blocks 2; 0->2 blocks 1).
+fn prop_cancel_state_machine_invariants() -> bool {
+    let c1 = cancel_new();
+    if cancel_is_set(c1) { return false; }
+    if !cancel_trigger(c1) { return false; }
+    if !cancel_is_set(c1) { return false; }
+    if cancel_trigger(c1) { return false; }
+    if cancel_complete(c1) { return false; }
+
+    let c2 = cancel_new();
+    if !cancel_complete(c2) { return false; }
+    if cancel_is_set(c2) { return false; }
+    if cancel_trigger(c2) { return false; }
+    if cancel_is_set(c2) { return false; }
+    return true;
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -367,5 +385,6 @@ fn main() {
     print(prop_crlf_single_line_break());
     print(prop_closure_mut_copy_capture());
     print(prop_mcp_server_jsonrpc_invariants());
+    print(prop_cancel_state_machine_invariants());
     print("PROP_INVARIANTS_OK");
 }
