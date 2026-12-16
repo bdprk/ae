@@ -1,0 +1,14 @@
+use "std/std/agent_summary.ae";
+
+fn main() {
+    print(summary_clip_line("short", 10) == "short");
+    print(summary_clip_line("0123456789abcdef", 10) == "0123456...");
+
+    let turns = vec["Read Cargo.toml", "Edited src/main.ae to fix borrow", "Ran cargo test --locked (pass)", "Pushed commit to origin/main"];
+    let digest = summary_compact_turns(&turns, 2, 20);
+    print(contains(digest, "[Compacted 4 turns]"));
+    print(contains(digest, "- Read Cargo.toml"));
+    print(contains(digest, "- Edited src/main.a..."));
+    print(contains(digest, "(+2 more)"));
+    print("AGENT_SUMMARY_OK");
+}
