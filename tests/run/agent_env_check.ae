@@ -1,0 +1,13 @@
+use "std/std/agent_env_check.ae";
+
+fn main() {
+    let empty_req: Vec[string] = vec[];
+    let m0 = env_check_missing(&empty_req);
+    print(len(m0) == 0 && env_check_summary(&m0) == "ready");
+
+    let req = vec["AE_NONEXISTENT_VAR_1", "AE_NONEXISTENT_VAR_2"];
+    let m1 = env_check_missing(&req);
+    print(len(m1) == 2);
+    print(env_check_summary(&m1) == "missing env: AE_NONEXISTENT_VAR_1, AE_NONEXISTENT_VAR_2");
+    print("AGENT_ENV_CHECK_OK");
+}
