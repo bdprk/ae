@@ -1,0 +1,15 @@
+use "std/std/agent_eval.ae";
+
+fn main() {
+    var rep = eval_report_new("coding-bench");
+    eval_record(&mut rep, "fix-null", true, 120, "ok");
+    eval_record(&mut rep, "add-test", true, 80, "ok");
+    eval_record(&mut rep, "refactor", false, 200, "timeout");
+
+    print(rep.passed_count == 2 && rep.failed_count == 1);
+    print(eval_pass_rate_pct(&rep) == 66);
+    print(rep.total_latency_ms == 400);
+    let summary = eval_report_summary(&rep);
+    print(summary == "coding-bench: 2/3 passed (66%), 400ms");
+    print("AGENT_EVAL_OK");
+}

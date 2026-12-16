@@ -1,0 +1,66 @@
+// std/std/agent_eval.ae
+// Lightweight evaluation & benchmark harness for Coding Agent regressions.
+
+pub struct EvalRecord {
+    case_id: string,
+    passed: bool,
+    latency_ms: i64,
+    note: string,
+}
+
+pub struct EvalReport {
+    suite_name: string,
+    passed_count: i64,
+    failed_count: i64,
+    total_latency_ms: i64,
+    records: Vec[EvalRecord],
+}
+
+/// Create a new empty evaluation report for `suite_name`.
+#[stable]
+pub fn eval_report_new(suite_name: &string) -> EvalReport {
+    return EvalReport {
+        suite_name: slice(suite_name, 0, len(suite_name)),
+        passed_count: 0,
+        failed_count: 0,
+        total_latency_ms: 0,
+        records: vec[],
+    };
+}
+
+/// Record the outcome of one evaluation case.
+#[stable]
+pub fn eval_record(report: &mut EvalReport, case_id: &string, passed: bool, latency_ms: i64, note: &string) -> () {
+    if passed {
+        report.passed_count = report.passed_count + 1;
+    } else {
+        report.failed_count = report.failed_count + 1;
+    }
+    var lat = latency_ms;
+    if lat < 0 { lat = 0; }
+    report.total_latency_ms = report.total_latency_ms + lat;
+    push(report.records, EvalRecord {
+        case_id: slice(case_id, 0, len(case_id)),
+        passed: passed,
+        latency_ms: lat,
+        note: slice(note, 0, len(note)),
+    });
+}
+
+/// Integer pass rate percentage (0..100).
+#[stable]
+pub fn eval_pass_rate_pct(report: &EvalReport) -> i64 {
+    let total = report.passed_count + report.failed_count;
+    if total == 0 { return 100; }
+    return (report.passed_count * 100) / total;
+}
+
+/// Single-line summary string for CI logs.
+#[stable]
+pub fn eval_report_summary(report: &EvalReport) -> string {
+    let total = report.passed_count + report.failed_count;
+    return slice(report.suite_name, 0, len(report.suite_name))
+        + ": " + to_string(report.passed_count) + "/" + to_string(total)
+        + " passed (" + to_string(eval_pass_rate_pct(report)) + "%), "
+        + to_string(report.total_latency_ms) + "ms";
+}
