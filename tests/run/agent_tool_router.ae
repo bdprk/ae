@@ -1,0 +1,14 @@
+use "std/std/agent_tool_router.ae";
+
+fn main() {
+    var r = router_new();
+    router_add_alias(&mut r, "shell", "bash");
+    router_add_alias(&mut r, "read_file", "read");
+    router_add_alias(&mut r, "search", "grep");
+
+    print(router_resolve(&r, "shell") == "bash");
+    print(router_resolve(&r, "  read_file ") == "read");
+    print(router_resolve(&r, "search") == "grep");
+    print(router_resolve(&r, "edit") == "edit");
+    print("AGENT_TOOL_ROUTER_OK");
+}
