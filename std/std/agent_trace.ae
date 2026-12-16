@@ -1,0 +1,73 @@
+// std/std/agent_trace.ae
+// Monotonic-clock span tracer for Coding Agent LLM and tool call telemetry.
+
+use "./time.ae";
+
+pub struct TraceSpan {
+    name: string,
+    kind: string,
+    start_ms: i64,
+    end_ms: i64,
+    ok: bool,
+    detail: string,
+}
+
+fn trace_escape(text: &string) -> string {
+    var out = "";
+    var i = 0;
+    let n = len(text);
+    while i < n {
+        let ch = slice(text, i, i + 1);
+        if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else {
+            out += ch;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Begin a new span recorded against `monotonic_millis()`.
+#[stable]
+pub fn trace_start(name: &string, kind: &string) -> TraceSpan {
+    let now = monotonic_millis();
+    return TraceSpan {
+        name: slice(name, 0, len(name)),
+        kind: slice(kind, 0, len(kind)),
+        start_ms: now,
+        end_ms: now,
+        ok: true,
+        detail: "",
+    };
+}
+
+/// Complete `span`, recording end time, outcome, and detail; returns duration_ms (>= 0).
+#[stable]
+pub fn trace_finish(span: &mut TraceSpan, ok: bool, detail: &string) -> i64 {
+    let now = monotonic_millis();
+    span.end_ms = now;
+    span.ok = ok;
+    span.detail = slice(detail, 0, len(detail));
+    var dur = span.end_ms - span.start_ms;
+    if dur < 0 { dur = 0; }
+    return dur;
+}
+
+/// Render `span` as a single-line JSON object suitable for JSONL trace logs.
+#[stable]
+pub fn trace_span_to_json(span: &TraceSpan) -> string {
+    var dur = span.end_ms - span.start_ms;
+    if dur < 0 { dur = 0; }
+    var ok_s = "false";
+    if span.ok { ok_s = "true"; }
+    return "{\"name\":\"" + trace_escape(span.name)
+        + "\",\"kind\":\"" + trace_escape(span.kind)
+        + "\",\"duration_ms\":" + to_string(dur)
+        + ",\"ok\":" + ok_s
+        + ",\"detail\":\"" + trace_escape(span.detail) + "\"}";
+}
