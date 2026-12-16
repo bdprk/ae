@@ -1,0 +1,15 @@
+use "std/std/agent_prompt_pack.ae";
+
+fn main() {
+    var pack = prompt_pack_new();
+    prompt_pack_add_section(&mut pack, "Role", "You are an ae Coding Agent.");
+    prompt_pack_add_section(&mut pack, "Empty", "   ");
+    prompt_pack_add_section(&mut pack, "Rules", "Always run tests before committing.");
+
+    let out = prompt_pack_build(&pack);
+    print(contains(out, "## Role\nYou are an ae Coding Agent."));
+    print(!contains(out, "## Empty"));
+    print(contains(out, "## Rules\nAlways run tests before committing."));
+    print(prompt_pack_est_tokens(&pack) > 10);
+    print("AGENT_PROMPT_PACK_OK");
+}

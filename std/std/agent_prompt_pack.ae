@@ -1,0 +1,44 @@
+// std/std/agent_prompt_pack.ae
+// Structured system-prompt assembler for Coding Agents (base instructions,
+// loaded skills, workspace rules, and tool declarations).
+
+use "./agent_context.ae";
+
+pub struct PromptPack {
+    sections: Vec[string],
+}
+
+/// Create an empty prompt pack.
+#[stable]
+pub fn prompt_pack_new() -> PromptPack {
+    return PromptPack { sections: vec[] };
+}
+
+/// Append a titled Markdown section if `body` is non-empty.
+#[stable]
+pub fn prompt_pack_add_section(pack: &mut PromptPack, heading: &string, body: &string) -> () {
+    let trimmed = trim(body);
+    if len(trimmed) == 0 { return; }
+    let block = "## " + slice(heading, 0, len(heading)) + "\n" + trimmed;
+    push(pack.sections, block);
+}
+
+/// Join all non-empty sections into one system prompt string.
+#[stable]
+pub fn prompt_pack_build(pack: &PromptPack) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(pack.sections) {
+        if i > 0 { out += "\n\n"; }
+        out += pack.sections[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Estimate total tokens for the assembled prompt pack.
+#[stable]
+pub fn prompt_pack_est_tokens(pack: &PromptPack) -> i64 {
+    let full = prompt_pack_build(pack);
+    return context_estimate_tokens(full);
+}
