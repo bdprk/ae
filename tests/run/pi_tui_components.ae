@@ -1,0 +1,49 @@
+use "../../std/std/term_screen.ae";
+
+trait TuiComponent {
+    fn render_text(&self, width: i64) -> string;
+}
+
+struct HeaderBar {
+    title: string,
+}
+
+impl TuiComponent for HeaderBar {
+    fn render_text(&self, width: i64) -> string {
+        let _w = width;
+        return "[PI] " + self.title;
+    }
+}
+
+struct MessagePane {
+    body: string,
+}
+
+impl TuiComponent for MessagePane {
+    fn render_text(&self, width: i64) -> string {
+        let _w = width;
+        return "" + self.body;
+    }
+}
+
+fn main() {
+    var scr = term_screen_new(10, 4);
+    var components: Vec[dyn TuiComponent] = Vec[];
+    push(components, HeaderBar { title: "Agent" } as dyn TuiComponent);
+    push(components, MessagePane { body: "你好世界1234" } as dyn TuiComponent);
+
+    var cursor = 0;
+    var i = 0;
+    while i < len(components) {
+        let text = components[i].render_text(10);
+        let used = term_screen_write_wrapped(&mut scr, cursor, text);
+        cursor = cursor + used;
+        i = i + 1;
+    }
+    print(cursor);
+    let diff = term_screen_diff_ansi(&mut scr);
+    print(contains(diff, "[PI] Agent"));
+    print(contains(diff, "你好世界12"));
+    print(contains(diff, "34"));
+    print(len(term_screen_diff_ansi(&mut scr)));
+}
