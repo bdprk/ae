@@ -19,6 +19,7 @@
 // `#` comments are skipped.
 
 use "../core/glob.ae";
+use "./fs.ae";
 
 pub struct GitignoreRule {
     pattern: string,
@@ -35,6 +36,31 @@ pub fn gitignore_from_file(path: &string) -> Vec[GitignoreRule] {
         ReadResult::Ok(text) => { return gitignore_new(text); }
         ReadResult::Err(_) => { return vec[]; }
     }
+}
+
+/// Walk files under `root` up to `max_depth`, filtering out paths matched by
+/// `rules` (relative to `root`).
+#[stable]
+pub fn gitignore_walk_files(root: &string, rules: &Vec[GitignoreRule], max_depth: i64) -> Vec[string] {
+    let all = walk_files(root, max_depth);
+    var kept: Vec[string] = Vec[];
+    var prefix = slice(root, 0, len(root));
+    if len(prefix) > 0 && !ends_with(prefix, "/") {
+        prefix += "/";
+    }
+    var i = 0;
+    while i < len(all) {
+        let full = all[i];
+        var rel = slice(full, 0, len(full));
+        if len(prefix) > 0 && starts_with(full, prefix) {
+            rel = slice(full, len(prefix), len(full));
+        }
+        if !gitignore_match(rules, rel) {
+            push(kept, slice(full, 0, len(full)));
+        }
+        i = i + 1;
+    }
+    return kept;
 }
 
 /// Parse a .gitignore file body into matchable rules, in file order.

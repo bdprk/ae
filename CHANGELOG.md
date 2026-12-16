@@ -28,6 +28,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   binary `base64_encode_bytes` and `base64_decode_bytes`.
 - `std/std/fs_link.ae` adds `is_symlink` alongside `read_link`, `real_path`,
   and `make_symlink`.
+- `std/std/jsonl.ae` adds newline-delimited JSON session persistence helpers
+  (`jsonl_append`, `jsonl_read_valid`, `jsonl_tail`, and atomic
+  `jsonl_compact`).
+- `std/std/gitignore.ae` adds `gitignore_from_file` and `gitignore_walk_files`
+  for repository scanning with `.gitignore` filtering.
 - `std/std/term_screen.ae` adds a double-buffered differential terminal
   renderer (`term_screen_new`, `term_screen_set_line`,
   `term_screen_write_wrapped`, `term_screen_diff_ansi`, `term_screen_resize`)
