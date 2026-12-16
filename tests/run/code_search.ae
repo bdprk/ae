@@ -1,0 +1,22 @@
+use "std/std/code_search.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-code-search-test-" + to_string(now_ms());
+    let _m = mkdir(root);
+    let _gi = write_text(child(root, ".gitignore"), "*.log\n");
+    let _f1 = write_text(child(root, "main.ae"), "fn alpha() {}\nfn target_fn() {}\nfn beta() {}\n");
+    let _f2 = write_text(child(root, "ignored.log"), "target_fn in ignored log\n");
+
+    let hits = code_search_repo(root, "target_fn", 3, 10);
+    print(len(hits) == 1);
+    print(ends_with(hits[0].path, "main.ae"));
+    print(hits[0].line_no == 2);
+    print(contains(hits[0].line_text, "target_fn"));
+
+    let _r1 = remove(child(root, ".gitignore"));
+    let _r2 = remove(child(root, "main.ae"));
+    let _r3 = remove(child(root, "ignored.log"));
+    let _rd = remove(root);
+    print("CODE_SEARCH_OK");
+}
