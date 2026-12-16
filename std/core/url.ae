@@ -49,9 +49,9 @@ fn to_lower_ascii(text: &string) -> string {
     while i < len(raw) {
         let b = raw[i];
         if b >= 65 && b <= 90 {
-            out = "" + slice(out, 0, len(out)) + to_string((b + 32) as u32 as char);
+            out += to_string((b + 32) as u32 as char);
         } else {
-            out = "" + slice(out, 0, len(out)) + slice(text, i, i + 1);
+            out += slice(text, i, i + 1);
         }
         i += 1;
     }
@@ -99,7 +99,7 @@ fn decode_utf8_bytes(raw: &Vec[i64]) -> Result[string, string] {
         } else if width == 4 {
             code = ((lead & 7) << 18) | ((raw[at + 1] & 63) << 12) | ((raw[at + 2] & 63) << 6) | (raw[at + 3] & 63);
         }
-        out = "" + slice(out, 0, len(out)) + to_string(code as u32 as char);
+        out += to_string(code as u32 as char);
         at += width;
     }
     return Result[string, string]::Ok(out);
@@ -116,11 +116,11 @@ pub fn percent_encode(input: &string) -> string {
     while i < len(raw) {
         let b = raw[i];
         if is_unreserved(b) {
-            out = "" + slice(out, 0, len(out)) + slice(input, i, i + 1);
+            out += slice(input, i, i + 1);
         } else {
             let hi = b / 16;
             let lo = b % 16;
-            out = "" + slice(out, 0, len(out)) + "%" + slice(hex, hi, hi + 1) + slice(hex, lo, lo + 1);
+            out += "%" + slice(hex, hi, hi + 1) + slice(hex, lo, lo + 1);
         }
         i += 1;
     }
