@@ -1,4 +1,5 @@
 use "std/std/gitignore.ae";
+use "std/std/fs.ae";
 
 fn main() {
     let ignore = gitignore_new("# comment\nbuild/\n*.log\n!keep.log\nsrc/**/gen/*.ae\n");
@@ -13,5 +14,25 @@ fn main() {
     assert(!gitignore_match(&ignore, "src/main.ae"));
     let missing = gitignore_from_file("nonexistent_gitignore_xyz_123");
     assert(!gitignore_match(&missing, "src/main.ae"));
+
+    let root = ".ae-gi-walk-test-" + to_string(now_ms());
+    let sub = child(root, "build");
+    let _m1 = mkdir(root);
+    let _m2 = mkdir(sub);
+    let f_keep = child(root, "keep.ae");
+    let f_drop = child(root, "drop.log");
+    let f_obj = child(sub, "out.o");
+    let _w1 = write_text(f_keep, "fn a() {}");
+    let _w2 = write_text(f_drop, "log");
+    let _w3 = write_text(f_obj, "obj");
+    let found = gitignore_walk_files(root, &ignore, 4);
+    assert(len(found) == 1);
+    assert(ends_with(found[0], "keep.ae"));
+    let _r1 = remove(f_obj);
+    let _r2 = remove(f_drop);
+    let _r3 = remove(f_keep);
+    let _r4 = rmdir(sub);
+    let _r5 = rmdir(root);
+
     print("ok");
 }
