@@ -123,3 +123,86 @@ impl Drop for Child {
         }
     }
 }
+
+pub struct ProcOutput {
+    stdout: string,
+    stderr: string,
+    exit_code: i64,
+    timed_out: bool,
+    cancelled: bool,
+}
+
+/// Run `command`, capturing stdout and stderr without deadlocking, and
+/// terminating the child's process group if `token` is cancelled or
+/// `timeout_ms` elapses (pass a negative timeout for no limit).
+#[stable]
+pub fn proc_run_cancel(command: &string, token: atomic, timeout_ms: i64) -> ProcOutput {
+    if cancel_is_set(token) {
+        return ProcOutput {
+            stdout: "",
+            stderr: "",
+            exit_code: -1,
+            timed_out: false,
+            cancelled: true,
+        };
+    }
+    var child = proc_start(command);
+    let started = monotonic_millis();
+    var out_buf = "";
+    var err_buf = "";
+    var out_eof = false;
+    var err_eof = false;
+    var timed_out = false;
+    var cancelled = false;
+    while !out_eof || !err_eof {
+        if cancel_is_set(token) {
+            cancelled = true;
+            let _killed = child.terminate();
+            break;
+        }
+        if timeout_ms >= 0 && (monotonic_millis() - started) >= timeout_ms {
+            timed_out = true;
+            let _killed = child.terminate();
+            break;
+        }
+        if !out_eof {
+            let ready = proc_wait_read(child.handle, 1, 10);
+            if ready == 1 {
+                let chunk = child.stdout(4096);
+                if len(chunk) == 0 {
+                    out_eof = true;
+                } else {
+                    out_buf += chunk;
+                }
+            } else if ready < 0 {
+                out_eof = true;
+            }
+        }
+        if !err_eof {
+            let ready = proc_wait_read(child.handle, 2, 10);
+            if ready == 1 {
+                let chunk = child.stderr(4096);
+                if len(chunk) == 0 {
+                    err_eof = true;
+                } else {
+                    err_buf += chunk;
+                }
+            } else if ready < 0 {
+                err_eof = true;
+            }
+        }
+    }
+    var code = -1;
+    if !cancelled && !timed_out {
+        code = child.finish();
+    }
+    child.close();
+    return ProcOutput {
+        stdout: out_buf,
+        stderr: err_buf,
+        exit_code: code,
+        timed_out: timed_out,
+        cancelled: cancelled,
+    };
+}
+

@@ -1,0 +1,30 @@
+use "std/std/proc.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let tok = cancel_new();
+
+    // 1. Normal command capturing both stdout and stderr
+    let ok = proc_run_cancel("echo out_line; echo err_line 1>&2", tok, 5000);
+    print(ok.exit_code == 0);
+    print(!ok.timed_out);
+    print(!ok.cancelled);
+    print(contains(ok.stdout, "out_line"));
+    print(contains(ok.stderr, "err_line"));
+
+    // 2. Timeout terminates process group
+    let to = proc_run_cancel("sleep 5", tok, 120);
+    print(to.timed_out);
+    print(!to.cancelled);
+    print(to.exit_code == -1);
+
+    // 3. Pre-cancelled token returns immediately without spawning
+    let _set = cancel_trigger(tok);
+    let can = proc_run_cancel("echo never", tok, 5000);
+    print(can.cancelled);
+    print(!can.timed_out);
+    print(can.exit_code == -1);
+    print(len(can.stdout) == 0);
+
+    print("PROC_RUN_CANCEL_OK");
+}
