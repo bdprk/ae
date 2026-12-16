@@ -1,0 +1,22 @@
+use "std/std/agent_context.ae";
+
+fn main() {
+    print(context_estimate_tokens("") == 0);
+    print(context_estimate_tokens("hello world") >= 3);
+    print(context_estimate_tokens("中文测试") >= 4);
+
+    var win = context_window_new(30);
+    let _t0 = context_window_push(&mut win, "system", "You are a coding agent.", true);
+    let _t1 = context_window_push(&mut win, "user", "first long user message that consumes tokens", false);
+    let _t2 = context_window_push(&mut win, "assistant", "second reply message", false);
+    let _t3 = context_window_push(&mut win, "user", "latest ask", false);
+
+    print(context_window_len(&win) == 4);
+    let dropped = context_window_compact(&mut win);
+    print(dropped >= 1);
+    print(context_window_total_tokens(&win) <= 30);
+    // Pinned system prompt must survive compaction
+    print(win.messages[0].role == "system");
+    print(win.messages[0].pinned);
+    print("AGENT_CONTEXT_OK");
+}

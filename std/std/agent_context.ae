@@ -1,0 +1,122 @@
+// std/std/agent_context.ae
+// Token-budgeted conversation context window manager for Coding Agents.
+//
+// Preserves pinned messages (such as system prompts) while compacting the
+// oldest unpinned turns whenever estimated token usage exceeds `max_tokens`.
+
+pub struct ContextMessage {
+    role: string,
+    content: string,
+    est_tokens: i64,
+    pinned: bool,
+}
+
+pub struct ContextWindow {
+    max_tokens: i64,
+    messages: Vec[ContextMessage],
+}
+
+/// Fast heuristic token estimator: ASCII averages ~4 bytes/token, non-ASCII
+/// UTF-8 lead bytes (e.g. CJK) average ~1 token per character.
+#[stable]
+pub fn context_estimate_tokens(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    if n == 0 { return 0; }
+    var ascii_bytes = 0;
+    var non_ascii_chars = 0;
+    var i = 0;
+    while i < n {
+        let b = raw[i];
+        if b < 128 {
+            ascii_bytes = ascii_bytes + 1;
+        } else if b >= 192 {
+            non_ascii_chars = non_ascii_chars + 1;
+        }
+        i = i + 1;
+    }
+    var est = (ascii_bytes + 3) / 4 + non_ascii_chars;
+    if est < 1 { est = 1; }
+    return est;
+}
+
+/// Create a context window with the given token budget (clamped to >= 0).
+#[stable]
+pub fn context_window_new(max_tokens: i64) -> ContextWindow {
+    var budget = max_tokens;
+    if budget < 0 { budget = 0; }
+    return ContextWindow {
+        max_tokens: budget,
+        messages: vec[],
+    };
+}
+
+/// Append a message to the context window and return its estimated token count.
+#[stable]
+pub fn context_window_push(win: &mut ContextWindow, role: &string, content: &string, pinned: bool) -> i64 {
+    let est = context_estimate_tokens(content) + 4;
+    let msg = ContextMessage {
+        role: slice(role, 0, len(role)),
+        content: slice(content, 0, len(content)),
+        est_tokens: est,
+        pinned: pinned,
+    };
+    push(win.messages, msg);
+    return est;
+}
+
+/// Total estimated tokens across all messages currently in the window.
+#[stable]
+pub fn context_window_total_tokens(win: &ContextWindow) -> i64 {
+    var total = 0;
+    var i = 0;
+    while i < len(win.messages) {
+        total = total + win.messages[i].est_tokens;
+        i = i + 1;
+    }
+    return total;
+}
+
+/// Drop the oldest unpinned messages until total tokens <= max_tokens.
+/// Returns the number of dropped messages.
+#[stable]
+pub fn context_window_compact(win: &mut ContextWindow) -> i64 {
+    var total = 0;
+    var k = 0;
+    while k < len(win.messages) {
+        total = total + win.messages[k].est_tokens;
+        k = k + 1;
+    }
+    if total <= win.max_tokens {
+        return 0;
+    }
+    var kept: Vec[ContextMessage] = vec[];
+    var dropped = 0;
+    var i = 0;
+    while i < len(win.messages) {
+        let is_pinned = win.messages[i].pinned;
+        let tok = win.messages[i].est_tokens;
+        if !is_pinned && total > win.max_tokens {
+            total = total - tok;
+            dropped = dropped + 1;
+        } else {
+            let r = slice(win.messages[i].role, 0, len(win.messages[i].role));
+            let c = slice(win.messages[i].content, 0, len(win.messages[i].content));
+            push(kept, ContextMessage {
+                role: r,
+                content: c,
+                est_tokens: tok,
+                pinned: is_pinned,
+            });
+        }
+        i = i + 1;
+    }
+    win.messages = kept;
+    return dropped;
+}
+
+/// Number of messages currently retained in the window.
+#[stable]
+pub fn context_window_len(win: &ContextWindow) -> i64 {
+    return len(win.messages);
+}
