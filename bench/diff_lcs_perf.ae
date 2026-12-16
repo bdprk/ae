@@ -1,0 +1,27 @@
+// bench/diff_lcs_perf.ae
+// Measures diff_lcs latency on a 1,000-line file with a 3-line localized middle edit.
+
+use "../std/std/text_diff.ae";
+use "../std/std/time.ae";
+
+fn main() {
+    var a = "";
+    var b = "";
+    var i = 0;
+    while i < 1000 {
+        let line = "fn line_" + to_string(i) + "() -> i64 { return " + to_string(i) + "; }\n";
+        a += slice(line, 0, len(line));
+        if i >= 500 && i < 503 {
+            b += "fn edited_" + to_string(i) + "() -> i64 { return " + to_string(i + 1) + "; }\n";
+        } else {
+            b += line;
+        }
+        i = i + 1;
+    }
+
+    let t0 = monotonic_millis();
+    let ops = diff_lcs(a, b);
+    let t1 = monotonic_millis();
+
+    print("diff_lcs_1000lines_ms=" + to_string(t1 - t0) + " ops=" + to_string(len(ops)));
+}
