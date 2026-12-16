@@ -1,0 +1,46 @@
+// std/std/agent_chunker.ae
+// Line-aware overlapping code chunker for large-file indexing and RAG.
+
+pub struct CodeChunk {
+    start_line: i64,
+    end_line: i64,
+    text: string,
+}
+
+/// Split `source` into overlapping 1-based line chunks of at most `max_lines`
+/// lines each. Clamps `overlap < max_lines` so progress (`step >= 1`) is
+/// guaranteed for all inputs.
+#[stable]
+pub fn chunk_by_lines(source: &string, max_lines: i64, overlap: i64) -> Vec[CodeChunk] {
+    var out: Vec[CodeChunk] = vec[];
+    let rows = lines(source);
+    let n = len(rows);
+    if n == 0 { return out; }
+    var win = max_lines;
+    if win < 1 { win = 1; }
+    var ov = overlap;
+    if ov < 0 { ov = 0; }
+    if ov >= win { ov = win - 1; }
+    let step = win - ov;
+
+    var start = 0;
+    while start < n {
+        var end = start + win;
+        if end > n { end = n; }
+        var body = "";
+        var i = start;
+        while i < end {
+            if i > start { body += "\n"; }
+            body += rows[i];
+            i = i + 1;
+        }
+        push(out, CodeChunk {
+            start_line: start + 1,
+            end_line: end,
+            text: body,
+        });
+        if end >= n { break; }
+        start = start + step;
+    }
+    return out;
+}
