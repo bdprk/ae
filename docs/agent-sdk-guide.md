@@ -55,3 +55,8 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_cache.ae` — Bounded in-memory tool-result cache with eviction.
 - `agent_events.ae` — Structured lifecycle event bus with JSONL export.
 - `agent_eval.ae` — Lightweight benchmark and regression evaluation harness.
+- `agent_todo.ae` — Source-code `TODO:` / `FIXME:` marker scanner.
+- `agent_env_check.ae` — Preflight required environment-variable readiness checker.
+- `agent_tool_router.ae` — Canonical tool-name and alias router.
+- `agent_slash.ae` — Interactive slash-command parser (`/compact`, `/model ...`).
+- `agent_tui_status.ae` — Display-width-safe single-line TUI status bar renderer.
