@@ -28,6 +28,12 @@ pub fn try_lock_exclusive(path: &string) -> FileLock {
     return FileLock { handle: lock_file(path, true, false) };
 }
 
+/// Take a shared (reader) lock only if no exclusive lock is held right now.
+#[stable]
+pub fn try_lock_shared(path: &string) -> FileLock {
+    return FileLock { handle: lock_file(path, false, false) };
+}
+
 impl FileLock {
     /// Whether the lock was granted.
     pub fn held(&self) -> bool {
