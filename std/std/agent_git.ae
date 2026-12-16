@@ -1,0 +1,47 @@
+// std/std/agent_git.ae
+// Pure parser for `git status --porcelain` output for Coding Agents.
+
+pub struct GitFileStatus {
+    code: string,
+    path: string,
+}
+
+/// Parse `git status --porcelain` lines into `{ code, path }` entries.
+#[stable]
+pub fn git_parse_status_porcelain(output: &string) -> Vec[GitFileStatus] {
+    let rows = lines(output);
+    var out: Vec[GitFileStatus] = vec[];
+    var i = 0;
+    while i < len(rows) {
+        let row = rows[i];
+        if len(row) >= 4 {
+            let code = trim(slice(row, 0, 2));
+            let path = trim(slice(row, 3, len(row)));
+            if len(path) > 0 {
+                push(out, GitFileStatus { code: code, path: path });
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Count entries matching a specific status code (e.g. `"M"`, `"??"`, `"A"`, `"D"`).
+#[stable]
+pub fn git_count_status(entries: &Vec[GitFileStatus], code: &string) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(entries) {
+        if entries[i].code == code {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Whether `git status --porcelain` output indicates any uncommitted changes.
+#[stable]
+pub fn git_is_dirty(output: &string) -> bool {
+    return len(git_parse_status_porcelain(output)) > 0;
+}
