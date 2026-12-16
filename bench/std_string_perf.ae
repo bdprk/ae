@@ -1,0 +1,29 @@
+// bench/std_string_perf.ae
+// Measures O(N) throughput of bytes_as_text, base64_encode_bytes, and percent_encode on 32 KiB payloads.
+
+use "../std/alloc/bytes.ae";
+use "../std/std/base64.ae";
+use "../std/core/url.ae";
+use "../std/std/time.ae";
+
+fn main() {
+    var raw: Vec[i64] = Vec[];
+    var i = 0;
+    while i < 32768 {
+        push(raw, 65 + (i % 26));
+        i = i + 1;
+    }
+    let b = bytes_from_i64_vec(&raw);
+
+    let t0 = monotonic_millis();
+    let txt = bytes_as_text(&b);
+    let t1 = monotonic_millis();
+    let b64 = base64_encode_bytes(&raw);
+    let t2 = monotonic_millis();
+    let enc = percent_encode(txt);
+    let t3 = monotonic_millis();
+
+    print("bytes_as_text_32k_ms=" + to_string(t1 - t0) + " len=" + to_string(len(txt)));
+    print("base64_encode_32k_ms=" + to_string(t2 - t1) + " len=" + to_string(len(b64)));
+    print("percent_encode_32k_ms=" + to_string(t3 - t2) + " len=" + to_string(len(enc)));
+}
