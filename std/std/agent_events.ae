@@ -1,0 +1,85 @@
+// std/std/agent_events.ae
+// Structured lifecycle event bus for Coding Agent UIs and telemetry sinks.
+
+use "./time.ae";
+
+pub struct AgentEvent {
+    seq: i64,
+    ts_ms: i64,
+    kind: string,
+    payload: string,
+}
+
+pub struct EventBus {
+    next_seq: i64,
+    events: Vec[AgentEvent],
+}
+
+fn ev_escape(text: &string) -> string {
+    var out = "";
+    var i = 0;
+    let n = len(text);
+    while i < n {
+        let ch = slice(text, i, i + 1);
+        if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else {
+            out += ch;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Create a new empty event bus.
+#[stable]
+pub fn event_bus_new() -> EventBus {
+    return EventBus { next_seq: 1, events: vec[] };
+}
+
+/// Emit a new event and return its monotonically increasing sequence number.
+#[stable]
+pub fn event_bus_emit(bus: &mut EventBus, kind: &string, payload: &string) -> i64 {
+    let seq = bus.next_seq;
+    bus.next_seq = seq + 1;
+    push(bus.events, AgentEvent {
+        seq: seq,
+        ts_ms: monotonic_millis(),
+        kind: slice(kind, 0, len(kind)),
+        payload: slice(payload, 0, len(payload)),
+    });
+    return seq;
+}
+
+/// Count how many emitted events match `kind`.
+#[stable]
+pub fn event_bus_count_kind(bus: &EventBus, kind: &string) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(bus.events) {
+        if bus.events[i].kind == kind {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Serialize all buffered events as newline-delimited JSON (JSONL).
+#[stable]
+pub fn event_bus_to_jsonl(bus: &EventBus) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(bus.events) {
+        if i > 0 { out += "\n"; }
+        out += "{\"seq\":" + to_string(bus.events[i].seq)
+            + ",\"kind\":\"" + ev_escape(bus.events[i].kind)
+            + "\",\"payload\":\"" + ev_escape(bus.events[i].payload) + "\"}";
+        i = i + 1;
+    }
+    return out;
+}

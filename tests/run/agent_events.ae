@@ -1,0 +1,23 @@
+use "std/std/agent_events.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var bus = event_bus_new();
+    let s1 = event_bus_emit(&mut bus, "turn_start", "turn=1");
+    let s2 = event_bus_emit(&mut bus, "tool_call", "bash");
+    let s3 = event_bus_emit(&mut bus, "tool_call", "edit");
+    let s4 = event_bus_emit(&mut bus, "turn_end", "ok");
+
+    print(s1 == 1 && s2 == 2 && s3 == 3 && s4 == 4);
+    print(event_bus_count_kind(&bus, "tool_call") == 2);
+    print(event_bus_count_kind(&bus, "error") == 0);
+
+    let dump = event_bus_to_jsonl(&bus);
+    let rows = lines(dump);
+    print(len(rows) == 4);
+    let doc = json_parse(rows[1]);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "tool_call");
+    print(json_text(&doc, json_member(&doc, doc.root, "payload")) == "bash");
+    print("AGENT_EVENTS_OK");
+}
