@@ -1,0 +1,24 @@
+use "std/std/agent_memory.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let p = "ae_agent_memory_test.jsonl";
+    let _r0 = remove(p);
+    print(memory_set(p, "lang", "ae"));
+    print(memory_set(p, "backend", "legacy"));
+    print(memory_set(p, "backend", "pure"));
+
+    print(memory_get(p, "lang") == "ae");
+    print(memory_get(p, "backend") == "pure");
+    print(memory_get(p, "missing") == "");
+
+    let all = memory_load(p);
+    print(len(all) == 2);
+
+    let hits = memory_recall(p, "pure");
+    print(len(hits) == 1);
+    print(hits[0].key == "backend");
+
+    let _r1 = remove(p);
+    print("AGENT_MEMORY_OK");
+}

@@ -1,0 +1,19 @@
+use "std/std/prompt_template.ae";
+
+fn main() {
+    let tmpl = "You are {{role}} working in {{repo}} using {{tool}}.";
+    let names = vec["role", "repo"];
+    let vals = vec["ae-agent", "/workspace"];
+    let partial = prompt_render_pairs(tmpl, &names, &vals);
+    print(contains(partial, "ae-agent"));
+    print(contains(partial, "/workspace"));
+
+    let missing = prompt_missing_vars(partial);
+    print(len(missing) == 1);
+    print(missing[0] == "tool");
+
+    let final_prompt = prompt_render_one(partial, "tool", "bash");
+    print(len(prompt_missing_vars(final_prompt)) == 0);
+    print(final_prompt == "You are ae-agent working in /workspace using bash.");
+    print("PROMPT_TEMPLATE_OK");
+}
