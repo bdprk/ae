@@ -1,0 +1,16 @@
+use "std/std/agent_slash.ae";
+
+fn main() {
+    let c1 = slash_parse("/compact");
+    print(c1.is_command && c1.name == "compact" && c1.arg == "");
+
+    let c2 = slash_parse("  /model   gpt-4.1  ");
+    print(c2.is_command && c2.name == "model" && c2.arg == "gpt-4.1");
+
+    let c3 = slash_parse("fix the bug in main.ae");
+    print(!c3.is_command && c3.arg == "fix the bug in main.ae");
+
+    let c4 = slash_parse("/");
+    print(!c4.is_command);
+    print("AGENT_SLASH_OK");
+}

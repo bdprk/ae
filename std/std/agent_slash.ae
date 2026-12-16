@@ -1,0 +1,32 @@
+// std/std/agent_slash.ae
+// Slash-command parser for interactive Coding Agent TUIs (`/plan`, `/model ...`).
+
+pub struct SlashCommand {
+    is_command: bool,
+    name: string,
+    arg: string,
+}
+
+/// Parse user input into a `SlashCommand`. Non-slash lines return `is_command: false`.
+#[stable]
+pub fn slash_parse(input: &string) -> SlashCommand {
+    let t = trim(input);
+    if len(t) < 2 || !starts_with(t, "/") {
+        return SlashCommand { is_command: false, name: "", arg: t };
+    }
+    let rest = slice(t, 1, len(t));
+    var sp = -1;
+    match find(rest, " ") {
+        IntResult::Ok(pos) => { sp = pos; }
+        IntResult::Err(_) => {}
+    }
+    if sp < 0 {
+        return SlashCommand { is_command: true, name: rest, arg: "" };
+    }
+    let name = slice(rest, 0, sp);
+    let arg = trim(slice(rest, sp + 1, len(rest)));
+    if len(name) == 0 {
+        return SlashCommand { is_command: false, name: "", arg: t };
+    }
+    return SlashCommand { is_command: true, name: name, arg: arg };
+}
