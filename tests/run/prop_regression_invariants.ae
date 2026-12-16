@@ -16,6 +16,7 @@ use "std/std/table.ae";
 use "std/std/csv_table.ae";
 use "std/std/mcp_server.ae";
 use "std/std/sync/cancel.ae";
+use "std/std/http_sse.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -366,6 +367,30 @@ fn prop_cancel_state_machine_invariants() -> bool {
     return true;
 }
 
+// Property 20: SSE parsing is invariant to arbitrary transport chunk boundaries.
+fn prop_sse_chunk_boundary_invariance() -> bool {
+    var whole = sse_new();
+    let e_whole = sse_feed(&mut whole, "data: {\"n\":\"42\"}\n\ndata: [DONE]\n\n");
+    if len(e_whole) != 2 { return false; }
+
+    var split_p = sse_new();
+    let e1 = sse_feed(&mut split_p, "data: {\"n\":");
+    let e2 = sse_feed(&mut split_p, "\"42\"}\n\nda");
+    let e3 = sse_feed(&mut split_p, "ta: [DONE]\n\n");
+    if len(e1) != 0 || len(e2) != 1 || len(e3) != 1 { return false; }
+
+    let ev_w0 = e_whole[0];
+    let ev_w1 = e_whole[1];
+    let ev_s0 = e2[0];
+    let ev_s1 = e3[0];
+    let d_whole = sse_event_json(&ev_w0);
+    let d_split = sse_event_json(&ev_s0);
+    if !d_whole.ok || !d_split.ok { return false; }
+    let n1 = json_text(&d_whole, json_member(&d_whole, d_whole.root, "n"));
+    let n2 = json_text(&d_split, json_member(&d_split, d_split.root, "n"));
+    return n1 == "42" && n2 == "42" && sse_is_done(&ev_w1) && sse_is_done(&ev_s1);
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -386,5 +411,6 @@ fn main() {
     print(prop_closure_mut_copy_capture());
     print(prop_mcp_server_jsonrpc_invariants());
     print(prop_cancel_state_machine_invariants());
+    print(prop_sse_chunk_boundary_invariance());
     print("PROP_INVARIANTS_OK");
 }
