@@ -1,0 +1,16 @@
+use "std/std/agent_chunker.ae";
+
+fn main() {
+    let src = "L1\nL2\nL3\nL4\nL5";
+    let chunks = chunk_by_lines(src, 3, 1);
+    print(len(chunks) == 2);
+    print(chunks[0].start_line == 1 && chunks[0].end_line == 3);
+    print(chunks[0].text == "L1\nL2\nL3");
+    print(chunks[1].start_line == 3 && chunks[1].end_line == 5);
+    print(chunks[1].text == "L3\nL4\nL5");
+
+    // Edge case: overlap >= max_lines must still terminate cleanly
+    let safe = chunk_by_lines(src, 2, 10);
+    print(len(safe) == 4);
+    print("AGENT_CHUNKER_OK");
+}
