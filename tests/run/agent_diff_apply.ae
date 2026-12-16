@@ -1,0 +1,20 @@
+use "std/std/agent_diff_apply.ae";
+
+fn main() {
+    let src = "line1\nline2\nline3\nline4";
+    let r1 = patch_replace_lines(src, 2, 3, "NEW_2\nNEW_3");
+    print(r1.ok);
+    print(r1.content == "line1\nNEW_2\nNEW_3\nline4");
+
+    let bad = patch_replace_lines(src, 3, 2, "x");
+    print(!bad.ok);
+
+    let r2 = patch_insert_after_line(src, 0, "HEADER");
+    print(r2.ok);
+    print(r2.content == "HEADER\nline1\nline2\nline3\nline4");
+
+    let r3 = patch_insert_after_line(src, 2, "AFTER_2");
+    print(r3.ok);
+    print(r3.content == "line1\nline2\nAFTER_2\nline3\nline4");
+    print("AGENT_DIFF_APPLY_OK");
+}
