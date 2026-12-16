@@ -1,0 +1,36 @@
+// std/std/agent_env_check.ae
+// Preflight environment-variable readiness checker for Coding Agent CLIs.
+
+use "./env.ae";
+
+/// Return the subset of `required_vars` that are missing or empty in the process environment.
+#[stable]
+pub fn env_check_missing(required_vars: &Vec[string]) -> Vec[string] {
+    var missing: Vec[string] = vec[];
+    var i = 0;
+    while i < len(required_vars) {
+        let name = slice(required_vars[i], 0, len(required_vars[i]));
+        let val = env_or(name, "");
+        if len(trim(val)) == 0 {
+            push(missing, name);
+        }
+        i = i + 1;
+    }
+    return missing;
+}
+
+/// Format a human-readable readiness status from a missing-variables list.
+#[stable]
+pub fn env_check_summary(missing: &Vec[string]) -> string {
+    if len(missing) == 0 {
+        return "ready";
+    }
+    var out = "missing env:";
+    var i = 0;
+    while i < len(missing) {
+        if i == 0 { out += " "; } else { out += ", "; }
+        out += missing[i];
+        i = i + 1;
+    }
+    return out;
+}
