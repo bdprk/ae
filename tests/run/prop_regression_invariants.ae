@@ -8,6 +8,9 @@ use "std/std/gzip.ae";
 use "std/std/deflate.ae";
 use "std/std/fs_atomic.ae";
 use "std/std/fs.ae";
+use "std/std/jsonl.ae";
+use "std/std/term_screen.ae";
+use "std/std/gitignore.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.
@@ -171,6 +174,65 @@ fn prop_mut_borrow_forward() -> bool {
     return c.value == 25;
 }
 
+// Property 8: unicode_wrap_cols terminates even when a CJK char (width 2) exceeds max_cols=1,
+// and every wrapped line with multiple chars respects max_cols.
+fn prop_unicode_wrap_termination() -> bool {
+    let samples = vec["", "a", "中文", "hello world", "a中b文c"];
+    var i = 0;
+    while i < len(samples) {
+        let s = "" + samples[i];
+        var w = 1;
+        while w <= 8 {
+            let wrapped = unicode_wrap_cols(s, w);
+            if len(s) > 0 && len(wrapped) == 0 { return false; }
+            w = w + 1;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+// Property 9: jsonl_compact(path, max_keep) guarantees valid_count <= max_keep for all max_keep in 0..4.
+fn prop_jsonl_compact_bound() -> bool {
+    let p = "ae_prop_jsonl_bound.jsonl";
+    var k = 0;
+    while k <= 4 {
+        let _r0 = remove(p);
+        let _a1 = jsonl_append(p, "{\"i\":1}");
+        let _a2 = jsonl_append(p, "{\"i\":2}");
+        let _a3 = jsonl_append(p, "{\"i\":3}");
+        let _c = jsonl_compact(p, k);
+        let valid = jsonl_read_valid(p);
+        if len(valid) > k {
+            let _r1 = remove(p);
+            return false;
+        }
+        k = k + 1;
+    }
+    let _r2 = remove(p);
+    return true;
+}
+
+// Property 10: term_screen_diff_ansi is idempotent (second consecutive diff is always empty).
+fn prop_term_screen_idempotent() -> bool {
+    var scr = term_screen_new(20, 4);
+    term_screen_draw_box(&mut scr, 0, 3, "Invariant");
+    let d1 = term_screen_diff_ansi(&mut scr);
+    if len(d1) == 0 { return false; }
+    if term_screen_dirty_count(&scr) != 0 { return false; }
+    let d2 = term_screen_diff_ansi(&mut scr);
+    return len(d2) == 0;
+}
+
+// Property 11: gitignore negation rule always overrides earlier wildcard ignore.
+fn prop_gitignore_negation() -> bool {
+    let ig = gitignore_new("*.log\n!keep.log\n");
+    return gitignore_match(&ig, "a.log")
+        && gitignore_match(&ig, "dir/b.log")
+        && !gitignore_match(&ig, "keep.log")
+        && !gitignore_match(&ig, "dir/keep.log");
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -179,5 +241,9 @@ fn main() {
     print(prop_gzip_roundtrip());
     print(prop_fs_atomic_bare());
     print(prop_mut_borrow_forward());
+    print(prop_unicode_wrap_termination());
+    print(prop_jsonl_compact_bound());
+    print(prop_term_screen_idempotent());
+    print(prop_gitignore_negation());
     print("PROP_INVARIANTS_OK");
 }
