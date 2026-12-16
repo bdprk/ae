@@ -426,8 +426,7 @@ pub fn http_session_read_all(session: &mut HttpSession) -> string {
     while true {
         let piece = http_session_read(session);
         if len(piece) == 0 { break; }
-        let merged = slice(text, 0, len(text)) + piece;
-        text = merged;
+        text += piece;
     }
     let encoding = header_value(session.head, "content-encoding");
     if len(encoding) > 0 {

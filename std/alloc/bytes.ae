@@ -147,9 +147,7 @@ fn bytes_utf8_decode(value: &Bytes) -> string {
         } else if width == 4 {
             code = ((lead &7) << 18) | (((value.data[at + 1] as i64) &63) << 12) | (((value.data[at + 2] as i64) &63) << 6) | ((value.data[at + 3] as i64) &63);
         }
-        // `slice` copies the accumulator: `out + ...` would move it while the
-        // assignment target still names it.
-        out = "" + slice(out, 0, len(out)) + to_string(code as u32 as char);
+        out += to_string(code as u32 as char);
         at = at + width;
     }
     return out;
@@ -165,7 +163,7 @@ pub fn bytes_as_text(value: &Bytes) -> string {
     var out = "";
     var i = 0;
     while i < len(value.data) {
-        out = "" + slice(out, 0, len(out)) + to_string(value.data[i] as u32 as char);
+        out += to_string(value.data[i] as u32 as char);
         i = i + 1;
     }
     return out;
