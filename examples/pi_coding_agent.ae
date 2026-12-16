@@ -23,6 +23,10 @@ use "../std/core/json_value.ae";
 use "../std/std/jsonl.ae";
 use "../std/std/term_screen.ae";
 use "../std/std/text_diff.ae";
+use "../std/std/edit_patch.ae";
+use "../std/std/code_search.ae";
+use "../std/std/agent_context.ae";
+use "../std/std/agent_loop.ae";
 
 trait Tool {
     fn name(&self) -> string;
@@ -102,19 +106,73 @@ impl Tool for DiffTool {
     }
 }
 
+struct EditTool {}
+impl Tool for EditTool {
+    fn name(&self) -> string { return "edit"; }
+    fn run(&self, arg: string) -> string {
+        // Format: "<path>\n<target>\n---\n<replacement>"
+        match find(arg, "\n") {
+            IntResult::Ok(p_end) => {
+                let path = slice(arg, 0, p_end);
+                let rest = slice(arg, p_end + 1, len(arg));
+                match find(rest, "\n---\n") {
+                    IntResult::Ok(sep) => {
+                        let target = slice(rest, 0, sep);
+                        let repl = slice(rest, sep + 5, len(rest));
+                        let res = edit_file_unique(path, target, repl);
+                        if res.ok { return "ok: edited " + path; }
+                        return "error: " + res.error;
+                    }
+                    IntResult::Err(_) => { return "error: missing --- separator"; }
+                }
+            }
+            IntResult::Err(_) => { return "error: expected <path>\\n<target>\\n---\\n<replacement>"; }
+        }
+    }
+}
+
+struct GrepTool {
+    max_depth: i64,
+    max_hits: i64,
+}
+impl Tool for GrepTool {
+    fn name(&self) -> string { return "grep"; }
+    fn run(&self, arg: string) -> string {
+        // Format: "<root>\n<needle>"
+        match find(arg, "\n") {
+            IntResult::Ok(at) => {
+                let root = slice(arg, 0, at);
+                let needle = slice(arg, at + 1, len(arg));
+                let hits = code_search_repo(root, needle, self.max_depth, self.max_hits);
+                return "hits=" + to_string(len(hits));
+            }
+            IntResult::Err(_) => { return "error: expected <root>\\n<needle>"; }
+        }
+    }
+}
+
 fn bstr(v: bool) -> string {
     if v { return "true"; }
     return "false";
 }
 
 fn main() {
-    // 1. Register tools dynamically via `Vec[dyn Tool]`
+    // 1. Register 7 tools dynamically via `Vec[dyn Tool]`
     var tools: Vec[dyn Tool] = Vec[];
     push(tools, ReadTool {} as dyn Tool);
     push(tools, WriteTool {} as dyn Tool);
+    push(tools, EditTool {} as dyn Tool);
+    push(tools, GrepTool { max_depth: 3, max_hits: 20 } as dyn Tool);
     push(tools, BashTool { timeout_ms: 3000 } as dyn Tool);
     push(tools, ScanTool { max_depth: 2 } as dyn Tool);
     push(tools, DiffTool {} as dyn Tool);
+
+    // Initialize token-budgeted context window & bounded loop controller
+    var ctx = context_window_new(2048);
+    let _sys_tok = context_window_push(&mut ctx, "system", "You are an ae Coding Agent.", true);
+    let _usr_tok = context_window_push(&mut ctx, "user", "Verify environment readiness.", false);
+    var loop_state = agent_state_new(8, 3);
+    let loop_tok = cancel_new();
 
     let api_key = env_or("OPENAI_API_KEY", "");
     var mode = "offline-demo";
@@ -161,15 +219,21 @@ fn main() {
         i = i + 1;
     }
 
-    // 3. Execute matching tool via dyn dispatch & persist turn to JSONL session
+    // 3. Execute matching tool via dyn dispatch & record turn in loop + context + JSONL
     var tool_out = "error: unknown tool";
-    var t = 0;
-    while t < len(tools) {
-        if tools[t].name() == tool_name {
-            tool_out = tools[t].run(slice(tool_arg, 0, len(tool_arg)));
-            break;
+    if !agent_should_stop(&mut loop_state, loop_tok) {
+        var t = 0;
+        while t < len(tools) {
+            if tools[t].name() == tool_name {
+                tool_out = tools[t].run(slice(tool_arg, 0, len(tool_arg)));
+                break;
+            }
+            t = t + 1;
         }
-        t = t + 1;
+        agent_record_turn(&mut loop_state, tool_name, true, trim(slice(tool_out, 0, len(tool_out))));
+        let _t_tok = context_window_push(&mut ctx, "tool", slice(tool_out, 0, len(tool_out)), false);
+        let _dropped = context_window_compact(&mut ctx);
+        agent_mark_done(&mut loop_state, "completed");
     }
     let sess = "/tmp/ae_example_agent_session.jsonl";
     let _r0 = remove(sess);
