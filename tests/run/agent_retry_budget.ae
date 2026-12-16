@@ -1,0 +1,15 @@
+use "std/std/agent_retry_budget.ae";
+
+fn main() {
+    var b = retry_budget_new(2);
+    print(retry_budget_remaining(&b) == 2);
+    print(retry_budget_consume(&mut b));
+    print(retry_budget_consume(&mut b));
+    print(!retry_budget_consume(&mut b));
+    print(retry_budget_remaining(&b) == 0);
+
+    retry_budget_reset(&mut b);
+    print(retry_budget_remaining(&b) == 2);
+    print(retry_budget_consume(&mut b));
+    print("AGENT_RETRY_BUDGET_OK");
+}
