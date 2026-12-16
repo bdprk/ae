@@ -1,0 +1,63 @@
+// std/std/tool_policy.ae
+// Deterministic safety & permission policy checks for Coding Agent tool calls.
+
+pub struct PolicyDecision {
+    allowed: bool,
+    requires_confirm: bool,
+    reason: string,
+}
+
+fn decision_allow() -> PolicyDecision {
+    return PolicyDecision { allowed: true, requires_confirm: false, reason: "" };
+}
+
+fn decision_confirm(reason: &string) -> PolicyDecision {
+    return PolicyDecision {
+        allowed: true,
+        requires_confirm: true,
+        reason: slice(reason, 0, len(reason)),
+    };
+}
+
+fn decision_deny(reason: &string) -> PolicyDecision {
+    return PolicyDecision {
+        allowed: false,
+        requires_confirm: false,
+        reason: slice(reason, 0, len(reason)),
+    };
+}
+
+/// Evaluate a shell command before execution.
+/// Denies destructive system commands, flags privileged/force operations for
+/// confirmation, and allows ordinary build/test/inspect commands.
+#[stable]
+pub fn policy_check_shell(command: &string) -> PolicyDecision {
+    let cmd = trim(command);
+    if len(cmd) == 0 {
+        return decision_deny("empty command");
+    }
+    if contains(cmd, "rm -rf /") || contains(cmd, "mkfs") || contains(cmd, ":(){") || contains(cmd, "dd if=") {
+        return decision_deny("destructive shell command blocked");
+    }
+    if contains(cmd, "sudo ") || contains(cmd, "git push --force") || contains(cmd, "git push -f") || contains(cmd, "chmod 777") {
+        return decision_confirm("privileged or force operation requires confirmation");
+    }
+    return decision_allow();
+}
+
+/// Verify that a target file write `path` stays inside `workspace_root` and
+/// does not contain parent-directory traversal (`..`).
+#[stable]
+pub fn policy_check_write_path(path: &string, workspace_root: &string) -> PolicyDecision {
+    let p = trim(path);
+    if len(p) == 0 {
+        return decision_deny("empty path");
+    }
+    if contains(p, "..") {
+        return decision_deny("path traversal '..' is blocked");
+    }
+    if len(workspace_root) > 0 && !starts_with(p, workspace_root) {
+        return decision_deny("path escapes workspace root");
+    }
+    return decision_allow();
+}

@@ -1,0 +1,23 @@
+use "std/std/tool_policy.ae";
+
+fn main() {
+    let d1 = policy_check_shell("cargo test --locked");
+    print(d1.allowed && !d1.requires_confirm);
+
+    let d2 = policy_check_shell("git push --force origin main");
+    print(d2.allowed && d2.requires_confirm);
+
+    let d3 = policy_check_shell("rm -rf /");
+    print(!d3.allowed && contains(d3.reason, "destructive"));
+
+    let p1 = policy_check_write_path("/workspace/src/main.ae", "/workspace");
+    print(p1.allowed);
+
+    let p2 = policy_check_write_path("/workspace/../etc/passwd", "/workspace");
+    print(!p2.allowed && contains(p2.reason, "traversal"));
+
+    let p3 = policy_check_write_path("/etc/hosts", "/workspace");
+    print(!p3.allowed && contains(p3.reason, "escapes"));
+
+    print("TOOL_POLICY_OK");
+}
