@@ -1,0 +1,17 @@
+use "std/std/agent_cost.ae";
+
+fn main() {
+    // $3.00 / 1M input (3000 micro/1K), $15.00 / 1M output (15000 micro/1K)
+    var ledger = cost_ledger_new(3000, 15000);
+    cost_record_usage(&mut ledger, 2000, 1000);
+    cost_record_usage(&mut ledger, 3000, 500);
+
+    print(ledger.calls == 2);
+    print(cost_total_tokens(&ledger) == 6500);
+    // 5000 * 3000 / 1000 = 15000; 1500 * 15000 / 1000 = 22500 -> 37500 micro-USD = $0.0375
+    let micro = cost_total_micro_usd(&ledger);
+    print(micro == 37500);
+    print(cost_format_usd(micro) == "$0.0375");
+    print(cost_format_usd(1250000) == "$1.2500");
+    print("AGENT_COST_OK");
+}
