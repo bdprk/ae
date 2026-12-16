@@ -1,0 +1,11 @@
+use "std/std/agent_todo.ae";
+
+fn main() {
+    let src = "fn a() {}\n// TODO: add caching\nlet x = 1;\n// FIXME: handle empty input\n";
+    let items = todo_scan_text("src/app.ae", src, 10);
+    print(len(items) == 2);
+    print(items[0].tag == "TODO" && items[0].line_no == 2 && items[0].text == "add caching");
+    print(items[1].tag == "FIXME" && items[1].line_no == 4 && items[1].text == "handle empty input");
+    print(items[0].path == "src/app.ae");
+    print("AGENT_TODO_OK");
+}

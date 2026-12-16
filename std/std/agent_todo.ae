@@ -1,0 +1,43 @@
+// std/std/agent_todo.ae
+// Source-code TODO / FIXME marker scanner for Coding Agents.
+
+pub struct TodoItem {
+    path: string,
+    line_no: i64,
+    tag: string,
+    text: string,
+}
+
+/// Scan `content` line by line for `TODO:` and `FIXME:` markers.
+#[stable]
+pub fn todo_scan_text(path: &string, content: &string, max_items: i64) -> Vec[TodoItem] {
+    var out: Vec[TodoItem] = vec[];
+    if max_items <= 0 { return out; }
+    let rows = lines(content);
+    var i = 0;
+    while i < len(rows) && len(out) < max_items {
+        let row = rows[i];
+        var tag = "";
+        var pos = -1;
+        match find(row, "TODO:") {
+            IntResult::Ok(p) => { tag = "TODO"; pos = p + 5; }
+            IntResult::Err(_) => {}
+        }
+        if pos < 0 {
+            match find(row, "FIXME:") {
+                IntResult::Ok(p) => { tag = "FIXME"; pos = p + 6; }
+                IntResult::Err(_) => {}
+            }
+        }
+        if pos >= 0 {
+            push(out, TodoItem {
+                path: slice(path, 0, len(path)),
+                line_no: i + 1,
+                tag: tag,
+                text: trim(slice(row, pos, len(row))),
+            });
+        }
+        i = i + 1;
+    }
+    return out;
+}
