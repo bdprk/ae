@@ -1,0 +1,14 @@
+use "std/std/agent_markdown.ae";
+
+fn main() {
+    let reply = "Here is the fix:\n```ae\nfn add(a: i64, b: i64) -> i64 {\n    return a + b;\n}\n```\nAnd run:\n```bash\ncargo test\n```\n";
+    let blocks = md_extract_code_blocks(reply);
+    print(len(blocks) == 2);
+    print(blocks[0].lang == "ae");
+    print(contains(blocks[0].code, "return a + b;"));
+    print(blocks[1].lang == "bash");
+    print(blocks[1].code == "cargo test");
+    print(md_first_code_block(reply, "bash") == "cargo test");
+    print(md_first_code_block(reply, "python") == "");
+    print("AGENT_MARKDOWN_OK");
+}
