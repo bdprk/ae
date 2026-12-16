@@ -293,6 +293,21 @@ fn prop_csv_utf8_roundtrip() -> bool {
     return len(col) == 3 && col[1] == "中文测试" && rows[1][0] == "张,三";
 }
 
+// Property 15 (03d90046, 40641ef2): a move inside an early-return branch never invalidates
+// the local variable on the fallthrough path.
+fn early_return_helper(take_early: bool) -> string {
+    let payload = "live-after-branch";
+    if take_early {
+        return payload;
+    }
+    return payload + "-ok";
+}
+
+fn prop_early_return_move_isolation() -> bool {
+    return early_return_helper(true) == "live-after-branch"
+        && early_return_helper(false) == "live-after-branch-ok";
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -308,5 +323,6 @@ fn main() {
     print(prop_diff_lcs_reconstruction());
     print(prop_table_no_trailing_newline());
     print(prop_csv_utf8_roundtrip());
+    print(prop_early_return_move_isolation());
     print("PROP_INVARIANTS_OK");
 }
