@@ -1,55 +1,57 @@
 // std/std/jsonl.ae
-// Append-only JSON Lines files: one JSON value per line, blank lines ignored.
-//
-// A session log is written by appending one line at a time; reading it back
-// skips blank lines so a partially written tail does not shift the entries.
+// Newline-delimited JSON (JSONL) persistence helpers for agent session logs.
+// One compact JSON record per line; embedded newlines are escaped on append.
 
 use "./fs.ae";
+use "../core/json_value.ae";
 
-/// Append `line` as one record. The caller supplies valid JSON text.
+/// Append one JSON line to `path`, normalizing embedded CR/LF so each record
+/// occupies exactly one line.
 #[stable]
-pub fn jsonl_append(path: &string, line: &string) -> WriteResult {
-    return append_text(path, line + "\n");
-}
-
-/// Read every non-blank record, in file order.
-#[stable]
-pub fn jsonl_read(path: &string) -> DirResult {
-    match read_text(path) {
-        ReadResult::Ok(text) => {
-            return DirResult::Ok(jsonl_records(text));
-        }
-        ReadResult::Err(reason) => {
-            return DirResult::Err(slice(reason, 0, len(reason)));
-        }
+pub fn jsonl_append(path: &string, json_record: &string) -> bool {
+    let single = replace(replace(json_record, "\r", "\\r"), "\n", "\\n");
+    match append_text(path, single + "\n") {
+        WriteResult::Ok(_) => { return true; }
+        WriteResult::Err(_) => { return false; }
     }
 }
 
-/// Split a JSON Lines body into its non-blank records.
+/// Read all non-empty valid JSON lines from `path`, skipping blank or corrupt lines.
 #[stable]
-pub fn jsonl_records(text: &string) -> Vec[string] {
-    let raw = lines(text);
-    var out: Vec[string] = vec[];
-    var i = 0;
-    while i < len(raw) {
-        let record = trim(raw[i]);
-        if len(record) > 0 {
-            push(out, slice(record, 0, len(record)));
+pub fn jsonl_read_valid(path: &string) -> Vec[string] {
+    var records: Vec[string] = Vec[];
+    match read_text(path) {
+        ReadResult::Ok(text) => {
+            let raw_lines = split(text, "\n");
+            var i = 0;
+            while i < len(raw_lines) {
+                let line = trim(raw_lines[i]);
+                if len(line) > 0 {
+                    let doc = json_parse(line);
+                    if doc.ok {
+                        push(records, slice(line, 0, len(line)));
+                    }
+                }
+                i = i + 1;
+            }
         }
+        ReadResult::Err(_) => {}
+    }
+    return records;
+}
+
+/// Read at most the last `limit` valid JSON records from `path`.
+#[stable]
+pub fn jsonl_tail(path: &string, limit: i64) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    if limit <= 0 { return out; }
+    let all = jsonl_read_valid(path);
+    var start = len(all) - limit;
+    if start < 0 { start = 0; }
+    var i = start;
+    while i < len(all) {
+        push(out, slice(all[i], 0, len(all[i])));
         i = i + 1;
     }
     return out;
-}
-
-/// Number of non-blank records.
-#[stable]
-pub fn jsonl_count(path: &string) -> i64 {
-    match jsonl_read(path) {
-        DirResult::Ok(records) => {
-            return len(records);
-        }
-        DirResult::Err(_) => {
-            return 0;
-        }
-    }
 }
