@@ -56,6 +56,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/fs_lock.ae` adds non-blocking `try_lock_shared` alongside
   `lock_shared` and `try_lock_exclusive`.
 - `std/net/tls.ae` adds `TlsStream.is_open` and `TlsStream.wait_read_cancel`.
+- `examples/pi_coding_agent.ae` adds a runnable Pi-class Coding Agent example
+  combining `Vec[dyn Tool]`, loopback HTTP/1.1 + SSE streaming, `proc_run_cancel`,
+  atomic `WriteTool`, JSONL session compaction, rotated file logging, and
+  `TermScreen` differential rendering.
+- `std/alloc/bytes.ae`, `std/net/http_keepalive.ae`, and `std/core/url.ae`
+  replace quadratic `slice(out, 0, len(out)) + ...` string-copy loops with
+  linear in-place `+=` appends.
 - `std/std/io_cancel.ae` and `CancelWait` unify readiness waiting for process
   and TCP sources under `Ready`, `TimedOut`, `Cancelled` and `Closed`, with a
   cancellation token observed in 50 ms slices and monotonic deadlines.
