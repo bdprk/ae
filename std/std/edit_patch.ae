@@ -1,0 +1,138 @@
+// std/std/edit_patch.ae
+// Safe search-and-replace code editing primitives for Coding Agents.
+//
+// `edit_replace_unique` enforces the exact-once match invariant so an agent
+// never silently corrupts an unintended occurrence; `edit_file_unique` combines
+// it with `write_atomic` for crash-safe on-disk edits.
+
+use "./fs.ae";
+use "./fs_atomic.ae";
+
+pub struct EditResult {
+    ok: bool,
+    content: string,
+    error: string,
+    replacements: i64,
+}
+
+/// Replace `target` with `replacement` in `source` only if `target` appears
+/// exactly once. Returns an error when `target` is empty, missing, or ambiguous.
+#[stable]
+pub fn edit_replace_unique(source: &string, target: &string, replacement: &string) -> EditResult {
+    let tlen = len(target);
+    if tlen == 0 {
+        return EditResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "target must not be empty",
+            replacements: 0,
+        };
+    }
+    var first = -1;
+    match find(source, target) {
+        IntResult::Ok(at) => { first = at; }
+        IntResult::Err(_) => {}
+    }
+    if first < 0 {
+        return EditResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "target not found",
+            replacements: 0,
+        };
+    }
+    let tail = slice(source, first + tlen, len(source));
+    var second = -1;
+    match find(tail, target) {
+        IntResult::Ok(at) => { second = at; }
+        IntResult::Err(_) => {}
+    }
+    if second >= 0 {
+        return EditResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "target is not unique",
+            replacements: 0,
+        };
+    }
+    let head = slice(source, 0, first);
+    let updated = head + slice(replacement, 0, len(replacement)) + tail;
+    return EditResult {
+        ok: true,
+        content: updated,
+        error: "",
+        replacements: 1,
+    };
+}
+
+/// Replace all non-overlapping occurrences of `target` with `replacement` in O(N).
+#[stable]
+pub fn edit_replace_all(source: &string, target: &string, replacement: &string) -> EditResult {
+    let tlen = len(target);
+    if tlen == 0 {
+        return EditResult {
+            ok: false,
+            content: slice(source, 0, len(source)),
+            error: "target must not be empty",
+            replacements: 0,
+        };
+    }
+    var out = "";
+    var rest = slice(source, 0, len(source));
+    var count = 0;
+    while true {
+        var at = -1;
+        match find(rest, target) {
+            IntResult::Ok(pos) => { at = pos; }
+            IntResult::Err(_) => {}
+        }
+        if at < 0 {
+            out += slice(rest, 0, len(rest));
+            break;
+        }
+        out += slice(rest, 0, at);
+        out += replacement;
+        rest = slice(rest, at + tlen, len(rest));
+        count = count + 1;
+    }
+    return EditResult {
+        ok: true,
+        content: out,
+        error: "",
+        replacements: count,
+    };
+}
+
+/// Read `path`, apply `edit_replace_unique`, and atomically write the result back.
+#[stable]
+pub fn edit_file_unique(path: &string, target: &string, replacement: &string) -> EditResult {
+    var src = "";
+    var read_err = "";
+    match read_text(path) {
+        ReadResult::Ok(txt) => { src = "" + txt; }
+        ReadResult::Err(err) => { read_err = "" + err; }
+    }
+    if len(read_err) > 0 {
+        return EditResult {
+            ok: false,
+            content: "",
+            error: read_err,
+            replacements: 0,
+        };
+    }
+    let res = edit_replace_unique(src, target, replacement);
+    if !res.ok {
+        return res;
+    }
+    match write_atomic(path, res.content) {
+        StatusResult::Ok => { return res; }
+        StatusResult::Err(err) => {
+            return EditResult {
+                ok: false,
+                content: "",
+                error: "" + err,
+                replacements: 0,
+            };
+        }
+    }
+}

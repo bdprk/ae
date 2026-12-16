@@ -1,0 +1,41 @@
+use "std/std/edit_patch.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    // 1. Unique match succeeds
+    let r1 = edit_replace_unique("fn a() { return 1; }\nfn b() { return 2; }\n", "return 1;", "return 42;");
+    print(r1.ok);
+    print(r1.replacements == 1);
+    print(contains(r1.content, "return 42;"));
+
+    // 2. Ambiguous match rejected
+    let r2 = edit_replace_unique("x + x", "x", "y");
+    print(!r2.ok);
+    print(r2.error == "target is not unique");
+
+    // 3. Missing target rejected
+    let r3 = edit_replace_unique("hello", "world", "ae");
+    print(!r3.ok);
+    print(r3.error == "target not found");
+
+    // 4. Replace all in O(N)
+    let r4 = edit_replace_all("a-b-a-b-a", "a", "X");
+    print(r4.ok);
+    print(r4.replacements == 3);
+    print(r4.content == "X-b-X-b-X");
+
+    // 5. On-disk atomic unique edit
+    let p = "ae_edit_patch_test.tmp";
+    let _rm0 = remove(p);
+    let _w = write_text(p, "alpha\nbeta\ngamma\n");
+    let r5 = edit_file_unique(p, "beta", "BETA_UPDATED");
+    print(r5.ok);
+    var disk = "";
+    match read_text(p) {
+        ReadResult::Ok(txt) => { disk = "" + txt; }
+        ReadResult::Err(_) => {}
+    }
+    let _rm1 = remove(p);
+    print(disk == "alpha\nBETA_UPDATED\ngamma\n");
+    print("EDIT_PATCH_OK");
+}
