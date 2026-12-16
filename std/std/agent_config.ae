@@ -1,0 +1,82 @@
+// std/std/agent_config.ae
+// Layered runtime configuration loader for Coding Agents (defaults < file < env).
+
+use "./env.ae";
+
+pub struct AgentConfig {
+    model: string,
+    base_url: string,
+    api_key: string,
+    max_turns: i64,
+    timeout_ms: i64,
+}
+
+fn parse_pos_int(text: &string, fallback: i64) -> i64 {
+    let s = trim(text);
+    if len(s) == 0 { return fallback; }
+    let raw = bytes(s);
+    var acc = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 { return fallback; }
+        acc = acc * 10 + (b - 48);
+        i = i + 1;
+    }
+    if acc <= 0 { return fallback; }
+    return acc;
+}
+
+/// Sensible default configuration for a Coding Agent session.
+#[stable]
+pub fn agent_config_default() -> AgentConfig {
+    return AgentConfig {
+        model: "gpt-4.1",
+        base_url: "https://api.openai.com/v1",
+        api_key: "",
+        max_turns: 16,
+        timeout_ms: 30000,
+    };
+}
+
+/// Apply `KEY=VALUE` configuration text (ignoring `#` comments and empty lines).
+#[stable]
+pub fn agent_config_parse_kv(cfg: &mut AgentConfig, text: &string) -> () {
+    let rows = lines(text);
+    var i = 0;
+    while i < len(rows) {
+        let line = trim(rows[i]);
+        if len(line) > 0 && !starts_with(line, "#") {
+            match find(line, "=") {
+                IntResult::Ok(eq) => {
+                    let k = trim(slice(line, 0, eq));
+                    let v = trim(slice(line, eq + 1, len(line)));
+                    if k == "MODEL" || k == "AE_AGENT_MODEL" {
+                        cfg.model = "" + v;
+                    } else if k == "BASE_URL" || k == "OPENAI_BASE_URL" {
+                        cfg.base_url = "" + v;
+                    } else if k == "API_KEY" || k == "OPENAI_API_KEY" {
+                        cfg.api_key = "" + v;
+                    } else if k == "MAX_TURNS" {
+                        cfg.max_turns = parse_pos_int(v, cfg.max_turns);
+                    } else if k == "TIMEOUT_MS" {
+                        cfg.timeout_ms = parse_pos_int(v, cfg.timeout_ms);
+                    }
+                }
+                IntResult::Err(_) => {}
+            }
+        }
+        i = i + 1;
+    }
+}
+
+/// Override fields in `cfg` with process environment variables when set.
+#[stable]
+pub fn agent_config_apply_env(cfg: &mut AgentConfig) -> () {
+    let m = env_or("AE_AGENT_MODEL", "");
+    if len(m) > 0 { cfg.model = m; }
+    let u = env_or("OPENAI_BASE_URL", "");
+    if len(u) > 0 { cfg.base_url = u; }
+    let k = env_or("OPENAI_API_KEY", "");
+    if len(k) > 0 { cfg.api_key = k; }
+}
