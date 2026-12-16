@@ -1,0 +1,104 @@
+// std/std/agent_memory.ae
+// Persistent cross-session key-value memory store for Coding Agents, backed by
+// append-only JSONL records where the latest write for a key wins.
+
+use "./jsonl.ae";
+use "../core/json_value.ae";
+
+pub struct MemoryEntry {
+    key: string,
+    value: string,
+}
+
+fn mem_escape(text: &string) -> string {
+    var out = "";
+    var i = 0;
+    let n = len(text);
+    while i < n {
+        let ch = slice(text, i, i + 1);
+        if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else {
+            out += ch;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Append a key-value fact to the JSONL memory store at `path`.
+#[stable]
+pub fn memory_set(path: &string, key: &string, value: &string) -> bool {
+    if len(key) == 0 { return false; }
+    let line = "{\"k\":\"" + mem_escape(key) + "\",\"v\":\"" + mem_escape(value) + "\"}";
+    return jsonl_append(path, line);
+}
+
+/// Load all active memory entries from `path`, deduplicating so the latest write wins.
+#[stable]
+pub fn memory_load(path: &string) -> Vec[MemoryEntry] {
+    let lines_ok = jsonl_read_valid(path);
+    var out: Vec[MemoryEntry] = vec[];
+    var i = 0;
+    while i < len(lines_ok) {
+        let doc = json_parse(lines_ok[i]);
+        if doc.ok {
+            let k = "" + json_text(&doc, json_member(&doc, doc.root, "k"));
+            let v = "" + json_text(&doc, json_member(&doc, doc.root, "v"));
+            if len(k) > 0 {
+                var found = -1;
+                var j = 0;
+                while j < len(out) {
+                    if out[j].key == k {
+                        found = j;
+                        break;
+                    }
+                    j = j + 1;
+                }
+                if found >= 0 {
+                    out[found] = MemoryEntry { key: k, value: v };
+                } else {
+                    push(out, MemoryEntry { key: k, value: v });
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Look up the latest value for `key` in `path`, or `""` when absent.
+#[stable]
+pub fn memory_get(path: &string, key: &string) -> string {
+    let entries = memory_load(path);
+    var i = 0;
+    while i < len(entries) {
+        if entries[i].key == key {
+            return slice(entries[i].value, 0, len(entries[i].value));
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// Recall all entries whose key or value contains `query`.
+#[stable]
+pub fn memory_recall(path: &string, query: &string) -> Vec[MemoryEntry] {
+    let entries = memory_load(path);
+    var hits: Vec[MemoryEntry] = vec[];
+    var i = 0;
+    while i < len(entries) {
+        if len(query) == 0 || contains(entries[i].key, query) || contains(entries[i].value, query) {
+            push(hits, MemoryEntry {
+                key: slice(entries[i].key, 0, len(entries[i].key)),
+                value: slice(entries[i].value, 0, len(entries[i].value)),
+            });
+        }
+        i = i + 1;
+    }
+    return hits;
+}

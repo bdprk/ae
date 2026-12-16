@@ -1,0 +1,60 @@
+// std/std/prompt_template.ae
+// Linear O(N) `{{var}}` prompt template renderer and unresolved-placeholder
+// checker for Coding Agent system prompts and tool instructions.
+
+use "./edit_patch.ae";
+
+/// Replace every `{{key}}` placeholder in `template` with `value`.
+#[stable]
+pub fn prompt_render_one(template: &string, key: &string, value: &string) -> string {
+    if len(key) == 0 {
+        return slice(template, 0, len(template));
+    }
+    let token = "{{" + slice(key, 0, len(key)) + "}}";
+    let res = edit_replace_all(template, token, value);
+    return res.content;
+}
+
+/// Replace all `(names[i], vals[i])` placeholders in order.
+#[stable]
+pub fn prompt_render_pairs(template: &string, names: &Vec[string], vals: &Vec[string]) -> string {
+    var out = slice(template, 0, len(template));
+    var n = len(names);
+    if len(vals) < n { n = len(vals); }
+    var i = 0;
+    while i < n {
+        let k = slice(names[i], 0, len(names[i]));
+        let v = slice(vals[i], 0, len(vals[i]));
+        out = prompt_render_one(out, k, v);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return the names of all remaining `{{name}}` placeholders in `text`.
+#[stable]
+pub fn prompt_missing_vars(text: &string) -> Vec[string] {
+    var missing: Vec[string] = vec[];
+    var rest = slice(text, 0, len(text));
+    while true {
+        var open = -1;
+        match find(rest, "{{") {
+            IntResult::Ok(pos) => { open = pos; }
+            IntResult::Err(_) => {}
+        }
+        if open < 0 { break; }
+        let after_open = slice(rest, open + 2, len(rest));
+        var close = -1;
+        match find(after_open, "}}") {
+            IntResult::Ok(pos) => { close = pos; }
+            IntResult::Err(_) => {}
+        }
+        if close < 0 { break; }
+        let name = trim(slice(after_open, 0, close));
+        if len(name) > 0 {
+            push(missing, name);
+        }
+        rest = slice(after_open, close + 2, len(after_open));
+    }
+    return missing;
+}

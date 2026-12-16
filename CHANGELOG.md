@@ -56,10 +56,17 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/fs_lock.ae` adds non-blocking `try_lock_shared` alongside
   `lock_shared` and `try_lock_exclusive`.
 - `std/net/tls.ae` adds `TlsStream.is_open` and `TlsStream.wait_read_cancel`.
-- `examples/pi_coding_agent.ae` adds a runnable Pi-class Coding Agent example
-  combining `Vec[dyn Tool]`, loopback HTTP/1.1 + SSE streaming, `proc_run_cancel`,
-  atomic `WriteTool`, JSONL session compaction, rotated file logging, and
-  `TermScreen` differential rendering.
+- `examples/pi_coding_agent.ae` adds a runnable 7-tool Pi-class Coding Agent
+  example (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`) combining
+  `Vec[dyn Tool]`, loopback HTTP/1.1 + SSE streaming, `proc_run_cancel`,
+  `ContextWindow`, `AgentState`, JSONL session compaction, rotated file logging,
+  and `TermScreen` differential rendering.
+- `std/std/agent_context.ae`, `std/std/edit_patch.ae`, `std/std/code_search.ae`,
+  `std/std/agent_loop.ae`, `std/std/tool_schema.ae`, `std/std/prompt_template.ae`,
+  and `std/std/agent_memory.ae` add high-level Coding Agent primitives (token-budget
+  context compaction, exact-once unique file editing, `.gitignore`-aware repo
+  grep, bounded multi-turn loop orchestration, OpenAI/MCP JSON Schema builders,
+  `{{var}}` prompt rendering, and JSONL-backed persistent memory).
 - `std/alloc/bytes.ae`, `std/net/http_keepalive.ae`, and `std/core/url.ae`
   replace quadratic `slice(out, 0, len(out)) + ...` string-copy loops with
   linear in-place `+=` appends.
