@@ -314,6 +314,20 @@ fn prop_crlf_single_line_break() -> bool {
     return len(parts) == 3 && parts[0] == "alpha" && parts[1] == "beta" && parts[2] == "gamma";
 }
 
+// Property 17 (f74e2a15): direct closure calls pass mutable Copy captures by value
+// into the closure's parameter slot; each call starts from the enclosing value.
+fn prop_closure_mut_copy_capture() -> bool {
+    var total = 0;
+    let add = |x: i64| -> i64 {
+        total = total + x;
+        return total;
+    };
+    let a = add(3);
+    let b = add(7);
+    let c = add(5);
+    return a == 3 && b == 7 && c == 5 && total == 0;
+}
+
 fn main() {
     print(prop_bracketed_paste());
     print(prop_jsonrpc_roundtrip());
@@ -331,5 +345,6 @@ fn main() {
     print(prop_csv_utf8_roundtrip());
     print(prop_early_return_move_isolation());
     print(prop_crlf_single_line_break());
+    print(prop_closure_mut_copy_capture());
     print("PROP_INVARIANTS_OK");
 }
