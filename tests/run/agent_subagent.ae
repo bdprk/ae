@@ -1,0 +1,18 @@
+use "std/std/agent_subagent.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let task = subagent_task_new("sub-1", "researcher", "Find all O(N^2) loops", 8);
+    print(task.task_id == "sub-1" && task.max_turns == 8);
+
+    let ok_res = subagent_result_ok(task.task_id, 3, "Found 4 loops");
+    let ok_json = subagent_result_to_json(&ok_res);
+    let doc = json_parse(ok_json);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "task_id")) == "sub-1");
+    print(json_text(&doc, json_member(&doc, doc.root, "summary")) == "Found 4 loops");
+
+    let err_res = subagent_result_err("sub-2", 8, "max_turns exceeded");
+    print(!err_res.ok && err_res.error == "max_turns exceeded");
+    print("AGENT_SUBAGENT_OK");
+}

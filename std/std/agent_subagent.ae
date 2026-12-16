@@ -1,0 +1,86 @@
+// std/std/agent_subagent.ae
+// Structured subagent task delegation envelope and result handoff protocol.
+
+pub struct SubagentTask {
+    task_id: string,
+    role: string,
+    goal: string,
+    max_turns: i64,
+}
+
+pub struct SubagentResult {
+    task_id: string,
+    ok: bool,
+    turns_used: i64,
+    summary: string,
+    error: string,
+}
+
+fn sub_escape(text: &string) -> string {
+    var out = "";
+    var i = 0;
+    let n = len(text);
+    while i < n {
+        let ch = slice(text, i, i + 1);
+        if ch == "\"" {
+            out += "\\\"";
+        } else if ch == "\\" {
+            out += "\\\\";
+        } else if ch == "\n" {
+            out += "\\n";
+        } else {
+            out += ch;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Create a bounded subagent task envelope.
+#[stable]
+pub fn subagent_task_new(task_id: &string, role: &string, goal: &string, max_turns: i64) -> SubagentTask {
+    var mt = max_turns;
+    if mt < 1 { mt = 1; }
+    return SubagentTask {
+        task_id: slice(task_id, 0, len(task_id)),
+        role: slice(role, 0, len(role)),
+        goal: slice(goal, 0, len(goal)),
+        max_turns: mt,
+    };
+}
+
+/// Build a successful subagent handoff result.
+#[stable]
+pub fn subagent_result_ok(task_id: &string, turns_used: i64, summary: &string) -> SubagentResult {
+    return SubagentResult {
+        task_id: slice(task_id, 0, len(task_id)),
+        ok: true,
+        turns_used: turns_used,
+        summary: slice(summary, 0, len(summary)),
+        error: "",
+    };
+}
+
+/// Build a failed subagent handoff result.
+#[stable]
+pub fn subagent_result_err(task_id: &string, turns_used: i64, error: &string) -> SubagentResult {
+    return SubagentResult {
+        task_id: slice(task_id, 0, len(task_id)),
+        ok: false,
+        turns_used: turns_used,
+        summary: "",
+        error: slice(error, 0, len(error)),
+    };
+}
+
+/// Serialize `res` as a single-line JSON handoff message for parent agents.
+#[stable]
+pub fn subagent_result_to_json(res: &SubagentResult) -> string {
+    var ok_s = "false";
+    if res.ok { ok_s = "true"; }
+    return "{\"task_id\":\"" + sub_escape(res.task_id)
+        + "\",\"ok\":" + ok_s
+        + ",\"turns_used\":" + to_string(res.turns_used)
+        + ",\"summary\":\"" + sub_escape(res.summary)
+        + "\",\"error\":\"" + sub_escape(res.error) + "\"}";
+}
