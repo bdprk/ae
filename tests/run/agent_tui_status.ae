@@ -1,0 +1,19 @@
+use "std/std/agent_tui_status.ae";
+use "std/core/unicode_width.ae";
+
+fn main() {
+    let bar = status_bar_render("ae-agent", "$0.0375", 24);
+    print(unicode_text_width(bar) == 24);
+    print(starts_with(bar, "ae-agent"));
+    print(ends_with(bar, "$0.0375"));
+
+    // Narrow width clamps left segment while preserving exact display width
+    let narrow = status_bar_render("very-long-model-name", "ok", 10);
+    print(unicode_text_width(narrow) == 10);
+    print(ends_with(narrow, "ok"));
+
+    // CJK safe width invariant
+    let cjk = status_bar_render("代理运行中", "100%", 16);
+    print(unicode_text_width(cjk) <= 16);
+    print("AGENT_TUI_STATUS_OK");
+}

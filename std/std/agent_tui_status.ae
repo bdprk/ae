@@ -1,0 +1,21 @@
+// std/std/agent_tui_status.ae
+// Display-width-safe single-line TUI status bar renderer for Coding Agents.
+
+use "../core/unicode_width.ae";
+
+/// Render a single-line status bar of exact display width `cols` (when `cols > 0`),
+/// left-aligning `left` and right-aligning `right` without overflowing `cols`.
+#[stable]
+pub fn status_bar_render(left: &string, right: &string, cols: i64) -> string {
+    if cols <= 0 { return ""; }
+    let rw = unicode_text_width(right);
+    if rw >= cols {
+        return unicode_truncate_cols(right, cols);
+    }
+    let avail_left = cols - rw;
+    let clamped_left = unicode_truncate_cols(left, avail_left);
+    let lw = unicode_text_width(clamped_left);
+    var gap = cols - lw - rw;
+    if gap < 0 { gap = 0; }
+    return clamped_left + repeat(" ", gap) + slice(right, 0, len(right));
+}
