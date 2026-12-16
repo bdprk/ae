@@ -30,4 +30,11 @@ fn main() {
     let frame4 = term_screen_diff_ansi(&mut scr);
     print(contains(frame4, "你好世"));
     print(contains(frame4, "界ab"));
+
+    term_screen_resize(&mut scr, 8, 3);
+    term_screen_draw_box(&mut scr, 0, 3, "中文");
+    let frame5 = term_screen_diff_ansi(&mut scr);
+    print(contains(frame5, "┌中文──┐"));
+    print(contains(frame5, "│      │"));
+    print(contains(frame5, "└──────┘"));
 }

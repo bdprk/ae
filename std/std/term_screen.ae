@@ -87,6 +87,30 @@ pub fn term_screen_write_wrapped(screen: &mut TermScreen, start_row: i64, text: 
     return written;
 }
 
+/// Draw a Unicode box frame (`+`/`-`/`|` or `┌─┐`/`│ │`/`└─┘`) spanning `height`
+/// rows starting at `top`, with a display-width-clamped `title` on the top bar.
+#[stable]
+pub fn term_screen_draw_box(screen: &mut TermScreen, top: i64, height: i64, title: &string) -> () {
+    if screen.width < 2 || height < 2 {
+        return;
+    }
+    let inner_w = screen.width - 2;
+    let clamped_title = unicode_truncate_cols(title, inner_w);
+    let title_w = unicode_text_width(clamped_title);
+    var fill = inner_w - title_w;
+    if fill < 0 { fill = 0; }
+    let top_line = "┌" + clamped_title + repeat("─", fill) + "┐";
+    let mid_line = "│" + repeat(" ", inner_w) + "│";
+    let bot_line = "└" + repeat("─", inner_w) + "┘";
+    term_screen_set_line(screen, top, top_line);
+    var r = 1;
+    while r < height - 1 {
+        term_screen_set_line(screen, top + r, mid_line);
+        r = r + 1;
+    }
+    term_screen_set_line(screen, top + height - 1, bot_line);
+}
+
 /// Count how many rows differ between the back and front buffers.
 #[stable]
 pub fn term_screen_dirty_count(screen: &TermScreen) -> i64 {
