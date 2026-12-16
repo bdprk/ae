@@ -1,0 +1,23 @@
+use "std/std/agent_workspace.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let p = "ae_workspace_stamp_test.tmp";
+    let _r0 = remove(p);
+    let _w1 = write_text(p, "fn main() { print(1); }\n");
+    let s1 = workspace_stamp_file(p);
+    let s2 = workspace_stamp_file(p);
+    print(s1.ok && s2.ok);
+    print(workspace_stamp_matches(&s1, &s2));
+
+    // External modification invalidates the stamp
+    let _w2 = write_text(p, "fn main() { print(2); }\n");
+    let s3 = workspace_stamp_file(p);
+    print(s3.ok);
+    print(!workspace_stamp_matches(&s1, &s3));
+
+    let _r1 = remove(p);
+    let missing = workspace_stamp_file(p);
+    print(!missing.ok);
+    print("AGENT_WORKSPACE_OK");
+}
