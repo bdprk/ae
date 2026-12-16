@@ -1,0 +1,15 @@
+use "std/std/agent_trace.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var sp = trace_start("bash", "tool");
+    let dur = trace_finish(&mut sp, true, "exit=0");
+    print(dur >= 0);
+    let line = trace_span_to_json(&sp);
+    let doc = json_parse(line);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "name")) == "bash");
+    print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "tool");
+    print(json_text(&doc, json_member(&doc, doc.root, "detail")) == "exit=0");
+    print("AGENT_TRACE_OK");
+}
