@@ -3533,6 +3533,10 @@ static ae_str ae_tls_win_recv(int64_t handle, int64_t limit, size_t line, size_t
         for (int i = 0; i < 4; i++) {
             if (buffers[i].buffer_type == AE_SECBUFFER_EXTRA) extra = buffers[i].cb_buffer;
         }
+        // SChannel reports a trailing record through SECBUFFER_EXTRA, but the
+        // transport keeps the undecrypted tail in slot->in, so only the
+        // plaintext length drives the copy below.
+        (void)extra;
         const unsigned long plain = buffers[0].cb_buffer;
         if (plain > (unsigned long)limit) {
             // Hand back what fits; keep the remainder for the next call.
