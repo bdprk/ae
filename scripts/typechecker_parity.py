@@ -39,6 +39,12 @@ CURATED_FIXTURES = [
     ("tests/ui/char_arith_rejected.ae", False),
     ("tests/ui/f32_mixed_f64.ae", False),
     ("tests/ui/i8_mixed_width_i64.ae", False),
+    ("tests/ui/u8_cast_literal_oob.ae", False),
+    ("tests/ui/i8_cast_literal_oob.ae", False),
+    ("tests/ui/u16_cast_literal_oob.ae", False),
+    ("tests/ui/i16_cast_literal_oob.ae", False),
+    ("tests/ui/u64_cast_neg_literal_oob.ae", False),
+    ("tests/ui/cast_contract.ae", False),
 ]
 
 REF_FN_RE = re.compile(r"^fn #\d+\s+([A-Za-z_][A-Za-z0-9_]*)\s*$")

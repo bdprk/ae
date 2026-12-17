@@ -403,42 +403,170 @@ fn canonical_type_spelling(ty: &string) -> string {
     return slice(mapped, 0, len(mapped)) + slice(ty, len(base), len(ty));
 }
 
-fn literal_int_value(source: &string, tk: &Vec[i64], start: i64, end: i64) -> i64 {
-    var p = start;
-    var negative = false;
-    if p + 1 == end && tok_kind(tk, p) == tk_minus() {
-        negative = true;
-        p += 1;
-    }
-    if p + 1 != end || tok_kind(tk, p) != tk_int() { return 0; }
-    let raw = bytes(tok_text(source, tk, p));
-    var value = 0;
-    var i = 0;
-    while i < len(raw) {
-        let b = raw[i];
-        if b == 95 { i += 1; continue; }
-        if b < 48 || b > 57 { return 0; }
-        value = value * 10 + (b - 48);
-        i += 1;
-    }
-    if negative { return 0 - value; }
-    return value;
+struct CastLiteral {
+    valid: bool,
+    negative: bool,
+    digits: string,
 }
 
-fn cast_literal_out_of_range(source: &string, tk: &Vec[i64], start: i64, end: i64, target: &string) -> bool {
-    var is_literal = false;
-    if start + 1 == end && tok_kind(tk, start) == tk_int() { is_literal = true; }
-    if start + 2 == end && tok_kind(tk, start) == tk_minus() && tok_kind(tk, start + 1) == tk_int() { is_literal = true; }
-    if !is_literal { return false; }
-    let value = literal_int_value(source, tk, start, end);
-    if target == "u8" { return value < 0 || value > 255; }
-    if target == "i8" { return value < -128 || value > 127; }
-    if target == "u16" { return value < 0 || value > 65535; }
-    if target == "i16" { return value < -32768 || value > 32767; }
-    if target == "u32" { return value < 0 || value > 4294967295; }
-    if target == "i32" { return value < -2147483648 || value > 2147483647; }
-    if target == "u64" || target == "u128" || target == "usize" { return value < 0; }
+struct TokenSpan {
+    start: i64,
+    end: i64,
+}
+
+// Strip only parens that enclose the whole token span, so `(1) + (2)`
+// keeps its bounds. Numeric comparison uses decimal strings because u64
+// literals exceed the i64 arithmetic the checker itself runs on.
+fn strip_outer_parens(tk: &Vec[i64], start: i64, end: i64) -> TokenSpan {
+    var s = start;
+    var e = end;
+    while s + 1 < e && tok_kind(tk, s) == tk_lparen() && tok_kind(tk, e - 1) == tk_rparen() {
+        var depth = 0;
+        var i = s;
+        var close_at = -1;
+        while i < e {
+            let k = tok_kind(tk, i);
+            if k == tk_lparen() { depth += 1; }
+            if k == tk_rparen() {
+                depth -= 1;
+                if depth == 0 {
+                    close_at = i;
+                    break;
+                }
+            }
+            i += 1;
+        }
+        if close_at != e - 1 { break; }
+        s += 1;
+        e -= 1;
+    }
+    return TokenSpan { start: s, end: e };
+}
+
+fn normalize_decimal_digits(raw: &string) -> string {
+    let src = bytes(raw);
+    var out = "";
+    var started = false;
+    var i = 0;
+    while i < len(src) {
+        let b = src[i];
+        if b == 95 {
+            i += 1;
+            continue;
+        }
+        if b < 48 || b > 57 { return ""; }
+        if b != 48 || started {
+            out += slice(raw, i, i + 1);
+            started = true;
+        }
+        i += 1;
+    }
+    if !started { return "0"; }
+    return out;
+}
+
+fn cast_literal_parse(source: &string, tk: &Vec[i64], start: i64, end: i64) -> CastLiteral {
+    let outer = strip_outer_parens(tk, start, end);
+    var s = outer.start;
+    var e = outer.end;
+    var negative = false;
+    if s < e && tok_kind(tk, s) == tk_minus() {
+        negative = true;
+        s += 1;
+        let inner = strip_outer_parens(tk, s, e);
+        s = inner.start;
+        e = inner.end;
+    }
+    if s + 1 != e || tok_kind(tk, s) != tk_int() {
+        return CastLiteral { valid: false, negative: false, digits: "" };
+    }
+    let digits = normalize_decimal_digits(tok_text(source, tk, s));
+    if len(digits) == 0 {
+        return CastLiteral { valid: false, negative: false, digits: "" };
+    }
+    if digits == "0" { negative = false; }
+    return CastLiteral { valid: true, negative: negative, digits: digits };
+}
+
+fn decimal_digits_cmp(a: &string, b: &string) -> i64 {
+    if len(a) < len(b) { return -1; }
+    if len(a) > len(b) { return 1; }
+    let ab = bytes(a);
+    let bb = bytes(b);
+    var i = 0;
+    while i < len(ab) {
+        if ab[i] < bb[i] { return -1; }
+        if ab[i] > bb[i] { return 1; }
+        i += 1;
+    }
+    return 0;
+}
+
+fn decimal_digits_greater(a: &string, b: &string) -> bool {
+    return decimal_digits_cmp(a, b) > 0;
+}
+
+fn integer_literal_exceeds_i64(source: &string, tk: &Vec[i64], pos: i64) -> bool {
+    let digits = normalize_decimal_digits(tok_text(source, tk, pos));
+    if len(digits) == 0 { return false; }
+    return decimal_digits_greater(digits, "9223372036854775807");
+}
+
+fn cast_literal_range_text(target: &string) -> string {
+    if target == "u8" { return "0..=255"; }
+    if target == "i8" { return "-128..=127"; }
+    if target == "u16" { return "0..=65535"; }
+    if target == "i16" { return "-32768..=32767"; }
+    if target == "u32" { return "0..=4294967295"; }
+    if target == "i32" { return "-2147483648..=2147483647"; }
+    if target == "i64" || target == "isize" {
+        return "-9223372036854775808..=9223372036854775807";
+    }
+    if target == "u64" || target == "usize" {
+        return "0..=18446744073709551615";
+    }
+    return "";
+}
+
+fn cast_literal_out_of_range(lit: &CastLiteral, target: &string) -> bool {
+    if target == "u8" { return lit.negative || decimal_digits_greater(lit.digits, "255"); }
+    if target == "i8" {
+        if lit.negative { return decimal_digits_greater(lit.digits, "128"); }
+        return decimal_digits_greater(lit.digits, "127");
+    }
+    if target == "u16" { return lit.negative || decimal_digits_greater(lit.digits, "65535"); }
+    if target == "i16" {
+        if lit.negative { return decimal_digits_greater(lit.digits, "32768"); }
+        return decimal_digits_greater(lit.digits, "32767");
+    }
+    if target == "u32" { return lit.negative || decimal_digits_greater(lit.digits, "4294967295"); }
+    if target == "i32" {
+        if lit.negative { return decimal_digits_greater(lit.digits, "2147483648"); }
+        return decimal_digits_greater(lit.digits, "2147483647");
+    }
+    if target == "i64" || target == "isize" {
+        if lit.negative { return decimal_digits_greater(lit.digits, "9223372036854775808"); }
+        return decimal_digits_greater(lit.digits, "9223372036854775807");
+    }
+    if target == "u64" || target == "usize" {
+        if lit.negative { return true; }
+        return decimal_digits_greater(lit.digits, "18446744073709551615");
+    }
     return false;
+}
+
+fn cast_literal_diagnostic(source: &string, tk: &Vec[i64], start: i64, end: i64, target: &string) -> string {
+    let lit = cast_literal_parse(source, tk, start, end);
+    if !lit.valid { return ""; }
+    // The lexical i64 limit is reported by check_primary at the literal; a
+    // second cast-width diagnostic for the same token would only add noise.
+    if decimal_digits_greater(lit.digits, "9223372036854775807") { return ""; }
+    if !cast_literal_out_of_range(&lit, target) { return ""; }
+    let range = cast_literal_range_text(target);
+    if len(range) == 0 { return ""; }
+    var value = slice(lit.digits, 0, len(lit.digits));
+    if lit.negative { value = "-" + slice(value, 0, len(value)); }
+    return "integer literal " + value + " is out of range for '" + slice(target, 0, len(target)) + "' (" + range + ")";
 }
 
 fn generic_first_arg(ty: &string) -> string {
@@ -842,7 +970,13 @@ fn check_primary(
     if pos >= total { return ExprRes { ty: "unknown", next: pos, diags: "" }; }
     let k = tok_kind(tk, pos);
 
-    if k == tk_int() { return ExprRes { ty: "i64", next: pos + 1, diags: "" }; }
+    if k == tk_int() {
+        var int_diags = "";
+        if integer_literal_exceeds_i64(source, tk, pos) {
+            int_diags = format_diag_line(tk, pos, "integer literal exceeds i64 maximum");
+        }
+        return ExprRes { ty: "i64", next: pos + 1, diags: int_diags };
+    }
     if k == tk_float() { return ExprRes { ty: "f64", next: pos + 1, diags: "" }; }
     if k == tk_kw_true() || k == tk_kw_false() { return ExprRes { ty: "bool", next: pos + 1, diags: "" }; }
     if k == tk_text() { return ExprRes { ty: "string", next: pos + 1, diags: "" }; }
@@ -1147,8 +1281,11 @@ fn check_cast(
     while p < total && tok_kind(tk, p) == tk_kw_as() {
         let tp = parse_type_expr(source, tk, p + 1);
         let target = slice(tp.ty, 0, len(tp.ty));
-        if cast_literal_out_of_range(source, tk, pos, expr_end, target) {
-            diags += format_diag_line(tk, p, "integer literal is out of range for '" + slice(target, 0, len(target)) + "'");
+        if p == expr_end {
+            let violation = cast_literal_diagnostic(source, tk, pos, expr_end, target);
+            if len(violation) > 0 {
+                diags += format_diag_line(tk, p + 1, violation);
+            }
         }
         cur_ty = target;
         p = tp.next;
