@@ -74,8 +74,14 @@ bootstrap: PASS (seed=<sha>, stage1=6/6 built, parity=5/5 green, stage3=bit-for-
 
 ## Using the AE-Written Checkers
 
-The resolver, typechecker and MIR stages are ordinary AE programs. Build them
-with the seed compiler and run the same source through each one:
+The resolver, typechecker and MIR stages are ordinary AE programs. The
+`scripts/selfhost_check.py` driver builds them once and runs them in order:
+
+```sh
+python scripts/selfhost_check.py path/to/program.ae
+```
+
+To build and invoke each stage directly with the seed compiler:
 
 ```sh
 cargo build --bin ae
