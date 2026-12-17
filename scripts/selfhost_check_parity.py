@@ -7,7 +7,7 @@ and `selfhost/mir.ae` once, then checks the three corpora end to end:
 * every `tests/run` and `examples` program the Rust checker accepts must pass
   all four stages (99.5% floor);
 * every `tests/ui` program the Rust checker rejects must be rejected by at
-  least one stage (20% floor; the ratchet records the current negative surface).
+  least one stage (30% floor; the ratchet records the current negative surface).
 """
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ def main() -> int:
     print(f"  accepted corpus: {accepted_ok}/{accepted_total} pass all stages")
     print(f"  rejected corpus: {rejected_caught}/{rejected_total} rejected by some stage")
     accepted_floor = accepted_total > 0 and accepted_ok * 1000 >= accepted_total * 995
-    rejected_floor = rejected_total > 0 and rejected_caught * 100 >= rejected_total * 20
+    rejected_floor = rejected_total > 0 and rejected_caught * 100 >= rejected_total * 30
     if accepted_floor and rejected_floor:
         print("  floors met")
         return 0

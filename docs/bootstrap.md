@@ -116,7 +116,7 @@ Measured by the gates above on the `tests/run` corpus:
 - the flagship `examples/pi_coding_agent.ae` passes the resolver, typechecker
   and MIR stages with no diagnostics;
 - the combined parser + resolver + typechecker + MIR pipeline accepts the
-  valid corpus at 99.7% and rejects 44/145 `tests/ui` negative fixtures;
+  valid corpus at 99.7% and rejects about 30% of `tests/ui` negative fixtures;
   negative coverage is a ratchet because range, unsafe and trait rules are not
   modelled yet;
 - codegen: the curated corpus builds and runs with identical output, and the
