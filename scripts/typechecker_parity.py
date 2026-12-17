@@ -225,9 +225,10 @@ def main() -> int:
         # accepts must also be accepted by the self-hosted checker. Signatures
         # are pinned only by the curated list above; this sweep catches a
         # checker that starts rejecting real programs.
+        skip_corpus = os.environ.get("AE_PARITY_CORPUS", "1") == "0"
         sweep_total = 0
         sweep_diverged = 0
-        for fixture in sorted((ROOT / "tests" / "run").glob("*.ae")):
+        for fixture in ([] if skip_corpus else sorted((ROOT / "tests" / "run").glob("*.ae"))):
             ref_chk = subprocess.run([str(AE), "check", str(fixture)], cwd=ROOT, capture_output=True)
             if ref_chk.returncode != 0:
                 continue
@@ -236,7 +237,10 @@ def main() -> int:
             if cand.returncode != 0:
                 sweep_diverged += 1
                 print(f"DIVERGED corpus {fixture.relative_to(ROOT)}")
-        print(f"  run corpus: {sweep_total - sweep_diverged}/{sweep_total} accepted")
+        if skip_corpus:
+            print("  run corpus: skipped (AE_PARITY_CORPUS=0)")
+        else:
+            print(f"  run corpus: {sweep_total - sweep_diverged}/{sweep_total} accepted")
         diverged += sweep_diverged
 
         print(f"typechecker parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
