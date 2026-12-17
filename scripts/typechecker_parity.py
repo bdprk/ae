@@ -28,6 +28,13 @@ CURATED_FIXTURES = [
     ("tests/types/slices.ae", True),
     ("tests/run/arithmetic.ae", True),
     ("tests/types/rejected.ae", False),
+    ("tests/run/annotated_enum_inference.ae", True),
+    ("tests/run/container_spelling_inference.ae", True),
+    ("tests/run/empty_vec_inference.ae", True),
+    ("tests/run/nested_vector_fields.ae", True),
+    ("tests/run/nested_vector_index.ae", True),
+    ("tests/run/prelude_result.ae", True),
+    ("tests/run/string_spelling.ae", True),
     ("tests/ui/typed_binding_mismatch.ae", False),
     ("tests/ui/char_arith_rejected.ae", False),
     ("tests/ui/f32_mixed_f64.ae", False),
@@ -94,6 +101,27 @@ def parse_ref_functions(text: str) -> list[tuple[str, int, str]]:
     return fns
 
 
+def count_params(params_str: str) -> int:
+    """Count top-level comma-separated parameters; generic arguments carry commas."""
+    if not params_str.strip():
+        return 0
+    depth = 0
+    count = 1
+    for ch in params_str:
+        if ch in "[(<":
+            depth += 1
+        elif ch in "])>":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            count += 1
+    return count
+
+
+def canonical_spelling(ty: str) -> str:
+    return (ty.replace("Vec[", "vec[").replace("Map[", "map[")
+            .replace("Set[", "set[").replace("Deque[", "deque["))
+
+
 def parse_cand_output(text: str) -> tuple[list[tuple[str, int, str]], list[str]]:
     """Extract (fn_name, param_count, ret_ty) list and diagnostics from candidate output."""
     fns: list[tuple[str, int, str]] = []
@@ -113,7 +141,7 @@ def parse_cand_output(text: str) -> tuple[list[tuple[str, int, str]], list[str]]
             if m:
                 fn_name = m.group(1)
                 params_str = m.group(2).strip()
-                param_count = 0 if not params_str else len([p for p in params_str.split(",") if p.strip()])
+                param_count = count_params(params_str)
                 ret_ty = m.group(3).strip()
                 fns.append((fn_name, param_count, ret_ty))
         elif section == "diagnostics":
@@ -178,6 +206,8 @@ def main() -> int:
             cand_ok = cand.returncode == 0
             ref_fns = parse_ref_functions(norm(ref_types.stdout))
             cand_fns, cand_diags = parse_cand_output(norm(cand.stdout))
+            ref_fns = [(name, count, canonical_spelling(ty)) for name, count, ty in ref_fns]
+            cand_fns = [(name, count, canonical_spelling(ty)) for name, count, ty in cand_fns]
 
             diag_ok = (len(cand_diags) == 0) if expect_valid else (len(cand_diags) > 0)
             if ref_ok == expect_valid and cand_ok == expect_valid and diag_ok and ref_fns == cand_fns:
