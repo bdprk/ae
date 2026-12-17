@@ -72,6 +72,27 @@ On success, `scripts/bootstrap.py` exits `0` and prints:
 bootstrap: PASS (seed=<sha>, stage1=6/6 built, parity=5/5 green, stage3=bit-for-bit identical)
 ```
 
+## Using the AE-Written Checkers
+
+The resolver, typechecker and MIR stages are ordinary AE programs. Build them
+with the seed compiler and run the same source through each one:
+
+```sh
+cargo build --bin ae
+./target/debug/ae build selfhost/resolver.ae   -o resolver
+./target/debug/ae build selfhost/typechecker.ae -o typechecker
+./target/debug/ae build selfhost/mir.ae          -o mir
+
+./resolver   path/to/program.ae
+./typechecker path/to/program.ae
+./mir        path/to/program.ae
+```
+
+Each program exits `0` when it accepts the source. The resolver prints its
+item and local tables, the typechecker prints function signatures and type
+diagnostics, and the MIR stage prints `mir check <file>: ok` or the lowering
+dump with `--dump`.
+
 ## Current Self-Host Coverage (2026-12-17)
 
 Measured by the gates above on the `tests/run` corpus:
