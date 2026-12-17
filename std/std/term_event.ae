@@ -18,6 +18,11 @@ pub struct KeyEvent {
     ctrl: bool,
     alt: bool,
     shift: bool,
+    super_key: bool,
+    hyper: bool,
+    meta: bool,
+    capslock: bool,
+    numlock: bool,
     button: i64,
     x: i64,
     y: i64,
@@ -45,6 +50,11 @@ fn key_event(key: &string, text: &string, kind: &string, ctrl: bool, alt: bool, 
         ctrl: ctrl,
         alt: alt,
         shift: shift,
+        super_key: false,
+        hyper: false,
+        meta: false,
+        capslock: false,
+        numlock: false,
         button: 0,
         x: 0,
         y: 0,
@@ -59,6 +69,11 @@ fn copy_key_event(event: &KeyEvent) -> KeyEvent {
         ctrl: event.ctrl,
         alt: event.alt,
         shift: event.shift,
+        super_key: event.super_key,
+        hyper: event.hyper,
+        meta: event.meta,
+        capslock: event.capslock,
+        numlock: event.numlock,
         button: event.button,
         x: event.x,
         y: event.y,
@@ -71,6 +86,11 @@ fn modifier_flags(encoded: i64, event: &mut KeyEvent) -> () {
     event.shift = bits % 2 == 1;
     event.alt = (bits / 2) % 2 == 1;
     event.ctrl = (bits / 4) % 2 == 1;
+    event.super_key = (bits / 8) % 2 == 1;
+    event.hyper = (bits / 16) % 2 == 1;
+    event.meta = (bits / 32) % 2 == 1;
+    event.capslock = (bits / 64) % 2 == 1;
+    event.numlock = (bits / 128) % 2 == 1;
 }
 
 fn control_key_event(code: i64, alt: bool) -> KeyEvent {
@@ -149,6 +169,16 @@ fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
         event.key = "tab";
         event.shift = true;
         return true;
+    }
+    if final == "u" {
+        let flags = kitty_response_params(params);
+        if flags >= 0 {
+            event.key = "kitty-response";
+            event.text = to_string(flags);
+            event.kind = "response";
+            return true;
+        }
+        return kitty_key_event(params, event);
     }
     if final != "~" { return false; }
     match parse_int(code) {
@@ -275,6 +305,145 @@ fn ss3_key(params: &string, final: &string, event: &mut KeyEvent) -> bool {
     return csi_key(final, params, event);
 }
 
+fn kitty_codepoint_text(code: i64) -> string {
+    if code <= 0 || code > 1114111 { return ""; }
+    return to_string(code as u32 as char);
+}
+
+fn kitty_functional_key(code: i64) -> string {
+    if code == 27 { return "esc"; }
+    if code == 13 { return "enter"; }
+    if code == 9 { return "tab"; }
+    if code == 127 { return "backspace"; }
+    if code == 57344 { return "esc"; }
+    if code == 57345 { return "enter"; }
+    if code == 57346 { return "tab"; }
+    if code == 57347 { return "backspace"; }
+    if code == 57348 { return "insert"; }
+    if code == 57349 { return "delete"; }
+    if code == 57350 { return "left"; }
+    if code == 57351 { return "right"; }
+    if code == 57352 { return "up"; }
+    if code == 57353 { return "down"; }
+    if code == 57354 { return "page-up"; }
+    if code == 57355 { return "page-down"; }
+    if code == 57356 { return "home"; }
+    if code == 57357 { return "end"; }
+    if code == 57358 { return "caps-lock"; }
+    if code == 57359 { return "scroll-lock"; }
+    if code == 57360 { return "num-lock"; }
+    if code == 57361 { return "print-screen"; }
+    if code == 57362 { return "pause"; }
+    if code == 57363 { return "menu"; }
+    if code >= 57364 && code <= 57398 {
+        return "f" + to_string(code - 57363);
+    }
+    return "";
+}
+
+fn kitty_text_from_field(field: &string) -> string {
+    if len(field) == 0 { return ""; }
+    let parts = split(field, ":");
+    var text = "";
+    var i = 0;
+    while i < len(parts) {
+        match parse_int(parts[i]) {
+            IntResult::Ok(code) => {
+                let piece = kitty_codepoint_text(code);
+                if len(piece) > 0 { text += piece; }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return text;
+}
+
+fn kitty_key_event(params: &string, event: &mut KeyEvent) -> bool {
+    if len(params) == 0 { return false; }
+    let first = slice(params, 0, 1);
+    if first == "?" || first == ">" || first == "<" { return false; }
+    let fields = split(params, ";");
+    if len(fields) == 0 { return false; }
+    let key_field = fields[0];
+    let key_parts = split(key_field, ":");
+    if len(key_parts) == 0 { return false; }
+    var code = 0;
+    match parse_int(key_parts[0]) {
+        IntResult::Ok(value) => { code = value; }
+        IntResult::Err(_) => { return false; }
+    }
+    var shifted_code = 0;
+    if len(key_parts) > 1 {
+        match parse_int(key_parts[1]) {
+            IntResult::Ok(value) => { shifted_code = value; }
+            IntResult::Err(_) => {}
+        }
+    }
+    var modifier = 1;
+    var event_type = 1;
+    if len(fields) > 1 {
+        let modifier_parts = split(fields[1], ":");
+        if len(modifier_parts) > 0 {
+            match parse_int(modifier_parts[0]) {
+                IntResult::Ok(value) => { modifier = value; }
+                IntResult::Err(_) => {}
+            }
+        }
+        if len(modifier_parts) > 1 {
+            match parse_int(modifier_parts[1]) {
+                IntResult::Ok(value) => { event_type = value; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+    modifier_flags(modifier, event);
+    event.kind = "press";
+    if event_type == 2 { event.kind = "repeat"; }
+    if event_type == 3 { event.kind = "release"; }
+    let functional = kitty_functional_key(code);
+    if len(functional) > 0 {
+        event.key = functional;
+        event.text = "";
+        return true;
+    }
+    var text = "";
+    if len(fields) > 2 { text = kitty_text_from_field(fields[2]); }
+    let shortcut = event.ctrl || event.alt || event.super_key || event.hyper || event.meta;
+    if len(text) == 0 && event.shift && shifted_code > 0 && !shortcut {
+        text = kitty_codepoint_text(shifted_code);
+    }
+    if len(text) == 0 && !shortcut {
+        if code == 32 { text = " "; } else { text = kitty_codepoint_text(code); }
+    }
+    event.text = slice(text, 0, len(text));
+    if len(text) > 0 {
+        event.key = text;
+    } else if shifted_code > 0 {
+        event.key = kitty_codepoint_text(shifted_code);
+    } else {
+        let codepoint = kitty_codepoint_text(code);
+        if len(codepoint) > 0 {
+            event.key = codepoint;
+        } else {
+            let control = control_key_event(code, false);
+            event.key = control.key;
+            event.text = control.text;
+        }
+    }
+    return true;
+}
+
+fn kitty_response_params(params: &string) -> i64 {
+    if len(params) == 0 { return -1; }
+    if slice(params, 0, 1) != "?" { return -1; }
+    if len(params) == 1 { return 0; }
+    match parse_int(slice(params, 1, len(params))) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
 /// Normalize one raw terminal read into a `KeyEvent`.
 #[stable]
 pub fn term_key_event(raw: &string) -> KeyEvent {
@@ -306,6 +475,22 @@ pub fn key_event_alt(event: &KeyEvent) -> bool { return event.alt; }
 
 #[stable]
 pub fn key_event_shift(event: &KeyEvent) -> bool { return event.shift; }
+
+/// Whether the kitty keyboard protocol reported Super (Command/Windows).
+#[stable]
+pub fn key_event_super(event: &KeyEvent) -> bool { return event.super_key; }
+
+#[stable]
+pub fn key_event_hyper(event: &KeyEvent) -> bool { return event.hyper; }
+
+#[stable]
+pub fn key_event_meta(event: &KeyEvent) -> bool { return event.meta; }
+
+#[stable]
+pub fn key_event_capslock(event: &KeyEvent) -> bool { return event.capslock; }
+
+#[stable]
+pub fn key_event_numlock(event: &KeyEvent) -> bool { return event.numlock; }
 
 #[stable]
 pub fn key_event_button(event: &KeyEvent) -> i64 { return event.button; }
@@ -638,6 +823,16 @@ pub fn term_resize_rows(watch: &TermResizeWatch) -> i64 {
     return watch.rows;
 }
 
+/// Poll one resize transition and invoke `callback` with the new dimensions.
+/// The callback is a non-capturing `fn`; callers that need captured state can
+/// place it in a `Cell` or read the watch through the callback-free poll.
+#[stable]
+pub fn term_resize_dispatch(watch: &mut TermResizeWatch, callback: fn(i64, i64)) -> bool {
+    if !term_resize_poll(watch) { return false; }
+    callback(watch.cols, watch.rows);
+    return true;
+}
+
 /// OSC 52 clipboard read request. The terminal replies with
 /// `ESC ]52;c;<base64> BEL`; pass that read to `term_clipboard_parse`.
 #[stable]
@@ -692,4 +887,54 @@ pub fn term_clipboard_parse(raw: &string) -> string {
         }
     }
     return "";
+}
+
+/// The kitty keyboard protocol flags: disambiguate escapes, report event
+/// types, alternate keys, text and all keys.
+#[stable]
+pub fn term_kitty_full_flags() -> i64 { return 31; }
+
+/// Query the terminal's kitty keyboard protocol support. The reply is
+/// `ESC [ ? <flags> u`; use `term_kitty_parse_response` to read it.
+#[stable]
+pub fn term_kitty_query() -> string {
+    return to_string(27 as u32 as char) + "[?u";
+}
+
+/// Push kitty keyboard protocol flags for the lifetime of the next pop.
+#[stable]
+pub fn term_kitty_push(flags: i64) -> string {
+    var value = flags;
+    if value < 0 { value = 0; }
+    return to_string(27 as u32 as char) + "[>" + to_string(value) + "u";
+}
+
+/// Pop one kitty keyboard protocol flag state.
+#[stable]
+pub fn term_kitty_pop() -> string {
+    return to_string(27 as u32 as char) + "[<u";
+}
+
+/// Parse a kitty protocol response into its flag mask, or return -1 when the
+/// input contains no valid `ESC [ ? <flags> u` response.
+#[stable]
+pub fn term_kitty_parse_response(raw: &string) -> i64 {
+    let buf = bytes(raw);
+    var at = 0;
+    while at + 2 < len(buf) {
+        if buf[at] == 27 && buf[at + 1] == 91 && buf[at + 2] == 63 {
+            var end = at + 3;
+            while end < len(buf) && buf[end] >= 48 && buf[end] <= 57 { end = end + 1; }
+            if end < len(buf) && buf[end] == 117 {
+                if end == at + 3 { return 0; }
+                let digits = slice(raw, at + 3, end);
+                match parse_int(digits) {
+                    IntResult::Ok(value) => { return value; }
+                    IntResult::Err(_) => { return -1; }
+                }
+            }
+        }
+        at = at + 1;
+    }
+    return -1;
 }

@@ -586,8 +586,13 @@ fn runtime_units_attach_leading_comments_to_the_function() {
             // Either the header is kept for this function, or the runtime
             // declares the entry point itself -- and then the declaration has
             // to be there, or the program builds without a prototype.
+            let mut preview_end = text.len().min(400);
+            while !text.is_char_boundary(preview_end) {
+                preview_end -= 1;
+            }
+            let preview = &text[..preview_end];
             assert!(text.contains(WIN32_HEADER_MARKER) || text.contains(WIN32_DECLARED_MARKER),
-                "{file}: {name} uses a Win32 declaration but carries neither marker");
+                "{file}: {name} uses a Win32 declaration but carries neither marker\n{preview}");
             if text.contains(WIN32_DECLARED_MARKER) && !text.contains(WIN32_HEADER_MARKER) {
                 declared_users += 1;
             }

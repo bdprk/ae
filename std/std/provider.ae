@@ -16,6 +16,28 @@ pub enum ProviderProtocol {
     GeminiGenerateContent,
 }
 
+/// Authentication shape expected by a provider endpoint.
+#[derive(Copy)]
+pub enum ProviderAuthMode {
+    ApiKey,
+    Bearer,
+}
+
+/// Coarse failure class used by retry and credential-refresh decisions.
+#[derive(Copy)]
+pub enum ProviderFailureKind {
+    None,
+    Cancelled,
+    Auth,
+    RateLimit,
+    Transient,
+    Server,
+    Client,
+    Timeout,
+    Transport,
+    Protocol,
+}
+
 pub enum ProviderEventKind {
     TextDelta,
     ToolStart,
@@ -1196,6 +1218,17 @@ fn provider_gemini_event(
     return;
 }
 
+struct ProviderHttpRequest {
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: string,
+    port: i64,
+    target: string,
+    headers: string,
+    payload: string,
+    attempt: i64,
+}
+
 /// State for one streaming provider request.
 pub struct ProviderHttpSession {
     provider: ProviderStream,
@@ -1203,6 +1236,7 @@ pub struct ProviderHttpSession {
     status: i64,
     done: bool,
     error: string,
+    request: ProviderHttpRequest,
 }
 
 /// The session returned to the next call and the events it released.
@@ -1211,20 +1245,50 @@ pub struct ProviderHttpStep {
     events: Vec[ProviderEvent],
 }
 
-fn provider_http_auth(protocol: ProviderProtocol, api_key: &string) -> string {
-    if len(api_key) == 0 { return ""; }
+/// Canonical name for a retry failure class.
+#[stable]
+pub fn provider_failure_kind_name(kind: ProviderFailureKind) -> string {
+    match kind {
+        ProviderFailureKind::None => { return "none"; }
+        ProviderFailureKind::Cancelled => { return "cancelled"; }
+        ProviderFailureKind::Auth => { return "auth"; }
+        ProviderFailureKind::RateLimit => { return "rate_limit"; }
+        ProviderFailureKind::Transient => { return "transient"; }
+        ProviderFailureKind::Server => { return "server"; }
+        ProviderFailureKind::Client => { return "client"; }
+        ProviderFailureKind::Timeout => { return "timeout"; }
+        ProviderFailureKind::Transport => { return "transport"; }
+        ProviderFailureKind::Protocol => { return "protocol"; }
+    }
+    return "protocol";
+}
+
+fn provider_http_auth(protocol: ProviderProtocol, credential: &string, mode: ProviderAuthMode) -> string {
+    if len(credential) == 0 { return ""; }
+    match mode {
+        ProviderAuthMode::Bearer => {
+            let bearer = "Authorization: Bearer " + credential + "\r\n";
+            match protocol {
+                ProviderProtocol::AnthropicMessages => {
+                    return bearer + "anthropic-version: 2023-06-01\r\n";
+                }
+                _ => { return bearer; }
+            }
+        }
+        ProviderAuthMode::ApiKey => {}
+    }
     match protocol {
         ProviderProtocol::OpenAiChat => {
-            return "Authorization: Bearer " + api_key + "\r\n";
+            return "Authorization: Bearer " + credential + "\r\n";
         }
         ProviderProtocol::OpenAiResponses => {
-            return "Authorization: Bearer " + api_key + "\r\n";
+            return "Authorization: Bearer " + credential + "\r\n";
         }
         ProviderProtocol::AnthropicMessages => {
-            return "x-api-key: " + api_key + "\r\nanthropic-version: 2023-06-01\r\n";
+            return "x-api-key: " + credential + "\r\nanthropic-version: 2023-06-01\r\n";
         }
         ProviderProtocol::GeminiGenerateContent => {
-            return "x-goog-api-key: " + api_key + "\r\n";
+            return "x-goog-api-key: " + credential + "\r\n";
         }
     }
     return "";
@@ -1287,20 +1351,90 @@ pub fn provider_http_open(
     tools_json: &string,
     max_tokens: i64
 ) -> ProviderHttpSession {
+    return provider_http_open_auth(
+        protocol,
+        tls,
+        host,
+        port,
+        model,
+        api_key,
+        system,
+        prompt,
+        tools_json,
+        max_tokens,
+        ProviderAuthMode::ApiKey
+    );
+}
+
+/// Open a request with an OAuth access token or another bearer credential.
+#[stable]
+pub fn provider_http_open_bearer(
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: &string,
+    port: i64,
+    model: &string,
+    access_token: &string,
+    system: &string,
+    prompt: &string,
+    tools_json: &string,
+    max_tokens: i64
+) -> ProviderHttpSession {
+    return provider_http_open_auth(
+        protocol,
+        tls,
+        host,
+        port,
+        model,
+        access_token,
+        system,
+        prompt,
+        tools_json,
+        max_tokens,
+        ProviderAuthMode::Bearer
+    );
+}
+
+/// Open a request with an explicit credential shape.
+#[stable]
+pub fn provider_http_open_auth(
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: &string,
+    port: i64,
+    model: &string,
+    credential: &string,
+    system: &string,
+    prompt: &string,
+    tools_json: &string,
+    max_tokens: i64,
+    auth_mode: ProviderAuthMode
+) -> ProviderHttpSession {
     let payload = provider_http_payload(protocol, model, system, prompt, tools_json, max_tokens);
     let target = provider_request_target(protocol, model);
     var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
-    let auth = provider_http_auth(protocol, api_key);
+    let auth = provider_http_auth(protocol, credential, auth_mode);
     if len(auth) > 0 { headers += auth; }
     let body = provider_http_send(tls, host, port, target, headers, payload);
     let status = http_stream_status(&body);
     let provider = provider_stream_new(protocol);
+    let request = ProviderHttpRequest {
+        protocol: protocol,
+        tls: tls,
+        host: to_string(host),
+        port: port,
+        target: to_string(target),
+        headers: to_string(headers),
+        payload: to_string(payload),
+        attempt: 0,
+    };
     return ProviderHttpSession {
         provider: provider,
         body: body,
         status: status,
         done: false,
         error: "",
+        request: request,
     };
 }
 
@@ -1317,7 +1451,8 @@ fn provider_http_step(
     status: i64,
     done: bool,
     error: &string,
-    events: Vec[ProviderEvent]
+    events: Vec[ProviderEvent],
+    request: ProviderHttpRequest
 ) -> ProviderHttpStep {
     let session = ProviderHttpSession {
         provider: provider,
@@ -1325,6 +1460,7 @@ fn provider_http_step(
         status: status,
         done: done,
         error: slice(error, 0, len(error)),
+        request: request,
     };
     return ProviderHttpStep { session: session, events: events };
 }
@@ -1333,12 +1469,13 @@ fn provider_http_failed_step(
     var provider: ProviderStream,
     body: HttpBody,
     status: i64,
-    message: &string
+    message: &string,
+    request: ProviderHttpRequest
 ) -> ProviderHttpStep {
     var out = ProviderQueue { items: vec[] };
     provider_fail(&mut provider, &mut out, message);
     let events = out.items;
-    return provider_http_step(provider, body, status, true, message, events);
+    return provider_http_step(provider, body, status, true, message, events, request);
 }
 
 /// Consume a session by value so the provider and transport states move
@@ -1351,37 +1488,38 @@ pub fn provider_http_next(
 ) -> ProviderHttpStep {
     let status = session.status;
     let done = session.done;
-    let error = session.error;
+    let error = to_string(session.error);
     var provider = session.provider;
     var body = session.body;
+    let request = session.request;
     if done {
-        return provider_http_step(provider, body, status, true, error, vec[]);
+        return provider_http_step(provider, body, status, true, error, vec[], request);
     }
     if status < 200 || status >= 300 {
-        return provider_http_failed_step(provider, body, status, "HTTP " + to_string(status));
+        return provider_http_failed_step(provider, body, status, "HTTP " + to_string(status), request);
     }
     let started = monotonic_millis();
     while true {
         if cancel_is_set(token) {
-            return provider_http_failed_step(provider, body, status, "cancelled");
+            return provider_http_failed_step(provider, body, status, "cancelled", request);
         }
         let budget = provider_http_budget(started, timeout_ms);
         let chunk = body.next_cancel(token, budget);
         if len(chunk) > 0 {
             let events = provider_stream_feed(&mut provider, chunk);
             if len(events) > 0 {
-                return provider_http_step(provider, body, status, false, error, events);
+                return provider_http_step(provider, body, status, false, error, events, request);
             }
             continue;
         }
         let body_error = http_stream_error(&body);
         if len(body_error) > 0 {
-            return provider_http_failed_step(provider, body, status, body_error);
+            return provider_http_failed_step(provider, body, status, body_error, request);
         }
         let events = provider_stream_finish(&mut provider);
-        return provider_http_step(provider, body, status, true, error, events);
+        return provider_http_step(provider, body, status, true, error, events, request);
     }
-    return provider_http_step(provider, body, status, true, error, vec[]);
+    return provider_http_step(provider, body, status, true, error, vec[], request);
 }
 
 /// HTTP status recorded when the stream opened.
@@ -1394,7 +1532,9 @@ pub fn provider_http_status(session: &ProviderHttpSession) -> i64 {
 #[stable]
 pub fn provider_http_error(session: &ProviderHttpSession) -> string {
     if len(session.error) > 0 { return slice(session.error, 0, len(session.error)); }
-    return http_stream_error(&session.body);
+    let body_error = http_stream_error(&session.body);
+    if len(body_error) > 0 { return slice(body_error, 0, len(body_error)); }
+    return provider_stream_error(&session.provider);
 }
 
 /// Whether the wrapper has emitted its terminal event.
@@ -1413,4 +1553,156 @@ pub fn provider_http_input_tokens(session: &ProviderHttpSession) -> i64 {
 #[stable]
 pub fn provider_http_output_tokens(session: &ProviderHttpSession) -> i64 {
     return provider_stream_output_tokens(&session.provider);
+}
+
+/// Number of transport attempts used by this session.
+#[stable]
+pub fn provider_http_attempt(session: &ProviderHttpSession) -> i64 {
+    return session.request.attempt;
+}
+
+fn provider_retry_after_seconds(raw: &string) -> i64 {
+    let text = trim(raw);
+    if len(text) == 0 { return 0; }
+    let digits = bytes(text);
+    var seconds = 0;
+    var i = 0;
+    while i < len(digits) {
+        let b = digits[i];
+        if b < 48 || b > 57 { return 0; }
+        seconds = seconds * 10 + (b - 48);
+        if seconds > 3600 { return 3600; }
+        i = i + 1;
+    }
+    return seconds;
+}
+
+fn provider_backoff_ms(attempt: i64, base_ms: i64, max_ms: i64) -> i64 {
+    if base_ms <= 0 || max_ms <= 0 || attempt < 0 { return 0; }
+    var delay = base_ms;
+    var i = 0;
+    while i < attempt {
+        if delay >= max_ms / 2 { return max_ms; }
+        delay = delay * 2;
+        i = i + 1;
+    }
+    if delay > max_ms { return max_ms; }
+    return delay;
+}
+
+/// Classify the failure represented by a terminated provider session.
+#[stable]
+pub fn provider_http_failure_kind(session: &ProviderHttpSession) -> ProviderFailureKind {
+    let status = session.status;
+    let error = provider_http_error(session);
+    if contains(error, "cancelled") { return ProviderFailureKind::Cancelled; }
+    if contains(error, "timed out") || contains(error, "timeout") {
+        return ProviderFailureKind::Timeout;
+    }
+    if status == 401 || status == 403 { return ProviderFailureKind::Auth; }
+    if status == 429 { return ProviderFailureKind::RateLimit; }
+    if status == 408 { return ProviderFailureKind::Transient; }
+    if status >= 500 && status <= 599 { return ProviderFailureKind::Server; }
+    if status >= 400 && status <= 499 { return ProviderFailureKind::Client; }
+    if status >= 200 && status <= 299 {
+        if len(error) > 0 { return ProviderFailureKind::Transport; }
+        if provider_stream_error(&session.provider) != "" {
+            return ProviderFailureKind::Protocol;
+        }
+        return ProviderFailureKind::None;
+    }
+    if len(error) > 0 { return ProviderFailureKind::Transport; }
+    return ProviderFailureKind::Protocol;
+}
+
+/// Whether a fresh request with the same payload can recover the failure.
+#[stable]
+pub fn provider_http_retryable(session: &ProviderHttpSession) -> bool {
+    let kind = provider_http_failure_kind(session);
+    match kind {
+        ProviderFailureKind::RateLimit => { return true; }
+        ProviderFailureKind::Transient => { return true; }
+        ProviderFailureKind::Server => { return true; }
+        ProviderFailureKind::Timeout => { return true; }
+        ProviderFailureKind::Transport => { return true; }
+        ProviderFailureKind::None => { return false; }
+        ProviderFailureKind::Cancelled => { return false; }
+        ProviderFailureKind::Auth => { return false; }
+        ProviderFailureKind::Client => { return false; }
+        ProviderFailureKind::Protocol => { return false; }
+    }
+    return false;
+}
+
+/// Recommended delay before reopening a retryable request. An HTTP
+/// `Retry-After` value replaces exponential backoff and remains capped by
+/// `max_ms`.
+#[stable]
+pub fn provider_http_retry_delay_ms(
+    session: &ProviderHttpSession,
+    attempt: i64,
+    base_ms: i64,
+    max_ms: i64
+) -> i64 {
+    if max_ms <= 0 { return 0; }
+    let seconds = provider_retry_after_seconds(http_stream_header(&session.body, "retry-after"));
+    if seconds > 0 {
+        let requested = seconds * 1000;
+        if requested > max_ms { return max_ms; }
+        return requested;
+    }
+    return provider_backoff_ms(attempt, base_ms, max_ms);
+}
+
+/// Reopen the same request with a fresh provider stream and increment the
+/// attempt counter. The caller owns any delay between attempts so an event
+/// loop can use the returned retry delay without blocking other work.
+#[stable]
+pub fn provider_http_reopen(
+    session: ProviderHttpSession,
+    token: atomic,
+    timeout_ms: i64
+) -> ProviderHttpStep {
+    if cancel_is_set(token) {
+        return provider_http_failed_step(
+            session.provider,
+            session.body,
+            session.status,
+            "cancelled",
+            session.request
+        );
+    }
+    let request = session.request;
+    let next_attempt = request.attempt + 1;
+    let protocol = request.protocol;
+    let tls = request.tls;
+    let host = to_string(request.host);
+    let port = request.port;
+    let target = to_string(request.target);
+    let headers = to_string(request.headers);
+    let payload = to_string(request.payload);
+    var body = provider_http_send(
+        tls,
+        host,
+        port,
+        target,
+        headers,
+        payload
+    );
+    if timeout_ms >= 0 {
+        http_stream_set_timeout(&mut body, timeout_ms);
+    }
+    let status = http_stream_status(&body);
+    let provider = provider_stream_new(protocol);
+    let next_request = ProviderHttpRequest {
+        protocol: protocol,
+        tls: tls,
+        host: host,
+        port: port,
+        target: target,
+        headers: headers,
+        payload: payload,
+        attempt: next_attempt,
+    };
+    return provider_http_step(provider, body, status, false, "", vec[], next_request);
 }

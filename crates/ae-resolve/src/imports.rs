@@ -74,6 +74,11 @@ fn resolve_import_path(base: &Path, use_path: &str) -> PathBuf {
         return relative;
     }
     if let Some(rest) = use_path.strip_prefix("std/") {
+        if let Some(root) = local_std_root(base)
+            && root.join(rest).is_file()
+        {
+            return root.join(rest);
+        }
         for root in standard_library_roots() {
             let candidate = root.join(rest);
             if candidate.is_file() {
@@ -84,6 +89,24 @@ fn resolve_import_path(base: &Path, use_path: &str) -> PathBuf {
     relative
 }
 
+fn local_std_root(start: &Path) -> Option<PathBuf> {
+    let mut current = Some(start);
+    for _ in 0..8 {
+        let dir = current?;
+        let package_root = dir.join("Cargo.toml").is_file() || dir.join("ae.toml").is_file();
+        if package_root {
+            if dir.join("std/core").is_dir() {
+                return Some(dir.join("std"));
+            }
+            if dir.join("ae/std/core").is_dir() {
+                return Some(dir.join("ae/std"));
+            }
+        }
+        current = dir.parent();
+    }
+    None
+}
+
 fn standard_library_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(dir) = std::env::var_os("AE_STD") {
@@ -92,22 +115,35 @@ fn standard_library_roots() -> Vec<PathBuf> {
             roots.push(root);
         }
     }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut current = exe.parent().map(Path::to_path_buf);
-        for _ in 0..8 {
-            let Some(dir) = current else { break };
-            if dir.join("std/core").is_dir() {
-                roots.push(dir.join("std"));
-                break;
-            }
-            if dir.join("ae/std/core").is_dir() {
-                roots.push(dir.join("ae/std"));
-                break;
-            }
-            current = dir.parent().map(Path::to_path_buf);
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(start) = exe.parent()
+        && let Some(root) = discover_std_root_from(start)
+        && !roots.contains(&root)
+    {
+        roots.push(root);
+    }
+    if let Ok(cwd) = std::env::current_dir()
+        && let Some(root) = discover_std_root_from(&cwd)
+        && !roots.contains(&root)
+    {
+        roots.push(root);
     }
     roots
+}
+
+fn discover_std_root_from(start: &Path) -> Option<PathBuf> {
+    let mut current = Some(start.to_path_buf());
+    for _ in 0..8 {
+        let dir = current?;
+        if dir.join("std/core").is_dir() {
+            return Some(dir.join("std"));
+        }
+        if dir.join("ae/std/core").is_dir() {
+            return Some(dir.join("ae/std"));
+        }
+        current = dir.parent().map(Path::to_path_buf);
+    }
+    None
 }
 
 /// Load and resolve in one call: the entry module plus everything its

@@ -1,4 +1,5 @@
 use super::*;
+use super::std_roots::discover_std_root_from;
 
 /// An import written with `..` may lexically start with the package root
 /// while resolving outside it (the std library is imported this way from a
@@ -22,6 +23,32 @@ fn edition_for_ignores_lexical_dotdot_paths() {
         imports.edition_for(&package_src.join("main.ae")),
         Some(Edition::E2026)
     );
+
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn std_root_discovery_walks_from_a_nested_build_directory() {
+    let base = std::env::temp_dir().join(format!("ae-std-root-{}", std::process::id()));
+    let nested = base.join("target").join("debug").join("deps");
+    std::fs::create_dir_all(base.join("std").join("core")).unwrap();
+    std::fs::create_dir_all(&nested).unwrap();
+
+    assert_eq!(discover_std_root_from(&nested), Some(base.join("std")));
+
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
+fn a_package_manifest_selects_the_checkout_std_tree() {
+    let base = std::env::temp_dir().join(format!("ae-local-std-{}", std::process::id()));
+    let package = base.join("checkout");
+    let nested = package.join("tests").join("run");
+    std::fs::create_dir_all(package.join("std").join("core")).unwrap();
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(package.join("Cargo.toml"), "").unwrap();
+
+    assert_eq!(local_std_root(&nested), Some(package.join("std")));
 
     let _ = std::fs::remove_dir_all(base);
 }

@@ -2,6 +2,9 @@ use super::*;
 use ae_syntax::module::parse_use_headers;
 use std::path::PathBuf;
 
+mod std_roots;
+use std_roots::{local_std_root, standard_library_roots};
+
 // Leading `use "path";` headers. Parsed from tokens before the Parser owns
 // the shared function table, so imports can be loaded depth-first.
 //
@@ -54,13 +57,18 @@ fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &Package
     let Some(alias) = import.strip_prefix('@') else {
         let relative = file.parent().unwrap_or(Path::new(".")).join(import);
         // `use "std/..."` may name the standard library from any project: a
-        // file-relative import wins when it exists, then AE_STD or the
-        // installation layout (a `std/core` directory beside or above the
-        // compiler binary) supplies the root. Everything else stays
-        // file-relative, exactly as before.
+        // file-relative import wins when it exists. A working tree with a
+        // package manifest supplies its own std tree next, so a build placed
+        // in a shared cache cannot mix two checkouts in one module graph.
+        // AE_STD and the installation layout remain the final fallbacks.
         if !relative.exists()
             && let Some(rest) = import.strip_prefix("std/")
         {
+            if let Some(root) = local_std_root(file.parent().unwrap_or(Path::new(".")))
+                && root.join(rest).is_file()
+            {
+                return Ok(root.join(rest));
+            }
             for root in standard_library_roots() {
                 let candidate = root.join(rest);
                 if candidate.is_file() {
@@ -75,40 +83,6 @@ fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &Package
     }
     imports.resolve(canonical, alias)
         .ok_or_else(|| FrontendError::Legacy(format!("{}: unknown package dependency '{alias}'", file.display())))
-}
-
-/// Standard-library roots, in lookup order: `AE_STD` (the directory that
-/// contains `core/`), then the install/repository layout discovered from the
-/// running compiler binary. A compiler shipped as `<prefix>/bin/ae` finds
-/// `<prefix>/std/core`; a checkout build under `_cache/...` finds `ae/std/core`.
-fn standard_library_roots() -> Vec<PathBuf> {
-    static EXE_STD_ROOT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-    let mut roots = Vec::with_capacity(2);
-    if let Some(dir) = std::env::var_os("AE_STD") {
-        let root = PathBuf::from(dir);
-        if root.join("core").is_dir() {
-            roots.push(root);
-        }
-    }
-    let exe_root = EXE_STD_ROOT.get_or_init(|| {
-        let exe = std::env::current_exe().ok()?;
-        let mut current = exe.parent().map(Path::to_path_buf);
-        for _ in 0..8 {
-            let dir = current?;
-            if dir.join("std/core").is_dir() {
-                return Some(dir.join("std"));
-            }
-            if dir.join("ae/std/core").is_dir() {
-                return Some(dir.join("ae/std"));
-            }
-            current = dir.parent().map(Path::to_path_buf);
-        }
-        None
-    });
-    if let Some(root) = exe_root {
-        roots.push(root.clone());
-    }
-    roots
 }
 
 #[allow(dead_code, clippy::too_many_arguments)] // exercised by in-memory unit tests

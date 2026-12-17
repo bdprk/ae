@@ -1,0 +1,792 @@
+// std/std/oauth.ae
+// OAuth 2.0 discovery, device authorization and refresh helpers.
+//
+// The module deliberately stops at token acquisition. Browser launch,
+// credential persistence and provider-specific consent UI belong to the
+// caller; discovery, RFC 8628 device grants, refresh-token rotation and
+// expiry decisions live here so every provider uses one wire implementation.
+
+use "../core/json_value.ae";
+use "../net/http_stream.ae";
+use "./content_encoding.ae";
+use "./sync/cancel.ae";
+use "./time.ae";
+
+pub struct OAuthHttpResponse {
+    status: i64,
+    body: string,
+    error: string,
+}
+
+pub struct OAuthDiscovery {
+    issuer: string,
+    authorization_endpoint: string,
+    token_endpoint: string,
+    device_authorization_endpoint: string,
+    jwks_uri: string,
+    scopes_supported: string,
+    error: string,
+}
+
+pub struct OAuthDeviceGrant {
+    device_code: string,
+    user_code: string,
+    verification_uri: string,
+    verification_uri_complete: string,
+    expires_in: i64,
+    interval: i64,
+    error: string,
+}
+
+pub struct OAuthToken {
+    access_token: string,
+    refresh_token: string,
+    token_type: string,
+    scope: string,
+    expires_in: i64,
+    expires_at_ms: i64,
+    error: string,
+}
+
+struct OAuthEndpoint {
+    host: string,
+    port: i64,
+    target: string,
+    tls: bool,
+    valid: bool,
+    error: string,
+}
+
+fn oauth_string(doc: &JsonDoc, node: i64, key: &string) -> string {
+    return json_text(doc, json_member(doc, node, key));
+}
+
+fn oauth_integer(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    let value = json_member(doc, node, key);
+    if value < 0 { return 0; }
+    if json_kind(doc, value) != 2 { return 0; }
+    match parse_int(json_number_text(doc, value)) {
+        IntResult::Ok(number) => { return number; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn oauth_error_text(doc: &JsonDoc, node: i64) -> string {
+    let code = json_member(doc, node, "error");
+    if code < 0 { return ""; }
+    var message = "";
+    if json_kind(doc, code) == 3 { message = json_text(doc, code); }
+    var description = oauth_string(doc, node, "error_description");
+    if len(description) == 0 {
+        description = oauth_string(doc, node, "error_message");
+    }
+    if len(description) > 0 {
+        if len(message) > 0 { return message + ": " + description; }
+        return description;
+    }
+    return message;
+}
+
+fn oauth_query(parts: &Vec[string]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(parts) {
+        if i > 0 { out += "&"; }
+        out += parts[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+fn oauth_form_pair(key: &string, value: &string) -> string {
+    return oauth_percent_encode(key) + "=" + oauth_percent_encode(value);
+}
+
+fn oauth_unreserved(b: i64) -> bool {
+    return (b >= 65 && b <= 90)
+        || (b >= 97 && b <= 122)
+        || (b >= 48 && b <= 57)
+        || b == 45
+        || b == 46
+        || b == 95
+        || b == 126;
+}
+
+fn oauth_hex_upper(value: i64) -> string {
+    return slice("0123456789ABCDEF", value, value + 1);
+}
+
+fn oauth_percent_encode(input: &string) -> string {
+    let raw = bytes(input);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if oauth_unreserved(b) {
+            out += slice(input, i, i + 1);
+        } else {
+            out += "%" + oauth_hex_upper((b / 16) % 16) + oauth_hex_upper(b % 16);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Discovery metadata URL for an issuer using OpenID Connect Discovery.
+#[stable]
+pub fn oauth_discovery_url(issuer: &string) -> string {
+    var base = trim(issuer);
+    while ends_with(base, "/") {
+        base = slice(base, 0, len(base) - 1);
+    }
+    return base + "/.well-known/openid-configuration";
+}
+
+/// RFC 8414 authorization-server metadata URL for an issuer.
+#[stable]
+pub fn oauth_authorization_server_url(issuer: &string) -> string {
+    var base = trim(issuer);
+    while ends_with(base, "/") {
+        base = slice(base, 0, len(base) - 1);
+    }
+    return base + "/.well-known/oauth-authorization-server";
+}
+
+/// Parse discovery metadata. `error` names a missing token endpoint so a
+/// caller does not attempt to refresh against an incomplete document.
+#[stable]
+pub fn oauth_discovery_parse(body: &string) -> OAuthDiscovery {
+    let doc = json_parse(body);
+    if !doc.ok {
+        return OAuthDiscovery {
+            issuer: "",
+            authorization_endpoint: "",
+            token_endpoint: "",
+            device_authorization_endpoint: "",
+            jwks_uri: "",
+            scopes_supported: "",
+            error: "invalid OAuth discovery JSON",
+        };
+    }
+    let token_endpoint = oauth_string(&doc, doc.root, "token_endpoint");
+    var error = oauth_error_text(&doc, doc.root);
+    if len(token_endpoint) == 0 && len(error) == 0 {
+        error = "discovery document has no token_endpoint";
+    }
+    return OAuthDiscovery {
+        issuer: oauth_string(&doc, doc.root, "issuer"),
+        authorization_endpoint: oauth_string(&doc, doc.root, "authorization_endpoint"),
+        token_endpoint: token_endpoint,
+        device_authorization_endpoint: oauth_string(&doc, doc.root, "device_authorization_endpoint"),
+        jwks_uri: oauth_string(&doc, doc.root, "jwks_uri"),
+        scopes_supported: json_write(&doc, json_member(&doc, doc.root, "scopes_supported")),
+        error: error,
+    };
+}
+
+/// Parse an RFC 8628 device-authorization response.
+#[stable]
+pub fn oauth_device_parse(body: &string) -> OAuthDeviceGrant {
+    let doc = json_parse(body);
+    if !doc.ok {
+        return OAuthDeviceGrant {
+            device_code: "",
+            user_code: "",
+            verification_uri: "",
+            verification_uri_complete: "",
+            expires_in: 0,
+            interval: 0,
+            error: "invalid OAuth device JSON",
+        };
+    }
+    var interval = oauth_integer(&doc, doc.root, "interval");
+    if interval <= 0 { interval = 5; }
+    let device_code = oauth_string(&doc, doc.root, "device_code");
+    var error = oauth_error_text(&doc, doc.root);
+    if len(device_code) == 0 && len(error) == 0 {
+        error = "device response has no device_code";
+    }
+    return OAuthDeviceGrant {
+        device_code: device_code,
+        user_code: oauth_string(&doc, doc.root, "user_code"),
+        verification_uri: oauth_string(&doc, doc.root, "verification_uri"),
+        verification_uri_complete: oauth_string(&doc, doc.root, "verification_uri_complete"),
+        expires_in: oauth_integer(&doc, doc.root, "expires_in"),
+        interval: interval,
+        error: error,
+    };
+}
+
+/// Parse an access-token response and resolve `expires_in` against `now_ms`.
+#[stable]
+pub fn oauth_token_parse(body: &string, current_ms: i64) -> OAuthToken {
+    let doc = json_parse(body);
+    if !doc.ok {
+        return OAuthToken {
+            access_token: "",
+            refresh_token: "",
+            token_type: "",
+            scope: "",
+            expires_in: 0,
+            expires_at_ms: 0,
+            error: "invalid OAuth token JSON",
+        };
+    }
+    let access_token = oauth_string(&doc, doc.root, "access_token");
+    let expires_in = oauth_integer(&doc, doc.root, "expires_in");
+    var expires_at = 0;
+    if expires_in > 0 { expires_at = current_ms + expires_in * 1000; }
+    var token_type = oauth_string(&doc, doc.root, "token_type");
+    if len(token_type) == 0 && len(access_token) > 0 { token_type = "Bearer"; }
+    var error = oauth_error_text(&doc, doc.root);
+    if len(access_token) == 0 && len(error) == 0 {
+        error = "token response has no access_token";
+    }
+    return OAuthToken {
+        access_token: access_token,
+        refresh_token: oauth_string(&doc, doc.root, "refresh_token"),
+        token_type: token_type,
+        scope: oauth_string(&doc, doc.root, "scope"),
+        expires_in: expires_in,
+        expires_at_ms: expires_at,
+        error: error,
+    };
+}
+
+/// Carry a previous refresh token into a rotation response that omitted it.
+#[stable]
+pub fn oauth_token_merge(previous: &OAuthToken, next: OAuthToken) -> OAuthToken {
+    let next_access = to_string(next.access_token);
+    let next_type = to_string(next.token_type);
+    let next_scope = to_string(next.scope);
+    let next_error = to_string(next.error);
+    var refresh_token = to_string(next.refresh_token);
+    if len(refresh_token) == 0 {
+        refresh_token = to_string(previous.refresh_token);
+    }
+    return OAuthToken {
+        access_token: next_access,
+        refresh_token: refresh_token,
+        token_type: next_type,
+        scope: next_scope,
+        expires_in: next.expires_in,
+        expires_at_ms: next.expires_at_ms,
+        error: next_error,
+    };
+}
+
+/// Whether an access token can be used now. `skew_ms` reserves time for one
+/// request to complete before the server-side expiry.
+#[stable]
+pub fn oauth_token_valid(token: &OAuthToken, current_ms: i64, skew_ms: i64) -> bool {
+    if len(token.access_token) == 0 { return false; }
+    if token.expires_at_ms <= 0 { return true; }
+    return token.expires_at_ms > current_ms + skew_ms;
+}
+
+/// Whether the token has a refresh path and is inside the refresh window.
+#[stable]
+pub fn oauth_token_needs_refresh(token: &OAuthToken, current_ms: i64, skew_ms: i64) -> bool {
+    if len(token.refresh_token) == 0 { return false; }
+    return !oauth_token_valid(token, current_ms, skew_ms);
+}
+
+/// Authorization header value for a usable token.
+#[stable]
+pub fn oauth_token_authorization(token: &OAuthToken) -> string {
+    if len(token.access_token) == 0 { return ""; }
+    var kind = to_string(token.token_type);
+    if len(kind) == 0 { kind = "Bearer"; }
+    return kind + " " + to_string(token.access_token);
+}
+
+/// RFC 8628 device-authorization form body.
+#[stable]
+pub fn oauth_device_authorization_form(client_id: &string, scope: &string) -> string {
+    var parts: Vec[string] = vec[];
+    push(parts, oauth_form_pair("client_id", client_id));
+    if len(scope) > 0 { push(parts, oauth_form_pair("scope", scope)); }
+    return oauth_query(&parts);
+}
+
+/// RFC 8628 token-poll form body.
+#[stable]
+pub fn oauth_device_token_form(client_id: &string, device_code: &string) -> string {
+    var parts: Vec[string] = vec[];
+    push(
+        parts,
+        oauth_form_pair("grant_type", "urn:ietf:params:oauth:grant-type:device_code")
+    );
+    push(parts, oauth_form_pair("client_id", client_id));
+    push(parts, oauth_form_pair("device_code", device_code));
+    return oauth_query(&parts);
+}
+
+/// Refresh-token grant form body.
+#[stable]
+pub fn oauth_refresh_form(client_id: &string, refresh_token: &string, scope: &string) -> string {
+    var parts: Vec[string] = vec[];
+    push(parts, oauth_form_pair("grant_type", "refresh_token"));
+    push(parts, oauth_form_pair("client_id", client_id));
+    push(parts, oauth_form_pair("refresh_token", refresh_token));
+    if len(scope) > 0 { push(parts, oauth_form_pair("scope", scope)); }
+    return oauth_query(&parts);
+}
+
+fn oauth_scheme(url: &string) -> string {
+    match find(url, "://") {
+        IntResult::Ok(pos) => { return slice(url, 0, pos); }
+        IntResult::Err(_) => { return ""; }
+    }
+    return "";
+}
+
+fn oauth_authority_start(url: &string) -> i64 {
+    match find(url, "://") {
+        IntResult::Ok(pos) => { return pos + 3; }
+        IntResult::Err(_) => { return -1; }
+    }
+    return -1;
+}
+
+fn oauth_authority_end(url: &string, start: i64) -> i64 {
+    let raw = bytes(url);
+    var i = start;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 47 || b == 63 || b == 35 { return i; }
+        i = i + 1;
+    }
+    return len(url);
+}
+
+fn oauth_target(url: &string, authority_end: i64) -> string {
+    if authority_end >= len(url) { return "/"; }
+    let tail = slice(url, authority_end, len(url));
+    if starts_with(tail, "/") { return to_string(tail); }
+    return "/" + to_string(tail);
+}
+
+fn oauth_digits(text: &string) -> bool {
+    if len(text) == 0 { return false; }
+    let raw = bytes(text);
+    var i = 0;
+    while i < len(raw) {
+        if raw[i] < 48 || raw[i] > 57 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn oauth_authority_host(authority: &string) -> string {
+    var host_port = slice(authority, 0, len(authority));
+    match find(host_port, "@") {
+        IntResult::Ok(pos) => { host_port = slice(host_port, pos + 1, len(host_port)); }
+        IntResult::Err(_) => {}
+    }
+    if starts_with(host_port, "[") {
+        match find(host_port, "]") {
+            IntResult::Ok(pos) => { return slice(host_port, 0, pos + 1); }
+            IntResult::Err(_) => { return ""; }
+        }
+    }
+    match find(host_port, ":") {
+        IntResult::Ok(pos) => { return slice(host_port, 0, pos); }
+        IntResult::Err(_) => { return to_string(host_port); }
+    }
+    return "";
+}
+
+fn oauth_authority_port(authority: &string) -> i64 {
+    var host_port = slice(authority, 0, len(authority));
+    match find(host_port, "@") {
+        IntResult::Ok(pos) => { host_port = slice(host_port, pos + 1, len(host_port)); }
+        IntResult::Err(_) => {}
+    }
+    var port_text = "";
+    if starts_with(host_port, "[") {
+        match find(host_port, "]") {
+            IntResult::Ok(pos) => {
+                if pos + 1 >= len(host_port) { return 0; }
+                port_text = slice(host_port, pos + 2, len(host_port));
+            }
+            IntResult::Err(_) => { return 0; }
+        }
+    } else {
+        match find(host_port, ":") {
+            IntResult::Ok(pos) => { port_text = slice(host_port, pos + 1, len(host_port)); }
+            IntResult::Err(_) => { return 0; }
+        }
+    }
+    if !oauth_digits(port_text) { return 0; }
+    match parse_int(port_text) {
+        IntResult::Ok(port) => { return port; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn oauth_endpoint(url: &string) -> OAuthEndpoint {
+    let scheme = oauth_scheme(url);
+    if scheme != "http" && scheme != "https" {
+        return OAuthEndpoint {
+            host: "",
+            port: 0,
+            target: "",
+            tls: false,
+            valid: false,
+            error: "OAuth endpoint must use http or https",
+        };
+    }
+    let authority_start = oauth_authority_start(url);
+    let authority_end = oauth_authority_end(url, authority_start);
+    let authority = slice(url, authority_start, authority_end);
+    let host = oauth_authority_host(authority);
+    var port = oauth_authority_port(authority);
+    if port <= 0 {
+        if scheme == "https" { port = 443; } else { port = 80; }
+    }
+    if len(host) == 0 {
+        return OAuthEndpoint {
+            host: "",
+            port: 0,
+            target: "",
+            tls: false,
+            valid: false,
+            error: "OAuth endpoint has no host",
+        };
+    }
+    return OAuthEndpoint {
+        host: to_string(host),
+        port: port,
+        target: oauth_target(url, authority_end),
+        tls: scheme == "https",
+        valid: true,
+        error: "",
+    };
+}
+
+fn oauth_open_stream(
+    endpoint: &OAuthEndpoint,
+    method: &string,
+    headers: &string,
+    body: &string
+) -> HttpBody {
+    if endpoint.tls {
+        return https_stream_open(
+            endpoint.host,
+            endpoint.port,
+            method,
+            endpoint.target,
+            headers,
+            body
+        );
+    }
+    return http_stream_open(
+        endpoint.host,
+        endpoint.port,
+        method,
+        endpoint.target,
+        headers,
+        body
+    );
+}
+
+fn oauth_http_request(
+    url: &string,
+    method: &string,
+    content_type: &string,
+    body: &string,
+    timeout_ms: i64
+) -> OAuthHttpResponse {
+    let endpoint = oauth_endpoint(url);
+    if !endpoint.valid {
+        return OAuthHttpResponse { status: 0, body: "", error: endpoint.error };
+    }
+    var headers = "Accept: application/json\r\nAccept-Encoding: gzip, deflate\r\n";
+    if len(content_type) > 0 {
+        headers += "Content-Type: " + content_type + "\r\n";
+    }
+    var stream = oauth_open_stream(&endpoint, method, headers, body);
+    let token = cancel_new();
+    let started = monotonic_millis();
+    var text = "";
+    while true {
+        var budget = -1;
+        if timeout_ms >= 0 {
+            budget = timeout_ms - (monotonic_millis() - started);
+            if budget < 0 { budget = 0; }
+        }
+        let chunk = stream.next_cancel(token, budget);
+        if len(chunk) == 0 { break; }
+        text += chunk;
+    }
+    let status = http_stream_status(&stream);
+    var error = http_stream_error(&stream);
+    if (status < 200 || status >= 300) && len(error) == 0 && len(text) == 0 {
+        error = "HTTP " + to_string(status);
+    }
+    let encoding = http_stream_header(&stream, "content-encoding");
+    if len(encoding) > 0 { text = decode_content(text, encoding); }
+    return OAuthHttpResponse {
+        status: status,
+        body: text,
+        error: slice(error, 0, len(error)),
+    };
+}
+
+/// Fetch and parse OpenID Connect discovery metadata.
+#[stable]
+pub fn oauth_discover(issuer: &string, timeout_ms: i64) -> OAuthDiscovery {
+    let url = oauth_discovery_url(issuer);
+    let response = oauth_http_request(url, "GET", "", "", timeout_ms);
+    if len(response.body) > 0 {
+        let parsed = oauth_discovery_parse(response.body);
+        if len(parsed.error) > 0 { return parsed; }
+    }
+    if len(response.error) > 0 {
+        return OAuthDiscovery {
+            issuer: "",
+            authorization_endpoint: "",
+            token_endpoint: "",
+            device_authorization_endpoint: "",
+            jwks_uri: "",
+            scopes_supported: "",
+            error: response.error,
+        };
+    }
+    return oauth_discovery_parse(response.body);
+}
+
+/// Send an RFC 8628 device-authorization request.
+#[stable]
+pub fn oauth_device_authorize(
+    device_authorization_endpoint: &string,
+    client_id: &string,
+    scope: &string,
+    timeout_ms: i64
+) -> OAuthDeviceGrant {
+    let body = oauth_device_authorization_form(client_id, scope);
+    let response = oauth_http_request(
+        device_authorization_endpoint,
+        "POST",
+        "application/x-www-form-urlencoded",
+        body,
+        timeout_ms
+    );
+    if len(response.body) > 0 {
+        let parsed = oauth_device_parse(response.body);
+        if len(parsed.error) > 0 { return parsed; }
+    }
+    if len(response.error) > 0 {
+        return OAuthDeviceGrant {
+            device_code: "",
+            user_code: "",
+            verification_uri: "",
+            verification_uri_complete: "",
+            expires_in: 0,
+            interval: 0,
+            error: response.error,
+        };
+    }
+    return oauth_device_parse(response.body);
+}
+
+/// Poll a device token endpoint once. `authorization_pending` and
+/// `slow_down` remain in `error` so the caller can honor `interval`.
+#[stable]
+pub fn oauth_device_token(
+    token_endpoint: &string,
+    client_id: &string,
+    device_code: &string,
+    timeout_ms: i64
+) -> OAuthToken {
+    let body = oauth_device_token_form(client_id, device_code);
+    let response = oauth_http_request(
+        token_endpoint,
+        "POST",
+        "application/x-www-form-urlencoded",
+        body,
+        timeout_ms
+    );
+    if len(response.body) > 0 {
+        let parsed = oauth_token_parse(response.body, now_ms());
+        if len(parsed.error) > 0 { return parsed; }
+    }
+    if len(response.error) > 0 {
+        return OAuthToken {
+            access_token: "",
+            refresh_token: "",
+            token_type: "",
+            scope: "",
+            expires_in: 0,
+            expires_at_ms: 0,
+            error: response.error,
+        };
+    }
+    return oauth_token_parse(response.body, now_ms());
+}
+
+/// Exchange a refresh token for a fresh access token.
+#[stable]
+pub fn oauth_refresh(
+    token_endpoint: &string,
+    client_id: &string,
+    refresh_token: &string,
+    scope: &string,
+    timeout_ms: i64
+) -> OAuthToken {
+    let body = oauth_refresh_form(client_id, refresh_token, scope);
+    let response = oauth_http_request(
+        token_endpoint,
+        "POST",
+        "application/x-www-form-urlencoded",
+        body,
+        timeout_ms
+    );
+    if len(response.body) > 0 {
+        let parsed = oauth_token_parse(response.body, now_ms());
+        if len(parsed.error) > 0 { return parsed; }
+    }
+    if len(response.error) > 0 {
+        return OAuthToken {
+            access_token: "",
+            refresh_token: "",
+            token_type: "",
+            scope: "",
+            expires_in: 0,
+            expires_at_ms: 0,
+            error: response.error,
+        };
+    }
+    return oauth_token_parse(response.body, now_ms());
+}
+
+/// Raw HTTP status returned by an OAuth exchange.
+#[stable]
+pub fn oauth_http_status(response: &OAuthHttpResponse) -> i64 {
+    return response.status;
+}
+
+/// Raw response body returned by an OAuth exchange.
+#[stable]
+pub fn oauth_http_body(response: &OAuthHttpResponse) -> string {
+    return slice(response.body, 0, len(response.body));
+}
+
+/// Issuer advertised by a discovery document.
+#[stable]
+pub fn oauth_discovery_issuer(discovery: &OAuthDiscovery) -> string {
+    return slice(discovery.issuer, 0, len(discovery.issuer));
+}
+
+/// Authorization endpoint advertised by a discovery document.
+#[stable]
+pub fn oauth_discovery_authorization_endpoint(discovery: &OAuthDiscovery) -> string {
+    return slice(discovery.authorization_endpoint, 0, len(discovery.authorization_endpoint));
+}
+
+/// Token endpoint advertised by a discovery document.
+#[stable]
+pub fn oauth_discovery_token_endpoint(discovery: &OAuthDiscovery) -> string {
+    return slice(discovery.token_endpoint, 0, len(discovery.token_endpoint));
+}
+
+/// Device-authorization endpoint advertised by a discovery document.
+#[stable]
+pub fn oauth_discovery_device_endpoint(discovery: &OAuthDiscovery) -> string {
+    return slice(
+        discovery.device_authorization_endpoint,
+        0,
+        len(discovery.device_authorization_endpoint)
+    );
+}
+
+/// Failure text attached to a discovery result.
+#[stable]
+pub fn oauth_discovery_error(discovery: &OAuthDiscovery) -> string {
+    return slice(discovery.error, 0, len(discovery.error));
+}
+
+/// Opaque device code returned by the authorization server.
+#[stable]
+pub fn oauth_device_code(grant: &OAuthDeviceGrant) -> string {
+    return slice(grant.device_code, 0, len(grant.device_code));
+}
+
+/// Human-readable code the user enters at the verification URI.
+#[stable]
+pub fn oauth_device_user_code(grant: &OAuthDeviceGrant) -> string {
+    return slice(grant.user_code, 0, len(grant.user_code));
+}
+
+/// Verification URI without a prefilled code.
+#[stable]
+pub fn oauth_device_verification_uri(grant: &OAuthDeviceGrant) -> string {
+    return slice(grant.verification_uri, 0, len(grant.verification_uri));
+}
+
+/// Verification URI with a prefilled code when the server supplies one.
+#[stable]
+pub fn oauth_device_verification_complete(grant: &OAuthDeviceGrant) -> string {
+    return slice(
+        grant.verification_uri_complete,
+        0,
+        len(grant.verification_uri_complete)
+    );
+}
+
+/// Minimum poll interval in seconds.
+#[stable]
+pub fn oauth_device_interval(grant: &OAuthDeviceGrant) -> i64 {
+    return grant.interval;
+}
+
+/// Lifetime of the device code in seconds.
+#[stable]
+pub fn oauth_device_expires_in(grant: &OAuthDeviceGrant) -> i64 {
+    return grant.expires_in;
+}
+
+/// Failure or pending text attached to a device result.
+#[stable]
+pub fn oauth_device_error(grant: &OAuthDeviceGrant) -> string {
+    return slice(grant.error, 0, len(grant.error));
+}
+
+/// Access token.
+#[stable]
+pub fn oauth_token_access(token: &OAuthToken) -> string {
+    return slice(token.access_token, 0, len(token.access_token));
+}
+
+/// Refresh token, which may be empty for non-refreshable grants.
+#[stable]
+pub fn oauth_token_refresh(token: &OAuthToken) -> string {
+    return slice(token.refresh_token, 0, len(token.refresh_token));
+}
+
+/// Token type reported by the server.
+#[stable]
+pub fn oauth_token_type(token: &OAuthToken) -> string {
+    return slice(token.token_type, 0, len(token.token_type));
+}
+
+/// Granted scope text.
+#[stable]
+pub fn oauth_token_scope(token: &OAuthToken) -> string {
+    return slice(token.scope, 0, len(token.scope));
+}
+
+/// Absolute expiry in milliseconds, or zero when the server omitted it.
+#[stable]
+pub fn oauth_token_expires_at(token: &OAuthToken) -> i64 {
+    return token.expires_at_ms;
+}
+
+/// Failure or pending text attached to a token result.
+#[stable]
+pub fn oauth_token_error(token: &OAuthToken) -> string {
+    return slice(token.error, 0, len(token.error));
+}

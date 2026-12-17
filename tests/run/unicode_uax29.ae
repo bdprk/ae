@@ -28,6 +28,17 @@ fn main() {
     print(unicode_text_width(conjunct));
     print(unicode_grapheme_count(conjunct_zwj));
     print(unicode_text_width(conjunct_zwj));
+    let prepend = cp(1536) + cp(1575);
+    let prepend_wide = cp(1536) + cp(20013);
+    let hangul = cp(4352) + cp(4449) + cp(4535);
+    let hangul_lv = cp(4352) + cp(44032);
+    print(unicode_grapheme_count(prepend));
+    print(unicode_text_width(prepend));
+    print(unicode_grapheme_count(prepend_wide));
+    print(unicode_text_width(prepend_wide));
+    print(unicode_grapheme_count(hangul));
+    print(unicode_grapheme_count(hangul_lv));
+    print(unicode_grapheme_count("a" + cp(4449)));
 
     let mixed = "a👩‍💻b";
     print(unicode_grapheme_count(mixed));

@@ -1,0 +1,158 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/oauth.ae";
+
+fn json_response(body: &string) -> string {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+        + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    return head + body;
+}
+
+fn json_error_response(body: &string) -> string {
+    let head = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: "
+        + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    return head + body;
+}
+
+fn check_parsing() -> () {
+    let token = oauth_token_parse(
+        "{\"access_token\":\"first\",\"refresh_token\":\"refreshA\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid tools\"}",
+        1000
+    );
+    print(oauth_token_access(&token));
+    print(oauth_token_refresh(&token));
+    print(oauth_token_expires_at(&token));
+    print(oauth_token_valid(&token, 1000, 0));
+    print(oauth_token_valid(&token, 3601999, 0));
+    print(oauth_token_needs_refresh(&token, 3601999, 0));
+    let rotated = oauth_token_parse(
+        "{\"access_token\":\"second\",\"expires_in\":60}",
+        2000
+    );
+    let merged = oauth_token_merge(&token, rotated);
+    print(oauth_token_access(&merged));
+    print(oauth_token_refresh(&merged));
+    print(oauth_token_authorization(&merged));
+    let pending = oauth_token_parse("{\"error\":\"authorization_pending\"}", 3000);
+    print(oauth_token_error(&pending));
+}
+
+fn main() {
+    check_parsing();
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let origin = "http://127.0.0.1:" + to_string(port);
+    let server_origin = to_string(origin);
+    let server = spawn(|| -> i64 {
+        var discovery_conn = tcp_accept_one(&listener);
+        let discovery_request = read_request(&discovery_conn);
+        assert(discovery_request.method == "GET");
+        assert(discovery_request.target == "/.well-known/openid-configuration");
+        let issuer = to_string(server_origin);
+        let authorize = to_string(server_origin) + "/authorize";
+        let token_endpoint = to_string(server_origin) + "/token";
+        let device_endpoint = to_string(server_origin) + "/device";
+        let discovery = "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + authorize
+            + "\",\"token_endpoint\":\"" + token_endpoint + "\","
+            + "\"device_authorization_endpoint\":\"" + device_endpoint + "\"}";
+        let _discovery_sent = discovery_conn.send(json_response(discovery));
+        discovery_conn.close();
+
+        var device_conn = tcp_accept_one(&listener);
+        let device_request = read_request(&device_conn);
+        assert(device_request.method == "POST");
+        assert(device_request.target == "/device");
+        assert(contains(device_request.body, "client_id=client%20id"));
+        assert(contains(device_request.body, "scope=openid%20tools"));
+        let grant = "{\"device_code\":\"device-1\",\"user_code\":\"ABCD-EFGH\","
+            + "\"verification_uri\":\"https://login.example/device\","
+            + "\"verification_uri_complete\":\"https://login.example/device?code=ABCD-EFGH\","
+            + "\"expires_in\":600,\"interval\":5}";
+        let _device_sent = device_conn.send(json_response(grant));
+        device_conn.close();
+
+        var pending_conn = tcp_accept_one(&listener);
+        let pending_request = read_request(&pending_conn);
+        assert(pending_request.target == "/token");
+        assert(contains(pending_request.body, "device_code=device-1"));
+        let _pending_sent = pending_conn.send(
+            json_error_response("{\"error\":\"authorization_pending\"}")
+        );
+        pending_conn.close();
+
+        var token_conn = tcp_accept_one(&listener);
+        let token_request = read_request(&token_conn);
+        assert(token_request.target == "/token");
+        assert(contains(
+            token_request.body,
+            "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code"
+        ));
+        assert(contains(token_request.body, "device_code=device-1"));
+        let token = "{\"access_token\":\"accessB\",\"refresh_token\":\"refreshA\","
+            + "\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid tools\"}";
+        let _token_sent = token_conn.send(json_response(token));
+        token_conn.close();
+
+        var refresh_conn = tcp_accept_one(&listener);
+        let refresh_request = read_request(&refresh_conn);
+        assert(refresh_request.target == "/token");
+        assert(contains(refresh_request.body, "grant_type=refresh_token"));
+        assert(contains(refresh_request.body, "refresh_token=refreshA"));
+        let refreshed = "{\"access_token\":\"accessC\",\"token_type\":\"Bearer\",\"expires_in\":60}";
+        let _refresh_sent = refresh_conn.send(json_response(refreshed));
+        refresh_conn.close();
+        return 1;
+    });
+
+    let discovery = oauth_discover(origin, 5000);
+    print(oauth_discovery_issuer(&discovery) == origin);
+    print(contains(oauth_discovery_authorization_endpoint(&discovery), "/authorize"));
+    print(contains(oauth_discovery_token_endpoint(&discovery), "/token"));
+    print(contains(oauth_discovery_device_endpoint(&discovery), "/device"));
+    print(oauth_discovery_error(&discovery));
+
+    let grant = oauth_device_authorize(
+        oauth_discovery_device_endpoint(&discovery),
+        "client id",
+        "openid tools",
+        5000
+    );
+    print(oauth_device_user_code(&grant));
+    print(oauth_device_verification_uri(&grant));
+    print(oauth_device_verification_complete(&grant));
+    print(oauth_device_interval(&grant));
+    print(oauth_device_expires_in(&grant));
+    print(oauth_device_error(&grant));
+
+    let pending_token = oauth_device_token(
+        oauth_discovery_token_endpoint(&discovery),
+        "client id",
+        oauth_device_code(&grant),
+        5000
+    );
+    print(oauth_token_error(&pending_token));
+
+    let token = oauth_device_token(
+        oauth_discovery_token_endpoint(&discovery),
+        "client id",
+        oauth_device_code(&grant),
+        5000
+    );
+    print(oauth_token_access(&token));
+    print(oauth_token_refresh(&token));
+    print(oauth_token_type(&token));
+    print(oauth_token_scope(&token));
+    print(oauth_token_valid(&token, now_ms(), 0));
+    print(oauth_token_error(&token));
+    let refreshed = oauth_refresh(
+        oauth_discovery_token_endpoint(&discovery),
+        "client id",
+        oauth_token_refresh(&token),
+        "",
+        5000
+    );
+    print(oauth_token_access(&refreshed));
+    let merged_refresh = oauth_token_merge(&token, refreshed);
+    print(oauth_token_refresh(&merged_refresh));
+    let _served = wait(server);
+}

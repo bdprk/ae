@@ -24,6 +24,7 @@ The active decision set for the 1.0 language surface:
 | [0270](0270-bidirectional-json-rpc-and-event-loop.md) | Bidirectional JSON-RPC, MCP sessions and cooperative event loop |
 | [0271](0271-durable-files-and-jsonl-logging.md) | Durable replacement, repository matching and JSONL logging |
 | [0272](0272-provider-protocol-normalization.md) | Provider request builders and normalized streaming events |
+| [0273](0273-provider-oauth-and-retry.md) | Provider OAuth, failure classification and retry context |
 
 Older decision records are historical and archived outside the repository
 (`process-archive/history/adr-20261201/`). New decisions should be a small

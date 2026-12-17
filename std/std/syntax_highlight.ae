@@ -11,7 +11,7 @@ pub struct SyntaxState {
     in_block_comment: bool,
 }
 
-fn lower_ascii(text: &string) -> string {
+fn syntax_lower_ascii(text: &string) -> string {
     let raw = bytes(text);
     var out = "";
     var i = 0;
@@ -25,7 +25,7 @@ fn lower_ascii(text: &string) -> string {
 }
 
 fn language_kind(lang: &string) -> string {
-    let lower = lower_ascii(lang);
+    let lower = syntax_lower_ascii(lang);
     if lower == "rs" || lower == "rust" { return "rust"; }
     if lower == "py" || lower == "python" { return "python"; }
     if lower == "sh" || lower == "bash" || lower == "shell" { return "shell"; }

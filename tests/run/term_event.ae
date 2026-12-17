@@ -14,6 +14,9 @@ fn print_event(event: KeyEvent) {
     print(key_event_key(&event) + "|" + b(key_event_ctrl(&event)) + "|" + b(key_event_alt(&event)) + "|" + b(key_event_shift(&event)));
 }
 
+fn on_resize(cols: i64, rows: i64) -> () {
+}
+
 fn main() {
     print_event(term_key_event(esc() + "[A"));
     print_event(term_key_event(esc() + "[1;5A"));
@@ -47,6 +50,27 @@ fn main() {
     print(key_event_key(&home) + "|" + key_event_key(&end) + "|" + key_event_key(&ss3home) + "|" + key_event_key(&ctrlend) + "|" + b(key_event_ctrl(&ctrlend)) + "|" + key_event_key(&shifttab) + "|" + b(key_event_shift(&shifttab)));
     let ss3ctrl = term_key_event(esc() + "O5A");
     print(key_event_key(&ss3ctrl) + "|" + b(key_event_ctrl(&ss3ctrl)));
+
+    let kitty_ctrl = term_key_event(esc() + "[97;5u");
+    let kitty_shift = term_key_event(esc() + "[65;2u");
+    let kitty_release = term_key_event(esc() + "[97;1:3u");
+    let kitty_up = term_key_event(esc() + "[57352;5u");
+    let kitty_escape = term_key_event(esc() + "[57344;1u");
+    let kitty_backspace = term_key_event(esc() + "[57347;1u");
+    let kitty_text = term_key_event(esc() + "[97;1;65u");
+    let kitty_caps = term_key_event(esc() + "[97;129u");
+    print(key_event_key(&kitty_ctrl) + "|" + b(key_event_ctrl(&kitty_ctrl)) + "|" + key_event_text(&kitty_ctrl) + "|" + key_event_key(&kitty_shift) + "|" + b(key_event_shift(&kitty_shift)) + "|" + key_event_kind(&kitty_release));
+    print(key_event_key(&kitty_up) + "|" + b(key_event_ctrl(&kitty_up)) + "|" + key_event_text(&kitty_text) + "|" + b(key_event_capslock(&kitty_caps)));
+    print(key_event_key(&kitty_escape) + "|" + key_event_key(&kitty_backspace));
+    let kitty_alt_key = term_key_event(esc() + "[97:65;2u");
+    print(key_event_key(&kitty_alt_key) + "|" + key_event_text(&kitty_alt_key) + "|" + b(key_event_shift(&kitty_alt_key)));
+    let kitty_response_event = term_key_event(esc() + "[?31u");
+    print(key_event_key(&kitty_response_event) + "|" + key_event_text(&kitty_response_event) + "|" + key_event_kind(&kitty_response_event) + "|" + to_string(term_kitty_parse_response(esc() + "[?31u")));
+    print(b(contains(term_kitty_push(31), "[>31u")) + "|" + b(contains(term_kitty_pop(), "[<u")) + "|" + b(contains(term_kitty_query(), "[?u")) + "|" + to_string(term_kitty_full_flags()));
+    var kitty_stream = term_key_stream_new();
+    let kitty_first = term_key_stream_feed(&mut kitty_stream, esc() + "[97;");
+    let kitty_second = term_key_stream_feed(&mut kitty_stream, "5u");
+    print(to_string(len(kitty_first)) + "|" + key_event_key(&kitty_second[0]) + "|" + b(key_event_ctrl(&kitty_second[0])));
 
     var split_stream = term_key_stream_new();
     let split_a = term_key_stream_feed(&mut split_stream, esc() + "[1;");
@@ -99,4 +123,5 @@ fn main() {
     var watch = term_resize_watch_new();
     print(term_resize_poll(&mut watch));
     print(term_resize_poll(&mut watch));
+    print(term_resize_dispatch(&mut watch, on_resize));
 }
