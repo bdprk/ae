@@ -403,6 +403,44 @@ fn canonical_type_spelling(ty: &string) -> string {
     return slice(mapped, 0, len(mapped)) + slice(ty, len(base), len(ty));
 }
 
+fn literal_int_value(source: &string, tk: &Vec[i64], start: i64, end: i64) -> i64 {
+    var p = start;
+    var negative = false;
+    if p + 1 == end && tok_kind(tk, p) == tk_minus() {
+        negative = true;
+        p += 1;
+    }
+    if p + 1 != end || tok_kind(tk, p) != tk_int() { return 0; }
+    let raw = bytes(tok_text(source, tk, p));
+    var value = 0;
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b == 95 { i += 1; continue; }
+        if b < 48 || b > 57 { return 0; }
+        value = value * 10 + (b - 48);
+        i += 1;
+    }
+    if negative { return 0 - value; }
+    return value;
+}
+
+fn cast_literal_out_of_range(source: &string, tk: &Vec[i64], start: i64, end: i64, target: &string) -> bool {
+    var is_literal = false;
+    if start + 1 == end && tok_kind(tk, start) == tk_int() { is_literal = true; }
+    if start + 2 == end && tok_kind(tk, start) == tk_minus() && tok_kind(tk, start + 1) == tk_int() { is_literal = true; }
+    if !is_literal { return false; }
+    let value = literal_int_value(source, tk, start, end);
+    if target == "u8" { return value < 0 || value > 255; }
+    if target == "i8" { return value < -128 || value > 127; }
+    if target == "u16" { return value < 0 || value > 65535; }
+    if target == "i16" { return value < -32768 || value > 32767; }
+    if target == "u32" { return value < 0 || value > 4294967295; }
+    if target == "i32" { return value < -2147483648 || value > 2147483647; }
+    if target == "u64" || target == "u128" || target == "usize" { return value < 0; }
+    return false;
+}
+
 fn generic_first_arg(ty: &string) -> string {
     let base = type_base_name(ty);
     if base == ty || !ends_with(ty, "]") { return slice(ty, 0, len(ty)); }
@@ -1103,13 +1141,19 @@ fn check_cast(
         known_types, sym_names, sym_types
     );
     var p = res.next;
+    let expr_end = res.next;
     var cur_ty = slice(res.ty, 0, len(res.ty));
+    var diags = slice(res.diags, 0, len(res.diags));
     while p < total && tok_kind(tk, p) == tk_kw_as() {
         let tp = parse_type_expr(source, tk, p + 1);
-        cur_ty = slice(tp.ty, 0, len(tp.ty));
+        let target = slice(tp.ty, 0, len(tp.ty));
+        if cast_literal_out_of_range(source, tk, pos, expr_end, target) {
+            diags += format_diag_line(tk, p, "integer literal is out of range for '" + slice(target, 0, len(target)) + "'");
+        }
+        cur_ty = target;
         p = tp.next;
     }
-    return ExprRes { ty: cur_ty, next: p, diags: slice(res.diags, 0, len(res.diags)) };
+    return ExprRes { ty: cur_ty, next: p, diags: diags };
 }
 
 fn check_arith_binop(tk: &Vec[i64], op_pos: i64, op_k: i64, lhs: &string, rhs: &string, diags_in: &string) -> ExprRes {
