@@ -79,4 +79,5 @@ fn main() {
     print(log_file_write_rotated(lp, 1024, 2, LogLevel::Info, LogLevel::Info, "agent", "ready"));
     let _d0 = remove(lp);
     let _d1 = remove("pi_agent_core_test.log.1");
+    let _d_lock = remove("pi_agent_core_test.log.lock");
 }

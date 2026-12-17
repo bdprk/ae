@@ -84,6 +84,159 @@ pub fn sse_finish(parser: &mut SseParser) -> Vec[SseEvent] {
     return events;
 }
 
+impl SseParser {
+    /// Append raw transport bytes without dispatching events yet.
+    pub fn append(&mut self, chunk: &string) -> () {
+        let joined = slice(self.buffer, 0, len(self.buffer)) + chunk;
+        self.buffer = joined;
+    }
+
+    /// Pull the next complete event from buffered bytes. At end of stream the
+    /// final unterminated line and pending data are dispatched as well.
+    pub fn next_event(&mut self, eof: bool) -> SseEvent {
+        while true {
+            match find(self.buffer, "\n") {
+                IntResult::Ok(at) => {
+                    let line = "" + slice(self.buffer, 0, at);
+                    let rest = "" + slice(self.buffer, at + 1, len(self.buffer));
+                    self.buffer = rest;
+                    if self.process(line) {
+                        return self.take();
+                    }
+                }
+                IntResult::Err(_) => {
+                    if !eof {
+                        return SseEvent { event: "", data: "", id: "", retry: 0 };
+                    }
+                    if len(self.buffer) > 0 {
+                        let line = "" + slice(self.buffer, 0, len(self.buffer));
+                        self.buffer = "";
+                        if self.process(line) {
+                            return self.take();
+                        }
+                    }
+                    if len(self.data) > 0 {
+                        return self.take();
+                    }
+                    return SseEvent { event: "", data: "", id: "", retry: 0 };
+                }
+            }
+        }
+        return SseEvent { event: "", data: "", id: "", retry: 0 };
+    }
+
+    /// Feed one transport chunk and return the events it completed.
+    pub fn feed(&mut self, chunk: &string) -> Vec[SseEvent] {
+        let joined = slice(self.buffer, 0, len(self.buffer)) + chunk;
+        self.buffer = joined;
+        var events: Vec[SseEvent] = vec[];
+        let raw = slice(self.buffer, 0, len(self.buffer));
+        let parts = split(raw, "\n");
+        var complete = len(parts) - 1;
+        if complete < 0 { complete = 0; }
+        var i = 0;
+        while i < complete {
+            if self.process(parts[i]) {
+                push(events, self.take());
+            }
+            i = i + 1;
+        }
+        var pending_tail = "";
+        var has_tail = false;
+        if !ends_with(raw, "\n") && len(parts) > 0 {
+            pending_tail = slice(parts[len(parts) - 1], 0, len(parts[len(parts) - 1]));
+            has_tail = true;
+        }
+        if has_tail {
+            self.buffer = pending_tail;
+        } else {
+            self.buffer = "";
+        }
+        return events;
+    }
+
+    /// Flush a final event at end of stream.
+    pub fn finish(&mut self) -> Vec[SseEvent] {
+        var events: Vec[SseEvent] = vec[];
+        if len(self.buffer) > 0 {
+            let line = slice(self.buffer, 0, len(self.buffer));
+            self.buffer = "";
+            if self.process(line) {
+                push(events, self.take());
+            }
+        }
+        if len(self.data) > 0 {
+            push(events, self.take());
+        }
+        return events;
+    }
+
+    fn process(&mut self, line: &string) -> bool {
+        let line_bytes = bytes(line);
+        var end = len(line_bytes);
+        if end > 0 && line_bytes[end - 1] == 13 {
+            end = end - 1;
+        }
+        if end == 0 {
+            return len(self.data) > 0;
+        }
+        if line_bytes[0] == 58 {
+            return false;
+        }
+        match find(line, ":") {
+            IntResult::Ok(at) => {
+                if at < end {
+                    let name = slice(line, 0, at);
+                    var start = at + 1;
+                    if start < end && line_bytes[start] == 32 { start = start + 1; }
+                    let value = slice(line, start, end);
+                    self.apply(name, value);
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        return false;
+    }
+
+    fn apply(&mut self, name: &string, value: &string) -> () {
+        if name == "data" {
+            if len(self.data) == 0 {
+                self.data = slice(value, 0, len(value));
+            } else {
+                let joined = slice(self.data, 0, len(self.data)) + "\n" + value;
+                self.data = joined;
+            }
+            return;
+        }
+        if name == "event" {
+            self.event = slice(value, 0, len(value));
+            return;
+        }
+        if name == "id" {
+            self.id = slice(value, 0, len(value));
+            return;
+        }
+        if name == "retry" {
+            match parse_int(value) {
+                IntResult::Ok(ms) => { self.retry = ms; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+
+    fn take(&mut self) -> SseEvent {
+        let event = SseEvent {
+            event: slice(self.event, 0, len(self.event)),
+            data: slice(self.data, 0, len(self.data)),
+            id: slice(self.id, 0, len(self.id)),
+            retry: self.retry,
+        };
+        self.event = "";
+        self.data = "";
+        return event;
+    }
+}
+
 #[stable]
 pub fn sse_event_name(event: &SseEvent) -> string {
     return slice(event.event, 0, len(event.event));

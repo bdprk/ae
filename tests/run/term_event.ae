@@ -24,6 +24,41 @@ fn main() {
 
     let mouse = term_key_event(esc() + "[<0;12;34M");
     print(key_event_kind(&mouse) + "|" + to_string(key_event_button(&mouse)) + "|" + to_string(key_event_x(&mouse)) + "|" + to_string(key_event_y(&mouse)));
+    let ctrl_mouse = term_key_event(esc() + "[<16;7;9M");
+    print(key_event_key(&ctrl_mouse) + "|" + b(key_event_ctrl(&ctrl_mouse)));
+    let wheel = term_key_event(esc() + "[<64;2;3M");
+    print(key_event_key(&wheel) + "|" + to_string(key_event_button(&wheel)));
+    let drag = term_key_event(esc() + "[<32;4;5M");
+    print(key_event_key(&drag) + "|" + to_string(key_event_x(&drag)) + "|" + to_string(key_event_y(&drag)));
+    let x10 = esc() + "[M" + to_string(32 as u32 as char) + to_string(37 as u32 as char) + to_string(38 as u32 as char);
+    let x10_mouse = term_key_event(x10);
+    print(key_event_key(&x10_mouse) + "|" + to_string(key_event_x(&x10_mouse)) + "|" + to_string(key_event_y(&x10_mouse)));
+
+    let fkeys = term_key_event(esc() + "[15;2~");
+    let f12 = term_key_event(esc() + "[24~");
+    let f24 = term_key_event(esc() + "[45~");
+    let f1ctrl = term_key_event(esc() + "[1;5P");
+    print(key_event_key(&fkeys) + "|" + b(key_event_shift(&fkeys)) + "|" + key_event_key(&f12) + "|" + key_event_key(&f24) + "|" + key_event_key(&f1ctrl) + "|" + b(key_event_ctrl(&f1ctrl)));
+    let home = term_key_event(esc() + "[1~");
+    let end = term_key_event(esc() + "[4~");
+    let ss3home = term_key_event(esc() + "OH");
+    let ctrlend = term_key_event(esc() + "[1;5F");
+    let shifttab = term_key_event(esc() + "[Z");
+    print(key_event_key(&home) + "|" + key_event_key(&end) + "|" + key_event_key(&ss3home) + "|" + key_event_key(&ctrlend) + "|" + b(key_event_ctrl(&ctrlend)) + "|" + key_event_key(&shifttab) + "|" + b(key_event_shift(&shifttab)));
+    let ss3ctrl = term_key_event(esc() + "O5A");
+    print(key_event_key(&ss3ctrl) + "|" + b(key_event_ctrl(&ss3ctrl)));
+
+    var split_stream = term_key_stream_new();
+    let split_a = term_key_stream_feed(&mut split_stream, esc() + "[1;");
+    let split_b = term_key_stream_feed(&mut split_stream, "5B");
+    print(to_string(len(split_a)) + "|" + key_event_key(&split_b[0]) + "|" + b(key_event_ctrl(&split_b[0])));
+    var multi = term_key_stream_new();
+    let multi_events = term_key_stream_feed(&mut multi, esc() + "[A" + esc() + "[B");
+    print(to_string(len(multi_events)) + "|" + key_event_key(&multi_events[0]) + "|" + key_event_key(&multi_events[1]));
+    var lone = term_key_stream_new();
+    let lone_pending = term_key_stream_feed(&mut lone, esc());
+    let lone_flushed = term_key_stream_flush(&mut lone);
+    print(to_string(len(lone_pending)) + "|" + key_event_key(&lone_flushed[0]));
 
     var stream = term_key_stream_new();
     let opened = term_key_stream_feed(&mut stream, esc() + "[200~");
@@ -39,10 +74,27 @@ fn main() {
     print(key_event_key(&combined[0]) + "|" + key_event_key(&combined[1]) + "|" + key_event_key(&combined[2]) + ":" + key_event_text(&combined[2]) + "|" + key_event_key(&combined[3]));
     print(term_key_stream_is_pasting(&stream));
 
+    var split_paste = term_key_stream_new();
+    let ps0 = term_key_stream_feed(&mut split_paste, esc() + "[20");
+    let ps1 = term_key_stream_feed(&mut split_paste, "0~");
+    let ps2 = term_key_stream_feed(&mut split_paste, "split" + esc() + "[20");
+    let ps3 = term_key_stream_feed(&mut split_paste, "1~");
+    print(to_string(len(ps0)) + "|" + key_event_key(&ps1[0]) + "|" + to_string(len(ps2)) + "|" + key_event_key(&ps3[0]) + ":" + key_event_text(&ps3[0]) + "|" + b(term_key_stream_is_pasting(&split_paste)));
+
+    var overflow = term_key_stream_new();
+    let ov0 = term_key_stream_feed(&mut overflow, esc() + "[200~");
+    let ov1 = term_key_stream_feed(&mut overflow, repeat("x", 1048590));
+    print(to_string(len(ov0)) + "|" + to_string(len(ov1)) + "|" + b(term_key_stream_is_pasting(&overflow)) + "|" + b(term_key_stream_overflowed(&overflow)));
+    let ov2 = term_key_stream_feed(&mut overflow, esc() + "[20");
+    let ov3 = term_key_stream_feed(&mut overflow, "1~");
+    print(to_string(len(ov2)) + "|" + key_event_key(&ov3[0]) + "|" + to_string(len(key_event_text(&ov3[0]))) + "|" + b(term_key_stream_is_pasting(&overflow)));
+
     let response = esc() + "]52;c;" + base64_encode("clip") + to_string(7 as u32 as char);
     print(term_clipboard_parse(response));
     let write_seq = term_clipboard_write_seq("hello-clip");
     print(term_clipboard_parse(write_seq));
+    let noisy = "notice" + esc() + "]52;c;" + base64_encode("from-st") + esc() + "\\tail";
+    print(term_clipboard_parse(noisy));
 
     var watch = term_resize_watch_new();
     print(term_resize_poll(&mut watch));

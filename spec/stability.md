@@ -121,10 +121,13 @@ changes that keep observable behavior identical.
   preset `*Result` enums remain the stable shape-compatible aliases for the
   `Result[payload, string]` family. `?` propagates a result to the enclosing
   function and releases live locals exactly once on the error path.
-- `?` requires matching `Ok` payloads. The error side may be the same type or
-  convert `Result[T, string]` into `Result[T, ErrorContext]`; the conversion
+- `?` requires matching `Ok` payloads. The error side may be the same type,
+  provide a compatible `TargetError::from(source_error) -> TargetError`
+  inherent function or `From` trait implementation, or convert
+  `Result[T, string]` into `Result[T, ErrorContext]`; the built-in conversion
   stores code 0, the original error text as `message`, and the current function
-  name as `context`. Other error-type differences remain compile errors.
+  name as `context`. Error-type differences without a converter remain compile
+  errors.
 - A `match` over an enum is exhaustive; a non-exhaustive match is a compile
   error naming the uncovered variant.
 
@@ -148,17 +151,32 @@ the HTTP application layer, CSV/JSON/regex helpers and the prototype
 
 The following additions keep existing stable signatures unchanged:
 
-- `std/std/term_event.ae` parses keys, mouse reports, bracketed paste, resize
-  transitions and OSC 52 clipboard responses.
-- `std/std/mcp_http.ae` is a request/response MCP Streamable HTTP client with
-  JSON or buffered SSE replies; TLS transport requires the pure C backend.
-- `std/std/log_file.ae` appends structured log lines to a caller-supplied file.
-- `std/std/io_cancel.ae` and `CancelWait` unify process/TCP readiness outcomes;
-  TLS and HTTP streaming expose their cancel-aware waits separately. Deadline
-  arithmetic uses a monotonic clock.
+- `std/std/term_event.ae` incrementally parses keys, mouse reports, UTF-8 and
+  bracketed paste, observes POSIX/Windows resize events and decodes OSC 52
+  clipboard responses. `unicode_width.ae` keeps emoji clusters and grapheme
+  boundaries atomic during wrapping. Raw-mode recovery and resize hooks use
+  the pure C runtime; legacy builds retain parsing and layout helpers.
+- `std/std/mcp_http.ae`, `mcp_server.ae` and `json_rpc.ae` form incremental
+  Streamable HTTP, MCP line-session and bidirectional JSON-RPC surfaces,
+  including numeric/string ids, server-initiated requests and cancellation;
+  TLS transport requires the pure C backend.
+- `std/std/log_file.ae` appends validated JSONL records with locking and
+  rotation; `fs_atomic.ae` replaces through a cross-process lock and durable
+  rename. `fs_lock.ae` reports generation-checked handles and distinct failure
+  codes.
+- `std/std/io_cancel.ae`, `CancelWait` and `event_loop.ae` unify process, TCP
+  and TLS readiness, timers and one cancellation token. Deadline arithmetic
+  uses a monotonic clock. The loop is a cooperative readiness scheduler, not
+  an OS reactor.
 - `AE_BACKTRACE=1` adds crash diagnostics on stderr for the pure C backend,
   including worker-thread failures, and does not alter exit status or normal
   output. The legacy backend does not implement it.
+- The pure C runtime restores terminal raw mode on normal and signal exits,
+  verifies TLS peer identity, uses bounded child-output queues and process
+  groups, and implements Windows pipes/ConPTY. POSIX behavior is exercised in
+  the corpus; the Windows process, ConPTY and terminal branches are
+  cross-compiled and require native Windows runtime verification before a
+  cross-platform compatibility claim.
 
 The native plugin host is available through `std/std/plugin.ae`, `plugin_open`,
 `plugin_call` and `plugin_close`. Its external ABI is

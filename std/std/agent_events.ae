@@ -2,6 +2,7 @@
 // Structured lifecycle event bus for Coding Agent UIs and telemetry sinks.
 
 use "./time.ae";
+use "../core/json_value.ae";
 
 pub struct AgentEvent {
     seq: i64,
@@ -13,26 +14,6 @@ pub struct AgentEvent {
 pub struct EventBus {
     next_seq: i64,
     events: Vec[AgentEvent],
-}
-
-fn ev_escape(text: &string) -> string {
-    var out = "";
-    var i = 0;
-    let n = len(text);
-    while i < n {
-        let ch = slice(text, i, i + 1);
-        if ch == "\"" {
-            out += "\\\"";
-        } else if ch == "\\" {
-            out += "\\\\";
-        } else if ch == "\n" {
-            out += "\\n";
-        } else {
-            out += ch;
-        }
-        i = i + 1;
-    }
-    return out;
 }
 
 /// Create a new empty event bus.
@@ -77,8 +58,9 @@ pub fn event_bus_to_jsonl(bus: &EventBus) -> string {
     while i < len(bus.events) {
         if i > 0 { out += "\n"; }
         out += "{\"seq\":" + to_string(bus.events[i].seq)
-            + ",\"kind\":\"" + ev_escape(bus.events[i].kind)
-            + "\",\"payload\":\"" + ev_escape(bus.events[i].payload) + "\"}";
+            + ",\"ts_ms\":" + to_string(bus.events[i].ts_ms)
+            + ",\"kind\":" + json_quote(bus.events[i].kind)
+            + ",\"payload\":" + json_quote(bus.events[i].payload) + "}";
         i = i + 1;
     }
     return out;

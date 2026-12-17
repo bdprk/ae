@@ -895,6 +895,7 @@ static inline ae_vec ae_args_value(void) {
 #else
 #include <dirent.h>
 #include <unistd.h>
+#include <fcntl.h>
 #endif
 // ADR-0054: every path in the language is UTF-8. The Windows CRT decodes a
 // narrow path with the ANSI code page, so a path the code page cannot
@@ -939,13 +940,21 @@ static inline int ae_path_stat(ae_str path, struct _stat64 *info) {
     return status;
 }
 static inline int ae_path_rename(ae_str from, ae_str to) {
+    extern int MoveFileExW(const wchar_t *from, const wchar_t *to, unsigned long flags);
+    extern unsigned long GetLastError(void);
     wchar_t *wide_from = ae_path_wide(from);
     wchar_t *wide_to = ae_path_wide(to);
-    int status = -1;
+    int status = 0;
     if (wide_from && wide_to) {
-        status = _wrename(wide_from, wide_to);
+        // WRITE_THROUGH makes the replacement durable before the call returns.
+        if (!MoveFileExW(wide_from, wide_to, 0x1ul | 0x8ul)) {
+            const unsigned long error = GetLastError();
+            errno = error == 2ul || error == 3ul ? ENOENT : error == 5ul || error == 32ul ? EACCES : EIO;
+            status = -1;
+        }
     } else {
         errno = EINVAL;
+        status = -1;
     }
     free(wide_from);
     free(wide_to);
@@ -983,7 +992,6 @@ static inline int ae_path_chdir(ae_str path) {
 #else
 #define ae_path_fopen(path, mode) fopen((path).ptr, mode)
 #define ae_path_stat(path, info) stat((path).ptr, info)
-#define ae_path_rename(from, to) rename((from).ptr, (to).ptr)
 #define ae_path_remove(path) remove((path).ptr)
 #define ae_path_rmdir(path) rmdir((path).ptr)
 #define ae_path_mkdir(path) mkdir((path).ptr, 0777)
@@ -992,12 +1000,61 @@ static inline int ae_path_chdir(ae_str path) {
 #define AE_FMODE_RB "rb"
 #define AE_FMODE_WB "wb"
 #define AE_FMODE_AB "ab"
+static inline int ae_path_rename(ae_str from, ae_str to) {
+    char *source = (char *)malloc((size_t)from.len + 1u);
+    char *target = (char *)malloc((size_t)to.len + 1u);
+    if (!source || !target) {
+        free(source);
+        free(target);
+        errno = ENOMEM;
+        return -1;
+    }
+    memcpy(source, from.ptr, (size_t)from.len);
+    source[from.len] = 0;
+    memcpy(target, to.ptr, (size_t)to.len);
+    target[to.len] = 0;
+    const int status = rename(source, target);
+    free(source);
+    if (status != 0) {
+        free(target);
+        return -1;
+    }
+    int64_t slash = to.len;
+    while (slash > 0 && to.ptr[slash - 1] != '/' && to.ptr[slash - 1] != '\\') slash--;
+    const char *directory = ".";
+    char *parent = NULL;
+    if (slash > 0) {
+        int64_t end = slash > 1 ? slash - 1 : slash;
+        parent = (char *)malloc((size_t)end + 1u);
+        if (parent) {
+            memcpy(parent, to.ptr, (size_t)end);
+            parent[end] = 0;
+            directory = parent;
+        }
+    }
+    const int dirfd = open(directory, O_RDONLY);
+    if (dirfd >= 0) {
+        (void)fsync(dirfd);
+        (void)close(dirfd);
+    }
+    free(parent);
+    free(target);
+    return 0;
+}
 #endif
 typedef struct { int64_t status; ae_str text; ae_str error; } ae_read_result;
 static inline ae_str ae_io_error(void) {
     const char *text = strerror(errno);
     if (!text) text = "I/O error";
     return ae_str_alloc_copy(text, (int64_t)strlen(text));
+}
+static inline int ae_file_sync(FILE *file) {
+    if (fflush(file) != 0) return -1;
+#ifdef _WIN32
+    return _commit(_fileno(file));
+#else
+    return fsync(fileno(file));
+#endif
 }
 static inline ae_read_result ae_try_read_file_value(ae_str path) {
     ae_read_result out;
@@ -1155,7 +1212,8 @@ static inline int64_t ae_write_file_value(ae_str path, ae_str content, size_t li
     FILE *file = ae_path_fopen(path, AE_FMODE_WB);
     if (!file) ae_fail_at("cannot write file", line, column);
     const size_t written = fwrite(content.ptr, 1, (size_t)content.len, file);
-    if (fclose(file) != 0 || written != (size_t)content.len) {
+    const int synced = ae_file_sync(file);
+    if (fclose(file) != 0 || synced != 0 || written != (size_t)content.len) {
         ae_fail_at("cannot write file", line, column);
     }
     return (int64_t)written;
@@ -1164,7 +1222,8 @@ static inline int64_t ae_append_file_value(ae_str path, ae_str content, size_t l
     FILE *file = ae_path_fopen(path, AE_FMODE_AB);
     if (!file) ae_fail_at("cannot append file", line, column);
     const size_t written = fwrite(content.ptr, 1, (size_t)content.len, file);
-    if (fclose(file) != 0 || written != (size_t)content.len) {
+    const int synced = ae_file_sync(file);
+    if (fclose(file) != 0 || synced != 0 || written != (size_t)content.len) {
         ae_fail_at("cannot append file", line, column);
     }
     return (int64_t)written;
@@ -1183,7 +1242,8 @@ static inline ae_write_result ae_try_write_file_value(ae_str path, ae_str conten
         return out;
     }
     const size_t written = fwrite(content.ptr, 1, (size_t)content.len, file);
-    if (fclose(file) != 0 || written != (size_t)content.len) {
+    const int synced = ae_file_sync(file);
+    if (fclose(file) != 0 || synced != 0 || written != (size_t)content.len) {
         out.status = 1;
         out.error = ae_io_error();
         return out;
@@ -1408,35 +1468,75 @@ static inline ae_read_result ae_try_read_link_value(ae_str path) {
 #ifndef _WIN32
     char *narrow = ae_path_narrow(path);
     if (!narrow) { out.error = ae_str_from_parts("out of memory", 13, false); return out; }
-    char buffer[4096];
-    const ssize_t length = readlink(narrow, buffer, sizeof buffer);
-    free(narrow);
-    if (length < 0) {
-        out.error = ae_io_error();
-        return out;
+    size_t capacity = 256;
+    for (;;) {
+        char *buffer = (char *)malloc(capacity);
+        if (!buffer) {
+            free(narrow);
+            out.error = ae_str_from_parts("out of memory", 13, false);
+            return out;
+        }
+        const ssize_t length = readlink(narrow, buffer, capacity);
+        if (length < 0) {
+            free(buffer);
+            free(narrow);
+            out.error = ae_io_error();
+            return out;
+        }
+        if ((size_t)length < capacity) {
+            buffer[length] = 0;
+            free(narrow);
+            out.status = 0;
+            out.text = ae_str_from_parts(buffer, (int64_t)length, true);
+            return out;
+        }
+        free(buffer);
+        if (capacity >= 1048576u) {
+            free(narrow);
+            out.error = ae_str_from_parts("symbolic link target is too long", 32, false);
+            return out;
+        }
+        capacity *= 2;
     }
-    char *copy = ae_str_alloc((int64_t)length);
-    memcpy(copy, buffer, (size_t)length);
-    out.status = 0;
-    out.text = ae_str_from_parts(copy, (int64_t)length, true);
-    return out;
 #else
     wchar_t *wide = ae_path_wide(path);
     if (!wide) { out.error = ae_str_from_parts("invalid path", 12, false); return out; }
     void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02200000ul, NULL);
     free(wide);
     if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
-    char buffer[8192];
+    unsigned long capacity = 16384;
+    unsigned char *buffer = NULL;
     unsigned long got = 0;
-    if (!DeviceIoControl(handle, 0x000900A4ul, NULL, 0, buffer, (unsigned long)sizeof buffer, &got, NULL)) {
+    for (;;) {
+        unsigned char *grown = (unsigned char *)realloc(buffer, capacity);
+        if (!grown) {
+            free(buffer);
+            CloseHandle(handle);
+            out.error = ae_str_from_parts("out of memory", 13, false);
+            return out;
+        }
+        buffer = grown;
+        got = 0;
+        if (DeviceIoControl(handle, 0x000900A4ul, NULL, 0, buffer, capacity, &got, NULL)) break;
+        if (GetLastError() == 234ul && capacity < 1048576ul) {
+            capacity = got > capacity ? got : capacity * 2u;
+            continue;
+        }
+        free(buffer);
         CloseHandle(handle);
         out.error = ae_io_error();
         return out;
     }
     CloseHandle(handle);
+    if (got < 16) {
+        free(buffer);
+        out.error = ae_str_from_parts("invalid symbolic link reparse data", 37, false);
+        return out;
+    }
     unsigned long tag = 0;
     memcpy(&tag, buffer, 4);
     if (tag != 0xA000000Cu && tag != 0x80000003u) {
+        free(buffer);
         out.error = ae_str_from_parts("not a symbolic link", 19, false);
         return out;
     }
@@ -1446,17 +1546,28 @@ static inline ae_read_result ae_try_read_link_value(ae_str path) {
     memcpy(&print_off, buffer + 12, 2);
     memcpy(&print_len, buffer + 14, 2);
     const size_t path_at = tag == 0xA000000Cu ? 20u : 16u;
-    const wchar_t *text = (const wchar_t *)(buffer + path_at);
-    const wchar_t *chosen = text + print_off / 2;
-    int chars = print_len / 2;
-    if (chars <= 0) {
-        chosen = text + sub_off / 2;
-        chars = sub_len / 2;
+    if (got < path_at) {
+        free(buffer);
+        out.error = ae_str_from_parts("invalid symbolic link reparse data", 37, false);
+        return out;
     }
+    const size_t text_bytes = (size_t)got - path_at;
+    const size_t chosen_off = print_len > 0 ? (size_t)print_off : (size_t)sub_off;
+    const size_t chosen_len = print_len > 0 ? (size_t)print_len : (size_t)sub_len;
+    if ((chosen_off & 1u) != 0 || (chosen_len & 1u) != 0
+        || chosen_off > text_bytes || chosen_len > text_bytes - chosen_off) {
+        free(buffer);
+        out.error = ae_str_from_parts("invalid symbolic link reparse data", 37, false);
+        return out;
+    }
+    const wchar_t *text = (const wchar_t *)(buffer + path_at);
+    const wchar_t *chosen = text + chosen_off / 2;
+    int chars = (int)(chosen_len / 2);
     int bytes = WideCharToMultiByte(65001, 0, chosen, chars, NULL, 0, NULL, NULL);
-    if (bytes <= 0) { out.error = ae_io_error(); return out; }
+    if (bytes <= 0) { free(buffer); out.error = ae_io_error(); return out; }
     char *narrow = ae_str_alloc(bytes);
     WideCharToMultiByte(65001, 0, chosen, chars, narrow, bytes, NULL, NULL);
+    free(buffer);
     out.status = 0;
     out.text = ae_str_from_parts(narrow, bytes, true);
     return out;
@@ -1490,16 +1601,28 @@ static inline ae_read_result ae_try_real_path_value(ae_str path) {
     void *handle = CreateFileW(wide, 0x80000000ul, 0x7ul, NULL, 3ul, 0x02000000ul, NULL);
     free(wide);
     if (handle == (void *)-1) { out.error = ae_io_error(); return out; }
-    wchar_t resolved[1024];
-    unsigned long length = GetFinalPathNameByHandleW(handle, resolved, 1024, 0);
+    unsigned long capacity = GetFinalPathNameByHandleW(handle, NULL, 0, 0);
+    if (capacity == 0 || capacity >= 1048576ul) {
+        CloseHandle(handle);
+        out.error = ae_io_error();
+        return out;
+    }
+    wchar_t *resolved = (wchar_t *)malloc(((size_t)capacity + 1u) * sizeof(wchar_t));
+    if (!resolved) {
+        CloseHandle(handle);
+        out.error = ae_str_from_parts("out of memory", 13, false);
+        return out;
+    }
+    unsigned long length = GetFinalPathNameByHandleW(handle, resolved, capacity + 1u, 0);
     CloseHandle(handle);
-    if (length == 0 || length >= 1024) { out.error = ae_io_error(); return out; }
+    if (length == 0 || length > capacity) { free(resolved); out.error = ae_io_error(); return out; }
     unsigned long start = 0;
     if (length >= 4 && resolved[0] == L'\\' && resolved[1] == L'\\' && resolved[2] == L'?' && resolved[3] == L'\\') start = 4;
     int bytes = WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), NULL, 0, NULL, NULL);
-    if (bytes < 0) { out.error = ae_io_error(); return out; }
+    if (bytes < 0) { free(resolved); out.error = ae_io_error(); return out; }
     char *narrow = ae_str_alloc(bytes);
     WideCharToMultiByte(65001, 0, resolved + start, (int)(length - start), narrow, bytes, NULL, NULL);
+    free(resolved);
     out.status = 0;
     out.text = ae_str_from_parts(narrow, bytes, true);
     return out;
@@ -1529,10 +1652,11 @@ static inline ae_status_result ae_try_symlink_value(ae_str target, ae_str link) 
         free(to);
         return ae_status_fail_value(ae_str_from_parts("invalid path", 12, false));
     }
-    // ALLOW_UNPRIVILEGED_CREATE when the OS supports it; older systems refuse
-    // the flag instead of the link.
-    unsigned char created = CreateSymbolicLinkW(to, from, 0x2ul);
-    if (!created) created = CreateSymbolicLinkW(to, from, 0ul);
+    // ALLOW_UNPRIVILEGED_CREATE when the OS supports it; directory targets
+    // additionally require SYMBOLIC_LINK_FLAG_DIRECTORY.
+    unsigned long flags = (ae_path_is_dir_value(target) ? 0x1ul : 0ul) | 0x2ul;
+    unsigned char created = CreateSymbolicLinkW(to, from, flags);
+    if (!created) created = CreateSymbolicLinkW(to, from, flags & ~0x2ul);
     free(from);
     free(to);
     if (!created) {
@@ -1558,7 +1682,8 @@ static inline ae_write_result ae_try_append_file_value(ae_str path, ae_str conte
         return out;
     }
     const size_t written = fwrite(content.ptr, 1, (size_t)content.len, file);
-    if (fclose(file) != 0 || written != (size_t)content.len) {
+    const int synced = ae_file_sync(file);
+    if (fclose(file) != 0 || synced != 0 || written != (size_t)content.len) {
         out.status = 1;
         out.error = ae_io_error();
         return out;
@@ -3063,6 +3188,10 @@ typedef struct ae_tls_api {
     int (*ssl_read)(void *, void *, int);
     int (*ssl_pending)(const void *);
     int (*ssl_get_error)(const void *, int);
+    long (*ssl_get_verify_result)(const void *);
+    void *(*ssl_get0_param)(void *);
+    int (*ssl_set1_host)(void *, const char *);
+    int (*x509_verify_param_set1_ip_asc)(void *, const char *);
     int (*ssl_shutdown)(void *);
     int (*ssl_ctrl)(void *, int, long, void *);
     unsigned long (*err_get_error)(void);
@@ -3099,6 +3228,10 @@ static int ae_tls_load(void) {
     AE_TLS_RESOLVE(ssl_read, ssl_lib, "SSL_read");
     AE_TLS_RESOLVE(ssl_pending, ssl_lib, "SSL_pending");
     AE_TLS_RESOLVE(ssl_get_error, ssl_lib, "SSL_get_error");
+    AE_TLS_RESOLVE(ssl_get_verify_result, ssl_lib, "SSL_get_verify_result");
+    AE_TLS_RESOLVE(ssl_get0_param, ssl_lib, "SSL_get0_param");
+    AE_TLS_RESOLVE(ssl_set1_host, ssl_lib, "SSL_set1_host");
+    AE_TLS_RESOLVE(x509_verify_param_set1_ip_asc, crypto_lib, "X509_VERIFY_PARAM_set1_ip_asc");
     AE_TLS_RESOLVE(ssl_shutdown, ssl_lib, "SSL_shutdown");
     AE_TLS_RESOLVE(ssl_ctrl, ssl_lib, "SSL_ctrl");
     AE_TLS_RESOLVE(err_get_error, crypto_lib, "ERR_get_error");
@@ -3472,17 +3605,60 @@ static inline int64_t ae_tls_connect(ae_str host, int64_t port, size_t line, siz
         (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
         ae_fail_at("tls_connect: cannot bind the socket", line, column);
     }
-    (void)ae_tls.ssl_ctrl(ssl, 55, 0, (void *)host.ptr);
+    char *host_name = (char *)malloc((size_t)host.len + 1u);
+    if (!host_name) {
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: out of memory", line, column);
+    }
+    memcpy(host_name, host.ptr, (size_t)host.len);
+    host_name[host.len] = 0;
+    int is_ip = 0;
+    for (int64_t i = 0; i < host.len; i++) {
+        const char ch = host_name[i];
+        if (ch == ':') { is_ip = 1; break; }
+        if (ch != '.' && (ch < '0' || ch > '9')) { is_ip = 0; break; }
+        if (i + 1 == host.len && ch >= '0' && ch <= '9') is_ip = 1;
+    }
+    int host_ok = 0;
+    if (is_ip) {
+        void *param = ae_tls.ssl_get0_param(ssl);
+        host_ok = param && ae_tls.x509_verify_param_set1_ip_asc(param, host_name) == 1;
+    } else {
+        host_ok = ae_tls.ssl_set1_host(ssl, host_name) == 1;
+    }
+    // SNI expects the name independently of the certificate constraint above.
+    if (!is_ip) (void)ae_tls.ssl_ctrl(ssl, 55, 0, (void *)host_name);
+    if (!host_ok) {
+        free(host_name);
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at("tls_connect: cannot configure certificate host verification", line, column);
+    }
     if (ae_tls.ssl_connect(ssl) != 1) {
         char message[320];
         char detail[240];
         ae_tls_last_error(detail, sizeof detail);
         snprintf(message, sizeof message, "tls_connect: handshake failed: %s", detail);
+        free(host_name);
         ae_tls.ssl_free(ssl);
         ae_tls.ssl_ctx_free(ctx);
         (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
         ae_fail_at(message, line, column);
     }
+    const long verify_result = ae_tls.ssl_get_verify_result(ssl);
+    if (verify_result != 0) {
+        char message[160];
+        snprintf(message, sizeof message, "tls_connect: certificate verification failed (%ld)", verify_result);
+        free(host_name);
+        ae_tls.ssl_free(ssl);
+        ae_tls.ssl_ctx_free(ctx);
+        (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
+        ae_fail_at(message, line, column);
+    }
+    free(host_name);
     int slot = -1;
     for (int i = 0; i < AE_TLS_MAX_SLOTS; i++) {
         if (!ae_tls_slots[i].used) { slot = i; break; }
@@ -3785,19 +3961,117 @@ extern unsigned long GetLastError(void);
 extern void *GetStdHandle(unsigned long which);
 extern int GetConsoleMode(void *handle, unsigned long *mode);
 extern int SetConsoleMode(void *handle, unsigned long mode);
+extern int SetConsoleCtrlHandler(int (__stdcall *handler)(unsigned long), int add);
+extern int PeekConsoleInputW(void *handle, void *records, unsigned long length, unsigned long *read);
+extern int ReadConsoleInputW(void *handle, void *records, unsigned long length, unsigned long *read);
 extern unsigned long WaitForSingleObject(void *handle, unsigned long ms);
 extern int ReadFile(void *handle, void *buffer, unsigned long bytes, unsigned long *read, void *overlapped);
 static unsigned long ae_term_saved_mode AE_TERM_UNUSED = 0;
 static unsigned long ae_term_saved_out_mode AE_TERM_UNUSED = 0;
-static int ae_term_raw_active AE_TERM_UNUSED = 0;
+static int ae_term_saved_in_valid AE_TERM_UNUSED = 0;
+static int ae_term_saved_out_valid AE_TERM_UNUSED = 0;
+static volatile int ae_term_raw_active AE_TERM_UNUSED = 0;
 #else
 #include <termios.h>
 #include <sys/select.h>
 #include <sys/ioctl.h>
 #include <execinfo.h>
 static struct termios ae_term_saved_termios AE_TERM_UNUSED;
-static int ae_term_raw_active AE_TERM_UNUSED = 0;
+static const int ae_term_signals[] AE_TERM_UNUSED = { SIGINT, SIGTERM, SIGHUP, SIGQUIT };
+static struct sigaction ae_term_previous_actions[4] AE_TERM_UNUSED;
+static unsigned char ae_term_signal_installed[4] AE_TERM_UNUSED;
+static volatile sig_atomic_t ae_term_raw_active AE_TERM_UNUSED = 0;
 #endif
+static int ae_term_guard_installed AE_TERM_UNUSED = 0;
+
+static void ae_term_restore_modes(void) {
+#ifdef _WIN32
+    if (!ae_term_raw_active) return;
+    if (ae_term_saved_in_valid) {
+        void *input = GetStdHandle(AE_TERM_STDIN);
+        (void)SetConsoleMode(input, ae_term_saved_mode);
+    }
+    if (ae_term_saved_out_valid) {
+        void *output = GetStdHandle(AE_TERM_STDOUT);
+        (void)SetConsoleMode(output, ae_term_saved_out_mode);
+    }
+    ae_term_saved_in_valid = 0;
+    ae_term_saved_out_valid = 0;
+    ae_term_raw_active = 0;
+#else
+    if (!ae_term_raw_active) return;
+    (void)tcsetattr(0, TCSANOW, &ae_term_saved_termios);
+    ae_term_raw_active = 0;
+#endif
+}
+
+static void ae_term_restore_atexit(void) {
+    ae_term_restore_modes();
+}
+
+#ifdef _WIN32
+static int __stdcall ae_term_console_ctrl(unsigned long control_type) {
+    (void)control_type;
+    ae_term_restore_modes();
+    return 0;
+}
+#else
+static void ae_term_restore_signal_handlers(void) {
+    for (int i = 0; i < 4; i++) {
+        if (ae_term_signal_installed[i]) {
+            (void)sigaction(ae_term_signals[i], &ae_term_previous_actions[i], NULL);
+            ae_term_signal_installed[i] = 0;
+        }
+    }
+}
+
+static void ae_term_termination_handler(int sig) {
+    ae_term_restore_modes();
+    for (int i = 0; i < 4; i++) {
+        if (ae_term_signals[i] == sig && ae_term_signal_installed[i]) {
+            (void)sigaction(sig, &ae_term_previous_actions[i], NULL);
+            ae_term_signal_installed[i] = 0;
+            break;
+        }
+    }
+    sigset_t unblock;
+    sigemptyset(&unblock);
+    sigaddset(&unblock, sig);
+    (void)sigprocmask(SIG_UNBLOCK, &unblock, NULL);
+    raise(sig);
+    _Exit(128 + sig);
+}
+
+static void ae_term_install_signal_handlers(void) {
+    for (int i = 0; i < 4; i++) {
+        if (ae_term_signal_installed[i]) continue;
+        struct sigaction previous;
+        if (sigaction(ae_term_signals[i], NULL, &previous) != 0) continue;
+        if (previous.sa_handler == SIG_IGN) {
+            ae_term_previous_actions[i] = previous;
+            continue;
+        }
+        struct sigaction action;
+        memset(&action, 0, sizeof action);
+        action.sa_handler = ae_term_termination_handler;
+        sigemptyset(&action.sa_mask);
+        if (sigaction(ae_term_signals[i], &action, &ae_term_previous_actions[i]) == 0) {
+            ae_term_signal_installed[i] = 1;
+        }
+    }
+}
+#endif
+
+static void ae_term_ensure_guards(void) {
+    if (ae_term_guard_installed) return;
+    ae_term_guard_installed = 1;
+    atexit(ae_term_restore_atexit);
+#ifdef _WIN32
+    (void)SetConsoleCtrlHandler(ae_term_console_ctrl, 1);
+#else
+    ae_term_install_signal_handlers();
+#endif
+}
 
 static inline int64_t ae_term_raw_on(size_t line, size_t column) {
     (void)line;
@@ -3806,29 +4080,47 @@ static inline int64_t ae_term_raw_on(size_t line, size_t column) {
     void *input = GetStdHandle(AE_TERM_STDIN);
     unsigned long mode = 0;
     if (!GetConsoleMode(input, &mode)) return 0;
-    if (!ae_term_raw_active) ae_term_saved_mode = mode;
-    unsigned long raw = mode & ~(0x0001u | 0x0002u | 0x0004u);
-    raw |= 0x0200u; // ENABLE_VIRTUAL_TERMINAL_INPUT
-    if (!SetConsoleMode(input, raw)) return 0;
+    const int was_active = ae_term_raw_active != 0;
+    if (!was_active) {
+        ae_term_saved_mode = mode;
+        ae_term_saved_in_valid = 1;
+    }
+    ae_term_ensure_guards();
+    if (!was_active) ae_term_raw_active = 1;
+    unsigned long raw = (mode | 0x0008u | 0x0080u | 0x0200u)
+        & ~(0x0001u | 0x0002u | 0x0004u | 0x0040u);
+    if (!SetConsoleMode(input, raw)) {
+        if (!was_active) ae_term_raw_active = 0;
+        return 0;
+    }
     void *output = GetStdHandle(AE_TERM_STDOUT);
     unsigned long out_mode = 0;
     if (GetConsoleMode(output, &out_mode)) {
-        if (!ae_term_raw_active) ae_term_saved_out_mode = out_mode;
+        if (!was_active) {
+            ae_term_saved_out_mode = out_mode;
+            ae_term_saved_out_valid = 1;
+        }
         (void)SetConsoleMode(output, out_mode | 0x0004u); // ENABLE_VIRTUAL_TERMINAL_PROCESSING
     }
-    ae_term_raw_active = 1;
     return 1;
 #else
     struct termios saved;
     if (tcgetattr(0, &saved) != 0) return 0;
-    if (!ae_term_raw_active) ae_term_saved_termios = saved;
+    const int was_active = ae_term_raw_active != 0;
+    if (!was_active) ae_term_saved_termios = saved;
+    ae_term_ensure_guards();
+    if (!was_active) ae_term_raw_active = 1;
     struct termios raw = saved;
-    raw.c_lflag &= (tcflag_t)~(ICANON | ECHO);
-    raw.c_iflag &= (tcflag_t)~(IXON | ICRNL);
+    raw.c_iflag &= (tcflag_t)~(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+    raw.c_oflag &= (tcflag_t)~OPOST;
+    raw.c_cflag |= (tcflag_t)CS8;
+    raw.c_lflag &= (tcflag_t)~(ECHO | ECHONL | ICANON | IEXTEN | ISIG);
     raw.c_cc[VMIN] = 1;
     raw.c_cc[VTIME] = 0;
-    if (tcsetattr(0, TCSANOW, &raw) != 0) return 0;
-    ae_term_raw_active = 1;
+    if (tcsetattr(0, TCSANOW, &raw) != 0) {
+        if (!was_active) ae_term_raw_active = 0;
+        return 0;
+    }
     return 1;
 #endif
 }
@@ -3838,18 +4130,12 @@ static inline int64_t ae_term_raw_off(size_t line, size_t column) {
     (void)column;
 #ifdef _WIN32
     if (!ae_term_raw_active) return 0;
-    void *input = GetStdHandle(AE_TERM_STDIN);
-    (void)SetConsoleMode(input, ae_term_saved_mode);
-    if (ae_term_saved_out_mode) {
-        void *output = GetStdHandle(AE_TERM_STDOUT);
-        (void)SetConsoleMode(output, ae_term_saved_out_mode);
-    }
-    ae_term_raw_active = 0;
+    ae_term_restore_modes();
     return 1;
 #else
     if (!ae_term_raw_active) return 0;
-    (void)tcsetattr(0, TCSANOW, &ae_term_saved_termios);
-    ae_term_raw_active = 0;
+    ae_term_restore_modes();
+    ae_term_restore_signal_handlers();
     return 1;
 #endif
 }
@@ -3913,7 +4199,20 @@ static void ae_term_on_sigwinch(int sig) {
 #endif
 
 int64_t ae_term_resize_pending_ffi(void) {
-#ifndef _WIN32
+#ifdef _WIN32
+    void *input = GetStdHandle(AE_TERM_STDIN);
+    typedef struct ae_console_input_record {
+        unsigned short event_type;
+        unsigned short reserved;
+        unsigned char payload[16];
+    } ae_console_input_record;
+    ae_console_input_record record;
+    unsigned long got = 0;
+    if (PeekConsoleInputW(input, &record, 1, &got) && got == 1 && record.event_type == 0x0004u) {
+        (void)ReadConsoleInputW(input, &record, 1, &got);
+        return got == 1 ? 1 : 0;
+    }
+#else
     if (!ae_term_sigwinch_installed) {
         struct sigaction sa;
         memset(&sa, 0, sizeof sa);
@@ -3976,6 +4275,7 @@ static inline ae_str ae_term_read_key(int64_t timeout_ms, size_t line, size_t co
 #include <signal.h>
 #include <fcntl.h>
 #include <threads.h>
+#include <poll.h>
 
 typedef struct ae_proc_stream {
     int fd;
@@ -3984,6 +4284,7 @@ typedef struct ae_proc_stream {
     size_t cap;
     size_t pos;
     int eof;
+    _Atomic int stopping;
     mtx_t lock;
     cnd_t cond;
 } ae_proc_stream;
@@ -4011,13 +4312,41 @@ typedef struct ae_proc_slot {
 #endif
 static ae_proc_slot ae_proc_slots[AE_PROC_MAX_SLOTS] AE_PROC_UNUSED;
 
+#define AE_PROC_BUFFER_LIMIT (1024u * 1024u)
+
 static int ae_proc_reader(void *arg) {
     ae_proc_stream *stream = (ae_proc_stream *)arg;
     char buffer[8192];
     for (;;) {
+        if (atomic_load_explicit(&stream->stopping, memory_order_acquire)) break;
+        struct pollfd ready;
+        ready.fd = stream->fd;
+        ready.events = POLLIN;
+        ready.revents = 0;
+        const int polled = poll(&ready, 1, 100);
+        if (polled < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (polled == 0) continue;
         const ssize_t got = read(stream->fd, buffer, sizeof buffer);
+        if (got < 0 && errno == EINTR) continue;
         mtx_lock(&stream->lock);
         if (got > 0) {
+            while (stream->len - stream->pos >= AE_PROC_BUFFER_LIMIT
+                   && !atomic_load_explicit(&stream->stopping, memory_order_acquire)) {
+                cnd_wait(&stream->cond, &stream->lock);
+            }
+            if (atomic_load_explicit(&stream->stopping, memory_order_acquire)) {
+                mtx_unlock(&stream->lock);
+                break;
+            }
+            if (stream->pos > 0 && stream->len + (size_t)got > stream->cap) {
+                const size_t remaining = stream->len - stream->pos;
+                if (remaining > 0) memmove(stream->data, stream->data + stream->pos, remaining);
+                stream->len = remaining;
+                stream->pos = 0;
+            }
             const size_t need = stream->len + (size_t)got;
             if (need > stream->cap) {
                 size_t cap = stream->cap == 0 ? 8192 : stream->cap;
@@ -4043,7 +4372,6 @@ static int ae_proc_reader(void *arg) {
             break;
         }
     }
-    close(stream->fd);
     return 0;
 }
 
@@ -4054,8 +4382,18 @@ static int ae_proc_slot_of(int64_t handle) {
 }
 
 static void ae_proc_release_slot(ae_proc_slot *slot) {
+    atomic_store_explicit(&slot->out.stopping, 1, memory_order_release);
+    atomic_store_explicit(&slot->err.stopping, 1, memory_order_release);
+    mtx_lock(&slot->out.lock);
+    cnd_broadcast(&slot->out.cond);
+    mtx_unlock(&slot->out.lock);
+    mtx_lock(&slot->err.lock);
+    cnd_broadcast(&slot->err.cond);
+    mtx_unlock(&slot->err.lock);
     if (slot->out_thread_valid) (void)thrd_join(slot->out_thread, NULL);
     if (slot->err_thread_valid) (void)thrd_join(slot->err_thread, NULL);
+    if (slot->out.fd >= 0) close(slot->out.fd);
+    if (slot->err.fd >= 0) close(slot->err.fd);
     if (slot->stdin_fd >= 0) close(slot->stdin_fd);
     mtx_destroy(&slot->out.lock);
     cnd_destroy(&slot->out.cond);
@@ -4067,6 +4405,406 @@ static void ae_proc_release_slot(ae_proc_slot *slot) {
 }
 #endif
 
+#ifdef _WIN32
+typedef struct {
+    unsigned long cb;
+    wchar_t *lpReserved;
+    wchar_t *lpDesktop;
+    wchar_t *lpTitle;
+    unsigned long dwX;
+    unsigned long dwY;
+    unsigned long dwXSize;
+    unsigned long dwYSize;
+    unsigned long dwXCountChars;
+    unsigned long dwYCountChars;
+    unsigned long dwFillAttribute;
+    unsigned long dwFlags;
+    unsigned short wShowWindow;
+    unsigned short cbReserved2;
+    unsigned char *lpReserved2;
+    void *hStdInput;
+    void *hStdOutput;
+    void *hStdError;
+} ae_proc_win_startup_info;
+typedef struct {
+    ae_proc_win_startup_info base;
+    void *attribute_list;
+} ae_proc_win_startup_info_ex;
+typedef struct {
+    void *hProcess;
+    void *hThread;
+    unsigned long process_id;
+    unsigned long thread_id;
+} ae_proc_win_process_info;
+typedef struct {
+    short x;
+    short y;
+} ae_proc_win_coord;
+typedef struct {
+    unsigned long length;
+    void *descriptor;
+    int inherit;
+} ae_proc_win_security_attributes;
+
+struct _RTL_SRWLOCK;
+struct _RTL_CONDITION_VARIABLE;
+struct _SECURITY_ATTRIBUTES;
+extern void InitializeSRWLock(struct _RTL_SRWLOCK *lock);
+extern void AcquireSRWLockExclusive(struct _RTL_SRWLOCK *lock);
+extern void ReleaseSRWLockExclusive(struct _RTL_SRWLOCK *lock);
+extern void InitializeConditionVariable(struct _RTL_CONDITION_VARIABLE *cv);
+extern int SleepConditionVariableSRW(struct _RTL_CONDITION_VARIABLE *cv, struct _RTL_SRWLOCK *lock, unsigned long ms, unsigned long flags);
+extern void WakeAllConditionVariable(struct _RTL_CONDITION_VARIABLE *cv);
+extern void Sleep(unsigned long ms);
+extern int CreatePipe(void **read_pipe, void **write_pipe, void *attributes, unsigned long size);
+extern int SetHandleInformation(void *object, unsigned long mask, unsigned long flags);
+extern int PeekNamedPipe(void *pipe, void *buffer, unsigned long size, unsigned long *read, unsigned long *available, unsigned long *left);
+extern int ReadFile(void *file, void *buffer, unsigned long bytes, unsigned long *read, void *overlapped);
+extern int WriteFile(void *file, const void *buffer, unsigned long bytes, unsigned long *written, void *overlapped);
+extern void *CreateThread(struct _SECURITY_ATTRIBUTES *attributes, size_t stack, unsigned long (*start)(void *), void *parameter, unsigned long flags, unsigned long *id);
+extern int CreateProcessW(wchar_t *application, wchar_t *command, void *process_attributes,
+                          void *thread_attributes, int inherit_handles, unsigned long flags,
+                          void *environment, wchar_t *directory, void *startup, void *info);
+extern void *CreateJobObjectW(void *attributes, const wchar_t *name);
+extern int AssignProcessToJobObject(void *job, void *process);
+extern int TerminateJobObject(void *job, unsigned int exit_code);
+extern int TerminateProcess(void *process, unsigned int exit_code);
+extern unsigned long ResumeThread(void *thread);
+extern int GetExitCodeProcess(void *process, unsigned long *code);
+extern unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds);
+extern int CloseHandle(void *handle);
+extern unsigned long GetLastError(void);
+extern long CreatePseudoConsole(ae_proc_win_coord size, void *input, void *output, unsigned long flags, void **pseudo_console);
+extern long ResizePseudoConsole(void *pseudo_console, ae_proc_win_coord size);
+extern void ClosePseudoConsole(void *pseudo_console);
+extern int InitializeProcThreadAttributeList(void *list, unsigned long count, unsigned long flags, size_t *size);
+extern int UpdateProcThreadAttribute(void *list, unsigned long flags, size_t attribute, void *value, size_t size, void *previous, size_t *return_size);
+extern void DeleteProcThreadAttributeList(void *list);
+
+#define AE_PROC_WIN_MAX_SLOTS 32
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_PROC_WIN_UNUSED __attribute__((unused))
+#else
+#define AE_PROC_WIN_UNUSED
+#endif
+#define AE_PROC_WIN_BUFFER_LIMIT (1024u * 1024u)
+typedef struct {
+    void *fd;
+    char *data;
+    size_t len;
+    size_t cap;
+    size_t pos;
+    int eof;
+    _Atomic int stopping;
+    _Atomic int discarding;
+    void *lock_storage;
+    void *cond_storage;
+} ae_proc_win_stream;
+typedef struct {
+    int used;
+    int pty;
+    int waited;
+    int status;
+    void *process;
+    void *job;
+    void *pseudo_console;
+    void *stdin_fd;
+    ae_proc_win_stream out;
+    ae_proc_win_stream err;
+    void *out_thread;
+    void *err_thread;
+} ae_proc_win_slot;
+static ae_proc_win_slot ae_proc_win_slots[AE_PROC_WIN_MAX_SLOTS] AE_PROC_WIN_UNUSED;
+
+#define AE_PROC_WIN_LOCK(s) AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&(s)->lock_storage)
+#define AE_PROC_WIN_UNLOCK(s) ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&(s)->lock_storage)
+#define AE_PROC_WIN_WAIT(s, ms) SleepConditionVariableSRW((struct _RTL_CONDITION_VARIABLE *)&(s)->cond_storage, (struct _RTL_SRWLOCK *)&(s)->lock_storage, (ms), 0)
+#define AE_PROC_WIN_WAKE_ALL(s) WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&(s)->cond_storage)
+
+static void ae_proc_win_stream_init(ae_proc_win_stream *stream, void *fd) {
+    memset(stream, 0, sizeof *stream);
+    stream->fd = fd;
+    stream->eof = fd ? 0 : 1;
+    InitializeSRWLock((struct _RTL_SRWLOCK *)&stream->lock_storage);
+    InitializeConditionVariable((struct _RTL_CONDITION_VARIABLE *)&stream->cond_storage);
+}
+static void ae_proc_win_stream_wake(ae_proc_win_stream *stream) {
+    AE_PROC_WIN_LOCK(stream);
+    AE_PROC_WIN_WAKE_ALL(stream);
+    AE_PROC_WIN_UNLOCK(stream);
+}
+static unsigned long ae_proc_win_reader(void *arg) {
+    ae_proc_win_stream *stream = (ae_proc_win_stream *)arg;
+    char buffer[8192];
+    for (;;) {
+        if (atomic_load_explicit(&stream->stopping, memory_order_acquire)) break;
+        unsigned long available = 0;
+        if (!PeekNamedPipe(stream->fd, NULL, 0, NULL, &available, NULL)) break;
+        if (available == 0) {
+            Sleep(10);
+            continue;
+        }
+        unsigned long want = available < sizeof buffer ? available : (unsigned long)sizeof buffer;
+        unsigned long got = 0;
+        if (!ReadFile(stream->fd, buffer, want, &got, NULL) || got == 0) break;
+        AE_PROC_WIN_LOCK(stream);
+        while (stream->len - stream->pos >= AE_PROC_WIN_BUFFER_LIMIT
+               && !atomic_load_explicit(&stream->stopping, memory_order_acquire)
+               && !atomic_load_explicit(&stream->discarding, memory_order_acquire)) {
+            (void)AE_PROC_WIN_WAIT(stream, 0xFFFFFFFFu);
+        }
+        if (atomic_load_explicit(&stream->stopping, memory_order_acquire)) {
+            AE_PROC_WIN_UNLOCK(stream);
+            break;
+        }
+        if (atomic_load_explicit(&stream->discarding, memory_order_acquire)) {
+            stream->len = 0;
+            stream->pos = 0;
+            AE_PROC_WIN_WAKE_ALL(stream);
+            AE_PROC_WIN_UNLOCK(stream);
+            continue;
+        }
+        if (stream->pos > 0 && stream->len + (size_t)got > stream->cap) {
+            const size_t remaining = stream->len - stream->pos;
+            if (remaining > 0) memmove(stream->data, stream->data + stream->pos, remaining);
+            stream->len = remaining;
+            stream->pos = 0;
+        }
+        const size_t need = stream->len + (size_t)got;
+        if (need > stream->cap) {
+            size_t cap = stream->cap == 0 ? 8192 : stream->cap;
+            while (cap < need) cap *= 2;
+            char *grown = (char *)realloc(stream->data, cap);
+            if (!grown) {
+                stream->eof = 1;
+                AE_PROC_WIN_WAKE_ALL(stream);
+                AE_PROC_WIN_UNLOCK(stream);
+                break;
+            }
+            stream->data = grown;
+            stream->cap = cap;
+        }
+        memcpy(stream->data + stream->len, buffer, (size_t)got);
+        stream->len = need;
+        AE_PROC_WIN_WAKE_ALL(stream);
+        AE_PROC_WIN_UNLOCK(stream);
+    }
+    AE_PROC_WIN_LOCK(stream);
+    stream->eof = 1;
+    AE_PROC_WIN_WAKE_ALL(stream);
+    AE_PROC_WIN_UNLOCK(stream);
+    return 0;
+}
+static int ae_proc_win_slot_of(int64_t handle) {
+    if (handle < 1 || handle > AE_PROC_WIN_MAX_SLOTS) return -1;
+    if (!ae_proc_win_slots[handle - 1].used) return -1;
+    return (int)(handle - 1);
+}
+static void ae_proc_win_release(ae_proc_win_slot *slot) {
+    if (slot->pseudo_console) {
+        if (slot->out.fd && (!slot->out_thread
+            || WaitForSingleObject(slot->out_thread, 0) == 0)) {
+            CloseHandle(slot->out.fd);
+            slot->out.fd = NULL;
+        }
+        atomic_store_explicit(&slot->out.discarding, 1, memory_order_release);
+        AE_PROC_WIN_LOCK(&slot->out);
+        slot->out.len = 0;
+        slot->out.pos = 0;
+        AE_PROC_WIN_WAKE_ALL(&slot->out);
+        AE_PROC_WIN_UNLOCK(&slot->out);
+        ClosePseudoConsole(slot->pseudo_console);
+        slot->pseudo_console = NULL;
+    }
+    atomic_store_explicit(&slot->out.stopping, 1, memory_order_release);
+    atomic_store_explicit(&slot->err.stopping, 1, memory_order_release);
+    ae_proc_win_stream_wake(&slot->out);
+    ae_proc_win_stream_wake(&slot->err);
+    if (slot->out_thread) {
+        (void)WaitForSingleObject(slot->out_thread, 0xFFFFFFFFu);
+        CloseHandle(slot->out_thread);
+    }
+    if (slot->err_thread) {
+        (void)WaitForSingleObject(slot->err_thread, 0xFFFFFFFFu);
+        CloseHandle(slot->err_thread);
+    }
+    if (slot->out.fd) CloseHandle(slot->out.fd);
+    if (slot->err.fd) CloseHandle(slot->err.fd);
+    if (slot->stdin_fd) CloseHandle(slot->stdin_fd);
+    if (slot->job) CloseHandle(slot->job);
+    if (slot->process) CloseHandle(slot->process);
+    free(slot->out.data);
+    free(slot->err.data);
+    memset(slot, 0, sizeof *slot);
+}
+static wchar_t *ae_proc_win_command_line(ae_str command) {
+    const char *prefix = "cmd.exe /d /s /c \"";
+    const size_t prefix_len = strlen(prefix);
+    const size_t narrow_len = prefix_len + (size_t)command.len + 1u;
+    char *narrow = (char *)malloc(narrow_len + 1u);
+    if (!narrow) return NULL;
+    memcpy(narrow, prefix, prefix_len);
+    if (command.len > 0) memcpy(narrow + prefix_len, command.ptr, (size_t)command.len);
+    narrow[narrow_len - 1u] = '"';
+    narrow[narrow_len] = 0;
+    const int units = MultiByteToWideChar(65001, 0, narrow, (int)narrow_len, NULL, 0);
+    wchar_t *wide = NULL;
+    if (units > 0) {
+        wide = (wchar_t *)malloc(((size_t)units + 1u) * sizeof(wchar_t));
+        if (wide && MultiByteToWideChar(65001, 0, narrow, (int)narrow_len, wide, units) == units) {
+            wide[units] = 0;
+        } else {
+            free(wide);
+            wide = NULL;
+        }
+    }
+    free(narrow);
+    return wide;
+}
+static int64_t ae_proc_win_spawn(ae_str command, int pty, size_t line, size_t column) {
+    int index = -1;
+    for (int i = 0; i < AE_PROC_WIN_MAX_SLOTS; i++) {
+        if (!ae_proc_win_slots[i].used) { index = i; break; }
+    }
+    if (index < 0) ae_fail_at("proc_spawn: too many running processes", line, column);
+    void *in_read = NULL;
+    void *in_write = NULL;
+    void *out_read = NULL;
+    void *out_write = NULL;
+    void *err_read = NULL;
+    void *err_write = NULL;
+    void *pseudo_console = NULL;
+    void *attribute_list = NULL;
+    int attribute_list_ready = 0;
+    void *job = NULL;
+    wchar_t *wide = ae_proc_win_command_line(command);
+    if (!wide) ae_fail_at("proc_spawn: invalid command line", line, column);
+    ae_proc_win_security_attributes attributes;
+    memset(&attributes, 0, sizeof attributes);
+    attributes.length = (unsigned long)sizeof attributes;
+    attributes.inherit = 1;
+    int created = 0;
+    if (pty) {
+        if (!CreatePipe(&in_read, &in_write, &attributes, 0)
+            || !CreatePipe(&out_read, &out_write, &attributes, 0)
+            || !SetHandleInformation(in_write, 1u, 0u)
+            || !SetHandleInformation(out_read, 1u, 0u)) goto cleanup;
+        ae_proc_win_coord size;
+        size.x = 80;
+        size.y = 24;
+        if (CreatePseudoConsole(size, in_read, out_write, 0, &pseudo_console) != 0) goto cleanup;
+        CloseHandle(in_read);
+        in_read = NULL;
+        CloseHandle(out_write);
+        out_write = NULL;
+        size_t bytes = 0;
+        (void)InitializeProcThreadAttributeList(NULL, 1, 0, &bytes);
+        if (bytes == 0) goto cleanup;
+        attribute_list = malloc(bytes);
+        if (!attribute_list || !InitializeProcThreadAttributeList(attribute_list, 1, 0, &bytes)) goto cleanup;
+        attribute_list_ready = 1;
+        if (!UpdateProcThreadAttribute(attribute_list, 0, 0x00020016u, pseudo_console, sizeof pseudo_console, NULL, NULL)) goto cleanup;
+    } else {
+        if (!CreatePipe(&in_read, &in_write, &attributes, 0)
+            || !CreatePipe(&out_read, &out_write, &attributes, 0)
+            || !CreatePipe(&err_read, &err_write, &attributes, 0)
+            || !SetHandleInformation(in_write, 1u, 0u)
+            || !SetHandleInformation(out_read, 1u, 0u)
+            || !SetHandleInformation(err_read, 1u, 0u)) goto cleanup;
+    }
+    ae_proc_win_startup_info_ex startup_ex;
+    memset(&startup_ex, 0, sizeof startup_ex);
+    void *startup_ptr = NULL;
+    unsigned long creation_flags = 0x00000004ul;
+    if (pty) {
+        startup_ex.base.cb = (unsigned long)sizeof startup_ex;
+        startup_ex.attribute_list = attribute_list;
+        startup_ptr = &startup_ex;
+        creation_flags |= 0x00080000ul;
+    } else {
+        startup_ex.base.cb = (unsigned long)sizeof startup_ex.base;
+        startup_ex.base.dwFlags = 0x00000100ul;
+        startup_ex.base.hStdInput = in_read;
+        startup_ex.base.hStdOutput = out_write;
+        startup_ex.base.hStdError = err_write;
+        startup_ptr = &startup_ex.base;
+        creation_flags |= 0x08000000ul;
+    }
+    ae_proc_win_process_info process;
+    memset(&process, 0, sizeof process);
+    if (!CreateProcessW(NULL, wide, NULL, NULL, 1, creation_flags, NULL, NULL, startup_ptr, &process)) goto cleanup;
+    created = 1;
+    job = CreateJobObjectW(NULL, NULL);
+    if (job && !AssignProcessToJobObject(job, process.hProcess)) {
+        CloseHandle(job);
+        job = NULL;
+    }
+    if (ResumeThread(process.hThread) == 0xFFFFFFFFu) {
+        (void)TerminateProcess(process.hProcess, 1);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+        process.hThread = NULL;
+        process.hProcess = NULL;
+        created = 0;
+        goto cleanup;
+    }
+    CloseHandle(process.hThread);
+    process.hThread = NULL;
+    if (attribute_list) {
+        DeleteProcThreadAttributeList(attribute_list);
+        free(attribute_list);
+        attribute_list = NULL;
+        attribute_list_ready = 0;
+    }
+    if (!pty) {
+        CloseHandle(in_read); in_read = NULL;
+        CloseHandle(out_write); out_write = NULL;
+        CloseHandle(err_write); err_write = NULL;
+    }
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    memset(slot, 0, sizeof *slot);
+    slot->used = 1;
+    slot->pty = pty;
+    slot->process = process.hProcess;
+    slot->job = job;
+    slot->pseudo_console = pseudo_console;
+    slot->stdin_fd = in_write;
+    slot->status = -1;
+    ae_proc_win_stream_init(&slot->out, out_read);
+    ae_proc_win_stream_init(&slot->err, pty ? NULL : err_read);
+    if (pty) {
+        err_read = NULL;
+        err_write = NULL;
+    }
+    slot->out_thread = CreateThread(NULL, 0, ae_proc_win_reader, &slot->out, 0, NULL);
+    if (!slot->out_thread) {
+        slot->out.eof = 1;
+    }
+    if (!pty) {
+        slot->err_thread = CreateThread(NULL, 0, ae_proc_win_reader, &slot->err, 0, NULL);
+        if (!slot->err_thread) slot->err.eof = 1;
+    }
+    return (int64_t)(index + 1);
+cleanup:
+    if (attribute_list) {
+        if (attribute_list_ready) DeleteProcThreadAttributeList(attribute_list);
+        free(attribute_list);
+    }
+    if (in_read) CloseHandle(in_read);
+    if (in_write) CloseHandle(in_write);
+    if (out_read) CloseHandle(out_read);
+    if (out_write) CloseHandle(out_write);
+    if (err_read) CloseHandle(err_read);
+    if (err_write) CloseHandle(err_write);
+    if (pseudo_console) ClosePseudoConsole(pseudo_console);
+    if (job) CloseHandle(job);
+    if (created && process.hProcess) CloseHandle(process.hProcess);
+    free(wide);
+    ae_fail_at(created ? "proc_spawn: cannot resume the process" : "proc_spawn: cannot start the process", line, column);
+    return 0;
+}
+#endif
+
 static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) {
 #ifndef _WIN32
     int index = -1;
@@ -4074,10 +4812,19 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
         if (!ae_proc_slots[i].used) { index = i; break; }
     }
     if (index < 0) ae_fail_at("proc_spawn: too many running processes", line, column);
-    int in_pipe[2];
-    int out_pipe[2];
-    int err_pipe[2];
-    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0) {
+    int in_pipe[2] = { -1, -1 };
+    int out_pipe[2] = { -1, -1 };
+    int err_pipe[2] = { -1, -1 };
+    int sync_pipe[2] = { -1, -1 };
+    if (pipe(in_pipe) != 0 || pipe(out_pipe) != 0 || pipe(err_pipe) != 0 || pipe(sync_pipe) != 0) {
+        if (in_pipe[0] >= 0) close(in_pipe[0]);
+        if (in_pipe[1] >= 0) close(in_pipe[1]);
+        if (out_pipe[0] >= 0) close(out_pipe[0]);
+        if (out_pipe[1] >= 0) close(out_pipe[1]);
+        if (err_pipe[0] >= 0) close(err_pipe[0]);
+        if (err_pipe[1] >= 0) close(err_pipe[1]);
+        if (sync_pipe[0] >= 0) close(sync_pipe[0]);
+        if (sync_pipe[1] >= 0) close(sync_pipe[1]);
         ae_fail_at("proc_spawn: cannot create pipes", line, column);
     }
     const pid_t pid = fork();
@@ -4085,9 +4832,11 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
         close(in_pipe[0]); close(in_pipe[1]);
         close(out_pipe[0]); close(out_pipe[1]);
         close(err_pipe[0]); close(err_pipe[1]);
+        close(sync_pipe[0]); close(sync_pipe[1]);
         ae_fail_at("proc_spawn: fork failed", line, column);
     }
     if (pid == 0) {
+        close(sync_pipe[0]);
         (void)setpgid(0, 0);
         (void)dup2(in_pipe[0], 0);
         (void)dup2(out_pipe[1], 1);
@@ -4095,9 +4844,23 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
         close(in_pipe[0]); close(in_pipe[1]);
         close(out_pipe[0]); close(out_pipe[1]);
         close(err_pipe[0]); close(err_pipe[1]);
+        (void)signal(SIGPIPE, SIG_DFL);
+        const char ready = 1;
+        while (write(sync_pipe[1], &ready, 1) < 0 && errno == EINTR) {}
+        close(sync_pipe[1]);
         execl("/bin/sh", "sh", "-c", command.ptr, (char *)NULL);
         _exit(127);
     }
+    close(sync_pipe[1]);
+    (void)setpgid(pid, pid);
+    (void)signal(SIGPIPE, SIG_IGN);
+    char ready = 0;
+    ssize_t synchronized = 0;
+    do {
+        synchronized = read(sync_pipe[0], &ready, 1);
+    } while (synchronized < 0 && errno == EINTR);
+    (void)synchronized;
+    close(sync_pipe[0]);
     close(in_pipe[0]);
     close(out_pipe[1]);
     close(err_pipe[1]);
@@ -4132,9 +4895,7 @@ static inline int64_t ae_proc_spawn(ae_str command, size_t line, size_t column) 
     }
     return (int64_t)(index + 1);
 #else
-    (void)command;
-    ae_fail_at("proc_spawn is not implemented on Windows yet", line, column);
-    return 0;
+    return ae_proc_win_spawn(command, 0, line, column);
 #endif
 }
 
@@ -4162,12 +4923,20 @@ static inline int64_t ae_proc_spawn_pty(ae_str command, size_t line, size_t colu
     size.ws_xpixel = 0;
     size.ws_ypixel = 0;
     (void)ioctl(master, TIOCSWINSZ, &size);
+    int sync_pipe[2];
+    if (pipe(sync_pipe) != 0) {
+        close(master);
+        ae_fail_at("proc_spawn_pty: cannot create the startup pipe", line, column);
+    }
     const pid_t pid = fork();
     if (pid < 0) {
+        close(sync_pipe[0]);
+        close(sync_pipe[1]);
         close(master);
         ae_fail_at("proc_spawn_pty: fork failed", line, column);
     }
     if (pid == 0) {
+        close(sync_pipe[0]);
         (void)setsid();
         const int slave = open(slave_name, O_RDWR);
         if (slave < 0) _exit(127);
@@ -4178,9 +4947,23 @@ static inline int64_t ae_proc_spawn_pty(ae_str command, size_t line, size_t colu
         if (slave > 2) close(slave);
         close(master);
         (void)setpgid(0, 0);
+        (void)signal(SIGPIPE, SIG_DFL);
+        const char ready = 1;
+        while (write(sync_pipe[1], &ready, 1) < 0 && errno == EINTR) {}
+        close(sync_pipe[1]);
         execl("/bin/sh", "sh", "-c", command.ptr, (char *)NULL);
         _exit(127);
     }
+    close(sync_pipe[1]);
+    (void)setpgid(pid, pid);
+    (void)signal(SIGPIPE, SIG_IGN);
+    char ready = 0;
+    ssize_t synchronized = 0;
+    do {
+        synchronized = read(sync_pipe[0], &ready, 1);
+    } while (synchronized < 0 && errno == EINTR);
+    (void)synchronized;
+    close(sync_pipe[0]);
     ae_proc_slot *slot = &ae_proc_slots[index];
     memset(slot, 0, sizeof *slot);
     slot->used = 1;
@@ -4206,9 +4989,7 @@ static inline int64_t ae_proc_spawn_pty(ae_str command, size_t line, size_t colu
     }
     return (int64_t)(index + 1);
 #else
-    (void)command;
-    ae_fail_at("proc_spawn_pty is not implemented on Windows yet", line, column);
-    return 0;
+    return ae_proc_win_spawn(command, 1, line, column);
 #endif
 }
 
@@ -4226,9 +5007,15 @@ static inline int64_t ae_proc_pty_resize(int64_t handle, int64_t rows, int64_t c
     size.ws_ypixel = 0;
     return ioctl(slot->out.fd, TIOCSWINSZ, &size) == 0 ? 1 : 0;
 #else
-    (void)handle; (void)rows; (void)cols;
-    ae_fail_at("proc_pty_resize is not implemented on Windows yet", line, column);
-    return 0;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_pty_resize on a closed handle", line, column);
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    if (!slot->pty || !slot->pseudo_console) ae_fail_at("proc_pty_resize on a pipe session", line, column);
+    if (rows <= 0 || cols <= 0) ae_fail_at("proc_pty_resize expects positive rows and columns", line, column);
+    ae_proc_win_coord size;
+    size.x = (short)cols;
+    size.y = (short)rows;
+    return ResizePseudoConsole(slot->pseudo_console, size) == 0 ? 1 : 0;
 #endif
 }
 
@@ -4237,6 +5024,7 @@ static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, 
     const int index = ae_proc_slot_of(handle);
     if (index < 0) ae_fail_at("proc_read on a closed handle", line, column);
     if (limit < 0) limit = 0;
+    if (limit == 0) return ae_str_from_parts("", 0, false);
     ae_proc_stream *stream = which == 2 ? &ae_proc_slots[index].err : &ae_proc_slots[index].out;
     mtx_lock(&stream->lock);
     while (stream->pos == stream->len && !stream->eof) {
@@ -4256,12 +5044,36 @@ static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, 
         stream->len = 0;
         stream->pos = 0;
     }
+    cnd_broadcast(&stream->cond);
     mtx_unlock(&stream->lock);
     return ae_str_from_parts(out, (int64_t)take, true);
 #else
-    (void)handle; (void)which; (void)limit;
-    ae_fail_at("proc_read is not implemented on Windows yet", line, column);
-    return ae_str_from_parts("", 0, false);
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_read on a closed handle", line, column);
+    if (limit < 0) limit = 0;
+    if (limit == 0) return ae_str_from_parts("", 0, false);
+    ae_proc_win_stream *stream = which == 2 ? &ae_proc_win_slots[index].err : &ae_proc_win_slots[index].out;
+    AE_PROC_WIN_LOCK(stream);
+    while (stream->pos == stream->len && !stream->eof) {
+        (void)AE_PROC_WIN_WAIT(stream, 0xFFFFFFFFu);
+    }
+    size_t take = stream->len - stream->pos;
+    if (take > (size_t)limit) take = (size_t)limit;
+    char *out = (char *)ae_alloc_try(take + 1u);
+    if (!out) {
+        AE_PROC_WIN_UNLOCK(stream);
+        ae_trap("out of memory");
+    }
+    memcpy(out, stream->data + stream->pos, take);
+    out[take] = 0;
+    stream->pos += take;
+    if (stream->pos == stream->len) {
+        stream->len = 0;
+        stream->pos = 0;
+    }
+    AE_PROC_WIN_WAKE_ALL(stream);
+    AE_PROC_WIN_UNLOCK(stream);
+    return ae_str_from_parts(out, (int64_t)take, true);
 #endif
 }
 
@@ -4304,10 +5116,33 @@ static int64_t ae_proc_wait_read_ffi(int64_t handle, int64_t which, int64_t time
     mtx_unlock(&stream->lock);
     return ready;
 #else
-    (void)handle;
-    (void)which;
-    (void)timeout_ms;
-    return -1;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0 || (which != 1 && which != 2)) return -1;
+    ae_proc_win_stream *stream = which == 2 ? &ae_proc_win_slots[index].err : &ae_proc_win_slots[index].out;
+    extern unsigned long long GetTickCount64(void);
+    const unsigned long long started = GetTickCount64();
+    AE_PROC_WIN_LOCK(stream);
+    while (stream->pos == stream->len && !stream->eof) {
+        unsigned long wait_ms = 0xFFFFFFFFu;
+        if (timeout_ms == 0) {
+            AE_PROC_WIN_UNLOCK(stream);
+            return 0;
+        }
+        if (timeout_ms > 0) {
+            const unsigned long long elapsed = GetTickCount64() - started;
+            if (elapsed >= (unsigned long long)timeout_ms) {
+                AE_PROC_WIN_UNLOCK(stream);
+                return 0;
+            }
+            wait_ms = (unsigned long)((unsigned long long)timeout_ms - elapsed);
+        }
+        if (!AE_PROC_WIN_WAIT(stream, wait_ms)) {
+            AE_PROC_WIN_UNLOCK(stream);
+            return 0;
+        }
+    }
+    AE_PROC_WIN_UNLOCK(stream);
+    return 1;
 #endif
 }
 
@@ -4326,9 +5161,21 @@ static inline int64_t ae_proc_write(int64_t handle, ae_str data, size_t line, si
     }
     return (int64_t)written;
 #else
-    (void)handle; (void)data;
-    ae_fail_at("proc_write is not implemented on Windows yet", line, column);
-    return 0;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_write on a closed handle", line, column);
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    if (!slot->stdin_fd) ae_fail_at("proc_write: the child's stdin is closed", line, column);
+    size_t written = 0;
+    while (written < (size_t)data.len) {
+        const size_t remaining = (size_t)data.len - written;
+        const unsigned long request = remaining > 0x40000000u ? 0x40000000u : (unsigned long)remaining;
+        unsigned long step = 0;
+        if (!WriteFile(slot->stdin_fd, data.ptr + written, request, &step, NULL) || step == 0) {
+            ae_fail_at("proc_write: the child's stdin is closed", line, column);
+        }
+        written += (size_t)step;
+    }
+    return (int64_t)written;
 #endif
 }
 
@@ -4342,14 +5189,32 @@ static inline int64_t ae_proc_wait(int64_t handle, size_t line, size_t column) {
         while (waitpid(slot->pid, &status, 0) < 0) {
             if (errno != EINTR) ae_fail_at("proc_wait: waitpid failed", line, column);
         }
+        (void)kill(-slot->pid, SIGKILL);
         slot->waited = 1;
         slot->status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+        if (slot->stdin_fd >= 0) {
+            close(slot->stdin_fd);
+            slot->stdin_fd = -1;
+        }
     }
     return slot->status;
 #else
-    (void)handle;
-    ae_fail_at("proc_wait is not implemented on Windows yet", line, column);
-    return 0;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) ae_fail_at("proc_wait on a closed handle", line, column);
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    if (!slot->waited) {
+        if (WaitForSingleObject(slot->process, 0xFFFFFFFFu) != 0) ae_fail_at("proc_wait: waiting failed", line, column);
+        unsigned long status = 0;
+        if (!GetExitCodeProcess(slot->process, &status)) ae_fail_at("proc_wait: exit status failed", line, column);
+        slot->waited = 1;
+        slot->status = (int)status;
+    }
+    if (slot->job) (void)TerminateJobObject(slot->job, 1);
+    if (slot->stdin_fd) {
+        CloseHandle(slot->stdin_fd);
+        slot->stdin_fd = NULL;
+    }
+    return slot->status;
 #endif
 }
 
@@ -4369,10 +5234,33 @@ static inline int64_t ae_proc_kill(int64_t handle, size_t line, size_t column) {
         slot->waited = 1;
         slot->status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
     }
+    (void)kill(-slot->pid, SIGKILL);
+    if (slot->stdin_fd >= 0) {
+        close(slot->stdin_fd);
+        slot->stdin_fd = -1;
+    }
     return slot->status;
 #else
-    (void)handle; (void)line; (void)column;
-    return 0;
+    (void)line;
+    (void)column;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) return 0;
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    if (!slot->waited) {
+        if (slot->job) (void)TerminateJobObject(slot->job, 1);
+        else (void)TerminateProcess(slot->process, 1);
+        (void)WaitForSingleObject(slot->process, 0xFFFFFFFFu);
+        unsigned long status = 0;
+        (void)GetExitCodeProcess(slot->process, &status);
+        slot->status = (int)status;
+        slot->waited = 1;
+    }
+    if (slot->job) (void)TerminateJobObject(slot->job, 1);
+    if (slot->stdin_fd) {
+        CloseHandle(slot->stdin_fd);
+        slot->stdin_fd = NULL;
+    }
+    return slot->status;
 #endif
 }
 
@@ -4390,10 +5278,27 @@ static inline int64_t ae_proc_close(int64_t handle, size_t line, size_t column) 
             if (errno != EINTR) break;
         }
     }
+    (void)kill(-slot->pid, SIGKILL);
     ae_proc_release_slot(slot);
     return 0;
 #else
-    (void)handle; (void)line; (void)column;
+    (void)line;
+    (void)column;
+    const int index = ae_proc_win_slot_of(handle);
+    if (index < 0) return 0;
+    ae_proc_win_slot *slot = &ae_proc_win_slots[index];
+    if (!slot->waited) {
+        if (slot->job) (void)TerminateJobObject(slot->job, 1);
+        else (void)TerminateProcess(slot->process, 1);
+        (void)WaitForSingleObject(slot->process, 0xFFFFFFFFu);
+        unsigned long status = 0;
+        (void)GetExitCodeProcess(slot->process, &status);
+        slot->status = (int)status;
+        slot->waited = 1;
+    } else if (slot->job) {
+        (void)TerminateJobObject(slot->job, 1);
+    }
+    ae_proc_win_release(slot);
     return 0;
 #endif
 }
@@ -4425,6 +5330,7 @@ extern int CloseHandle(void *handle);
 
 typedef struct ae_lock_slot {
     int used;
+    uint64_t generation;
     int64_t fd;
 } ae_lock_slot;
 
@@ -4435,80 +5341,145 @@ typedef struct ae_lock_slot {
 #define AE_LOCK_UNUSED
 #endif
 static ae_lock_slot ae_lock_slots[AE_LOCK_MAX_SLOTS] AE_LOCK_UNUSED;
+static atomic_flag ae_lock_table_flag AE_LOCK_UNUSED = ATOMIC_FLAG_INIT;
+
+static inline void ae_lock_table_acquire(void) {
+    while (atomic_flag_test_and_set_explicit(&ae_lock_table_flag, memory_order_acquire)) {}
+}
+
+static inline void ae_lock_table_release(void) {
+    atomic_flag_clear_explicit(&ae_lock_table_flag, memory_order_release);
+}
+
+static inline int ae_lock_reserve(uint64_t *generation) {
+    ae_lock_table_acquire();
+    int found = -1;
+    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
+        if (ae_lock_slots[i].used == 0) {
+            found = i;
+            ae_lock_slots[i].used = 2;
+            ae_lock_slots[i].generation += 1u;
+            ae_lock_slots[i].fd = 0;
+            *generation = ae_lock_slots[i].generation;
+            break;
+        }
+    }
+    ae_lock_table_release();
+    return found;
+}
+
+static inline void ae_lock_abort_reservation(int index) {
+    ae_lock_table_acquire();
+    ae_lock_slots[index].used = 0;
+    ae_lock_slots[index].fd = 0;
+    ae_lock_table_release();
+}
+
+static inline int64_t ae_lock_commit(int index, uint64_t generation, int64_t fd) {
+    ae_lock_table_acquire();
+    ae_lock_slots[index].used = 1;
+    ae_lock_slots[index].fd = fd;
+    ae_lock_table_release();
+    return (int64_t)((generation << 16) | (uint64_t)(index + 1));
+}
 
 static inline int64_t ae_lock_file(ae_str path, int64_t exclusive, int64_t wait, size_t line, size_t column) {
     (void)line;
     (void)column;
+    uint64_t generation = 0;
+    const int index = ae_lock_reserve(&generation);
+    if (index < 0) return -3;
 #ifndef _WIN32
-    int index = -1;
-    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
-        if (!ae_lock_slots[i].used) { index = i; break; }
-    }
-    if (index < 0) return 0;
     char *narrow = (char *)ae_alloc_try((size_t)path.len + 1u);
-    if (!narrow) return 0;
+    if (!narrow) {
+        ae_lock_abort_reservation(index);
+        return -1;
+    }
     memcpy(narrow, path.ptr, (size_t)path.len);
     narrow[path.len] = 0;
-    const int fd = open(narrow, O_RDWR | O_CREAT, 0666);
+    const int fd = exclusive != 0
+        ? open(narrow, O_RDWR | O_CREAT, 0666)
+        : open(narrow, O_RDONLY);
     free(narrow);
-    if (fd < 0) return 0;
+    if (fd < 0) {
+        ae_lock_abort_reservation(index);
+        return -1;
+    }
     int operation = exclusive != 0 ? LOCK_EX : LOCK_SH;
     if (wait == 0) operation |= LOCK_NB;
-    if (flock(fd, operation) != 0) {
+    int locked = -1;
+    do {
+        locked = flock(fd, operation);
+    } while (locked != 0 && errno == EINTR);
+    if (locked != 0) {
+        const int failure = errno;
         close(fd);
-        return 0;
+        ae_lock_abort_reservation(index);
+        return wait == 0 && (failure == EWOULDBLOCK || failure == EAGAIN) ? -2 : -1;
     }
-    ae_lock_slots[index].used = 1;
-    ae_lock_slots[index].fd = fd;
-    return (int64_t)(index + 1);
+    return ae_lock_commit(index, generation, fd);
 #else
+    extern unsigned long GetLastError(void);
     wchar_t *wide = ae_path_wide(path);
-    if (!wide) return 0;
-    // GENERIC_READ|GENERIC_WRITE, share read/write, OPEN_ALWAYS.
-    void *handle = CreateFileW(wide, 0xC0000000ul, 0x3ul, NULL, 4ul, 0ul, NULL);
+    if (!wide) {
+        ae_lock_abort_reservation(index);
+        return -1;
+    }
+    const unsigned long access = exclusive != 0 ? 0xC0000000ul : 0x80000000ul;
+    const unsigned long disposition = exclusive != 0 ? 4ul : 3ul;
+    void *handle = CreateFileW(wide, access, 0x3ul, NULL, disposition, 0ul, NULL);
     free(wide);
-    if (handle == (void *)-1) return 0;
+    if (handle == (void *)-1) {
+        ae_lock_abort_reservation(index);
+        return -1;
+    }
     ae_lock_overlapped overlapped;
     memset(&overlapped, 0, sizeof overlapped);
     unsigned long flags = 0;
     if (exclusive != 0) flags |= 0x2ul; // LOCKFILE_EXCLUSIVE_LOCK
     if (wait == 0) flags |= 0x1ul;      // LOCKFILE_FAIL_IMMEDIATELY
     if (!LockFileEx(handle, flags, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped)) {
+        const unsigned long failure = GetLastError();
         CloseHandle(handle);
-        return 0;
+        ae_lock_abort_reservation(index);
+        return wait == 0 && failure == 33ul ? -2 : -1;
     }
-    for (int i = 0; i < AE_LOCK_MAX_SLOTS; i++) {
-        if (!ae_lock_slots[i].used) {
-            ae_lock_slots[i].used = 1;
-            ae_lock_slots[i].fd = (int64_t)(intptr_t)handle;
-            return (int64_t)(i + 1);
-        }
-    }
-    UnlockFileEx(handle, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
-    CloseHandle(handle);
-    return 0;
+    return ae_lock_commit(index, generation, (int64_t)(intptr_t)handle);
 #endif
 }
 
 static inline int64_t ae_unlock_file(int64_t handle, size_t line, size_t column) {
     (void)line;
     (void)column;
-    if (handle < 1 || handle > AE_LOCK_MAX_SLOTS) return 0;
-    ae_lock_slot *slot = &ae_lock_slots[handle - 1];
-    if (!slot->used) return 0;
+    if (handle <= 0) return 0;
+    const uint64_t raw = (uint64_t)handle;
+    const int index = (int)(raw & 0xFFFFu) - 1;
+    if (index < 0 || index >= AE_LOCK_MAX_SLOTS) return 0;
+    const uint64_t generation = raw >> 16;
+    ae_lock_table_acquire();
+    ae_lock_slot *slot = &ae_lock_slots[index];
+    if (slot->used != 1 || slot->generation != generation) {
+        ae_lock_table_release();
+        return 0;
+    }
+    slot->used = 2;
+    const int64_t fd = slot->fd;
+    slot->fd = 0;
+    ae_lock_table_release();
 #ifndef _WIN32
-    const int fd = (int)slot->fd;
-    (void)flock(fd, LOCK_UN);
-    close(fd);
+    (void)flock((int)fd, LOCK_UN);
+    close((int)fd);
 #else
-    void *handle_ptr = (void *)(intptr_t)slot->fd;
+    void *handle_ptr = (void *)(intptr_t)fd;
     ae_lock_overlapped overlapped;
     memset(&overlapped, 0, sizeof overlapped);
     (void)UnlockFileEx(handle_ptr, 0, 0xFFFFFFFFul, 0xFFFFFFFFul, &overlapped);
     CloseHandle(handle_ptr);
 #endif
+    ae_lock_table_acquire();
     slot->used = 0;
     slot->fd = 0;
+    ae_lock_table_release();
     return 1;
 }
 
@@ -5445,8 +6416,8 @@ extern int SetHandleInformation(void *object, unsigned long mask, unsigned long 
 extern void *GetStdHandle(unsigned long which);
 extern int CreateProcessW(wchar_t *application, wchar_t *command, void *process_attributes,
                           void *thread_attributes, int inherit_handles, unsigned long flags,
-                          void *environment, wchar_t *directory, ae_startup_info *startup,
-                          ae_process_info *info);
+                          void *environment, wchar_t *directory, void *startup,
+                          void *info);
 extern int ReadFile(void *file, void *buffer, unsigned long bytes, unsigned long *read, void *overlapped);
 extern int GetExitCodeProcess(void *process, unsigned long *code);
 extern unsigned long GetLastError(void);
@@ -5756,8 +6727,8 @@ static int ae_backtrace_requested(void) {
 
 static void ae_backtrace_capture(void **frames, unsigned short *count) {
 #ifdef _WIN32
-    extern unsigned short __stdcall CaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
-    *count = CaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
+    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    *count = RtlCaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
 #else
     const int got = backtrace(frames, AE_BACKTRACE_FRAMES);
     *count = got < 0 ? 0 : (unsigned short)got;
@@ -5933,33 +6904,109 @@ static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
     exit(1);
 }
 
-// Shared boxes: a process-lifetime allocation behind a copy-semantics handle.
-// Copying the handle into another thread shares the box; nothing frees it.
+// Shared boxes: copy-semantics handles share one allocation for the process
+// lifetime; the registry releases them at exit instead of leaking permanently.
+#define AE_SHARED_UNUSED AE_LOCK_UNUSED
 typedef struct { void *box; } ae_shared;
+static void **ae_shared_registry AE_SHARED_UNUSED = NULL;
+static int ae_shared_registry_len AE_SHARED_UNUSED = 0;
+static int ae_shared_registry_cap AE_SHARED_UNUSED = 0;
+static int ae_shared_cleanup_installed AE_SHARED_UNUSED = 0;
+static atomic_flag ae_shared_registry_lock AE_SHARED_UNUSED = ATOMIC_FLAG_INIT;
+static void ae_shared_cleanup(void) {
+    for (int i = 0; i < ae_shared_registry_len; i++) free(ae_shared_registry[i]);
+    free(ae_shared_registry);
+    ae_shared_registry = NULL;
+    ae_shared_registry_len = 0;
+    ae_shared_registry_cap = 0;
+}
+static void ae_shared_register(void *box) {
+    while (atomic_flag_test_and_set_explicit(&ae_shared_registry_lock, memory_order_acquire)) {}
+    if (ae_shared_registry_len == ae_shared_registry_cap) {
+        const int capacity = ae_shared_registry_cap == 0 ? 64 : ae_shared_registry_cap * 2;
+        void **grown = (void **)realloc(ae_shared_registry, (size_t)capacity * sizeof(void *));
+        if (!grown) {
+            atomic_flag_clear_explicit(&ae_shared_registry_lock, memory_order_release);
+            ae_trap("out of memory");
+        }
+        ae_shared_registry = grown;
+        ae_shared_registry_cap = capacity;
+    }
+    ae_shared_registry[ae_shared_registry_len++] = box;
+    if (!ae_shared_cleanup_installed) {
+        ae_shared_cleanup_installed = 1;
+        atexit(ae_shared_cleanup);
+    }
+    atomic_flag_clear_explicit(&ae_shared_registry_lock, memory_order_release);
+}
 static inline ae_shared ae_shared_new(const void *value, size_t size) {
     void *box = malloc(size > 0 ? size : 1);
     if (!box) ae_trap("out of memory");
     if (size > 0) memcpy(box, value, size);
+    ae_shared_register(box);
     ae_shared handle = { box };
     return handle;
 }
 
 // Mutexes and guards: one process-lifetime OS mutex behind a copy-semantics
 // handle; mutex_lock returns an owned guard whose release unlocks it.
+static void **ae_mutex_registry AE_LOCK_UNUSED = NULL;
+static int ae_mutex_registry_len AE_LOCK_UNUSED = 0;
+static int ae_mutex_registry_cap AE_LOCK_UNUSED = 0;
+static int ae_mutex_cleanup_installed AE_LOCK_UNUSED = 0;
+static atomic_flag ae_mutex_registry_lock AE_LOCK_UNUSED = ATOMIC_FLAG_INIT;
+static void ae_mutex_cleanup(void) {
+    for (int i = 0; i < ae_mutex_registry_len; i++) {
+#ifdef _WIN32
+        extern int CloseHandle(void *handle);
+        (void)CloseHandle(ae_mutex_registry[i]);
+#else
+        mtx_destroy((mtx_t *)ae_mutex_registry[i]);
+        free(ae_mutex_registry[i]);
+#endif
+    }
+    free(ae_mutex_registry);
+    ae_mutex_registry = NULL;
+    ae_mutex_registry_len = 0;
+    ae_mutex_registry_cap = 0;
+}
+static void ae_mutex_register(void *lock) {
+    while (atomic_flag_test_and_set_explicit(&ae_mutex_registry_lock, memory_order_acquire)) {}
+    if (ae_mutex_registry_len == ae_mutex_registry_cap) {
+        const int capacity = ae_mutex_registry_cap == 0 ? 32 : ae_mutex_registry_cap * 2;
+        void **grown = (void **)realloc(ae_mutex_registry, (size_t)capacity * sizeof(void *));
+        if (!grown) {
+            atomic_flag_clear_explicit(&ae_mutex_registry_lock, memory_order_release);
+            ae_trap("out of memory");
+        }
+        ae_mutex_registry = grown;
+        ae_mutex_registry_cap = capacity;
+    }
+    ae_mutex_registry[ae_mutex_registry_len++] = lock;
+    if (!ae_mutex_cleanup_installed) {
+        ae_mutex_cleanup_installed = 1;
+        atexit(ae_mutex_cleanup);
+    }
+    atomic_flag_clear_explicit(&ae_mutex_registry_lock, memory_order_release);
+}
 // unit: ae_mutex ae_guard ae_mutex_new ae_mutex_lock ae_mutex_unlock
 #ifdef _WIN32
 struct _SECURITY_ATTRIBUTES;
 extern void *CreateMutexA(struct _SECURITY_ATTRIBUTES *attributes, int initial_owner, const char *name);
 extern unsigned long WaitForSingleObject(void *handle, unsigned long milliseconds);
 extern int ReleaseMutex(void *handle);
+extern int CloseHandle(void *handle);
 typedef struct { void *lock; } ae_mutex;
 typedef struct { void *lock; } ae_guard;
 static inline ae_mutex ae_mutex_new(void) {
     void *handle = CreateMutexA(NULL, 0, NULL);
     if (!handle) ae_trap("mutex_new failed");
+    ae_mutex_register(handle);
     ae_mutex value = { handle };
     return value;
 }
+static inline ae_mutex ae_mutex_copy(ae_mutex m) { return m; }
+static inline void ae_mutex_release(ae_mutex m) { (void)m; }
 static inline ae_guard ae_mutex_lock(ae_mutex m) {
     WaitForSingleObject(m.lock, 0xFFFFFFFFu);
     ae_guard value = { m.lock };
@@ -5977,9 +7024,12 @@ typedef struct { mtx_t *lock; } ae_guard;
 static inline ae_mutex ae_mutex_new(void) {
     mtx_t *lock = (mtx_t *)malloc(sizeof(mtx_t));
     if (!lock || mtx_init(lock, mtx_plain) != thrd_success) ae_trap("mutex_new failed");
+    ae_mutex_register(lock);
     ae_mutex value = { lock };
     return value;
 }
+static inline ae_mutex ae_mutex_copy(ae_mutex m) { return m; }
+static inline void ae_mutex_release(ae_mutex m) { (void)m; }
 static inline ae_guard ae_mutex_lock(ae_mutex m) {
     mtx_lock(m.lock);
     ae_guard value = { m.lock };
@@ -6036,6 +7086,42 @@ typedef struct {
     int closed;
 } ae_chan_state;
 typedef struct { ae_chan_state *state; } ae_chan;
+#ifdef _WIN32
+static void *ae_select_lock_storage AE_LOCK_UNUSED = NULL;
+static void *ae_select_cv_storage AE_LOCK_UNUSED = NULL;
+#else
+static pthread_mutex_t ae_select_lock AE_LOCK_UNUSED = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t ae_select_cv AE_LOCK_UNUSED = PTHREAD_COND_INITIALIZER;
+#endif
+static _Atomic unsigned long long ae_select_generation AE_LOCK_UNUSED = 0;
+static _Atomic int ae_select_initialized AE_LOCK_UNUSED = 0;
+static void ae_select_initialize(void) {
+    int expected = 0;
+    if (!atomic_compare_exchange_strong_explicit(
+            &ae_select_initialized, &expected, 1, memory_order_acq_rel, memory_order_acquire)) {
+        while (atomic_load_explicit(&ae_select_initialized, memory_order_acquire) != 2) {}
+        return;
+    }
+#ifdef _WIN32
+    InitializeSRWLock((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+    InitializeConditionVariable((struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage);
+#endif
+    atomic_store_explicit(&ae_select_initialized, 2, memory_order_release);
+}
+static void ae_chan_select_wake_all(void) {
+    ae_select_initialize();
+#ifdef _WIN32
+    AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+    atomic_fetch_add_explicit(&ae_select_generation, 1u, memory_order_release);
+    WakeAllConditionVariable((struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage);
+    ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+#else
+    pthread_mutex_lock(&ae_select_lock);
+    atomic_fetch_add_explicit(&ae_select_generation, 1u, memory_order_release);
+    pthread_cond_broadcast(&ae_select_cv);
+    pthread_mutex_unlock(&ae_select_lock);
+#endif
+}
 // unit: -
 static inline ae_chan ae_chan_new(int64_t cap) {
     if (cap < 0) ae_trap("chan_new capacity must be non-negative");
@@ -6081,6 +7167,7 @@ static inline bool ae_chan_send(ae_chan ch, int64_t value) {
             s->slot = value;
             s->has_slot = 1;
             _AE_CHAN_WAKE(not_empty, s);
+            ae_chan_select_wake_all();
             while (!s->closed && s->has_slot) _AE_CHAN_WAIT(not_full, s);
             if (!s->has_slot) {
                 ok = true;
@@ -6097,6 +7184,7 @@ static inline bool ae_chan_send(ae_chan ch, int64_t value) {
             s->count += 1;
             ok = true;
             _AE_CHAN_WAKE(not_empty, s);
+            ae_chan_select_wake_all();
         }
     }
     _AE_CHAN_UNLOCK(s);
@@ -6131,6 +7219,7 @@ static inline void ae_chan_close(ae_chan ch) {
     s->closed = 1;
     _AE_CHAN_WAKE_ALL(not_full, s);
     _AE_CHAN_WAKE_ALL(not_empty, s);
+    ae_chan_select_wake_all();
     _AE_CHAN_UNLOCK(s);
 }
 static inline bool ae_chan_try_send(ae_chan ch, int64_t value) {
@@ -6143,6 +7232,7 @@ static inline bool ae_chan_try_send(ae_chan ch, int64_t value) {
         s->count += 1;
         ok = true;
         _AE_CHAN_WAKE(not_empty, s);
+        ae_chan_select_wake_all();
     }
     _AE_CHAN_UNLOCK(s);
     return ok;
@@ -6162,18 +7252,36 @@ static inline bool ae_chan_is_closed(ae_chan ch) {
     return closed;
 }
 static inline int64_t ae_chan_select(ae_chan ch1, ae_chan ch2) {
+    ae_select_initialize();
     for (;;) {
+#ifdef _WIN32
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+        unsigned long long generation = atomic_load_explicit(&ae_select_generation, memory_order_acquire);
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+#else
+        pthread_mutex_lock(&ae_select_lock);
+        unsigned long long generation = atomic_load_explicit(&ae_select_generation, memory_order_acquire);
+        pthread_mutex_unlock(&ae_select_lock);
+#endif
         if (ae_chan_is_closed(ch1)) return 0;
         if (ae_chan_is_closed(ch2)) return 1;
         if (ae_chan_is_ready(ch1)) return 0;
         if (ae_chan_is_ready(ch2)) return 1;
 #ifdef _WIN32
-        Sleep(1);
+        AcquireSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
+        while (atomic_load_explicit(&ae_select_generation, memory_order_acquire) == generation) {
+            (void)SleepConditionVariableSRW(
+                (struct _RTL_CONDITION_VARIABLE *)&ae_select_cv_storage,
+                (struct _RTL_SRWLOCK *)&ae_select_lock_storage,
+                0xFFFFFFFFu, 0);
+        }
+        ReleaseSRWLockExclusive((struct _RTL_SRWLOCK *)&ae_select_lock_storage);
 #else
-        struct timespec ts;
-        ts.tv_sec = 0;
-        ts.tv_nsec = 1000000;
-        thrd_sleep(&ts, NULL);
+        pthread_mutex_lock(&ae_select_lock);
+        while (atomic_load_explicit(&ae_select_generation, memory_order_acquire) == generation) {
+            pthread_cond_wait(&ae_select_cv, &ae_select_lock);
+        }
+        pthread_mutex_unlock(&ae_select_lock);
 #endif
     }
 }

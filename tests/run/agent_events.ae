@@ -4,7 +4,8 @@ use "std/core/json_value.ae";
 fn main() {
     var bus = event_bus_new();
     let s1 = event_bus_emit(&mut bus, "turn_start", "turn=1");
-    let s2 = event_bus_emit(&mut bus, "tool_call", "bash");
+    let tricky = "bash\t\"quoted\"\nnext";
+    let s2 = event_bus_emit(&mut bus, "tool_call", tricky);
     let s3 = event_bus_emit(&mut bus, "tool_call", "edit");
     let s4 = event_bus_emit(&mut bus, "turn_end", "ok");
 
@@ -18,6 +19,7 @@ fn main() {
     let doc = json_parse(rows[1]);
     print(doc.ok);
     print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "tool_call");
-    print(json_text(&doc, json_member(&doc, doc.root, "payload")) == "bash");
+    print(json_text(&doc, json_member(&doc, doc.root, "payload")) == tricky);
+    print(json_kind(&doc, json_member(&doc, doc.root, "ts_ms")) == 2);
     print("AGENT_EVENTS_OK");
 }

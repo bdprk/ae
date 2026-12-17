@@ -8,6 +8,8 @@
 // or an empty string on timeout and end of input; `term_key_name` maps the
 // common ones to stable names.
 
+use "./term_event.ae";
+
 pub struct RawGuard {
     active: bool,
 }
@@ -34,37 +36,24 @@ pub fn term_key(timeout_ms: i64) -> string {
 #[stable]
 pub fn term_key_name(raw: &string) -> string {
     if len(raw) == 0 { return "none"; }
-    let bytes_read = bytes(raw);
-    let first = bytes_read[0];
-    if first == 27 {
-        if len(raw) == 1 { return "esc"; }
-        if len(raw) >= 3 && bytes_read[1] == 91 {
-            let code = bytes_read[2];
-            if code == 65 { return "up"; }
-            if code == 66 { return "down"; }
-            if code == 67 { return "right"; }
-            if code == 68 { return "left"; }
-            if code == 72 { return "home"; }
-            if code == 70 { return "end"; }
-            if code == 90 { return "shift-tab"; }
-            if code == 51 && len(raw) >= 4 && bytes_read[3] == 126 { return "delete"; }
-            if code == 50 && len(raw) >= 6 && bytes_read[3] == 48 && bytes_read[4] == 48 && bytes_read[5] == 126 { return "paste-begin"; }
-            if code == 50 && len(raw) >= 6 && bytes_read[3] == 48 && bytes_read[4] == 49 && bytes_read[5] == 126 { return "paste-end"; }
-        }
-        if len(raw) >= 3 && bytes_read[1] == 79 {
-            let code = bytes_read[2];
-            if code == 72 { return "home"; }
-            if code == 70 { return "end"; }
-        }
-        return "escape";
+    let event = term_key_event(raw);
+    var name = key_event_key(&event);
+    if name == "paste-start" { return "paste-begin"; }
+    if name == "paste-end" { return "paste-end"; }
+    if name == "none" { return "none"; }
+    if key_event_shift(&event) && name != "shift-tab" {
+        let renamed = "shift-" + slice(name, 0, len(name));
+        name = renamed;
     }
-    if first == 13 || first == 10 { return "enter"; }
-    if first == 9 { return "tab"; }
-    if first == 127 || first == 8 { return "backspace"; }
-    if first == 3 { return "ctrl-c"; }
-    if first == 4 { return "ctrl-d"; }
-    if first == 26 { return "ctrl-z"; }
-    return slice(raw, 0, len(raw));
+    if key_event_alt(&event) {
+        let renamed = "alt-" + slice(name, 0, len(name));
+        name = renamed;
+    }
+    if key_event_ctrl(&event) {
+        let renamed = "ctrl-" + slice(name, 0, len(name));
+        name = renamed;
+    }
+    return name;
 }
 
 /// Read a bracketed paste (ESC[200~ ... ESC[201~) as one text. The caller has
@@ -72,32 +61,44 @@ pub fn term_key_name(raw: &string) -> string {
 /// a single key. A marker may share its read with pasted text.
 #[stable]
 pub fn term_paste(timeout_ms: i64) -> string {
-    let marker_begin = to_string(27 as u32 as char) + "[200~";
-    let marker_end = to_string(27 as u32 as char) + "[201~";
+    var stream = term_key_stream_new();
     var text = "";
     var started = false;
+    var pending_raw = "";
     while true {
         let raw = term_read_key(timeout_ms);
-        if len(raw) == 0 { break; }
-        var chunk = slice(raw, 0, len(raw));
-        if !started {
-            if chunk == marker_begin {
-                started = true;
-                continue;
+        if len(raw) == 0 {
+            let flushed = term_key_stream_flush(&mut stream);
+            if !started && len(flushed) > 0 {
+                if len(pending_raw) > 0 { return pending_raw; }
+                let tail = key_event_text(&flushed[0]);
+                if len(tail) > 0 { return tail; }
+                return key_event_key(&flushed[0]);
             }
-            if len(chunk) > len(marker_begin) && slice(chunk, 0, len(marker_begin)) == marker_begin {
-                started = true;
-                chunk = slice(chunk, len(marker_begin), len(chunk));
-            } else {
-                text += slice(chunk, 0, len(chunk));
-                break;
-            }
-        }
-        if len(chunk) >= len(marker_end) && slice(chunk, len(chunk) - len(marker_end), len(chunk)) == marker_end {
-            text += slice(chunk, 0, len(chunk) - len(marker_end));
             break;
         }
-        text += slice(chunk, 0, len(chunk));
+        let events = term_key_stream_feed(&mut stream, raw);
+        if len(events) == 0 {
+            pending_raw += slice(raw, 0, len(raw));
+            continue;
+        }
+        pending_raw = "";
+        var at = 0;
+        while at < len(events) {
+            let event = events[at];
+            let key = key_event_key(&event);
+            if key == "paste-start" {
+                started = true;
+            } else if key == "paste" {
+                text += key_event_text(&event);
+                return text;
+            } else if !started {
+                let part = key_event_text(&event);
+                if len(part) > 0 { return part; }
+                return slice(raw, 0, len(raw));
+            }
+            at = at + 1;
+        }
     }
     return text;
 }

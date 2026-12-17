@@ -3,11 +3,13 @@
 //
 // `term_key_event` normalizes CSI/SS3 sequences, control bytes and Alt
 // prefixes into one shape with stable key names and modifier flags.
-// `KeyStream` tracks bracketed-paste state across reads, and
+// `KeyStream` tracks incomplete escapes, UTF-8 sequences and bracketed-paste
+// state across reads, and
 // `TermResizeWatch` reports dimension changes without requiring the caller to
 // remember the previous size.
 
 use "./base64.ae";
+use "../core/utf8.ae";
 
 pub struct KeyEvent {
     key: string,
@@ -25,6 +27,8 @@ pub struct KeyStream {
     pasting: bool,
     paste_text: string,
     paste_overflow: bool,
+    paste_tail: string,
+    pending: string,
 }
 
 pub struct TermResizeWatch {
@@ -47,19 +51,17 @@ fn key_event(key: &string, text: &string, kind: &string, ctrl: bool, alt: bool, 
     };
 }
 
-fn mouse_event(button: i64, x: i64, y: i64, release: bool) -> KeyEvent {
-    var key = "mouse";
-    if release { key = "mouse-release"; }
+fn copy_key_event(event: &KeyEvent) -> KeyEvent {
     return KeyEvent {
-        key: key,
-        text: "",
-        kind: "mouse",
-        ctrl: false,
-        alt: false,
-        shift: false,
-        button: button,
-        x: x,
-        y: y,
+        key: slice(event.key, 0, len(event.key)),
+        text: slice(event.text, 0, len(event.text)),
+        kind: slice(event.kind, 0, len(event.kind)),
+        ctrl: event.ctrl,
+        alt: event.alt,
+        shift: event.shift,
+        button: event.button,
+        x: event.x,
+        y: event.y,
     };
 }
 
@@ -69,6 +71,56 @@ fn modifier_flags(encoded: i64, event: &mut KeyEvent) -> () {
     event.shift = bits % 2 == 1;
     event.alt = (bits / 2) % 2 == 1;
     event.ctrl = (bits / 4) % 2 == 1;
+}
+
+fn control_key_event(code: i64, alt: bool) -> KeyEvent {
+    if code == 13 || code == 10 { return key_event("enter", "", "press", false, alt, false); }
+    if code == 9 { return key_event("tab", "", "press", false, alt, false); }
+    if code == 127 || code == 8 { return key_event("backspace", "", "press", false, alt, false); }
+    if code == 0 { return key_event("space", " ", "press", true, alt, false); }
+    if code == 28 { return key_event("\\", "", "press", true, alt, false); }
+    if code == 29 { return key_event("]", "", "press", true, alt, false); }
+    if code == 30 { return key_event("^", "", "press", true, alt, false); }
+    if code == 31 { return key_event("_", "", "press", true, alt, false); }
+    if code > 0 && code < 27 {
+        let letter = to_string((96 + code) as u32 as char);
+        return key_event(letter, "", "press", true, alt, false);
+    }
+    return key_event("ctrl-" + to_string(code), "", "press", true, alt, false);
+}
+
+fn csi_tilde_key(number: i64) -> string {
+    if number == 1 || number == 7 { return "home"; }
+    if number == 4 || number == 8 { return "end"; }
+    if number == 2 { return "insert"; }
+    if number == 3 { return "delete"; }
+    if number == 5 { return "page-up"; }
+    if number == 6 { return "page-down"; }
+    if number == 11 { return "f1"; }
+    if number == 12 { return "f2"; }
+    if number == 13 { return "f3"; }
+    if number == 14 { return "f4"; }
+    if number == 15 { return "f5"; }
+    if number == 17 { return "f6"; }
+    if number == 18 { return "f7"; }
+    if number == 19 { return "f8"; }
+    if number == 20 { return "f9"; }
+    if number == 21 { return "f10"; }
+    if number == 23 { return "f11"; }
+    if number == 24 { return "f12"; }
+    if number == 25 { return "f13"; }
+    if number == 26 { return "f14"; }
+    if number == 28 { return "f15"; }
+    if number == 29 { return "f16"; }
+    if number == 31 { return "f17"; }
+    if number == 32 { return "f18"; }
+    if number == 33 { return "f19"; }
+    if number == 34 { return "f20"; }
+    if number == 42 { return "f21"; }
+    if number == 43 { return "f22"; }
+    if number == 44 { return "f23"; }
+    if number == 45 { return "f24"; }
+    return "";
 }
 
 fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
@@ -89,6 +141,10 @@ fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
     if final == "D" { event.key = "left"; return true; }
     if final == "H" { event.key = "home"; return true; }
     if final == "F" { event.key = "end"; return true; }
+    if final == "P" { event.key = "f1"; return true; }
+    if final == "Q" { event.key = "f2"; return true; }
+    if final == "R" { event.key = "f3"; return true; }
+    if final == "S" { event.key = "f4"; return true; }
     if final == "Z" {
         event.key = "tab";
         event.shift = true;
@@ -97,30 +153,43 @@ fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
     if final != "~" { return false; }
     match parse_int(code) {
         IntResult::Ok(number) => {
-            if number == 2 {
-                event.key = "insert";
-                return true;
-            }
-            if number == 3 {
-                event.key = "delete";
-                return true;
-            }
-            if number == 5 {
-                event.key = "page-up";
-                return true;
-            }
-            if number == 6 {
-                event.key = "page-down";
-                return true;
-            }
-            if number >= 15 && number <= 24 {
-                event.key = "f" + to_string(number - 10);
+            let key = csi_tilde_key(number);
+            if len(key) > 0 {
+                event.key = key;
                 return true;
             }
         }
         IntResult::Err(_) => {}
     }
     return false;
+}
+
+fn mouse_flags(encoded: i64, released: bool, event: &mut KeyEvent) -> () {
+    event.kind = "mouse";
+    event.ctrl = (encoded % 32) / 16 == 1;
+    event.alt = (encoded % 16) / 8 == 1;
+    event.shift = (encoded % 8) / 4 == 1;
+    let wheel = (encoded / 64) % 2 == 1;
+    let motion = (encoded / 32) % 2 == 1;
+    let low = encoded % 4;
+    if wheel {
+        if low == 0 { event.key = "wheel-up"; }
+        else if low == 1 { event.key = "wheel-down"; }
+        else if low == 2 { event.key = "wheel-left"; }
+        else { event.key = "wheel-right"; }
+        event.button = low;
+        return;
+    }
+    var button = low;
+    if (encoded / 128) % 2 == 1 { button = 8 + low; }
+    event.button = button;
+    if released || low == 3 {
+        event.key = "mouse-release";
+    } else if motion {
+        event.key = "mouse-drag";
+    } else {
+        event.key = "mouse";
+    }
 }
 
 fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> bool {
@@ -132,13 +201,7 @@ fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> boo
                 IntResult::Ok(x) => {
                     match parse_int(fields[2]) {
                         IntResult::Ok(y) => {
-                            if final == "m" {
-                                event.key = "mouse-release";
-                            } else {
-                                event.key = "mouse";
-                            }
-                            event.kind = "mouse";
-                            event.button = button;
+                            mouse_flags(button, final == "m", event);
                             event.x = x;
                             event.y = y;
                             return true;
@@ -153,62 +216,77 @@ fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> boo
     }
 }
 
+fn parse_x10_mouse(sequence: &string, event: &mut KeyEvent) -> bool {
+    let raw = bytes(sequence);
+    if len(raw) != 6 { return false; }
+    let encoded = raw[3] - 32;
+    if encoded < 0 { return false; }
+    mouse_flags(encoded, (encoded % 4) == 3, event);
+    event.x = raw[4] - 32;
+    event.y = raw[5] - 32;
+    return true;
+}
+
+fn sequence_final_at(buffer: &string, start: i64) -> i64 {
+    let raw = bytes(buffer);
+    var at = start;
+    while at < len(raw) {
+        let byte = raw[at];
+        if byte >= 64 && byte <= 126 { return at; }
+        if byte >= 32 && byte <= 63 {
+            at = at + 1;
+            continue;
+        }
+        return -2;
+    }
+    return -1;
+}
+
+fn complete_utf8_end(raw: &vec, start: i64, end: i64) -> i64 {
+    var at = start;
+    while at < end {
+        let width = utf8_sequence_length(raw[at]);
+        if width <= 1 {
+            at = at + 1;
+            continue;
+        }
+        if at + width > end { return at; }
+        at = at + width;
+    }
+    return end;
+}
+
+fn ss3_key(params: &string, final: &string, event: &mut KeyEvent) -> bool {
+    if contains(params, ";") {
+        return csi_key(final, params, event);
+    }
+    if len(params) == 1 {
+        match parse_int(params) {
+            IntResult::Ok(modifier) => {
+                if modifier >= 2 && modifier <= 8 {
+                    let known = csi_key(final, "", event);
+                    if known { modifier_flags(modifier, event); }
+                    return known;
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+    }
+    return csi_key(final, params, event);
+}
+
 /// Normalize one raw terminal read into a `KeyEvent`.
 #[stable]
 pub fn term_key_event(raw: &string) -> KeyEvent {
     if len(raw) == 0 {
         return key_event("none", "", "none", false, false, false);
     }
-    let raw_bytes = bytes(raw);
-    let first = raw_bytes[0];
-    let begin = to_string(27 as u32 as char) + "[200~";
-    let end = to_string(27 as u32 as char) + "[201~";
-    if raw == begin { return key_event("paste-start", "", "paste", false, false, false); }
-    if raw == end { return key_event("paste-end", "", "paste", false, false, false); }
-    if first == 27 {
-        if len(raw) == 1 { return key_event("esc", "", "press", false, false, false); }
-        if raw_bytes[1] == 91 {
-            var event = key_event("escape", "", "press", false, false, false);
-            if len(raw) >= 3 {
-                let final = slice(raw, len(raw) - 1, len(raw));
-                let params = slice(raw, 2, len(raw) - 1);
-                if len(params) > 0 && slice(params, 0, 1) == "<" {
-                    if parse_sgr_mouse(slice(params, 1, len(params)), final, &mut event) {
-                        return event;
-                    }
-                }
-                if csi_key(final, params, &mut event) {
-                    return event;
-                }
-            }
-            return event;
-        }
-        if raw_bytes[1] == 79 && len(raw) >= 3 {
-            let final = slice(raw, 2, 3);
-            var event = key_event("escape", "", "press", false, false, false);
-            if final == "A" { event.key = "up"; return event; }
-            if final == "B" { event.key = "down"; return event; }
-            if final == "C" { event.key = "right"; return event; }
-            if final == "D" { event.key = "left"; return event; }
-            if final == "H" { event.key = "home"; return event; }
-            if final == "F" { event.key = "end"; return event; }
-            return event;
-        }
-        return key_event(slice(raw, 1, len(raw)), slice(raw, 1, len(raw)), "press", false, true, false);
-    }
-    if first == 13 || first == 10 { return key_event("enter", "", "press", false, false, false); }
-    if first == 9 { return key_event("tab", "", "press", false, false, false); }
-    if first == 127 || first == 8 { return key_event("backspace", "", "press", false, false, false); }
-    if first == 0 { return key_event("space", " ", "press", true, false, false); }
-    if first == 28 { return key_event("\\", "", "press", true, false, false); }
-    if first == 29 { return key_event("]", "", "press", true, false, false); }
-    if first == 30 { return key_event("^", "", "press", true, false, false); }
-    if first == 31 { return key_event("_", "", "press", true, false, false); }
-    if first > 0 && first < 27 {
-        let letter = to_string((96 + first) as u32 as char);
-        return key_event(letter, "", "press", true, false, false);
-    }
-    return key_event(slice(raw, 0, len(raw)), slice(raw, 0, len(raw)), "text", false, false, false);
+    var stream = term_key_stream_new();
+    let events = term_key_stream_feed(&mut stream, raw);
+    if len(events) > 0 { return copy_key_event(&events[0]); }
+    let flushed = term_key_stream_flush(&mut stream);
+    if len(flushed) > 0 { return copy_key_event(&flushed[0]); }
+    return key_event("escape", "", "press", false, false, false);
 }
 
 #[stable]
@@ -241,7 +319,35 @@ pub fn key_event_y(event: &KeyEvent) -> i64 { return event.y; }
 /// A stream that remembers whether a bracketed paste is open.
 #[stable]
 pub fn term_key_stream_new() -> KeyStream {
-    return KeyStream { pasting: false, paste_text: "", paste_overflow: false };
+    return KeyStream {
+        pasting: false,
+        paste_text: "",
+        paste_overflow: false,
+        paste_tail: "",
+        pending: "",
+    };
+}
+
+fn stream_paste_append(stream: &mut KeyStream, piece: &string) -> () {
+    if len(piece) == 0 { return; }
+    let room = 1048576 - len(stream.paste_text);
+    if room <= 0 {
+        stream.paste_overflow = true;
+        return;
+    }
+    var take = len(piece);
+    if take > room { take = room; }
+    if take > 0 {
+        stream.paste_text += slice(piece, 0, take);
+    }
+    if take < len(piece) { stream.paste_overflow = true; }
+}
+
+fn stream_paste_tail(stream: &mut KeyStream, merged: &string) -> () {
+    let size = len(merged);
+    var keep = size;
+    if keep > 5 { keep = 5; }
+    stream.paste_tail = slice(merged, size - keep, size);
 }
 
 /// Feed one raw read. Events completed by this read are returned in order.
@@ -250,62 +356,235 @@ pub fn term_key_stream_feed(stream: &mut KeyStream, raw: &string) -> Vec[KeyEven
     var events: Vec[KeyEvent] = Vec[];
     let marker_start = to_string(27 as u32 as char) + "[200~";
     let marker_end = to_string(27 as u32 as char) + "[201~";
-    let total = len(raw);
-    if total == 0 && !stream.pasting {
-        let ev = term_key_event(raw);
-        push(events, ev);
+    let old_pending = slice(stream.pending, 0, len(stream.pending));
+    stream.pending = "";
+    let buffer = old_pending + slice(raw, 0, len(raw));
+    let total = len(buffer);
+    if total == 0 {
+        if !stream.pasting {
+            let ev = key_event("none", "", "none", false, false, false);
+            push(events, ev);
+        }
         return events;
     }
     var pos = 0;
+    let raw_bytes = bytes(buffer);
     while pos < total {
-        let chunk = slice(raw, pos, total);
-        if !stream.pasting {
-            match find(chunk, marker_start) {
+        if stream.pasting {
+            let chunk = slice(buffer, pos, total);
+            let tail = slice(stream.paste_tail, 0, len(stream.paste_tail));
+            let tail_len = len(tail);
+            let merged = slice(tail, 0, tail_len) + slice(chunk, 0, len(chunk));
+            match find(merged, marker_end) {
                 IntResult::Ok(at) => {
-                    if at > 0 {
-                        let before_ev = term_key_event(slice(chunk, 0, at));
-                        push(events, before_ev);
+                    var overlap = 0;
+                    if at < tail_len { overlap = tail_len - at; }
+                    var chunk_payload = 0;
+                    if at > tail_len { chunk_payload = at - tail_len; }
+                    if chunk_payload > 0 {
+                        stream_paste_append(stream, slice(chunk, 0, chunk_payload));
                     }
-                    let start_ev = key_event("paste-start", "", "paste", false, false, false);
-                    push(events, start_ev);
+                    if overlap > 0 && !stream.paste_overflow {
+                        let kept = len(stream.paste_text) - overlap;
+                        if kept > 0 {
+                            stream.paste_text = slice(stream.paste_text, 0, kept);
+                        } else {
+                            stream.paste_text = "";
+                        }
+                    }
+                    let paste_ev = key_event("paste", stream.paste_text, "paste", false, false, false);
+                    push(events, paste_ev);
+                    stream.pasting = false;
+                    stream.paste_text = "";
+                    stream.paste_tail = "";
+                    let marker_len = len(marker_end);
+                    let from_chunk_marker = marker_len - overlap;
+                    var consumed = from_chunk_marker;
+                    if at > tail_len { consumed = consumed + at - tail_len; }
+                    pos = pos + consumed;
+                }
+                IntResult::Err(_) => {
+                    stream_paste_append(stream, chunk);
+                    stream_paste_tail(stream, merged);
+                    pos = total;
+                }
+            }
+            continue;
+        }
+        let first = raw_bytes[pos];
+        if first == 27 {
+            if pos + 1 >= total {
+                stream.pending = slice(buffer, pos, total);
+                break;
+            }
+            let second = raw_bytes[pos + 1];
+            if second == 91 {
+                if pos + 2 >= total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                if raw_bytes[pos + 2] == 77 {
+                    if total - pos < 6 {
+                        stream.pending = slice(buffer, pos, total);
+                        break;
+                    }
+                    let sequence = slice(buffer, pos, pos + 6);
+                    var mouse = key_event("escape", "", "press", false, false, false);
+                    if parse_x10_mouse(sequence, &mut mouse) {
+                        push(events, mouse);
+                        pos = pos + 6;
+                    } else {
+                        let ev = key_event("escape", "", "press", false, false, false);
+                        push(events, ev);
+                        pos = pos + 1;
+                    }
+                    continue;
+                }
+                let final_at = sequence_final_at(buffer, pos + 2);
+                if final_at == -1 {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                if final_at == -2 {
+                    let ev = key_event("escape", "", "press", false, false, false);
+                    push(events, ev);
+                    pos = pos + 1;
+                    continue;
+                }
+                let sequence = slice(buffer, pos, final_at + 1);
+                if sequence == marker_start {
+                    let ev = key_event("paste-start", "", "paste", false, false, false);
+                    push(events, ev);
                     stream.pasting = true;
                     stream.paste_text = "";
                     stream.paste_overflow = false;
-                    pos = pos + at + len(marker_start);
+                    stream.paste_tail = "";
+                    pos = final_at + 1;
+                    continue;
                 }
-                IntResult::Err(_) => {
-                    let ev = term_key_event(chunk);
+                if sequence == marker_end {
+                    let ev = key_event("paste-end", "", "paste", false, false, false);
                     push(events, ev);
-                    pos = total;
+                    pos = final_at + 1;
+                    continue;
                 }
+                let params = slice(buffer, pos + 2, final_at);
+                let final = slice(buffer, final_at, final_at + 1);
+                var ev = key_event("escape", "", "press", false, false, false);
+                var parsed = false;
+                if len(params) > 0 && slice(params, 0, 1) == "<" {
+                    let mouse_params = slice(params, 1, len(params));
+                    parsed = parse_sgr_mouse(mouse_params, final, &mut ev);
+                }
+                if !parsed {
+                    parsed = csi_key(final, params, &mut ev);
+                }
+                push(events, ev);
+                pos = final_at + 1;
+                continue;
             }
-        } else {
-            let prev_len = len(stream.paste_text);
-            let merged = slice(stream.paste_text, 0, prev_len) + chunk;
-            match find(merged, marker_end) {
-                IntResult::Ok(at) => {
-                    let text = slice(merged, 0, at);
-                    stream.pasting = false;
-                    let paste_ev = key_event("paste", text, "paste", false, false, false);
-                    push(events, paste_ev);
-                    stream.paste_text = "";
-                    let consumed = at + len(marker_end) - prev_len;
-                    if consumed > 0 {
-                        pos = pos + consumed;
-                    } else {
-                        pos = total;
-                    }
+            if second == 79 {
+                if pos + 2 >= total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
                 }
-                IntResult::Err(_) => {
-                    if len(merged) <= 1048576 {
-                        stream.paste_text = slice(merged, 0, len(merged));
-                    } else {
-                        stream.paste_overflow = true;
-                    }
-                    pos = total;
+                let final_at = sequence_final_at(buffer, pos + 2);
+                if final_at == -1 {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
                 }
+                if final_at == -2 {
+                    let ev = key_event("escape", "", "press", false, false, false);
+                    push(events, ev);
+                    pos = pos + 1;
+                    continue;
+                }
+                let params = slice(buffer, pos + 2, final_at);
+                let final = slice(buffer, final_at, final_at + 1);
+                var ev = key_event("escape", "", "press", false, false, false);
+                let _known = ss3_key(params, final, &mut ev);
+                push(events, ev);
+                pos = final_at + 1;
+                continue;
             }
+            if second == 27 {
+                let ev = key_event("esc", "", "press", false, false, false);
+                push(events, ev);
+                pos = pos + 1;
+                continue;
+            }
+            if second >= 128 {
+                let width = utf8_sequence_length(second);
+                if pos + 1 + width > total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                let text = slice(buffer, pos + 1, pos + 1 + width);
+                let ev = key_event(text, text, "text", false, true, false);
+                push(events, ev);
+                pos = pos + 1 + width;
+                continue;
+            }
+            var ev = control_key_event(second, true);
+            if second >= 32 && second < 127 {
+                let text = slice(buffer, pos + 1, pos + 2);
+                ev = key_event(text, text, "text", false, true, false);
+            }
+            push(events, ev);
+            pos = pos + 2;
+            continue;
         }
+        if first < 32 || first == 127 {
+            let ev = control_key_event(first, false);
+            push(events, ev);
+            if first == 13 && pos + 1 < total && raw_bytes[pos + 1] == 10 {
+                pos = pos + 2;
+            } else {
+                pos = pos + 1;
+            }
+            continue;
+        }
+        var end = pos + 1;
+        while end < total {
+            let byte = raw_bytes[end];
+            if byte < 32 || byte == 127 { break; }
+            end = end + 1;
+        }
+        let complete_end = complete_utf8_end(&raw_bytes, pos, end);
+        if complete_end < end {
+            if complete_end > pos {
+                let text = slice(buffer, pos, complete_end);
+                let ev = key_event(text, text, "text", false, false, false);
+                push(events, ev);
+            }
+            stream.pending = slice(buffer, complete_end, total);
+            break;
+        }
+        let text = slice(buffer, pos, end);
+        let ev = key_event(text, text, "text", false, false, false);
+        push(events, ev);
+        pos = end;
+    }
+    return events;
+}
+
+/// Resolve an incomplete trailing escape or UTF-8 sequence when the read
+/// deadline has expired.
+#[stable]
+pub fn term_key_stream_flush(stream: &mut KeyStream) -> Vec[KeyEvent] {
+    var events: Vec[KeyEvent] = Vec[];
+    if len(stream.pending) == 0 || stream.pasting { return events; }
+    let pending = slice(stream.pending, 0, len(stream.pending));
+    stream.pending = "";
+    let first = slice(pending, 0, 1);
+    if first == to_string(27 as u32 as char) {
+        var key = "escape";
+        if len(pending) == 1 { key = "esc"; }
+        let ev = key_event(key, "", "press", false, false, false);
+        push(events, ev);
+    } else {
+        let ev = key_event(pending, pending, "text", false, false, false);
+        push(events, ev);
     }
     return events;
 }
@@ -376,26 +655,41 @@ pub fn term_clipboard_write_seq(text: &string) -> string {
 /// malformed response yields the empty string.
 #[stable]
 pub fn term_clipboard_parse(raw: &string) -> string {
-    match find(raw, "]52;") {
-        IntResult::Ok(start) => {
-            let content = slice(raw, start + 4, len(raw));
-            match find(content, ";") {
-                IntResult::Ok(separator) => {
-                    var payload = slice(content, separator + 1, len(content));
-                    if ends_with(payload, to_string(7 as u32 as char)) {
-                        payload = slice(payload, 0, len(payload) - 1);
+    let esc = to_string(27 as u32 as char);
+    let marker = slice(esc, 0, len(esc)) + "]52;";
+    let bel = to_string(7 as u32 as char);
+    let st = slice(esc, 0, len(esc)) + "\\";
+    var search = 0;
+    while search < len(raw) {
+        let suffix = slice(raw, search, len(raw));
+        match find(suffix, marker) {
+            IntResult::Ok(relative) => {
+                let start = search + relative;
+                let content = slice(raw, start + len(marker), len(raw));
+                match find(content, ";") {
+                    IntResult::Ok(separator) => {
+                        let payload = slice(content, separator + 1, len(content));
+                        var end = len(payload);
+                        match find(payload, bel) {
+                            IntResult::Ok(at) => { if at < end { end = at; } }
+                            IntResult::Err(_) => {}
+                        }
+                        match find(payload, st) {
+                            IntResult::Ok(at) => { if at < end { end = at; } }
+                            IntResult::Err(_) => {}
+                        }
+                        let encoded = slice(payload, 0, end);
+                        match base64_decode(encoded) {
+                            ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
+                            ReadResult::Err(_) => {}
+                        }
                     }
-                    if ends_with(payload, to_string(27 as u32 as char) + "\\") {
-                        payload = slice(payload, 0, len(payload) - 2);
-                    }
-                    match base64_decode(payload) {
-                        ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
-                        ReadResult::Err(_) => { return ""; }
-                    }
+                    IntResult::Err(_) => {}
                 }
-                IntResult::Err(_) => { return ""; }
+                search = start + len(marker);
             }
+            IntResult::Err(_) => { break; }
         }
-        IntResult::Err(_) => { return ""; }
     }
+    return "";
 }

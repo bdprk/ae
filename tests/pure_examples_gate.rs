@@ -10,7 +10,7 @@
 //! sandbox seeded with the same files, so relative paths and directory
 //! listings compare.
 //!
-//! The floor is 52 of 52 examples.
+//! Every example in `examples/*.ae` must match across both backends.
 
 use std::fs;
 use std::io::Write as _;
@@ -26,7 +26,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Examples the gate builds and runs at this slice. Raise with coverage;
 /// never lower without a ledger entry.
-const PASS_FLOOR: usize = 52;
+const PASS_FLOOR: usize = 232;
 
 const INPUT: &str = "alpha 3\nbeta 5\ngamma 8\nalpha line\n";
 
@@ -47,12 +47,27 @@ fn case_for(name: &str) -> Case {
             args: vec!["input.txt"],
             stdin: "",
         },
-        "grep_cli" => Case { args: vec!["alpha", "input.txt"], stdin: "" },
-        "find_files" => Case { args: vec!["tree", "b"], stdin: "" },
+        "grep_cli" => Case {
+            args: vec!["alpha", "input.txt"],
+            stdin: "",
+        },
+        "find_files" => Case {
+            args: vec!["tree", "b"],
+            stdin: "",
+        },
         // The failure-to-start path is portable: every host reports it.
-        "run_tool" => Case { args: vec!["definitely-not-a-program"], stdin: "" },
-        "pipe_stats" => Case { args: vec![], stdin: "1\n2\n3\n4\n5\n7\n11\n" },
-        _ => Case { args: vec![], stdin: "" },
+        "run_tool" => Case {
+            args: vec!["definitely-not-a-program"],
+            stdin: "",
+        },
+        "pipe_stats" => Case {
+            args: vec![],
+            stdin: "1\n2\n3\n4\n5\n7\n11\n",
+        },
+        _ => Case {
+            args: vec![],
+            stdin: "",
+        },
     }
 }
 
@@ -93,7 +108,11 @@ fn normalize(bytes: &[u8]) -> String {
 /// Builds one example with the legacy CLI into `out` and starts it from the
 /// sandbox, so compile warnings never mix into the program's stderr.
 fn legacy_run(bin: &str, source: &Path, sandbox: &Path, case: &Case) -> Result<Output, String> {
-    let out = sandbox.join(if cfg!(windows) { "legacy.exe" } else { "legacy" });
+    let out = sandbox.join(if cfg!(windows) {
+        "legacy.exe"
+    } else {
+        "legacy"
+    });
     let build = Command::new(bin)
         .arg("build")
         .arg(source)
@@ -104,14 +123,18 @@ fn legacy_run(bin: &str, source: &Path, sandbox: &Path, case: &Case) -> Result<O
     if !build.status.success() {
         return Err(format!(
             "legacy build failed: {}",
-            normalize(&build.stderr).lines().next().unwrap_or("").to_owned()
+            normalize(&build.stderr)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .to_owned()
         ));
     }
     Ok(run_with(&out, sandbox, &case.args, case.stdin))
 }
 
 #[test]
-#[ignore = "compiles 52 examples through both backends; run by the CI examples step"]
+#[ignore = "compiles every example through both backends; run by the CI examples step"]
 fn pure_mir_c11_examples_match_the_legacy_backend() {
     std::thread::Builder::new()
         .stack_size(32 * 1024 * 1024)
@@ -131,7 +154,10 @@ fn pure_mir_c11_examples_match_the_legacy_backend_body() {
 
     let bin = env!("CARGO_BIN_EXE_ae");
     let cc = std::env::var("CC").unwrap_or_else(|_| "gcc".to_owned());
-    let config = EmitConfig { target: TargetSpec::host(), emit_main_wrapper: true };
+    let config = EmitConfig {
+        target: TargetSpec::host(),
+        emit_main_wrapper: true,
+    };
     let root = std::env::temp_dir().join(format!("ae_examples_gate_{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("create temp root");
@@ -172,10 +198,21 @@ fn pure_mir_c11_examples_match_the_legacy_backend_body() {
             }
         };
         let c_path = pure_sandbox.join("program.c");
-        let exe_path = pure_sandbox.join(if cfg!(windows) { "program.exe" } else { "program" });
+        let exe_path = pure_sandbox.join(if cfg!(windows) {
+            "program.exe"
+        } else {
+            "program"
+        });
         fs::write(&c_path, &source).expect("write generated C");
         let build = Command::new(&cc)
-            .args(["-std=c11", "-O0", &c_path.to_string_lossy(), "-o", &exe_path.to_string_lossy(), "-lm"])
+            .args([
+                "-std=c11",
+                "-O0",
+                &c_path.to_string_lossy(),
+                "-o",
+                &exe_path.to_string_lossy(),
+                "-lm",
+            ])
             .output()
             .expect("invoke host C compiler");
         if !build.status.success() {
@@ -220,7 +257,11 @@ fn pure_mir_c11_examples_match_the_legacy_backend_body() {
     }
 
     let _ = fs::remove_dir_all(&root);
-    assert!(built >= PASS_FLOOR, "pure C build coverage dropped: {built} of {} examples; failures: {failures:#?}", paths.len());
+    assert!(
+        built >= PASS_FLOOR,
+        "pure C build coverage dropped: {built} of {} examples; failures: {failures:#?}",
+        paths.len()
+    );
     assert!(
         failures.is_empty() && matched == paths.len(),
         "pure-MIR examples gate: {matched} of {} examples matched the legacy backend (floor {PASS_FLOOR});\nfailures: {failures:#?}",

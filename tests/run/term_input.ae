@@ -16,6 +16,13 @@ fn main() {
     assert(term_key_name(to_string(3 as u32 as char)) == "ctrl-c");
     assert(term_key_name("a") == "a");
     assert(term_key_name("") == "none");
+    assert(term_key_name(esc() + "[1;5A") == "ctrl-up");
+    assert(term_key_name(esc() + "[1;5F") == "ctrl-end");
+    assert(term_key_name(esc() + "[15;2~") == "shift-f5");
+    assert(term_key_name(esc() + "[Z") == "shift-tab");
+    assert(term_key_name(esc() + "[24~") == "f12");
+    assert(term_key_name(esc() + "x") == "alt-x");
+    assert(term_key_name(esc() + to_string(3 as u32 as char)) == "ctrl-alt-c");
     let copy = ansi_osc52_copy("hi");
     assert(copy == esc() + "]52;c;aGk=" + to_string(7 as u32 as char));
     let guard = term_raw_enter();

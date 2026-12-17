@@ -38,6 +38,103 @@ pub fn jsonrpc_notification(method: &string, params_json: &string) -> string {
     return message + "}";
 }
 
+/// Build a JSON-RPC 2.0 batch from already-encoded messages.
+#[stable]
+pub fn jsonrpc_batch(messages: &Vec[string]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(messages) {
+        if i > 0 { out += ","; }
+        out += messages[i];
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+fn jsonrpc_version_ok(doc: &JsonDoc, node: i64) -> bool {
+    if json_kind(doc, node) != 5 { return false; }
+    let version = json_member(doc, node, "jsonrpc");
+    return version >= 0 && json_kind(doc, version) == 3 && json_text(doc, version) == "2.0";
+}
+
+fn jsonrpc_params_ok(doc: &JsonDoc, node: i64) -> bool {
+    let params = json_member(doc, node, "params");
+    if params < 0 { return true; }
+    let kind = json_kind(doc, params);
+    return kind == 4 || kind == 5;
+}
+
+fn jsonrpc_id_shape_ok(doc: &JsonDoc, node: i64) -> bool {
+    let kind = json_kind(doc, node);
+    if kind == 0 || kind == 3 { return true; }
+    return kind == 2 && len(json_number_text(doc, node)) > 0;
+}
+
+fn jsonrpc_request_id_ok(doc: &JsonDoc, node: i64) -> bool {
+    let kind = json_kind(doc, node);
+    if kind == 3 { return true; }
+    return kind == 2 && len(json_number_text(doc, node)) > 0;
+}
+
+fn jsonrpc_error_shape_ok(doc: &JsonDoc, node: i64) -> bool {
+    if json_kind(doc, node) != 5 { return false; }
+    let code = json_member(doc, node, "code");
+    let message = json_member(doc, node, "message");
+    if code < 0 || message < 0 { return false; }
+    if json_kind(doc, code) != 2 || json_kind(doc, message) != 3 { return false; }
+    match parse_int(json_number_text(doc, code)) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+/// Validate one JSON-RPC 2.0 object. Returns 0 when valid, otherwise the
+/// JSON-RPC error code (`-32700` parse error or `-32600` invalid request).
+#[stable]
+pub fn jsonrpc_validate(doc: &JsonDoc, node: i64) -> i64 {
+    if !doc.ok { return -32700; }
+    if !jsonrpc_version_ok(doc, node) { return -32600; }
+    let method = json_member(doc, node, "method");
+    if method >= 0 {
+        if json_kind(doc, method) != 3 || !jsonrpc_params_ok(doc, node) {
+            return -32600;
+        }
+        let id = json_member(doc, node, "id");
+        if id >= 0 && !jsonrpc_request_id_ok(doc, id) {
+            return -32600;
+        }
+        return 0;
+    }
+    let result = json_member(doc, node, "result");
+    let error = json_member(doc, node, "error");
+    let id = json_member(doc, node, "id");
+    if id < 0 || !jsonrpc_id_shape_ok(doc, id) {
+        return -32600;
+    }
+    if result >= 0 && error < 0 { return 0; }
+    if error >= 0 && result < 0 && jsonrpc_error_shape_ok(doc, error) { return 0; }
+    return -32600;
+}
+
+/// Validate a JSON-RPC 2.0 batch array. Empty arrays and invalid members are
+/// rejected as `-32600`; parse failures remain `-32700`.
+#[stable]
+pub fn jsonrpc_batch_validate(doc: &JsonDoc, node: i64) -> i64 {
+    if !doc.ok { return -32700; }
+    if json_kind(doc, node) != 4 { return -32600; }
+    let count = json_count(doc, node);
+    if count == 0 { return -32600; }
+    var i = 0;
+    while i < count {
+        if jsonrpc_validate(doc, json_child(doc, node, i)) != 0 {
+            return -32600;
+        }
+        i = i + 1;
+    }
+    return 0;
+}
+
 /// The `id` of a response message, or -1 when absent.
 #[stable]
 pub fn jsonrpc_id(doc: &JsonDoc, node: i64) -> i64 {
@@ -74,6 +171,29 @@ pub fn jsonrpc_id_text(doc: &JsonDoc, node: i64) -> string {
 #[stable]
 pub fn jsonrpc_is_error(doc: &JsonDoc, node: i64) -> bool {
     return json_member(doc, node, "error") >= 0;
+}
+
+/// A type-preserving key for a JSON-RPC identifier. Numeric `1` and string
+/// `"1"` deliberately produce different keys so concurrent requests cannot
+/// collide.
+#[stable]
+pub fn jsonrpc_id_key(doc: &JsonDoc, node: i64) -> string {
+    let field = json_member(doc, node, "id");
+    if field < 0 { return ""; }
+    let kind = json_kind(doc, field);
+    if kind == 2 { return "n:" + json_number_text(doc, field); }
+    if kind == 3 { return "s:" + json_text(doc, field); }
+    if kind == 0 { return "z:"; }
+    return "";
+}
+
+/// Whether two documents carry the same JSON-RPC identifier including its
+/// JSON type.
+#[stable]
+pub fn jsonrpc_same_id(left: &JsonDoc, left_node: i64, right: &JsonDoc, right_node: i64) -> bool {
+    let left_key = jsonrpc_id_key(left, left_node);
+    let right_key = jsonrpc_id_key(right, right_node);
+    return len(left_key) > 0 && left_key == right_key;
 }
 
 /// The `error.message` text, or the empty string.
@@ -114,19 +234,29 @@ pub fn jsonrpc_result_node(doc: &JsonDoc, node: i64) -> i64 {
 /// Whether `node` is a response carrying either `result` or `error`.
 #[stable]
 pub fn jsonrpc_is_response(doc: &JsonDoc, node: i64) -> bool {
-    return json_member(doc, node, "result") >= 0 || json_member(doc, node, "error") >= 0;
+    if json_kind(doc, node) != 5 || json_member(doc, node, "method") >= 0 {
+        return false;
+    }
+    let result = json_member(doc, node, "result");
+    let error = json_member(doc, node, "error");
+    if result >= 0 && error < 0 { return true; }
+    return error >= 0 && result < 0;
 }
 
 /// Whether `node` is a request carrying both `method` and `id`.
 #[stable]
 pub fn jsonrpc_is_request(doc: &JsonDoc, node: i64) -> bool {
-    return json_member(doc, node, "method") >= 0 && json_member(doc, node, "id") >= 0;
+    return jsonrpc_validate(doc, node) == 0
+        && json_member(doc, node, "method") >= 0
+        && json_member(doc, node, "id") >= 0;
 }
 
 /// Whether `node` is a notification carrying `method` without `id`.
 #[stable]
 pub fn jsonrpc_is_notification(doc: &JsonDoc, node: i64) -> bool {
-    return json_member(doc, node, "method") >= 0 && json_member(doc, node, "id") < 0;
+    return jsonrpc_validate(doc, node) == 0
+        && json_member(doc, node, "method") >= 0
+        && json_member(doc, node, "id") < 0;
 }
 
 /// The `method` name of a request or notification, or "" when absent.
@@ -159,4 +289,434 @@ pub fn jsonrpc_result_response_str_id(id: &string, result_json: &string) -> stri
 #[stable]
 pub fn jsonrpc_error_response(id: i64, code: i64, message: &string) -> string {
     return "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id) + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}
+
+/// Build an error response whose request id could not be recovered.
+#[stable]
+pub fn jsonrpc_error_response_null(code: i64, message: &string) -> string {
+    return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
+}
+
+/// A bounded newline decoder for JSON-RPC over stdio, pipes, and SSE data.
+pub struct JsonRpcLineDecoder {
+    buffer: string,
+    max_bytes: i64,
+    discarding: bool,
+    overflowed: bool,
+    error: string,
+}
+
+/// Create a line decoder. Non-positive limits use 16 MiB.
+#[stable]
+pub fn jsonrpc_line_decoder_new(max_bytes: i64) -> JsonRpcLineDecoder {
+    var limit = max_bytes;
+    if limit <= 0 { limit = 16777216; }
+    return JsonRpcLineDecoder {
+        buffer: "",
+        max_bytes: limit,
+        discarding: false,
+        overflowed: false,
+        error: "",
+    };
+}
+
+fn jsonrpc_line_clean(line: &string) -> string {
+    var end = len(line);
+    if end > 0 {
+        let raw = bytes(line);
+        if raw[end - 1] == 13 { end = end - 1; }
+    }
+    let cleaned = slice(line, 0, end);
+    let trimmed = trim(cleaned);
+    if len(trimmed) == 0 { return ""; }
+    return trimmed;
+}
+
+fn jsonrpc_line_mark_overflow(decoder: &mut JsonRpcLineDecoder) -> () {
+    decoder.buffer = "";
+    decoder.discarding = true;
+    decoder.overflowed = true;
+    if len(decoder.error) == 0 {
+        decoder.error = "JSON-RPC line exceeds limit";
+    }
+}
+
+/// Feed arbitrary transport bytes and return every complete non-empty line.
+/// Once a line crosses the limit the decoder drops that line while keeping
+/// later lines decodable; `jsonrpc_line_decoder_overflowed` stays set until
+/// reset.
+#[stable]
+pub fn jsonrpc_line_decoder_feed(decoder: &mut JsonRpcLineDecoder, chunk: &string) -> Vec[string] {
+    var decoded: Vec[string] = vec[];
+    var remaining = slice(chunk, 0, len(chunk));
+    while len(remaining) > 0 {
+        match find(remaining, "\n") {
+            IntResult::Ok(at) => {
+                let head = slice(remaining, 0, at);
+                if !decoder.discarding {
+                    let merged = slice(decoder.buffer, 0, len(decoder.buffer)) + head;
+                    if len(merged) > decoder.max_bytes {
+                        jsonrpc_line_mark_overflow(decoder);
+                    } else {
+                        let line = jsonrpc_line_clean(merged);
+                        if len(line) > 0 { push(decoded, line); }
+                        decoder.buffer = "";
+                    }
+                }
+                decoder.discarding = false;
+                remaining = slice(remaining, at + 1, len(remaining));
+            }
+            IntResult::Err(_) => {
+                if !decoder.discarding {
+                    if len(decoder.buffer) + len(remaining) > decoder.max_bytes {
+                        jsonrpc_line_mark_overflow(decoder);
+                    } else {
+                        let merged = slice(decoder.buffer, 0, len(decoder.buffer)) + remaining;
+                        decoder.buffer = merged;
+                    }
+                }
+                remaining = "";
+            }
+        }
+    }
+    return decoded;
+}
+
+/// Flush a final unterminated line at end of stream.
+#[stable]
+pub fn jsonrpc_line_decoder_finish(decoder: &mut JsonRpcLineDecoder) -> Vec[string] {
+    var decoded: Vec[string] = vec[];
+    if !decoder.discarding && len(decoder.buffer) > 0 {
+        let line = jsonrpc_line_clean(decoder.buffer);
+        if len(line) > 0 { push(decoded, line); }
+    }
+    decoder.buffer = "";
+    decoder.discarding = false;
+    return decoded;
+}
+
+/// Clear buffered bytes and the sticky overflow error.
+#[stable]
+pub fn jsonrpc_line_decoder_reset(decoder: &mut JsonRpcLineDecoder) -> () {
+    decoder.buffer = "";
+    decoder.discarding = false;
+    decoder.overflowed = false;
+    decoder.error = "";
+}
+
+/// Whether any line has exceeded the decoder limit.
+#[stable]
+pub fn jsonrpc_line_decoder_overflowed(decoder: &JsonRpcLineDecoder) -> bool {
+    return decoder.overflowed;
+}
+
+/// The last decoder error, or the empty string.
+#[stable]
+pub fn jsonrpc_line_decoder_error(decoder: &JsonRpcLineDecoder) -> string {
+    return slice(decoder.error, 0, len(decoder.error));
+}
+
+/// Bytes retained in the partial-line buffer.
+#[stable]
+pub fn jsonrpc_line_decoder_buffered(decoder: &JsonRpcLineDecoder) -> i64 {
+    return len(decoder.buffer);
+}
+
+impl JsonRpcLineDecoder {
+    /// Feed one transport chunk and return complete lines.
+    pub fn feed(&mut self, chunk: &string) -> Vec[string] {
+        var decoded: Vec[string] = vec[];
+        var remaining = slice(chunk, 0, len(chunk));
+        while len(remaining) > 0 {
+            match find(remaining, "\n") {
+                IntResult::Ok(at) => {
+                    let head = slice(remaining, 0, at);
+                    if !self.discarding {
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + head;
+                        if len(merged) > self.max_bytes {
+                            self.buffer = "";
+                            self.discarding = true;
+                            self.overflowed = true;
+                            if len(self.error) == 0 {
+                                self.error = "JSON-RPC line exceeds limit";
+                            }
+                        } else {
+                            var end = len(merged);
+                            let raw = bytes(merged);
+                            if end > 0 && raw[end - 1] == 13 { end = end - 1; }
+                            let line = trim(slice(merged, 0, end));
+                            if len(line) > 0 { push(decoded, line); }
+                            self.buffer = "";
+                        }
+                    }
+                    self.discarding = false;
+                    remaining = slice(remaining, at + 1, len(remaining));
+                }
+                IntResult::Err(_) => {
+                    if !self.discarding {
+                        if len(self.buffer) + len(remaining) > self.max_bytes {
+                            self.buffer = "";
+                            self.discarding = true;
+                            self.overflowed = true;
+                            if len(self.error) == 0 {
+                                self.error = "JSON-RPC line exceeds limit";
+                            }
+                        } else {
+                            let merged = slice(self.buffer, 0, len(self.buffer)) + remaining;
+                            self.buffer = merged;
+                        }
+                    }
+                    remaining = "";
+                }
+            }
+        }
+        return decoded;
+    }
+
+    /// Flush a final unterminated line.
+    pub fn finish(&mut self) -> Vec[string] {
+        var decoded: Vec[string] = vec[];
+        if !self.discarding && len(self.buffer) > 0 {
+            var end = len(self.buffer);
+            let raw = bytes(self.buffer);
+            if end > 0 && raw[end - 1] == 13 { end = end - 1; }
+            let line = trim(slice(self.buffer, 0, end));
+            if len(line) > 0 { push(decoded, line); }
+        }
+        self.buffer = "";
+        self.discarding = false;
+        return decoded;
+    }
+
+    /// Clear buffered bytes and the sticky overflow error.
+    pub fn reset(&mut self) -> () {
+        self.buffer = "";
+        self.discarding = false;
+        self.overflowed = false;
+        self.error = "";
+    }
+
+    /// Whether an oversized line was observed since construction or reset.
+    pub fn is_overflowed(&self) -> bool {
+        return self.overflowed;
+    }
+}
+
+/// A stateful bidirectional router for complete JSON-RPC messages.
+pub struct JsonRpcInbox {
+    pending: Vec[string],
+    responses: Vec[string],
+    notifications: Vec[string],
+    requests: Vec[string],
+    unmatched: Vec[string],
+}
+
+/// An empty router with no pending request identifiers.
+#[stable]
+pub fn jsonrpc_inbox_new() -> JsonRpcInbox {
+    return JsonRpcInbox {
+        pending: vec[],
+        responses: vec[],
+        notifications: vec[],
+        requests: vec[],
+        unmatched: vec[],
+    };
+}
+
+fn jsonrpc_strings_without(xs: &Vec[string], index: i64) -> Vec[string] {
+    var rest: Vec[string] = vec[];
+    var i = 0;
+    while i < len(xs) {
+        if i != index { push(rest, xs[i]); }
+        i = i + 1;
+    }
+    return rest;
+}
+
+fn jsonrpc_string_index(xs: &Vec[string], value: &string) -> i64 {
+    var i = 0;
+    while i < len(xs) {
+        if xs[i] == value { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Register a request identifier returned by `jsonrpc_request*`.
+#[stable]
+pub fn jsonrpc_inbox_expect_num(inbox: &mut JsonRpcInbox, id: i64) -> () {
+    push(inbox.pending, "n:" + to_string(id));
+}
+
+/// Register a string request identifier.
+#[stable]
+pub fn jsonrpc_inbox_expect_str(inbox: &mut JsonRpcInbox, id: &string) -> () {
+    push(inbox.pending, "s:" + id);
+}
+
+/// Number of requests still awaiting a typed response.
+#[stable]
+pub fn jsonrpc_inbox_pending_count(inbox: &JsonRpcInbox) -> i64 {
+    return len(inbox.pending);
+}
+
+/// Route one complete JSON-RPC object. Returns 1 for a matched response, 2
+/// for a notification, 3 for a peer request, 4 for an unsolicited response,
+/// and 0 for parse/protocol errors drained through `take_unmatched`.
+#[stable]
+pub fn jsonrpc_inbox_accept(inbox: &mut JsonRpcInbox, line: &string) -> i64 {
+    let doc = json_parse(line);
+    if jsonrpc_validate(&doc, doc.root) != 0 {
+        push(inbox.unmatched, slice(line, 0, len(line)));
+        return 0;
+    }
+    if jsonrpc_is_request(&doc, doc.root) {
+        push(inbox.requests, slice(line, 0, len(line)));
+        return 3;
+    }
+    if jsonrpc_is_notification(&doc, doc.root) {
+        push(inbox.notifications, slice(line, 0, len(line)));
+        return 2;
+    }
+    let key = jsonrpc_id_key(&doc, doc.root);
+    let at = jsonrpc_string_index(&inbox.pending, key);
+    if at >= 0 {
+        inbox.pending = jsonrpc_strings_without(&inbox.pending, at);
+        push(inbox.responses, slice(line, 0, len(line)));
+        return 1;
+    }
+    push(inbox.unmatched, slice(line, 0, len(line)));
+    return 4;
+}
+
+/// Take the oldest matched response, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_response(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.responses) == 0 { return ""; }
+    let value = slice(inbox.responses[0], 0, len(inbox.responses[0]));
+    inbox.responses = jsonrpc_strings_without(&inbox.responses, 0);
+    return value;
+}
+
+/// Take the oldest peer notification, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_notification(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.notifications) == 0 { return ""; }
+    let value = slice(inbox.notifications[0], 0, len(inbox.notifications[0]));
+    inbox.notifications = jsonrpc_strings_without(&inbox.notifications, 0);
+    return value;
+}
+
+/// Take the oldest peer request, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_request(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.requests) == 0 { return ""; }
+    let value = slice(inbox.requests[0], 0, len(inbox.requests[0]));
+    inbox.requests = jsonrpc_strings_without(&inbox.requests, 0);
+    return value;
+}
+
+/// Take the oldest invalid or unsolicited message, or the empty string.
+#[stable]
+pub fn jsonrpc_inbox_take_unmatched(inbox: &mut JsonRpcInbox) -> string {
+    if len(inbox.unmatched) == 0 { return ""; }
+    let value = slice(inbox.unmatched[0], 0, len(inbox.unmatched[0]));
+    inbox.unmatched = jsonrpc_strings_without(&inbox.unmatched, 0);
+    return value;
+}
+
+impl JsonRpcInbox {
+    /// Register a numeric request identifier.
+    pub fn expect_num(&mut self, id: i64) -> () {
+        push(self.pending, "n:" + to_string(id));
+    }
+
+    /// Register a string request identifier.
+    pub fn expect_str(&mut self, id: &string) -> () {
+        push(self.pending, "s:" + id);
+    }
+
+    /// Number of requests awaiting a matched response.
+    pub fn pending_count(&self) -> i64 {
+        return len(self.pending);
+    }
+
+    /// Route one complete JSON-RPC message.
+    pub fn accept(&mut self, line: &string) -> i64 {
+        let doc = json_parse(line);
+        if jsonrpc_validate(&doc, doc.root) != 0 {
+            push(self.unmatched, slice(line, 0, len(line)));
+            return 0;
+        }
+        if jsonrpc_is_request(&doc, doc.root) {
+            push(self.requests, slice(line, 0, len(line)));
+            return 3;
+        }
+        if jsonrpc_is_notification(&doc, doc.root) {
+            push(self.notifications, slice(line, 0, len(line)));
+            return 2;
+        }
+        let key = jsonrpc_id_key(&doc, doc.root);
+        var found = -1;
+        var i = 0;
+        while i < len(self.pending) {
+            if self.pending[i] == key { found = i; break; }
+            i = i + 1;
+        }
+        if found >= 0 {
+            var rest: Vec[string] = vec[];
+            var j = 0;
+            while j < len(self.pending) {
+                if j != found { push(rest, self.pending[j]); }
+                j = j + 1;
+            }
+            self.pending = rest;
+            push(self.responses, slice(line, 0, len(line)));
+            return 1;
+        }
+        push(self.unmatched, slice(line, 0, len(line)));
+        return 4;
+    }
+
+    /// Take the oldest matched response.
+    pub fn take_response(&mut self) -> string {
+        if len(self.responses) == 0 { return ""; }
+        let value = slice(self.responses[0], 0, len(self.responses[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.responses) {
+            push(rest, self.responses[i]);
+            i = i + 1;
+        }
+        self.responses = rest;
+        return value;
+    }
+
+    /// Take the oldest peer request.
+    pub fn take_request(&mut self) -> string {
+        if len(self.requests) == 0 { return ""; }
+        let value = slice(self.requests[0], 0, len(self.requests[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.requests) {
+            push(rest, self.requests[i]);
+            i = i + 1;
+        }
+        self.requests = rest;
+        return value;
+    }
+
+    /// Take the oldest invalid or unsolicited message.
+    pub fn take_unmatched(&mut self) -> string {
+        if len(self.unmatched) == 0 { return ""; }
+        let value = slice(self.unmatched[0], 0, len(self.unmatched[0]));
+        var rest: Vec[string] = vec[];
+        var i = 1;
+        while i < len(self.unmatched) {
+            push(rest, self.unmatched[i]);
+            i = i + 1;
+        }
+        self.unmatched = rest;
+        return value;
+    }
 }

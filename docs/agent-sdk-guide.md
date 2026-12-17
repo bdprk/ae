@@ -1,6 +1,8 @@
 # Building Coding Agents in `ae`
 
-`ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`) targeting Linux/POSIX with the `--pure` backend.
+`ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`). The pure C backend contains the current POSIX and Windows system surfaces; POSIX behavior is exercised in this checkout, while Windows process, ConPTY and console paths still require native Windows execution before release sign-off.
+
+The current completion boundary, remaining gaps and reproducible verification commands are recorded in the [Pi parity handoff](handoff/2026-12-17-pi-parity.md).
 
 ## Quick Start
 
@@ -15,6 +17,16 @@ ae run --pure examples/pi_coding_agent.ae
 - Real loopback HTTP/1.1 + SSE streaming (`std/net/tcp.ae`, `std/net/http_pool.ae`, `std/std/http_sse.ae`)
 - Bounded multi-turn orchestration (`std/std/agent_loop.ae`) and token-budgeted context compaction (`std/std/agent_context.ae`)
 - JSONL session persistence (`std/std/jsonl.ae`), rotated file logging (`std/std/log_file.ae`), and differential terminal rendering (`std/std/term_screen.ae`)
+
+## Runtime and Protocol Foundation
+
+- `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
+- `std/std/json_rpc.ae`, `std/std/mcp_server.ae` and `std/std/mcp_http.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id` and `Last-Event-ID`.
+- `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process and timer readiness.
+- `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
+- `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed key/mouse/paste parsing, raw-mode recovery, resize watches, OSC 52 clipboard decoding and grapheme-safe layout.
+- `std/std/fs_lock.ae`, `std/std/fs_atomic.ae`, `std/std/gitignore.ae` and `std/std/log_file.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
+- `std/std/plugin.ae` — native text-ABI extensions for compiled C backends; plugins run in-process without sandboxing.
 
 ## Agent Standard Library Modules (`std/std/`)
 

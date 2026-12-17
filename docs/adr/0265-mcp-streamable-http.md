@@ -1,4 +1,4 @@
-# ADR-0265: MCP Streamable HTTP client
+# ADR-0265: Incremental MCP Streamable HTTP transport
 
 - Status: Implemented (`std/std/mcp_http.ae`)
 - Date: 2026-12-15
@@ -19,13 +19,22 @@ stateful MCP connection.
 
 - `mcp_http_new(host, port, tls, target, authorization)` opens a client for one
   endpoint. The authorization string is inserted verbatim as the header value.
-- Every `mcp_http_send` is one POST with
+- Every request is one POST with
   `Accept: application/json, text/event-stream`.
-- A JSON response is returned as-is. For an SSE response, the client parses
-  events and selects the JSON-RPC message whose `id` matches the request; if
-  none matches, it returns the first non-empty event data.
+- `mcp_http_open_request` and `mcp_http_open_listen` expose a streaming
+  `McpHttpStream`; `mcp_http_stream_next` returns one complete SSE event or
+  transport/status text without waiting for the complete response body.
+- The buffered `mcp_http_send`, `mcp_http_send_cancel` and
+  `mcp_http_send_cancel_timeout` APIs remain convenience layers over the same
+  stream. They select the JSON-RPC message whose numeric or string `id` matches
+  the request and keep the raw response for inspection.
 - `Mcp-Session-Id` is captured from a response header and sent on every later
-  request and notification.
+  request and notification. `Mcp-Protocol-Version` is configurable.
+- `Last-Event-ID` is captured from SSE events and can be set explicitly for a
+  reconnect or persistent listener.
+- The long-lived listener sends an empty GET with
+  `Accept: text/event-stream`. It can receive unsolicited server requests and
+  notifications, not only responses to locally issued POSTs.
 - `mcp_http_initialize` sends protocol version `2025-06-18` by default,
   follows a successful reply with `notifications/initialized`, and exposes
   `mcp_http_set_protocol_version` for a different negotiated version.
@@ -33,9 +42,9 @@ stateful MCP connection.
   workflow. Accessors expose status, content type, selected JSON text, raw
   body, transport error and parsed JSON result/error nodes.
 
-Plain TCP and pure-backend TLS both use the existing streaming request layer;
-the client buffers the complete response before returning it. The legacy
-runtime has no TLS transport, so TLS MCP requests use the pure backend.
+Plain TCP and pure-backend TLS both use the existing streaming request layer.
+The legacy runtime has no TLS transport, so TLS MCP requests use the pure
+backend.
 
 ## Evidence
 
@@ -43,6 +52,9 @@ runtime has no TLS transport, so TLS MCP requests use the pure backend.
   `text/event-stream`, assigns `Mcp-Session-Id: sess-1`, and returns a
   JSON-RPC `tools/list` result. The client prints status 200, the session id,
   a successful reply, two tools and the first tool name.
+- `tests/run/mcp_http_cancel.ae` triggers a cancellation token before opening
+  the request stream and verifies the transport returns `cancelled` without
+  issuing a blocking read.
 
 ## Consequences
 
@@ -55,13 +67,12 @@ runtime has no TLS transport, so TLS MCP requests use the pure backend.
 
 ## Boundaries
 
-- This is a request/response Streamable HTTP client, not a persistent event
-  stream. It does not keep a GET SSE channel open, resume with
-  `Last-Event-ID`, or receive unsolicited server messages.
-- SSE bodies are buffered until the response ends; there is no incremental
-  callback API.
+- Reconnect and retry policy remain caller-owned. The client preserves
+  `Last-Event-ID`, but it does not automatically reissue a broken GET stream.
+- The incremental API returns one event per call. It has no background reader
+  callback; a UI or agent loop polls it together with cancellation and other
+  readiness sources.
 - A JSON-RPC `error` object is application data. `mcp_http_reply_ok` reports
   HTTP/transport success, not whether the RPC result is semantically
   successful.
-- OAuth discovery, token refresh, retry policy and reconnect logic are caller
-  responsibilities.
+- OAuth discovery, token refresh and retry policy are caller responsibilities.

@@ -13,4 +13,18 @@ fn main() {
     print(unicode_grapheme_count("a🙂🇨🇳"));
     print(unicode_grapheme_count("👨‍👩‍👧"));
     print(unicode_grapheme_count("a\r\nb"));
+    print(unicode_text_width("👍🏽"));
+    print(unicode_grapheme_count("👍🏽"));
+    print(unicode_text_width("🚀"));
+    print(unicode_text_width("🧑"));
+    print(unicode_text_width("👩🏽‍💻"));
+    print(unicode_grapheme_count("👩🏽‍💻"));
+    let zwj = "a" + to_string(8205 as u32 as char) + "b";
+    print(to_string(unicode_grapheme_count(zwj)) + "|" + to_string(unicode_text_width(zwj)));
+    let wrapped = unicode_wrap_cols("🚀a", 2);
+    print(to_string(len(wrapped)) + "|" + wrapped[0] + "|" + wrapped[1]);
+    print(unicode_text_width(unicode_truncate_cols("🚀a", 2)));
+    let atomic = unicode_wrap_cols("🚀a", 1);
+    print(to_string(len(atomic)) + "|" + atomic[0] + "|" + atomic[1]);
+    print(unicode_truncate_cols("🚀a", 1) == "");
 }

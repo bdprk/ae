@@ -141,7 +141,7 @@ Cancellation has no dedicated primitive: a **cancellation channel** is an ordina
 1. **`chan_close(stop);` is the cancellation signal.** Any `chan_select` arm over `stop` becomes ready; nothing is sent, so the channel carries no payload.
 2. **A closed arm wins the select.** When one arm is closed and the other merely holds a value (a buffered element, or a rendezvous sender parked with its slot), `chan_select` returns the closed arm. Among two closed arms the earlier one wins. This rule is what makes cancellation lossless.
 3. **A cancelled receiver consumes nothing.** `chan_select` itself never receives; the caller receives only after the select reports the data arm. A receiver that sees the cancel arm returns and leaves the value in place, so the next receiver gets it — no duplicate delivery, no lost wakeup.
-4. **A parked receiver is cancelled within the poll interval.** A receiver parked in `chan_select` re-checks both arms about every millisecond, so `chan_close(stop)` from another thread releases it shortly after. There is no separate waiter registry, so a waiter cannot outlive a cancellation in this implementation.
+4. **A parked receiver is cancelled by a state transition.** `send`, buffered enqueue and `close` advance the channel generation and broadcast the condition-variable wakeup. A `chan_select` waiter rechecks both arms after every generation change, so a close on the cancellation arm cannot be lost to a missed wakeup.
 5. **A parked rendezvous sender keeps its slot.** Cancelling every receiver leaves `chan_send` parked; the value moves only when a live receiver arrives, or the data channel closes and the sender returns `false`. [R:concurrency.channels-cancellation]
 
 | Case | Scenario | Expected |
@@ -223,4 +223,16 @@ Cancellation has no dedicated primitive: a **cancellation channel** is an ordina
 | N3 | Deadline racing: read racing with deadline timer | Exact winner published, losing side cancelled (`tests/run/network_adapter.ae`) |
 | N4 | Backpressure: sending into bounded stream (cap = 8) throttles sender until receiver drains | Sender pauses on buffer full, receiver drains, sender recovers (`tests/run/network_adapter.ae`) |
 | N5 | Disconnect during read | Receiver detects EOF/disconnect cleanly with zero leak (`tests/run/network_adapter.ae`) |
+
+## 16. Cooperative I/O Event Loop (`std/std/event_loop.ae`)
+
+1. **One loop owns caller ids, not OS handles.** `event_loop_add_tcp`, `event_loop_add_tls`, `event_loop_add_proc` and `event_loop_add_timer` register sources; removal clears the slot so later registration can reuse it without changing other ids.
+2. **One cancellation token gates the poll.** A set token returns `Cancelled` before dispatching work. Monotonic deadlines bound the wait and timer arithmetic.
+3. **Each poll probes sources non-blockingly and returns the first ready or closed source.** If none is ready, the loop waits in slices of at most 5 ms against one source until a source changes, a timer expires or the caller deadline passes.
+4. **The loop is cooperative.** It runs on the calling thread and coordinates readiness adapters; it is not an OS reactor, callback executor or fairness scheduler. Terminal input, `HttpBody` and channels are composed around it rather than registered directly.
+
+| Case | Scenario | Expected |
+|---|---|---|
+| L5 | Expired timer, then child stdout readiness, then slot removal | Returns the caller ids in source order and never reports a removed id (`tests/run/event_loop.ae`) |
+| L6 | TCP connection with one queued frame | Reports TCP readiness with the registered id without blocking (`tests/run/event_loop_tcp.ae`) |
 

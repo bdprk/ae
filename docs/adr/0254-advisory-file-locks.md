@@ -25,17 +25,20 @@ was neither portable nor synchronous with the caller's descriptors.
 **Option A.** Two builtins:
 
 - `lock_file(path, exclusive: bool, wait: bool) -> i64` — opens the path
-  (`O_RDWR|O_CREAT` on POSIX, `CreateFileW` with read/write sharing on
-  Windows), takes `flock(LOCK_EX|LOCK_SH)` or `LockFileEx` over the whole
-  file, and returns a handle (slot + 1). Zero means the file could not be
-  opened or a non-blocking lock was already held.
+  (`O_RDONLY` for shared locks, `O_RDWR|O_CREAT` for exclusive locks on
+  POSIX; the corresponding Windows access and share modes), takes
+  `flock(LOCK_EX|LOCK_SH)` or `LockFileEx` over the whole file, and returns a
+  positive generation handle. `-1` reports open failure, `-2` lock conflict or
+  unavailable platform support, and `-3` slot exhaustion.
 - `unlock_file(handle: i64) -> i64` — releases and closes; returns 1 on
-  success, 0 on a stale handle.
+  success, 0 on a stale or reused-generation handle.
 
-The handles live in a 32-slot table in the runtime; a slot is released by
-`unlock_file`, and a never-unlocked handle leaks its descriptor until process
-exit (the slot table makes that bounded and visible). `std/std/fs_lock.ae`
-wraps the pair as `FileLock`, whose `Drop` releases at scope exit.
+The handles live in a thread-safe 32-slot table in the runtime. Each
+acquisition gets a new generation, so a stale handle cannot release a lock that
+later reused the same slot. A slot is released by `unlock_file`; an unreleased
+handle remains bounded by the table. `std/std/fs_lock.ae` wraps the pair as
+`FileLock`, whose `Drop` releases at scope exit and exposes the distinct
+open/contention/slot failures.
 
 Windows takes the lock through `LockFileEx` with the 64-bit `OVERLAPPED`
 layout the compiler targets; the block declares the four Win32 entry points it
@@ -44,12 +47,8 @@ declaration-only convention.
 
 ## Evidence
 
-- A standalone C harness (same block, stubbed allocator) prints
-  `1 0 0 1 1 1` on Linux/glibc (`flock`) and on Windows/MinGW (`LockFileEx`):
-  first lock held, second and shared lock refused, unlock succeeds, relock
-  succeeds.
-- `tests/run/fs_lock.ae` (+ `.stdout`) prints `true false true true` — the
-  same sequence through the `FileLock` wrapper.
+- A standalone C harness and `tests/run/fs_lock.ae` cover exclusive and shared
+  locks, non-blocking contention, stale-handle rejection and generation reuse.
 - `cargo test --test snapshots`, `--test pure_e2e_corpus_gate` and
   `cargo test --workspace` on the eva server.
 

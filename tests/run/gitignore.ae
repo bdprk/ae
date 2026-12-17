@@ -12,6 +12,22 @@ fn main() {
     assert(gitignore_match(&ignore, "src/gen/x.ae"));
     assert(!gitignore_match(&ignore, "src/a/b/gen/x.txt"));
     assert(!gitignore_match(&ignore, "src/main.ae"));
+    assert(!gitignore_match_kind(&ignore, "build", false));
+    assert(gitignore_match_kind(&ignore, "build", true));
+    assert(gitignore_match_kind(&ignore, "build/keep.txt", false));
+
+    let parsed = gitignore_new("# comment\n\\#hash.txt\n\\!bang.txt\nfoo\\ \n\\*.literal\nbuild/\n!build/keep.txt\n/root.txt\ncache/\n");
+    assert(gitignore_match_kind(&parsed, "#hash.txt", false));
+    assert(gitignore_match_kind(&parsed, "!bang.txt", false));
+    assert(gitignore_match_kind(&parsed, "foo ", false));
+    assert(!gitignore_match_kind(&parsed, "foo", false));
+    assert(gitignore_match_kind(&parsed, "*.literal", false));
+    assert(!gitignore_match_kind(&parsed, "a.literal", false));
+    assert(gitignore_match_kind(&parsed, "root.txt", false));
+    assert(!gitignore_match_kind(&parsed, "sub/root.txt", false));
+    assert(!gitignore_match_kind(&parsed, "cache", false));
+    assert(gitignore_match_kind(&parsed, "cache", true));
+
     let missing = gitignore_from_file("nonexistent_gitignore_xyz_123");
     assert(!gitignore_match(&missing, "src/main.ae"));
 
@@ -22,15 +38,19 @@ fn main() {
     let f_keep = child(root, "keep.ae");
     let f_drop = child(root, "drop.log");
     let f_obj = child(sub, "out.o");
+    let f_cache = child(root, "cache");
     let _w1 = write_text(f_keep, "fn a() {}");
     let _w2 = write_text(f_drop, "log");
     let _w3 = write_text(f_obj, "obj");
+    let _w4 = write_text(f_cache, "a regular file named cache");
     let found = gitignore_walk_files(root, &ignore, 4);
-    assert(len(found) == 1);
-    assert(ends_with(found[0], "keep.ae"));
+    assert(len(found) == 2);
+    assert(ends_with(found[0], "cache"));
+    assert(ends_with(found[1], "keep.ae"));
     let _r1 = remove(f_obj);
     let _r2 = remove(f_drop);
     let _r3 = remove(f_keep);
+    let _r4_cache = remove(f_cache);
     let _r4 = rmdir(sub);
     let _r5 = rmdir(root);
 
