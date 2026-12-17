@@ -1,0 +1,47 @@
+use "../../std/std/term_select.ae";
+use "../../std/std/term_event.ae";
+use "../../std/std/term_ansi.ae";
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn main() {
+    var items: Vec[string] = vec[];
+    push(items, "Build");
+    push(items, "Test");
+    push(items, "Review");
+    var popup = popup_select_new("Actions", &items);
+    print(popup_select_count(&popup));
+    print(popup_select_selected(&popup));
+
+    let down = term_key_event(esc() + "[B");
+    print(popup_select_handle_key(&mut popup, &down));
+    print(popup_select_index(&popup));
+    print(popup_select_selected(&popup));
+
+    let up = term_key_event(esc() + "[A");
+    print(popup_select_handle_key(&mut popup, &up));
+    print(popup_select_index(&popup));
+
+    popup_select_move(&mut popup, -1);
+    print(popup_select_selected(&popup));
+    let frame = popup_select_render(&popup, 12);
+    print(contains(frame, ansi_sgr("7") + "> Review" + ansi_reset()));
+
+    let enter = term_key_event("\r");
+    print(popup_select_handle_key(&mut popup, &enter));
+    print(popup_select_is_open(&popup));
+    print(popup_select_selected(&popup));
+    print(popup_select_confirm(&mut popup));
+
+    var second = popup_select_new("Pick", &items);
+    let escape = term_key_event(esc());
+    print(popup_select_handle_key(&mut second, &escape));
+    print(popup_select_is_open(&second));
+
+    var empty: Vec[string] = vec[];
+    var none = popup_select_new("Empty", &empty);
+    print(popup_select_selected(&none));
+    print(contains(popup_select_render(&none, 16), "(no items)"));
+}

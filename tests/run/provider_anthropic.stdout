@@ -1,0 +1,13 @@
+request|claude-test|be exact|add 2 3|96|true|add
+anthropic-messages|usage|30|1
+anthropic-messages|text_delta|Bonjour
+anthropic-messages|tool_start|calc|toolu_1|1
+anthropic-messages|tool_delta|toolu_1|1|{"n":
+anthropic-messages|tool_delta|toolu_1|1|5}
+anthropic-messages|tool_end|toolu_1|1|{"n":5}
+anthropic-messages|usage|30|12
+anthropic-messages|done|tool_use|30|12
+events|8
+state|true|30|12
+anthropic-messages|error|overloaded
+error-trailing|0

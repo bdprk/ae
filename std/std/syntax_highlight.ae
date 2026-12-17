@@ -1,0 +1,255 @@
+// std/std/syntax_highlight.ae
+// Small stateful syntax highlighter for terminal code panes. It preserves the
+// input byte-for-byte after ANSI stripping and tracks block comments across
+// streamed lines.
+
+use "../core/utf8.ae";
+use "./term_ansi.ae";
+
+pub struct SyntaxState {
+    lang: string,
+    in_block_comment: bool,
+}
+
+fn lower_ascii(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        var value = raw[i];
+        if value >= 65 && value <= 90 { value = value + 32; }
+        out += to_string(value as u32 as char);
+        i = i + 1;
+    }
+    return out;
+}
+
+fn language_kind(lang: &string) -> string {
+    let lower = lower_ascii(lang);
+    if lower == "rs" || lower == "rust" { return "rust"; }
+    if lower == "py" || lower == "python" { return "python"; }
+    if lower == "sh" || lower == "bash" || lower == "shell" { return "shell"; }
+    if lower == "js" || lower == "javascript" || lower == "ts" || lower == "typescript" { return "js"; }
+    if lower == "json" { return "json"; }
+    if lower == "c" || lower == "cpp" || lower == "c++" { return "c"; }
+    if lower == "ae" { return "ae"; }
+    return lower;
+}
+
+/// Create a highlighter state for a fenced-code language label.
+#[stable]
+pub fn syntax_state_new(lang: &string) -> SyntaxState {
+    return SyntaxState {
+        lang: language_kind(lang),
+        in_block_comment: false,
+    };
+}
+
+/// Reset the language and multiline state.
+#[stable]
+pub fn syntax_state_reset(state: &mut SyntaxState, lang: &string) -> () {
+    state.lang = language_kind(lang);
+    state.in_block_comment = false;
+}
+
+/// Whether highlighting state is currently inside a `/* ... */` comment.
+#[stable]
+pub fn syntax_state_in_comment(state: &SyntaxState) -> bool {
+    return state.in_block_comment;
+}
+
+fn is_word_start(byte: i64) -> bool {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
+}
+
+fn is_word_byte(byte: i64) -> bool {
+    return is_word_start(byte) || (byte >= 48 && byte <= 57);
+}
+
+fn is_digit(byte: i64) -> bool { return byte >= 48 && byte <= 57; }
+
+fn slash_comments(kind: &string) -> bool {
+    return kind == "ae" || kind == "rust" || kind == "js" || kind == "c";
+}
+
+fn hash_comments(kind: &string) -> bool {
+    return kind == "python" || kind == "shell";
+}
+
+fn block_comments(kind: &string) -> bool {
+    return kind == "ae" || kind == "rust" || kind == "js" || kind == "c";
+}
+
+fn syntax_keyword(kind: &string, word: &string) -> bool {
+    if kind == "ae" {
+        if word == "use" || word == "fn" || word == "pub" || word == "let" || word == "var" { return true; }
+        if word == "mut" || word == "if" || word == "else" || word == "while" || word == "loop" { return true; }
+        if word == "for" || word == "in" || word == "return" || word == "match" || word == "break" { return true; }
+        if word == "continue" || word == "struct" || word == "enum" || word == "trait" || word == "impl" { return true; }
+        if word == "const" || word == "static" || word == "extern" || word == "unsafe" || word == "as" { return true; }
+        if word == "true" || word == "false" || word == "self" || word == "where" || word == "type" { return true; }
+        if word == "dyn" || word == "self" { return true; }
+        return false;
+    }
+    if kind == "rust" {
+        if word == "fn" || word == "pub" || word == "let" || word == "mut" || word == "if" || word == "else" { return true; }
+        if word == "while" || word == "loop" || word == "for" || word == "in" || word == "return" || word == "match" { return true; }
+        if word == "struct" || word == "enum" || word == "trait" || word == "impl" || word == "const" || word == "static" { return true; }
+        if word == "unsafe" || word == "as" || word == "true" || word == "false" || word == "self" || word == "type" { return true; }
+        if word == "crate" || word == "mod" || word == "move" || word == "ref" || word == "async" || word == "await" { return true; }
+        return false;
+    }
+    if kind == "json" {
+        return word == "true" || word == "false" || word == "null";
+    }
+    if kind == "js" {
+        if word == "function" || word == "const" || word == "let" || word == "var" || word == "if" || word == "else" { return true; }
+        if word == "for" || word == "while" || word == "return" || word == "class" || word == "new" || word == "import" { return true; }
+        if word == "export" || word == "async" || word == "await" || word == "true" || word == "false" || word == "null" { return true; }
+        if word == "undefined" || word == "this" || word == "typeof" || word == "interface" || word == "type" { return true; }
+        return false;
+    }
+    if kind == "python" {
+        if word == "def" || word == "class" || word == "if" || word == "elif" || word == "else" || word == "for" { return true; }
+        if word == "while" || word == "in" || word == "return" || word == "import" || word == "from" || word == "as" { return true; }
+        if word == "try" || word == "except" || word == "finally" || word == "with" || word == "lambda" || word == "async" { return true; }
+        if word == "await" || word == "True" || word == "False" || word == "None" || word == "pass" || word == "break" { return true; }
+        if word == "continue" || word == "yield" || word == "raise" || word == "assert" { return true; }
+        return false;
+    }
+    if kind == "shell" {
+        if word == "if" || word == "then" || word == "else" || word == "elif" || word == "fi" || word == "for" { return true; }
+        if word == "while" || word == "do" || word == "done" || word == "case" || word == "esac" || word == "function" { return true; }
+        if word == "in" || word == "export" || word == "local" || word == "return" || word == "exit" { return true; }
+        return false;
+    }
+    if kind == "c" {
+        if word == "int" || word == "char" || word == "void" || word == "return" || word == "if" || word == "else" { return true; }
+        if word == "for" || word == "while" || word == "switch" || word == "case" || word == "break" || word == "continue" { return true; }
+        if word == "struct" || word == "enum" || word == "typedef" || word == "const" || word == "static" || word == "sizeof" { return true; }
+        return false;
+    }
+    return false;
+}
+
+fn styled(code: &string, color: &string, text: &string) -> string {
+    if len(text) == 0 { return ""; }
+    return ansi_sgr(color) + slice(text, 0, len(text)) + ansi_reset();
+}
+
+/// Highlight one logical line, carrying block-comment state to the next call.
+#[stable]
+pub fn syntax_highlight_line(state: &mut SyntaxState, line: &string) -> string {
+    let raw = bytes(line);
+    let size = len(raw);
+    let kind = slice(state.lang, 0, len(state.lang));
+    var out = "";
+    var i = 0;
+    while i < size {
+        if state.in_block_comment {
+            let rest = slice(line, i, size);
+            match find(rest, "*/") {
+                IntResult::Ok(at) => {
+                    let end = i + at + 2;
+                    out += styled(line, "38;2;128;128;128", slice(line, i, end));
+                    state.in_block_comment = false;
+                    i = end;
+                }
+                IntResult::Err(_) => {
+                    out += styled(line, "38;2;128;128;128", rest);
+                    i = size;
+                }
+            }
+            continue;
+        }
+        if block_comments(kind) && raw[i] == 47 && i + 1 < size && raw[i + 1] == 42 {
+            state.in_block_comment = true;
+            out += styled(line, "38;2;128;128;128", "/*");
+            i = i + 2;
+            continue;
+        }
+        if slash_comments(kind) && raw[i] == 47 && i + 1 < size && raw[i + 1] == 47 {
+            out += styled(line, "38;2;128;128;128", slice(line, i, size));
+            i = size;
+            continue;
+        }
+        if hash_comments(kind) && raw[i] == 35 {
+            out += styled(line, "38;2;128;128;128", slice(line, i, size));
+            i = size;
+            continue;
+        }
+        if raw[i] == 34 || raw[i] == 39 || raw[i] == 96 {
+            if kind == "json" && raw[i] != 34 {
+                let end = utf8_next_boundary(&raw, i);
+                out += to_string(slice(line, i, end));
+                i = end;
+                continue;
+            }
+            let quote = raw[i];
+            var end = utf8_next_boundary(&raw, i);
+            var closed = false;
+            while end < size {
+                if raw[end] == 92 {
+                    end = end + 1;
+                    if end < size { end = utf8_next_boundary(&raw, end); }
+                    continue;
+                }
+                let step = utf8_next_boundary(&raw, end);
+                if raw[end] == quote {
+                    end = step;
+                    closed = true;
+                    break;
+                }
+                end = step;
+            }
+            out += styled(line, "38;2;152;195;121", slice(line, i, end));
+            i = end;
+            if closed { continue; }
+            continue;
+        }
+        if is_digit(raw[i]) {
+            var end = i + 1;
+            while end < size {
+                let byte = raw[end];
+                if !(is_digit(byte) || byte == 46 || byte == 95
+                    || (byte >= 65 && byte <= 70) || (byte >= 97 && byte <= 102)
+                    || byte == 120 || byte == 88) { break; }
+                end = end + 1;
+            }
+            out += styled(line, "38;2;209;154;102", slice(line, i, end));
+            i = end;
+            continue;
+        }
+        if is_word_start(raw[i]) {
+            var end = i + 1;
+            while end < size && is_word_byte(raw[end]) { end = end + 1; }
+            let word = slice(line, i, end);
+            if syntax_keyword(kind, word) {
+                out += styled(line, "1;38;2;86;156;214", word);
+            } else {
+                out += to_string(word);
+            }
+            i = end;
+            continue;
+        }
+        let end = utf8_next_boundary(&raw, i);
+        out += to_string(slice(line, i, end));
+        i = end;
+    }
+    return out;
+}
+
+/// Highlight a complete code block. Line breaks are preserved.
+#[stable]
+pub fn syntax_highlight(code: &string, lang: &string) -> string {
+    let rows = split(code, "\n");
+    var state = syntax_state_new(lang);
+    var out = "";
+    var i = 0;
+    while i < len(rows) {
+        if i > 0 { out += "\n"; }
+        out += syntax_highlight_line(&mut state, rows[i]);
+        i = i + 1;
+    }
+    return out;
+}

@@ -1,0 +1,117 @@
+use "../../std/std/provider.ae";
+use "../../std/core/json_value.ae";
+
+fn dump_event(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    let protocol = provider_event_protocol(event);
+    var detail = "";
+    if kind == "text_delta" {
+        detail = provider_event_text(event);
+    } else if kind == "tool_start" {
+        detail = provider_event_tool_name(event)
+            + "|" + provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event));
+    } else if kind == "tool_delta" || kind == "tool_end" {
+        detail = provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event))
+            + "|" + provider_event_arguments(event);
+    } else if kind == "usage" {
+        detail = to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "done" {
+        detail = provider_event_stop_reason(event)
+            + "|" + to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "error" {
+        detail = provider_event_error(event);
+    }
+    print(protocol + "|" + kind + "|" + detail);
+}
+
+fn dump_events(events: &Vec[ProviderEvent]) -> i64 {
+    var i = 0;
+    while i < len(events) {
+        dump_event(&events[i]);
+        i = i + 1;
+    }
+    return len(events);
+}
+
+fn bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn check_request() -> () {
+    let body = provider_openai_chat_request(
+        "gpt-test",
+        "be concise",
+        "call add",
+        256,
+        "[{\"type\":\"function\",\"function\":{\"name\":\"add\",\"parameters\":{\"type\":\"object\"}}}]"
+    );
+    let doc = json_parse(body);
+    assert(doc.ok);
+    let model = json_member(&doc, doc.root, "model");
+    let messages = json_member(&doc, doc.root, "messages");
+    let stream = json_member(&doc, doc.root, "stream");
+    let options = json_member(&doc, doc.root, "stream_options");
+    let include_usage = json_member(&doc, options, "include_usage");
+    let limit = json_member(&doc, doc.root, "max_tokens");
+    let tools = json_member(&doc, doc.root, "tools");
+    let tool = json_child(&doc, tools, 0);
+    let function = json_member(&doc, tool, "function");
+    let function_name = json_member(&doc, function, "name");
+    let first = json_child(&doc, messages, 0);
+    let second = json_child(&doc, messages, 1);
+    print(
+        "request|" + json_text(&doc, model)
+            + "|" + to_string(json_count(&doc, messages))
+            + "|" + bool_text(json_boolean(&doc, stream))
+            + "|" + bool_text(json_boolean(&doc, include_usage))
+            + "|" + json_number_text(&doc, limit)
+            + "|" + json_text(&doc, function_name)
+            + "|" + json_text(&doc, json_member(&doc, first, "content"))
+            + "|" + json_text(&doc, json_member(&doc, second, "content"))
+    );
+}
+
+fn check_stream() -> () {
+    var stream = provider_stream_new(ProviderProtocol::OpenAiChat);
+    let first = provider_stream_feed(
+        &mut stream,
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel"
+    );
+    let second = provider_stream_feed(
+        &mut stream,
+        "lo\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"add\",\"arguments\":\"{\\\"a\\\":\"}}]}}]}\n\n"
+    );
+    let third = provider_stream_feed(
+        &mut stream,
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"2}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n"
+    );
+    let total = dump_events(&first) + dump_events(&second) + dump_events(&third);
+    print("events|" + to_string(total));
+    print(
+        "state|" + bool_text(provider_stream_done(&stream))
+            + "|" + to_string(provider_stream_input_tokens(&stream))
+            + "|" + to_string(provider_stream_output_tokens(&stream))
+    );
+}
+
+fn check_error() -> () {
+    var stream = provider_stream_new(ProviderProtocol::OpenAiChat);
+    let events = provider_stream_feed(
+        &mut stream,
+        "data: {\"error\":{\"message\":\"rate limited\"}}\n\n"
+    );
+    let _count = dump_events(&events);
+    let trailing = provider_stream_finish(&mut stream);
+    print("error-trailing|" + to_string(len(trailing)));
+}
+
+fn main() {
+    check_request();
+    check_stream();
+    check_error();
+}

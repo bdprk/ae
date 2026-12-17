@@ -1,0 +1,12 @@
+request|gpt-resp|use tools|find ae|true|128|lookup
+openai-responses|text_delta|Hello
+openai-responses|tool_start|lookup|call_2|1
+openai-responses|tool_delta|call_2|1|{"x":
+openai-responses|tool_delta|call_2|1|1}
+openai-responses|tool_end|call_2|1|{"x":1}
+openai-responses|usage|20|9
+openai-responses|done|completed|20|9
+events|7
+state|true|20|9
+openai-responses|error|quota exceeded
+error-trailing|0

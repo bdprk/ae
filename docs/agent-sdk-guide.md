@@ -22,6 +22,7 @@ ae run --pure examples/pi_coding_agent.ae
 
 - `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
 - `std/std/json_rpc.ae`, `std/std/mcp_server.ae` and `std/std/mcp_http.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id` and `Last-Event-ID`.
+- `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, emitting text, tool-call, usage, completion and error events.
 - `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process and timer readiness.
 - `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
 - `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed key/mouse/paste parsing, raw-mode recovery, resize watches, OSC 52 clipboard decoding and grapheme-safe layout.

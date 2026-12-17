@@ -1,0 +1,11 @@
+request|weather?|think|64|weather
+gemini-generate-content|text_delta|Hello
+gemini-generate-content|tool_start|weather|gcall_1|0
+gemini-generate-content|tool_delta|gcall_1|0|{"city":"Paris"}
+gemini-generate-content|tool_end|gcall_1|0|{"city":"Paris"}
+gemini-generate-content|usage|14|5
+gemini-generate-content|done|STOP|14|5
+events|6
+state|true|14|5
+gemini-generate-content|error|api key invalid
+error-trailing|0

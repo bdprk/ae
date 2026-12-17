@@ -26,6 +26,10 @@ impl Pty {
     pub fn write(&self, text: &string) -> i64 {
         return proc_write(self.handle, text);
     }
+    /// The opaque runtime handle, for readiness and event-loop adapters.
+    pub fn handle_for_cancel(&self) -> i64 {
+        return self.handle;
+    }
     /// Set the terminal window size the child sees.
     pub fn resize(&mut self, rows: i64, cols: i64) -> i64 {
         return proc_pty_resize(self.handle, rows, cols);

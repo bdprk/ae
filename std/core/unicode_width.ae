@@ -305,8 +305,9 @@ pub fn unicode_text_width(text: &string) -> i64 {
 }
 
 /// The byte offset just past the grapheme cluster starting at `at`. The
-/// cluster joins combining marks, variation selectors, emoji modifiers, a
-/// ZWJ sequence, a regional-indicator flag pair and CRLF.
+/// cluster joins combining and spacing marks, variation selectors, emoji
+/// modifiers, a ZWJ sequence, Indic conjuncts, a regional-indicator flag pair
+/// and CRLF.
 #[stable]
 pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
     let raw = bytes(text);
@@ -319,6 +320,7 @@ pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
         return utf8_next_boundary(&raw, pos);
     }
     var emoji_cluster = is_emoji_component(first);
+    var indic_linker = is_indic_linker(first);
     while pos < size {
         let cp = unicode_scalar(&raw, pos);
         if cp == 65039 {
@@ -328,22 +330,54 @@ pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
         }
         if cp == 8205 {
             pos = utf8_next_boundary(&raw, pos);
-            if emoji_cluster && pos < size {
+            if pos < size {
                 let next_cp = unicode_scalar(&raw, pos);
-                if is_emoji_component(next_cp) {
+                if (emoji_cluster && is_emoji_component(next_cp))
+                    || (indic_linker && is_indic_consonant(next_cp)) {
                     pos = utf8_next_boundary(&raw, pos);
+                    indic_linker = false;
                     continue;
                 }
             }
             continue;
         }
-        if unicode_zero_width(cp) {
+        if unicode_grapheme_extend(cp) {
+            if is_indic_linker(cp) { indic_linker = true; }
+            pos = utf8_next_boundary(&raw, pos);
+            continue;
+        }
+        if indic_linker && is_indic_consonant(cp) {
+            indic_linker = false;
             pos = utf8_next_boundary(&raw, pos);
             continue;
         }
         break;
     }
     return pos;
+}
+
+/// Byte offset of the grapheme cluster at `index`; an index at or beyond the
+/// cluster count resolves to the end of the string.
+#[stable]
+pub fn unicode_grapheme_offset(text: &string, index: i64) -> i64 {
+    let size = len(text);
+    if index <= 0 { return 0; }
+    var at = 0;
+    var count = 0;
+    while at < size && count < index {
+        at = unicode_grapheme_next(text, at);
+        count = count + 1;
+    }
+    return at;
+}
+
+/// Slice `text` by grapheme-cluster indices rather than bytes.
+#[stable]
+pub fn unicode_grapheme_slice(text: &string, start: i64, end: i64) -> string {
+    let from = unicode_grapheme_offset(text, start);
+    let to = unicode_grapheme_offset(text, end);
+    if to <= from { return ""; }
+    return slice(text, from, to);
 }
 
 /// Number of grapheme clusters in the string.
@@ -361,6 +395,47 @@ pub fn unicode_grapheme_count(text: &string) -> i64 {
 
 fn is_regional_indicator(cp: i64) -> bool {
     return cp >= 127462 && cp <= 127487;
+}
+
+fn is_indic_linker(cp: i64) -> bool {
+    if cp == 2381 || cp == 2509 || cp == 2637 || cp == 2765 || cp == 2893 { return true; }
+    if cp == 3021 || cp == 3149 || cp == 3277 || cp == 3405 || cp == 3530 { return true; }
+    if cp == 4153 || cp == 6098 || cp == 6980 || cp == 43456 { return true; }
+    return false;
+}
+
+fn is_indic_spacing_mark(cp: i64) -> bool {
+    if cp == 2307 || cp == 2363 { return true; }
+    if cp >= 2366 && cp <= 2368 { return true; }
+    if cp >= 2377 && cp <= 2380 { return true; }
+    if cp >= 2382 && cp <= 2384 { return true; }
+    if cp == 2494 || cp == 2495 || cp == 2496 { return true; }
+    if cp == 2503 || cp == 2504 || cp == 2507 || cp == 2508 || cp == 2519 { return true; }
+    if cp == 2563 || (cp >= 2622 && cp <= 2624) { return true; }
+    if cp == 2691 || (cp >= 2750 && cp <= 2752) { return true; }
+    if cp == 2761 || cp == 2763 || cp == 2764 { return true; }
+    if cp == 2819 || cp == 2887 || cp == 2888 || cp == 2891 || cp == 2892 { return true; }
+    return false;
+}
+
+fn unicode_grapheme_extend(cp: i64) -> bool {
+    return unicode_zero_width(cp) || is_indic_spacing_mark(cp);
+}
+
+fn is_indic_consonant(cp: i64) -> bool {
+    if cp >= 2304 && cp <= 2431 { return true; }
+    if cp >= 2432 && cp <= 2559 { return true; }
+    if cp >= 2560 && cp <= 2687 { return true; }
+    if cp >= 2688 && cp <= 2815 { return true; }
+    if cp >= 2816 && cp <= 2943 { return true; }
+    if cp >= 2944 && cp <= 3071 { return true; }
+    if cp >= 3072 && cp <= 3199 { return true; }
+    if cp >= 3200 && cp <= 3327 { return true; }
+    if cp >= 3328 && cp <= 3455 { return true; }
+    if cp >= 3456 && cp <= 3583 { return true; }
+    if cp >= 4096 && cp <= 4255 { return true; }
+    if cp >= 6016 && cp <= 6143 { return true; }
+    return false;
 }
 
 fn is_emoji_component(cp: i64) -> bool {

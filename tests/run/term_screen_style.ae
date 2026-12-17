@@ -1,0 +1,36 @@
+use "../../std/std/term_screen.ae";
+use "../../std/std/term_ansi.ae";
+
+fn main() {
+    var screen = term_screen_new(8, 3);
+    term_screen_set_line_styled(&mut screen, 0, "Hello", ansi_sgr("1"));
+    print(term_screen_dirty_count(&screen));
+    let first = term_screen_diff_ansi(&mut screen);
+    print(contains(first, ansi_sgr("1") + "Hello" + ansi_reset()));
+    print(term_screen_dirty_count(&screen));
+
+    term_screen_set_line_styled(&mut screen, 0, "Hello", ansi_sgr("7"));
+    print(term_screen_dirty_count(&screen));
+    let second = term_screen_diff_ansi(&mut screen);
+    print(contains(second, ansi_sgr("7") + "Hello" + ansi_reset()));
+    print(contains(second, ansi_sgr("1")));
+
+    term_screen_set_line(&mut screen, 0, "Hello");
+    print(term_screen_dirty_count(&screen));
+    let third = term_screen_diff_ansi(&mut screen);
+    print(contains(third, ansi_sgr("7")));
+
+    term_screen_set_line_styled(&mut screen, 1, "状态", ansi_sgr("38;2;1;2;3"));
+    print(term_screen_row_text(&screen, 1));
+    print(term_screen_row_style(&screen, 1) == ansi_sgr("38;2;1;2;3"));
+    term_screen_set_line(&mut screen, 2, "1234567890");
+    print(term_screen_row_text(&screen, 2));
+    print(len(term_screen_diff_ansi(&mut screen)) > 0);
+    print(len(term_screen_diff_ansi(&mut screen)));
+
+    term_screen_set_line_styled(&mut screen, 1, "old", ansi_sgr("1"));
+    print(term_screen_write_wrapped(&mut screen, 1, "xy"));
+    print(term_screen_row_text(&screen, 1));
+    print(term_screen_row_style(&screen, 1) == "");
+    print(term_screen_dirty_count(&screen));
+}

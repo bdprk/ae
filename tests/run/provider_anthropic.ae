@@ -1,0 +1,111 @@
+use "../../std/std/provider.ae";
+use "../../std/core/json_value.ae";
+
+fn bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn dump_event(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    let protocol = provider_event_protocol(event);
+    var detail = "";
+    if kind == "text_delta" {
+        detail = provider_event_text(event);
+    } else if kind == "tool_start" {
+        detail = provider_event_tool_name(event)
+            + "|" + provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event));
+    } else if kind == "tool_delta" || kind == "tool_end" {
+        detail = provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event))
+            + "|" + provider_event_arguments(event);
+    } else if kind == "usage" {
+        detail = to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "done" {
+        detail = provider_event_stop_reason(event)
+            + "|" + to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "error" {
+        detail = provider_event_error(event);
+    }
+    print(protocol + "|" + kind + "|" + detail);
+}
+
+fn dump_events(events: &Vec[ProviderEvent]) -> i64 {
+    var i = 0;
+    while i < len(events) {
+        dump_event(&events[i]);
+        i = i + 1;
+    }
+    return len(events);
+}
+
+fn check_request() -> () {
+    let body = provider_anthropic_request(
+        "claude-test",
+        "be exact",
+        "add 2 3",
+        96,
+        "[{\"name\":\"add\",\"description\":\"sum\",\"input_schema\":{\"type\":\"object\"}}]"
+    );
+    let doc = json_parse(body);
+    assert(doc.ok);
+    let model = json_member(&doc, doc.root, "model");
+    let system = json_member(&doc, doc.root, "system");
+    let messages = json_member(&doc, doc.root, "messages");
+    let message = json_child(&doc, messages, 0);
+    let tools = json_member(&doc, doc.root, "tools");
+    let tool = json_child(&doc, tools, 0);
+    let stream = json_member(&doc, doc.root, "stream");
+    let limit = json_member(&doc, doc.root, "max_tokens");
+    print(
+        "request|" + json_text(&doc, model)
+            + "|" + json_text(&doc, system)
+            + "|" + json_text(&doc, json_member(&doc, message, "content"))
+            + "|" + json_number_text(&doc, limit)
+            + "|" + bool_text(json_boolean(&doc, stream))
+            + "|" + json_text(&doc, json_member(&doc, tool, "name"))
+    );
+}
+
+fn check_stream() -> () {
+    var stream = provider_stream_new(ProviderProtocol::AnthropicMessages);
+    let first = provider_stream_feed(
+        &mut stream,
+        "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":30,\"output_tokens\":1}}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Bon"
+    );
+    let second = provider_stream_feed(
+        &mut stream,
+        "jour\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"calc\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"n\\\":\"}}\n\n"
+    );
+    let third = provider_stream_feed(
+        &mut stream,
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"5}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":1}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":12}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+    );
+    let total = dump_events(&first) + dump_events(&second) + dump_events(&third);
+    print("events|" + to_string(total));
+    print(
+        "state|" + bool_text(provider_stream_done(&stream))
+            + "|" + to_string(provider_stream_input_tokens(&stream))
+            + "|" + to_string(provider_stream_output_tokens(&stream))
+    );
+}
+
+fn check_error() -> () {
+    var stream = provider_stream_new(ProviderProtocol::AnthropicMessages);
+    let events = provider_stream_feed(
+        &mut stream,
+        "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"overloaded\"}}\n\n"
+    );
+    let _count = dump_events(&events);
+    let trailing = provider_stream_finish(&mut stream);
+    print("error-trailing|" + to_string(len(trailing)));
+}
+
+fn main() {
+    check_request();
+    check_stream();
+    check_error();
+}

@@ -1,0 +1,32 @@
+use "../../std/std/markdown_stream.ae";
+use "../../std/std/markdown_render.ae";
+use "../../std/std/term_ansi.ae";
+
+fn main() {
+    var stream = markdown_stream_new();
+    markdown_stream_push(&mut stream, "# Live\n\n");
+    print(trim(strip_ansi(markdown_stream_render(&stream, 20))) == "Live");
+
+    markdown_stream_push(&mut stream, "```ae\nfn main() {\n");
+    let partial = markdown_stream_render(&stream, 20);
+    print(contains(strip_ansi(partial), "fn main() {"));
+    print(contains(partial, ansi_sgr("1;38;2;86;156;214") + "fn" + ansi_reset()));
+
+    markdown_stream_push(&mut stream, "  // note\n}\n");
+    markdown_stream_push(&mut stream, "```");
+    let rendered = markdown_stream_render(&stream, 20);
+    let source = "# Live\n\n```ae\nfn main() {\n  // note\n}\n```";
+    let expected = markdown_render(source, 20);
+    print(markdown_stream_text(&stream) == source);
+    print(rendered == expected);
+    print(markdown_stream_chunk_count(&stream));
+    print(contains(rendered, ansi_sgr("38;2;128;128;128") + "// note" + ansi_reset()));
+
+    let live = markdown_stream_render_live(&stream, 20);
+    print(strip_ansi(live) == strip_ansi(rendered) + " ");
+    print(contains(live, ansi_sgr("7") + " " + ansi_reset()));
+
+    markdown_stream_reset(&mut stream);
+    print(markdown_stream_chunk_count(&stream));
+    print(len(markdown_stream_render(&stream, 20)));
+}
