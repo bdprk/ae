@@ -44,6 +44,7 @@ rereading status documents that drift.
 | commit subject `<type>(<scope>): <summary>` | `python scripts/check_commits.py --range origin/main..HEAD` |
 | CLI behavior (new/run/test/build/fmt/check/cache) | `python scripts/verify_cli_features.py --ae <binary>` |
 | conformance append-only, spec coverage, std API/docs | `check_conformance.py`, `spec_coverage.py`, `api_diff.py`, `std_doc_check.py` |
+| AE-written checker pipeline (parser → MIR) | `python scripts/selfhost_check_parity.py --backend pure` |
 | tests, clippy, backend parity, sanitizers, release smoke | the `Test` workflow |
 
 Install the commit hook once per clone:
