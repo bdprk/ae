@@ -58,7 +58,9 @@ def main() -> int:
         binary = Path(tmp) / ("lexer.exe" if os.name == "nt" else "lexer")
         if BACKEND != "interp":
             build_cmd = [str(AE), "build"]
-            if BACKEND == "pure":
+            if BACKEND == "legacy":
+                build_cmd.append("--legacy")
+            elif BACKEND == "pure":
                 build_cmd.append("--pure")
             build_cmd += [str(LEXER), "-o", str(binary)]
             built = subprocess.run(build_cmd, cwd=ROOT, capture_output=True)

@@ -134,7 +134,9 @@ def main() -> int:
         if BACKEND != "interp":
             binary = Path(tmp) / ("resolver.exe" if os.name == "nt" else "resolver")
             build_cmd = [str(AE), "build"]
-            if BACKEND == "pure":
+            if BACKEND == "legacy":
+                build_cmd.append("--legacy")
+            elif BACKEND == "pure":
                 build_cmd.append("--pure")
             build_cmd += [str(RESOLVER), "-o", str(binary)]
             built = subprocess.run(build_cmd, cwd=ROOT, capture_output=True)

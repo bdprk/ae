@@ -136,7 +136,9 @@ def run_stage1(
         src = ROOT / "selfhost" / f"{stage}.ae"
         out_bin = stage1_dir / f"{stage}{ext}"
         cmd = [str(ae_bin), "build"]
-        if backend == "pure":
+        if backend == "legacy":
+            cmd.append("--legacy")
+        elif backend == "pure":
             cmd.append("--pure")
         cmd += [str(src), "-o", str(out_bin)]
 
