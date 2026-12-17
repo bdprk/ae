@@ -3948,8 +3948,8 @@ static int ae_plugin_worker_main(const char *cmd_arg, const char *resp_arg, cons
     errno = 0;
     const long resp_fd = strtol(resp_arg, &end, 10);
     if (errno != 0 || end == resp_arg || *end || resp_fd < 0 || resp_fd > INT_MAX) return 2;
-    (void)freopen("/dev/null", "w", stdout);
-    (void)freopen("/dev/null", "w", stderr);
+    if (!freopen("/dev/null", "w", stdout)) return 2;
+    if (!freopen("/dev/null", "w", stderr)) return 2;
     void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
     if (!library) {
         (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: cannot load the shared library");
