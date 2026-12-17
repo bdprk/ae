@@ -8,6 +8,14 @@ use "../../std/std/term_event.ae";
 use "../../std/std/fs.ae";
 use "../../std/core/json_value.ae";
 
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
 trait Tool {
     fn name(&self) -> string;
     fn run(&self, arg: string) -> string;
@@ -65,7 +73,9 @@ fn main() {
     // 5. Event loop multiplexing child process + timer + cancel
     let tok = cancel_new();
     var el = event_loop_new();
-    var child = proc_start("printf 'ok'; sleep 0.2");
+    var command = "printf 'ok'; sleep 0.2";
+    if is_windows() { command = "echo ok"; }
+    var child = proc_start(command);
     event_loop_add_proc(&mut el, 1, child.handle_for_cancel(), 1);
     let ev = event_loop_poll(&mut el, tok, 500);
     print(loop_event_name(ev.kind) + "|" + to_string(ev.id));

@@ -24,7 +24,7 @@ fn main() {
     print(contains(reply, "agent_tool_ok"));
 
     // 3. JSONL session persistence & compaction
-    let sess_path = "/tmp/ae_pi_e2e_session.jsonl";
+    let sess_path = "ae_pi_e2e_session.jsonl";
     let _rm = remove(sess_path);
     let _a1 = jsonl_append(sess_path, "{\"role\":\"user\",\"text\":\"run\"}");
     let _a2 = jsonl_append(sess_path, "{\"role\":\"assistant\",\"text\":\"agent_tool_ok\"}");

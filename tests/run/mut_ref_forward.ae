@@ -1,0 +1,24 @@
+struct Counter {
+    value: i64,
+}
+
+fn bump(counter: &mut Counter) {
+    counter.value = counter.value + 3;
+}
+
+fn via(counter: &mut Counter) {
+    bump(counter);
+}
+
+fn twice(counter: &mut Counter) {
+    via(counter);
+    via(counter);
+}
+
+fn main() {
+    var counter = Counter { value: 1 };
+    via(&mut counter);
+    print(counter.value);
+    twice(&mut counter);
+    print(counter.value);
+}

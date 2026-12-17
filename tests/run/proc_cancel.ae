@@ -2,12 +2,24 @@ use "../../std/std/proc.ae";
 use "../../std/std/io_cancel.ae";
 use "../../std/std/sync/cancel.ae";
 
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
 fn main() {
-    var child = proc_start("sleep 5");
+    var command = "sleep 5";
+    if is_windows() { command = "ping -n 6 127.0.0.1 >nul"; }
+    var child = proc_start(command);
     let token = cancel_new();
     let _set = cancel_trigger(token);
     print(cancel_wait_name(child.wait_stdout_cancel(token, 2000)));
     print(cancel_wait_name(io_wait_proc(child.handle_for_cancel(), 1, cancel_new(), 20)));
     let code = child.terminate();
-    print(code == 137);
+    var killed = code == 137;
+    if is_windows() { killed = code == 1; }
+    print(killed);
 }

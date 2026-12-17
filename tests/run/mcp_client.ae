@@ -1,9 +1,24 @@
 use "std/std/mcp.ae";
 use "std/std/json_rpc.ae";
 use "std/core/json_value.ae";
+use "std/std/fs.ae";
+
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
 
 fn main() {
-    var client = mcp_start("printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n'");
+    let response_path = "ae_mcp_client_response.json";
+    if is_windows() {
+        let _written = write_text(response_path, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n");
+    }
+    var command = "printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n'";
+    if is_windows() { command = "type " + to_string(response_path); }
+    var client = mcp_start(command);
     let id = mcp_send(&mut client, "ping", "{}");
     let response = mcp_read(&mut client);
     assert(response.ok);
@@ -12,4 +27,5 @@ fn main() {
     print(id);
     print(jsonrpc_id(&response, response.root));
     print(mcp_close(&mut client));
+    let _removed = remove(response_path);
 }

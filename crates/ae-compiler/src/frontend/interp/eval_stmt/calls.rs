@@ -149,6 +149,35 @@ pub(in super::super) fn invoke_call(
                     _ => eval_expr(env, e, locals, caller_locals, true)?,
                 }
             }
+            Argument::Value(e)
+                if matches!(param_ty, Type::StructRef(_) | Type::StructMut(_)) =>
+            {
+                if let Expr::Variable(slot, ..) = e {
+                    match locals.get(slot) {
+                        Some(Val::Ref(target)) if matches!(param_ty, Type::StructMut(_)) => {
+                            let value = caller_locals
+                                .as_ref()
+                                .and_then(|caller| caller.get(target).cloned())
+                                .ok_or_else(|| {
+                                    Flow::Trap("internal: dangling reference in interpreter".to_owned())
+                                })?;
+                            copy_backs.push((*param_id, *target));
+                            value
+                        }
+                        Some(Val::Ref(_)) => read_var(locals, caller_locals, *slot, 0, 0)?,
+                        Some(Val::Moved) => return Err(trap("use of moved value", 0, 0)),
+                        Some(_) if matches!(param_ty, Type::StructMut(_)) => Val::Ref(*slot),
+                        Some(_) => read_var(locals, caller_locals, *slot, 0, 0)?,
+                        None => {
+                            return Err(Flow::Trap(format!(
+                                "internal: uninitialized local v{slot}"
+                            )));
+                        }
+                    }
+                } else {
+                    eval_expr(env, e, locals, caller_locals, true)?
+                }
+            }
             Argument::Value(e) => eval_expr(env, e, locals, caller_locals, true)?,
             Argument::View(e) => eval_expr(env, e, locals, caller_locals, false)?,
             Argument::Borrow(slot, _) => {
