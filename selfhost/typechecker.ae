@@ -447,26 +447,33 @@ fn types_compatible(expected: &string, got: &string) -> bool {
     let g = canonical_type_spelling(got);
     if e == g { return true; }
     if contains(e, "unknown") || contains(g, "unknown") { return true; }
+    if contains(e, "[empty]") || contains(g, "[empty]") { return true; }
     if is_generic_type_name(e) || is_generic_type_name(g) { return true; }
     if e == "impl" || g == "impl" { return true; }
     if g == "Vec[empty]" && is_vec_type(e) { return true; }
     if e == "Vec[empty]" && is_vec_type(g) { return true; }
     if e == "&string" && g == "string" { return true; }
+    if starts_with(e, "&") && !starts_with(e, "&mut ") && !is_vec_type(slice(e, 1, len(e))) && g == slice(e, 1, len(e)) { return true; }
+    if starts_with(g, "&") && !starts_with(g, "&mut ") && e == slice(g, 1, len(g)) { return true; }
     if starts_with(e, "&mut ") && is_generic_type_name(slice(e, 5, len(e))) { return true; }
     if starts_with(e, "&") && is_generic_type_name(slice(e, 1, len(e))) { return true; }
     let eb = type_base_name(e);
     let gb = type_base_name(g);
     if eb == gb && (e == eb || g == gb) { return true; }
     if eb == gb && (has_generic_arg(e) || has_generic_arg(g)) { return true; }
+    if starts_with(e, "&Vec[") && ends_with(e, "]") && starts_with(g, "&Vec[") && ends_with(g, "]") {
+        let exp_elem = slice(e, 5, len(e) - 1);
+        return exp_elem == "vec" || exp_elem == "Vec" || is_generic_type_name(exp_elem);
+    }
     if starts_with(e, "&[") && ends_with(e, "]") && starts_with(g, "&Vec[") && ends_with(g, "]") {
         let exp_elem = slice(e, 2, len(e) - 1);
         let got_elem = slice(g, 5, len(g) - 1);
-        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec";
+        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec" || exp_elem == "Vec";
     }
     if starts_with(e, "&mut [") && ends_with(e, "]") && starts_with(g, "&mut Vec[") && ends_with(g, "]") {
         let exp_elem = slice(e, 6, len(e) - 1);
         let got_elem = slice(g, 9, len(g) - 1);
-        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec";
+        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec" || exp_elem == "Vec";
     }
     if starts_with(e, "&[") && ends_with(e, "]") && starts_with(g, "&") {
         var gg = slice(g, 1, len(g));
@@ -479,7 +486,7 @@ fn types_compatible(expected: &string, got: &string) -> bool {
                 semi += 1;
             }
             let exp_elem = slice(e, 2, len(e) - 1);
-            return exp_elem == inner_g || is_generic_type_name(exp_elem) || exp_elem == "vec";
+            return exp_elem == inner_g || is_generic_type_name(exp_elem) || exp_elem == "vec" || exp_elem == "Vec";
         }
     }
     return false;
@@ -759,6 +766,9 @@ fn check_call_args(
         return ExprRes { ty: "f64", next: p, diags: slice(diags, 0, len(diags)) };
     }
 
+    if starts_with(callee, "ae_") {
+        return ExprRes { ty: "unknown", next: p, diags: slice(diags, 0, len(diags)) };
+    }
     let fn_idx = find_fn_index(fn_names, callee);
     if fn_idx >= 0 {
         let expected = fn_param_counts[fn_idx];
@@ -810,7 +820,7 @@ fn check_primary(
         return ExprRes { ty: slice(inner.ty, 0, len(inner.ty)), next: np, diags: slice(inner.diags, 0, len(inner.diags)) };
     }
 
-    if k == tk_pipe() {
+    if k == tk_pipe() || k == tk_oror() {
         var p = pos + 1;
         while p < total && tok_kind(tk, p) != tk_pipe() && tok_kind(tk, p) != tk_eof() {
             p += 1;
@@ -829,6 +839,14 @@ fn check_primary(
     if k == tk_ident() {
         let name = tok_text(source, tk, pos);
         var p = pos + 1;
+        var type_args = "";
+        if p < total && tok_kind(tk, p) == tk_lbracket() {
+            let after_b = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+            if after_b < total && tok_kind(tk, after_b) == tk_coloncolon() {
+                type_args = slice(source, tok_start(tk, p), tok_end(tk, after_b - 1));
+                p = after_b;
+            }
+        }
 
         if (name == "vec" || name == "Vec") && p < total && tok_kind(tk, p) == tk_lbracket() {
             p += 1;
@@ -851,7 +869,7 @@ fn check_primary(
         }
 
         if p < total && tok_kind(tk, p) == tk_coloncolon() {
-            var qname = slice(name, 0, len(name));
+            var qname = slice(name, 0, len(name)) + slice(type_args, 0, len(type_args));
             while p + 1 < total && tok_kind(tk, p) == tk_coloncolon() {
                 qname += "::" + tok_text(source, tk, p + 1);
                 p += 2;
@@ -863,11 +881,11 @@ fn check_primary(
                     known_types, sym_names, sym_types
                 );
                 if is_known_type_name(known_types, name) {
-                    return ExprRes { ty: slice(name, 0, len(name)), next: res.next, diags: slice(res.diags, 0, len(res.diags)) };
+                    return ExprRes { ty: slice(name, 0, len(name)) + slice(type_args, 0, len(type_args)), next: res.next, diags: slice(res.diags, 0, len(res.diags)) };
                 }
                 return res;
             }
-            return ExprRes { ty: slice(name, 0, len(name)), next: p, diags: "" };
+            return ExprRes { ty: slice(name, 0, len(name)) + slice(type_args, 0, len(type_args)), next: p, diags: "" };
         }
 
         if is_known_type_name(known_types, name) && p < total && tok_kind(tk, p) == tk_lbrace() {

@@ -221,6 +221,24 @@ def main() -> int:
                 if not diag_ok:
                     print(f"  cand_diags={cand_diags}")
 
+        # 3. Whole `tests/run` acceptance sweep: every fixture the reference
+        # accepts must also be accepted by the self-hosted checker. Signatures
+        # are pinned only by the curated list above; this sweep catches a
+        # checker that starts rejecting real programs.
+        sweep_total = 0
+        sweep_diverged = 0
+        for fixture in sorted((ROOT / "tests" / "run").glob("*.ae")):
+            ref_chk = subprocess.run([str(AE), "check", str(fixture)], cwd=ROOT, capture_output=True)
+            if ref_chk.returncode != 0:
+                continue
+            sweep_total += 1
+            cand = run_candidate(binary, [str(fixture)])
+            if cand.returncode != 0:
+                sweep_diverged += 1
+                print(f"DIVERGED corpus {fixture.relative_to(ROOT)}")
+        print(f"  run corpus: {sweep_total - sweep_diverged}/{sweep_total} accepted")
+        diverged += sweep_diverged
+
         print(f"typechecker parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 
