@@ -239,7 +239,7 @@ typedef struct {{
     let main = all.iter().find(|f| f.is_main).expect("load_program checks exactly one main");
     bodies.push_str("\nint main(int argc, char **argv) {\n    ae_args_init(argc, argv);\n    ae_argc_g = (int64_t)argc;\n    ae_argv_g = argv;\n");
     emit_body(main, &mut bodies, &program.ctx, structs, enums)?;
-    bodies.push_str("    if (fflush(stdout) == EOF) return 1;\n    return 0;\n}\n");
+    bodies.push_str("    if (fflush(NULL) == EOF) return 1;\n    return 0;\n}\n");
     // Drop thunks for the owned element types the bodies actually name.
     {
         let mut needed: Vec<usize> = Vec::new();
@@ -308,6 +308,25 @@ typedef struct {{
     // The fixed prefix is program-independent; emit only its reachable part.
     // `split_off` avoids copying the 100 KB runtime text.
     let user = if fn_typedefs.is_empty() { out } else { format!("{fn_typedefs}{out}") };
+    // MinGW's stdio macros expand field names such as `stdout` in user
+    // structs and field accesses. The runtime prefix needs those macros, so
+    // suspend them only around the generated user translation unit.
+    let user = format!(
+        "#if defined(_WIN32)\n\
+         #pragma push_macro(\"stdout\")\n\
+         #pragma push_macro(\"stderr\")\n\
+         #pragma push_macro(\"stdin\")\n\
+         #undef stdout\n\
+         #undef stderr\n\
+         #undef stdin\n\
+         #endif\n\
+         {user}\n\
+         #if defined(_WIN32)\n\
+         #pragma pop_macro(\"stdin\")\n\
+         #pragma pop_macro(\"stderr\")\n\
+         #pragma pop_macro(\"stdout\")\n\
+         #endif\n"
+    );
     let prefixes = prelude_macro_prefixes(enums);
     let aliases = runtime_result_aliases(enums);
     let (full, pruned_len) = prune_runtime(core, ex, &prelude, &prefixes, &aliases, &user);
