@@ -385,11 +385,59 @@ fn vec_elem_type(ty: &string) -> string {
     return "unknown";
 }
 
+fn canonical_type_spelling(ty: &string) -> string {
+    if starts_with(ty, "&mut ") { return "&mut " + canonical_type_spelling(slice(ty, 5, len(ty))); }
+    if starts_with(ty, "&") { return "&" + canonical_type_spelling(slice(ty, 1, len(ty))); }
+    if starts_with(ty, "vec[") { return "Vec[" + slice(ty, 4, len(ty)); }
+    if starts_with(ty, "map[") { return "Map[" + slice(ty, 4, len(ty)); }
+    if starts_with(ty, "set[") { return "Set[" + slice(ty, 4, len(ty)); }
+    if starts_with(ty, "deque[") { return "Deque[" + slice(ty, 6, len(ty)); }
+    return slice(ty, 0, len(ty));
+}
+
+fn has_generic_arg(ty: &string) -> bool {
+    if contains(ty, "[T]") || contains(ty, "[T,") || contains(ty, ", T]") || contains(ty, ", T,") { return true; }
+    if contains(ty, "[U]") || contains(ty, "[U,") || contains(ty, ", U]") { return true; }
+    if contains(ty, "[K]") || contains(ty, "[K,") || contains(ty, ", K]") { return true; }
+    if contains(ty, "[V]") || contains(ty, "[V,") || contains(ty, ", V]") { return true; }
+    if contains(ty, "[E]") || contains(ty, "[E,") || contains(ty, ", E]") { return true; }
+    return false;
+}
+
+fn type_base_name(ty: &string) -> string {
+    var i = 0;
+    while i < len(ty) {
+        if slice(ty, i, i + 1) == "[" { return slice(ty, 0, i); }
+        i += 1;
+    }
+    return slice(ty, 0, len(ty));
+}
+
+fn is_generic_type_name(ty: &string) -> bool {
+    if len(ty) != 1 { return false; }
+    return ty == "T" || ty == "U" || ty == "K" || ty == "V" || ty == "E" || ty == "R";
+}
+
 fn types_compatible(expected: &string, got: &string) -> bool {
-    if expected == got { return true; }
-    if starts_with(expected, "&[") && ends_with(expected, "]") && starts_with(got, "&vec[") && ends_with(got, "]") {
-        let exp_elem = slice(expected, 2, len(expected) - 1);
-        let got_elem = slice(got, 5, len(got) - 1);
+    let e = canonical_type_spelling(expected);
+    let g = canonical_type_spelling(got);
+    if e == g { return true; }
+    if is_generic_type_name(e) || is_generic_type_name(g) { return true; }
+    if e == "impl" || g == "impl" { return true; }
+    if g == "Vec[empty]" && is_vec_type(e) { return true; }
+    if e == "Vec[empty]" && is_vec_type(g) { return true; }
+    if e == "&string" && g == "string" { return true; }
+    if starts_with(e, "&") && starts_with(g, "&") && slice(e, 1, len(e)) == slice(g, 1, len(g)) {
+        return true;
+    }
+    if starts_with(e, "&") && is_generic_type_name(slice(e, 1, len(e))) { return true; }
+    let eb = type_base_name(e);
+    let gb = type_base_name(g);
+    if eb == gb && (e == eb || g == gb) { return true; }
+    if eb == gb && (has_generic_arg(e) || has_generic_arg(g)) { return true; }
+    if starts_with(e, "&[") && ends_with(e, "]") && starts_with(g, "&Vec[") && ends_with(g, "]") {
+        let exp_elem = slice(e, 2, len(e) - 1);
+        let got_elem = slice(g, 5, len(g) - 1);
         return exp_elem == got_elem;
     }
     return false;
@@ -516,6 +564,10 @@ fn parse_type_expr(source: &string, tk: &Vec[i64], pos: i64) -> TypeParse {
     }
     var base = tok_text(source, tk, p);
     p += 1;
+    if base == "dyn" && p < total && tok_kind(tk, p) == tk_ident() {
+        base += " " + tok_text(source, tk, p);
+        p += 1;
+    }
     while p + 1 < total && tok_kind(tk, p) == tk_coloncolon() {
         base += "::" + tok_text(source, tk, p + 1);
         p += 2;
@@ -969,7 +1021,7 @@ fn check_arith_binop(tk: &Vec[i64], op_pos: i64, op_k: i64, lhs: &string, rhs: &
     if lhs == "unknown" || rhs == "unknown" {
         return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
     }
-    if op_k == tk_plus() && lhs == "string" && rhs == "string" {
+    if op_k == tk_plus() && (lhs == "string" || lhs == "&string") && (rhs == "string" || rhs == "&string") {
         return ExprRes { ty: "string", next: 0, diags: slice(diags, 0, len(diags)) };
     }
     if (lhs == "i64" && rhs == "f64") || (lhs == "f64" && rhs == "i64") {
@@ -1091,7 +1143,7 @@ fn check_cmp(
             let rhs_ty = slice(rhs.ty, 0, len(rhs.ty));
             if lhs_ty != "unknown" && rhs_ty != "unknown" {
                 if k == tk_eqeq() || k == tk_neq() {
-                    if lhs_ty != rhs_ty {
+                    if lhs_ty != rhs_ty && !is_known_type_name(known_types, lhs_ty) && !is_known_type_name(known_types, rhs_ty) {
                         diags += format_diag_line(tk, op_pos, "equality requires matching types, got '" + slice(lhs_ty, 0, len(lhs_ty)) + "' and '" + rhs_ty + "'");
                     }
                 } else {
@@ -1249,7 +1301,7 @@ fn check_block(
             if ann_ty != "" {
                 final_ty = slice(ann_ty, 0, len(ann_ty));
                 let empty_vec_ok = rhs_ty == "vec[empty]" && is_vec_type(ann_ty);
-                if rhs_ty != "unknown" && !empty_vec_ok && rhs_ty != ann_ty {
+                if rhs_ty != "unknown" && !empty_vec_ok && !types_compatible(ann_ty, rhs_ty) {
                     diags += format_diag_line(tk, decl_pos, "type mismatch in binding '" + slice(vname, 0, len(vname)) + "': expected '" + ann_ty + "', got '" + rhs_ty + "'");
                 }
             }
@@ -1397,7 +1449,7 @@ fn check_block(
             diags += slice(val.diags, 0, len(val.diags));
             p = val.next;
             if p < end_pos && tok_kind(tk, p) == tk_semi() { p += 1; }
-            if val.ty != "unknown" && val.ty != cur_ret {
+            if val.ty != "unknown" && !types_compatible(cur_ret, val.ty) {
                 diags += format_diag_line(tk, ret_pos, "return type mismatch: expected '" + cur_ret + "', got '" + slice(val.ty, 0, len(val.ty)) + "'");
             }
             continue;
