@@ -7195,6 +7195,9 @@ static inline int64_t ae_exec_run(ae_exec ex) {
 #endif
 }
 
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
 #define AE_BACKTRACE_FRAMES 64
 static int ae_backtrace_requested(void) {
     const char *trace = getenv("AE_BACKTRACE");
@@ -7217,7 +7220,39 @@ static void ae_backtrace_write(void *const *frames, unsigned short count) {
 #ifdef _WIN32
     for (unsigned short i = 0; i < count; i++) fprintf(stderr, "  %p\n", frames[i]);
 #else
-    backtrace_symbols_fd(frames, (int)count, 2);
+    // addr2line turns the runtime frames into function + file:line pairs when
+    // the binary was built with debug info; a stripped binary falls back to
+    // module+offset so the trace still identifies the failing component.
+    for (unsigned short i = 0; i < count; i++) {
+        Dl_info info;
+        if (dladdr(frames[i], &info) == 0 || info.dli_fname == NULL || info.dli_fbase == NULL) {
+            fprintf(stderr, "  %p\n", frames[i]);
+            continue;
+        }
+        const unsigned long offset = (unsigned long)((const char *)frames[i] - (const char *)info.dli_fbase);
+        char cmd[4600];
+        snprintf(cmd, sizeof cmd, "addr2line -f -C -e '%s' 0x%lx 2>/dev/null", info.dli_fname, offset);
+        FILE *proc = popen(cmd, "r");
+        if (proc == NULL) {
+            fprintf(stderr, "  %s+0x%lx\n", info.dli_fname, offset);
+            continue;
+        }
+        char function[512] = {0};
+        char location[1024] = {0};
+        if (fgets(function, sizeof function, proc) == NULL || fgets(location, sizeof location, proc) == NULL) {
+            pclose(proc);
+            fprintf(stderr, "  %s+0x%lx\n", info.dli_fname, offset);
+            continue;
+        }
+        pclose(proc);
+        function[strcspn(function, "\r\n")] = 0;
+        location[strcspn(location, "\r\n")] = 0;
+        if (strcmp(function, "??") == 0 && (strcmp(location, "??:0") == 0 || strcmp(location, "??:?") == 0)) {
+            fprintf(stderr, "  %s+0x%lx\n", info.dli_fname, offset);
+        } else {
+            fprintf(stderr, "  %s (%s+0x%lx)\n", location, function, offset);
+        }
+    }
 #endif
 }
 
