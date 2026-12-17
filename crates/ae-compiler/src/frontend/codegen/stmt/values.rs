@@ -336,7 +336,7 @@ pub(super) fn emit_value_statement(
             out.push_str(&format!("    v{id}.data[t{checked}] = t{replacement};\n"));
             null_moves(out, &value.moves, ctx);
         }
-        Statement::FieldStore(id, path, fty, value, base_ty) => {
+        Statement::FieldStore(id, path, fty, value, base_ty, field_move) => {
             if *fty == Type::Unit {
                 // A unit field has no storage: run the right side for side
                 // effects, then write nothing (`t = ;` would be invalid C).
@@ -383,6 +383,14 @@ pub(super) fn emit_value_statement(
                 out.push_str(&release_old);
                 out.push_str(&format!("    {member} = t{temp};\n"));
                 null_moves(out, &value.moves, ctx);
+                if let Some(field_move) = field_move {
+                    forfeit_member(
+                        out,
+                        &field_move_member(field_move),
+                        field_move.field_ty(),
+                        ctx,
+                    );
+                }
             }
         }
         Statement::Assign(id, e, release_old) => {
@@ -394,6 +402,35 @@ pub(super) fn emit_value_statement(
                 out.push_str(&format!("    v{id} = {};\n", t.text));
             }
             null_moves(out, &t.moves, ctx);
+        }
+        Statement::AssignFromField {
+            dest: id,
+            value: e,
+            field_move,
+        } => {
+            // ADR-0250 assignment rung: snapshot the moved leaf before the
+            // old destination is released, install it, then forfeit only the
+            // source leaf so the source's scope release frees the remaining
+            // fields exactly once.
+            let t = emit_expr(e, out, next, true, ctx);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    {}t{temp} = {};\n",
+                t.ty.c_temp(ctx),
+                t.text
+            ));
+            release_var(out, *id, t.ty, ctx);
+            if t.ty != Type::Unit {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+            null_moves(out, &t.moves, ctx);
+            forfeit_member(
+                out,
+                &field_move_member(field_move),
+                field_move.field_ty(),
+                ctx,
+            );
         }
         _ => return false,
     }

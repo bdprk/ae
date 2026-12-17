@@ -8,8 +8,8 @@ use crate::frontend::lower_expr::{FieldChain, resolve_field_chain};
 use crate::frontend::parser::{moved_self_assignment_hint, moved_value_hint};
 use crate::frontend::route_body_stmt::compound_assignment_operator;
 use crate::frontend::{
-    Expr, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type, codegen, map_element_ty,
-    map_kind_of,
+    Expr, FieldMove, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type, codegen,
+    map_element_ty, map_kind_of,
 };
 
 impl<'a> Parser<'a> {
@@ -112,15 +112,54 @@ impl<'a> Parser<'a> {
             }
             self.seek_scalar_offset(value.range.start);
             let (line, column) = self.position();
-            let (value, actual) = self.lower_scalar_body_expression(value, slots)?;
+            let previous_probe = self.legacy_borrow.field_move_probe;
+            self.legacy_borrow.field_move_probe = true;
+            let lowered = self.lower_scalar_body_expression(value, slots);
+            self.legacy_borrow.field_move_probe = previous_probe;
+            let (lowered_value, actual) = lowered?;
             // An owned value moves into the field; the source slot is
             // forfeited, exactly like a struct literal field.
             if self.is_owned(actual)
-                && let Expr::Variable(source, ..) = &value
+                && let Expr::Variable(source, ..) = &lowered_value
             {
                 self.check_variable_move(*source)?;
                 self.legacy_borrow.moved.insert(*source);
             }
+            // ADR-0250 assignment rung: an owned field on the right side
+            // moves into the written field; only that leaf leaves the
+            // source struct.
+            let field_move = if compound.is_none()
+                && self.is_owned(actual)
+                && matches!(
+                    &value.kind,
+                    ae_syntax::expression::ExpressionKind::Field { .. }
+                ) {
+                match Self::field_move_place(&lowered_value) {
+                    Some((source, source_ty, move_path)) => {
+                        self.validate_field_move(source, source_ty, &move_path, value.range.start)?;
+                        self.validate_field_move_destination(
+                            slot,
+                            &path,
+                            source,
+                            &move_path,
+                            value.range.start,
+                        )?;
+                        self.legacy_borrow.partial_moves.record_path(source, &move_path);
+                        Some(FieldMove {
+                            source,
+                            path: move_path,
+                        })
+                    }
+                    None => {
+                        self.seek_scalar_offset(value.range.end);
+                        return Err(self.fail(
+                            "cannot move a field out of a struct; use it where a borrow works",
+                        ).with_code("E0106"));
+                    }
+                }
+            } else {
+                None
+            };
             self.seek_scalar_offset(statement.range.end);
             self.check_field_value_type(&last_name, field, actual, None)?;
             // `c.n += 5` stores `c.n + 5`: the field read is applied
@@ -131,11 +170,18 @@ impl<'a> Parser<'a> {
                     for (name, fty) in &path {
                         place = Expr::Field(Box::new(place), name.clone(), *fty);
                     }
-                    Expr::Binary(Box::new(place), op, Box::new(value), line, column, field)
+                    Expr::Binary(Box::new(place), op, Box::new(lowered_value), line, column, field)
                 }
-                None => value,
+                None => lowered_value,
             };
-            return Ok(Statement::FieldStore(slot, path, field, stored, root_ty));
+            return Ok(Statement::FieldStore(
+                slot,
+                path,
+                field,
+                stored,
+                root_ty,
+                field_move,
+            ));
         }
         if let ae_syntax::expression::ExpressionKind::Index { base, index } = &target.kind {
             return self.lower_index_assign_statement(statement, base, index, value, slots);
@@ -200,7 +246,11 @@ impl<'a> Parser<'a> {
         {
             (Expr::VecLit(Vec::new(), ty, line, column), ty)
         } else {
-            self.lower_scalar_body_expression(value, slots)?
+            let previous_probe = self.legacy_borrow.field_move_probe;
+            self.legacy_borrow.field_move_probe = true;
+            let lowered = self.lower_scalar_body_expression(value, slots);
+            self.legacy_borrow.field_move_probe = previous_probe;
+            lowered?
         };
         let (rhs, rhs_ty) = self.coerce_to_fn(raw, raw_ty, ty, &format!("cannot assign to '{name}'"))?;
         // An owned right-hand side moves into the target: the source
@@ -213,6 +263,42 @@ impl<'a> Parser<'a> {
             self.check_variable_move(*source)?;
             self.legacy_borrow.moved.insert(*source);
         }
+        // ADR-0250 assignment rung: `dest = source.path` moves one owned
+        // field out of a local struct into the existing binding. Only that
+        // leaf is forfeited; the source's remaining fields release at scope
+        // exit and the binding itself may not move afterwards.
+        let field_move = if compound.is_none()
+            && self.is_owned(rhs_ty)
+            && matches!(
+                &value.kind,
+                ae_syntax::expression::ExpressionKind::Field { .. }
+            ) {
+            match Self::field_move_place(&rhs) {
+                Some((source, source_ty, move_path)) => {
+                    self.validate_field_move(source, source_ty, &move_path, value.range.start)?;
+                    self.validate_field_move_destination(
+                        slot,
+                        &[],
+                        source,
+                        &move_path,
+                        value.range.start,
+                    )?;
+                    self.legacy_borrow.partial_moves.record_path(source, &move_path);
+                    Some(FieldMove {
+                        source,
+                        path: move_path,
+                    })
+                }
+                None => {
+                    self.seek_scalar_offset(value.range.end);
+                    return Err(self.fail(
+                        "cannot move a field out of a struct; use it where a borrow works",
+                    ).with_code("E0106"));
+                }
+            }
+        } else {
+            None
+        };
         self.seek_scalar_offset(statement.range.end);
         // `s += view` concatenates the view's bytes: the concat copies a
         // non-owned operand, so the target keeps its ownership rules.
@@ -245,7 +331,14 @@ impl<'a> Parser<'a> {
         };
         // Overwriting an owned value releases the old one first (the
         // Assign codegen's flag); scalars need no release.
-        Ok(Statement::Assign(slot, value, self.is_owned(ty)))
+        match field_move {
+            Some(field_move) => Ok(Statement::AssignFromField {
+                dest: slot,
+                value,
+                field_move,
+            }),
+            None => Ok(Statement::Assign(slot, value, self.is_owned(ty))),
+        }
     }
 
     fn lower_index_assign_statement(

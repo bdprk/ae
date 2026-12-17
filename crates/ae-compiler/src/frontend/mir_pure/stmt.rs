@@ -111,6 +111,20 @@ impl PureMirBuilder<'_> {
                 }
                 self.assign_checked(Place::from_local(local), var_ty, rvalue, rhs_ty);
             }
+            // ADR-0250 assignment rung: copy the moved leaf into a temporary
+            // first (the take helper zeroes only that source field), release
+            // the old destination, then install the temporary's ownership.
+            Statement::AssignFromField { dest, value: expr, .. } => {
+                let ty = expr_type(expr, self.ctx);
+                let (local, _) = self.ensure_var(*dest, ty);
+                let source_place = self.lower_place(expr);
+                let temp = self.assign_to_temp(ty, Rvalue::Use(Operand::Move(source_place)));
+                self.push_stmt(StatementKind::Drop(Place::from_local(local)));
+                self.push_stmt(StatementKind::Assign(
+                    Place::from_local(local),
+                    Rvalue::Use(Operand::Move(Place::from_local(temp))),
+                ));
+            }
             Statement::Array(id, values, elem_ty) => {
                 let arr_id = self.ctx.find_array_elem(*elem_ty).unwrap_or(0);
                 let arr_ty = TyKind::ArrayOf(arr_id, values.len());
@@ -133,10 +147,14 @@ impl PureMirBuilder<'_> {
                 let place = Place::from_local(local).project(ProjectionElem::Index(idx_local));
                 self.push_stmt(StatementKind::Assign(place, Rvalue::Use(val_op)));
             }
-            Statement::FieldStore(id, path, fty, value, base_ty) => {
+            Statement::FieldStore(id, path, fty, value, base_ty, field_move) => {
                 let (local, _) = self.ensure_var(*id, *base_ty);
                 let place = self.build_field_path_place(local, *base_ty, path);
-                let val_op = self.lower_operand_moving(value);
+                let val_op = if field_move.is_some() {
+                    Operand::Move(self.lower_place(value))
+                } else {
+                    self.lower_operand_moving(value)
+                };
                 // Overwriting an owned field releases the old value first
                 // (the legacy field-store contract). The right side has
                 // already been materialized, so the release cannot read it;

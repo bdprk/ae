@@ -49,6 +49,16 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
             moved.revive(*id);
             None
         }
+        // ADR-0250 assignment rung: the field read touches the source (which
+        // stays live for its remaining fields, so it is not a whole move);
+        // the destination is overwritten and holds a fresh value again.
+        Statement::AssignFromField { dest, value: expr, .. } => {
+            let violation = walk_expr(expr, moved);
+            if violation.is_none() {
+                moved.revive(*dest);
+            }
+            violation
+        }
         Statement::Array(id, values, _) => {
             // Every element walks even after a clean one: `?` here would
             // abandon the rest of the list on the first None.
@@ -87,7 +97,7 @@ pub(in crate::frontend) fn walk_statement(statement: &Statement, moved: &mut dyn
             if let Some(violation) = walk_expr(value, moved) { return Some(violation); }
             None
         }
-        Statement::FieldStore(_, _, _, value, _) => walk_moving_expr(value, moved),
+        Statement::FieldStore(_, _, _, value, _, _) => walk_moving_expr(value, moved),
         Statement::Print(printed) => match printed {
             Printed::Expr(e) => walk_expr(e, moved),
             Printed::Text(_) => None,

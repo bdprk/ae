@@ -1,0 +1,51 @@
+// covers: R:memory.value-classes, R:memory.moves, R:ub.memory-ub
+// ADR-0250 assignment rung: `dest = source.path` moves one owned field out
+// of a local struct into an existing binding. The source keeps its other
+// fields (disjoint Copy reads stay valid), further owned leaves can move one
+// at a time, and the destination can be reassigned like any owned value.
+struct Inner { label: string, code: i64 }
+struct Wrapper { inner: Inner }
+struct Outer { inner: Inner, note: string }
+struct Pair { first: string, second: string, tag: i64 }
+
+fn main() {
+    var pair = Pair { first: "alpha" + "1", second: "beta" + "2", tag: 7 };
+    var first = "old" + "!";
+    first = pair.first;
+    print(first);
+    print(pair.tag);
+    var second = "";
+    second = pair.second;
+    print(second);
+
+    var outer = Outer { inner: Inner { label: "deep" + "!", code: 9 }, note: "note" + "." };
+    var label = "";
+    label = outer.inner.label;
+    print(label);
+    print(outer.inner.code);
+    var note = "";
+    note = outer.note;
+    print(note);
+
+    var moved_inner = Inner { label: "stale" + "!", code: 1 };
+    var holder = Outer { inner: Inner { label: "moved" + "!", code: 2 }, note: "held" + "." };
+    moved_inner = holder.inner;
+    print(moved_inner.label);
+    var held_note = "";
+    held_note = holder.note;
+    print(held_note);
+
+    var deep = Wrapper { inner: Inner { label: "deep" + "move", code: 3 } };
+    var nested_target = Inner { label: "old" + "nested", code: 0 };
+    nested_target = deep.inner;
+    print(nested_target.label);
+
+    var dst = Inner { label: "old" + "dst", code: 0 };
+    var src = Inner { label: "from" + "field", code: 5 };
+    dst.label = src.label;
+    print(dst.label);
+    print(src.code);
+
+    first = "gamma" + "3";
+    print(first);
+}

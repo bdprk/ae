@@ -95,6 +95,17 @@ fn walk_statements(
                 mutated.insert(*id);
                 walk_expr(expr, used, mutated);
             }
+            // ADR-0250 assignment rung: the destination is rewritten and the
+            // source loses one field, a mutation of both captured bindings.
+            Statement::AssignFromField {
+                dest,
+                value: expr,
+                field_move,
+            } => {
+                mutated.insert(*dest);
+                walk_expr(expr, used, mutated);
+                mutated.insert(field_move.source);
+            }
             Statement::Store(id, _, index, value, _, _, _) => {
                 mutated.insert(*id);
                 walk_expr(index, used, mutated);
@@ -143,9 +154,12 @@ fn walk_statements(
                 walk_expr(index, used, mutated);
                 walk_expr(value, used, mutated);
             }
-            Statement::FieldStore(id, _, _, value, _) => {
+            Statement::FieldStore(id, _, _, value, _, field_move) => {
                 mutated.insert(*id);
                 walk_expr(value, used, mutated);
+                if let Some(field_move) = field_move {
+                    mutated.insert(field_move.source);
+                }
             }
             Statement::Print(printed) => {
                 if let Printed::Expr(expr) = printed {

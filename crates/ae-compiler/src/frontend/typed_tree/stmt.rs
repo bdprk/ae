@@ -76,6 +76,24 @@ impl PartialMoves {
             .join(".")
     }
 
+    // Whether two field paths rooted at the same variable overlap: the same
+    // place, a place inside the other, or the whole binding (an empty path).
+    // The assignment rung uses this to reject `a.inner = a.inner` and other
+    // source/destination aliases before codegen releases the destination.
+    pub(in crate::frontend) fn paths_overlap(
+        left: &[(String, Type)],
+        right: &[(String, Type)],
+    ) -> bool {
+        if left.is_empty() || right.is_empty() {
+            return true;
+        }
+        let left = Self::field_key(left);
+        let right = Self::field_key(right);
+        left == right
+            || left.starts_with(&format!("{right}."))
+            || right.starts_with(&format!("{left}."))
+    }
+
     pub(in crate::frontend) fn record_path(&mut self, root: usize, path: &[(String, Type)]) {
         self.record(root, Self::field_key(path));
     }
@@ -158,6 +176,15 @@ pub(in crate::frontend) enum Statement {
     Declare(usize, Expr),
     Array(usize, Vec<Expr>, Type),
     Assign(usize, Expr, bool),
+    // ADR-0250 assignment rung: `dest = source.path` moves one owned field
+    // out of a local struct into an existing binding. The old destination is
+    // released after the moved leaf is copied to a temporary, the leaf is
+    // stored into the destination, and the source leaf is forfeited.
+    AssignFromField {
+        dest: usize,
+        value: Expr,
+        field_move: FieldMove,
+    },
     Store(usize, usize, Expr, Expr, usize, usize, Type),
     Sort(usize, Type, usize, usize),
     Reverse(usize, Type, usize, usize),
@@ -171,7 +198,16 @@ pub(in crate::frontend) enum Statement {
     GVecPop(usize, Type, usize, usize),
     GVecStore(usize, Expr, Expr, Type, usize, usize),
     SliceStore(usize, Expr, Expr, Type, usize, usize),
-    FieldStore(usize, Vec<(String, Type)>, Type, Expr, Type),
+    // A field write; the optional `FieldMove` names an owned source field
+    // moved into the written field by `dest.path = source.path`.
+    FieldStore(
+        usize,
+        Vec<(String, Type)>,
+        Type,
+        Expr,
+        Type,
+        Option<FieldMove>,
+    ),
     Print(Printed),
     Assert(Expr, usize, usize),
     If(Expr, Vec<Statement>, Vec<Statement>),

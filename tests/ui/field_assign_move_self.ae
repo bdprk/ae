@@ -1,0 +1,8 @@
+// ADR-0250 assignment rung: the destination and source places must not
+// overlap; releasing the destination would free the source leaf.
+struct Inner { s: string }
+struct Outer { inner: Inner }
+fn main() {
+    var o = Outer { inner: Inner { s: "x" } };
+    o.inner = o.inner;
+}

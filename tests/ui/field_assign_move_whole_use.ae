@@ -1,0 +1,14 @@
+// ADR-0250 assignment rung: after `inner = outer.inner`, the source has lost
+// one field; passing the whole source is a use of a partially moved value
+// and is rejected even though its disjoint Copy field remains readable.
+struct Inner { s: string }
+struct Outer { inner: Inner, tag: i64 }
+fn take(o: Outer) {}
+
+fn main() {
+    var outer = Outer { inner: Inner { s: "x" }, tag: 7 };
+    var inner = Inner { s: "" };
+    inner = outer.inner;
+    print(outer.tag);
+    take(outer);
+}

@@ -1,0 +1,1 @@
+ae: $DIR/field_assign_move_whole_use.ae:13:10: cannot move a partially moved value; reassign it or move the remaining fields individually

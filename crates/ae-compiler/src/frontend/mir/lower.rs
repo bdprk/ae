@@ -97,7 +97,18 @@ fn lower_statement(
                 rvalue,
             });
         }
-        Statement::FieldStore(id, path, fty, value, base_ty) => {
+        Statement::AssignFromField {
+            dest: id,
+            value: expr,
+            ..
+        } => {
+            let rvalue = lower_expr(expr, bindings, lowering);
+            bindings.push(MirBinding {
+                target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)),
+                rvalue,
+            });
+        }
+        Statement::FieldStore(id, path, fty, value, base_ty, _) => {
             let rvalue = lower_expr(value, bindings, lowering);
             let mut place = MirPlace::Local(*id, *base_ty);
             for (name, step_ty) in path {

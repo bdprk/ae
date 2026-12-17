@@ -132,6 +132,16 @@ pub(super) fn statement_targets(statement: &Statement) -> std::collections::Hash
         if let Some((first, _)) = path.first() {
             targets.insert((*id, Some(first.clone())));
         }
+        if let Statement::FieldStore(_, _, _, _, _, Some(field_move)) = statement
+            && let Some((first, _)) = field_move.path.first()
+        {
+            targets.insert((field_move.source, Some(first.clone())));
+        }
+    }
+    if let Statement::AssignFromField { field_move, .. } = statement
+        && let Some((first, _)) = field_move.path.first()
+    {
+        targets.insert((field_move.source, Some(first.clone())));
     }
     targets.extend(statement_move_effects(statement).moved.into_iter().map(|id| (id, None)));
     targets
@@ -436,6 +446,7 @@ fn introduce_borrows(statement: &Statement, live: &mut std::collections::HashSet
 fn writes_slot(statement: &Statement) -> Option<usize> {
     match statement {
         Statement::Assign(id, ..) => Some(*id),
+        Statement::AssignFromField { dest, .. } => Some(*dest),
         Statement::FieldStore(id, ..) => Some(*id),
         Statement::StrVecPush(id, ..) | Statement::GVecPush(id, ..) => Some(*id),
         Statement::StrVecPop(id, ..) | Statement::GVecPop(id, ..) => Some(*id),

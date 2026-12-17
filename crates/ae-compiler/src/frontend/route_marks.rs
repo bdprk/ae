@@ -629,7 +629,12 @@ impl<'a> Parser<'a> {
                 Printed::Text(_) => false,
             },
             Statement::Assert(cond, ..) => self.expr_has_unchecked_operation(cond),
-            Statement::Assign(_, expr, _) => self.expr_has_unchecked_operation(expr),
+            Statement::Assign(_, expr, _) | Statement::AssignFromField { value: expr, .. } => {
+                self.expr_has_unchecked_operation(expr)
+            }
+            Statement::FieldStore(_, _, _, expr, _, _) => {
+                self.expr_has_unchecked_operation(expr)
+            }
             Statement::Declare(_, expr)
             | Statement::DeclareFromField { value: expr, .. }
             | Statement::DeclareFromElement { value: expr, .. } => {
