@@ -74,7 +74,7 @@ bootstrap: PASS (seed=<sha>, stage1=6/6 built, parity=5/5 green, stage3=bit-for-
 
 ## Using the AE-Written Checkers
 
-The resolver, typechecker and MIR stages are ordinary AE programs. The
+The parser, resolver, typechecker and MIR stages are ordinary AE programs. The
 `scripts/selfhost_check.py` driver builds them once and runs them in order:
 
 ```sh
@@ -85,19 +85,21 @@ To build and invoke each stage directly with the seed compiler:
 
 ```sh
 cargo build --bin ae
-./target/debug/ae build selfhost/resolver.ae   -o resolver
+./target/debug/ae build selfhost/parser.ae      -o parser
+./target/debug/ae build selfhost/resolver.ae    -o resolver
 ./target/debug/ae build selfhost/typechecker.ae -o typechecker
-./target/debug/ae build selfhost/mir.ae          -o mir
+./target/debug/ae build selfhost/mir.ae         -o mir
 
+./parser     path/to/program.ae
 ./resolver   path/to/program.ae
 ./typechecker path/to/program.ae
 ./mir        path/to/program.ae
 ```
 
-Each program exits `0` when it accepts the source. The resolver prints its
-item and local tables, the typechecker prints function signatures and type
-diagnostics, and the MIR stage prints `mir check <file>: ok` or the lowering
-dump with `--dump`.
+Each program exits `0` when it accepts the source. The parser prints its syntax
+tree or a positioned syntax error; the resolver prints its item and local
+tables; the typechecker prints function signatures and type diagnostics; the
+MIR stage prints `mir check <file>: ok` or the lowering dump with `--dump`.
 
 ## Current Self-Host Coverage (2026-12-17)
 
