@@ -449,6 +449,7 @@ fn types_compatible(expected: &string, got: &string) -> bool {
     if contains(e, "unknown") || contains(g, "unknown") { return true; }
     if contains(e, "[empty]") || contains(g, "[empty]") { return true; }
     if is_generic_type_name(e) || is_generic_type_name(g) { return true; }
+    if e == "Self" || g == "Self" { return true; }
     if e == "impl" || g == "impl" { return true; }
     if g == "Vec[empty]" && is_vec_type(e) { return true; }
     if e == "Vec[empty]" && is_vec_type(g) { return true; }
@@ -1123,6 +1124,9 @@ fn check_arith_binop(tk: &Vec[i64], op_pos: i64, op_k: i64, lhs: &string, rhs: &
         diags += format_diag_line(tk, op_pos, "type mismatch in arithmetic: '" + lhs + "' and '" + rhs + "'");
         return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
     }
+    if is_generic_type_name(lhs) {
+        return ExprRes { ty: slice(lhs, 0, len(lhs)), next: 0, diags: diags };
+    }
     if !is_numeric_type(lhs) {
         diags += format_diag_line(tk, op_pos, "arithmetic is not supported on '" + lhs + "'");
         return ExprRes { ty: "unknown", next: 0, diags: slice(diags, 0, len(diags)) };
@@ -1238,7 +1242,7 @@ fn check_cmp(
                         diags += format_diag_line(tk, op_pos, "equality requires matching types, got '" + slice(lhs_ty, 0, len(lhs_ty)) + "' and '" + rhs_ty + "'");
                     }
                 } else {
-                    if !(lhs_ty == rhs_ty && (is_numeric_type(lhs_ty) || lhs_ty == "char" || lhs_ty == "string")) && (!is_numeric_type(lhs_ty) || lhs_ty != rhs_ty) {
+                    if !(lhs_ty == rhs_ty && (is_numeric_type(lhs_ty) || lhs_ty == "char" || lhs_ty == "string" || is_generic_type_name(lhs_ty))) && (!is_numeric_type(lhs_ty) || lhs_ty != rhs_ty) {
                         diags += format_diag_line(tk, op_pos, "comparison requires matching numeric operands, got '" + slice(lhs_ty, 0, len(lhs_ty)) + "' and '" + rhs_ty + "'");
                     }
                 }

@@ -243,6 +243,24 @@ def main() -> int:
             print(f"  run corpus: {sweep_total - sweep_diverged}/{sweep_total} accepted")
         diverged += sweep_diverged
 
+        sweep_ex_total = 0
+        sweep_ex_bad = 0
+        for fixture in ([] if skip_corpus else sorted((ROOT / "examples").glob("*.ae"))):
+            ref_chk = subprocess.run([str(AE), "check", str(fixture)], cwd=ROOT, capture_output=True)
+            if ref_chk.returncode != 0:
+                continue
+            sweep_ex_total += 1
+            cand = run_candidate(binary, [str(fixture)])
+            if cand.returncode != 0:
+                sweep_ex_bad += 1
+                print(f"DIVERGED example {fixture.relative_to(ROOT)}")
+        if skip_corpus:
+            print("  examples: skipped (AE_PARITY_CORPUS=0)")
+        else:
+            print(f"  examples: {sweep_ex_total - sweep_ex_bad}/{sweep_ex_total} accepted")
+        if not skip_corpus and (sweep_ex_total == 0 or sweep_ex_bad != 0):
+            diverged += 1
+
         print(f"typechecker parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 
