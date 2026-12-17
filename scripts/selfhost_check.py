@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Run the AE-written resolver, typechecker and MIR stages on one program.
+"""Run the AE-written parser, resolver, typechecker and MIR stages on one program.
 
-The three stages are ordinary AE programs under `selfhost/`. This driver builds
+The four stages are ordinary AE programs under `selfhost/`. This driver builds
 them with the Rust seed compiler once and runs them in order, so a file can be
 checked without going through the Rust checker front end.
 """
@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STAGES = ("resolver", "typechecker", "mir")
+STAGES = ("parser", "resolver", "typechecker", "mir")
 
 
 def find_ae(explicit: str | None) -> Path:

@@ -133,6 +133,8 @@ jobs:
         run: |
           cargo build --bin ae --locked
           python scripts/bootstrap.py
+      - name: AE-written combined checker parity
+        run: python scripts/selfhost_check_parity.py --backend pure
       - name: Robustness sweep (P0.4 audit gate)
         # 50,000 mutated sources through the real check entry: malformed
         # input must produce a diagnostic, never a panic or a stack abort.
