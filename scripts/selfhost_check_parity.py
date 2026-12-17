@@ -76,12 +76,14 @@ def main() -> int:
     print(f"selfhost checker parity [{args.backend}]:")
     print(f"  accepted corpus: {accepted_ok}/{accepted_total} pass all stages")
     print(f"  rejected corpus: {rejected_caught}/{rejected_total} rejected by some stage")
-    failures = list(accepted_failures) + list(rejected_misses)
-    for failure in failures:
-        print(f"DIVERGED {failure}")
     accepted_floor = accepted_total > 0 and accepted_ok * 1000 >= accepted_total * 995
     rejected_floor = rejected_total > 0 and rejected_caught * 100 >= rejected_total * 20
-    return 0 if accepted_floor and rejected_floor else 1
+    if accepted_floor and rejected_floor:
+        print("  floors met")
+        return 0
+    for failure in list(accepted_failures) + list(rejected_misses):
+        print(f"DIVERGED {failure}")
+    return 1
 
 
 if __name__ == "__main__":
