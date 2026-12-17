@@ -79,8 +79,10 @@ clusters, covers `U+1F000..U+1FAFF`, and keeps a grapheme atomic when wrapping.
   can use the pure parsing and Unicode functions but not `RawGuard` or the
   event-backed resize watch.
 - The parser targets common xterm/VT and kitty keyboard sequences. It does not
-  implement arbitrary terminal-specific key tables or full UAX #29 grapheme
-  segmentation; the Unicode layer covers the practical terminal subset.
+  implement arbitrary terminal-specific key tables. Grapheme segmentation in
+  `std/core/unicode_width.ae` is generated from Unicode 18.0.0 and covers the
+  full UAX #29 `GraphemeBreakTest.txt` corpus; the terminal parser itself does
+  not re-segment pasted text.
 - The parser covers the documented key/mouse family above. Unrecognized CSI or
   SS3 sequences are returned conservatively rather than guessed.
 - `TermResizeWatch` reports transitions when polled. `term_resize_dispatch`

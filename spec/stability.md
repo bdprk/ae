@@ -170,7 +170,10 @@ The following additions keep existing stable signatures unchanged:
   an OS reactor.
 - `AE_BACKTRACE=1` adds crash diagnostics on stderr for the pure C backend,
   including worker-thread failures, and does not alter exit status or normal
-  output. The legacy backend does not implement it.
+  output. On POSIX the runtime resolves frames through `addr2line` when the
+  binary carries debug info, printing `file:line (symbol+offset)`; a stripped
+  binary falls back to module offsets. The legacy backend does not implement
+  it.
 - The pure C runtime restores terminal raw mode on normal and signal exits,
   verifies TLS peer identity, uses bounded child-output queues and process
   groups, and implements Windows pipes/ConPTY. POSIX behavior is exercised in
