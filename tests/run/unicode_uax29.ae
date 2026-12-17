@@ -1,0 +1,39 @@
+use "std/core/unicode_width.ae";
+
+fn cp(value: i64) -> string {
+    return to_string(value as u32 as char);
+}
+
+fn main() {
+    let flag = cp(127464) + cp(127475);
+    print(unicode_grapheme_count(flag));
+    print(unicode_text_width(flag));
+    let flags = flag + cp(127482) + cp(127480);
+    print(unicode_grapheme_count(flags));
+    print(unicode_text_width(flags));
+
+    let keycap = "1" + cp(65039) + cp(8419);
+    print(unicode_grapheme_count(keycap));
+    print(unicode_text_width(keycap));
+
+    let heart_text = cp(10084) + cp(65038);
+    let heart_emoji = cp(10084) + cp(65039);
+    print(unicode_grapheme_count(heart_text));
+    print(unicode_text_width(heart_text));
+    print(unicode_text_width(heart_emoji));
+
+    let conjunct = cp(2325) + cp(2381) + cp(2359);
+    let conjunct_zwj = cp(2325) + cp(2381) + cp(8205) + cp(2359) + cp(2366);
+    print(unicode_grapheme_count(conjunct));
+    print(unicode_text_width(conjunct));
+    print(unicode_grapheme_count(conjunct_zwj));
+    print(unicode_text_width(conjunct_zwj));
+
+    let mixed = "a👩‍💻b";
+    print(unicode_grapheme_count(mixed));
+    print(unicode_grapheme_offset(mixed, 0));
+    print(unicode_grapheme_offset(mixed, 1));
+    print(unicode_grapheme_offset(mixed, 2));
+    print(unicode_grapheme_offset(mixed, 3));
+    print(unicode_grapheme_slice(mixed, 1, 2) == "👩‍💻");
+}

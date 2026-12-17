@@ -1,0 +1,1193 @@
+// std/std/provider.ae
+// Provider-neutral request builders and incremental SSE normalization for the
+// OpenAI Chat/Responses, Anthropic Messages, and Gemini generateContent APIs.
+
+use "../core/json_value.ae";
+use "./http_sse.ae";
+
+pub enum ProviderProtocol {
+    OpenAiChat,
+    OpenAiResponses,
+    AnthropicMessages,
+    GeminiGenerateContent,
+}
+
+pub enum ProviderEventKind {
+    TextDelta,
+    ToolStart,
+    ToolDelta,
+    ToolEnd,
+    Usage,
+    Done,
+    Error,
+}
+
+pub struct ProviderEvent {
+    kind: ProviderEventKind,
+    protocol: string,
+    text: string,
+    tool_index: i64,
+    tool_id: string,
+    tool_name: string,
+    arguments: string,
+    input_tokens: i64,
+    output_tokens: i64,
+    stop_reason: string,
+    error: string,
+}
+
+struct ProviderToolState {
+    index: i64,
+    item_id: string,
+    id: string,
+    name: string,
+    arguments: string,
+    active: bool,
+}
+
+struct ProviderQueue {
+    items: Vec[ProviderEvent],
+}
+
+pub struct ProviderStream {
+    protocol_code: i64,
+    protocol_name: string,
+    sse: SseParser,
+    tools: Vec[string],
+    next_index: i64,
+    tool_sequence: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    stop_reason: string,
+    done: bool,
+    failed: bool,
+    error: string,
+}
+
+/// Canonical protocol name used by normalized events.
+#[stable]
+pub fn provider_protocol_name(protocol: ProviderProtocol) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return "openai-chat"; }
+        ProviderProtocol::OpenAiResponses => { return "openai-responses"; }
+        ProviderProtocol::AnthropicMessages => { return "anthropic-messages"; }
+        ProviderProtocol::GeminiGenerateContent => { return "gemini-generate-content"; }
+    }
+    return "unknown";
+}
+
+/// Default HTTPS host for a provider protocol.
+#[stable]
+pub fn provider_default_host(protocol: ProviderProtocol) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return "api.openai.com"; }
+        ProviderProtocol::OpenAiResponses => { return "api.openai.com"; }
+        ProviderProtocol::AnthropicMessages => { return "api.anthropic.com"; }
+        ProviderProtocol::GeminiGenerateContent => { return "generativelanguage.googleapis.com"; }
+    }
+    return "";
+}
+
+/// Request target for a streaming call.
+#[stable]
+pub fn provider_request_target(protocol: ProviderProtocol, model: &string) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return "/v1/chat/completions"; }
+        ProviderProtocol::OpenAiResponses => { return "/v1/responses"; }
+        ProviderProtocol::AnthropicMessages => { return "/v1/messages"; }
+        ProviderProtocol::GeminiGenerateContent => {
+            return "/v1beta/models/" + model + ":streamGenerateContent?alt=sse";
+        }
+    }
+    return "";
+}
+
+fn provider_join(entries: &Vec[string]) -> string {
+    var out = "{";
+    var i = 0;
+    while i < len(entries) {
+        if i > 0 { out += ","; }
+        out += entries[i];
+        i = i + 1;
+    }
+    return out + "}";
+}
+
+fn provider_opt_entry(key: &string, value: &string) -> string {
+    if len(value) > 0 {
+        return json_quote(key) + ":" + json_quote(value);
+    }
+    return "";
+}
+
+fn provider_raw_entry(key: &string, raw: &string) -> string {
+    if len(raw) > 0 {
+        return json_quote(key) + ":" + raw;
+    }
+    return "";
+}
+
+/// Build an OpenAI Chat Completions streaming request body.
+#[stable]
+pub fn provider_openai_chat_request(
+    model: &string,
+    system: &string,
+    prompt: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var messages = "[";
+    if len(system) > 0 {
+        messages += "{\"role\":\"system\",\"content\":" + json_quote(system) + "},";
+    }
+    messages += "{\"role\":\"user\",\"content\":" + json_quote(prompt) + "}]";
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    push(entries, "\"messages\":" + messages);
+    push(entries, "\"stream\":true");
+    push(entries, "\"stream_options\":{\"include_usage\":true}");
+    if max_tokens > 0 {
+        push(entries, "\"max_tokens\":" + to_string(max_tokens));
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build an OpenAI Responses streaming request body.
+#[stable]
+pub fn provider_openai_responses_request(
+    model: &string,
+    system: &string,
+    prompt: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    let content = "{\"type\":\"input_text\",\"text\":" + json_quote(prompt) + "}";
+    let input_message = "{\"role\":\"user\",\"content\":[" + content + "]}";
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    let instructions_entry = provider_opt_entry("instructions", system);
+    if len(instructions_entry) > 0 { push(entries, instructions_entry); }
+    push(entries, "\"input\":[" + input_message + "]");
+    push(entries, "\"stream\":true");
+    if max_tokens > 0 {
+        push(entries, "\"max_output_tokens\":" + to_string(max_tokens));
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build an Anthropic Messages streaming request body.
+#[stable]
+pub fn provider_anthropic_request(
+    model: &string,
+    system: &string,
+    prompt: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var limit = max_tokens;
+    if limit <= 0 { limit = 1024; }
+    let messages = "[{\"role\":\"user\",\"content\":" + json_quote(prompt) + "}]";
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    push(entries, "\"max_tokens\":" + to_string(limit));
+    let system_entry = provider_opt_entry("system", system);
+    if len(system_entry) > 0 { push(entries, system_entry); }
+    push(entries, "\"messages\":" + messages);
+    push(entries, "\"stream\":true");
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build a Gemini generateContent streaming request body.
+#[stable]
+pub fn provider_gemini_request(
+    model: &string,
+    system: &string,
+    prompt: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    let content = "{\"role\":\"user\",\"parts\":[{\"text\":" + json_quote(prompt) + "}]}";
+    var entries: Vec[string] = vec[];
+    push(entries, "\"contents\":[" + content + "]");
+    if len(system) > 0 {
+        push(
+            entries,
+            "\"systemInstruction\":{\"parts\":[{\"text\":" + json_quote(system) + "}]}"
+        );
+    }
+    if max_tokens > 0 {
+        push(entries, "\"generationConfig\":{\"maxOutputTokens\":" + to_string(max_tokens) + "}");
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+fn provider_stream_event(stream: &mut ProviderStream, kind: ProviderEventKind) -> ProviderEvent {
+    let protocol = slice(stream.protocol_name, 0, len(stream.protocol_name));
+    return ProviderEvent {
+        kind: kind,
+        protocol: protocol,
+        text: "",
+        tool_index: -1,
+        tool_id: "",
+        tool_name: "",
+        arguments: "",
+        input_tokens: 0,
+        output_tokens: 0,
+        stop_reason: "",
+        error: "",
+    };
+}
+
+fn provider_text_event(stream: &mut ProviderStream, text: &string) -> ProviderEvent {
+    var out = provider_stream_event(stream, ProviderEventKind::TextDelta);
+    out.text = slice(text, 0, len(text));
+    return out;
+}
+
+fn provider_tool_event(
+    kind: ProviderEventKind,
+    stream: &mut ProviderStream,
+    index: i64,
+    id: &string,
+    name: &string,
+    arguments: &string
+) -> ProviderEvent {
+    var out = provider_stream_event(stream, kind);
+    out.tool_index = index;
+    out.tool_id = slice(id, 0, len(id));
+    out.tool_name = slice(name, 0, len(name));
+    out.arguments = slice(arguments, 0, len(arguments));
+    return out;
+}
+
+fn provider_usage_event(stream: &mut ProviderStream) -> ProviderEvent {
+    var out = provider_stream_event(stream, ProviderEventKind::Usage);
+    out.input_tokens = stream.input_tokens;
+    out.output_tokens = stream.output_tokens;
+    return out;
+}
+
+fn provider_done_event(stream: &mut ProviderStream) -> ProviderEvent {
+    var out = provider_stream_event(stream, ProviderEventKind::Done);
+    out.input_tokens = stream.input_tokens;
+    out.output_tokens = stream.output_tokens;
+    out.stop_reason = slice(stream.stop_reason, 0, len(stream.stop_reason));
+    return out;
+}
+
+fn provider_error_event(stream: &mut ProviderStream, message: &string) -> ProviderEvent {
+    var out = provider_stream_event(stream, ProviderEventKind::Error);
+    out.error = slice(message, 0, len(message));
+    return out;
+}
+
+/// Human-readable normalized event kind.
+#[stable]
+pub fn provider_event_kind_name(event: &ProviderEvent) -> string {
+    match event.kind {
+        ProviderEventKind::TextDelta => { return "text_delta"; }
+        ProviderEventKind::ToolStart => { return "tool_start"; }
+        ProviderEventKind::ToolDelta => { return "tool_delta"; }
+        ProviderEventKind::ToolEnd => { return "tool_end"; }
+        ProviderEventKind::Usage => { return "usage"; }
+        ProviderEventKind::Done => { return "done"; }
+        ProviderEventKind::Error => { return "error"; }
+    }
+    return "unknown";
+}
+
+/// Protocol name carried by a normalized event.
+#[stable]
+pub fn provider_event_protocol(event: &ProviderEvent) -> string {
+    return slice(event.protocol, 0, len(event.protocol));
+}
+
+/// Text delta, or the empty string for other event kinds.
+#[stable]
+pub fn provider_event_text(event: &ProviderEvent) -> string {
+    return slice(event.text, 0, len(event.text));
+}
+
+/// Provider tool-call index, or -1 for non-tool events.
+#[stable]
+pub fn provider_event_tool_index(event: &ProviderEvent) -> i64 {
+    return event.tool_index;
+}
+
+/// Stable tool-call id when the provider supplied one.
+#[stable]
+pub fn provider_event_tool_id(event: &ProviderEvent) -> string {
+    return slice(event.tool_id, 0, len(event.tool_id));
+}
+
+/// Tool name supplied on start or end events.
+#[stable]
+pub fn provider_event_tool_name(event: &ProviderEvent) -> string {
+    return slice(event.tool_name, 0, len(event.tool_name));
+}
+
+/// Partial arguments on `ToolDelta`, full accumulated arguments on `ToolEnd`.
+#[stable]
+pub fn provider_event_arguments(event: &ProviderEvent) -> string {
+    return slice(event.arguments, 0, len(event.arguments));
+}
+
+/// Input token count on `Usage` and `Done` events.
+#[stable]
+pub fn provider_event_input_tokens(event: &ProviderEvent) -> i64 {
+    return event.input_tokens;
+}
+
+/// Output token count on `Usage` and `Done` events.
+#[stable]
+pub fn provider_event_output_tokens(event: &ProviderEvent) -> i64 {
+    return event.output_tokens;
+}
+
+/// Provider stop reason on `Done` events.
+#[stable]
+pub fn provider_event_stop_reason(event: &ProviderEvent) -> string {
+    return slice(event.stop_reason, 0, len(event.stop_reason));
+}
+
+/// Error text on `Error` events.
+#[stable]
+pub fn provider_event_error(event: &ProviderEvent) -> string {
+    return slice(event.error, 0, len(event.error));
+}
+
+/// Create an incremental provider stream for one protocol.
+#[stable]
+pub fn provider_stream_new(protocol: ProviderProtocol) -> ProviderStream {
+    let name = provider_protocol_name(protocol);
+    var code = 1;
+    if name == "openai-responses" { code = 2; }
+    if name == "anthropic-messages" { code = 3; }
+    if name == "gemini-generate-content" { code = 4; }
+    return ProviderStream {
+        protocol_code: code,
+        protocol_name: name,
+        sse: sse_new(),
+        tools: Vec[],
+        next_index: 0,
+        tool_sequence: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        stop_reason: "",
+        done: false,
+        failed: false,
+        error: "",
+    };
+}
+
+/// Whether a provider stream has emitted its terminal `Done` event.
+#[stable]
+pub fn provider_stream_done(stream: &ProviderStream) -> bool {
+    return stream.done;
+}
+
+/// Last provider error, or empty when none was observed.
+#[stable]
+pub fn provider_stream_error(stream: &ProviderStream) -> string {
+    return slice(stream.error, 0, len(stream.error));
+}
+
+/// Last observed input token count.
+#[stable]
+pub fn provider_stream_input_tokens(stream: &ProviderStream) -> i64 {
+    return stream.input_tokens;
+}
+
+/// Last observed output token count.
+#[stable]
+pub fn provider_stream_output_tokens(stream: &ProviderStream) -> i64 {
+    return stream.output_tokens;
+}
+
+fn provider_parse_sse_event(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    name: &string,
+    data: &string
+) -> () {
+    if stream.failed || stream.done { return; }
+    if stream.protocol_code == 1 {
+        provider_openai_chat_event(stream, out, data);
+        return;
+    }
+    if stream.protocol_code == 2 {
+        provider_openai_responses_event(stream, out, name, data);
+        return;
+    }
+    if stream.protocol_code == 3 {
+        provider_anthropic_event(stream, out, name, data);
+        return;
+    }
+    provider_gemini_event(stream, out, data);
+}
+
+/// Feed one arbitrary transport chunk and return all newly normalized events.
+#[stable]
+pub fn provider_stream_feed(stream: &mut ProviderStream, chunk: &string) -> Vec[ProviderEvent] {
+    let events = stream.sse.feed(chunk);
+    var out = ProviderQueue { items: vec[] };
+    var i = 0;
+    while i < len(events) {
+        let data = sse_event_data(&events[i]);
+        let name = sse_event_name(&events[i]);
+        provider_parse_sse_event(stream, &mut out, name, data);
+        i = i + 1;
+    }
+    let result = out.items;
+    return result;
+}
+
+/// Flush a trailing SSE event at EOF and emit `Done` when the protocol did not
+/// carry an explicit completion marker.
+#[stable]
+pub fn provider_stream_finish(stream: &mut ProviderStream) -> Vec[ProviderEvent] {
+    let events = stream.sse.finish();
+    var out = ProviderQueue { items: vec[] };
+    var i = 0;
+    while i < len(events) {
+        let data = sse_event_data(&events[i]);
+        let name = sse_event_name(&events[i]);
+        provider_parse_sse_event(stream, &mut out, name, data);
+        i = i + 1;
+    }
+    if !stream.done && !stream.failed {
+        provider_end_all_tools(stream, &mut out);
+        provider_finish_once(stream, &mut out);
+    }
+    let result = out.items;
+    return result;
+}
+
+fn provider_finish_once(stream: &mut ProviderStream, out: &mut ProviderQueue) -> () {
+    if stream.done || stream.failed { return; }
+    stream.done = true;
+    push(out.items, provider_done_event(stream));
+}
+
+fn provider_fail(stream: &mut ProviderStream, out: &mut ProviderQueue, message: &string) -> () {
+    if stream.failed { return; }
+    stream.failed = true;
+    stream.error = slice(message, 0, len(message));
+    push(out.items, provider_error_event(stream, message));
+}
+
+fn provider_json_i64(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    let field = json_member(doc, node, key);
+    if field < 0 || json_kind(doc, field) != 2 { return -1; }
+    match parse_int(json_number_text(doc, field)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
+    return -1;
+}
+
+fn provider_json_string(doc: &JsonDoc, node: i64, key: &string) -> string {
+    let field = json_member(doc, node, key);
+    if field < 0 || json_kind(doc, field) != 3 { return ""; }
+    return json_text(doc, field);
+}
+
+fn provider_error_text(doc: &JsonDoc, node: i64) -> string {
+    let error = json_member(doc, node, "error");
+    var source = node;
+    if error >= 0 && json_kind(doc, error) == 5 { source = error; }
+    let message = provider_json_string(doc, source, "message");
+    if len(message) > 0 { return message; }
+    let kind = provider_json_string(doc, source, "type");
+    if len(kind) > 0 { return kind; }
+    return "provider error";
+}
+
+fn provider_take_usage(stream: &mut ProviderStream, doc: &JsonDoc, usage: i64) -> bool {
+    if usage < 0 || json_kind(doc, usage) != 5 { return false; }
+    var input = provider_json_i64(doc, usage, "input_tokens");
+    if input < 0 { input = provider_json_i64(doc, usage, "prompt_tokens"); }
+    if input < 0 { input = provider_json_i64(doc, usage, "promptTokenCount"); }
+    var output = provider_json_i64(doc, usage, "output_tokens");
+    if output < 0 { output = provider_json_i64(doc, usage, "completion_tokens"); }
+    if output < 0 { output = provider_json_i64(doc, usage, "candidatesTokenCount"); }
+    var changed = false;
+    if input >= 0 {
+        stream.input_tokens = input;
+        changed = true;
+    }
+    if output >= 0 {
+        stream.output_tokens = output;
+        changed = true;
+    }
+    return changed;
+}
+
+fn provider_tool_encode(
+    index: i64,
+    item_id: &string,
+    id: &string,
+    name: &string,
+    arguments: &string,
+    active: bool
+) -> string {
+    var flag = "0";
+    if active { flag = "1"; }
+    return "{\"index\":" + to_string(index)
+        + ",\"item_id\":" + json_quote(item_id)
+        + ",\"id\":" + json_quote(id)
+        + ",\"name\":" + json_quote(name)
+        + ",\"arguments\":" + json_quote(arguments)
+        + ",\"active\":" + flag + "}";
+}
+
+fn provider_tool_decode(raw: &string) -> ProviderToolState {
+    let doc = json_parse(raw);
+    if !doc.ok {
+        return ProviderToolState {
+            index: -1,
+            item_id: "",
+            id: "",
+            name: "",
+            arguments: "",
+            active: false
+        };
+    }
+    let active = provider_json_i64(&doc, doc.root, "active") > 0;
+    return ProviderToolState {
+        index: provider_json_i64(&doc, doc.root, "index"),
+        item_id: provider_json_string(&doc, doc.root, "item_id"),
+        id: provider_json_string(&doc, doc.root, "id"),
+        name: provider_json_string(&doc, doc.root, "name"),
+        arguments: provider_json_string(&doc, doc.root, "arguments"),
+        active: active
+    };
+}
+
+fn provider_tools_replace(
+    entries: &Vec[string],
+    slot: i64,
+    replacement: &string
+) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    var i = 0;
+    while i < len(entries) {
+        if i == slot {
+            push(out, slice(replacement, 0, len(replacement)));
+        } else {
+            push(out, slice(entries[i], 0, len(entries[i])));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn provider_tool_by_index(stream: &mut ProviderStream, index: i64) -> i64 {
+    var i = 0;
+    while i < len(stream.tools) {
+        let raw = slice(stream.tools[i], 0, len(stream.tools[i]));
+        let doc = json_parse(raw);
+        if doc.ok && provider_json_i64(&doc, doc.root, "index") == index {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn provider_tool_by_id(stream: &mut ProviderStream, key: &string) -> i64 {
+    if len(key) == 0 { return -1; }
+    var i = 0;
+    while i < len(stream.tools) {
+        let raw = slice(stream.tools[i], 0, len(stream.tools[i]));
+        let doc = json_parse(raw);
+        if doc.ok {
+            let id = provider_json_string(&doc, doc.root, "id");
+            let item_id = provider_json_string(&doc, doc.root, "item_id");
+            if id == key || item_id == key { return i; }
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn provider_tool_slot(stream: &mut ProviderStream, index: i64) -> i64 {
+    let found = provider_tool_by_index(stream, index);
+    if found >= 0 { return found; }
+    let raw = provider_tool_encode(index, "", "", "", "", false);
+    push(stream.tools, raw);
+    return len(stream.tools) - 1;
+}
+
+fn provider_tool_get(stream: &mut ProviderStream, slot: i64) -> ProviderToolState {
+    let raw = slice(stream.tools[slot], 0, len(stream.tools[slot]));
+    return provider_tool_decode(raw);
+}
+
+fn provider_tool_set_arguments(
+    stream: &mut ProviderStream,
+    slot: i64,
+    arguments: &string
+) -> () {
+    let state = provider_tool_get(stream, slot);
+    let encoded = provider_tool_encode(
+        state.index,
+        state.item_id,
+        state.id,
+        state.name,
+        arguments,
+        state.active
+    );
+    stream.tools = provider_tools_replace(&stream.tools, slot, encoded);
+}
+
+fn provider_tool_start(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    index: i64,
+    item_id: &string,
+    id: &string,
+    name: &string
+) -> i64 {
+    let slot = provider_tool_slot(stream, index);
+    let state = provider_tool_get(stream, slot);
+    var next_item = slice(state.item_id, 0, len(state.item_id));
+    var next_id = slice(state.id, 0, len(state.id));
+    var next_name = slice(state.name, 0, len(state.name));
+    let next_args = slice(state.arguments, 0, len(state.arguments));
+    let was_active = state.active;
+    if len(next_item) == 0 && len(item_id) > 0 {
+        next_item = slice(item_id, 0, len(item_id));
+    }
+    if len(next_id) == 0 && len(id) > 0 {
+        next_id = slice(id, 0, len(id));
+    }
+    if len(next_name) == 0 && len(name) > 0 {
+        next_name = slice(name, 0, len(name));
+    }
+    let encoded = provider_tool_encode(index, next_item, next_id, next_name, next_args, true);
+    stream.tools = provider_tools_replace(&stream.tools, slot, encoded);
+    if !was_active {
+        let event_id = slice(next_id, 0, len(next_id));
+        let event_name = slice(next_name, 0, len(next_name));
+        push(
+            out.items,
+            provider_tool_event(
+                ProviderEventKind::ToolStart,
+                stream,
+                index,
+                event_id,
+                event_name,
+                ""
+            )
+        );
+    }
+    return slot;
+}
+
+fn provider_tool_append(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    slot: i64,
+    delta: &string
+) -> () {
+    let state = provider_tool_get(stream, slot);
+    let event_index = state.index;
+    let event_id = slice(state.id, 0, len(state.id));
+    let event_name = slice(state.name, 0, len(state.name));
+    let merged = slice(state.arguments, 0, len(state.arguments)) + delta;
+    let encoded = provider_tool_encode(
+        event_index,
+        state.item_id,
+        event_id,
+        event_name,
+        merged,
+        state.active
+    );
+    stream.tools = provider_tools_replace(&stream.tools, slot, encoded);
+    push(
+        out.items,
+        provider_tool_event(
+            ProviderEventKind::ToolDelta,
+            stream,
+            event_index,
+            event_id,
+            event_name,
+            delta
+        )
+    );
+}
+
+fn provider_tool_end(stream: &mut ProviderStream, out: &mut ProviderQueue, slot_index: i64) -> () {
+    if slot_index < 0 || slot_index >= len(stream.tools) { return; }
+    let state = provider_tool_get(stream, slot_index);
+    if !state.active { return; }
+    let event_index = state.index;
+    let event_id = slice(state.id, 0, len(state.id));
+    let event_name = slice(state.name, 0, len(state.name));
+    let event_arguments = slice(state.arguments, 0, len(state.arguments));
+    let encoded = provider_tool_encode(
+        event_index,
+        state.item_id,
+        event_id,
+        event_name,
+        event_arguments,
+        false
+    );
+    stream.tools = provider_tools_replace(&stream.tools, slot_index, encoded);
+    push(
+        out.items,
+        provider_tool_event(
+            ProviderEventKind::ToolEnd,
+            stream,
+            event_index,
+            event_id,
+            event_name,
+            event_arguments
+        )
+    );
+}
+
+fn provider_end_all_tools(stream: &mut ProviderStream, out: &mut ProviderQueue) -> () {
+    var i = 0;
+    while i < len(stream.tools) {
+        let state = provider_tool_get(stream, i);
+        if state.active {
+            provider_tool_end(stream, out, i);
+        }
+        i = i + 1;
+    }
+}
+
+fn provider_openai_chat_tool_delta(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    call: i64,
+    fallback_index: i64,
+    doc: &JsonDoc
+) -> () {
+    var index = provider_json_i64(doc, call, "index");
+    if index < 0 { index = fallback_index; }
+    let id = provider_json_string(doc, call, "id");
+    let function = json_member(doc, call, "function");
+    var name = "";
+    var arguments = "";
+    if function >= 0 {
+        name = provider_json_string(doc, function, "name");
+        arguments = provider_json_string(doc, function, "arguments");
+    }
+    let slot = provider_tool_start(stream, out, index, id, id, name);
+    if len(arguments) > 0 {
+        provider_tool_append(stream, out, slot, arguments);
+    }
+}
+
+fn provider_openai_chat_event(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    data: &string
+) -> () {
+    let payload = trim(data);
+    if len(payload) == 0 { return; }
+    if payload == "[DONE]" {
+        provider_end_all_tools(stream, out);
+        provider_finish_once(stream, out);
+        return;
+    }
+    let doc = json_parse(data);
+    if !doc.ok {
+        provider_fail(stream, out, "invalid OpenAI Chat stream JSON");
+        return;
+    }
+    if json_member(&doc, doc.root, "error") >= 0 {
+        let message = provider_error_text(&doc, doc.root);
+        provider_fail(stream, out, message);
+        return;
+    }
+    let choices = json_member(&doc, doc.root, "choices");
+    if choices >= 0 && json_kind(&doc, choices) == 4 {
+        var c = 0;
+        while c < json_count(&doc, choices) {
+            let choice = json_child(&doc, choices, c);
+            let delta = json_member(&doc, choice, "delta");
+            if delta >= 0 {
+                let content = json_member(&doc, delta, "content");
+                if content >= 0 && json_kind(&doc, content) == 3 {
+                    let text = json_text(&doc, content);
+                    if len(text) > 0 {
+                        push(out.items, provider_text_event(stream, text));
+                    }
+                }
+                let calls = json_member(&doc, delta, "tool_calls");
+                if calls >= 0 && json_kind(&doc, calls) == 4 {
+                    var t = 0;
+                    while t < json_count(&doc, calls) {
+                        provider_openai_chat_tool_delta(
+                            stream,
+                            out,
+                            json_child(&doc, calls, t),
+                            t,
+                            &doc
+                        );
+                        t = t + 1;
+                    }
+                }
+            }
+            let finish = json_member(&doc, choice, "finish_reason");
+            if finish >= 0 && json_kind(&doc, finish) == 3 {
+                let reason = json_text(&doc, finish);
+                if len(reason) > 0 {
+                    stream.stop_reason = slice(reason, 0, len(reason));
+                    provider_end_all_tools(stream, out);
+                }
+            }
+            c = c + 1;
+        }
+    }
+    let usage = json_member(&doc, doc.root, "usage");
+    if provider_take_usage(stream, &doc, usage) {
+        push(out.items, provider_usage_event(stream));
+    }
+    return;
+}
+
+fn provider_responses_find_tool(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    doc: &JsonDoc,
+    event: i64
+) -> i64 {
+    let raw_item_key = provider_json_string(doc, event, "item_id");
+    let item_key = slice(raw_item_key, 0, len(raw_item_key));
+    var key = slice(item_key, 0, len(item_key));
+    if len(key) == 0 {
+        key = provider_json_string(doc, event, "call_id");
+    }
+    var slot = provider_tool_by_id(stream, key);
+    var index = provider_json_i64(doc, event, "output_index");
+    if index < 0 { index = stream.next_index; }
+    if slot < 0 {
+        slot = provider_tool_start(stream, out, index, item_key, key, "");
+    }
+    return slot;
+}
+
+fn provider_openai_responses_event(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    event_name: &string,
+    data: &string
+) -> () {
+    let payload = trim(data);
+    if len(payload) == 0 { return; }
+    if payload == "[DONE]" {
+        provider_end_all_tools(stream, out);
+        provider_finish_once(stream, out);
+        return;
+    }
+    let doc = json_parse(data);
+    if !doc.ok {
+        provider_fail(stream, out, "invalid OpenAI Responses stream JSON");
+        return;
+    }
+    var kind = provider_json_string(&doc, doc.root, "type");
+    if len(kind) == 0 { kind = slice(event_name, 0, len(event_name)); }
+    if kind == "error" || kind == "response.failed" {
+        let message = provider_error_text(&doc, doc.root);
+        if kind == "response.failed" {
+            let response = json_member(&doc, doc.root, "response");
+            if response >= 0 {
+                let nested = provider_error_text(&doc, response);
+                if nested != "provider error" {
+                    provider_fail(stream, out, nested);
+                    return;
+                }
+            }
+        }
+        provider_fail(stream, out, message);
+        return;
+    }
+    if kind == "response.output_text.delta" {
+        let delta = provider_json_string(&doc, doc.root, "delta");
+        if len(delta) > 0 {
+            push(out.items, provider_text_event(stream, delta));
+        }
+        return;
+    }
+    if kind == "response.output_item.added" {
+        let item = json_member(&doc, doc.root, "item");
+        if item >= 0 && provider_json_string(&doc, item, "type") == "function_call" {
+            let item_id = provider_json_string(&doc, item, "id");
+            var id = provider_json_string(&doc, item, "call_id");
+            if len(id) == 0 { id = slice(item_id, 0, len(item_id)); }
+            let name = provider_json_string(&doc, item, "name");
+            var index = provider_json_i64(&doc, doc.root, "output_index");
+            if index < 0 { index = stream.next_index; }
+            let slot = provider_tool_start(stream, out, index, item_id, id, name);
+            let initial = provider_json_string(&doc, item, "arguments");
+            if len(initial) > 0 {
+                provider_tool_append(stream, out, slot, initial);
+            }
+        }
+        return;
+    }
+    if kind == "response.function_call_arguments.delta" {
+        let slot = provider_responses_find_tool(stream, out, &doc, doc.root);
+        let delta = provider_json_string(&doc, doc.root, "delta");
+        if len(delta) > 0 {
+            provider_tool_append(stream, out, slot, delta);
+        }
+        return;
+    }
+    if kind == "response.function_call_arguments.done" {
+        let slot = provider_responses_find_tool(stream, out, &doc, doc.root);
+        let arguments = provider_json_string(&doc, doc.root, "arguments");
+        if len(arguments) > 0 {
+            provider_tool_set_arguments(stream, slot, arguments);
+        }
+        provider_tool_end(stream, out, slot);
+        return;
+    }
+    if kind == "response.output_item.done" {
+        let item = json_member(&doc, doc.root, "item");
+        if item >= 0 && provider_json_string(&doc, item, "type") == "function_call" {
+            let item_id = provider_json_string(&doc, item, "id");
+            var id = provider_json_string(&doc, item, "call_id");
+            if len(id) == 0 { id = slice(item_id, 0, len(item_id)); }
+            var slot = provider_tool_by_id(stream, item_id);
+            if slot < 0 { slot = provider_tool_by_id(stream, id); }
+            if slot < 0 {
+                var index = provider_json_i64(&doc, doc.root, "output_index");
+                if index < 0 { index = stream.next_index; }
+                slot = provider_tool_start(stream, out, index, item_id, id, "");
+            }
+            let arguments = provider_json_string(&doc, item, "arguments");
+            if len(arguments) > 0 {
+                provider_tool_set_arguments(stream, slot, arguments);
+            }
+            provider_tool_end(stream, out, slot);
+        }
+        return;
+    }
+    if kind == "response.completed" || kind == "response.incomplete" {
+        let response = json_member(&doc, doc.root, "response");
+        if response >= 0 {
+            let usage = json_member(&doc, response, "usage");
+            if provider_take_usage(stream, &doc, usage) {
+                push(out.items, provider_usage_event(stream));
+            }
+            let incomplete = json_member(&doc, response, "incomplete_details");
+            if incomplete >= 0 {
+                let reason = provider_json_string(&doc, incomplete, "reason");
+                if len(reason) > 0 {
+                    stream.stop_reason = slice(reason, 0, len(reason));
+                }
+            }
+            if kind == "response.incomplete" && len(stream.stop_reason) == 0 {
+                stream.stop_reason = "incomplete";
+            }
+            if kind == "response.completed" && len(stream.stop_reason) == 0 {
+                stream.stop_reason = "completed";
+            }
+        }
+        provider_end_all_tools(stream, out);
+        provider_finish_once(stream, out);
+        return;
+    }
+    return;
+}
+
+fn provider_anthropic_event(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    event_name: &string,
+    data: &string
+) -> () {
+    let payload = trim(data);
+    if len(payload) == 0 { return; }
+    let doc = json_parse(data);
+    if !doc.ok {
+        provider_fail(stream, out, "invalid Anthropic stream JSON");
+        return;
+    }
+    var kind = provider_json_string(&doc, doc.root, "type");
+    if len(kind) == 0 { kind = slice(event_name, 0, len(event_name)); }
+    if kind == "error" {
+        let message = provider_error_text(&doc, doc.root);
+        provider_fail(stream, out, message);
+        return;
+    }
+    if kind == "message_start" {
+        let message = json_member(&doc, doc.root, "message");
+        if message >= 0 {
+            let usage = json_member(&doc, message, "usage");
+            if provider_take_usage(stream, &doc, usage) {
+                push(out.items, provider_usage_event(stream));
+            }
+        }
+        return;
+    }
+    if kind == "content_block_start" {
+        let block = json_member(&doc, doc.root, "content_block");
+        if block >= 0 && provider_json_string(&doc, block, "type") == "tool_use" {
+            let index = provider_json_i64(&doc, doc.root, "index");
+            let id = provider_json_string(&doc, block, "id");
+            let name = provider_json_string(&doc, block, "name");
+            let _started = provider_tool_start(stream, out, index, id, id, name);
+        }
+        return;
+    }
+    if kind == "content_block_delta" {
+        let delta = json_member(&doc, doc.root, "delta");
+        if delta >= 0 {
+            let delta_type = provider_json_string(&doc, delta, "type");
+            if delta_type == "text_delta" {
+                let text = provider_json_string(&doc, delta, "text");
+                if len(text) > 0 {
+                    push(out.items, provider_text_event(stream, text));
+                }
+            }
+            if delta_type == "input_json_delta" {
+                let index = provider_json_i64(&doc, doc.root, "index");
+                var slot = provider_tool_by_index(stream, index);
+                if slot < 0 {
+                    slot = provider_tool_start(stream, out, index, "", "", "");
+                }
+                let partial = provider_json_string(&doc, delta, "partial_json");
+                if len(partial) > 0 {
+                    provider_tool_append(stream, out, slot, partial);
+                }
+            }
+        }
+        return;
+    }
+    if kind == "content_block_stop" {
+        let index = provider_json_i64(&doc, doc.root, "index");
+        let slot = provider_tool_by_index(stream, index);
+        provider_tool_end(stream, out, slot);
+        return;
+    }
+    if kind == "message_delta" {
+        let delta = json_member(&doc, doc.root, "delta");
+        if delta >= 0 {
+            let reason = provider_json_string(&doc, delta, "stop_reason");
+            if len(reason) > 0 {
+                stream.stop_reason = slice(reason, 0, len(reason));
+            }
+        }
+        let usage = json_member(&doc, doc.root, "usage");
+        if provider_take_usage(stream, &doc, usage) {
+            push(out.items, provider_usage_event(stream));
+        }
+        return;
+    }
+    if kind == "message_stop" {
+        provider_end_all_tools(stream, out);
+        provider_finish_once(stream, out);
+        return;
+    }
+    return;
+}
+
+fn provider_gemini_object(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    doc: &JsonDoc,
+    node: i64
+) -> () {
+    let error = json_member(doc, node, "error");
+    if error >= 0 {
+        let message = provider_error_text(doc, node);
+        provider_fail(stream, out, message);
+        return;
+    }
+    let feedback = json_member(doc, node, "promptFeedback");
+    if feedback >= 0 {
+        let blocked = provider_json_string(doc, feedback, "blockReason");
+        if len(blocked) > 0 {
+            provider_fail(stream, out, ("blocked: " + blocked));
+            return;
+        }
+    }
+    let candidates = json_member(doc, node, "candidates");
+    if candidates >= 0 && json_kind(doc, candidates) == 4 && json_count(doc, candidates) > 0 {
+        let candidate = json_child(doc, candidates, 0);
+        let content = json_member(doc, candidate, "content");
+        if content >= 0 {
+            let parts = json_member(doc, content, "parts");
+            if parts >= 0 && json_kind(doc, parts) == 4 {
+                var p = 0;
+                while p < json_count(doc, parts) {
+                    let part = json_child(doc, parts, p);
+                    let text = provider_json_string(doc, part, "text");
+                    if len(text) > 0 {
+                        push(out.items, provider_text_event(stream, text));
+                    }
+                    let call = json_member(doc, part, "functionCall");
+                    if call >= 0 && json_kind(doc, call) == 5 {
+                        let name = provider_json_string(doc, call, "name");
+                        var id = provider_json_string(doc, call, "id");
+                        if len(id) == 0 {
+                            stream.tool_sequence = stream.tool_sequence + 1;
+                            id = "gemini-" + to_string(stream.tool_sequence);
+                        }
+                        let index = stream.next_index;
+                        stream.next_index = stream.next_index + 1;
+                        let slot = provider_tool_start(stream, out, index, id, id, name);
+                        let args_node = json_member(doc, call, "args");
+                        var args_text = "{}";
+                        if args_node >= 0 { args_text = json_write(doc, args_node); }
+                        provider_tool_append(stream, out, slot, args_text);
+                        provider_tool_end(stream, out, slot);
+                    }
+                    p = p + 1;
+                }
+            }
+        }
+        let finish = provider_json_string(doc, candidate, "finishReason");
+        if len(finish) > 0 {
+            stream.stop_reason = slice(finish, 0, len(finish));
+        }
+    }
+    let usage = json_member(doc, node, "usageMetadata");
+    if provider_take_usage(stream, doc, usage) {
+        push(out.items, provider_usage_event(stream));
+    }
+}
+
+fn provider_gemini_event(
+    stream: &mut ProviderStream,
+    out: &mut ProviderQueue,
+    data: &string
+) -> () {
+    let payload = trim(data);
+    if len(payload) == 0 { return; }
+    if payload == "[DONE]" {
+        provider_end_all_tools(stream, out);
+        provider_finish_once(stream, out);
+        return;
+    }
+    let doc = json_parse(data);
+    if !doc.ok {
+        provider_fail(stream, out, "invalid Gemini stream JSON");
+        return;
+    }
+    if json_kind(&doc, doc.root) == 4 {
+        var i = 0;
+        while i < json_count(&doc, doc.root) {
+            provider_gemini_object(stream, out, &doc, json_child(&doc, doc.root, i));
+            i = i + 1;
+        }
+    } else {
+        provider_gemini_object(stream, out, &doc, doc.root);
+    }
+    return;
+}

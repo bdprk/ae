@@ -9,6 +9,14 @@ fn ansi_escape() -> string {
     return to_string(27 as u32 as char);
 }
 
+/// Build an SGR styling prefix from semicolon-separated parameters, for
+/// example `"1;31"` or `"38;2;10;20;30"`. The returned sequence does not
+/// reset styling; callers pair it with `ansi_reset`.
+#[stable]
+pub fn ansi_sgr(params: &string) -> string {
+    return ansi_escape() + "[" + to_string(params) + "m";
+}
+
 /// OSC 52: ask the terminal to put `text` on the system clipboard. The
 /// payload is base64, and terminals that do not support OSC 52 ignore the
 /// sequence; no platform clipboard API is involved.

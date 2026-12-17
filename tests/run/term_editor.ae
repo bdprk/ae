@@ -1,0 +1,57 @@
+use "../../std/std/term_editor.ae";
+use "../../std/std/term_ansi.ae";
+
+fn main() {
+    var editor = term_editor_new("abc");
+    term_editor_end(&mut editor);
+    term_editor_insert(&mut editor, "中🙂");
+    term_editor_left(&mut editor);
+    print(term_editor_text(&editor));
+    print(term_editor_cursor_col(&editor));
+    print(term_editor_cursor_x(&editor));
+
+    term_editor_backspace(&mut editor);
+    print(term_editor_text(&editor));
+    print(term_editor_cursor_x(&editor));
+
+    term_editor_insert(&mut editor, "\nxy");
+    print(term_editor_row_count(&editor));
+    print(term_editor_cursor_row(&editor));
+    print(term_editor_cursor_col(&editor));
+    print(term_editor_text(&editor));
+
+    term_editor_up(&mut editor);
+    term_editor_home(&mut editor);
+    term_editor_delete(&mut editor);
+    term_editor_right(&mut editor);
+    term_editor_insert(&mut editor, "Z");
+    print(term_editor_text(&editor));
+
+    term_editor_set_cursor(&mut editor, 1, 0);
+    term_editor_backspace(&mut editor);
+    print(term_editor_row_count(&editor));
+    print(term_editor_cursor_col(&editor));
+    print(term_editor_text(&editor));
+
+    var tall = term_editor_new("一\n二\n三\n四");
+    term_editor_set_cursor(&mut tall, 3, 1);
+    print(term_editor_viewport_start(&tall, 2));
+    let plain = term_editor_render_plain(&tall, 10, 2);
+    print(plain);
+    let frame = term_editor_render_ansi(&tall, 10, 2);
+    print(strip_ansi(frame) == plain + " ");
+    print(contains(frame, ansi_sgr("7") + " " + ansi_reset()));
+
+    term_editor_set_cursor(&mut tall, 0, 0);
+    term_editor_down(&mut tall);
+    print(term_editor_cursor_row(&tall));
+
+    var keyed = term_editor_new("ab");
+    term_editor_end(&mut keyed);
+    let key_z = term_key_event("Z");
+    print(term_editor_handle_key(&mut keyed, &key_z));
+    print(term_editor_text(&keyed));
+    let key_enter = term_key_event("\r");
+    print(term_editor_handle_key(&mut keyed, &key_enter));
+    print(term_editor_row_count(&keyed));
+}

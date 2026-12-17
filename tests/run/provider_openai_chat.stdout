@@ -1,0 +1,12 @@
+request|gpt-test|2|true|true|256|add|be concise|call add
+openai-chat|text_delta|Hello
+openai-chat|tool_start|add|call_1|0
+openai-chat|tool_delta|call_1|0|{"a":
+openai-chat|tool_delta|call_1|0|2}
+openai-chat|tool_end|call_1|0|{"a":2}
+openai-chat|usage|11|7
+openai-chat|done|tool_calls|11|7
+events|7
+state|true|11|7
+openai-chat|error|rate limited
+error-trailing|0

@@ -20,6 +20,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   for typed identifiers, plus a bounded `JsonRpcLineDecoder`, stateful
   `JsonRpcInbox` routing and response constructors for numeric, string and
   null ids.
+- `std/std/provider.ae` adds provider-neutral streaming request builders and
+  incremental SSE normalization for OpenAI Chat Completions, OpenAI Responses,
+  Anthropic Messages and Gemini `generateContent`, with normalized text,
+  tool-call, usage, completion and error events.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
   timers, TCP/TLS sockets and child process stdout/stderr streams with slot
   reuse, removal, monotonic deadlines and a shared `Cancel` token.
@@ -46,9 +50,26 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   renderer (`term_screen_new`, `term_screen_set_line`,
   `term_screen_write_wrapped`, `term_screen_diff_ansi`, `term_screen_resize`)
   with grapheme-safe width clamping.
+- `std/std/term_editor.ae` adds a grapheme-aware multiline editor with
+  insertion, hard line breaks, backspace/delete, horizontal and vertical
+  cursor motion, `KeyEvent` handling, viewport scrolling and ANSI cursor
+  rendering;
+  `std/std/term_select.ae` adds a modal popup selector with wrapping
+  navigation, confirm/cancel handling and reverse-video rendering.
+- `std/std/syntax_highlight.ae` adds stateful basic highlighting for ae,
+  Rust, Python, Shell, JavaScript/TypeScript, JSON and C, including strings,
+  numbers, keywords and block comments retained across lines.
+  `std/std/markdown_stream.ae` adds an incremental Markdown accumulator with
+  stable rerendering and a live cursor frame; fenced code blocks in
+  `markdown_render` now use the syntax highlighter.
+- `std/std/term_screen.ae` records per-row SGR styles, includes style changes
+  in dirty/diff detection, and exposes styled writes plus row text/style
+  reads while preserving the original API.
 - `std/core/unicode_width.ae` adds grapheme-safe `unicode_truncate_cols` and
   `unicode_wrap_cols` for terminal layout and border alignment, with
-  skin-tone modifiers, expanded emoji width and emoji-limited ZWJ clusters.
+  skin-tone modifiers, expanded emoji width, emoji-limited ZWJ clusters,
+  grapheme offset/slice helpers, regional-indicator flags, keycaps,
+  variation selectors and Indic conjunct coverage.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   with incremental POST and long-lived GET streams, JSON/SSE replies,
   `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.

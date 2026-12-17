@@ -10,6 +10,7 @@
 use "../core/unicode_width.ae";
 use "./text_wrap_display.ae";
 use "./term_ansi.ae";
+use "./syntax_highlight.ae";
 
 /// Render `text` to ANSI lines that fit `width` columns. The result has no
 /// trailing newline.
@@ -19,6 +20,8 @@ pub fn markdown_render(text: &string, width: i64) -> string {
     var out = "";
     var paragraph = "";
     var in_code = false;
+    var code_lang = "";
+    var syntax = syntax_state_new("");
     var i = 0;
     while i < len(source) {
         let line = source[i];
@@ -28,12 +31,16 @@ pub fn markdown_render(text: &string, width: i64) -> string {
                 out = append_block(out, render_paragraph(paragraph, width));
                 paragraph = "";
             }
+            if !in_code {
+                code_lang = trim(slice(trimmed, 3, len(trimmed)));
+                syntax_state_reset(&mut syntax, code_lang);
+            }
             in_code = !in_code;
             i = i + 1;
             continue;
         }
         if in_code {
-            out = append_block(out, "  " + ansi_fg_rgb(150, 150, 150) + to_string(line) + ansi_reset());
+            out = append_block(out, "  " + syntax_highlight_line(&mut syntax, line));
             i = i + 1;
             continue;
         }

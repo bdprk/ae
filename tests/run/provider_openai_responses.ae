@@ -1,0 +1,113 @@
+use "../../std/std/provider.ae";
+use "../../std/core/json_value.ae";
+
+fn bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn dump_event(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    let protocol = provider_event_protocol(event);
+    var detail = "";
+    if kind == "text_delta" {
+        detail = provider_event_text(event);
+    } else if kind == "tool_start" {
+        detail = provider_event_tool_name(event)
+            + "|" + provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event));
+    } else if kind == "tool_delta" || kind == "tool_end" {
+        detail = provider_event_tool_id(event)
+            + "|" + to_string(provider_event_tool_index(event))
+            + "|" + provider_event_arguments(event);
+    } else if kind == "usage" {
+        detail = to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "done" {
+        detail = provider_event_stop_reason(event)
+            + "|" + to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "error" {
+        detail = provider_event_error(event);
+    }
+    print(protocol + "|" + kind + "|" + detail);
+}
+
+fn dump_events(events: &Vec[ProviderEvent]) -> i64 {
+    var i = 0;
+    while i < len(events) {
+        dump_event(&events[i]);
+        i = i + 1;
+    }
+    return len(events);
+}
+
+fn check_request() -> () {
+    let body = provider_openai_responses_request(
+        "gpt-resp",
+        "use tools",
+        "find ae",
+        128,
+        "[{\"type\":\"function\",\"name\":\"lookup\",\"parameters\":{\"type\":\"object\"}}]"
+    );
+    let doc = json_parse(body);
+    assert(doc.ok);
+    let model = json_member(&doc, doc.root, "model");
+    let instructions = json_member(&doc, doc.root, "instructions");
+    let input = json_member(&doc, doc.root, "input");
+    let message = json_child(&doc, input, 0);
+    let content = json_member(&doc, message, "content");
+    let part = json_child(&doc, content, 0);
+    let tools = json_member(&doc, doc.root, "tools");
+    let tool = json_child(&doc, tools, 0);
+    let stream = json_member(&doc, doc.root, "stream");
+    let limit = json_member(&doc, doc.root, "max_output_tokens");
+    print(
+        "request|" + json_text(&doc, model)
+            + "|" + json_text(&doc, instructions)
+            + "|" + json_text(&doc, json_member(&doc, part, "text"))
+            + "|" + bool_text(json_boolean(&doc, stream))
+            + "|" + json_number_text(&doc, limit)
+            + "|" + json_text(&doc, json_member(&doc, tool, "name"))
+    );
+}
+
+fn check_stream() -> () {
+    var stream = provider_stream_new(ProviderProtocol::OpenAiResponses);
+    let first = provider_stream_feed(
+        &mut stream,
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"Hel"
+    );
+    let second = provider_stream_feed(
+        &mut stream,
+        "lo\"}\n\nevent: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":1,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_2\",\"name\":\"lookup\",\"arguments\":\"\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"{\\\"x\\\":\"}\n\n"
+    );
+    let third = provider_stream_feed(
+        &mut stream,
+        "event: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"1}\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\",\"arguments\":\"{\\\"x\\\":1}\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":20,\"output_tokens\":9}}}\n\n"
+    );
+    let total = dump_events(&first) + dump_events(&second) + dump_events(&third);
+    print("events|" + to_string(total));
+    print(
+        "state|" + bool_text(provider_stream_done(&stream))
+            + "|" + to_string(provider_stream_input_tokens(&stream))
+            + "|" + to_string(provider_stream_output_tokens(&stream))
+    );
+}
+
+fn check_error() -> () {
+    var stream = provider_stream_new(ProviderProtocol::OpenAiResponses);
+    let events = provider_stream_feed(
+        &mut stream,
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"error\":{\"message\":\"quota exceeded\"}}}\n\n"
+    );
+    let _count = dump_events(&events);
+    let trailing = provider_stream_finish(&mut stream);
+    print("error-trailing|" + to_string(len(trailing)));
+}
+
+fn main() {
+    check_request();
+    check_stream();
+    check_error();
+}

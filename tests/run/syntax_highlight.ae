@@ -1,0 +1,29 @@
+use "../../std/std/syntax_highlight.ae";
+use "../../std/std/term_ansi.ae";
+
+fn main() {
+    let code = "fn main() {\n  // note\n  let text = \"hi\";\n  let n = 42;\n}";
+    let highlighted = syntax_highlight(code, "ae");
+    print(strip_ansi(highlighted) == code);
+    print(contains(highlighted, ansi_sgr("1;38;2;86;156;214") + "fn" + ansi_reset()));
+    print(contains(highlighted, ansi_sgr("38;2;152;195;121") + "\"hi\"" + ansi_reset()));
+    print(contains(highlighted, ansi_sgr("38;2;209;154;102") + "42" + ansi_reset()));
+    print(contains(highlighted, ansi_sgr("38;2;128;128;128") + "// note" + ansi_reset()));
+
+    var state = syntax_state_new("rust");
+    let first = syntax_highlight_line(&mut state, "/* open");
+    print(strip_ansi(first) == "/* open");
+    print(syntax_state_in_comment(&state));
+    let middle = syntax_highlight_line(&mut state, "still comment");
+    print(strip_ansi(middle) == "still comment");
+    print(syntax_state_in_comment(&state));
+    let last = syntax_highlight_line(&mut state, "close */ let x = 1;");
+    print(strip_ansi(last) == "close */ let x = 1;");
+    print(syntax_state_in_comment(&state));
+
+    let json = syntax_highlight("{\"ok\": true, \"n\": 7}", "json");
+    print(strip_ansi(json) == "{\"ok\": true, \"n\": 7}");
+    print(contains(json, ansi_sgr("1;38;2;86;156;214") + "true" + ansi_reset()));
+    let python = syntax_highlight("# comment", "python");
+    print(contains(python, ansi_sgr("38;2;128;128;128") + "# comment" + ansi_reset()));
+}

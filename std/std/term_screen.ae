@@ -9,6 +9,8 @@ pub struct TermScreen {
     height: i64,
     front: Vec[string],
     back: Vec[string],
+    front_style: Vec[string],
+    back_style: Vec[string],
 }
 
 fn make_blank_rows(height: i64) -> Vec[string] {
@@ -33,6 +35,8 @@ pub fn term_screen_new(width: i64, height: i64) -> TermScreen {
         height: h,
         front: make_blank_rows(h),
         back: make_blank_rows(h),
+        front_style: make_blank_rows(h),
+        back_style: make_blank_rows(h),
     };
 }
 
@@ -47,6 +51,8 @@ pub fn term_screen_resize(screen: &mut TermScreen, width: i64, height: i64) -> (
     screen.height = h;
     screen.front = make_blank_rows(h);
     screen.back = make_blank_rows(h);
+    screen.front_style = make_blank_rows(h);
+    screen.back_style = make_blank_rows(h);
 }
 
 /// Clear all rows in the back buffer.
@@ -55,6 +61,7 @@ pub fn term_screen_clear(screen: &mut TermScreen) -> () {
     var i = 0;
     while i < screen.height {
         screen.back[i] = "";
+        screen.back_style[i] = "";
         i = i + 1;
     }
 }
@@ -67,6 +74,32 @@ pub fn term_screen_set_line(screen: &mut TermScreen, row: i64, text: &string) ->
         return;
     }
     screen.back[row] = unicode_truncate_cols(text, screen.width);
+    screen.back_style[row] = "";
+}
+
+/// Write a clamped row and attach an ANSI SGR prefix such as `ansi_sgr("1")`.
+/// The prefix styles the whole row; an empty style restores the unstyled form.
+#[stable]
+pub fn term_screen_set_line_styled(screen: &mut TermScreen, row: i64, text: &string, style: &string) -> () {
+    if row < 0 || row >= screen.height {
+        return;
+    }
+    screen.back[row] = unicode_truncate_cols(text, screen.width);
+    screen.back_style[row] = slice(style, 0, len(style));
+}
+
+/// Read a row from the back buffer.
+#[stable]
+pub fn term_screen_row_text(screen: &TermScreen, row: i64) -> string {
+    if row < 0 || row >= screen.height { return ""; }
+    return slice(screen.back[row], 0, len(screen.back[row]));
+}
+
+/// Read the ANSI SGR prefix attached to a row.
+#[stable]
+pub fn term_screen_row_style(screen: &TermScreen, row: i64) -> string {
+    if row < 0 || row >= screen.height { return ""; }
+    return slice(screen.back_style[row], 0, len(screen.back_style[row]));
 }
 
 /// Wrap `text` to `screen.width` columns and write consecutive rows starting at
@@ -81,6 +114,7 @@ pub fn term_screen_write_wrapped(screen: &mut TermScreen, start_row: i64, text: 
     var i = 0;
     while i < len(wrapped) && start_row + written < screen.height {
         screen.back[start_row + written] = "" + wrapped[i];
+        screen.back_style[start_row + written] = "";
         written = written + 1;
         i = i + 1;
     }
@@ -117,7 +151,7 @@ pub fn term_screen_dirty_count(screen: &TermScreen) -> i64 {
     var count = 0;
     var i = 0;
     while i < screen.height {
-        if screen.back[i] != screen.front[i] {
+        if screen.back[i] != screen.front[i] || screen.back_style[i] != screen.front_style[i] {
             count = count + 1;
         }
         i = i + 1;
@@ -129,6 +163,10 @@ fn copy_row(screen: &mut TermScreen, row: i64) -> string {
     return "" + screen.back[row];
 }
 
+fn copy_row_style(screen: &mut TermScreen, row: i64) -> string {
+    return "" + screen.back_style[row];
+}
+
 /// Emit the minimal ANSI escape sequence needed to update changed rows, and
 /// commit the back buffer into the front buffer.
 #[stable]
@@ -136,13 +174,22 @@ pub fn term_screen_diff_ansi(screen: &mut TermScreen) -> string {
     var out = "";
     var i = 0;
     while i < screen.height {
-        if screen.back[i] != screen.front[i] {
+        if screen.back[i] != screen.front[i] || screen.back_style[i] != screen.front_style[i] {
             let line = copy_row(screen, i);
             let line_copy = copy_row(screen, i);
+            let style = copy_row_style(screen, i);
+            let style_copy = copy_row_style(screen, i);
             let e1 = to_string(27 as u32 as char);
             let e2 = to_string(27 as u32 as char);
-            out += e1 + "[" + to_string(i + 1) + ";1H" + e2 + "[2K" + line;
+            let e3 = to_string(27 as u32 as char);
+            out += e1 + "[" + to_string(i + 1) + ";1H" + e2 + "[2K";
+            if len(style) > 0 {
+                out += style + line + e3 + "[0m";
+            } else {
+                out += line;
+            }
             screen.front[i] = line_copy;
+            screen.front_style[i] = style_copy;
         }
         i = i + 1;
     }
