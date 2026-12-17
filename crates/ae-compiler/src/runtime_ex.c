@@ -14,32 +14,14 @@
 #include <sys/ioctl.h>
 #endif
 
-#ifdef _WIN32
-typedef struct ae_console_screen_buffer_info {
-    short size_x;
-    short size_y;
-    short cursor_x;
-    short cursor_y;
-    unsigned short attributes;
-    short left;
-    short top;
-    short right;
-    short bottom;
-    short max_x;
-    short max_y;
-} ae_console_screen_buffer_info;
-extern __declspec(dllimport) int GetConsoleScreenBufferInfo(void *handle, ae_console_screen_buffer_info *info);
-#endif
-
-static int64_t ae_term_cols(size_t line, size_t column) { /* win32-declared */
+static int64_t ae_term_cols(size_t line, size_t column) { /* win32-header */
     (void)line;
     (void)column;
 #ifdef _WIN32
-    extern void *GetStdHandle(unsigned long index);
-    void *output = GetStdHandle(AE_TERM_STDOUT);
-    ae_console_screen_buffer_info info;
+    void *output = GetStdHandle((unsigned long)-11);
+    CONSOLE_SCREEN_BUFFER_INFO info;
     if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
-    const int width = (int)info.right - (int)info.left + 1;
+    const int width = (int)info.srWindow.Right - (int)info.srWindow.Left + 1;
     return width > 0 ? (int64_t)width : 0;
 #else
     struct winsize ws;
@@ -48,15 +30,14 @@ static int64_t ae_term_cols(size_t line, size_t column) { /* win32-declared */
 #endif
 }
 
-static int64_t ae_term_rows(size_t line, size_t column) { /* win32-declared */
+static int64_t ae_term_rows(size_t line, size_t column) { /* win32-header */
     (void)line;
     (void)column;
 #ifdef _WIN32
-    extern void *GetStdHandle(unsigned long index);
-    void *output = GetStdHandle(AE_TERM_STDOUT);
-    ae_console_screen_buffer_info info;
+    void *output = GetStdHandle((unsigned long)-11);
+    CONSOLE_SCREEN_BUFFER_INFO info;
     if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
-    const int height = (int)info.bottom - (int)info.top + 1;
+    const int height = (int)info.srWindow.Bottom - (int)info.srWindow.Top + 1;
     return height > 0 ? (int64_t)height : 0;
 #else
     struct winsize ws;
