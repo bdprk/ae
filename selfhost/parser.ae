@@ -94,6 +94,7 @@ fn k_coloncolon() -> i64 { return 70; }
 fn k_fatarrow() -> i64 { return 71; }
 fn k_question() -> i64 { return 72; }
 fn k_hash() -> i64 { return 73; }
+fn k_loop() -> i64 { return 74; }
 
 // The `Kind` spelling the reference prints: kind names for errors and value
 // kinds for the atom text.
@@ -112,6 +113,7 @@ fn kind_name(k: i64) -> string {
     if k == k_if() { return "If"; }
     if k == k_else() { return "Else"; }
     if k == k_while() { return "While"; }
+    if k == k_loop() { return "Loop"; }
     if k == k_for() { return "For"; }
     if k == k_in() { return "In"; }
     if k == k_return() { return "Return"; }
@@ -242,6 +244,7 @@ fn keyword_kind(name: &string) -> i64 {
     if name == "if" { return k_if(); }
     if name == "else" { return k_else(); }
     if name == "while" { return k_while(); }
+    if name == "loop" { return k_loop(); }
     if name == "for" { return k_for(); }
     if name == "in" { return k_in(); }
     if name == "return" { return k_return(); }
@@ -518,6 +521,7 @@ fn tg_qualified() -> i64 { return 4; }
 fn tg_call() -> i64 { return 5; }
 fn tg_spec() -> i64 { return 6; }
 fn tg_prop() -> i64 { return 7; }
+fn tg_index() -> i64 { return 8; }
 
 fn ok(text: &string, start: i64, end: i64, next: i64, tag: i64) -> N {
     return N {
@@ -662,7 +666,7 @@ fn escape_text(s: &string) -> string {
         else if cp == 13 { out += "\\r"; }
         else if cp == 9 { out += "\\t"; }
         else if cp == 0 { out += "\\0"; }
-        else if cp < 32 || cp == 127 { out += "\\u{" + format_hex(cp) + "}"; }
+        else if cp < 32 || cp == 127 || cp == 8205 { out += "\\u{" + format_hex(cp) + "}"; }
         else { out += slice(s, i, i + w); }
         i = i + w;
     }
@@ -676,7 +680,7 @@ fn escape_char_cp(cp: i64) -> string {
     if cp == 13 { return "\\r"; }
     if cp == 9 { return "\\t"; }
     if cp == 0 { return "\\0"; }
-    if cp < 32 || cp == 127 { return "\\u{" + format_hex(cp) + "}"; }
+    if cp < 32 || cp == 127 || cp == 8205 { return "\\u{" + format_hex(cp) + "}"; }
     return to_string(cp as u32 as char);
 }
 
@@ -1229,7 +1233,8 @@ fn p_expr(txt: &string, tk: &vec, i: i64, level: i64, allow_struct: bool) -> N {
         if pk == k_lparen() || pk == k_dot() || pk == k_coloncolon() || pk == k_as() {
             continues = true;
         } else if pk == k_lbracket() {
-            continues = base.tag == tg_ident() || base.tag == tg_field() || base.tag == tg_qualified() || base.tag == tg_call();
+            continues = base.tag == tg_ident() || base.tag == tg_field() || base.tag == tg_index()
+                || base.tag == tg_qualified() || base.tag == tg_call();
         } else if pk == k_lbrace() && allow_struct {
             continues = base.tag == tg_ident() || base.tag == tg_spec();
         } else {
@@ -1274,9 +1279,15 @@ fn p_expr(txt: &string, tk: &vec, i: i64, level: i64, allow_struct: bool) -> N {
         } else if pk == k_as() {
             let t = p + 1;
             if tk_kind(tk, t) == k_ident() {
-                let head = "ScalarCast target=" + sp(tk_start(tk, t), tk_end(tk, t)) + " " + sp(base.start, tk_end(tk, t));
-                base = ok(nest(head, sn(base.text)), base.start, tk_end(tk, t), t + 1, tg_atom());
-                p = t + 1;
+                var end_t = t;
+                if ident_at(txt, tk, t) == "dyn"
+                    && t + 1 < tk_count(tk)
+                    && tk_kind(tk, t + 1) == k_ident() {
+                    end_t = t + 1;
+                }
+                let head = "ScalarCast target=" + sp(tk_start(tk, t), tk_end(tk, end_t)) + " " + sp(base.start, tk_end(tk, end_t));
+                base = ok(nest(head, sn(base.text)), base.start, tk_end(tk, end_t), end_t + 1, tg_atom());
+                p = end_t + 1;
             } else {
                 let target = p_pointer_target(txt, tk, t);
                 if sn(target.err) != "" { return raise(&target); }
@@ -1317,7 +1328,7 @@ fn p_expr(txt: &string, tk: &vec, i: i64, level: i64, allow_struct: bool) -> N {
                 var kids = nest("base", sn(base.text));
                 kids = add_line(kids, nest("index", sn(inner.text)));
                 let head = "Index " + sp(base.start, tk_end(tk, inner.next));
-                base = ok(nest(head, kids), base.start, tk_end(tk, inner.next), inner.next + 1, tg_atom());
+                base = ok(nest(head, kids), base.start, tk_end(tk, inner.next), inner.next + 1, tg_index());
                 p = inner.next + 1;
             }
         } else {
@@ -1479,6 +1490,13 @@ fn p_stmt(txt: &string, tk: &vec, i: i64) -> N {
         let body = p_block(txt, tk, cond.next);
         if sn(body.err) != "" { return raise(&body); }
         var kids = nest("cond", sn(cond.text));
+        kids = add_line(kids, nest("body", sn(body.text)));
+        return ok(nest("while " + sp(start, tk_end(tk, body.next - 1)), kids), start, tk_end(tk, body.next - 1), body.next, 0);
+    }
+    if k == k_loop() {
+        let body = p_block(txt, tk, i + 1);
+        if sn(body.err) != "" { return raise(&body); }
+        var kids = nest("cond", "Atom True " + sp(start, start + 4));
         kids = add_line(kids, nest("body", sn(body.text)));
         return ok(nest("while " + sp(start, tk_end(tk, body.next - 1)), kids), start, tk_end(tk, body.next - 1), body.next, 0);
     }

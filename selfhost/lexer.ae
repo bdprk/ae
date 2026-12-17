@@ -115,9 +115,9 @@ fn format_hex(n: i64) -> string {
     return out;
 }
 
-// Rust str debug escape of a whole string (no surrounding quotes). Printable
-// characters are copied verbatim from the source; the baseline corpus carries
-// only printable non-ASCII in literals.
+// Rust str debug escape of a whole string (no surrounding quotes); U+200D is
+// escaped because Rust's Debug formatter treats it as a non-printing format
+// character, while ordinary printable non-ASCII stays verbatim.
 fn escape_text(s: &string) -> string {
     let raw = bytes(s);
     let n = len(raw);
@@ -132,7 +132,7 @@ fn escape_text(s: &string) -> string {
         else if cp == 13 { out += "\\r"; }
         else if cp == 9 { out += "\\t"; }
         else if cp == 0 { out += "\\0"; }
-        else if cp < 32 || cp == 127 { out += "\\u{" + format_hex(cp) + "}"; }
+        else if cp < 32 || cp == 127 || cp == 8205 { out += "\\u{" + format_hex(cp) + "}"; }
         else { out += slice(s, i, i + w); }
         i = i + w;
     }
@@ -148,7 +148,7 @@ fn escape_char_cp(cp: i64) -> string {
     if cp == 13 { return "\\r"; }
     if cp == 9 { return "\\t"; }
     if cp == 0 { return "\\0"; }
-    if cp < 32 || cp == 127 { return "\\u{" + format_hex(cp) + "}"; }
+    if cp < 32 || cp == 127 || cp == 8205 { return "\\u{" + format_hex(cp) + "}"; }
     return to_string(cp as u32 as char);
 }
 

@@ -236,7 +236,9 @@ def main() -> int:
         if BACKEND != "interp":
             binary = tmp_dir / ("codegen.exe" if os.name == "nt" else "codegen")
             build_cmd = [str(AE), "build"]
-            if BACKEND == "pure":
+            if BACKEND == "legacy":
+                build_cmd.append("--legacy")
+            elif BACKEND == "pure":
                 build_cmd.append("--pure")
             build_cmd += [str(CODEGEN_STAGE), "-o", str(binary)]
             built = subprocess.run(build_cmd, cwd=ROOT, capture_output=True)
@@ -268,7 +270,9 @@ def main() -> int:
             # Reference: Rust seed `ae run`
             ref_bin = tmp_dir / (f"{name}_ref.exe" if os.name == "nt" else f"{name}_ref")
             ref_build_cmd = [str(AE), "build"]
-            if BACKEND == "pure":
+            if BACKEND == "legacy":
+                ref_build_cmd.append("--legacy")
+            elif BACKEND == "pure":
                 ref_build_cmd.append("--pure")
             ref_build_cmd += [str(ae_file), "-o", str(ref_bin)]
             ref_built = subprocess.run(ref_build_cmd, cwd=ROOT, capture_output=True)
