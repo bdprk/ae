@@ -4777,7 +4777,9 @@ static int64_t ae_proc_win_spawn(ae_str command, int pty, size_t line, size_t co
     }
     ae_proc_win_process_info process;
     memset(&process, 0, sizeof process);
-    if (!CreateProcessW(NULL, wide, NULL, NULL, 1, creation_flags, NULL, NULL, startup_ptr, &process)) goto cleanup;
+    // ConPTY delivers its console through the process attribute list; inheriting
+    // the parent's standard handles would attach the child to the wrong console.
+    if (!CreateProcessW(NULL, wide, NULL, NULL, pty ? 0 : 1, creation_flags, NULL, NULL, startup_ptr, &process)) goto cleanup;
     created = 1;
     job = CreateJobObjectW(NULL, NULL);
     if (job && !AssignProcessToJobObject(job, process.hProcess)) {
