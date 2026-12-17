@@ -3856,6 +3856,11 @@ static int64_t *ae_std_free_aligned(int64_t *block) {
 // the payload are copied at the boundary, so the AE allocator never owns
 // memory that belongs to the loaded object.
 // unit: -
+static int ae_plugin_worker_hook(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    return -1;
+}
 // unit: ae_plugin_open
 #define AE_PLUGIN_MAX_SLOTS 32
 typedef struct {

@@ -1,0 +1,93 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+
+fn dump_event(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    print(kind);
+    if kind == "text_delta" {
+        print(provider_event_text(event));
+    } else if kind == "error" {
+        print(provider_event_error(event));
+    }
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var first = tcp_accept_one(&listener);
+        let first_request = read_request(&first);
+        assert(first_request.method == "POST");
+        assert(first_request.target == "/v1/chat/completions");
+        assert(request_header(&first_request, "Authorization") == "Bearer oauth-token");
+        assert(contains(first_request.body, "\"model\":\"gpt-test\""));
+        let first_body = "{\"error\":{\"message\":\"overloaded\"}}";
+        let first_head = "HTTP/1.1 503 Service Unavailable\r\nRetry-After: 2\r\nContent-Type: application/json\r\nContent-Length: "
+            + to_string(len(first_body)) + "\r\nConnection: close\r\n\r\n";
+        let _first_sent = first.send(first_head + first_body);
+        first.close();
+
+        var second = tcp_accept_one(&listener);
+        let second_request = read_request(&second);
+        assert(second_request.method == "POST");
+        assert(request_header(&second_request, "Authorization") == "Bearer oauth-token");
+        assert(contains(second_request.body, "\"stream\":true"));
+        let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"retried\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let second_head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+            + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n";
+        let _second_sent = second.send(second_head + payload);
+        return 1;
+    });
+
+    let token = cancel_new();
+    var session = provider_http_open_bearer(
+        ProviderProtocol::OpenAiChat,
+        false,
+        "127.0.0.1",
+        port,
+        "gpt-test",
+        "oauth-token",
+        "",
+        "hi",
+        "",
+        64
+    );
+    print(provider_http_status(&session));
+    let failed = provider_http_next(session, token, 1000);
+    let failed_session = failed.session;
+    let failed_events = failed.events;
+    session = failed_session;
+    var i = 0;
+    while i < len(failed_events) {
+        dump_event(&failed_events[i]);
+        i = i + 1;
+    }
+    print(provider_failure_kind_name(provider_http_failure_kind(&session)));
+    print(provider_http_retryable(&session));
+    print(provider_http_retry_delay_ms(&session, 0, 100, 5000));
+    print(provider_http_attempt(&session));
+
+    let reopened = provider_http_reopen(session, token, 5000);
+    let reopened_session = reopened.session;
+    let reopened_events = reopened.events;
+    session = reopened_session;
+    print(len(reopened_events));
+    print(provider_http_status(&session));
+    print(provider_http_attempt(&session));
+    while true {
+        let step = provider_http_next(session, token, 5000);
+        let next_session = step.session;
+        let step_events = step.events;
+        session = next_session;
+        var j = 0;
+        while j < len(step_events) {
+            dump_event(&step_events[j]);
+            j = j + 1;
+        }
+        if provider_http_done(&session) { break; }
+    }
+    print(provider_http_error(&session));
+    let _served = wait(server);
+}

@@ -1,0 +1,12 @@
+use "std/std/plugin.ae";
+
+fn main() {
+    let argv = args();
+    if len(argv) < 3 {
+        print("usage: fault_host <plugin> <mode>");
+        return;
+    }
+    var plugin = plugin_load(argv[1]);
+    print(plugin.call("ae_fault", argv[2]));
+    plugin.close();
+}

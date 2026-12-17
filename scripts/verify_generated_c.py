@@ -367,6 +367,10 @@ def run():
             # import the standard library through their in-tree relative
             # paths); every other name stays an example.
             source = Path(name) if name == str(bad) else ROOT / (name if name.startswith("tests/") else Path("examples") / name)
+            if ok and name.startswith("tests/"):
+                recorded = source.with_suffix(".stdout")
+                if recorded.exists():
+                    expected = recorded.read_bytes().replace(b"\r\n", b"\n").strip()
             emit = "emit-pure-c" if options.pure else "emit-c"
             generated = subprocess.run([executable, emit, source], check=True, capture_output=True).stdout
             cfile = tmp / "test.c"

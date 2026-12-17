@@ -170,7 +170,7 @@ pub(crate) fn emit_main_wrapper(
         .unwrap_or(TyKind::Unit);
 
     out.push_str(
-        "int main(int argc, char **argv) {\n    ae_argc_g = argc;\n    ae_argv_g = argv;\n",
+        "int main(int argc, char **argv) {\n    ae_argc_g = argc;\n    ae_argv_g = argv;\n    int ae_plugin_worker_status = ae_plugin_worker_hook(argc, argv);\n    if (ae_plugin_worker_status >= 0) return ae_plugin_worker_status;\n",
     );
     match ret_ty {
         TyKind::Int(_) | TyKind::Char => {

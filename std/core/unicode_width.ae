@@ -289,7 +289,7 @@ pub fn unicode_text_width(text: &string) -> i64 {
     var at = 0;
     while at < len(raw) {
         let next = unicode_grapheme_next(text, at);
-        let base = unicode_scalar(&raw, at);
+        let base = unicode_cluster_base(&raw, at, next);
         if is_regional_indicator(base) && next > utf8_next_boundary(&raw, at) {
             width = width + 2;
         } else if unicode_char_width(base) < 2 && cluster_has_vs16(&raw, at, next) {
@@ -302,6 +302,16 @@ pub fn unicode_text_width(text: &string) -> i64 {
         at = next;
     }
     return width;
+}
+
+fn unicode_cluster_base(raw: &vec, at: i64, end: i64) -> i64 {
+    var pos = at;
+    while pos < end {
+        let cp = unicode_scalar(raw, pos);
+        if !unicode_prepend(cp) { return cp; }
+        pos = utf8_next_boundary(raw, pos);
+    }
+    return 0;
 }
 
 /// The byte offset just past the grapheme cluster starting at `at`. The
@@ -319,10 +329,32 @@ pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
     if is_regional_indicator(first) && pos < size && is_regional_indicator(unicode_scalar(&raw, pos)) {
         return utf8_next_boundary(&raw, pos);
     }
-    var emoji_cluster = is_emoji_component(first);
-    var indic_linker = is_indic_linker(first);
+    var base = first;
+    if unicode_prepend(base) {
+        while pos < size && unicode_prepend(unicode_scalar(&raw, pos)) {
+            pos = utf8_next_boundary(&raw, pos);
+        }
+        if pos < size {
+            let next_cp = unicode_scalar(&raw, pos);
+            if !unicode_break_control(next_cp) {
+                base = next_cp;
+                pos = utf8_next_boundary(&raw, pos);
+            }
+        }
+    }
+    var emoji_cluster = is_emoji_component(base);
+    var indic_linker = is_indic_linker(base);
+    var hangul = unicode_hangul_class(base);
     while pos < size {
         let cp = unicode_scalar(&raw, pos);
+        if hangul != 0 {
+            let joined = unicode_hangul_join(hangul, cp);
+            if joined != 0 {
+                hangul = joined;
+                pos = utf8_next_boundary(&raw, pos);
+                continue;
+            }
+        }
         if cp == 65039 {
             emoji_cluster = true;
             pos = utf8_next_boundary(&raw, pos);
@@ -397,6 +429,45 @@ fn is_regional_indicator(cp: i64) -> bool {
     return cp >= 127462 && cp <= 127487;
 }
 
+fn unicode_break_control(cp: i64) -> bool {
+    if cp < 32 || (cp >= 127 && cp < 160) { return true; }
+    if cp == 10 || cp == 13 { return true; }
+    return false;
+}
+
+fn unicode_prepend(cp: i64) -> bool {
+    if cp >= 1536 && cp <= 1541 { return true; }
+    if cp == 1757 || cp == 1807 || cp == 2274 || cp == 3406 { return true; }
+    if cp >= 2192 && cp <= 2193 { return true; }
+    if cp == 69821 || cp == 69837 { return true; }
+    if cp >= 70082 && cp <= 70083 { return true; }
+    if cp == 71999 || cp == 72001 || cp == 72250 { return true; }
+    if cp >= 72324 && cp <= 72329 { return true; }
+    if cp == 73030 || cp == 73474 { return true; }
+    return false;
+}
+
+fn unicode_hangul_class(cp: i64) -> i64 {
+    if (cp >= 4352 && cp <= 4447) || (cp >= 43360 && cp <= 43388) { return 1; }
+    if (cp >= 4448 && cp <= 4519) || (cp >= 55216 && cp <= 55238) { return 2; }
+    if (cp >= 4520 && cp <= 4607) || (cp >= 55243 && cp <= 55291) { return 3; }
+    if cp >= 44032 && cp <= 55203 {
+        let remainder = (cp - 44032) % 28;
+        if remainder == 0 { return 4; }
+        return 5;
+    }
+    return 0;
+}
+
+fn unicode_hangul_join(state: i64, cp: i64) -> i64 {
+    let next = unicode_hangul_class(cp);
+    if state == 1 && (next == 1 || next == 2 || next == 4 || next == 5) { return next; }
+    if state == 4 && (next == 2 || next == 3) { return next; }
+    if state == 2 && (next == 2 || next == 3) { return next; }
+    if (state == 5 || state == 3) && next == 3 { return state; }
+    return 0;
+}
+
 fn is_indic_linker(cp: i64) -> bool {
     if cp == 2381 || cp == 2509 || cp == 2637 || cp == 2765 || cp == 2893 { return true; }
     if cp == 3021 || cp == 3149 || cp == 3277 || cp == 3405 || cp == 3530 { return true; }
@@ -419,6 +490,7 @@ fn is_indic_spacing_mark(cp: i64) -> bool {
 }
 
 fn unicode_grapheme_extend(cp: i64) -> bool {
+    if unicode_hangul_class(cp) == 2 || unicode_hangul_class(cp) == 3 { return false; }
     return unicode_zero_width(cp) || is_indic_spacing_mark(cp);
 }
 

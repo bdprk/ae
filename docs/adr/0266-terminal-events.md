@@ -15,13 +15,15 @@ sequence spans multiple reads.
 ## Decision
 
 `std/std/term_event.ae` defines one normalized `KeyEvent` shape with `key`,
-`text`, `kind`, `ctrl`, `alt`, `shift`, `button`, `x` and `y` fields. The
-public layers are:
+`text`, `kind`, `ctrl`, `alt`, `shift`, `super_key`, `hyper`, `meta`,
+`capslock`, `numlock`, `button`, `x` and `y` fields. The public layers are:
 
 - `term_key_event(raw)` parses one raw read. It recognizes CSI and SS3 cursor
   keys, Home/End, Tab/BackTab, Insert/Delete/PageUp/PageDown, F1–F24, xterm
   modifier parameters, SGR and X10 mouse reports, Alt-prefixed bytes, control
-  bytes, Enter, Tab, Backspace and ordinary UTF-8 text.
+  bytes, Enter, Tab, Backspace and ordinary UTF-8 text. Kitty `CSI ... u`
+  reports decode Unicode and functional key codes, press/repeat/release
+  event types, alternate text, and the full modifier bitmask.
 - `KeyStream` is an incremental parser for CSI, SS3, UTF-8 and bracketed-paste
   sequences split across reads. `paste-start` opens the buffer, `paste-end`
   emits one `paste` event, and an embedded marker splits the buffered text
@@ -31,9 +33,14 @@ public layers are:
   timeout.
 - `TermResizeWatch` observes POSIX `SIGWINCH` or Windows console resize events
   and refreshes `term_cols`/`term_rows`; polling consumes each transition once.
-- `term_clipboard_query` emits an OSC 52 read request. `term_clipboard_parse`
+  `term_resize_dispatch` invokes a non-capturing callback for one transition.
+- `term_kitty_query`, `term_kitty_push`, `term_kitty_pop` and
+  `term_kitty_parse_response` expose the kitty keyboard protocol handshake.
+- `term_clipboard_query` returns an OSC 52 read request. `term_clipboard_parse`
   accepts BEL- or ST-terminated OSC 52 responses, ignores unrelated terminal
-  noise, skips unrelated responses and base64-decodes the text payload.
+  noise, skips unrelated responses and base64-decodes the text payload. The
+  standard library has no raw stdout writer, so emitting the query is a host
+  responsibility; `print` appends a newline and must not be used for it.
 
 `std/std/term_input.ae` reuses the same parser for key names and streaming
 paste input. The Unicode layout layer treats emoji skin-tone modifiers as
@@ -43,10 +50,15 @@ clusters, covers `U+1F000..U+1FAFF`, and keeps a grapheme atomic when wrapping.
 ## Evidence
 
 - `tests/run/term_event.ae` (+ `.stdout`) covers modified arrows, Shift-Tab,
-  modified Delete, Alt text, Ctrl-C, mouse input, a multi-read paste, an
-  embedded paste terminator, resize polling and an OSC 52 response.
+  modified Delete, Alt text, Ctrl-C, kitty key reports and split kitty input,
+  mouse input, a multi-read paste, an embedded paste terminator, resize
+  polling and an OSC 52 response.
 - `tests/run/term_input.ae` and `tests/run/unicode_width.ae` cover streaming
   paste and emoji/ZWJ/skin-tone display width.
+- `tests/run/unicode_uax29.ae` covers regional flags, keycaps, variation
+  selectors, Indic conjuncts, Prepend characters and Hangul L/V/T clusters.
+- `tests/run/event_loop_terminal.ae` exercises `TerminalReady` and queued
+  terminal input through the unified event loop.
 
 ## Consequences
 
@@ -66,13 +78,14 @@ clusters, covers `U+1F000..U+1FAFF`, and keeps a grapheme atomic when wrapping.
   runtime. The legacy runtime does not export those hooks, so legacy builds
   can use the pure parsing and Unicode functions but not `RawGuard` or the
   event-backed resize watch.
-- The parser targets common xterm/VT sequences. It does not implement the
-  kitty keyboard protocol, arbitrary terminal-specific key tables or full
-  UAX #29 grapheme segmentation.
+- The parser targets common xterm/VT and kitty keyboard sequences. It does not
+  implement arbitrary terminal-specific key tables or full UAX #29 grapheme
+  segmentation; the Unicode layer covers the practical terminal subset.
 - The parser covers the documented key/mouse family above. Unrecognized CSI or
   SS3 sequences are returned conservatively rather than guessed.
-- `TermResizeWatch` reports transitions when polled. It is not a callback API;
-  callers combine polling with their input and cancellation loop.
+- `TermResizeWatch` reports transitions when polled. `term_resize_dispatch`
+  wraps one poll with a non-capturing callback; a true event-driven resize
+  source remains outside this standard-library layer.
 - OSC 52 support depends on the terminal, and clipboard reads may be disabled
   for security. Malformed or unsupported responses decode to the empty string.
 - Mouse coordinates are terminal cell coordinates, not pixel coordinates.

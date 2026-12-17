@@ -1,0 +1,24 @@
+use "../../std/std/event_loop.ae";
+use "../../std/std/term_event.ae";
+use "../../std/std/sync/cancel.ae";
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn main() {
+    let token = cancel_new();
+    var el = event_loop_new();
+    event_loop_add_terminal(&mut el, 12);
+    event_loop_offer_terminal_input(&mut el, esc() + "[A");
+    let ready = event_loop_poll(&mut el, token, 100);
+    print(loop_event_name(ready.kind) + "|" + to_string(ready.id));
+    let raw = event_loop_take_terminal_input(&mut el);
+    let event = term_key_event(raw);
+    print(to_string(len(raw)) + "|" + key_event_key(&event));
+    let idle = event_loop_poll(&mut el, token, 0);
+    print(loop_event_name(idle.kind) + "|" + to_string(idle.id));
+    event_loop_remove_terminal(&mut el);
+    let removed = event_loop_poll(&mut el, token, 0);
+    print(loop_event_name(removed.kind) + "|" + to_string(removed.id));
+}

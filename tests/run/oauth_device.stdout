@@ -1,0 +1,30 @@
+first
+refreshA
+3601000
+true
+false
+true
+second
+refreshA
+Bearer second
+authorization_pending
+true
+true
+true
+true
+
+ABCD-EFGH
+https://login.example/device
+https://login.example/device?code=ABCD-EFGH
+5
+600
+
+authorization_pending
+accessB
+refreshA
+Bearer
+openid tools
+true
+
+accessC
+refreshA

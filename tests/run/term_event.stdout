@@ -12,6 +12,13 @@ mouse|5|6
 f5|true|f12|f24|f1|true
 home|end|home|end|true|tab|true
 up|true
+a|true||A|true|release
+up|true|A|false
+esc|backspace
+A|A|true
+kitty-response|31|response|31
+true|true|true|31
+0|a|true
 0|down|true
 2|up|down
 0|esc
@@ -29,5 +36,6 @@ false
 clip
 hello-clip
 from-st
+false
 false
 false

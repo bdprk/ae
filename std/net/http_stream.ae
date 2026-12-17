@@ -726,7 +726,7 @@ fn stream_header_value(head: &string, name: &string) -> string {
         let line = raw_lines[i];
         match find(line, ":") {
             IntResult::Ok(at) => {
-                let key = lower_ascii(slice(line, 0, at));
+                let key = stream_lower_ascii(slice(line, 0, at));
                 if key == name {
                     return trim(slice(line, at + 1, len(line)));
                 }
@@ -738,7 +738,7 @@ fn stream_header_value(head: &string, name: &string) -> string {
     return "";
 }
 
-fn lower_ascii(text: &string) -> string {
+fn stream_lower_ascii(text: &string) -> string {
     let raw = bytes(text);
     var out = "";
     var i = 0;

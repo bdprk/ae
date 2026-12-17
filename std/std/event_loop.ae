@@ -5,6 +5,7 @@
 use "./io_cancel.ae";
 use "./sync/cancel.ae";
 use "./time.ae";
+use "./term_input.ae";
 
 #[derive(Copy)]
 #[stable]
@@ -14,6 +15,7 @@ pub enum LoopEventKind {
     TcpClosed,
     ProcReady,
     ProcClosed,
+    TerminalReady,
     TimerFired,
     Cancelled,
 }
@@ -35,6 +37,9 @@ pub struct EventLoop {
     proc_streams: Vec[i64],
     timer_ids: Vec[i64],
     timer_deadlines: Vec[i64],
+    terminal_id: i64,
+    terminal_active: bool,
+    terminal_pending: string,
 }
 
 #[stable]
@@ -49,6 +54,9 @@ pub fn event_loop_new() -> EventLoop {
         proc_streams: Vec[],
         timer_ids: Vec[],
         timer_deadlines: Vec[],
+        terminal_id: 0,
+        terminal_active: false,
+        terminal_pending: "",
     };
 }
 
@@ -152,6 +160,38 @@ pub fn event_loop_add_timer(el: &mut EventLoop, id: i64, delay_ms: i64) -> () {
     push(el.timer_deadlines, deadline);
 }
 
+/// Register standard input as a terminal event source. Polling uses a
+/// non-blocking read and queues the raw bytes for `event_loop_take_terminal_input`.
+#[stable]
+pub fn event_loop_add_terminal(el: &mut EventLoop, id: i64) -> () {
+    el.terminal_id = id;
+    el.terminal_active = true;
+}
+
+#[stable]
+pub fn event_loop_remove_terminal(el: &mut EventLoop) -> () {
+    el.terminal_active = false;
+    el.terminal_id = 0;
+}
+
+/// Queue raw terminal input without reading stdin. This is useful for tests
+/// and for hosts that feed a terminal parser from a muxed channel.
+#[stable]
+pub fn event_loop_offer_terminal_input(el: &mut EventLoop, raw: &string) -> () {
+    if len(raw) > 0 {
+        let copy = "" + slice(raw, 0, len(raw));
+        el.terminal_pending += copy;
+    }
+}
+
+/// Take and clear the raw bytes that caused the last `TerminalReady` event.
+#[stable]
+pub fn event_loop_take_terminal_input(el: &mut EventLoop) -> string {
+    let raw = "" + slice(el.terminal_pending, 0, len(el.terminal_pending));
+    el.terminal_pending = "";
+    return raw;
+}
+
 #[stable]
 pub fn event_loop_clear_timers(el: &mut EventLoop) -> () {
     var i = 0;
@@ -189,6 +229,7 @@ pub fn loop_event_name(kind: LoopEventKind) -> string {
         LoopEventKind::TcpClosed => { return "tcp-closed"; }
         LoopEventKind::ProcReady => { return "proc-ready"; }
         LoopEventKind::ProcClosed => { return "proc-closed"; }
+        LoopEventKind::TerminalReady => { return "terminal-ready"; }
         LoopEventKind::TimerFired => { return "timer"; }
         LoopEventKind::Cancelled => { return "cancelled"; }
     }
@@ -207,6 +248,16 @@ pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> Lo
     while true {
         if cancel_is_set(token) {
             return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+        }
+        if el.terminal_active {
+            if len(el.terminal_pending) > 0 {
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
+            let raw = term_read_key(0);
+            if len(raw) > 0 {
+                el.terminal_pending += raw;
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
         }
         let now = monotonic_millis();
         var ti = 0;
@@ -314,6 +365,14 @@ pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> Lo
                 waited = true;
             }
             wpi = wpi + 1;
+        }
+        if !waited && el.terminal_active {
+            let raw = term_read_key(step);
+            if len(raw) > 0 {
+                el.terminal_pending += raw;
+                return LoopEvent { kind: LoopEventKind::TerminalReady, id: el.terminal_id };
+            }
+            waited = true;
         }
     }
     return LoopEvent { kind: LoopEventKind::None, id: 0 };

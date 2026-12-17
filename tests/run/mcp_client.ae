@@ -16,8 +16,8 @@ fn main() {
     if is_windows() {
         let _written = write_text(response_path, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n");
     }
-    var command = "printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n'";
-    if is_windows() { command = "type " + to_string(response_path); }
+    var command = "IFS= read -r line; printf '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"pong\"}\n'";
+    if is_windows() { command = "set /p line= & type " + to_string(response_path); }
     var client = mcp_start(command);
     let id = mcp_send(&mut client, "ping", "{}");
     let response = mcp_read(&mut client);

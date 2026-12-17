@@ -238,6 +238,8 @@ typedef struct {{
     }
     let main = all.iter().find(|f| f.is_main).expect("load_program checks exactly one main");
     bodies.push_str("\nint main(int argc, char **argv) {\n    ae_args_init(argc, argv);\n    ae_argc_g = (int64_t)argc;\n    ae_argv_g = argv;\n");
+    bodies.push_str("    int ae_plugin_worker_status = ae_plugin_worker_hook(argc, argv);\n");
+    bodies.push_str("    if (ae_plugin_worker_status >= 0) return ae_plugin_worker_status;\n");
     emit_body(main, &mut bodies, &program.ctx, structs, enums)?;
     bodies.push_str("    if (fflush(NULL) == EOF) return 1;\n    return 0;\n}\n");
     // Drop thunks for the owned element types the bodies actually name.

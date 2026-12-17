@@ -1,6 +1,6 @@
 # Building Coding Agents in `ae`
 
-`ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`). The pure C backend contains the current POSIX and Windows system surfaces; POSIX behavior is exercised in this checkout, while Windows process, ConPTY and console paths still require native Windows execution before release sign-off.
+`ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`). The pure C backend contains the POSIX and Windows system surfaces. Linux CI exercises the full non-interactive corpus; Windows CI exercises the same corpus, while interactive ConPTY and raw-console recovery still require a console runner.
 
 The current completion boundary, remaining gaps and reproducible verification commands are recorded in the [Pi parity handoff](handoff/2026-12-17-pi-parity.md).
 
@@ -22,12 +22,13 @@ ae run --pure examples/pi_coding_agent.ae
 
 - `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
 - `std/std/json_rpc.ae`, `std/std/mcp_server.ae` and `std/std/mcp_http.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id` and `Last-Event-ID`.
-- `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, emitting text, tool-call, usage, completion and error events.
-- `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process and timer readiness.
+- `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening.
+- `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.
+- `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process, terminal and timer readiness.
 - `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
-- `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed key/mouse/paste parsing, raw-mode recovery, resize watches, OSC 52 clipboard decoding and grapheme-safe layout.
+- `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed xterm/kitty key, mouse and paste parsing, raw-mode recovery, resize watches and callbacks, OSC 52 response decoding and grapheme-safe layout.
 - `std/std/fs_lock.ae`, `std/std/fs_atomic.ae`, `std/std/gitignore.ae` and `std/std/log_file.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
-- `std/std/plugin.ae` — native text-ABI extensions for compiled C backends; plugins run in-process without sandboxing.
+- `std/std/plugin.ae` — native text-ABI extensions for compiled C backends; POSIX pure C runs calls in an isolated worker process with crash and timeout boundaries, while Windows and legacy builds load in-process. None provides a capability sandbox.
 
 ## Agent Standard Library Modules (`std/std/`)
 

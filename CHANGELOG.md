@@ -11,11 +11,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   impl) across the pure, legacy, and interpreter backends, in addition to the
   built-in `string -> ErrorContext` conversion.
 - `std/std/term_event.ae` adds structured terminal events: normalized
-  CSI/SS3 keys (including F1–F24), Ctrl/Alt/Shift flags, SGR/X10 mouse
+  CSI/SS3 and kitty `CSI ... u` keys (including F1–F24 and press/repeat/release
+  kinds), Ctrl/Alt/Shift/Super/Hyper/Meta/CapsLock/NumLock flags, SGR/X10 mouse
   events, incremental UTF-8 and bracketed-paste parsing with inline marker
   splitting and a 1 MiB cap, POSIX/Windows resize notifications, and robust
   OSC 52 clipboard decoding. `term_key_stream_flush` resolves trailing
-  incomplete input after a read timeout.
+  incomplete input after a read timeout; kitty query/push/pop helpers and a
+  polling resize callback are exposed.
 - `std/std/json_rpc.ae` adds `jsonrpc_request_str_id` and `jsonrpc_id_text`
   for typed identifiers, plus a bounded `JsonRpcLineDecoder`, stateful
   `JsonRpcInbox` routing and response constructors for numeric, string and
@@ -26,10 +28,16 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   tool-call, usage, completion and error events. `provider_http_open` and
   `provider_http_next` now carry those streams over plain HTTP or TLS with
   native protocol authentication, cancellation, deadlines and non-2xx
-  reporting.
+  reporting. Bearer OAuth credentials, failure classification,
+  `Retry-After`/exponential retry delays and request-preserving
+  `provider_http_reopen` are also available.
+- `std/std/oauth.ae` adds OpenID discovery parsing, RFC 8628 device grants,
+  device-token polling, refresh-token grants, expiry checks and rotated
+  refresh-token merging.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
-  timers, TCP/TLS sockets and child process stdout/stderr streams with slot
-  reuse, removal, monotonic deadlines and a shared `Cancel` token.
+  timers, TCP/TLS sockets, child process stdout/stderr streams and terminal
+  input (`TerminalReady`) with slot reuse, removal, monotonic deadlines and a
+  shared `Cancel` token.
 - `std/std/mcp_server.ae` adds a stateful MCP JSON-RPC 2.0 line session
   supporting batches, `initialize`, `ping`, `tools/list`, notifications,
   server-initiated requests and response matching for numeric or string ids.
@@ -72,7 +80,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `unicode_wrap_cols` for terminal layout and border alignment, with
   skin-tone modifiers, expanded emoji width, emoji-limited ZWJ clusters,
   grapheme offset/slice helpers, regional-indicator flags, keycaps,
-  variation selectors and Indic conjunct coverage.
+  variation selectors, Indic conjuncts, Prepend characters and Hangul
+  L/V/T composition coverage.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   with incremental POST and long-lived GET streams, JSON/SSE replies,
   `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.
@@ -137,8 +146,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `const char *entry(const char *input)` function, copy the UTF-8 result into
   an ae string, and unload on `Plugin.close` or `Drop`. The host allows 32
   loaded libraries, caps each result at 16 MiB, and serializes table changes
-  so a close cannot unload a library while a call is in flight. The compiled
-  C backends provide this surface; the interpreter has no native loader.
+  so a close cannot unload a library while a call is in flight. On POSIX pure
+  C builds each library runs in a re-executed worker process; a crash or a
+  call exceeding `AE_PLUGIN_TIMEOUT_MS` terminates only that worker and reports
+  at the call site. Windows and legacy builds keep the in-process loader. The
+  compiled C backends provide this surface; the interpreter has no native
+  loader.
 - `dyn Trait` trait objects: `value as dyn Trait`, trait-object parameters,
   returns and `Vec[dyn Trait]` elements, with dynamic dispatch for `self`,
   `&self` and `&mut self` methods on both the legacy and pure backends.
@@ -222,6 +235,14 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- Standard-library discovery now searches `AE_STD`, the importing package's
+  own checkout when a manifest anchors it, the install layout discovered
+  from the executable, then the working directory as a final fallback. A
+  nested build directory can no longer mix an older `_cache` copy into a
+  module graph that started from the checkout's `std` tree.
+- OAuth token polling now parses the response body before mapping a non-2xx
+  status to a transport error, so RFC 8628 `authorization_pending` and
+  `slow_down` responses from HTTP 400 endpoints remain visible to callers.
 - Pure-C child process reads at EOF or with a zero byte limit no longer pass
   a null data pointer to `memcpy`; Windows Clang builds could previously turn
   that zero-length call into an invalid instruction.

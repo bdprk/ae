@@ -32,7 +32,7 @@ pub struct HttpRequest {
     error: string,
 }
 
-fn lower_ascii(text: &string) -> string {
+fn http_lower_ascii(text: &string) -> string {
     let raw = bytes(text);
     var out = "";
     var i = 0;
@@ -64,7 +64,7 @@ fn add_response_header(response: &mut HttpResponse, line: &string) -> () {
     let colon = find(line, ":");
     match colon {
         IntResult::Ok(at) => {
-            let name = lower_ascii(trim(slice(line, 0, at)));
+            let name = http_lower_ascii(trim(slice(line, 0, at)));
             let value = trim(slice(line, at + 1, len(line)));
             response.headers[name] = value;
         }
@@ -76,7 +76,7 @@ fn add_request_header(request: &mut HttpRequest, line: &string) -> () {
     let colon = find(line, ":");
     match colon {
         IntResult::Ok(at) => {
-            let name = lower_ascii(trim(slice(line, 0, at)));
+            let name = http_lower_ascii(trim(slice(line, 0, at)));
             let value = trim(slice(line, at + 1, len(line)));
             request.headers[name] = value;
         }
@@ -86,7 +86,7 @@ fn add_request_header(request: &mut HttpRequest, line: &string) -> () {
 
 // Copy the header value for `name` (case-insensitive), or "" when absent.
 pub fn header(response: &HttpResponse, name: &string) -> string {
-    let key = lower_ascii(name);
+    let key = http_lower_ascii(name);
     let got = map_get(response.headers, key);
     match got {
         ReadResult::Ok(value) => { return to_string(value); }
@@ -95,7 +95,7 @@ pub fn header(response: &HttpResponse, name: &string) -> string {
 }
 
 pub fn request_header(request: &HttpRequest, name: &string) -> string {
-    let key = lower_ascii(name);
+    let key = http_lower_ascii(name);
     let got = map_get(request.headers, key);
     match got {
         ReadResult::Ok(value) => { return to_string(value); }
