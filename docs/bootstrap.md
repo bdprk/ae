@@ -97,7 +97,7 @@ dump with `--dump`.
 
 Measured by the gates above on the `tests/run` corpus:
 
-- lexer and parser: 1298/1298 files agree on both backends;
+- lexer and parser: 1302/1302 files agree on both backends;
 - resolver: 493/493 accepted programs resolve with no false diagnostic, plus
   9/9 curated `tests/resolve` fixtures and 232/232 examples;
 - typechecker: 493/493 accepted programs keep their accept verdict, plus the
