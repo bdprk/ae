@@ -1,7 +1,7 @@
 //! Partial-move validation for struct fields and vector elements (ADR-0250).
 
 use crate::frontend::parser::moved_value_hint;
-use crate::frontend::{ElementMove, Expr, FieldMovePlace, Parser, Type};
+use crate::frontend::{ElementMove, Expr, FieldMovePlace, Parser, PartialMoves, Type};
 
 impl<'a> Parser<'a> {
     pub(in crate::frontend) fn field_ty_checked(
@@ -115,6 +115,28 @@ impl<'a> Parser<'a> {
         }
         if !self.legacy_borrow.partial_moves.is_partial(source) {
             self.check_variable_move(source)?;
+        }
+        Ok(())
+    }
+
+    /// ADR-0250 assignment rung: the destination and source places must not
+    /// overlap. Releasing an overlapping destination would free the source
+    /// leaf before the destination write installs its snapshot.
+    pub(in crate::frontend) fn validate_field_move_destination(
+        &self,
+        dest: usize,
+        dest_path: &[(String, Type)],
+        source: usize,
+        source_path: &[(String, Type)],
+        offset: usize,
+    ) -> Result<(), ae_span::Diagnostic> {
+        if dest == source && PartialMoves::paths_overlap(dest_path, source_path) {
+            return Err(self
+                .error_at(
+                    offset,
+                    "cannot move a field into itself: the destination and source places overlap",
+                )
+                .with_code("E0106"));
         }
         Ok(())
     }

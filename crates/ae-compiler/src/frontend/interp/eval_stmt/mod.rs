@@ -88,8 +88,37 @@ pub(super) fn eval_stmts(
                     Err(f) => f,
                 }
             }
-            Statement::FieldStore(id, path, _, val_expr, _) => {
-                containers::eval_field_store(env, *id, path, val_expr, locals, caller_locals)
+            Statement::AssignFromField {
+                dest,
+                value: expr,
+                field_move,
+            } => {
+                match eval_expr(env, expr, locals, caller_locals, false) {
+                    Ok(v) => {
+                        let old = locals.insert(*dest, v);
+                        let released = match old {
+                            Some(old) => release_val_inferred(env, old),
+                            None => Ok(()),
+                        };
+                        if let Err(f) = released {
+                            f
+                        } else {
+                            mark_field_moved(locals, caller_locals, field_move);
+                            Flow::Next
+                        }
+                    }
+                    Err(f) => f,
+                }
+            }
+            Statement::FieldStore(id, path, _, val_expr, _, field_move) => {
+                let flow =
+                    containers::eval_field_store(env, *id, path, val_expr, locals, caller_locals);
+                if matches!(flow, Flow::Next)
+                    && let Some(field_move) = field_move
+                {
+                    mark_field_moved(locals, caller_locals, field_move);
+                }
+                flow
             }
             Statement::Array(..)
             | Statement::Store(..)
@@ -150,6 +179,23 @@ pub(super) fn eval_stmts(
         }
     }
     Flow::Next
+}
+
+fn mark_field_moved(
+    locals: &mut HashMap<usize, Val>,
+    caller_locals: &mut Option<&mut HashMap<usize, Val>>,
+    field_move: &FieldMove,
+) {
+    let updated = field_place_put(
+        locals,
+        caller_locals,
+        field_move.source,
+        &field_move.path,
+        Val::Moved,
+    );
+    if !updated {
+        locals.insert(field_move.source, Val::Moved);
+    }
 }
 
 fn eval_print(

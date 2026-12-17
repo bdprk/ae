@@ -88,7 +88,10 @@ fn wait_targets(statement: &Statement) -> Vec<usize> {
 
 fn collect_waits_stmt(statement: &Statement, out: &mut Vec<usize>) {
     match statement {
-        Statement::Return(expr, _) | Statement::Declare(_, expr) | Statement::Assign(_, expr, _) =>
+        Statement::Return(expr, _)
+        | Statement::Declare(_, expr)
+        | Statement::Assign(_, expr, _)
+        | Statement::AssignFromField { value: expr, .. } =>
             collect_waits_expr(expr, out),
         // ADR-0250: the declared value may itself be a wait result (the
         // forfeit shape does not apply to threads, but the walk stays total).

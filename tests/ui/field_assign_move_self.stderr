@@ -1,0 +1,1 @@
+ae: $DIR/field_assign_move_self.ae:7:15: cannot move a field into itself: the destination and source places overlap

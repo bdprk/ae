@@ -212,15 +212,40 @@ fn rewrite_mut_closure_stmts(
             Statement::Assign(slot, expr, _) => {
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
                 if let Some((fname, fty)) = slot_to_field.get(slot) {
-                    *stmt = Statement::FieldStore(0, vec![(fname.clone(), *fty)], *fty, expr.clone(), env_ty);
+                    *stmt = Statement::FieldStore(0, vec![(fname.clone(), *fty)], *fty, expr.clone(), env_ty, None);
                 } else if let Some(&new_slot) = param_remap.get(slot) {
                     *slot = new_slot;
                 } else {
                     *slot += 1;
                 }
             }
-            Statement::FieldStore(slot, _, _, expr, _) => {
+            Statement::AssignFromField {
+                dest,
+                value: expr,
+                field_move,
+            } => {
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
+                rewrite_mut_closure_field_move(field_move, slot_to_field, param_remap);
+                if let Some((fname, fty)) = slot_to_field.get(dest) {
+                    *stmt = Statement::FieldStore(
+                        0,
+                        vec![(fname.clone(), *fty)],
+                        *fty,
+                        expr.clone(),
+                        env_ty,
+                        Some(field_move.clone()),
+                    );
+                } else if let Some(&new_slot) = param_remap.get(dest) {
+                    *dest = new_slot;
+                } else {
+                    *dest += 1;
+                }
+            }
+            Statement::FieldStore(slot, _, _, expr, _, field_move) => {
+                rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
+                if let Some(field_move) = field_move {
+                    rewrite_mut_closure_field_move(field_move, slot_to_field, param_remap);
+                }
                 if let Some(&new_slot) = param_remap.get(slot) {
                     *slot = new_slot;
                 } else if !slot_to_field.contains_key(slot) {
@@ -257,6 +282,22 @@ fn rewrite_mut_closure_stmts(
             }
             _ => {}
         }
+    }
+}
+
+fn rewrite_mut_closure_field_move(
+    field_move: &mut FieldMove,
+    slot_to_field: &HashMap<usize, (String, Type)>,
+    param_remap: &HashMap<usize, usize>,
+) {
+    if let Some((fname, fty)) = slot_to_field.get(&field_move.source) {
+        let mut path = Vec::with_capacity(field_move.path.len() + 1);
+        path.push((fname.clone(), *fty));
+        path.append(&mut field_move.path);
+        field_move.path = path;
+        field_move.source = 0;
+    } else if let Some(&new_slot) = param_remap.get(&field_move.source) {
+        field_move.source = new_slot;
     }
 }
 

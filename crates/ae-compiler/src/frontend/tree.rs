@@ -273,6 +273,22 @@ impl<'a> TreePrinter<'a> {
                 let drops = if *releases { " (releases old)" } else { "" };
                 self.line(&format!("v{} = {}{}", id, value, drops));
             }
+            Statement::AssignFromField {
+                dest,
+                value: expr,
+                field_move,
+            } => {
+                let value = self.expression_text(expr);
+                let path = field_path_text(&field_move.path);
+                self.line(&format!(
+                    "v{} = {} (releases old; forfeit v{}.{}: {})",
+                    dest,
+                    value,
+                    field_move.source,
+                    path,
+                    field_move.field_ty().name(self.ctx),
+                ));
+            }
             Statement::Store(id, len, index, value, ..) => {
                 let index_text = self.expression_text(index);
                 let value_text = self.expression_text(value);
@@ -363,7 +379,7 @@ impl<'a> TreePrinter<'a> {
                     id, index_text, value_text, line, col
                 ));
             }
-            Statement::FieldStore(id, path, fty, value, base_ty) => {
+            Statement::FieldStore(id, path, fty, value, base_ty, field_move) => {
                 let value_text = self.expression_text(value);
                 let access = if matches!(base_ty, Type::StructMut(_)) {
                     "->"
@@ -371,13 +387,25 @@ impl<'a> TreePrinter<'a> {
                     "."
                 };
                 let path_text = field_path_text(path);
+                let moved = field_move
+                    .as_ref()
+                    .map(|field_move| {
+                        format!(
+                            " (forfeit v{}.{}: {})",
+                            field_move.source,
+                            field_path_text(&field_move.path),
+                            field_move.field_ty().name(self.ctx)
+                        )
+                    })
+                    .unwrap_or_default();
                 self.line(&format!(
-                    "v{}{}{} = {} (field {})",
+                    "v{}{}{} = {} (field {}){}",
                     id,
                     access,
                     path_text,
                     value_text,
-                    fty.name(self.ctx)
+                    fty.name(self.ctx),
+                    moved
                 ));
             }
             Statement::Sort(id, elem_ty, line, col) => {
