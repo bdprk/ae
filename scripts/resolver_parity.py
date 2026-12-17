@@ -201,6 +201,25 @@ def main() -> int:
         if not skip_corpus and (sweep_total == 0 or sweep_bad != 0):
             diverged += 1
 
+        sweep_ex_total = 0
+        sweep_ex_bad = 0
+        for f in ([] if skip_corpus else sorted((ROOT / "examples").glob("*.ae"))):
+            ref = subprocess.run([str(AE), "check", str(f)], cwd=ROOT, capture_output=True)
+            if ref.returncode != 0:
+                continue
+            sweep_ex_total += 1
+            cand = run_candidate(binary, [str(f)])
+            _, cand_diags = parse_cand_output(norm(cand.stdout))
+            if cand.returncode != 0 or cand_diags:
+                sweep_ex_bad += 1
+                print(f"DIVERGED example {f.relative_to(ROOT)}: {cand_diags[:3]}")
+        if skip_corpus:
+            print("  examples: skipped (AE_PARITY_CORPUS=0)")
+        else:
+            print(f"  examples: {sweep_ex_total - sweep_ex_bad}/{sweep_ex_total} clean")
+        if not skip_corpus and (sweep_ex_total == 0 or sweep_ex_bad != 0):
+            diverged += 1
+
         print(f"resolver parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 

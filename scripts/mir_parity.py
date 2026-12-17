@@ -168,6 +168,25 @@ def main() -> int:
         if not skip_corpus and (sweep_total == 0 or sweep_ok * 100 < sweep_total * 97):
             diverged += 1
 
+        sweep_ex_total = 0
+        sweep_ex_ok = 0
+        for fixture in ([] if skip_corpus else sorted((ROOT / "examples").glob("*.ae"))):
+            ref_chk = subprocess.run([str(AE), "check", str(fixture)], cwd=ROOT, capture_output=True)
+            if ref_chk.returncode != 0:
+                continue
+            sweep_ex_total += 1
+            cand_chk = run_candidate(binary, [str(fixture)])
+            if cand_chk.returncode == 0:
+                sweep_ex_ok += 1
+            else:
+                print(f"DIVERGED example {fixture.relative_to(ROOT)}")
+        if skip_corpus:
+            print("  examples: skipped (AE_PARITY_CORPUS=0)")
+        else:
+            print(f"  examples: {sweep_ex_ok}/{sweep_ex_total} accepted")
+        if not skip_corpus and (sweep_ex_total == 0 or sweep_ex_ok != sweep_ex_total):
+            diverged += 1
+
         print(f"mir parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 
