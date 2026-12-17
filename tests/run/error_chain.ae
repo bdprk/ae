@@ -1,0 +1,23 @@
+use "../../std/core/error.ae";
+use "../../std/core/error_chain.ae";
+
+fn main() {
+    let root = error_new(500, "connection reset");
+    var chain = error_chain_new(root);
+    error_chain_push(&mut chain, "reading response");
+    error_chain_push(&mut chain, "fetching /health");
+    print(error_chain_depth(&chain));
+    print(error_chain_code(&chain));
+    print(error_chain_message(&chain));
+    print(error_chain_layer(&chain, 0));
+    print(error_chain_layer(&chain, 1));
+    print(error_chain_format(&chain));
+    print(error_chain_to_json(&chain));
+
+    var inner = error_new(42, "bad input");
+    let wrapped = error_with_context(inner, "parse request");
+    var other = error_chain_from_parts(0, "request failed");
+    error_chain_push(&mut other, "handler");
+    error_chain_push_error(&mut other, wrapped);
+    print(error_chain_format(&other));
+}

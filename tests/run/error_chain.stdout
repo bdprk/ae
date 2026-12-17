@@ -1,0 +1,8 @@
+2
+500
+connection reset
+fetching /health
+reading response
+fetching /health: reading response: [500] connection reset
+{"code":500,"message":"connection reset","context":["fetching /health","reading response"]}
+[42] parse request: bad input: handler: [0] request failed
