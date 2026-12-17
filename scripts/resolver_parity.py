@@ -177,6 +177,26 @@ def main() -> int:
                 if ref_diags != cand_diags:
                     print(f"  diags rust={ref_diags}\n  diags ae  ={cand_diags}")
 
+        # 3. Whole `tests/run` name-resolution sweep: every program the
+        # reference accepts must resolve without a false unknown/duplicate
+        # diagnostic. Imports are loaded before the local pass, so standard
+        # library calls do not appear as unknown identifiers.
+        sweep_total = 0
+        sweep_bad = 0
+        for f in sorted((ROOT / "tests" / "run").glob("*.ae")):
+            ref = subprocess.run([str(AE), "check", str(f)], cwd=ROOT, capture_output=True)
+            if ref.returncode != 0:
+                continue
+            sweep_total += 1
+            cand = run_candidate(binary, [str(f)])
+            _, cand_diags = parse_cand_output(norm(cand.stdout))
+            if cand.returncode != 0 or cand_diags:
+                sweep_bad += 1
+                print(f"DIVERGED corpus {f.relative_to(ROOT)}: {cand_diags[:3]}")
+        print(f"  run corpus: {sweep_total - sweep_bad}/{sweep_total} clean")
+        if sweep_total == 0 or sweep_bad != 0:
+            diverged += 1
+
         print(f"resolver parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 
