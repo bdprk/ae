@@ -3,8 +3,12 @@
 // OpenAI Chat/Responses, Anthropic Messages, and Gemini generateContent APIs.
 
 use "../core/json_value.ae";
+use "../net/http_stream.ae";
 use "./http_sse.ae";
+use "./sync/cancel.ae";
+use "./time.ae";
 
+#[derive(Copy)]
 pub enum ProviderProtocol {
     OpenAiChat,
     OpenAiResponses,
@@ -1190,4 +1194,223 @@ fn provider_gemini_event(
         provider_gemini_object(stream, out, &doc, doc.root);
     }
     return;
+}
+
+/// State for one streaming provider request.
+pub struct ProviderHttpSession {
+    provider: ProviderStream,
+    body: HttpBody,
+    status: i64,
+    done: bool,
+    error: string,
+}
+
+/// The session returned to the next call and the events it released.
+pub struct ProviderHttpStep {
+    session: ProviderHttpSession,
+    events: Vec[ProviderEvent],
+}
+
+fn provider_http_auth(protocol: ProviderProtocol, api_key: &string) -> string {
+    if len(api_key) == 0 { return ""; }
+    match protocol {
+        ProviderProtocol::OpenAiChat => {
+            return "Authorization: Bearer " + api_key + "\r\n";
+        }
+        ProviderProtocol::OpenAiResponses => {
+            return "Authorization: Bearer " + api_key + "\r\n";
+        }
+        ProviderProtocol::AnthropicMessages => {
+            return "x-api-key: " + api_key + "\r\nanthropic-version: 2023-06-01\r\n";
+        }
+        ProviderProtocol::GeminiGenerateContent => {
+            return "x-goog-api-key: " + api_key + "\r\n";
+        }
+    }
+    return "";
+}
+
+fn provider_http_payload(
+    protocol: ProviderProtocol,
+    model: &string,
+    system: &string,
+    prompt: &string,
+    tools_json: &string,
+    max_tokens: i64
+) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => {
+            return provider_openai_chat_request(model, system, prompt, max_tokens, tools_json);
+        }
+        ProviderProtocol::OpenAiResponses => {
+            return provider_openai_responses_request(model, system, prompt, max_tokens, tools_json);
+        }
+        ProviderProtocol::AnthropicMessages => {
+            return provider_anthropic_request(model, system, prompt, max_tokens, tools_json);
+        }
+        ProviderProtocol::GeminiGenerateContent => {
+            return provider_gemini_request(model, system, prompt, max_tokens, tools_json);
+        }
+    }
+    return "";
+}
+
+fn provider_http_send(
+    tls: bool,
+    host: &string,
+    port: i64,
+    target: &string,
+    headers: &string,
+    payload: &string
+) -> HttpBody {
+    if tls {
+        return https_stream_open(host, port, "POST", target, headers, payload);
+    }
+    return http_stream_open(host, port, "POST", target, headers, payload);
+}
+
+/// Open a streaming provider request over HTTPS or plain HTTP.
+///
+/// The caller supplies the endpoint so proxies, Azure deployments and local
+/// test servers use the same path. `api_key` arrives as the protocol's native
+/// header; an empty key omits authentication.
+#[stable]
+pub fn provider_http_open(
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: &string,
+    port: i64,
+    model: &string,
+    api_key: &string,
+    system: &string,
+    prompt: &string,
+    tools_json: &string,
+    max_tokens: i64
+) -> ProviderHttpSession {
+    let payload = provider_http_payload(protocol, model, system, prompt, tools_json, max_tokens);
+    let target = provider_request_target(protocol, model);
+    var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
+    let auth = provider_http_auth(protocol, api_key);
+    if len(auth) > 0 { headers += auth; }
+    let body = provider_http_send(tls, host, port, target, headers, payload);
+    let status = http_stream_status(&body);
+    let provider = provider_stream_new(protocol);
+    return ProviderHttpSession {
+        provider: provider,
+        body: body,
+        status: status,
+        done: false,
+        error: "",
+    };
+}
+
+fn provider_http_budget(started: i64, timeout_ms: i64) -> i64 {
+    if timeout_ms < 0 { return -1; }
+    let left = timeout_ms - (monotonic_millis() - started);
+    if left < 0 { return 0; }
+    return left;
+}
+
+fn provider_http_step(
+    provider: ProviderStream,
+    body: HttpBody,
+    status: i64,
+    done: bool,
+    error: &string,
+    events: Vec[ProviderEvent]
+) -> ProviderHttpStep {
+    let session = ProviderHttpSession {
+        provider: provider,
+        body: body,
+        status: status,
+        done: done,
+        error: slice(error, 0, len(error)),
+    };
+    return ProviderHttpStep { session: session, events: events };
+}
+
+fn provider_http_failed_step(
+    var provider: ProviderStream,
+    body: HttpBody,
+    status: i64,
+    message: &string
+) -> ProviderHttpStep {
+    var out = ProviderQueue { items: vec[] };
+    provider_fail(&mut provider, &mut out, message);
+    let events = out.items;
+    return provider_http_step(provider, body, status, true, message, events);
+}
+
+/// Consume a session by value so the provider and transport states move
+/// independently; the next call receives the returned session again.
+#[stable]
+pub fn provider_http_next(
+    session: ProviderHttpSession,
+    token: atomic,
+    timeout_ms: i64
+) -> ProviderHttpStep {
+    let status = session.status;
+    let done = session.done;
+    let error = session.error;
+    var provider = session.provider;
+    var body = session.body;
+    if done {
+        return provider_http_step(provider, body, status, true, error, vec[]);
+    }
+    if status < 200 || status >= 300 {
+        return provider_http_failed_step(provider, body, status, "HTTP " + to_string(status));
+    }
+    let started = monotonic_millis();
+    while true {
+        if cancel_is_set(token) {
+            return provider_http_failed_step(provider, body, status, "cancelled");
+        }
+        let budget = provider_http_budget(started, timeout_ms);
+        let chunk = body.next_cancel(token, budget);
+        if len(chunk) > 0 {
+            let events = provider_stream_feed(&mut provider, chunk);
+            if len(events) > 0 {
+                return provider_http_step(provider, body, status, false, error, events);
+            }
+            continue;
+        }
+        let body_error = http_stream_error(&body);
+        if len(body_error) > 0 {
+            return provider_http_failed_step(provider, body, status, body_error);
+        }
+        let events = provider_stream_finish(&mut provider);
+        return provider_http_step(provider, body, status, true, error, events);
+    }
+    return provider_http_step(provider, body, status, true, error, vec[]);
+}
+
+/// HTTP status recorded when the stream opened.
+#[stable]
+pub fn provider_http_status(session: &ProviderHttpSession) -> i64 {
+    return session.status;
+}
+
+/// Transport or cancellation failure observed by the wrapper.
+#[stable]
+pub fn provider_http_error(session: &ProviderHttpSession) -> string {
+    if len(session.error) > 0 { return slice(session.error, 0, len(session.error)); }
+    return http_stream_error(&session.body);
+}
+
+/// Whether the wrapper has emitted its terminal event.
+#[stable]
+pub fn provider_http_done(session: &ProviderHttpSession) -> bool {
+    return session.done;
+}
+
+/// Input tokens accumulated by the normalized stream.
+#[stable]
+pub fn provider_http_input_tokens(session: &ProviderHttpSession) -> i64 {
+    return provider_stream_input_tokens(&session.provider);
+}
+
+/// Output tokens accumulated by the normalized stream.
+#[stable]
+pub fn provider_http_output_tokens(session: &ProviderHttpSession) -> i64 {
+    return provider_stream_output_tokens(&session.provider);
 }
