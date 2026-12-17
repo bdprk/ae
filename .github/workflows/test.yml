@@ -56,7 +56,7 @@ jobs:
         # Replaces the six prose recipes that used to live under
         # .cursor/skills/verify-ae/features/. Each step asserts exit code and
         # stdout/stderr against the real binary.
-        run: python scripts/verify_cli_features.py --ae ../_cache/ae/target/debug/ae
+        run: python scripts/verify_cli_features.py --ae target/debug/ae
       - name: Pure-MIR examples differential gate (P3.2)
         # Every example builds through both backends and must match on exit
         # status, stdout and stderr; slow because it compiles 104 binaries.
