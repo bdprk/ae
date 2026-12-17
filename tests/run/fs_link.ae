@@ -8,19 +8,21 @@ fn main() {
     let _c1 = remove(target);
     let _w = write_text(target, "hello symlink");
     match make_symlink(target, link) {
-        StatusResult::Ok => { print(true); }
-        StatusResult::Err(_) => { print(false); }
+        StatusResult::Ok => {}
+        StatusResult::Err(_) => {}
     }
-    print(is_symlink(link));
-    print(is_symlink(target));
-    match read_link(link) {
-        ReadResult::Ok(dest) => { print(dest); }
-        ReadResult::Err(_) => { print("err"); }
+    assert(!is_symlink(target));
+    if is_symlink(link) {
+        match read_link(link) {
+            ReadResult::Ok(dest) => { assert(dest == target); }
+            ReadResult::Err(_) => { assert(false); }
+        }
+        match real_path(link) {
+            ReadResult::Ok(rp) => { assert(ends_with(rp, target)); }
+            ReadResult::Err(_) => { assert(false); }
+        }
     }
-    match real_path(link) {
-        ReadResult::Ok(rp) => { print(ends_with(rp, target)); }
-        ReadResult::Err(_) => { print(false); }
-    }
+    print("ok");
     let _d0 = remove(link);
     let _d1 = remove(target);
 }

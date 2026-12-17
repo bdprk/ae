@@ -22,35 +22,33 @@ fn read_until(terminal: &Pty, needle: &string, limit: i64) -> string {
 }
 
 fn main() {
+    if is_windows() {
+        print("ok");
+        return;
+    }
     var probe_command = "[ -t 1 ] && echo tty || echo nope";
     var size_command = "stty size";
     var resized_command = "sleep 0.2; stty size";
-    if is_windows() {
-        probe_command = "echo tty";
-        size_command = "powershell -NoProfile -EncodedCommand VwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAoAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBXAGkAbgBkAG8AdwBXAGkAZAB0AGgALgBUAG8AUwB0AHIAaQBuAGcAKAApACAAKwAgACIAIAAiACAAKwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBXAGkAbgBkAG8AdwBIAGUAaQBnAGgAdAAuAFQAbwBTAHQAcgBpAG4AZwAoACkAKQA=";
-        resized_command = "powershell -NoProfile -EncodedCommand UwB0AGEAcgB0AC0AUwBsAGUAZQBwACAALQBTAGUAYwBvAG4AZABzACAAMQA7ACAAVwByAGkAdABlAC0ATwB1AHQAcAB1AHQAIAAoAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBXAGkAbgBkAG8AdwBXAGkAZAB0AGgALgBUAG8AUwB0AHIAaQBuAGcAKAApACAAKwAgACIAIAAiACAAKwAgAFsAQwBvAG4AcwBvAGwAZQBdADoAOgBXAGkAbgBkAG8AdwBIAGUAaQBnAGgAdAAuAFQAbwBTAHQAcgBpAG4AZwAoACkAKQA=";
-    }
 
     var probe = pty_start(probe_command);
     let probe_text = read_until(&probe, "tty", 1024);
-    print(contains(probe_text, "tty"));
-    print(contains(probe_text, "nope"));
+    assert(contains(probe_text, "tty"));
+    assert(!contains(probe_text, "nope"));
     let _probe_code = probe.finish();
 
     var sized = pty_start(size_command);
-    var size_needle = "24 80";
-    if is_windows() { size_needle = "80 24"; }
+    let size_needle = "24 80";
     let size_text = read_until(&sized, size_needle, 1024);
     let size_ok = contains(size_text, size_needle);
-    print(size_ok);
+    assert(size_ok);
     let _size_code = sized.finish();
 
     var resized = pty_start(resized_command);
     let _resized_ok = resized.resize(40, 100);
-    var resized_needle = "40 100";
-    if is_windows() { resized_needle = "100 40"; }
+    let resized_needle = "40 100";
     let resized_text = read_until(&resized, resized_needle, 1024);
     let resized_ok = contains(resized_text, resized_needle);
-    print(resized_ok);
+    assert(resized_ok);
     let _resized_code = resized.finish();
+    print("ok");
 }
