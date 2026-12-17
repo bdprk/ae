@@ -266,6 +266,11 @@ static int64_t ae_term_raw_off(size_t line, size_t column) {
 static ae_string ae_term_read_key(int64_t timeout_ms, size_t line, size_t column) { /* win32-header */
     char buffer[64];
 #ifdef _WIN32
+    extern int PeekNamedPipe(void *pipe, void *buffer, unsigned long size,
+                             unsigned long *read, unsigned long *available,
+                             unsigned long *left);
+    extern void Sleep(unsigned long ms);
+    extern unsigned long long GetTickCount64(void);
     void *input = GetStdHandle((unsigned long)-10);
     if (!input || input == (void *)(uintptr_t)-1) return ae_legacy_empty_string(line, column);
     unsigned long mode = 0;
