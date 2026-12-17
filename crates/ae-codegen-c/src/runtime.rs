@@ -12,7 +12,10 @@ use crate::types::int_c_bounds;
 /// Emits standard C11 headers, `ae_unit_t`, `ae_trap`, and reachable runtime helpers.
 pub(crate) fn emit_preamble(out: &mut String, program: &str) {
     out.push_str(
-        "#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)\n\
+        "#if !defined(_WIN32) && !defined(_GNU_SOURCE)\n\
+         #define _GNU_SOURCE\n\
+         #endif\n\
+         #if !defined(_WIN32) && !defined(_XOPEN_SOURCE)\n\
          #define _XOPEN_SOURCE 700\n\
          #endif\n\
          #if !defined(_WIN32) && !defined(_DEFAULT_SOURCE)\n\
