@@ -40,6 +40,12 @@ them through `atexit` and `SetConsoleCtrlHandler`.
 `WINDOW_BUFFER_SIZE_EVENT` from the Windows console input queue without
 discarding queued key events.
 
+`ae_term_read_key` first distinguishes console and redirected handles with
+`GetConsoleMode`. Console handles keep the raw-mode wait/read path; redirected
+pipes poll `PeekNamedPipe` with bounded sleeps and the requested timeout.
+Handles that are neither a console nor a peekable pipe return an empty read
+instead of blocking indefinitely.
+
 ### Child processes and streams
 
 POSIX children receive independent stdin/stdout/stderr pipes, a new session and
@@ -82,7 +88,10 @@ retain shared identity and never close a live OS handle twice.
   `proc_event`, `proc_cancel`, `proc_run_cancel` and `pty` pass their pure-C
   checks on POSIX.
 - `proc_streams` and the new Windows process/PTY/terminal branches are checked
-  with a Zig x86_64-windows-gnu strict C cross-build.
+  with a Zig x86_64-windows-gnu strict C cross-build; `proc_streams` and
+  `term_input` also run under Wine. Wine's Unix-backed stdin rejects
+  `PeekNamedPipe` with `ERROR_NOT_SUPPORTED`, so native Windows pipe-data reads
+  remain covered by the Windows CI runner.
 
 ## Consequences
 
