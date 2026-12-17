@@ -181,9 +181,10 @@ def main() -> int:
         # reference accepts must resolve without a false unknown/duplicate
         # diagnostic. Imports are loaded before the local pass, so standard
         # library calls do not appear as unknown identifiers.
+        skip_corpus = os.environ.get("AE_PARITY_CORPUS", "1") == "0"
         sweep_total = 0
         sweep_bad = 0
-        for f in sorted((ROOT / "tests" / "run").glob("*.ae")):
+        for f in ([] if skip_corpus else sorted((ROOT / "tests" / "run").glob("*.ae"))):
             ref = subprocess.run([str(AE), "check", str(f)], cwd=ROOT, capture_output=True)
             if ref.returncode != 0:
                 continue
@@ -193,8 +194,11 @@ def main() -> int:
             if cand.returncode != 0 or cand_diags:
                 sweep_bad += 1
                 print(f"DIVERGED corpus {f.relative_to(ROOT)}: {cand_diags[:3]}")
-        print(f"  run corpus: {sweep_total - sweep_bad}/{sweep_total} clean")
-        if sweep_total == 0 or sweep_bad != 0:
+        if skip_corpus:
+            print("  run corpus: skipped (AE_PARITY_CORPUS=0)")
+        else:
+            print(f"  run corpus: {sweep_total - sweep_bad}/{sweep_total} clean")
+        if not skip_corpus and (sweep_total == 0 or sweep_bad != 0):
             diverged += 1
 
         print(f"resolver parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")

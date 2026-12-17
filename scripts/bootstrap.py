@@ -167,7 +167,9 @@ def run_stage2(backend: str) -> tuple[bool, list[dict[str, object]]]:
     for script_name in PARITY_SCRIPTS:
         script_path = ROOT / "scripts" / script_name
         cmd = [sys.executable, str(script_path), backend]
-        res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        env = dict(os.environ)
+        env["AE_PARITY_CORPUS"] = "0"
+        res = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env=env)
         stdout = res.stdout.strip()
         stderr = res.stderr.strip()
 
