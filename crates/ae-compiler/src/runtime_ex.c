@@ -111,7 +111,7 @@ static volatile sig_atomic_t ae_term_raw_active AE_LEGACY_TERM_UNUSED = 0;
 #endif
 static int ae_term_guard_installed AE_LEGACY_TERM_UNUSED = 0;
 
-static void ae_term_restore_modes(void) {
+static void ae_term_restore_modes(void) { /* win32-header */
 #ifdef _WIN32
     if (!ae_term_raw_active) return;
     if (ae_term_saved_in_valid) {
