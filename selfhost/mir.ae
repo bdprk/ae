@@ -359,7 +359,46 @@ fn is_owned_type(ty: &string) -> bool {
     if ty == "f64" || ty == "f32" || ty == "bool" || ty == "char" { return false; }
     if ty == "view" || ty == "cursor" { return false; }
     if starts_with(ty, "&") || starts_with(ty, "*") { return false; }
+    if (starts_with(ty, "Option[") || starts_with(ty, "Result[")) && copy_generic_payload(ty) { return false; }
     // string, Vec[...], Map[...], Set[...], Box[...], and user structs/enums are owned
+    return true;
+}
+
+fn is_copy_scalar(ty: &string) -> bool {
+    if ty == "i64" || ty == "i32" || ty == "i16" || ty == "i8" { return true; }
+    if ty == "u64" || ty == "u32" || ty == "u16" || ty == "u8" { return true; }
+    if ty == "usize" || ty == "isize" || ty == "f64" || ty == "f32" { return true; }
+    return ty == "bool" || ty == "char";
+}
+
+fn copy_generic_payload(ty: &string) -> bool {
+    var open_at = 0;
+    while open_at < len(ty) {
+        if slice(ty, open_at, open_at + 1) == "[" { break; }
+        open_at += 1;
+    }
+    if open_at >= len(ty) { return false; }
+    let inner = slice(ty, open_at + 1, len(ty) - 1);
+    var part = "";
+    var depth = 0;
+    var i = 0;
+    while i <= len(inner) {
+        var ch = ",";
+        if i < len(inner) { ch = slice(inner, i, i + 1); }
+        if ch == "[" { depth += 1; }
+        if ch == "]" { depth -= 1; }
+        if ch == "," && depth == 0 {
+            var t = part;
+            var a = 0;
+            while a < len(t) && slice(t, a, a + 1) == " " { a += 1; }
+            t = slice(t, a, len(t));
+            if !is_copy_scalar(t) { return false; }
+            part = "";
+        } else {
+            part += ch;
+        }
+        i += 1;
+    }
     return true;
 }
 
@@ -1088,10 +1127,10 @@ fn lower_expr_range(
                     else if dp == 0 && db == 0 && ak == tk_comma() { break; }
                     ae_end += 1;
                 }
-                var arg_consume = !is_borrowing_builtin;
+                var arg_consume = false;
                 if fn_idx >= 0 && arg_idx < sigs.param_counts[fn_idx] {
                     let pty = sigs.param_types[sigs.param_starts[fn_idx] + arg_idx];
-                    if is_ref_type(pty) { arg_consume = false; }
+                    if !is_ref_type(pty) { arg_consume = true; }
                 }
                 if (fname == "slice_view" || fname == "tokenize") && arg_idx == 0 {
                     if tok_kind(tk, p) == tk_ident() {

@@ -144,6 +144,26 @@ def main() -> int:
                 if not has_bb:
                     print(f"  dump_out={dump_out[:400]}")
 
+        # 3. Whole `tests/run` acceptance sweep at a 97% floor. The stage is a
+        # move/borrow checker over the same language the Rust checker accepts;
+        # this ratchet records the corpus it already covers and makes a
+        # regression visible before it grows into a larger gap.
+        sweep_total = 0
+        sweep_ok = 0
+        for fixture in sorted((ROOT / "tests" / "run").glob("*.ae")):
+            ref_chk = subprocess.run([str(AE), "check", str(fixture)], cwd=ROOT, capture_output=True)
+            if ref_chk.returncode != 0:
+                continue
+            sweep_total += 1
+            cand_chk = run_candidate(binary, [str(fixture)])
+            if cand_chk.returncode == 0:
+                sweep_ok += 1
+            else:
+                print(f"DIVERGED corpus {fixture.relative_to(ROOT)}")
+        print(f"  run corpus: {sweep_ok}/{sweep_total} accepted")
+        if sweep_total == 0 or sweep_ok * 100 < sweep_total * 97:
+            diverged += 1
+
         print(f"mir parity [{BACKEND}]: {agreed} agreed, {diverged} diverged")
         return 1 if diverged else 0
 
