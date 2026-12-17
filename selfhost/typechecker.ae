@@ -1033,6 +1033,10 @@ fn check_unary(
                 diags += format_diag_line(tk, op_pos, "unary '-' requires numeric operand, got '" + slice(inner_ty, 0, len(inner_ty)) + "'");
                 return ExprRes { ty: "unknown", next: next_p, diags: slice(diags, 0, len(diags)) };
             }
+            if starts_with(inner_ty, "u") && is_numeric_type(inner_ty) {
+                diags += format_diag_line(tk, op_pos, "unary '-' requires a signed operand, got '" + slice(inner_ty, 0, len(inner_ty)) + "'");
+                return ExprRes { ty: "unknown", next: next_p, diags: slice(diags, 0, len(diags)) };
+            }
             return ExprRes { ty: inner_ty, next: next_p, diags: diags };
         }
         if k == tk_bang() {
