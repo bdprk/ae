@@ -276,6 +276,29 @@ pub fn oauth_token_merge(previous: &OAuthToken, next: OAuthToken) -> OAuthToken 
     };
 }
 
+/// Rebuild a token from persisted fields without recomputing its absolute
+/// expiry against the current clock.
+#[stable]
+pub fn oauth_token_restore(
+    access_token: &string,
+    refresh_token: &string,
+    token_type: &string,
+    scope: &string,
+    expires_in: i64,
+    expires_at_ms: i64,
+    error: &string
+) -> OAuthToken {
+    return OAuthToken {
+        access_token: slice(access_token, 0, len(access_token)),
+        refresh_token: slice(refresh_token, 0, len(refresh_token)),
+        token_type: slice(token_type, 0, len(token_type)),
+        scope: slice(scope, 0, len(scope)),
+        expires_in: expires_in,
+        expires_at_ms: expires_at_ms,
+        error: slice(error, 0, len(error)),
+    };
+}
+
 /// Whether an access token can be used now. `skew_ms` reserves time for one
 /// request to complete before the server-side expiry.
 #[stable]
@@ -777,6 +800,12 @@ pub fn oauth_token_type(token: &OAuthToken) -> string {
 #[stable]
 pub fn oauth_token_scope(token: &OAuthToken) -> string {
     return slice(token.scope, 0, len(token.scope));
+}
+
+/// Lifetime in seconds reported by the token endpoint.
+#[stable]
+pub fn oauth_token_expires_in(token: &OAuthToken) -> i64 {
+    return token.expires_in;
 }
 
 /// Absolute expiry in milliseconds, or zero when the server omitted it.

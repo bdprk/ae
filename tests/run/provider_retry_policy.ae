@@ -1,0 +1,218 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+
+fn respond_json(conn: &mut TcpStream, status: &string, headers: &string, body: &string) -> () {
+    let head = status + "\r\n" + headers + "Content-Length: " + to_string(len(body))
+    + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+    conn.close();
+}
+
+fn respond_sse(conn: &mut TcpStream, payload: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+    + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + payload);
+    conn.close();
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        let ok_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let flow_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"flowed\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        var index = 0;
+        while index < 7 {
+            var conn = tcp_accept_one(&listener);
+            let _request = read_request(&conn);
+            if index == 0 {
+                respond_json(&mut conn, "HTTP/1.1 429 Too Many Requests", "Retry-After: 2\r\nContent-Type: application/json\r\n", "{\"error\":\"slow down\"}");
+            } else if index == 1 || index == 2 {
+                respond_json(&mut conn, "HTTP/1.1 500 Internal Server Error", "Content-Type: application/json\r\n", "{\"error\":\"boom\"}");
+            } else if index == 3 {
+                respond_json(&mut conn, "HTTP/1.1 400 Bad Request", "Content-Type: application/json\r\n", "{\"error\":\"bad\"}");
+            } else if index == 4 {
+                respond_sse(&mut conn, ok_sse);
+            } else if index == 5 {
+                respond_json(&mut conn, "HTTP/1.1 429 Too Many Requests", "Retry-After: 1\r\nContent-Type: application/json\r\n", "{\"error\":\"later\"}");
+            } else {
+                respond_sse(&mut conn, flow_sse);
+            }
+            index = index + 1;
+        }
+        return 1;
+    });
+
+    let token = cancel_new();
+    let policy = provider_retry_policy_new(3, 100, 5000, 10000);
+    print(provider_retry_max_attempts(policy));
+    print(provider_retry_base_delay_ms(policy));
+
+    var session = provider_http_open(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "k",
+    "",
+    "hi",
+    "",
+    64
+    );
+    print(provider_http_status(&session));
+    let failed = provider_http_next(session, token, 2000);
+    let failed_session = failed.session;
+    let _failed_events = failed.events;
+    session = failed_session;
+    let decision = provider_retry_decision(&session, policy, 0, token);
+    print(provider_failure_kind_name(provider_retry_decision_kind(&decision)));
+    print(provider_retry_action_name(provider_retry_decision_action(&decision)));
+    print(provider_retry_decision_delay_ms(&decision));
+    print(provider_retry_decision_reason(&decision));
+
+    let late = provider_retry_decision(&session, policy, 10000, token);
+    print(provider_retry_action_name(provider_retry_decision_action(&late)));
+    print(provider_retry_decision_reason(&late));
+    let near = provider_retry_decision(&session, policy, 9500, token);
+    print(provider_retry_action_name(provider_retry_decision_action(&near)));
+    print(provider_retry_decision_reason(&near));
+
+    let cancelled = cancel_new();
+    let _triggered = cancel_trigger(cancelled);
+    let stop = provider_retry_decision(&session, policy, 0, cancelled);
+    print(provider_retry_action_name(provider_retry_decision_action(&stop)));
+    print(provider_retry_decision_reason(&stop));
+
+    let second = provider_http_reopen(session, token, 2000);
+    let second_session = second.session;
+    let _second_events = second.events;
+    session = second_session;
+    let second_failed = provider_http_next(session, token, 2000);
+    let second_failed_session = second_failed.session;
+    let _second_failed_events = second_failed.events;
+    session = second_failed_session;
+    let retry_two = provider_retry_decision(&session, policy, 0, token);
+    print(provider_failure_kind_name(provider_retry_decision_kind(&retry_two)));
+    print(provider_retry_action_name(provider_retry_decision_action(&retry_two)));
+    print(provider_retry_decision_delay_ms(&retry_two));
+    print(provider_retry_decision_reason(&retry_two));
+
+    let third = provider_http_reopen(session, token, 2000);
+    let third_session = third.session;
+    let _third_events = third.events;
+    session = third_session;
+    let third_failed = provider_http_next(session, token, 2000);
+    let third_failed_session = third_failed.session;
+    let _third_failed_events = third_failed.events;
+    session = third_failed_session;
+    let exhausted = provider_retry_decision(&session, policy, 0, token);
+    print(provider_retry_action_name(provider_retry_decision_action(&exhausted)));
+    print(provider_retry_decision_reason(&exhausted));
+
+    let client_session = provider_http_open(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "k",
+    "",
+    "hi",
+    "",
+    64
+    );
+    print(provider_http_status(&client_session));
+    let client_failed = provider_http_next(client_session, token, 2000);
+    let client_failed_session = client_failed.session;
+    let _client_failed_events = client_failed.events;
+    let client_done = client_failed_session;
+    let client_decision = provider_retry_decision(&client_done, policy, 0, token);
+    print(provider_failure_kind_name(provider_retry_decision_kind(&client_decision)));
+    print(provider_retry_action_name(provider_retry_decision_action(&client_decision)));
+    print(provider_retry_decision_reason(&client_decision));
+    let terminal_step = provider_http_flow_next(
+    client_done,
+    policy,
+    provider_http_flow_begin(),
+    token,
+    2000
+    );
+    print(provider_http_flow_finished(&terminal_step));
+    let terminal_events = provider_http_flow_events(terminal_step);
+    print(len(terminal_events));
+
+    let ok_session = provider_http_open(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "k",
+    "",
+    "hi",
+    "",
+    64
+    );
+    print(provider_http_status(&ok_session));
+    var ok_done = ok_session;
+    while !provider_http_done(&ok_done) {
+        let ok_step = provider_http_next(ok_done, token, 2000);
+        let ok_next = ok_step.session;
+        let _ok_events = ok_step.events;
+        ok_done = ok_next;
+    }
+    let completed = provider_retry_decision(&ok_done, policy, 0, token);
+    print(provider_retry_action_name(provider_retry_decision_action(&completed)));
+    print(provider_retry_decision_reason(&completed));
+
+    var flow_session = provider_http_open(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "k",
+    "",
+    "hi",
+    "",
+    64
+    );
+    let flow_started = provider_http_flow_begin();
+    var flow_text = "";
+    while true {
+        let step = provider_http_flow_next(flow_session, policy, flow_started, token, 2000);
+        let step_finished = provider_http_flow_finished(&step);
+        let step_delay = provider_http_flow_delay_ms(&step);
+        let step_attempt = provider_http_attempt(&step.session);
+        if step_finished {
+            print(step_attempt);
+            flow_session = provider_http_flow_session(step);
+            break;
+        } else if step_delay > 0 {
+            print(step_delay);
+            let resume_session = provider_http_flow_session(step);
+            let resumed = provider_http_flow_resume(resume_session, token, 2000);
+            let resumed_session = resumed.session;
+            let _resumed_events = resumed.events;
+            flow_session = resumed_session;
+            continue;
+        } else {
+            let step_session = step.session;
+            let step_events = step.events;
+            flow_session = step_session;
+            var i = 0;
+            while i < len(step_events) {
+                if provider_event_kind_name(&step_events[i]) == "text_delta" {
+                    flow_text += provider_event_text(&step_events[i]);
+                }
+                i = i + 1;
+            }
+        }
+    }
+    print(flow_text);
+
+    let _served = wait(server);
+}

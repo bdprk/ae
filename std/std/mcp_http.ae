@@ -10,6 +10,7 @@ use "../net/http_stream.ae";
 use "./json_rpc.ae";
 use "./http_sse.ae";
 use "./sync/cancel.ae";
+use "./retry_backoff.ae";
 use "../core/json_value.ae";
 use "./time.ae";
 
@@ -533,4 +534,98 @@ pub fn mcp_http_stream_error(stream: &McpHttpStream) -> string {
 #[stable]
 pub fn mcp_http_stream_done(stream: &McpHttpStream) -> bool {
     return stream.done;
+}
+
+/// Reconnection state for a long-lived MCP SSE listener.
+///
+/// `max_attempts` bounds how many times the listener reopens after a dropped
+/// stream. Session id and last event id live on `McpHttpClient`, so every
+/// reopen resumes the same logical stream.
+#[derive(Copy)]
+pub struct McpHttpReconnect {
+    max_attempts: i64,
+    base_delay_ms: i64,
+    max_delay_ms: i64,
+    attempts: i64,
+}
+
+/// Build a reconnect policy with clamped bounds.
+#[stable]
+pub fn mcp_http_reconnect_new(max_attempts: i64, base_delay_ms: i64, max_delay_ms: i64) -> McpHttpReconnect {
+    var attempts = max_attempts;
+    if attempts < 0 { attempts = 0; }
+    var base = base_delay_ms;
+    if base < 0 { base = 0; }
+    var cap = max_delay_ms;
+    if cap < 0 { cap = 0; }
+    if cap > 0 && base > cap { base = cap; }
+    return McpHttpReconnect {
+        max_attempts: attempts,
+        base_delay_ms: base,
+        max_delay_ms: cap,
+        attempts: 0,
+    };
+}
+
+/// Open a listener stream for a reconnect-capable client.
+#[stable]
+pub fn mcp_http_reconnect_open(reconnect: &mut McpHttpReconnect, client: &mut McpHttpClient) -> McpHttpStream {
+    return mcp_http_open_listen(client);
+}
+
+/// Read one event, tracking dropped streams and resetting the attempt count
+/// after any successful delivery.
+#[stable]
+pub fn mcp_http_reconnect_read_event(
+reconnect: &mut McpHttpReconnect,
+client: &mut McpHttpClient,
+stream: &mut McpHttpStream,
+token: atomic,
+timeout_ms: i64
+) -> string {
+    let message = mcp_http_read_event(client, stream, token, timeout_ms);
+    if len(message) > 0 {
+        reconnect.attempts = 0;
+        return message;
+    }
+    if cancel_is_set(token) {
+        return "";
+    }
+    let failed = len(stream.error) > 0 || len(http_stream_error(&stream.body)) > 0 || stream.done;
+    if failed && reconnect.attempts < reconnect.max_attempts {
+        reconnect.attempts = reconnect.attempts + 1;
+    }
+    return "";
+}
+
+/// Whether a dropped stream has a reconnect attempt available.
+#[stable]
+pub fn mcp_http_reconnect_can_reopen(reconnect: &McpHttpReconnect, stream: &McpHttpStream) -> bool {
+    if reconnect.attempts <= 0 { return false; }
+    return len(mcp_http_stream_error(stream)) > 0 || mcp_http_stream_done(stream);
+}
+
+/// Delay before the next reconnect, using capped exponential backoff.
+#[stable]
+pub fn mcp_http_reconnect_delay_ms(reconnect: &McpHttpReconnect) -> i64 {
+    if reconnect.attempts <= 0 { return 0; }
+    return backoff_ms(reconnect.attempts - 1, reconnect.base_delay_ms, reconnect.max_delay_ms);
+}
+
+/// Reconnect attempts consumed since the last successful event.
+#[stable]
+pub fn mcp_http_reconnect_attempts(reconnect: &McpHttpReconnect) -> i64 {
+    return reconnect.attempts;
+}
+
+/// Configured reconnect limit.
+#[stable]
+pub fn mcp_http_reconnect_max_attempts(reconnect: &McpHttpReconnect) -> i64 {
+    return reconnect.max_attempts;
+}
+
+/// Clear the reconnect counter after a deliberate resubscribe.
+#[stable]
+pub fn mcp_http_reconnect_reset(reconnect: &mut McpHttpReconnect) -> () {
+    reconnect.attempts = 0;
 }
