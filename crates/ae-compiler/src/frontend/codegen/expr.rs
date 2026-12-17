@@ -65,6 +65,7 @@ fn emit_call_and_cleanup(callee: &str, args: &[Argument], ret: Type, out: &mut S
     Emitted { text: format!("t{t}"), ty: ret, owned: is_owned_type(ret, ctx.structs, ctx.enums), moves: Vec::new(), materialized: true }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn emit_dyn_call(
     receiver: &Expr,
     tid: usize,

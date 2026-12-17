@@ -3,6 +3,45 @@ use super::*;
 use super::route_marks::*;
 use super::route_body_expr::*;
 
+pub(super) fn collect_pattern_local_structs(
+    tables: &LoweringTables<'_>,
+    pattern: &ae_syntax::pattern::Pattern,
+    local_structs: &mut std::collections::HashMap<String, Type>,
+) {
+    let ae_syntax::pattern::PatternKind::Variant {
+        enum_name,
+        variant,
+        payload: Some(subpatterns),
+        ..
+    } = &pattern.kind
+    else {
+        return;
+    };
+    let Some(&eid) = tables.enum_names.get(enum_name.as_str()) else {
+        return;
+    };
+    let Some((_, types)) = tables.enums[eid]
+        .variants
+        .iter()
+        .find(|(name, _)| name == variant)
+    else {
+        return;
+    };
+    for (subpat, ty) in subpatterns.iter().zip(types.iter()) {
+        match &subpat.kind {
+            ae_syntax::pattern::PatternKind::Binding(name)
+                if matches!(ty, Type::Struct(_) | Type::Enum(..)) =>
+            {
+                local_structs.insert(name.clone(), *ty);
+            }
+            ae_syntax::pattern::PatternKind::Variant { .. } => {
+                collect_pattern_local_structs(tables, subpat, local_structs);
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn compound_assignment_operator(operator: &Kind) -> Option<Kind> {
     match operator {
         Kind::PlusEqual => Some(Kind::Plus),

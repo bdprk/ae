@@ -146,19 +146,19 @@ impl<'a> Parser<'a> {
         // Only a resolved inherent method with a `&self`/`&mut self`
         // receiver takes this path; everything else keeps the diagnostic
         // below.
-if matches!(base.kind, ExpressionKind::Field { .. }) {
+        if matches!(base.kind, ExpressionKind::Field { .. }) {
             let (receiver, receiver_ty) = self.lower_scalar_body_expression(base, slots)?;
-            if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, receiver_ty) {
-                if matches!(signature.params.first(), Some(Type::StructMut(_)) | Some(Type::StructRef(_))) {
-                    let root = crate::frontend::route_marks::field_chain_root(base).and_then(|node| {
-                        if let ExpressionKind::Atom(Kind::Ident(name)) = &node.kind {
-                            self.bindings.names.get(name).map(|&(slot, mutable, ty)| (slot, mutable, ty))
-                        } else {
-                            None
-                        }
-                    });
-                    return self.lower_place_method_call(method_name, receiver, receiver_ty, root, signature, expression, arguments, slots).map(Some);
-                }
+            if let Some((signature, _, _)) = self.resolve_inherent_method(method_name, receiver_ty)
+                && matches!(signature.params.first(), Some(Type::StructMut(_)) | Some(Type::StructRef(_)))
+            {
+                let root = crate::frontend::route_marks::field_chain_root(base).and_then(|node| {
+                    if let ExpressionKind::Atom(Kind::Ident(name)) = &node.kind {
+                        self.bindings.names.get(name).map(|&(slot, mutable, ty)| (slot, mutable, ty))
+                    } else {
+                        None
+                    }
+                });
+                return self.lower_place_method_call(method_name, receiver, receiver_ty, root, signature, expression, arguments, slots).map(Some);
             }
             self.seek_scalar_offset(expression.range.start);
             return Ok(Some(self.unsupported_expression()?));

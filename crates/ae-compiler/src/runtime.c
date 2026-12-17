@@ -143,7 +143,7 @@ static int ae_backtrace_requested(void) {
     return trace && *trace && *trace != '0';
 }
 
-static void ae_backtrace_capture(void **frames, unsigned short *count) {
+static void ae_backtrace_capture(void **frames, unsigned short *count) { /* win32-declared */
 #ifdef _WIN32
     extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, unsigned long *hash);
     *count = RtlCaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
