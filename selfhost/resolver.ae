@@ -334,7 +334,22 @@ fn is_builtin_name(name: &string) -> bool {
     if name == "read_file" || name == "try_read_file" || name == "write_file" || name == "try_list_dir" { return true; }
     if name == "path_exists" || name == "path_is_dir" || name == "args" { return true; }
     if name == "map_new" || name == "map_get" || name == "map_set" || name == "map_has" || name == "map_remove" || name == "map_keys" { return true; }
+    if name == "map_inc" || name == "map_values" || name == "keys" || name == "sort" || name == "insert" || name == "remove_at" || name == "swap" || name == "reverse" || name == "join" { return true; }
     if name == "deque_new" || name == "utf8_len" || name == "utf8_prefix" { return true; }
+    if name == "spawn" || name == "wait" || name == "task_spawn" || name == "task_yield" || name == "scope_spawn" || name == "scope_new" { return true; }
+    if name == "chan_new" || name == "chan_send" || name == "chan_recv" || name == "chan_try_send" || name == "chan_close" || name == "chan_select" { return true; }
+    if name == "shared_new" || name == "shared_get" || name == "shared_set" || name == "cell_new" || name == "cell_load" || name == "cell_add" { return true; }
+    if name == "mutex_new" || name == "mutex_lock" || name == "exec_new" || name == "exec_run" { return true; }
+    if name == "pool_new" || name == "pool_spawn" || name == "pool_join" { return true; }
+    if name == "tcp_connect" || name == "tcp_listen" || name == "tcp_accept" || name == "tcp_accept_timeout" || name == "tcp_send" || name == "tcp_recv" { return true; }
+    if name == "tcp_recv_exact" || name == "tcp_recv_timeout" || name == "tcp_recv_queued" || name == "tcp_try_recv" || name == "tcp_wait_read" { return true; }
+    if name == "tcp_close" || name == "tcp_port" || name == "tcp_set_nonblocking" || name == "tcp_shutdown_write" || name == "udp_bind" || name == "udp_send_to" { return true; }
+    if name == "c_size_of" || name == "c_align_of" || name == "c_offset_of" || name == "ptr_write" || name == "ptr_drop_in_place" || name == "ptr" { return true; }
+    if name == "now_ms" || name == "env" || name == "path_join" || name == "replace" || name == "repeat" || name == "tokenize" || name == "parse_int" { return true; }
+    if name == "try_remove_file" || name == "try_create_dir" || name == "try_remove_dir" || name == "try_write_file" || name == "read_file_bytes" || name == "try_read_file_bytes" { return true; }
+    if name == "strvec_new" || name == "istrmap_new" || name == "strmap_new" || name == "imap_new" || name == "f64map_new" || name == "imapf_new" { return true; }
+    if name == "BoolResult" || name == "FloatResult" || name == "count_lines_with" || name == "term_cols" || name == "term_rows" || name == "loop" { return true; }
+    if len(name) == 1 && contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", name) { return true; }
     if name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" || name == "round" { return true; }
     if name == "exp" || name == "log" || name == "sin" || name == "cos" || name == "pow" || name == "atan2" || name == "min" || name == "max" { return true; }
     return false;
@@ -458,7 +473,7 @@ fn is_match_arm_ahead(tk: &Vec[i64], pos: i64) -> bool {
 
 // ------------------------------------------------------------------ resolver
 
-fn resolve_module(label: &string, source: &string) -> string {
+fn resolve_module(label: &string, source: &string, extra_names: &Vec[string]) -> string {
     let tk = scan_tokens(source);
     let total = tok_count(&tk);
 
@@ -755,7 +770,7 @@ fn resolve_module(label: &string, source: &string) -> string {
                                 let mword = tok_text(source, &tk, mq);
                                 let next_k = tok_kind(&tk, mq + 1);
                                 // Variant/enum head before `::` or `(` is not a binding; inner ident is.
-                                if next_k != tk_coloncolon() && next_k != tk_lparen() && !is_builtin_name(mword) && !is_top_level_known(&top_names, mword) {
+                                if next_k != tk_coloncolon() && next_k != tk_lparen() && !is_builtin_name(mword) && !is_top_level_known(&top_names, mword) && !is_top_level_known(extra_names, mword) {
                                     push(pending_arm_vars, mword);
                                     push(pending_arm_lines, tok_line(&tk, mq));
                                     push(pending_arm_cols, tok_col(&tk, mq));
@@ -785,7 +800,7 @@ fn resolve_module(label: &string, source: &string) -> string {
                             is_field_label = true;
                         }
                         if !is_member_or_path && !is_field_label {
-                            if !is_local_visible(&sym_names, ref_name) && !is_top_level_known(&top_names, ref_name) && !is_builtin_name(ref_name) {
+                            if !is_local_visible(&sym_names, ref_name) && !is_top_level_known(&top_names, ref_name) && !is_top_level_known(extra_names, ref_name) && !is_builtin_name(ref_name) {
                                 push(diags, to_string(rline) + ":" + to_string(rcol) + ": unknown identifier '" + ref_name + "'");
                             }
                         }
@@ -844,18 +859,99 @@ fn resolve_module(label: &string, source: &string) -> string {
     return out;
 }
 
+// ------------------------------------------------------------------ imports
+
+fn dir_of(path: &string) -> string {
+    let parts = split(path, "/");
+    var out = "";
+    var i = 0;
+    while i + 1 < len(parts) {
+        if i > 0 { out += "/"; }
+        out += slice(parts[i], 0, len(parts[i]));
+        i += 1;
+    }
+    return out;
+}
+
+fn read_text(path: &string) -> string {
+    let opened = try_read_file(path);
+    match opened {
+        ReadResult::Ok(body) => { return slice(body, 0, len(body)); }
+        ReadResult::Err(_) => { return ""; }
+    }
+    return "";
+}
+
+struct NameList {
+    names: Vec[string],
+}
+
+fn collect_item_names(source: &string, acc: &mut NameList) {
+    let tk = scan_tokens(source);
+    let total = tok_count(&tk);
+    var p = 0;
+    var depth = 0;
+    var in_impl = false;
+    while p < total {
+        let k = tok_kind(&tk, p);
+        if k == tk_eof() { break; }
+        if depth == 0 && k == tk_kw_impl() { in_impl = true; p += 1; continue; }
+        if k == tk_lbrace() { depth += 1; p += 1; continue; }
+        if k == tk_rbrace() { if depth > 0 { depth -= 1; } if depth == 0 { in_impl = false; } p += 1; continue; }
+        if (depth == 0 && (k == tk_kw_fn() || k == tk_kw_struct() || k == tk_kw_enum() || k == tk_kw_trait())) || (depth == 1 && in_impl && k == tk_kw_fn()) {
+            if p + 1 < total && tok_kind(&tk, p + 1) == tk_ident() {
+                push(acc.names, tok_text(source, &tk, p + 1));
+            }
+        }
+        p += 1;
+    }
+}
+
+fn load_imports(source: &string, base: &string, acc: &mut NameList, depth: i64) {
+    if depth > 8 { return; }
+    let tk = scan_tokens(source);
+    let total = tok_count(&tk);
+    var p = 0;
+    while p < total {
+        if tok_kind(&tk, p) == tk_kw_use() && p + 1 < total && tok_kind(&tk, p + 1) == tk_text() {
+            let raw = tok_text(source, &tk, p + 1);
+            let import = slice(raw, 1, len(raw) - 1);
+            var resolved = base + "/" + slice(import, 0, len(import));
+            var text = read_text(resolved);
+            if text == "" {
+                resolved = base + "/../" + slice(import, 0, len(import));
+                text = read_text(resolved);
+            }
+            if text == "" {
+                resolved = base + "/../../" + slice(import, 0, len(import));
+                text = read_text(resolved);
+            }
+            if text == "" {
+                resolved = base + "/../../../" + slice(import, 0, len(import));
+                text = read_text(resolved);
+            }
+            if text != "" {
+                collect_item_names(text, acc);
+                load_imports(text, dir_of(resolved), acc, depth + 1);
+            }
+        }
+        p += 1;
+    }
+}
+
 // ------------------------------------------------------------------ self-test
 
 fn run_smoke_suite() {
+    let no_extra: Vec[string] = Vec[];
     let valid_src = "struct Pair { a: i64, b: i64 }\nfn add(x: i64, y: i64) -> i64 {\n    var sum = x + y;\n    if sum > 0 {\n        let tag = \"pos\";\n        print(tag);\n    }\n    let tag = \"done\";\n    return sum;\n}\nfn main() { print(add(1, 2)); }\n";
-    let valid_out = resolve_module("smoke_valid.ae", valid_src);
+    let valid_out = resolve_module("smoke_valid.ae", valid_src, &no_extra);
     assert(contains(valid_out, "#0 struct Pair @1:8"));
     assert(contains(valid_out, "#1 function add @2:4"));
     assert(contains(valid_out, "#2 function main @11:4"));
     assert(contains(valid_out, "diagnostics:\n  none"));
 
     let bad_src = "fn dup() -> i64 { return 1; }\nfn dup() -> i64 { return 2; }\nfn main() {\n    let x = 1;\n    let x = 2;\n    print(missing);\n}\n";
-    let bad_out = resolve_module("smoke_diag.ae", bad_src);
+    let bad_out = resolve_module("smoke_diag.ae", bad_src, &no_extra);
     assert(contains(bad_out, "duplicate top-level name 'dup'"));
     assert(contains(bad_out, "duplicate local 'x'"));
     assert(contains(bad_out, "unknown identifier 'missing'"));
@@ -881,6 +977,8 @@ fn main() {
             exit(1);
         }
     }
-    let dump = resolve_module(path, text);
+    var imported = NameList { names: Vec[] };
+    load_imports(text, dir_of(path), &mut imported, 0);
+    let dump = resolve_module(path, text, &imported.names);
     print(dump);
 }
