@@ -1718,7 +1718,7 @@ fn lower_block(
             cur_stmts += slice(rhs_res.stmts, 0, len(rhs_res.stmts));
             diags += slice(rhs_res.diags, 0, len(rhs_res.diags));
             if lidx >= 1 {
-                loc_bk = refresh_bk_str(loc_bk, loc_bu, loc_bf, p);
+                loc_bk = refresh_bk_str(loc_bk, loc_bu, loc_bf, send + 1);
                 let lname = slice(loc_names[lidx], 0, len(loc_names[lidx])) + "";
                 if !loc_is_mut[lidx] {
                     diags += format_diag(tk, p, "cannot assign to immutable local '" + lname + "'");
