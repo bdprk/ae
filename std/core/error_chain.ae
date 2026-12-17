@@ -1,0 +1,115 @@
+// std/core/error_chain.ae
+// Structured error chain for logs, protocol replies and diagnostics.
+//
+// `ErrorContext` carries one flattened context string. Multi-layer code
+// (transport -> HTTP -> provider -> agent loop) needs the ordered layer list
+// kept apart from the root cause, so a formatter can print it in either
+// direction and a log sink can emit it as structured JSON.
+
+use "./error.ae";
+use "./json_value.ae";
+
+/// One root error plus its ordered outer context layers.
+pub struct ErrorChain {
+    root_code: i64,
+    root_message: string,
+    context_layers: Vec[string],
+}
+
+/// Create a chain from an existing `ErrorContext`; a non-empty flattened
+/// context becomes the first outer layer.
+#[stable]
+pub fn error_chain_new(err: ErrorContext) -> ErrorChain {
+    var layers: Vec[string] = Vec[];
+    if len(err.context) > 0 {
+        push(layers, to_string(err.context));
+    }
+    return ErrorChain {
+        root_code: err.code,
+        root_message: to_string(err.message),
+        context_layers: layers,
+    };
+}
+
+/// Create a chain directly from a code and root message.
+#[stable]
+pub fn error_chain_from_parts(code: i64, message: &string) -> ErrorChain {
+    return ErrorChain {
+        root_code: code,
+        root_message: to_string(message),
+        context_layers: Vec[],
+    };
+}
+
+/// Append one outer context layer. Empty labels are ignored so call sites
+/// can pass optional details without branching.
+#[stable]
+pub fn error_chain_push(chain: &mut ErrorChain, context: &string) -> () {
+    if len(context) == 0 { return; }
+    push(chain.context_layers, slice(context, 0, len(context)));
+}
+
+/// Append another error value as one outer layer in its formatted form.
+#[stable]
+pub fn error_chain_push_error(chain: &mut ErrorChain, err: ErrorContext) -> () {
+    push(chain.context_layers, error_format(&err));
+}
+
+/// Number of outer context layers.
+#[stable]
+pub fn error_chain_depth(chain: &ErrorChain) -> i64 {
+    return len(chain.context_layers);
+}
+
+/// Root numeric code.
+#[stable]
+pub fn error_chain_code(chain: &ErrorChain) -> i64 {
+    return chain.root_code;
+}
+
+/// Root message without context layers.
+#[stable]
+pub fn error_chain_message(chain: &ErrorChain) -> string {
+    return to_string(chain.root_message);
+}
+
+/// Outer layer at `index`, counting the most recently pushed layer as 0.
+/// Out-of-range indexes return the empty string.
+#[stable]
+pub fn error_chain_layer(chain: &ErrorChain, index: i64) -> string {
+    let at = len(chain.context_layers) - 1 - index;
+    if at < 0 || at >= len(chain.context_layers) { return ""; }
+    return to_string(chain.context_layers[at]);
+}
+
+/// Human-readable form: outermost context first, root cause last.
+#[stable]
+pub fn error_chain_format(chain: &ErrorChain) -> string {
+    var out = "";
+    var i = len(chain.context_layers) - 1;
+    while i >= 0 {
+        out += chain.context_layers[i];
+        out += ": ";
+        i -= 1;
+    }
+    out += "[" + to_string(chain.root_code) + "] " + chain.root_message;
+    return out;
+}
+
+/// JSON form for structured logs: `{code, message, context:[outermost,...]}`.
+#[stable]
+pub fn error_chain_to_json(chain: &ErrorChain) -> string {
+    var out = "{\"code\":" + to_string(chain.root_code);
+    out += ",\"message\":" + json_quote(chain.root_message);
+    out += ",\"context\":[";
+    var i = len(chain.context_layers) - 1;
+    var first = true;
+    while i >= 0 {
+        if !first { out += ","; }
+        out += json_quote(chain.context_layers[i]);
+        first = false;
+        i -= 1;
+    }
+    out += "]}";
+    return out;
+}
