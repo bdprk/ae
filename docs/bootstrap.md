@@ -81,13 +81,13 @@ Measured by the gates above on the `tests/run` corpus:
   9/9 curated `tests/resolve` fixtures;
 - typechecker: 490/490 accepted programs keep their accept verdict, plus the
   curated positive and negative fixtures;
-- MIR + borrow checker: 487/493 accepted programs pass the stage (98.8%), and
+- MIR + borrow checker: 490/493 accepted programs pass the stage (99.4%), and
   the curated move/borrow fixtures keep their accept/reject verdicts;
 - codegen: the curated corpus builds and runs with identical output, and the
   stage-3 corpus emits bit-identical C11 across runs.
 
-The remaining MIR gaps are control-flow joins around early returns and raw
-pointer reborrows; the codegen stage still covers the documented core subset
+The remaining MIR gaps are a moved-field case across a generic `&mut` call and
+raw pointer reborrows; the codegen stage still covers the documented core subset
 rather than structs, enums, vectors and traits.
 
 ## Scope Boundaries
