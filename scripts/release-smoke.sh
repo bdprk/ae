@@ -21,12 +21,13 @@ echo "smoke: building the toolchain with a clean environment"
   # cache overrides, no allocator limits.
   env -u AE_BACKEND -u AE_CC -u AE_CACHE_LIMIT -u AE_ALLOC_LIMIT -u AE_ROUTE_REPORT \
       -u CARGO_TARGET_DIR -u RUSTFLAGS \
+      CARGO_TARGET_DIR="$scratch/target" \
       cargo build --release --locked
 )
 
 echo "smoke: creating and building a sample package"
-ae="$scratch/src/target/release/ae"
-if [ ! -x "$ae" ]; then ae="$scratch/src/target/release/ae.exe"; fi
+ae="$scratch/target/release/ae"
+if [ ! -x "$ae" ]; then ae="$scratch/target/release/ae.exe"; fi
 "$ae" new "$scratch/sample"
 (
   cd "$scratch/sample"
