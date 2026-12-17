@@ -31,10 +31,11 @@ typedef struct ae_console_screen_buffer_info {
 extern __declspec(dllimport) int GetConsoleScreenBufferInfo(void *handle, ae_console_screen_buffer_info *info);
 #endif
 
-static int64_t ae_term_cols(size_t line, size_t column) {
+static int64_t ae_term_cols(size_t line, size_t column) { /* win32-declared */
     (void)line;
     (void)column;
 #ifdef _WIN32
+    extern void *GetStdHandle(unsigned long index);
     void *output = GetStdHandle(AE_TERM_STDOUT);
     ae_console_screen_buffer_info info;
     if (!GetConsoleScreenBufferInfo(output, &info)) return 0;
@@ -47,10 +48,11 @@ static int64_t ae_term_cols(size_t line, size_t column) {
 #endif
 }
 
-static int64_t ae_term_rows(size_t line, size_t column) {
+static int64_t ae_term_rows(size_t line, size_t column) { /* win32-declared */
     (void)line;
     (void)column;
 #ifdef _WIN32
+    extern void *GetStdHandle(unsigned long index);
     void *output = GetStdHandle(AE_TERM_STDOUT);
     ae_console_screen_buffer_info info;
     if (!GetConsoleScreenBufferInfo(output, &info)) return 0;

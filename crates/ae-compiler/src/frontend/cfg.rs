@@ -21,10 +21,14 @@
 //! match) report "alive" through their join as long as some arm continues.
 use super::*;
 
+mod match_matrix;
+use match_matrix::{lower_match_matrix, MatchRow};
+mod print_function;
+use print_function::print_function;
+
 pub(super) fn cfg_path(path: &Path) -> Result<String, String> {
     cfg_path_with_imports(path, &PackageImports::new())
 }
-
 pub(super) fn cfg_path_with_imports(
     path: &Path,
     imports: &PackageImports,
@@ -622,136 +626,6 @@ fn lower_statement(
     }
 }
 
-struct MatchRow<'a> {
-    tests: Vec<(Vec<(usize, usize)>, &'a CompiledPattern)>,
-    arm_block: usize,
-}
-
-fn lower_match_matrix(
-    subject: usize,
-    rows: &[MatchRow<'_>],
-    current: usize,
-    lowering: &mut Lowering,
-) {
-    let Some(first) = rows.first() else {
-        return;
-    };
-    let Some(test_pos) = first
-        .tests
-        .iter()
-        .position(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
-    else {
-        lowering.block(current).terminator = CfgTerminator::Goto(first.arm_block);
-        return;
-    };
-    let (ref test_path, CompiledPattern::Variant { eid, .. }) = first.tests[test_pos] else {
-        unreachable!();
-    };
-    let test_path = test_path.clone();
-    let eid = *eid;
-
-    let mut variants_seen = Vec::new();
-    for row in rows {
-        if let Some((_, CompiledPattern::Variant { variant, .. })) =
-            row.tests.iter().find(|(p, _)| *p == test_path)
-            && !variants_seen.contains(variant)
-        {
-            variants_seen.push(*variant);
-        }
-    }
-
-    let mut targets = Vec::with_capacity(variants_seen.len());
-    for v in &variants_seen {
-        let mut sub_rows = Vec::new();
-        for row in rows {
-            if let Some(pos) = row.tests.iter().position(|(p, _)| *p == test_path) {
-                match row.tests[pos].1 {
-                    CompiledPattern::Variant {
-                        variant, fields, ..
-                    } if variant == v => {
-                        let mut new_tests = row.tests.clone();
-                        new_tests.remove(pos);
-                        let mut insert_at = pos;
-                        for (fidx, _, subpat) in fields {
-                            if matches!(subpat, CompiledPattern::Variant { .. }) {
-                                let mut sub_path = test_path.clone();
-                                sub_path.push((*v, *fidx));
-                                new_tests.insert(insert_at, (sub_path, subpat));
-                                insert_at += 1;
-                            }
-                        }
-                        sub_rows.push(MatchRow {
-                            tests: new_tests,
-                            arm_block: row.arm_block,
-                        });
-                    }
-                    CompiledPattern::Variant { .. } => {}
-                    CompiledPattern::Wildcard | CompiledPattern::Binding => {
-                        let mut new_tests = row.tests.clone();
-                        new_tests.remove(pos);
-                        sub_rows.push(MatchRow {
-                            tests: new_tests,
-                            arm_block: row.arm_block,
-                        });
-                    }
-                }
-            } else {
-                sub_rows.push(MatchRow {
-                    tests: row.tests.clone(),
-                    arm_block: row.arm_block,
-                });
-            }
-        }
-        let target = if let Some(first_sub) = sub_rows.first()
-            && !first_sub
-                .tests
-                .iter()
-                .any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
-        {
-            first_sub.arm_block
-        } else {
-            let dispatch = lowering.new_block();
-            lower_match_matrix(subject, &sub_rows, dispatch, lowering);
-            dispatch
-        };
-        targets.push((*v, target));
-    }
-
-    let mut default_rows = Vec::new();
-    for row in rows {
-        let matches_default = row
-            .tests
-            .iter()
-            .find(|(p, _)| *p == test_path)
-            .is_none_or(|(_, pat)| !matches!(pat, CompiledPattern::Variant { .. }));
-        if matches_default {
-            let mut new_tests = row.tests.clone();
-            new_tests.retain(|(p, _)| *p != test_path);
-            default_rows.push(MatchRow {
-                tests: new_tests,
-                arm_block: row.arm_block,
-            });
-        }
-    }
-    let default_target = if default_rows.is_empty() {
-        None
-    } else if let Some(first_def) = default_rows.first()
-        && !first_def
-            .tests
-            .iter()
-            .any(|(_, pat)| matches!(pat, CompiledPattern::Variant { .. }))
-    {
-        Some(first_def.arm_block)
-    } else {
-        let dispatch = lowering.new_block();
-        lower_match_matrix(subject, &default_rows, dispatch, lowering);
-        Some(dispatch)
-    };
-
-    lowering.block(current).terminator =
-        CfgTerminator::Switch(subject, test_path, eid, targets, default_target);
-}
-
 // Redirect two paths into one continuation block; identical paths stay one.
 fn join(a: usize, b: usize, lowering: &mut Lowering) -> usize {
     if a == b {
@@ -856,69 +730,5 @@ fn validate(function: &CfgFunction) {
             }
             CfgTerminator::Return(_) | CfgTerminator::Exit(_) => {}
         }
-    }
-}
-
-fn print_function(function: &CfgFunction, out: &mut String, ctx: &CompileContext) {
-    let name = if function.is_main {
-        "main".to_owned()
-    } else {
-        format!("#{}", function.id)
-    };
-    let params = function
-        .params
-        .iter()
-        .map(|(id, t)| format!("v{}: {}", id, t.name(ctx)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    out.push_str(&format!(
-        "fn {}({}) -> {} ({} blocks)\n",
-        name,
-        params,
-        function.returns.name(ctx),
-        function.blocks.len()
-    ));
-    for block in &function.blocks {
-        out.push_str(&format!("  block {}:\n", block.id));
-        for statement in &block.statements {
-            out.push_str("    ");
-            out.push_str(&crate::frontend::tree::statement_text(statement, ctx));
-            out.push('\n');
-        }
-        let tail = match &block.terminator {
-            CfgTerminator::Goto(target) => format!("goto block {}", target),
-            CfgTerminator::Branch(cond, a, b) => format!(
-                "branch on {} -> then block {} else block {}",
-                crate::frontend::tree::expression_text(cond, ctx),
-                a,
-                b
-            ),
-            CfgTerminator::Switch(subject, _, eid, targets, default) => format!(
-                "switch v{} (enum #{}) -> {}{}",
-                subject,
-                eid,
-                targets
-                    .iter()
-                    .map(|(v, t)| format!("v{v}: block {t}"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                default
-                    .map(|d| format!(", default: block {d}"))
-                    .unwrap_or_default(),
-            ),
-            CfgTerminator::Return(expr) => format!(
-                "return {}",
-                crate::frontend::tree::expression_text(expr, ctx)
-            ),
-            CfgTerminator::Exit(code) => {
-                format!("exit {}", crate::frontend::tree::expression_text(code, ctx))
-            }
-            // Only main can end this way: the implicit exit-0.
-            CfgTerminator::Unreachable if function.is_main && !block.statements.is_empty() => {
-                "implicit exit (main)".to_owned()
-            }
-            CfgTerminator::Unreachable => "unreachable".to_owned(),
-        };
-        out.push_str(&format!("    {}\n", tail));
     }
 }

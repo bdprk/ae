@@ -5037,7 +5037,7 @@ static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, 
         mtx_unlock(&stream->lock);
         ae_trap("out of memory");
     }
-    memcpy(out, stream->data + stream->pos, take);
+    if (take > 0) memcpy(out, stream->data + stream->pos, take);
     out[take] = 0;
     stream->pos += take;
     if (stream->pos == stream->len) {
@@ -5064,7 +5064,7 @@ static inline ae_str ae_proc_read(int64_t handle, int64_t which, int64_t limit, 
         AE_PROC_WIN_UNLOCK(stream);
         ae_trap("out of memory");
     }
-    memcpy(out, stream->data + stream->pos, take);
+    if (take > 0) memcpy(out, stream->data + stream->pos, take);
     out[take] = 0;
     stream->pos += take;
     if (stream->pos == stream->len) {
@@ -6727,7 +6727,7 @@ static int ae_backtrace_requested(void) {
 
 static void ae_backtrace_capture(void **frames, unsigned short *count) {
 #ifdef _WIN32
-    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, unsigned long *hash);
     *count = RtlCaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
 #else
     const int got = backtrace(frames, AE_BACKTRACE_FRAMES);

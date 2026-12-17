@@ -58,7 +58,7 @@ static void ae_dyn_release(AeDynObj **obj) {\n    if (!obj || !*obj) return;\n  
                 }
             }
             out.push_str("} ae_vt_");
-            let _ = write!(out, "{};\n", vtable.trait_id);
+            let _ = writeln!(out, "{};", vtable.trait_id);
         }
     }
     for (vtid, vtable) in vtables.iter().enumerate() {

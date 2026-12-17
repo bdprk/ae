@@ -198,6 +198,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- Pure-C child process reads at EOF or with a zero byte limit no longer pass
+  a null data pointer to `memcpy`; Windows Clang builds could previously turn
+  that zero-length call into an invalid instruction.
+- The Win32 runtime audit now tracks `RtlCaptureStackBackTrace` and the
+  terminal-size helpers, keeping self-declared Windows entry points checked
+  without requiring the full Windows header.
 - JSON-RPC responses with numeric `id` or `error.code` members now read the
   original number lexeme instead of returning the `-1`/`0` fallback.
 - `std/core/csv` `split_line`/`format_field` no longer trap on non-ASCII

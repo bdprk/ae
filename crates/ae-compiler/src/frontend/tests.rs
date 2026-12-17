@@ -572,6 +572,7 @@ fn runtime_units_attach_leading_comments_to_the_function() {
         "InitializeConditionVariable", "SleepConditionVariableSRW",
         "WakeConditionVariable", "WakeAllConditionVariable", "Sleep",
         "ConvertThreadToFiber", "CreateFiber", "SwitchToFiber", "DeleteFiber", "ConvertFiberToThread",
+        "RtlCaptureStackBackTrace",
     ];
     let sources = [("runtime.c", include_str!("../runtime.c")), ("runtime_ex.c", include_str!("../runtime_ex.c"))];
     assert!(sources[0].1.contains(WIN32_HEADER_INCLUDE), "include line must still exist in runtime.c");
@@ -618,7 +619,7 @@ fn runtime_units_attach_leading_comments_to_the_function() {
         assert!(WIN32_DECLS.contains(&name), "self-declared Win32 symbol not in the audit list: {name}");
         declared += 1;
     }
-    assert_eq!(declared, 30, "expected thirty self-declared Win32 entry points");
+    assert_eq!(declared, 31, "expected thirty-one self-declared Win32 entry points");
 }
 
 #[test]
