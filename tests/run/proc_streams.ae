@@ -1,18 +1,32 @@
 use "std/std/proc.ae";
 
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
 fn main() {
-    var child = proc_start("printf 'out'; printf 'err' >&2; exit 3");
+    var command = "printf 'out'; printf 'err' >&2; exit 3";
+    if is_windows() { command = "(echo out)&(1>&2 echo err)&exit /b 3"; }
+    var child = proc_start(command);
     let out = child.stdout(1024);
     let err = child.stderr(1024);
     let code = child.finish();
-    print(out);
-    print(err);
+    print(trim(out));
+    print(trim(err));
     print(code);
 
-    var echo = proc_start("read line; printf '%s' \"$line\"");
-    let _n = echo.write("hello\n");
+    var echo_command = "read line; printf '%s' \"$line\"";
+    if is_windows() { echo_command = "cmd /v:on /c set /p line=^&echo ^!line^!"; }
+    var echo = proc_start(echo_command);
+    var echo_input = "hello\n";
+    if is_windows() { echo_input = "hello\r\n"; }
+    let _n = echo.write(echo_input);
     let echoed = echo.stdout(1024);
     let echo_code = echo.finish();
-    print(echoed);
+    print(trim(echoed));
     print(echo_code);
 }

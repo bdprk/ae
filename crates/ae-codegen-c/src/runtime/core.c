@@ -4235,16 +4235,57 @@ static inline ae_str ae_term_read_key(int64_t timeout_ms, size_t line, size_t co
     char buffer[64];
 #ifdef _WIN32
     void *input = GetStdHandle(AE_TERM_STDIN);
-    const unsigned long wait = timeout_ms < 0 ? 0xFFFFFFFFu : (unsigned long)timeout_ms;
-    if (WaitForSingleObject(input, wait) != 0) return ae_str_from_parts("", 0, false);
-    unsigned long got = 0;
-    if (!ReadFile(input, buffer, (unsigned long)sizeof buffer, &got, NULL) || got == 0) {
-        return ae_str_from_parts("", 0, false);
+    if (!input || input == (void *)(uintptr_t)-1) return ae_str_from_parts("", 0, false);
+    unsigned long mode = 0;
+    // Console and redirected-pipe handles need different readiness probing.
+    if (GetConsoleMode(input, &mode)) {
+        const unsigned long wait = timeout_ms < 0 ? 0xFFFFFFFFu
+            : timeout_ms >= 0xFFFFFFFE ? 0xFFFFFFFEu : (unsigned long)timeout_ms;
+        if (WaitForSingleObject(input, wait) != 0) return ae_str_from_parts("", 0, false);
+        unsigned long got = 0;
+        if (!ReadFile(input, buffer, (unsigned long)sizeof buffer, &got, NULL) || got == 0) {
+            return ae_str_from_parts("", 0, false);
+        }
+        char *out = (char *)ae_alloc_try((size_t)got);
+        if (!out) ae_trap("out of memory");
+        memcpy(out, buffer, (size_t)got);
+        return ae_str_from_parts(out, (int64_t)got, true);
     }
-    char *out = (char *)ae_alloc_try((size_t)got);
-    if (!out) ae_trap("out of memory");
-    memcpy(out, buffer, (size_t)got);
-    return ae_str_from_parts(out, (int64_t)got, true);
+    extern int PeekNamedPipe(void *pipe, void *buffer, unsigned long size,
+                             unsigned long *read, unsigned long *available,
+                             unsigned long *left);
+    extern void Sleep(unsigned long ms);
+    extern unsigned long long GetTickCount64(void);
+    const unsigned long long started = GetTickCount64();
+    for (;;) {
+        unsigned long available = 0;
+        if (!PeekNamedPipe(input, NULL, 0, NULL, &available, NULL)) {
+            return ae_str_from_parts("", 0, false);
+        }
+        if (available > 0) {
+            unsigned long request = available < (unsigned long)sizeof buffer
+                ? available : (unsigned long)sizeof buffer;
+            unsigned long got = 0;
+            if (!ReadFile(input, buffer, request, &got, NULL) || got == 0) {
+                return ae_str_from_parts("", 0, false);
+            }
+            char *out = (char *)ae_alloc_try((size_t)got);
+            if (!out) ae_trap("out of memory");
+            memcpy(out, buffer, (size_t)got);
+            return ae_str_from_parts(out, (int64_t)got, true);
+        }
+        if (timeout_ms == 0) return ae_str_from_parts("", 0, false);
+        unsigned long pause_ms = 10;
+        if (timeout_ms > 0) {
+            const unsigned long long elapsed = GetTickCount64() - started;
+            if (elapsed >= (unsigned long long)timeout_ms) {
+                return ae_str_from_parts("", 0, false);
+            }
+            const unsigned long long remaining = (unsigned long long)timeout_ms - elapsed;
+            if (remaining < (unsigned long long)pause_ms) pause_ms = (unsigned long)remaining;
+        }
+        Sleep(pause_ms);
+    }
 #else
     fd_set set;
     FD_ZERO(&set);

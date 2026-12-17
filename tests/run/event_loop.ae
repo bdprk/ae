@@ -2,6 +2,14 @@ use "../../std/std/event_loop.ae";
 use "../../std/std/proc.ae";
 use "../../std/std/sync/cancel.ae";
 
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
 fn main() {
     let token = cancel_new();
     var el = event_loop_new();
@@ -12,7 +20,9 @@ fn main() {
     let ev2 = event_loop_poll(&mut el, token, 15);
     print(loop_event_name(ev2.kind) + "|" + to_string(ev2.id));
 
-    var child = proc_start("printf 'hi'; sleep 0.3");
+    var command = "printf 'hi'; sleep 0.3";
+    if is_windows() { command = "echo hi"; }
+    var child = proc_start(command);
     event_loop_add_proc(&mut el, 7, child.handle_for_cancel(), 1);
     let ev_proc = event_loop_poll(&mut el, token, 500);
     print(loop_event_name(ev_proc.kind) + "|" + to_string(ev_proc.id));

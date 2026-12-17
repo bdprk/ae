@@ -115,6 +115,7 @@ fn legacy_run(bin: &str, source: &Path, sandbox: &Path, case: &Case) -> Result<O
     });
     let build = Command::new(bin)
         .arg("build")
+        .arg("--legacy")
         .arg(source)
         .arg("-o")
         .arg(&out)
