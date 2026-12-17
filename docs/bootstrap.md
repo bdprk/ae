@@ -79,7 +79,7 @@ Measured by the gates above on the `tests/run` corpus:
 - lexer and parser: 1298/1298 files agree on both backends;
 - resolver: 493/493 accepted programs resolve with no false diagnostic, plus
   9/9 curated `tests/resolve` fixtures;
-- typechecker: 490/490 accepted programs keep their accept verdict, plus the
+- typechecker: 493/493 accepted programs keep their accept verdict, plus the
   curated positive and negative fixtures;
 - MIR + borrow checker: 490/493 accepted programs pass the stage (99.4%), and
   the curated move/borrow fixtures keep their accept/reject verdicts;
