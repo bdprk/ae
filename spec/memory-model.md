@@ -94,11 +94,14 @@ own `string`.
   assignment destination on its own right-hand side is rejected as a
   same-statement move.
 - Partial moves are field-granular for local structs with no `Drop` impl
-  (ADR-0250): `let a = p.first;` moves that field into `a`, forfeits it in
-  place, and leaves disjoint fields readable. A moved field is never released by
-  its old slot; the remaining fields release at scope exit. Moving vector
-  elements, moving fields out of a borrowed or `&mut` receiver, and moving a
-  whole struct after any field move remain rejected. [R:memory.moves]
+  (ADR-0250): `let a = p.first;`, `return p.first;`, and the assignment forms
+  `dest = source.path;` / `dest.path = source.path;` move that field, forfeit
+  it in place, and leave disjoint fields readable. A moved field is never
+  released by its old slot; the remaining fields release at scope exit. An
+  assignment move snapshots the leaf before releasing the old destination, and
+  its source and destination places must not overlap. Moving vector elements,
+  moving fields out of a borrowed or `&mut` receiver, and moving a whole struct
+  after any field move remain rejected. [R:memory.moves]
 - `string`, `Vec`, and `Map` handles are also zeroed at runtime when moved or
   released; a null check before each read is a backstop that reports "use of
   moved ..." and exits 1. Structs and enums have **no runtime sentinel**; their

@@ -195,10 +195,13 @@ Full grammar: `spec/grammar.md` §6.2. Examples: `-a * b` is `(-a) * b`;
 - `p.x.y` reads nested fields. A method call on a field (`plot.origin.distance()`)
   is rejected by the current method receiver rule; bind the field first or read
   its scalar members.
-- A field move `let s = p.field;` is accepted only for a local struct with no
+- A field move `let s = p.field;`, `return p.field;`, `dest = source.path;`
+  or `dest.path = source.path;` is accepted only for a local struct with no
   `Drop` impl. The named field is forfeited in place, the rest of the struct
   stays usable for disjoint reads, and moving the whole source afterwards is
-  rejected. Other field/element move shapes remain rejected.
+  rejected. Assignment moves snapshot the leaf before releasing the old
+  destination, and their source and destination places must not overlap.
+  Other field/element move shapes remain rejected.
 - Auto-borrow applies only to method receivers, not to fields: `value.m()`
   borrows `value` for `&self`, but `field.m()` needs the field to be a bare
   receiver shape the checker supports.

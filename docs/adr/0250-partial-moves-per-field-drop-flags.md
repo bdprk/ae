@@ -1,7 +1,7 @@
 # ADR-0250: Partial moves and per-field drop flags
 
-- Status: Implemented (Dual platform); field, vector-element, return-position and nested-path rungs implemented
-- Date: 2026-12-01 (extended 2026-12-02)
+- Status: Implemented (Dual platform); field, vector-element, return-position, nested-path and reassignment rungs implemented
+- Date: 2026-12-01 (extended 2026-12-02, 2026-12-18)
 - Associated Milestone: S1 (language stabilization), B4 / P3.3 (M2.2.04–05)
 
 ## Context
@@ -52,6 +52,12 @@ manifests. The model is:
 6. The interpreter must implement the same observable drop sequence; a
    backend that cannot prove the manifest rejects the construct rather than
    emitting a guess.
+7. Reassignment moves follow the same place rule: `dest = source.path` and
+   `dest.path = source.path` snapshot the leaf, release the old destination
+   (or destination field), install the moved bytes, then forfeit only the
+   source leaf. The destination and source places must not overlap; the
+   source's remaining fields stay readable and its scope release skips the
+   forfeited leaf.
 
 ## Evidence plan
 
@@ -65,6 +71,9 @@ manifests. The model is:
   (`field_move_from_borrow.ae`), moving a field twice, moving a field while a
   view of it is live, and moving a field out of a Drop impl
   (`field_move_drop_struct.ae`).
+- `struct_field_assign_move.ae` covers `inner = outer.inner` and
+  `outer.other = source.field`; `field_assign_move_whole_use.ae` rejects
+  using the source struct as a whole after the move.
 - Leak/allocation counts via `scripts/verify_generated_c.py --leak` stay at
   the baseline.
 

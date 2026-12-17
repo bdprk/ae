@@ -31,9 +31,22 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   reporting. Bearer OAuth credentials, failure classification,
   `Retry-After`/exponential retry delays and request-preserving
   `provider_http_reopen` are also available.
+- `std/std/provider.ae` adds `ProviderRetryPolicy`, failure decisions and the
+  non-blocking `provider_http_flow_next`/`provider_http_flow_resume` driver:
+  cancellation, attempt limits, total deadlines, `Retry-After` and capped
+  exponential backoff are resolved without sleeping inside the library.
+- `std/std/mcp_http.ae` adds `McpHttpReconnect`, which reopens a dropped
+  Streamable HTTP listen stream while preserving `Mcp-Session-Id` and
+  `Last-Event-ID`, with bounded attempts and caller-scheduled backoff.
 - `std/std/oauth.ae` adds OpenID discovery parsing, RFC 8628 device grants,
   device-token polling, refresh-token grants, expiry checks and rotated
   refresh-token merging.
+- `std/std/oauth_store.ae` adds durable OAuth credential files with a
+  cross-process advisory lock, atomic replacement, stable JSON field order,
+  and distinct missing/invalid/loaded states.
+- `std/core/error_chain.ae` adds a structured `ErrorChain` that keeps the
+  root code and message separate from ordered outer context layers, with
+  human-readable and JSON formatting for logs and protocol replies.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
   timers, TCP/TLS sockets, child process stdout/stderr streams and terminal
   input (`TerminalReady`) with slot reuse, removal, monotonic deadlines and a
@@ -82,6 +95,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   grapheme offset/slice helpers, regional-indicator flags, keycaps,
   variation selectors, Indic conjuncts, Prepend characters and Hangul
   L/V/T composition coverage.
+- `std/core/unicode_width.ae` is now generated from Unicode 18.0.0 UCD data:
+  full `Grapheme_Cluster_Break`, `Extended_Pictographic`,
+  `Indic_Conjunct_Break`, `East_Asian_Width` and general-category tables back
+  `unicode_grapheme_next`, `unicode_char_width` and the wrap/truncate helpers.
+  `tests/run/unicode_uax29_cases.ae` runs the official `GraphemeBreakTest.txt`
+  corpus and reports zero mismatches; `scripts/generate_unicode_tables.py`
+  regenerates both the tables and the fixture.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   with incremental POST and long-lived GET streams, JSON/SSE replies,
   `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.
@@ -138,9 +158,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   while shared boxes and mutex handles use process-exit cleanup registries to
   avoid leaked native objects and handle-identity double close.
 - `AE_BACKTRACE=1` prints a native stack trace on direct runtime failure paths
-  (`backtrace_symbols_fd` on POSIX, `RtlCaptureStackBackTrace` on Windows);
-  the pure C runtime also captures worker-thread failure frames before their
-  join reports the failure.
+  (`RtlCaptureStackBackTrace` on Windows; POSIX resolves frames through
+  `addr2line` to function and `file:line` when debug info is present, falling
+  back to module offsets); the pure C runtime also captures worker-thread
+  failure frames before their join reports the failure.
 - `std/std/plugin.ae` and the `plugin_open`/`plugin_call`/`plugin_close`
   builtins load native shared libraries, invoke an exported
   `const char *entry(const char *input)` function, copy the UTF-8 result into
@@ -235,6 +256,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ### Fixed
 
+- Assigning an owned struct field to another binding or field
+  (`dest = source.field`, `dest.field = source.field`) now lowers as a
+  partial move: the leaf is copied once, the old destination is released,
+  and the source leaf is forfeited so its scope release cannot double-free
+  the same bytes. The pure, legacy and interpreter backends share the
+  `AssignFromField`/`FieldStore` move state.
 - Standard-library discovery now searches `AE_STD`, the importing package's
   own checkout when a manifest anchors it, the install layout discovered
   from the executable, then the working directory as a final fallback. A

@@ -47,7 +47,10 @@ and refresh-token rotation merging.
 
 ## Boundaries
 
-Browser authorization, PKCE challenge generation, credential persistence and
-an automatic sleeping retry loop remain caller responsibilities. The legacy
-backend does not provide TLS transport; loopback HTTP fixtures cover both
-backends.
+Browser authorization and PKCE challenge generation remain caller
+responsibilities. `std/std/provider.ae` now exposes a configurable retry
+policy and a non-blocking flow (`provider_http_flow_next` /
+`provider_http_flow_resume`) that keeps delay scheduling in the caller's event
+loop, while `std/std/oauth_store.ae` persists and reloads token files through
+the atomic/locked file layer. The legacy backend does not provide TLS
+transport; loopback HTTP fixtures cover both backends.
