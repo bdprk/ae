@@ -1,0 +1,93 @@
+use "std/std/fs.ae";
+use "std/std/oauth.ae";
+use "std/std/oauth_store.ae";
+
+fn save_label(path: &string, label: &string) -> bool {
+    let body = "{\"access_token\":\"" + label + "\",\"refresh_token\":\"refresh-"
+        + label + "\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid tools\"}";
+    let token = oauth_token_parse(body, 1000);
+    match oauth_store_save(path, &token) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+}
+
+fn main() {
+    let dir = ".ae-oauth-store-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let path = child(dir, "token.json");
+
+    print(oauth_store_exists(path));
+    let missing = oauth_store_load(path, 1000);
+    print(oauth_store_load_status(&missing));
+    print(oauth_store_load_found(&missing));
+
+    let token = oauth_token_parse(
+        "{\"access_token\":\"access-alpha\",\"refresh_token\":\"refresh-alpha\",\"token_type\":\"Bearer\",\"expires_in\":3600,\"scope\":\"openid tools\"}",
+        1000
+    );
+    match oauth_store_save(path, &token) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
+    }
+    print(oauth_store_exists(path));
+    let loaded = oauth_store_load(path, 5000);
+    print(oauth_store_load_status(&loaded));
+    print(oauth_store_load_ok(&loaded));
+    let restored = oauth_store_load_token(&loaded);
+    print(oauth_token_access(&restored));
+    print(oauth_token_refresh(&restored));
+    print(oauth_token_type(&restored));
+    print(oauth_token_scope(&restored));
+    print(oauth_token_expires_in(&restored));
+    print(oauth_token_expires_at(&restored));
+    print(oauth_token_valid(&restored, 1000, 0));
+    print(oauth_token_valid(&restored, 3601000, 0));
+
+    let relative = oauth_token_from_json("{\"access_token\":\"relative\",\"expires_in\":10}", 5000);
+    print(oauth_token_expires_at(&relative));
+
+    print(save_label(path, "thread-a"));
+    print(save_label(path, "thread-b"));
+    let after_labels = oauth_store_load(path, 5000);
+    print(oauth_store_load_ok(&after_labels));
+    let last = oauth_store_load_token(&after_labels);
+    print(oauth_token_access(&last) == "thread-a" || oauth_token_access(&last) == "thread-b");
+
+    let path_a = to_string(path);
+    let path_b = to_string(path);
+    let writer_a = spawn(|| -> i64 {
+        var i = 0;
+        while i < 8 {
+            if !save_label(path_a, "concurrent-a") { return 0; }
+            i = i + 1;
+        }
+        return 1;
+    });
+    let writer_b = spawn(|| -> i64 {
+        var i = 0;
+        while i < 8 {
+            if !save_label(path_b, "concurrent-b") { return 0; }
+            i = i + 1;
+        }
+        return 1;
+    });
+    print(wait(writer_a));
+    print(wait(writer_b));
+    let raced = oauth_store_load(path, 5000);
+    print(oauth_store_load_ok(&raced));
+
+    let _corrupt_write = write_text(path, "{broken");
+    let corrupt = oauth_store_load(path, 5000);
+    print(oauth_store_load_status(&corrupt));
+    print(oauth_store_load_error(&corrupt));
+
+    print(oauth_store_clear(path));
+    print(oauth_store_exists(path));
+    print(oauth_store_clear(path));
+
+    let _cleanup_dir = rmdir(dir);
+}

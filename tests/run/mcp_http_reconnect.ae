@@ -1,0 +1,55 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/mcp_http.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var first = tcp_accept_one(&listener);
+        let first_request = read_request(&first);
+        assert(first_request.method == "GET");
+        assert(first_request.target == "/mcp");
+        let first_payload = "id: 1\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"n\":1}}\n\n";
+        let first_head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nMcp-Session-Id: sess-r\r\nContent-Length: "
+        + to_string(len(first_payload)) + "\r\nConnection: close\r\n\r\n";
+        let _first_sent = first.send(first_head + first_payload);
+        first.close();
+
+        var second = tcp_accept_one(&listener);
+        let second_request = read_request(&second);
+        assert(second_request.method == "GET");
+        assert(request_header(&second_request, "Mcp-Session-Id") == "sess-r");
+        assert(request_header(&second_request, "Last-Event-ID") == "1");
+        let second_payload = "id: 2\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"n\":2}}\n\n";
+        let second_head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nMcp-Session-Id: sess-r\r\nContent-Length: "
+        + to_string(len(second_payload)) + "\r\nConnection: close\r\n\r\n";
+        let _second_sent = second.send(second_head + second_payload);
+        second.close();
+        return 1;
+    });
+
+    let token = cancel_new();
+    var client = mcp_http_new("127.0.0.1", port, false, "/mcp", "");
+    var reconnect = mcp_http_reconnect_new(2, 0, 0);
+    var stream = mcp_http_reconnect_open(&mut reconnect, &mut client);
+    print(mcp_http_stream_status(&stream));
+    let first = mcp_http_reconnect_read_event(&mut reconnect, &mut client, &mut stream, token, 2000);
+    print(contains(first, "\"n\":1"));
+    print(mcp_http_reconnect_attempts(&reconnect));
+
+    let dropped = mcp_http_reconnect_read_event(&mut reconnect, &mut client, &mut stream, token, 2000);
+    print(len(dropped));
+    print(mcp_http_reconnect_can_reopen(&reconnect, &stream));
+    print(mcp_http_reconnect_attempts(&reconnect));
+    print(mcp_http_reconnect_delay_ms(&reconnect));
+
+    stream = mcp_http_reconnect_open(&mut reconnect, &mut client);
+    print(mcp_http_stream_status(&stream));
+    let second = mcp_http_reconnect_read_event(&mut reconnect, &mut client, &mut stream, token, 2000);
+    print(contains(second, "\"n\":2"));
+    print(mcp_http_reconnect_attempts(&reconnect));
+    print(mcp_http_session(&client));
+    let _served = wait(server);
+}

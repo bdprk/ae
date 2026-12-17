@@ -1706,3 +1706,347 @@ pub fn provider_http_reopen(
     };
     return provider_http_step(provider, body, status, false, "", vec[], next_request);
 }
+
+/// Retry budget, backoff bounds and overall deadline for a streaming request.
+///
+/// `max_attempts` counts the initial request. `total_deadline_ms` is measured
+/// from the first send; -1 disables the deadline. Delays never sleep inside
+/// this module: the caller schedules a timer and then resumes the flow.
+#[derive(Copy)]
+pub struct ProviderRetryPolicy {
+    max_attempts: i64,
+    base_delay_ms: i64,
+    max_delay_ms: i64,
+    total_deadline_ms: i64,
+}
+
+/// Action selected for the next step of a retrying provider request.
+#[derive(Copy)]
+pub enum ProviderRetryAction {
+    Continue,
+    Reopen,
+    Stop,
+}
+
+/// Why a retry decision selected its action.
+#[derive(Copy)]
+pub enum ProviderRetryReason {
+    InFlight,
+    Completed,
+    NonRetryable,
+    AttemptsExhausted,
+    DeadlineExceeded,
+    Retry,
+    Cancelled,
+}
+
+/// Decision returned by `provider_retry_decision`.
+#[derive(Copy)]
+pub struct ProviderRetryDecision {
+    action: ProviderRetryAction,
+    delay_ms: i64,
+    kind: ProviderFailureKind,
+    reason: ProviderRetryReason,
+}
+
+/// Build a retry policy. Invalid negative values are clamped so callers can
+/// derive them from configuration without pre-validating every field.
+#[stable]
+pub fn provider_retry_policy_new(
+    max_attempts: i64,
+    base_delay_ms: i64,
+    max_delay_ms: i64,
+    total_deadline_ms: i64
+) -> ProviderRetryPolicy {
+    var attempts = max_attempts;
+    if attempts < 1 { attempts = 1; }
+    var base = base_delay_ms;
+    if base < 0 { base = 0; }
+    var cap = max_delay_ms;
+    if cap < 0 { cap = 0; }
+    if cap > 0 && base > cap { base = cap; }
+    var deadline = total_deadline_ms;
+    if deadline < -1 { deadline = -1; }
+    return ProviderRetryPolicy {
+        max_attempts: attempts,
+        base_delay_ms: base,
+        max_delay_ms: cap,
+        total_deadline_ms: deadline,
+    };
+}
+
+/// Maximum number of requests, including the initial one.
+#[stable]
+pub fn provider_retry_max_attempts(policy: ProviderRetryPolicy) -> i64 {
+    return policy.max_attempts;
+}
+
+/// Delay applied to the first retry.
+#[stable]
+pub fn provider_retry_base_delay_ms(policy: ProviderRetryPolicy) -> i64 {
+    return policy.base_delay_ms;
+}
+
+/// Upper bound for one retry delay.
+#[stable]
+pub fn provider_retry_max_delay_ms(policy: ProviderRetryPolicy) -> i64 {
+    return policy.max_delay_ms;
+}
+
+/// Overall deadline in milliseconds, or -1 when disabled.
+#[stable]
+pub fn provider_retry_total_deadline_ms(policy: ProviderRetryPolicy) -> i64 {
+    return policy.total_deadline_ms;
+}
+
+/// Canonical name of a retry action.
+#[stable]
+pub fn provider_retry_action_name(action: ProviderRetryAction) -> string {
+    match action {
+        ProviderRetryAction::Continue => { return "continue"; }
+        ProviderRetryAction::Reopen => { return "reopen"; }
+        ProviderRetryAction::Stop => { return "stop"; }
+    }
+    return "stop";
+}
+
+fn provider_retry_decision_new(
+    action: ProviderRetryAction,
+    delay_ms: i64,
+    kind: ProviderFailureKind,
+    reason: ProviderRetryReason
+) -> ProviderRetryDecision {
+    return ProviderRetryDecision {
+        action: action,
+        delay_ms: delay_ms,
+        kind: kind,
+        reason: reason,
+    };
+}
+
+/// Select the next action for an in-flight or failed session.
+///
+/// `elapsed_ms` is measured from the first send. The decision checks
+/// cancellation first, then completion, retryability, the attempt budget and
+/// the overall deadline in that order.
+#[stable]
+pub fn provider_retry_decision(
+    session: &ProviderHttpSession,
+    policy: ProviderRetryPolicy,
+    elapsed_ms: i64,
+    token: atomic
+) -> ProviderRetryDecision {
+    if cancel_is_set(token) {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Stop,
+            0,
+            ProviderFailureKind::Cancelled,
+            ProviderRetryReason::Cancelled
+        );
+    }
+    if !provider_http_done(session) {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Continue,
+            0,
+            ProviderFailureKind::None,
+            ProviderRetryReason::InFlight
+        );
+    }
+    let kind = provider_http_failure_kind(session);
+    match kind {
+        ProviderFailureKind::None => {
+            return provider_retry_decision_new(
+                ProviderRetryAction::Stop,
+                0,
+                kind,
+                ProviderRetryReason::Completed
+            );
+        }
+        _ => {}
+    }
+    if !provider_http_retryable(session) {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Stop,
+            0,
+            kind,
+            ProviderRetryReason::NonRetryable
+        );
+    }
+    let used = provider_http_attempt(session) + 1;
+    if used >= policy.max_attempts {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Stop,
+            0,
+            kind,
+            ProviderRetryReason::AttemptsExhausted
+        );
+    }
+    if policy.total_deadline_ms >= 0 && elapsed_ms >= policy.total_deadline_ms {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Stop,
+            0,
+            ProviderFailureKind::Timeout,
+            ProviderRetryReason::DeadlineExceeded
+        );
+    }
+    let delay = provider_http_retry_delay_ms(
+        session,
+        provider_http_attempt(session),
+        policy.base_delay_ms,
+        policy.max_delay_ms
+    );
+    if policy.total_deadline_ms >= 0 && elapsed_ms + delay > policy.total_deadline_ms {
+        return provider_retry_decision_new(
+            ProviderRetryAction::Stop,
+            0,
+            ProviderFailureKind::Timeout,
+            ProviderRetryReason::DeadlineExceeded
+        );
+    }
+    return provider_retry_decision_new(
+        ProviderRetryAction::Reopen,
+        delay,
+        kind,
+        ProviderRetryReason::Retry
+    );
+}
+
+/// Action carried by a retry decision.
+#[stable]
+pub fn provider_retry_decision_action(decision: &ProviderRetryDecision) -> ProviderRetryAction {
+    return decision.action;
+}
+
+/// Delay the caller should wait before reopening; zero for other actions.
+#[stable]
+pub fn provider_retry_decision_delay_ms(decision: &ProviderRetryDecision) -> i64 {
+    return decision.delay_ms;
+}
+
+/// Failure class that produced the decision.
+#[stable]
+pub fn provider_retry_decision_kind(decision: &ProviderRetryDecision) -> ProviderFailureKind {
+    return decision.kind;
+}
+
+/// Stable diagnostic label for why the decision was selected.
+#[stable]
+pub fn provider_retry_decision_reason(decision: &ProviderRetryDecision) -> string {
+    match decision.reason {
+        ProviderRetryReason::InFlight => { return "in_flight"; }
+        ProviderRetryReason::Completed => { return "completed"; }
+        ProviderRetryReason::NonRetryable => { return "non_retryable"; }
+        ProviderRetryReason::AttemptsExhausted => { return "attempts_exhausted"; }
+        ProviderRetryReason::DeadlineExceeded => { return "deadline_exceeded"; }
+        ProviderRetryReason::Retry => { return "retry"; }
+        ProviderRetryReason::Cancelled => { return "cancelled"; }
+    }
+    return "unknown";
+}
+
+/// One non-blocking step of a retrying provider request.
+///
+/// A positive `delay_ms` means the session has failed retryably: the caller
+/// waits that long, then calls `provider_http_flow_resume`. `finished` marks a
+/// terminal success or give-up; `events` carries the provider events released
+/// by this step.
+pub struct ProviderHttpFlowStep {
+    session: ProviderHttpSession,
+    events: Vec[ProviderEvent],
+    delay_ms: i64,
+    finished: bool,
+}
+
+/// Move the session out of a step. The step's events are discarded.
+#[stable]
+pub fn provider_http_flow_session(step: ProviderHttpFlowStep) -> ProviderHttpSession {
+    let session = step.session;
+    let _events = step.events;
+    return session;
+}
+
+/// Move the released events out of a step. The step's session is discarded.
+#[stable]
+pub fn provider_http_flow_events(step: ProviderHttpFlowStep) -> Vec[ProviderEvent] {
+    let _session = step.session;
+    let events = step.events;
+    return events;
+}
+
+/// Delay the caller should wait before `provider_http_flow_resume`.
+#[stable]
+pub fn provider_http_flow_delay_ms(step: &ProviderHttpFlowStep) -> i64 {
+    return step.delay_ms;
+}
+
+/// Whether the flow reached a terminal success or give-up state.
+#[stable]
+pub fn provider_http_flow_finished(step: &ProviderHttpFlowStep) -> bool {
+    return step.finished;
+}
+
+/// Start the deadline clock for a flow.
+#[stable]
+pub fn provider_http_flow_begin() -> i64 {
+    return monotonic_millis();
+}
+
+/// Advance the flow: read the next event batch, or report a retry delay, or
+/// finish. This function never sleeps.
+#[stable]
+pub fn provider_http_flow_next(
+    session: ProviderHttpSession,
+    policy: ProviderRetryPolicy,
+    started_ms: i64,
+    token: atomic,
+    timeout_ms: i64
+) -> ProviderHttpFlowStep {
+    let elapsed = monotonic_millis() - started_ms;
+    let decision = provider_retry_decision(&session, policy, elapsed, token);
+    match decision.action {
+        ProviderRetryAction::Reopen => {
+            return ProviderHttpFlowStep {
+                session: session,
+                events: vec[],
+                delay_ms: decision.delay_ms,
+                finished: false,
+            };
+        }
+        ProviderRetryAction::Stop => {
+            return ProviderHttpFlowStep {
+                session: session,
+                events: vec[],
+                delay_ms: 0,
+                finished: true,
+            };
+        }
+        _ => {}
+    }
+    let step = provider_http_next(session, token, timeout_ms);
+    let next_session = step.session;
+    let events = step.events;
+    return ProviderHttpFlowStep {
+        session: next_session,
+        events: events,
+        delay_ms: 0,
+        finished: false,
+    };
+}
+
+/// Reopen a failed session after the caller has waited for the reported delay.
+#[stable]
+pub fn provider_http_flow_resume(
+    session: ProviderHttpSession,
+    token: atomic,
+    timeout_ms: i64
+) -> ProviderHttpFlowStep {
+    let step = provider_http_reopen(session, token, timeout_ms);
+    let next_session = step.session;
+    let events = step.events;
+    return ProviderHttpFlowStep {
+        session: next_session,
+        events: events,
+        delay_ms: 0,
+        finished: false,
+    };
+}
