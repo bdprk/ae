@@ -47,4 +47,15 @@ fn main() {
     print(unicode_grapheme_offset(mixed, 2));
     print(unicode_grapheme_offset(mixed, 3));
     print(unicode_grapheme_slice(mixed, 1, 2) == "👩‍💻");
+
+    print(unicode_char_width(20013));
+    print(unicode_char_width(65));
+    print(unicode_char_width(769));
+    let family = "👨‍👩‍👧‍👦";
+    print(unicode_grapheme_count(family));
+    print(unicode_text_width(family));
+    print(unicode_grapheme_count(cp(44032)));
+    print(unicode_text_width(cp(44032)));
+    print(unicode_grapheme_count(cp(44033)));
+    print(unicode_text_width(cp(44033)));
 }
