@@ -862,7 +862,8 @@ fn resolve_module(label: &string, source: &string, extra_names: &Vec[string]) ->
 // ------------------------------------------------------------------ imports
 
 fn dir_of(path: &string) -> string {
-    let parts = split(path, "/");
+    let normalized = replace(path, "\\", "/");
+    let parts = split(normalized, "/");
     var out = "";
     var i = 0;
     while i + 1 < len(parts) {
