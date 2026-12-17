@@ -28,6 +28,11 @@ uses SSE-delivered `generateContent` objects with candidate parts and
 The module provides request builders for all four protocols, default hosts and
 request targets, an accessor surface for normalized events, and
 `provider_stream_feed`/`provider_stream_finish` for arbitrary transport chunks.
+`provider_http_open`/`provider_http_next` connect those streams to plain HTTP
+or TLS endpoints, select the protocol's native API-key header, and carry the
+caller's cancellation token and deadline through the body reader. The session
+is consumed and returned on each step so provider and transport ownership stay
+explicit under the language's current nested-mutable-field restrictions.
 Tool state is stored as JSON-encoded strings and updated by rebuilding the
 state vector; this keeps the adapter compatible with the language's current
 indexed-place restrictions and makes ownership of each tool record explicit.
@@ -42,6 +47,9 @@ indexed-place restrictions and makes ownership of each tool record explicit.
   tool-use JSON deltas, message deltas and message stop.
 - `tests/run/provider_gemini.ae` covers content parts, function calls,
   `usageMetadata`, finish reasons and the EOF-driven completion path.
+- `tests/run/provider_http.ae` serves a local SSE response and verifies the
+  request line, bearer header, status, text deltas, usage, completion and token
+  totals over the real body reader.
 - All four fixtures match their `.stdout` in default and legacy modes and
   through `emit-pure-c` compiled with
   `gcc -std=c11 -Wall -Wextra -Werror`.
@@ -54,9 +62,9 @@ indexed-place restrictions and makes ownership of each tool record explicit.
   reader can feed it directly without line-buffering the whole response.
 - Tool arguments are accumulated in one place and re-emitted as a complete
   value on `tool_end`, while `tool_delta` preserves the wire-level fragments.
-- Provider-specific non-text content, retries, authentication, OAuth discovery,
-  provider-side cancellation and real network requests are outside this
-  adapter. Callers compose those concerns around the builders and stream.
+- Retries, OAuth discovery/refresh, credential storage and provider-specific
+  non-text content remain outside this adapter. Callers compose those concerns
+  around the builders and the HTTP session.
 - The current interpreter cannot execute the embedded SSE parser's mutable
   nested field borrow; compiled legacy and pure C backends are the verified
   execution paths for this module.

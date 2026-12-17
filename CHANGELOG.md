@@ -23,7 +23,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/provider.ae` adds provider-neutral streaming request builders and
   incremental SSE normalization for OpenAI Chat Completions, OpenAI Responses,
   Anthropic Messages and Gemini `generateContent`, with normalized text,
-  tool-call, usage, completion and error events.
+  tool-call, usage, completion and error events. `provider_http_open` and
+  `provider_http_next` now carry those streams over plain HTTP or TLS with
+  native protocol authentication, cancellation, deadlines and non-2xx
+  reporting.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
   timers, TCP/TLS sockets and child process stdout/stderr streams with slot
   reuse, removal, monotonic deadlines and a shared `Cancel` token.

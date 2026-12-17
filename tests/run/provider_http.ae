@@ -1,0 +1,80 @@
+use "std/net/tcp.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+
+fn dump_event(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    var detail = "";
+    if kind == "text_delta" {
+        detail = provider_event_text(event);
+    } else if kind == "usage" {
+        detail = to_string(provider_event_input_tokens(event))
+            + "|" + to_string(provider_event_output_tokens(event));
+    } else if kind == "done" {
+        detail = provider_event_stop_reason(event);
+    } else if kind == "error" {
+        detail = provider_event_error(event);
+    }
+    print(kind + "|" + detail);
+}
+
+fn dump_events(events: &Vec[ProviderEvent]) -> i64 {
+    var i = 0;
+    while i < len(events) {
+        dump_event(&events[i]);
+        i = i + 1;
+    }
+    return len(events);
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        var request = "";
+        var guard = 0;
+        while guard < 32 && !contains(request, "\r\n\r\n") {
+            request += conn.recv(4096);
+            guard = guard + 1;
+        }
+        print(contains(request, "POST /v1/chat/completions HTTP/1.1"));
+        print(contains(request, "Authorization: Bearer test-key"));
+        let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n"
+            + "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2}}\n\n"
+            + "data: [DONE]\n\n";
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+            + to_string(len(payload)) + "\r\n\r\n";
+        let _a = conn.send(head + payload);
+        conn.close();
+        return 1;
+    });
+    let token = cancel_new();
+    var session = provider_http_open(
+        ProviderProtocol::OpenAiChat,
+        false,
+        "127.0.0.1",
+        port,
+        "gpt-test",
+        "test-key",
+        "be concise",
+        "hi",
+        "",
+        64
+    );
+    print(provider_http_status(&session));
+    var count = 0;
+    while true {
+        let step = provider_http_next(session, token, 5000);
+        let next_session = step.session;
+        let events = step.events;
+        session = next_session;
+        count = count + dump_events(&events);
+        if provider_http_done(&session) { break; }
+    }
+    print(count);
+    print(provider_http_input_tokens(&session));
+    print(provider_http_output_tokens(&session));
+    print(provider_http_error(&session));
+    let _v = wait(server);
+}
