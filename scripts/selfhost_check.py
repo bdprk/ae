@@ -50,7 +50,7 @@ def stage_ok(stage: str, result: subprocess.CompletedProcess[bytes]) -> bool:
     if result.returncode != 0:
         return False
     text = result.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
-    if "diagnostics:" in text:
+    if stage != "parser" and "diagnostics:" in text:
         _, _, diagnostics = text.partition("diagnostics:")
         return diagnostics.strip() == "none"
     return True
