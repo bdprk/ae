@@ -72,6 +72,24 @@ On success, `scripts/bootstrap.py` exits `0` and prints:
 bootstrap: PASS (seed=<sha>, stage1=6/6 built, parity=5/5 green, stage3=bit-for-bit identical)
 ```
 
+## Current Self-Host Coverage (2026-12-17)
+
+Measured by the gates above on the `tests/run` corpus:
+
+- lexer and parser: 1298/1298 files agree on both backends;
+- resolver: 493/493 accepted programs resolve with no false diagnostic, plus
+  9/9 curated `tests/resolve` fixtures;
+- typechecker: 490/490 accepted programs keep their accept verdict, plus the
+  curated positive and negative fixtures;
+- MIR + borrow checker: 487/493 accepted programs pass the stage (98.8%), and
+  the curated move/borrow fixtures keep their accept/reject verdicts;
+- codegen: the curated corpus builds and runs with identical output, and the
+  stage-3 corpus emits bit-identical C11 across runs.
+
+The remaining MIR gaps are control-flow joins around early returns and raw
+pointer reborrows; the codegen stage still covers the documented core subset
+rather than structs, enums, vectors and traits.
+
 ## Scope Boundaries
 
 The six `selfhost/*.ae` stages implement and differentially verify the
