@@ -352,8 +352,13 @@ fn format_diag(tk: &Vec[i64], pos: i64, msg: &string) -> string {
     return "  " + to_string(line) + ":" + to_string(col) + ": " + msg + "\n";
 }
 
-fn is_owned_type(ty: &string) -> bool {
+fn is_owned_type(ty: &string, copy_types: &Vec[string]) -> bool {
     if ty == "" || ty == "void" || ty == "unknown" { return false; }
+    var ci = 0;
+    while ci < len(copy_types) {
+        if copy_types[ci] == ty { return false; }
+        ci += 1;
+    }
     if ty == "i64" || ty == "i32" || ty == "i16" || ty == "i8" { return false; }
     if ty == "u64" || ty == "u32" || ty == "u16" || ty == "u8" { return false; }
     if ty == "f64" || ty == "f32" || ty == "bool" || ty == "char" { return false; }
@@ -490,6 +495,7 @@ struct FnSig {
     ret_types: Vec[string],
     body_starts: Vec[i64],
     body_ends: Vec[i64],
+    copy_types: Vec[string],
 }
 
 fn find_fn(sigs: &FnSig, name: &string) -> i64 {
@@ -609,10 +615,31 @@ fn collect_module_fns(source: &string, tk: &Vec[i64]) -> FnSig {
         ret_types: Vec[],
         body_starts: Vec[],
         body_ends: Vec[],
+        copy_types: Vec[],
     };
     let total = tok_count(tk);
     var p = 0;
     while p < total && tok_kind(tk, p) != tk_eof() {
+        if tok_text(source, tk, p) == "derive" {
+            var q = p + 1;
+            var saw_copy = false;
+            var limit = p + 12;
+            while q < total && q < limit {
+                if tok_text(source, tk, q) == "Copy" { saw_copy = true; }
+                if tok_kind(tk, q) == tk_kw_struct() { break; }
+                q += 1;
+            }
+            if saw_copy {
+                var r = q;
+                while r < total && r < q + 8 {
+                    if tok_kind(tk, r) == tk_kw_struct() && r + 1 < total && tok_kind(tk, r + 1) == tk_ident() {
+                        push(sigs.copy_types, tok_text(source, tk, r + 1));
+                        break;
+                    }
+                    r += 1;
+                }
+            }
+        }
         let k = tok_kind(tk, p);
         if k == tk_kw_pub() || k == tk_kw_unsafe() || k == tk_kw_extern() {
             p += 1;
@@ -1438,7 +1465,7 @@ fn lower_block(
             push(loc_names, slice(vname, 0, len(vname)) + "");
             push(loc_types, slice(vty, 0, len(vty)) + "");
             push(loc_is_mut, is_mut);
-            push(loc_is_owned, is_owned_type(vty));
+            push(loc_is_owned, is_owned_type(vty, &sigs.copy_types));
             loc_state += "1";
             loc_bk += "0";
             var last_use = -1;
@@ -1808,7 +1835,7 @@ fn lower_and_check_module(label: &string, source: &string) -> MirOutput {
         push(loc_names, "_0");
         push(loc_types, slice(rty, 0, len(rty)) + "");
         push(loc_is_mut, true);
-        push(loc_is_owned, is_owned_type(rty));
+        push(loc_is_owned, is_owned_type(rty, &sigs.copy_types));
 
         let ps = sigs.param_starts[fi];
         let pc = sigs.param_counts[fi];
@@ -1822,7 +1849,7 @@ fn lower_and_check_module(label: &string, source: &string) -> MirOutput {
             push(loc_names, slice(pn, 0, len(pn)) + "");
             push(loc_types, slice(pt, 0, len(pt)) + "");
             push(loc_is_mut, is_mut_ref_type(pt));
-            push(loc_is_owned, is_owned_type(pt));
+            push(loc_is_owned, is_owned_type(pt, &sigs.copy_types));
             loc_state += "1";
             loc_bk += "0";
             loc_bu += ",-1";
