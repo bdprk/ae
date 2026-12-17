@@ -1548,7 +1548,10 @@ fn lower_block(
             next_bb = then_out.next_bb;
             next_temp = then_out.next_temp;
 
-            var merged_state = join_states(loc_state, slice(then_out.states, 0, len(loc_state)));
+            var merged_state = slice(loc_state, 0, len(loc_state));
+            if !then_out.terminated {
+                merged_state = join_states(loc_state, slice(then_out.states, 0, len(loc_state)));
+            }
             var next_p = then_end;
             if next_p < limit && tok_kind(tk, next_p) == tk_kw_else() {
                 next_p += 1;
@@ -1562,7 +1565,9 @@ fn lower_block(
                     diags += slice(else_out.diags, 0, len(else_out.diags));
                     next_bb = else_out.next_bb;
                     next_temp = else_out.next_temp;
-                    merged_state = join_states(merged_state, slice(else_out.states, 0, len(loc_state)));
+                    if !else_out.terminated {
+                        merged_state = join_states(merged_state, slice(else_out.states, 0, len(loc_state)));
+                    }
                     next_p = else_end;
                 } else {
                     mir_out += "  bb" + to_string(bb_else) + ":\n    goto -> bb" + to_string(bb_join) + "\n";
