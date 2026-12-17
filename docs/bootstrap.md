@@ -111,8 +111,7 @@ Measured by the gates above on the `tests/run` corpus:
 
 The remaining MIR gaps are one moved-field case after a generic `&mut` call and
 the raw-pointer rebinding case; the codegen stage still covers the documented
-core subset
-rather than structs, enums, vectors and traits.
+core subset rather than structs, enums, vectors and traits.
 
 ## Scope Boundaries
 
