@@ -461,7 +461,26 @@ fn types_compatible(expected: &string, got: &string) -> bool {
     if starts_with(e, "&[") && ends_with(e, "]") && starts_with(g, "&Vec[") && ends_with(g, "]") {
         let exp_elem = slice(e, 2, len(e) - 1);
         let got_elem = slice(g, 5, len(g) - 1);
-        return exp_elem == got_elem || is_generic_type_name(exp_elem);
+        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec";
+    }
+    if starts_with(e, "&mut [") && ends_with(e, "]") && starts_with(g, "&mut Vec[") && ends_with(g, "]") {
+        let exp_elem = slice(e, 6, len(e) - 1);
+        let got_elem = slice(g, 9, len(g) - 1);
+        return exp_elem == got_elem || is_generic_type_name(exp_elem) || exp_elem == "vec";
+    }
+    if starts_with(e, "&[") && ends_with(e, "]") && starts_with(g, "&") {
+        var gg = slice(g, 1, len(g));
+        if starts_with(gg, "&") { gg = slice(gg, 1, len(gg)); }
+        if starts_with(gg, "[") && ends_with(gg, "]") {
+            var inner_g = slice(gg, 1, len(gg) - 1);
+            var semi = 0;
+            while semi < len(inner_g) {
+                if slice(inner_g, semi, semi + 1) == ";" { inner_g = slice(inner_g, 0, semi); break; }
+                semi += 1;
+            }
+            let exp_elem = slice(e, 2, len(e) - 1);
+            return exp_elem == inner_g || is_generic_type_name(exp_elem) || exp_elem == "vec";
+        }
     }
     return false;
 }
@@ -934,6 +953,24 @@ fn check_postfix(
             continue;
         }
         if k == tk_lbracket() {
+            var scan = p + 1;
+            var is_range = false;
+            while scan < total && tok_kind(tk, scan) != tk_rbracket() && tok_kind(tk, scan) != tk_eof() {
+                if tok_kind(tk, scan) == tk_dotdot() { is_range = true; }
+                scan += 1;
+            }
+            if is_range {
+                p = skip_balanced(tk, p, tk_lbracket(), tk_rbracket());
+                var range_ty = slice(cur_ty, 0, len(cur_ty));
+                if starts_with(range_ty, "&mut ") { range_ty = slice(range_ty, 5, len(range_ty)); }
+                else if starts_with(range_ty, "&") { range_ty = slice(range_ty, 1, len(range_ty)); }
+                if is_vec_type(range_ty) {
+                    cur_ty = "[" + vec_elem_type(range_ty) + "]";
+                } else {
+                    cur_ty = "unknown";
+                }
+                continue;
+            }
             let idx = check_expr(
                 source, tk, p + 1,
                 fn_names, fn_param_starts, fn_param_counts, fn_param_types, fn_ret_types,
