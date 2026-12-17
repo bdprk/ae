@@ -16,6 +16,10 @@ closed: generic containers, a single borrow-checker authority, a real
 [docs/stabilization/known-issues.md](docs/stabilization/known-issues.md) and
 [docs/stabilization/breaking-changes.md](docs/stabilization/breaking-changes.md);
 the `v1.0.x` tags are previews until those gates are green.
+The AE-written parser, resolver, typechecker and MIR stages under `selfhost/`
+accept the full `tests/run` and `examples` corpus at the current ratchet; see
+[docs/bootstrap.md](docs/bootstrap.md) for the per-stage numbers and the
+`scripts/selfhost_check.py` driver.
 It is not yet a
 formally proven memory-safe language (no formal safety proof). Exact rules live
 in the [language specification](spec/README.md); the intended promise is
