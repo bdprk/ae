@@ -145,7 +145,7 @@ static int ae_backtrace_requested(void) {
 
 static void ae_backtrace_capture(void **frames, unsigned short *count) {
 #ifdef _WIN32
-    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, unsigned long *hash);
     *count = RtlCaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
 #elif defined(__GLIBC__) || defined(__APPLE__)
     const int got = backtrace(frames, AE_BACKTRACE_FRAMES);
@@ -2531,7 +2531,7 @@ static void ae_shared_cleanup(void) {
     }
     free(array);
 }
-static int ae_shared_cleanup_installed = 0;
+static _Atomic int ae_shared_cleanup_installed = 0;
 static void ae_shared_install_cleanup(void) {
     if (!atomic_exchange(&ae_shared_cleanup_installed, 1)) {
         atexit(ae_shared_cleanup);
