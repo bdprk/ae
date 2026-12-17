@@ -1,6 +1,6 @@
 # ADR-0260: Pseudo-terminal child sessions
 
-- Status: Implemented (POSIX; Windows reports "not implemented yet")
+- Status: Implemented (POSIX runtime-tested; Windows pure-runtime implementation cross-compiled, runtime verification pending)
 - Date: 2026-12-14
 - Associated Milestone: S1.B #8 (subprocess surface)
 
@@ -34,15 +34,18 @@ for both directions:
   the child is still in its own process group, and the reader thread closes
   the master at end of stream.
 
-The spawn sets an initial 24x80 window so `stty size` in the child is
-deterministic before any resize call.
+The POSIX spawn sets an initial 24x80 window so `stty size` in the child is
+deterministic before any resize call. The parent creates the child in a new
+session and process group; termination and close signal the whole group.
 
 `std/std/pty.ae` wraps the handle as `Pty` with `read`/`write`/`resize`/
 `finish`/`terminate`/`close` and release on drop.
 
-Windows has ConPTY (`CreatePseudoConsole` + attribute-list startup), which is
-a separate slice; `proc_spawn_pty` and `proc_pty_resize` fail with an explicit
-`not implemented on Windows yet` diagnostic instead of pretending to work.
+The pure Windows runtime uses `CreatePseudoConsole`, creates the child suspended
+with `STARTUPINFOEXW` and `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, assigns it to a
+Job Object, then resumes it. `proc_pty_resize` calls `ResizePseudoConsole`.
+Closing the process slot closes the pseudo-console and terminates the Job
+Object so descendants do not survive an interrupted tool call.
 
 ## Evidence
 
@@ -53,6 +56,9 @@ a separate slice; `proc_spawn_pty` and `proc_pty_resize` fail with an explicit
   `[ -t 1 ]` succeeds under the pty and the literal `nope` branch does not
   appear, `stty size` reports the default `24 80`, and a child that sleeps
   before `stty size` sees `40 100` after `resize(40, 100)`.
+- The Windows runtime branch is checked with a Zig x86_64-windows-gnu strict C
+  build. Native Windows ConPTY execution remains required evidence before
+  treating the Windows behavior as runtime-verified.
 
 ## Consequences
 
@@ -62,5 +68,5 @@ a separate slice; `proc_spawn_pty` and `proc_pty_resize` fail with an explicit
   through the pipe first.
 - stderr and stdout share the master, so a pty session cannot separate them;
   the pipe session remains the choice for machine parsing.
-- Revisit criteria: ConPTY on Windows; resize notifications (SIGWINCH) once a
-  signal path exists.
+- The legacy C runtime does not implement ConPTY; the Windows path belongs to
+  the pure C runtime.

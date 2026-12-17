@@ -28,6 +28,8 @@ pub struct LoopEvent {
 pub struct EventLoop {
     tcp_ids: Vec[i64],
     tcp_handles: Vec[i64],
+    tls_ids: Vec[i64],
+    tls_handles: Vec[i64],
     proc_ids: Vec[i64],
     proc_handles: Vec[i64],
     proc_streams: Vec[i64],
@@ -40,6 +42,8 @@ pub fn event_loop_new() -> EventLoop {
     return EventLoop {
         tcp_ids: Vec[],
         tcp_handles: Vec[],
+        tls_ids: Vec[],
+        tls_handles: Vec[],
         proc_ids: Vec[],
         proc_handles: Vec[],
         proc_streams: Vec[],
@@ -50,12 +54,48 @@ pub fn event_loop_new() -> EventLoop {
 
 #[stable]
 pub fn event_loop_add_tcp(el: &mut EventLoop, id: i64, handle: i64) -> () {
+    var i = 0;
+    while i < len(el.tcp_handles) {
+        if el.tcp_handles[i] == 0 {
+            el.tcp_ids[i] = id;
+            el.tcp_handles[i] = handle;
+            return;
+        }
+        i = i + 1;
+    }
     push(el.tcp_ids, id);
     push(el.tcp_handles, handle);
 }
 
+/// Register TLS readiness. TLS readiness uses `TcpReady` and `TcpClosed` so
+/// existing exhaustive `LoopEventKind` matches remain source compatible.
+#[stable]
+pub fn event_loop_add_tls(el: &mut EventLoop, id: i64, handle: i64) -> () {
+    var i = 0;
+    while i < len(el.tls_handles) {
+        if el.tls_handles[i] == 0 {
+            el.tls_ids[i] = id;
+            el.tls_handles[i] = handle;
+            return;
+        }
+        i = i + 1;
+    }
+    push(el.tls_ids, id);
+    push(el.tls_handles, handle);
+}
+
 #[stable]
 pub fn event_loop_add_proc(el: &mut EventLoop, id: i64, handle: i64, which: i64) -> () {
+    var i = 0;
+    while i < len(el.proc_handles) {
+        if el.proc_handles[i] == 0 {
+            el.proc_ids[i] = id;
+            el.proc_handles[i] = handle;
+            el.proc_streams[i] = which;
+            return;
+        }
+        i = i + 1;
+    }
     push(el.proc_ids, id);
     push(el.proc_handles, handle);
     push(el.proc_streams, which);
@@ -67,6 +107,17 @@ pub fn event_loop_remove_tcp(el: &mut EventLoop, id: i64) -> () {
     while i < len(el.tcp_ids) {
         if el.tcp_ids[i] == id {
             el.tcp_handles[i] = 0;
+        }
+        i = i + 1;
+    }
+}
+
+#[stable]
+pub fn event_loop_remove_tls(el: &mut EventLoop, id: i64) -> () {
+    var i = 0;
+    while i < len(el.tls_ids) {
+        if el.tls_ids[i] == id {
+            el.tls_handles[i] = 0;
         }
         i = i + 1;
     }
@@ -87,8 +138,18 @@ pub fn event_loop_remove_proc(el: &mut EventLoop, id: i64) -> () {
 pub fn event_loop_add_timer(el: &mut EventLoop, id: i64, delay_ms: i64) -> () {
     var d = delay_ms;
     if d < 0 { d = 0; }
+    let deadline = monotonic_millis() + d;
+    var i = 0;
+    while i < len(el.timer_deadlines) {
+        if el.timer_deadlines[i] < 0 {
+            el.timer_ids[i] = id;
+            el.timer_deadlines[i] = deadline;
+            return;
+        }
+        i = i + 1;
+    }
     push(el.timer_ids, id);
-    push(el.timer_deadlines, monotonic_millis() + d);
+    push(el.timer_deadlines, deadline);
 }
 
 #[stable]
@@ -111,6 +172,13 @@ pub fn event_loop_active_timers(el: &EventLoop) -> i64 {
         i = i + 1;
     }
     return count;
+}
+
+/// Allocated registry slots across all source kinds. Reused slots keep this
+/// value bounded during long-lived add/remove churn.
+#[stable]
+pub fn event_loop_slot_count(el: &EventLoop) -> i64 {
+    return len(el.tcp_ids) + len(el.tls_ids) + len(el.proc_ids) + len(el.timer_ids);
 }
 
 #[stable]
@@ -169,6 +237,25 @@ pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> Lo
             }
             si = si + 1;
         }
+        var tli = 0;
+        while tli < len(el.tls_ids) {
+            let h = el.tls_handles[tli];
+            if h > 0 {
+                match io_wait_tls(h, token, 0) {
+                    CancelWait::Ready => {
+                        return LoopEvent { kind: LoopEventKind::TcpReady, id: el.tls_ids[tli] };
+                    }
+                    CancelWait::Closed => {
+                        return LoopEvent { kind: LoopEventKind::TcpClosed, id: el.tls_ids[tli] };
+                    }
+                    CancelWait::Cancelled => {
+                        return LoopEvent { kind: LoopEventKind::Cancelled, id: 0 };
+                    }
+                    CancelWait::TimedOut => {}
+                }
+            }
+            tli = tli + 1;
+        }
         var pi = 0;
         while pi < len(el.proc_ids) {
             let h = el.proc_handles[pi];
@@ -194,10 +281,39 @@ pub fn event_loop_poll(el: &mut EventLoop, token: atomic, timeout_ms: i64) -> Lo
         }
         var step = deadline - after;
         if step > 5 { step = 5; }
-        if len(el.tcp_ids) > 0 && el.tcp_handles[0] > 0 {
-            let _w = io_wait_tcp(el.tcp_handles[0], token, step);
-        } else if len(el.proc_ids) > 0 && el.proc_handles[0] > 0 {
-            let _w = io_wait_proc(el.proc_handles[0], el.proc_streams[0], token, step);
+        var wti = 0;
+        while wti < len(el.timer_deadlines) {
+            if el.timer_deadlines[wti] >= 0 {
+                let until = el.timer_deadlines[wti] - now;
+                if until < 0 { step = 0; }
+                else if until < step { step = until; }
+            }
+            wti = wti + 1;
+        }
+        var waited = false;
+        var wsi = 0;
+        while wsi < len(el.tcp_ids) && !waited {
+            if el.tcp_handles[wsi] > 0 {
+                let _w = io_wait_tcp(el.tcp_handles[wsi], token, step);
+                waited = true;
+            }
+            wsi = wsi + 1;
+        }
+        var wtli = 0;
+        while wtli < len(el.tls_ids) && !waited {
+            if el.tls_handles[wtli] > 0 {
+                let _w = io_wait_tls(el.tls_handles[wtli], token, step);
+                waited = true;
+            }
+            wtli = wtli + 1;
+        }
+        var wpi = 0;
+        while wpi < len(el.proc_ids) && !waited {
+            if el.proc_handles[wpi] > 0 {
+                let _w = io_wait_proc(el.proc_handles[wpi], el.proc_streams[wpi], token, step);
+                waited = true;
+            }
+            wpi = wpi + 1;
         }
     }
     return LoopEvent { kind: LoopEventKind::None, id: 0 };

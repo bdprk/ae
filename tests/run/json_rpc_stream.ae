@@ -1,0 +1,56 @@
+use "std/std/json_rpc.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let wrong_version = json_parse("{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}");
+    print(jsonrpc_validate(&wrong_version, wrong_version.root) == -32600);
+
+    var messages: Vec[string] = vec[];
+    push(messages, jsonrpc_request(1, "ping", ""));
+    push(messages, jsonrpc_notification("notifications/initialized", ""));
+    let batch_text = jsonrpc_batch(&messages);
+    let batch_doc = json_parse(batch_text);
+    print(jsonrpc_batch_validate(&batch_doc, batch_doc.root));
+    print(jsonrpc_batch(&messages) == "[{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}]");
+
+    let empty_batch = json_parse("[]");
+    print(jsonrpc_batch_validate(&empty_batch, empty_batch.root) == -32600);
+
+    var decoder = jsonrpc_line_decoder_new(16);
+    let first = "{\"a\":1}\r\n\n{\"b\":2}";
+    let lines1 = jsonrpc_line_decoder_feed(&mut decoder, first);
+    print(len(lines1));
+    print(lines1[0]);
+    print(jsonrpc_line_decoder_buffered(&decoder));
+    let lines2 = jsonrpc_line_decoder_finish(&mut decoder);
+    print(len(lines2));
+    print(lines2[0]);
+
+    let oversized = "12345678901234567890\n{\"ok\":true}\n";
+    let lines3 = jsonrpc_line_decoder_feed(&mut decoder, oversized);
+    print(jsonrpc_line_decoder_overflowed(&decoder));
+    print(jsonrpc_line_decoder_error(&decoder));
+    print(len(lines3));
+    print(lines3[0]);
+    jsonrpc_line_decoder_reset(&mut decoder);
+    print(jsonrpc_line_decoder_overflowed(&decoder));
+
+    var inbox = jsonrpc_inbox_new();
+    jsonrpc_inbox_expect_num(&mut inbox, 7);
+    jsonrpc_inbox_expect_str(&mut inbox, "7");
+    print(jsonrpc_inbox_pending_count(&inbox));
+    print(jsonrpc_inbox_accept(&mut inbox, jsonrpc_result_response(7, "{\"n\":1}")));
+    print(jsonrpc_inbox_accept(&mut inbox, jsonrpc_result_response_str_id("7", "{\"n\":2}")));
+    let response1 = json_parse(jsonrpc_inbox_take_response(&mut inbox));
+    let response2 = json_parse(jsonrpc_inbox_take_response(&mut inbox));
+    print(jsonrpc_id(&response1, response1.root));
+    print(jsonrpc_id_text(&response2, response2.root));
+    print(jsonrpc_inbox_accept(&mut inbox, jsonrpc_notification("progress", "{}")));
+    print(jsonrpc_inbox_accept(&mut inbox, jsonrpc_request(11, "sampling/createMessage", "{}")));
+    print(jsonrpc_inbox_pending_count(&inbox));
+
+    let num_doc = json_parse("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}");
+    let str_doc = json_parse("{\"jsonrpc\":\"2.0\",\"id\":\"1\",\"result\":null}");
+    print(jsonrpc_same_id(&num_doc, num_doc.root, &num_doc, num_doc.root));
+    print(jsonrpc_same_id(&num_doc, num_doc.root, &str_doc, str_doc.root));
+}

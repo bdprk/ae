@@ -145,8 +145,8 @@ static int ae_backtrace_requested(void) {
 
 static void ae_backtrace_capture(void **frames, unsigned short *count) {
 #ifdef _WIN32
-    extern unsigned short __stdcall CaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
-    *count = CaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
+    extern unsigned short __stdcall RtlCaptureStackBackTrace(unsigned long frames_to_skip, unsigned long frames_to_capture, void **frames, void *hash);
+    *count = RtlCaptureStackBackTrace(0, AE_BACKTRACE_FRAMES, frames, NULL);
 #elif defined(__GLIBC__) || defined(__APPLE__)
     const int got = backtrace(frames, AE_BACKTRACE_FRAMES);
     *count = got < 0 ? 0 : (unsigned short)got;

@@ -44,6 +44,8 @@ def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sanitize", action="store_true")
     parser.add_argument("--leak", action="store_true")
+    parser.add_argument("--pure", action="store_true", help="exercise the pure-MIR backend")
+    parser.add_argument("--filter", default="", help="only run cases whose name contains this text")
     options = parser.parse_args()
     executable = find_executable()
     cc = os.environ.get("AE_CC", "gcc")
@@ -357,12 +359,16 @@ def run():
         if options.leak:
             baseline = leak_counts(executable, cc, tmp, trivial, options)[0]
             print(f"BASELINE leak blocks={baseline}")
-        for name, expected, ok in cases + [(str(bad), b"array index out of bounds", False)]:
+        selected = [case for case in cases if options.filter in case[0]]
+        if not options.filter:
+            selected.append((str(bad), b"array index out of bounds", False))
+        for name, expected, ok in selected:
             # A `tests/` prefix resolves against the repo root (fixtures that
             # import the standard library through their in-tree relative
             # paths); every other name stays an example.
             source = Path(name) if name == str(bad) else ROOT / (name if name.startswith("tests/") else Path("examples") / name)
-            generated = subprocess.run([executable, "emit-c", source], check=True, capture_output=True).stdout
+            emit = "emit-pure-c" if options.pure else "emit-c"
+            generated = subprocess.run([executable, emit, source], check=True, capture_output=True).stdout
             cfile = tmp / "test.c"
             binary = tmp / ("test.exe" if os.name == "nt" else "test")
             cfile.write_bytes(generated)
@@ -395,10 +401,12 @@ def run():
                 # baseline is not a leak, adding a block is.
                 assert blocks <= baseline, (name, "allocation blocks retained", blocks, baseline)
                 print(f"  leak blocks={blocks} bytes={leaked}")
-            print(f"PASS {source.name}")
+            backend = "pure" if options.pure else "legacy"
+            print(f"PASS {source.name} [{backend}]")
 
 def leak_counts(executable, cc, tmp, source, options):
-    generated = subprocess.run([executable, "emit-c", source], check=True, capture_output=True).stdout
+    emit = "emit-pure-c" if options.pure else "emit-c"
+    generated = subprocess.run([executable, emit, source], check=True, capture_output=True).stdout
     cfile = tmp / "leak-probe.c"
     binary = tmp / ("leak-probe.exe" if os.name == "nt" else "leak-probe")
     cfile.write_bytes(generated)

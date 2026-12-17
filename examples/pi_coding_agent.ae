@@ -1,13 +1,10 @@
 // examples/pi_coding_agent.ae
-// A minimal, self-contained Coding Agent written in ae.
+// Self-contained Coding Agent integration example.
 //
-// Demonstrates the full Pi-class agent stack:
-// - Dynamic tool registry via `Vec[dyn Tool]`
-// - `.gitignore`-aware file discovery (`gitignore_walk_files`)
-// - Timeout & cancellation-safe shell execution (`proc_run_cancel`)
-// - Streaming SSE delta parsing (`sse_feed`, `sse_is_done`, `sse_event_json`)
-// - JSONL session persistence & compaction (`jsonl_append`, `jsonl_tail`, `jsonl_compact`)
-// - Double-buffered differential terminal UI (`TermScreen`)
+// A loopback OpenAI-compatible SSE server drives two turns over a streamed
+// HTTP body and a pooled HTTP request. The agent executes all seven registered
+// tools through `Vec[dyn Tool]`, records the bounded multi-turn loop in a
+// JSONL session, and renders one differential terminal frame.
 
 use "../std/std/fs.ae";
 use "../std/std/fs_atomic.ae";
@@ -18,6 +15,7 @@ use "../std/std/proc.ae";
 use "../std/std/sync/cancel.ae";
 use "../std/std/http_sse.ae";
 use "../std/net/tcp.ae";
+use "../std/net/http_stream.ae";
 use "../std/net/http_pool.ae";
 use "../std/core/json_value.ae";
 use "../std/std/jsonl.ae";
@@ -48,7 +46,6 @@ struct WriteTool {}
 impl Tool for WriteTool {
     fn name(&self) -> string { return "write"; }
     fn run(&self, arg: string) -> string {
-        // Format: "<path>\n<content>"
         match find(arg, "\n") {
             IntResult::Ok(at) => {
                 let path = slice(arg, 0, at);
@@ -73,6 +70,7 @@ impl Tool for BashTool {
         let res = proc_run_cancel(arg, tok, self.timeout_ms);
         if res.timed_out { return "error: command timed out"; }
         if res.cancelled { return "error: command cancelled"; }
+        if res.exit_code != 0 { return "error: command failed"; }
         return res.stdout;
     }
 }
@@ -93,7 +91,6 @@ struct DiffTool {}
 impl Tool for DiffTool {
     fn name(&self) -> string { return "diff"; }
     fn run(&self, arg: string) -> string {
-        // Format: "<old>\n---\n<new>"
         match find(arg, "\n---\n") {
             IntResult::Ok(at) => {
                 let old_txt = slice(arg, 0, at);
@@ -110,7 +107,6 @@ struct EditTool {}
 impl Tool for EditTool {
     fn name(&self) -> string { return "edit"; }
     fn run(&self, arg: string) -> string {
-        // Format: "<path>\n<target>\n---\n<replacement>"
         match find(arg, "\n") {
             IntResult::Ok(p_end) => {
                 let path = slice(arg, 0, p_end);
@@ -138,7 +134,6 @@ struct GrepTool {
 impl Tool for GrepTool {
     fn name(&self) -> string { return "grep"; }
     fn run(&self, arg: string) -> string {
-        // Format: "<root>\n<needle>"
         match find(arg, "\n") {
             IntResult::Ok(at) => {
                 let root = slice(arg, 0, at);
@@ -151,13 +146,85 @@ impl Tool for GrepTool {
     }
 }
 
-fn bstr(v: bool) -> string {
-    if v { return "true"; }
+struct ToolCall {
+    name: string,
+    arg: string,
+}
+
+struct ToolBatch {
+    calls: Vec[ToolCall],
+    done: bool,
+}
+
+fn tool_batch_new() -> ToolBatch {
+    return ToolBatch { calls: vec[], done: false };
+}
+
+fn tool_batch_absorb(batch: &mut ToolBatch, events: &Vec[SseEvent]) -> () {
+    var i = 0;
+    while i < len(events) {
+        if sse_is_done(&events[i]) {
+            batch.done = true;
+        } else {
+            let doc = sse_event_json(&events[i]);
+            if doc.ok {
+                let name_node = json_member(&doc, doc.root, "tool");
+                let arg_node = json_member(&doc, doc.root, "arg");
+                if json_kind(&doc, name_node) == 3 && json_kind(&doc, arg_node) == 3 {
+                    let name = json_text(&doc, name_node);
+                    if len(name) > 0 {
+                        push(batch.calls, ToolCall {
+                            name: name,
+                            arg: json_text(&doc, arg_node),
+                        });
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+}
+
+fn tool_stream(calls: &Vec[ToolCall]) -> string {
+    var body = "";
+    var i = 0;
+    while i < len(calls) {
+        body += "data: {\"tool\":" + json_quote(calls[i].name)
+            + ",\"arg\":" + json_quote(calls[i].arg) + "}\n\n";
+        i = i + 1;
+    }
+    return body + "data: [DONE]\n\n";
+}
+
+fn bstr(value: bool) -> string {
+    if value { return "true"; }
     return "false";
 }
 
+fn tool_output_ok(name: &string, output: &string) -> bool {
+    let value = trim(output);
+    if name == "write" || name == "edit" {
+        return starts_with(value, "ok:");
+    }
+    if name == "read" {
+        return value == "beta";
+    }
+    if name == "grep" {
+        return value == "hits=1";
+    }
+    if name == "bash" {
+        return contains(value, "ae_agent_ready");
+    }
+    if name == "scan" {
+        return value == "files=3";
+    }
+    if name == "diff" {
+        return starts_with(value, "diff_ops=");
+    }
+    return false;
+}
+
 fn main() {
-    // 1. Register 7 tools dynamically via `Vec[dyn Tool]`
     var tools: Vec[dyn Tool] = Vec[];
     push(tools, ReadTool {} as dyn Tool);
     push(tools, WriteTool {} as dyn Tool);
@@ -167,93 +234,168 @@ fn main() {
     push(tools, ScanTool { max_depth: 2 } as dyn Tool);
     push(tools, DiffTool {} as dyn Tool);
 
-    // Initialize token-budgeted context window & bounded loop controller
-    var ctx = context_window_new(2048);
-    let _sys_tok = context_window_push(&mut ctx, "system", "You are an ae Coding Agent.", true);
-    let _usr_tok = context_window_push(&mut ctx, "user", "Verify environment readiness.", false);
-    var loop_state = agent_state_new(8, 3);
-    let loop_tok = cancel_new();
+    let sandbox = ".ae-pi-agent-demo-" + to_string(now_ms());
+    let _made = mkdir(sandbox);
+    let note_path = child(sandbox, "note.txt");
+    let source_path = child(sandbox, "source.txt");
+    let ignore_path = child(sandbox, ".gitignore");
+    let session_path = child(sandbox, "session.jsonl");
+    let log_path = child(sandbox, "agent.log");
+    let _src = write_text(source_path, "fn main() {\n    print(\"ready\");\n}\n");
+    let _ignore = write_text(ignore_path, "ignored/\n*.tmp\n*.log\n*.lock\n*.jsonl\n");
+
+    let write_arg = slice(note_path, 0, len(note_path)) + "\nalpha";
+    let edit_arg = slice(note_path, 0, len(note_path)) + "\nalpha\n---\nbeta";
+    let diff_arg = "alpha\n---\nbeta";
+    let grep_arg = slice(sandbox, 0, len(sandbox)) + "\nbeta";
+    let bash_arg = "echo ae_agent_ready";
+    let scan_arg = slice(sandbox, 0, len(sandbox));
+
+    var first_calls: Vec[ToolCall] = vec[];
+    push(first_calls, ToolCall { name: "write", arg: write_arg });
+    push(first_calls, ToolCall { name: "edit", arg: edit_arg });
+    push(first_calls, ToolCall { name: "read", arg: slice(note_path, 0, len(note_path)) });
+    push(first_calls, ToolCall { name: "diff", arg: diff_arg });
+    var second_calls: Vec[ToolCall] = vec[];
+    push(second_calls, ToolCall { name: "grep", arg: grep_arg });
+    push(second_calls, ToolCall { name: "bash", arg: bash_arg });
+    push(second_calls, ToolCall { name: "scan", arg: scan_arg });
+    let first_body = tool_stream(&first_calls);
+    let second_body = tool_stream(&second_calls);
 
     let api_key = env_or("OPENAI_API_KEY", "");
-    var mode = "offline-demo";
-    if len(api_key) > 0 { mode = "live"; }
-    let log_path = "/tmp/ae_example_agent.log";
-    let _rm_log = remove(log_path);
-    let _logged = log_file_write_rotated(log_path, 65536, 3, LogLevel::Info, LogLevel::Info, "agent", "started mode=" + slice(mode, 0, len(mode)));
+    var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
+    if len(api_key) > 0 {
+        headers += "Authorization: Bearer " + slice(api_key, 0, len(api_key)) + "\r\n";
+    }
+    let _logged = log_file_write_rotated(
+        log_path, 65536, 3, LogLevel::Info, LogLevel::Info,
+        "agent", "started mode=local-mock-stream"
+    );
 
-    // 2. Receive LLM tool-call stream over real loopback HTTP/1.1 + SSE
     let listener = tcp_bind(0);
     let port = listener.port();
     let mock_llm = spawn(|| -> i64 {
-        var conn = tcp_accept_one(&listener);
-        let _req = conn.recv(4096);
-        let body = "data: {\"tool\":\"bash\",\"arg\":\"echo ae_agent_ready\"}\n\ndata: [DONE]\n\n";
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
-        let _h = conn.send(head);
-        let _b = conn.send(body);
-        conn.close();
-        return 1;
+        var bodies: Vec[string] = vec[];
+        push(bodies, first_body);
+        push(bodies, second_body);
+        var sent = 0;
+        while sent < 2 {
+            var conn = tcp_accept_one(&listener);
+            let _request = conn.recv(8192);
+            let body = slice(bodies[sent], 0, len(bodies[sent]));
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+                + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+            let _head = conn.send(head);
+            let _body = conn.send(body);
+            conn.close();
+            sent = sent + 1;
+        }
+        return sent;
     });
 
+    var ctx = context_window_new(2048);
+    let _sys = context_window_push(&mut ctx, "system", "You are an ae Coding Agent.", true);
+    let _usr = context_window_push(&mut ctx, "user", "Exercise all tools.", false);
+    var loop_state = agent_state_new(7, 3);
+    let loop_tok = cancel_new();
     var pool = http_pool_new(2);
-    let resp = http_pool_request(&mut pool, "127.0.0.1", port, false, "POST", "/v1/chat/completions", "Content-Type: application/json\r\n", "{\"stream\":true}");
-    let _srv = wait(mock_llm);
+    var turn = 0;
+    var executed = 0;
+    var all_ok = true;
+    var session_ok = true;
+    var stream_ok = false;
+    var pool_ok = false;
 
-    var sse = sse_new();
-    let events = sse_feed(&mut sse, resp.body);
-    var tool_name = "";
-    var tool_arg = "";
-    var done = false;
-    var i = 0;
-    while i < len(events) {
-        let ev = events[i];
-        if sse_is_done(&ev) {
-            done = true;
+    while turn < 2 {
+        var batch = tool_batch_new();
+        if turn == 0 {
+            var body = http_stream_open(
+                "127.0.0.1", port, "POST", "/v1/chat/completions", headers,
+                "{\"stream\":true,\"turn\":0}"
+            );
+            var parser = sse_new();
+            let read_tok = cancel_new();
+            while !http_stream_done(&body) {
+                let chunk = http_stream_next_cancel(&mut body, read_tok, 3000);
+                if len(chunk) == 0 { break; }
+                let events = sse_feed(&mut parser, chunk);
+                tool_batch_absorb(&mut batch, &events);
+            }
+            let tail = sse_finish(&mut parser);
+            tool_batch_absorb(&mut batch, &tail);
+            stream_ok = http_stream_status(&body) == 200
+                && len(http_stream_error(&body)) == 0
+                && batch.done;
         } else {
-            let doc = sse_event_json(&ev);
-            if doc.ok {
-                tool_name = "" + json_text(&doc, json_member(&doc, doc.root, "tool"));
-                tool_arg = "" + json_text(&doc, json_member(&doc, doc.root, "arg"));
-            }
+            let response = http_pool_request(
+                &mut pool, "127.0.0.1", port, false, "POST", "/v1/chat/completions",
+                headers, "{\"stream\":true,\"turn\":1}"
+            );
+            var parser = sse_new();
+            let events = sse_feed(&mut parser, response.body);
+            tool_batch_absorb(&mut batch, &events);
+            let tail = sse_finish(&mut parser);
+            tool_batch_absorb(&mut batch, &tail);
+            pool_ok = response.status == 200 && len(response.error) == 0 && batch.done;
         }
-        i = i + 1;
+
+        var call_index = 0;
+        while call_index < len(batch.calls) && !agent_should_stop(&mut loop_state, loop_tok) {
+            let tool_name = slice(batch.calls[call_index].name, 0, len(batch.calls[call_index].name));
+            let tool_arg = slice(batch.calls[call_index].arg, 0, len(batch.calls[call_index].arg));
+            var tool_out = "error: unknown tool";
+            var t = 0;
+            while t < len(tools) {
+                if tools[t].name() == tool_name {
+                    tool_out = tools[t].run(slice(tool_arg, 0, len(tool_arg)));
+                    break;
+                }
+                t = t + 1;
+            }
+            let ok = tool_output_ok(tool_name, tool_out);
+            let summary = trim(slice(tool_out, 0, len(tool_out)));
+            agent_record_turn(&mut loop_state, tool_name, ok, summary);
+            let _tokens = context_window_push(&mut ctx, "tool", summary, false);
+            let _compact = context_window_compact(&mut ctx);
+            let record = "{\"turn\":" + to_string(executed + 1)
+                + ",\"tool\":" + json_quote(tool_name)
+                + ",\"ok\":" + bstr(ok)
+                + ",\"summary\":" + json_quote(summary) + "}";
+            if !jsonl_append(session_path, record) { session_ok = false; }
+            if !ok { all_ok = false; }
+            executed = executed + 1;
+            call_index = call_index + 1;
+        }
+        turn = turn + 1;
     }
 
-    // 3. Execute matching tool via dyn dispatch & record turn in loop + context + JSONL
-    var tool_out = "error: unknown tool";
-    if !agent_should_stop(&mut loop_state, loop_tok) {
-        var t = 0;
-        while t < len(tools) {
-            if tools[t].name() == tool_name {
-                tool_out = tools[t].run(slice(tool_arg, 0, len(tool_arg)));
-                break;
-            }
-            t = t + 1;
-        }
-        agent_record_turn(&mut loop_state, tool_name, true, trim(slice(tool_out, 0, len(tool_out))));
-        let _t_tok = context_window_push(&mut ctx, "tool", slice(tool_out, 0, len(tool_out)), false);
-        let _dropped = context_window_compact(&mut ctx);
-        agent_mark_done(&mut loop_state, "completed");
-    }
-    let sess = "/tmp/ae_example_agent_session.jsonl";
-    let _r0 = remove(sess);
-    let _a1 = jsonl_append(sess, "{\"role\":\"assistant\",\"tool\":\"bash\"}");
-    let _a2 = jsonl_append(sess, "{\"role\":\"tool\",\"ok\":true}");
-    let kept = jsonl_compact(sess, 10);
-    let tail = jsonl_tail(sess, 1);
-    let _r1 = remove(sess);
+    let _server = wait(mock_llm);
+    agent_mark_done(&mut loop_state, "completed");
+    let done = agent_should_stop(&mut loop_state, loop_tok);
+    let kept = jsonl_compact(session_path, 10);
+    let tail = jsonl_tail(session_path, 2);
 
-    // 4. Render status frame with TermScreen differential renderer
     var screen = term_screen_new(40, 5);
     term_screen_draw_box(&mut screen, 0, 3, "ae Coding Agent");
-    let _w = term_screen_write_wrapped(&mut screen, 3, "tool=" + slice(tool_name, 0, len(tool_name)) + " done=" + bstr(done));
+    let _wrapped = term_screen_write_wrapped(
+        &mut screen, 3,
+        "tools=7 calls=" + to_string(executed) + " ok=" + bstr(all_ok) + " done=" + bstr(done)
+    );
     let frame = term_screen_diff_ansi(&mut screen);
 
-    let _rm_log2 = remove(log_path);
-    print("AGENT_MODE=" + mode + " TOOLS=" + to_string(len(tools)));
-    print("AGENT_TOOL=" + tool_name);
-    print("AGENT_OUT=" + trim(tool_out));
+    let _rm_note = remove(note_path);
+    let _rm_source = remove(source_path);
+    let _rm_ignore = remove(ignore_path);
+    let _rm_session = remove(session_path);
+    let _rm_log = remove(log_path);
+    let _rm_lock = remove(log_path + ".lock");
+    let _rm_dir = rmdir(sandbox);
+
+    print("AGENT_MODE=local-mock-stream TOOLS=" + to_string(len(tools)));
+    print("AGENT_CALLS=" + to_string(executed) + " OK=" + bstr(all_ok));
+    print("AGENT_STREAM=" + bstr(stream_ok) + " POOL=" + bstr(pool_ok));
     print("AGENT_DONE=" + bstr(done));
-    print("AGENT_SESS_KEPT=" + bstr(kept) + " TAIL=" + to_string(len(tail)));
+    print("AGENT_SESS_KEPT=" + bstr(kept && session_ok) + " TAIL=" + to_string(len(tail)));
     print("AGENT_FRAME_OK=" + bstr(len(frame) > 0));
 }

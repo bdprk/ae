@@ -19,7 +19,7 @@ Status: describes the implemented language (2026-11-26). Wildcard `_` arms/paylo
 enum Shape { Circle(i64), Rect(i64, i64), Empty }
 enum Either[T, U] { Left(T), Right(U), Both(T, U), Neither }
 ```
-- Variants carry 0–16 positional payloads. A payload type may be a scalar, `string`, a vector, a plain or owned struct, or a nested enum; raw pointers are rejected (E0402) because the union slot and the pattern-binding path do not agree on a pointer type. Generic enums may also carry their type parameters. Enums cannot be self-contained — recursive layouts do not exist (E0303).
+- Variants carry 0–16 positional payloads. A payload type may be a scalar, `string`, a vector, a plain or owned struct, a nested enum, or an indirect owned type such as `Box[Self]`; raw pointers in enum payloads are rejected (E0402) because the union slot and the pattern-binding path do not agree on a pointer type. Generic enums may also carry their type parameters. A direct self-containing layout is rejected (E0303); recursion through an indirection such as `Box[Self]` is supported.
 - Variant names are unique within an enum; enum names conflict with structs, other enums, and built-ins like any top-level name.
 - Enums are owned values: assignment, pass-by-value, and `return` move the entire enum; use after move is rejected at compile time; scope exit, early returns, and jump paths release payloads according to the *current variant*; assigning a new value releases the old payload first. `string` payloads are neither leaked nor double-freed.
 - Enums cannot be `print`ed whole or compared as a whole (`==`/`!=` are rejected on enum-typed operands). [R:patterns.enum-rules]

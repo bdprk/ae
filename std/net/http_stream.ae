@@ -109,8 +109,8 @@ fn make_body(head_end: i64, buffer: &string, tcp: TcpStream, tls: i64, timeout_m
         head = slice(buffer, 0, head_end + 4);
         rest = slice(buffer, head_end + 4, len(buffer));
         status = parse_status(head);
-        chunked = header_value(head, "transfer-encoding") == "chunked";
-        let declared = header_value(head, "content-length");
+        chunked = stream_header_value(head, "transfer-encoding") == "chunked";
+        let declared = stream_header_value(head, "content-length");
         if len(declared) > 0 {
             match parse_int(declared) {
                 IntResult::Ok(size) => { remaining = size; }
@@ -142,6 +142,190 @@ impl HttpBody {
         }
         return ReadResult::Ok(tcp_recv(self.tcp.handle, limit));
     }
+
+    fn wait_read_cancel(&self, token: atomic, wait_ms: i64) -> CancelWait {
+        if self.tls != 0 {
+            return tls_wait_read_cancel(self.tls, token, wait_ms);
+        }
+        return tcp_wait_read_cancel(self.tcp.handle, token, wait_ms);
+    }
+
+    /// The next body bytes under a cancellation token and deadline.
+    pub fn next_cancel(&mut self, token: atomic, timeout_ms: i64) -> string {
+        if self.done { return ""; }
+        if cancel_is_set(token) {
+            self.done = true;
+            self.error = "cancelled";
+            return "";
+        }
+        let started = monotonic_millis();
+        if self.chunked {
+            return self.next_chunked_cancel(token, started, timeout_ms);
+        }
+        return self.next_plain_cancel(token, started, timeout_ms);
+    }
+
+    fn next_plain_cancel(&mut self, token: atomic, started: i64, budget: i64) -> string {
+        while len(self.buffer) == 0 && !self.done {
+            let wait_ms = cancel_slice(started, budget);
+            match self.wait_read_cancel(token, wait_ms) {
+                CancelWait::Ready => {}
+                CancelWait::TimedOut => {
+                    if wait_ms == 0 {
+                        self.done = true;
+                        self.error = "timed out";
+                        return "";
+                    }
+                    continue;
+                }
+                CancelWait::Cancelled => {
+                    self.done = true;
+                    self.error = "cancelled";
+                    return "";
+                }
+                CancelWait::Closed => {
+                    self.done = true;
+                    self.error = "connection closed";
+                    return "";
+                }
+            }
+            match self.recv_chunk(4096, 0) {
+                ReadResult::Ok(chunk) => {
+                    let text = to_string(chunk);
+                    if len(text) == 0 {
+                        self.done = true;
+                    } else {
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + text;
+                        self.buffer = merged;
+                    }
+                }
+                ReadResult::Err(_) => {
+                    self.done = true;
+                    self.error = "read failed";
+                    return "";
+                }
+            }
+        }
+        if len(self.buffer) == 0 {
+            self.done = true;
+            return "";
+        }
+        var take = len(self.buffer);
+        if self.remaining >= 0 && take > self.remaining { take = self.remaining; }
+        let out = slice(self.buffer, 0, take);
+        let rest = slice(self.buffer, take, len(self.buffer));
+        self.buffer = rest;
+        if self.remaining >= 0 {
+            self.remaining = self.remaining - take;
+            if self.remaining == 0 { self.done = true; }
+        }
+        return out;
+    }
+
+    fn recv_more_cancel(&mut self, token: atomic, started: i64, budget: i64, limit: i64, closed_error: &string) -> string {
+        loop {
+            let wait_ms = cancel_slice(started, budget);
+            match self.wait_read_cancel(token, wait_ms) {
+                CancelWait::Ready => { break; }
+                CancelWait::TimedOut => {
+                    if wait_ms == 0 {
+                        self.done = true;
+                        self.error = "timed out";
+                        return "";
+                    }
+                    continue;
+                }
+                CancelWait::Cancelled => {
+                    self.done = true;
+                    self.error = "cancelled";
+                    return "";
+                }
+                CancelWait::Closed => {
+                    self.done = true;
+                    self.error = "connection closed";
+                    return "";
+                }
+            }
+        }
+        match self.recv_chunk(limit, 0) {
+            ReadResult::Ok(chunk) => {
+                let text = to_string(chunk);
+                if len(text) == 0 {
+                    self.done = true;
+                    self.error = slice(closed_error, 0, len(closed_error));
+                }
+                return text;
+            }
+            ReadResult::Err(_) => {
+                self.done = true;
+                self.error = "read failed";
+                return "";
+            }
+        }
+    }
+
+    fn next_chunked_cancel(&mut self, token: atomic, started: i64, budget: i64) -> string {
+        var size = -1;
+        while size < 0 && !self.done {
+            match find(self.buffer, "\r\n") {
+                IntResult::Ok(at) => {
+                    let line = slice(self.buffer, 0, at);
+                    size = parse_hex_size(line);
+                    let rest = slice(self.buffer, at + 2, len(self.buffer));
+                    self.buffer = rest;
+                }
+                IntResult::Err(_) => {
+                    let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk header");
+                    if len(chunk) == 0 {
+                        if !self.done { continue; }
+                        return "";
+                    }
+                    let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+                    self.buffer = merged;
+                }
+            }
+        }
+        if size < 0 {
+            self.done = true;
+            return "";
+        }
+        if size == 0 {
+            var trailers = 0;
+            while trailers < 100 {
+                match find(self.buffer, "\r\n") {
+                    IntResult::Ok(at) => {
+                        let line = slice(self.buffer, 0, at);
+                        let rest = slice(self.buffer, at + 2, len(self.buffer));
+                        self.buffer = rest;
+                        if len(line) == 0 { break; }
+                        trailers = trailers + 1;
+                    }
+                    IntResult::Err(_) => {
+                        let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk trailer");
+                        if len(chunk) == 0 { break; }
+                        let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+                        self.buffer = merged;
+                    }
+                }
+            }
+            self.done = true;
+            return "";
+        }
+        while len(self.buffer) < size + 2 && !self.done {
+            let chunk = self.recv_more_cancel(token, started, budget, 4096, "connection closed inside a chunk");
+            if len(chunk) == 0 { return ""; }
+            let merged = slice(self.buffer, 0, len(self.buffer)) + chunk;
+            self.buffer = merged;
+        }
+        if len(self.buffer) < size + 2 {
+            self.done = true;
+            return "";
+        }
+        let out = slice(self.buffer, 0, size);
+        let rest = slice(self.buffer, size + 2, len(self.buffer));
+        self.buffer = rest;
+        return out;
+    }
 }
 
 impl Drop for HttpBody {
@@ -162,7 +346,7 @@ pub fn http_stream_status(body: &HttpBody) -> i64 {
 /// The value of a response header (lower-cased name), or the empty string.
 #[stable]
 pub fn http_stream_header(body: &HttpBody, name: &string) -> string {
-    return header_value(body.head, name);
+    return stream_header_value(body.head, name);
 }
 
 /// The failure text when the stream ended without a body, or the empty
@@ -172,12 +356,19 @@ pub fn http_stream_error(body: &HttpBody) -> string {
     return slice(body.error, 0, len(body.error));
 }
 
+/// Whether the body reader has reached a framing boundary, transport error,
+/// or cancellation and will return no further bytes.
+#[stable]
+pub fn http_stream_done(body: &HttpBody) -> bool {
+    return body.done;
+}
+
 /// The next body bytes, decoded from chunked framing when present. An empty
 /// string marks the end of the body.
 #[stable]
 pub fn http_stream_next(body: &mut HttpBody) -> string {
     if body.done { return ""; }
-    if body.chunked { return next_chunked(body); }
+    if body.chunked { return stream_next_chunked(body); }
     return next_plain(body);
 }
 
@@ -438,7 +629,7 @@ fn recv_more(body: &mut HttpBody, limit: i64, closed_error: &string) -> string {
     }
 }
 
-fn next_chunked(body: &mut HttpBody) -> string {
+fn stream_next_chunked(body: &mut HttpBody) -> string {
     var size = -1;
     while size < 0 && !body.done {
         match find(body.buffer, "\r\n") {
@@ -528,7 +719,7 @@ fn parse_status(head: &string) -> i64 {
     }
 }
 
-fn header_value(head: &string, name: &string) -> string {
+fn stream_header_value(head: &string, name: &string) -> string {
     let raw_lines = split(head, "\r\n");
     var i = 1;
     while i < len(raw_lines) {

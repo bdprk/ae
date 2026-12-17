@@ -8,18 +8,40 @@
 
 use "./proc.ae";
 use "./json_rpc.ae";
+use "./sync/cancel.ae";
+use "./time.ae";
 use "../core/json_value.ae";
 
 pub struct McpClient {
     child: Child,
     next_id: i64,
     buffer: string,
+    deferred: Vec[string],
+    max_line_bytes: i64,
+    error: string,
 }
 
 /// Start an MCP server command and return the client.
 #[stable]
 pub fn mcp_start(command: &string) -> McpClient {
-    return McpClient { child: proc_start(command), next_id: 1, buffer: "" };
+    return McpClient {
+        child: proc_start(command),
+        next_id: 1,
+        buffer: "",
+        deferred: vec[],
+        max_line_bytes: 16777216,
+        error: "",
+    };
+}
+
+/// Set the maximum accepted stdio line size. Non-positive limits use 16 MiB.
+#[stable]
+pub fn mcp_client_set_max_line(client: &mut McpClient, max_bytes: i64) -> () {
+    if max_bytes <= 0 {
+        client.max_line_bytes = 16777216;
+    } else {
+        client.max_line_bytes = max_bytes;
+    }
 }
 
 /// Send a request and return its id.
@@ -27,9 +49,26 @@ pub fn mcp_start(command: &string) -> McpClient {
 pub fn mcp_send(client: &mut McpClient, method: &string, params_json: &string) -> i64 {
     let id = client.next_id;
     client.next_id = client.next_id + 1;
+    client.error = "";
     let message = jsonrpc_request(id, method, params_json) + "\n";
-    let _written = proc_write(client.child.handle, message);
+    let written = proc_write(client.child.handle, message);
+    if written != len(message) {
+        client.error = "stdin write failed";
+    }
     return id;
+}
+
+/// Send a request with a caller-selected string id.
+#[stable]
+pub fn mcp_send_str(client: &mut McpClient, id: &string, method: &string, params_json: &string) -> i64 {
+    client.error = "";
+    let message = jsonrpc_request_str_id(id, method, params_json) + "\n";
+    let written = proc_write(client.child.handle, message);
+    if written != len(message) {
+        client.error = "stdin write failed";
+        return -1;
+    }
+    return written;
 }
 
 /// Send a notification (no response follows).
@@ -39,29 +78,196 @@ pub fn mcp_notify(client: &mut McpClient, method: &string, params_json: &string)
     return proc_write(client.child.handle, message);
 }
 
-/// Read one response line and parse it. An empty document with `ok` false
-/// means the server closed the stream.
-#[stable]
-pub fn mcp_read(client: &mut McpClient) -> JsonDoc {
-    while true {
+fn mcp_budget_left(started: i64, timeout_ms: i64) -> i64 {
+    if timeout_ms < 0 { return -1; }
+    let left = timeout_ms - (monotonic_millis() - started);
+    if left < 0 { return 0; }
+    return left;
+}
+
+fn mcp_next_line_cancel(client: &mut McpClient, token: atomic, timeout_ms: i64) -> string {
+    if cancel_is_set(token) {
+        client.error = "cancelled";
+        return "";
+    }
+    let started = monotonic_millis();
+    var probed = false;
+    loop {
         match find(client.buffer, "\n") {
             IntResult::Ok(at) => {
-                let line = slice(client.buffer, 0, at);
+                var line = slice(client.buffer, 0, at);
                 let rest = slice(client.buffer, at + 1, len(client.buffer));
                 client.buffer = rest;
-                return json_parse(line);
+                if ends_with(line, "\r") {
+                    line = slice(line, 0, len(line) - 1);
+                }
+                return line;
             }
-            IntResult::Err(_) => {
+            IntResult::Err(_) => {}
+        }
+        if cancel_is_set(token) {
+            client.error = "cancelled";
+            return "";
+        }
+        var left = mcp_budget_left(started, timeout_ms);
+        if timeout_ms >= 0 && left == 0 && probed {
+            client.error = "timed out";
+            return "";
+        }
+        var wait_ms = 50;
+        if left >= 0 && left < wait_ms { wait_ms = left; }
+        probed = true;
+        match proc_wait_read_cancel(client.child.handle, 1, token, wait_ms) {
+            CancelWait::Ready => {
                 let chunk = proc_read(client.child.handle, 1, 4096);
                 if len(chunk) == 0 {
-                    return json_parse("");
+                    if len(client.buffer) > 0 {
+                        let line = slice(client.buffer, 0, len(client.buffer));
+                        client.buffer = "";
+                        return line;
+                    }
+                    client.error = "stdout closed";
+                    return "";
+                }
+                if len(client.buffer) + len(chunk) > client.max_line_bytes {
+                    client.buffer = "";
+                    client.error = "JSON-RPC line exceeds limit";
+                    return "";
                 }
                 let merged = slice(client.buffer, 0, len(client.buffer)) + chunk;
                 client.buffer = merged;
             }
+            CancelWait::Cancelled => {
+                client.error = "cancelled";
+                return "";
+            }
+            CancelWait::TimedOut => {}
+            CancelWait::Closed => {
+                if len(client.buffer) > 0 {
+                    let line = slice(client.buffer, 0, len(client.buffer));
+                    client.buffer = "";
+                    return line;
+                }
+                client.error = "stdout closed";
+                return "";
+            }
         }
     }
+    client.error = "stdout closed";
+    return "";
+}
+
+/// Read one response line and parse it. An empty document with `ok` false
+/// means the server closed the stream.
+#[stable]
+pub fn mcp_read(client: &mut McpClient) -> JsonDoc {
+    let token = cancel_new();
+    let line = mcp_next_line_cancel(client, token, -1);
+    if len(line) == 0 { return json_parse(""); }
+    return json_parse(line);
+}
+
+/// Read one line while observing a cancellation token and monotonic budget.
+#[stable]
+pub fn mcp_read_cancel(client: &mut McpClient, token: atomic, timeout_ms: i64) -> JsonDoc {
+    client.error = "";
+    let line = mcp_next_line_cancel(client, token, timeout_ms);
+    if len(line) == 0 { return json_parse(""); }
+    return json_parse(line);
+}
+
+fn mcp_take_deferred(client: &mut McpClient, id_key: &string) -> JsonDoc {
+    var i = 0;
+    while i < len(client.deferred) {
+        let doc = json_parse(client.deferred[i]);
+        if doc.ok && jsonrpc_is_response(&doc, doc.root)
+            && jsonrpc_id_key(&doc, doc.root) == id_key {
+            var rest: Vec[string] = vec[];
+            var j = 0;
+            while j < len(client.deferred) {
+                if j != i { push(rest, client.deferred[j]); }
+                j = j + 1;
+            }
+            client.deferred = rest;
+            return doc;
+        }
+        i = i + 1;
+    }
     return json_parse("");
+}
+
+fn mcp_wait_for_id(client: &mut McpClient, id_key: &string, token: atomic, timeout_ms: i64) -> JsonDoc {
+    let queued = mcp_take_deferred(client, id_key);
+    if queued.ok { return queued; }
+    let started = monotonic_millis();
+    var probed = false;
+    loop {
+        let left = mcp_budget_left(started, timeout_ms);
+        if timeout_ms >= 0 && left == 0 && probed {
+            client.error = "timed out";
+            return json_parse("");
+        }
+        let line = mcp_next_line_cancel(client, token, left);
+        if len(line) == 0 { return json_parse(""); }
+        probed = true;
+        let doc = json_parse(line);
+        if doc.ok && jsonrpc_is_response(&doc, doc.root)
+            && jsonrpc_id_key(&doc, doc.root) == id_key {
+            return doc;
+        }
+        push(client.deferred, line);
+    }
+    return json_parse("");
+}
+
+/// Read until the response matching `id` arrives. Other responses,
+/// notifications, and peer requests stay queued for later reads.
+#[stable]
+pub fn mcp_read_for(client: &mut McpClient, id: i64) -> JsonDoc {
+    let token = cancel_new();
+    client.error = "";
+    return mcp_wait_for_id(client, "n:" + to_string(id), token, -1);
+}
+
+/// Cancellable id-matched read for concurrent in-flight requests.
+#[stable]
+pub fn mcp_read_for_cancel(client: &mut McpClient, id: i64, token: atomic, timeout_ms: i64) -> JsonDoc {
+    client.error = "";
+    return mcp_wait_for_id(client, "n:" + to_string(id), token, timeout_ms);
+}
+
+/// Cancellable string-id read for concurrent in-flight requests.
+#[stable]
+pub fn mcp_read_for_str_cancel(client: &mut McpClient, id: &string, token: atomic, timeout_ms: i64) -> JsonDoc {
+    client.error = "";
+    return mcp_wait_for_id(client, "s:" + id, token, timeout_ms);
+}
+
+/// Take one queued unsolicited or out-of-order message, or the empty string.
+#[stable]
+pub fn mcp_take_deferred_message(client: &mut McpClient) -> string {
+    if len(client.deferred) == 0 { return ""; }
+    let first = slice(client.deferred[0], 0, len(client.deferred[0]));
+    var rest: Vec[string] = vec[];
+    var i = 1;
+    while i < len(client.deferred) {
+        push(rest, client.deferred[i]);
+        i = i + 1;
+    }
+    client.deferred = rest;
+    return first;
+}
+
+/// Number of out-of-order messages retained by id-matched reads.
+#[stable]
+pub fn mcp_deferred_count(client: &McpClient) -> i64 {
+    return len(client.deferred);
+}
+
+/// Last transport or protocol-budget error, or the empty string.
+#[stable]
+pub fn mcp_client_error(client: &McpClient) -> string {
+    return slice(client.error, 0, len(client.error));
 }
 
 /// Ask the server to exit and reap it.

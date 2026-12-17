@@ -26,6 +26,57 @@ fn reply_err(doc: &JsonDoc, root: i64, code: i64, message: &string) -> string {
     return "{\"jsonrpc\":\"2.0\",\"id\":" + json_quote(id_str) + ",\"error\":{\"code\":" + to_string(code) + ",\"message\":" + json_quote(message) + "}}";
 }
 
+fn invalid_request_reply(doc: &JsonDoc, root: i64, code: i64, message: &string) -> string {
+    let id_node = json_member(doc, root, "id");
+    if id_node < 0 {
+        return jsonrpc_error_response_null(code, message);
+    }
+    let kind = json_kind(doc, id_node);
+    if kind == 2 || kind == 3 {
+        return reply_err(doc, root, code, message);
+    }
+    return jsonrpc_error_response_null(code, message);
+}
+
+fn dispatch_doc(doc: &JsonDoc, root: i64, server_name: &string, server_version: &string, tools_json: &string) -> string {
+    if jsonrpc_is_notification(doc, root) {
+        return "";
+    }
+    if !jsonrpc_is_request(doc, root) {
+        return invalid_request_reply(doc, root, -32600, "invalid request");
+    }
+    let method = jsonrpc_method(doc, root);
+    if method == "initialize" {
+        let res = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":"
+            + json_quote(server_name) + ",\"version\":" + json_quote(server_version) + "}}";
+        return reply_ok(doc, root, res);
+    }
+    if method == "ping" {
+        return reply_ok(doc, root, "{}");
+    }
+    if method == "tools/list" {
+        var list_json = "[]";
+        if len(tools_json) > 0 {
+            list_json = slice(tools_json, 0, len(tools_json));
+        }
+        return reply_ok(doc, root, "{\"tools\":" + list_json + "}");
+    }
+    return reply_err(doc, root, -32601, "method not found");
+}
+
+fn dispatch_batch(doc: &JsonDoc, root: i64, server_name: &string, server_version: &string, tools_json: &string) -> string {
+    var replies: Vec[string] = vec[];
+    let count = json_count(doc, root);
+    var i = 0;
+    while i < count {
+        let reply = dispatch_doc(doc, json_child(doc, root, i), server_name, server_version, tools_json);
+        if len(reply) > 0 { push(replies, reply); }
+        i = i + 1;
+    }
+    if len(replies) == 0 { return ""; }
+    return jsonrpc_batch(&replies);
+}
+
 /// Dispatch one incoming JSON-RPC 2.0 line for an MCP server.
 /// `tools_json` is a JSON array string of tool descriptors, e.g. `[]`.
 /// Returns an empty string for notifications that require no response.
@@ -33,31 +84,18 @@ fn reply_err(doc: &JsonDoc, root: i64, code: i64, message: &string) -> string {
 pub fn mcp_server_dispatch(line: &string, server_name: &string, server_version: &string, tools_json: &string) -> string {
     let doc = json_parse(line);
     if !doc.ok {
-        return jsonrpc_error_response(0, -32700, "parse error");
+        return jsonrpc_error_response_null(-32700, "parse error");
     }
-    if jsonrpc_is_notification(&doc, doc.root) {
-        return "";
-    }
-    if !jsonrpc_is_request(&doc, doc.root) {
-        return jsonrpc_error_response(0, -32600, "invalid request");
-    }
-    let method = jsonrpc_method(&doc, doc.root);
-    if method == "initialize" {
-        let res = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":"
-            + json_quote(server_name) + ",\"version\":" + json_quote(server_version) + "}}";
-        return reply_ok(&doc, doc.root, res);
-    }
-    if method == "ping" {
-        return reply_ok(&doc, doc.root, "{}");
-    }
-    if method == "tools/list" {
-        var list_json = "[]";
-        if len(tools_json) > 0 {
-            list_json = slice(tools_json, 0, len(tools_json));
+    if json_kind(&doc, doc.root) == 4 {
+        if jsonrpc_batch_validate(&doc, doc.root) != 0 {
+            return jsonrpc_error_response_null(-32600, "invalid request");
         }
-        return reply_ok(&doc, doc.root, "{\"tools\":" + list_json + "}");
+        return dispatch_batch(&doc, doc.root, server_name, server_version, tools_json);
     }
-    return reply_err(&doc, doc.root, -32601, "method not found");
+    if jsonrpc_validate(&doc, doc.root) != 0 {
+        return invalid_request_reply(&doc, doc.root, -32600, "invalid request");
+    }
+    return dispatch_doc(&doc, doc.root, server_name, server_version, tools_json);
 }
 
 /// Extract `params.name` from a `tools/call` request, or "" when absent.
@@ -78,4 +116,117 @@ pub fn mcp_server_tool_text_reply(doc: &JsonDoc, root: i64, text: &string, is_er
     if is_error { err_str = "true"; }
     let result = "{\"content\":[{\"type\":\"text\",\"text\":" + json_quote(text) + "}],\"isError\":" + err_str + "}";
     return reply_ok(doc, root, result);
+}
+
+/// Stateful MCP line session that also accepts responses to server-initiated
+/// requests, closing the bidirectional loop over any framed transport.
+pub struct McpServer {
+    name: string,
+    version: string,
+    tools_json: string,
+    decoder: JsonRpcLineDecoder,
+    inbox: JsonRpcInbox,
+    next_id: i64,
+}
+
+/// Create a server session with a bounded line decoder.
+#[stable]
+pub fn mcp_server_new(name: &string, version: &string, tools_json: &string, max_line_bytes: i64) -> McpServer {
+    return McpServer {
+        name: slice(name, 0, len(name)),
+        version: slice(version, 0, len(version)),
+        tools_json: slice(tools_json, 0, len(tools_json)),
+        decoder: jsonrpc_line_decoder_new(max_line_bytes),
+        inbox: jsonrpc_inbox_new(),
+        next_id: 1,
+    };
+}
+
+fn process_line(server: &mut McpServer, line: &string) -> string {
+    let doc = json_parse(line);
+    if doc.ok && json_kind(&doc, doc.root) == 5 && jsonrpc_is_response(&doc, doc.root) {
+        let _kind = server.inbox.accept(line);
+        return "";
+    }
+    return mcp_server_dispatch(line, server.name, server.version, server.tools_json);
+}
+
+/// Feed one transport chunk and return the JSON-RPC response lines to send.
+#[stable]
+pub fn mcp_server_feed(server: &mut McpServer, chunk: &string) -> Vec[string] {
+    var replies: Vec[string] = vec[];
+    let decoded = server.decoder.feed(chunk);
+    var i = 0;
+    while i < len(decoded) {
+        let reply = process_line(server, decoded[i]);
+        if len(reply) > 0 { push(replies, reply); }
+        i = i + 1;
+    }
+    return replies;
+}
+
+/// Flush the final unterminated line and return the response lines to send.
+#[stable]
+pub fn mcp_server_finish(server: &mut McpServer) -> Vec[string] {
+    var replies: Vec[string] = vec[];
+    let decoded = server.decoder.finish();
+    var i = 0;
+    while i < len(decoded) {
+        let reply = process_line(server, decoded[i]);
+        if len(reply) > 0 { push(replies, reply); }
+        i = i + 1;
+    }
+    return replies;
+}
+
+/// Process an already-buffered stdio input and flush its final line.
+#[stable]
+pub fn mcp_server_feed_all(server: &mut McpServer, input: &string) -> Vec[string] {
+    var replies = mcp_server_feed(server, input);
+    let tail = mcp_server_finish(server);
+    var i = 0;
+    while i < len(tail) {
+        push(replies, tail[i]);
+        i = i + 1;
+    }
+    return replies;
+}
+
+/// Start a server-to-client request and register its id for response routing.
+#[stable]
+pub fn mcp_server_request(server: &mut McpServer, method: &string, params_json: &string) -> string {
+    let id = server.next_id;
+    server.next_id = server.next_id + 1;
+    server.inbox.expect_num(id);
+    return jsonrpc_request(id, method, params_json);
+}
+
+/// Next server-to-client request id that would be allocated.
+#[stable]
+pub fn mcp_server_next_id(server: &McpServer) -> i64 {
+    return server.next_id;
+}
+
+/// Number of server-initiated requests still awaiting a response.
+#[stable]
+pub fn mcp_server_pending_responses(server: &McpServer) -> i64 {
+    return jsonrpc_inbox_pending_count(&server.inbox);
+}
+
+/// Take the oldest matched response to a server-initiated request.
+#[stable]
+pub fn mcp_server_take_response(server: &mut McpServer) -> string {
+    return server.inbox.take_response();
+}
+
+/// Take an unsolicited or malformed client response.
+#[stable]
+pub fn mcp_server_take_unmatched(server: &mut McpServer) -> string {
+    return server.inbox.take_unmatched();
+}
+
+/// Whether the bounded line decoder discovered an oversized input line.
+#[stable]
+pub fn mcp_server_overflowed(server: &McpServer) -> bool {
+    return jsonrpc_line_decoder_overflowed(&server.decoder);
 }

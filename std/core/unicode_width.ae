@@ -219,6 +219,9 @@ pub fn unicode_zero_width(cp: i64) -> bool {
     if cp >= 65024 && cp <= 65039 { return true; }
     if cp >= 65056 && cp <= 65071 { return true; }
     if cp == 65279 { return true; }
+    // Emoji skin-tone modifiers extend the preceding person glyph; they do
+    // not occupy a column or start a new grapheme cluster.
+    if cp >= 127995 && cp <= 127999 { return true; }
     // Format controls: zero-width space, joiners, bidi marks and word
     // joiners, plus the variation selectors above and below the BMP.
     if cp >= 8203 && cp <= 8207 { return true; }
@@ -255,9 +258,9 @@ pub fn unicode_wide(cp: i64) -> bool {
     if cp >= 65072 && cp <= 65135 { return true; }
     if cp >= 65280 && cp <= 65376 { return true; }
     if cp >= 65504 && cp <= 65510 { return true; }
-    if cp >= 127744 && cp <= 128591 { return true; }
-    if cp >= 129280 && cp <= 129535 { return true; }
-    if cp >= 129648 && cp <= 129791 { return true; }
+    // U+1F000..U+1FAFF contains the emoji and pictographic blocks used by
+    // terminals, including transport symbols and supplemental emoji.
+    if cp >= 126976 && cp <= 129791 { return true; }
     if cp >= 131072 && cp <= 262141 { return true; }
     return false;
 }
@@ -315,15 +318,27 @@ pub fn unicode_grapheme_next(text: &string, at: i64) -> i64 {
     if is_regional_indicator(first) && pos < size && is_regional_indicator(unicode_scalar(&raw, pos)) {
         return utf8_next_boundary(&raw, pos);
     }
+    var emoji_cluster = is_emoji_component(first);
     while pos < size {
         let cp = unicode_scalar(&raw, pos);
+        if cp == 65039 {
+            emoji_cluster = true;
+            pos = utf8_next_boundary(&raw, pos);
+            continue;
+        }
+        if cp == 8205 {
+            pos = utf8_next_boundary(&raw, pos);
+            if emoji_cluster && pos < size {
+                let next_cp = unicode_scalar(&raw, pos);
+                if is_emoji_component(next_cp) {
+                    pos = utf8_next_boundary(&raw, pos);
+                    continue;
+                }
+            }
+            continue;
+        }
         if unicode_zero_width(cp) {
             pos = utf8_next_boundary(&raw, pos);
-            if cp == 8205 && pos < size {
-                // A zero-width joiner binds the following code point into
-                // the same cluster: an emoji family is one glyph.
-                pos = utf8_next_boundary(&raw, pos);
-            }
             continue;
         }
         break;
@@ -346,6 +361,14 @@ pub fn unicode_grapheme_count(text: &string) -> i64 {
 
 fn is_regional_indicator(cp: i64) -> bool {
     return cp >= 127462 && cp <= 127487;
+}
+
+fn is_emoji_component(cp: i64) -> bool {
+    if cp >= 126976 && cp <= 129791 { return true; }
+    if cp >= 9728 && cp <= 10175 { return true; }
+    if cp == 169 || cp == 174 || cp == 8252 || cp == 8265 || cp == 8482 || cp == 8505 { return true; }
+    if cp == 8596 || cp == 8597 || cp == 8617 || cp == 8618 || cp == 8986 || cp == 8987 { return true; }
+    return false;
 }
 
 // Whether the cluster `[at, end)` carries the emoji presentation selector.
@@ -380,7 +403,8 @@ pub fn unicode_truncate_cols(text: &string, max_cols: i64) -> string {
 }
 
 /// Wrap `text` into lines of at most `max_cols` display columns without
-/// splitting a grapheme cluster or wide character.
+/// splitting a grapheme cluster or wide character. A single indivisible
+/// cluster wider than `max_cols` occupies one line by itself.
 #[stable]
 pub fn unicode_wrap_cols(text: &string, max_cols: i64) -> Vec[string] {
     var out_lines: Vec[string] = Vec[];

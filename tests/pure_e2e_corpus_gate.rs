@@ -3,9 +3,9 @@
 //! match byte-for-byte: stdout for a completed program, and stdout + the
 //! positioned stderr line + the exit status for a trap fixture.
 //!
-//! The floor is 245 of 245 accepted fixtures: the corpus is complete at this
-//! slice, so any drop is a regression. Emission failures are grouped by
-//! reason in the assertion message so the remaining gaps stay visible.
+//! Every `tests/run/*.ae` fixture must be accepted, emitted, compiled, and
+//! observed with the exact expected result. Failure reasons remain grouped for
+//! diagnosis, but any emit/compile/run failure is also a hard assertion.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -21,7 +21,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Fixtures the pipeline can emit, compile and run with matching output at
 /// this slice. Raise when coverage grows; never lower without a ledger entry.
-const PASS_FLOOR: usize = 245;
+const PASS_FLOOR: usize = 475;
 
 fn repo_path(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
@@ -62,7 +62,10 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
         .collect();
     paths.sort();
 
-    let config = EmitConfig { target: TargetSpec::host(), emit_main_wrapper: true };
+    let config = EmitConfig {
+        target: TargetSpec::host(),
+        emit_main_wrapper: true,
+    };
     let cc = std::env::var("CC").unwrap_or_else(|_| "gcc".to_owned());
     let dir = std::env::temp_dir().join(format!("ae_pure_corpus_gate_{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
@@ -79,24 +82,44 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
     };
 
     for path in &paths {
-        if ae_compiler::frontend::check_path(path).is_err() {
+        if let Err(err) = ae_compiler::frontend::check_path(path) {
+            failures.push(format!(
+                "{}: frontend rejected fixture: {err}",
+                path.display()
+            ));
             continue;
         }
+        let label = path
+            .strip_prefix(repo_path(""))
+            .unwrap_or(path)
+            .display()
+            .to_string();
         accepted += 1;
-        let label = path.strip_prefix(repo_path("")).unwrap_or(path).display().to_string();
         let c_source = match compile_path_pure_mir_to_c(path, &config) {
             Ok(source) => source,
             Err(err) => {
+                failures.push(format!("{label}: emit failed: {err}"));
                 note("EMIT", err);
                 continue;
             }
         };
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         let c_path = dir.join(format!("p{id}.c"));
-        let exe_path = dir.join(if cfg!(windows) { format!("p{id}.exe") } else { format!("p{id}") });
+        let exe_path = dir.join(if cfg!(windows) {
+            format!("p{id}.exe")
+        } else {
+            format!("p{id}")
+        });
         fs::write(&c_path, &c_source).expect("write generated C");
         let build = Command::new(&cc)
-            .args(["-std=c11", "-O0", &c_path.to_string_lossy(), "-o", &exe_path.to_string_lossy(), "-lm"])
+            .args([
+                "-std=c11",
+                "-O0",
+                &c_path.to_string_lossy(),
+                "-o",
+                &exe_path.to_string_lossy(),
+                "-lm",
+            ])
             .output()
             .expect("invoke host C compiler");
         if !build.status.success() {
@@ -105,10 +128,13 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
                 .find(|line| line.contains("error:"))
                 .unwrap_or("C compile failed")
                 .to_owned();
+            failures.push(format!("{label}: C compile failed: {first}"));
             note("CC", format!("{label}: {first}"));
             continue;
         }
-        let run = Command::new(&exe_path).output().expect("run generated binary");
+        let run = Command::new(&exe_path)
+            .output()
+            .expect("run generated binary");
         let expected = fs::read_to_string(path.with_extension("stdout")).unwrap_or_default();
         let expected = expected.replace("\r\n", "\n");
         let actual = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
@@ -134,6 +160,9 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
             {
                 passed += 1;
             } else {
+                failures.push(format!(
+                    "{label}: trap result mismatch (exit {code}, want {expected_exit})"
+                ));
                 note(
                     "RUN",
                     format!(
@@ -168,22 +197,26 @@ fn pure_mir_c11_pipeline_matches_fixture_output_body() {
         .join("\n");
 
     assert!(
-        failures.is_empty(),
-        "pure-MIR C output diverged for {} fixture(s):\n{}",
+        failures.is_empty() && passed == accepted && accepted == paths.len(),
+        "pure-MIR C gate failed: {passed}/{accepted} accepted fixtures matched, {} fixture(s) in corpus, \
+         {} recorded failure(s):\n{}\nRemaining emission reasons:\n{}",
+        paths.len(),
         failures.len(),
-        failures.join("\n")
+        failures.join("\n"),
+        summary
     );
     assert!(
         passed >= PASS_FLOOR,
-        "pure-MIR -> C11 end-to-end coverage dropped: {passed} of {accepted} accepted fixtures \
-         passed (floor {PASS_FLOOR}).\nRemaining emission reasons:\n{summary}"
+        "pure-MIR -> C11 coverage dropped below {PASS_FLOOR}: {passed}"
     );
     let _ = fs::remove_dir_all(&dir);
     println!("pure-MIR -> C11: {passed}/{accepted} fixtures emit, compile and match their stdout");
     if std::env::var("AE_PURE_GATE_VERBOSE").is_ok() {
         for (key, (count, example)) in &grouped {
-            println!("{count:3} {key}
-      e.g. {example}");
+            println!(
+                "{count:3} {key}
+      e.g. {example}"
+            );
         }
     }
 }

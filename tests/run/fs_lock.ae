@@ -9,11 +9,20 @@ fn main() {
     print(first.held());
     let blocked = try_lock_exclusive(path);
     print(blocked.held());
+    print(blocked.error_code() == -2);
+    print(blocked.error_text() == "lock is busy");
     print(first.release());
-    let again = try_lock_exclusive(path);
+    var again = try_lock_exclusive(path);
     print(again.held());
+    let _released_again = again.release();
     var r1 = try_lock_shared(path);
     print(r1.held());
+    var r2 = try_lock_shared(path);
+    print(r2.held());
+    let _rr2 = r2.release();
+    let _rr1 = r1.release();
+    var exclusive_again = try_lock_exclusive(path);
+    print(exclusive_again.held());
 
     let _cleanup = remove(path);
 }

@@ -1,0 +1,50 @@
+use "std/std/mcp_server.ae";
+use "std/std/json_rpc.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let tools = "[{\"name\":\"echo\"}]";
+    var server = mcp_server_new("ae-mcp", "1.0.0", tools, 4096);
+
+    var requests: Vec[string] = vec[];
+    push(requests, jsonrpc_request(1, "initialize", "{}"));
+    push(requests, jsonrpc_request_str_id("list-1", "tools/list", ""));
+    let replies = mcp_server_feed(&mut server, jsonrpc_batch(&requests) + "\n");
+    print(len(replies));
+    let batch_doc = json_parse(replies[0]);
+    print(jsonrpc_batch_validate(&batch_doc, batch_doc.root));
+    print(jsonrpc_id(&batch_doc, json_child(&batch_doc, batch_doc.root, 0)));
+    print(jsonrpc_id_text(&batch_doc, json_child(&batch_doc, batch_doc.root, 1)));
+
+    let quiet = mcp_server_feed(&mut server, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":");
+    print(len(quiet));
+    let tail = mcp_server_feed(&mut server, "3,\"method\":\"ping\"}\n");
+    print(len(tail));
+    let ping = json_parse(tail[0]);
+    print(jsonrpc_id(&ping, ping.root));
+
+    let outgoing = mcp_server_request(&mut server, "sampling/createMessage", "{}");
+    let outgoing_doc = json_parse(outgoing);
+    print(jsonrpc_id(&outgoing_doc, outgoing_doc.root));
+    print(mcp_server_pending_responses(&server));
+    let client_reply = mcp_server_feed(&mut server, jsonrpc_result_response(1, "{\"ok\":true}") + "\n");
+    print(len(client_reply));
+    print(mcp_server_pending_responses(&server));
+    let matched = json_parse(mcp_server_take_response(&mut server));
+    print(jsonrpc_id(&matched, matched.root));
+
+    let invalid = mcp_server_dispatch("{\"jsonrpc\":\"1.0\",\"id\":\"bad\",\"method\":\"ping\"}", "ae-mcp", "1.0.0", tools);
+    let invalid_doc = json_parse(invalid);
+    print(jsonrpc_error_code(&invalid_doc, invalid_doc.root));
+    print(jsonrpc_id_text(&invalid_doc, invalid_doc.root));
+    let malformed = mcp_server_dispatch("{", "ae-mcp", "1.0.0", tools);
+    print(contains(malformed, "\"id\":null"));
+
+    var session = mcp_server_new("ae-mcp", "1.0.0", tools, 64);
+    let overflow = "12345678901234567890123456789012345678901234567890123456789012345678901234567890\n{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"}\n";
+    let overflow_replies = mcp_server_feed(&mut session, overflow);
+    print(mcp_server_overflowed(&session));
+    print(len(overflow_replies));
+    let overflow_doc = json_parse(overflow_replies[0]);
+    print(jsonrpc_id(&overflow_doc, overflow_doc.root));
+}

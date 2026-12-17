@@ -24,6 +24,17 @@ fn main() {
         ReadResult::Ok(value) => { print(value); }
         ReadResult::Err(reason) => { print(reason); }
     }
+    let blocked_target = child(dir, "keep-dir");
+    let _made_target = mkdir(blocked_target);
+    match write_atomic(blocked_target, "must not replace a directory") {
+        StatusResult::Ok => { print(false); }
+        StatusResult::Err(_) => { print(is_dir(blocked_target)); }
+    }
+    match list(dir) {
+        DirResult::Ok(entries) => { print(len(entries) == 2); }
+        DirResult::Err(_) => { print(false); }
+    }
+    let _cleanup_dir_target = rmdir(blocked_target);
     let _cleanup_file = remove(path);
     let _cleanup_dir = rmdir(dir);
 }

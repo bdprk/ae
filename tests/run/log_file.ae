@@ -1,6 +1,7 @@
 use "../../std/std/log_file.ae";
 use "../../std/std/log.ae";
 use "../../std/std/fs.ae";
+use "../../std/core/json_value.ae";
 
 fn main() {
     let path = "log_file_test.log";
@@ -38,6 +39,51 @@ fn main() {
     let _d0 = remove(rot_path);
     let _d1 = remove(rot_1);
     let _d2 = remove(rot_2);
+    let _d_lock = remove(rot_path + ".lock");
+
+    let json_path = "log_file_json_test.log";
+    let _j0 = remove(json_path);
+    let _j1 = remove(slice(json_path, 0, len(json_path)) + ".1");
+    let _j2 = remove(slice(json_path, 0, len(json_path)) + ".2");
+    let _j_lock = remove(slice(json_path, 0, len(json_path)) + ".lock");
+    let fields = "{\"tool\":\"bash\",\"attempt\":2}";
+    let line = log_jsonl_format_at(1234567, LogLevel::Info, "agent", "line\nbreak", fields);
+    let doc = json_parse(line);
+    print(doc.ok);
+    print(json_number(&doc, json_member(&doc, doc.root, "ts_ms")) == 1234567.0);
+    print(json_text(&doc, json_member(&doc, doc.root, "level")) == "INFO");
+    print(json_text(&doc, json_member(&doc, doc.root, "target")) == "agent");
+    print(json_text(&doc, json_member(&doc, doc.root, "message")) == "line\nbreak");
+    let fields_node = json_member(&doc, doc.root, "fields");
+    print(json_text(&doc, json_member(&doc, fields_node, "tool")) == "bash");
+    match log_jsonl_write_rotated(json_path, 140, 2, LogLevel::Info, LogLevel::Info, "agent", "record", "{\"n\":1}") {
+        LogWriteResult::Ok => { print(true); }
+        LogWriteResult::Filtered => { print(false); }
+        LogWriteResult::TooLarge => { print(false); }
+        LogWriteResult::InvalidFields => { print(false); }
+        LogWriteResult::LockFailed => { print(false); }
+        LogWriteResult::RotateFailed => { print(false); }
+        LogWriteResult::WriteFailed => { print(false); }
+    }
+    let _second = log_jsonl_write_rotated(json_path, 140, 2, LogLevel::Info, LogLevel::Info, "agent", "record", "{\"n\":2}");
+    let _third = log_jsonl_write_rotated(json_path, 140, 2, LogLevel::Info, LogLevel::Info, "agent", "record", "{\"n\":3}");
+    print(exists(slice(json_path, 0, len(json_path)) + ".1")
+        && exists(slice(json_path, 0, len(json_path)) + ".2"));
+    match log_jsonl_write_rotated(json_path, 10, 2, LogLevel::Info, LogLevel::Info, "agent", "too large", "{}") {
+        LogWriteResult::TooLarge => { print(true); }
+        LogWriteResult::Ok => { print(false); }
+        LogWriteResult::Filtered => { print(false); }
+        LogWriteResult::InvalidFields => { print(false); }
+        LogWriteResult::LockFailed => { print(false); }
+        LogWriteResult::RotateFailed => { print(false); }
+        LogWriteResult::WriteFailed => { print(false); }
+    }
+    let _bad_fields = log_jsonl_write_rotated(json_path, 0, 0, LogLevel::Info, LogLevel::Info, "agent", "bad", "[]");
+    print(log_write_result_name(_bad_fields) == "invalid fields");
+    let _j_clean0 = remove(json_path);
+    let _j_clean1 = remove(slice(json_path, 0, len(json_path)) + ".1");
+    let _j_clean2 = remove(slice(json_path, 0, len(json_path)) + ".2");
+    let _j_clean_lock = remove(slice(json_path, 0, len(json_path)) + ".lock");
 
     let parsed_warn = log_level_parse("WARN", LogLevel::Info);
     print(log_enabled(parsed_warn, LogLevel::Info));

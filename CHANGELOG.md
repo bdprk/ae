@@ -11,41 +11,51 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   impl) across the pure, legacy, and interpreter backends, in addition to the
   built-in `string -> ErrorContext` conversion.
 - `std/std/term_event.ae` adds structured terminal events: normalized
-  CSI/SS3 keys with Ctrl/Alt/Shift flags, SGR mouse events, bracketed-paste
-  accumulation with inline marker splitting and a 1 MiB cap, resize polling,
-  and OSC 52 clipboard query/decoding.
+  CSI/SS3 keys (including F1–F24), Ctrl/Alt/Shift flags, SGR/X10 mouse
+  events, incremental UTF-8 and bracketed-paste parsing with inline marker
+  splitting and a 1 MiB cap, POSIX/Windows resize notifications, and robust
+  OSC 52 clipboard decoding. `term_key_stream_flush` resolves trailing
+  incomplete input after a read timeout.
 - `std/std/json_rpc.ae` adds `jsonrpc_request_str_id` and `jsonrpc_id_text`
-  to support string and numeric JSON-RPC 2.0 request/response identifiers.
+  for typed identifiers, plus a bounded `JsonRpcLineDecoder`, stateful
+  `JsonRpcInbox` routing and response constructors for numeric, string and
+  null ids.
 - `std/std/event_loop.ae` adds a unified non-blocking event loop multiplexing
-  timers, TCP sockets, child process stdout/stderr streams, handle removal
-  (`event_loop_remove_tcp`, `event_loop_remove_proc`), and a shared `Cancel`
-  token.
-- `std/std/mcp_server.ae` adds a local MCP stdio JSON-RPC 2.0 server
-  dispatcher (`mcp_server_dispatch`, `mcp_server_call_name`,
-  `mcp_server_tool_text_reply`) supporting `initialize`, `ping`, `tools/list`,
-  notifications, and numeric or string ids.
+  timers, TCP/TLS sockets and child process stdout/stderr streams with slot
+  reuse, removal, monotonic deadlines and a shared `Cancel` token.
+- `std/std/mcp_server.ae` adds a stateful MCP JSON-RPC 2.0 line session
+  supporting batches, `initialize`, `ping`, `tools/list`, notifications,
+  server-initiated requests and response matching for numeric or string ids.
 - `std/std/base64.ae` upgrades encoding to linear O(N) byte buffering and adds
   binary `base64_encode_bytes` and `base64_decode_bytes`.
 - `std/std/fs_link.ae` adds `is_symlink` alongside `read_link`, `real_path`,
   and `make_symlink`.
+- `std/std/fs_atomic.ae` serializes replacement by a cross-process target
+  lock, reserves a unique temporary directory, syncs completed data and no
+  longer deletes the destination as a failed-rename fallback. File writes and
+  appends now flush and sync before success; Windows replacement uses
+  write-through `MoveFileExW`.
 - `std/std/jsonl.ae` adds newline-delimited JSON session persistence helpers
   (`jsonl_append`, `jsonl_read_valid`, `jsonl_tail`, and atomic
   `jsonl_compact`).
 - `std/std/gitignore.ae` adds `gitignore_from_file` and `gitignore_walk_files`
-  for repository scanning with `.gitignore` filtering.
+  for repository scanning with file/directory distinctions, escaped markers,
+  negation, parent-exclusion semantics, anchoring, `**` and Windows path
+  normalization.
 - `std/std/term_screen.ae` adds a double-buffered differential terminal
   renderer (`term_screen_new`, `term_screen_set_line`,
   `term_screen_write_wrapped`, `term_screen_diff_ansi`, `term_screen_resize`)
   with grapheme-safe width clamping.
 - `std/core/unicode_width.ae` adds grapheme-safe `unicode_truncate_cols` and
-  `unicode_wrap_cols` for terminal layout and border alignment.
+  `unicode_wrap_cols` for terminal layout and border alignment, with
+  skin-tone modifiers, expanded emoji width and emoji-limited ZWJ clusters.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
-  that POSTs JSON-RPC requests, accepts JSON or `text/event-stream` replies,
-  carries `Mcp-Session-Id`, and covers initialize, `tools/list` and
-  `tools/call`.
-- `std/std/log_file.ae` adds file-backed structured logging with level
-  filtering, size-based log rotation (`log_file_rotate_if_needed`,
-  `log_file_write_rotated`), and one line appended per event.
+  with incremental POST and long-lived GET streams, JSON/SSE replies,
+  `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.
+- `std/std/log_file.ae` adds locked JSONL records with validated fields,
+  level filtering, size-based rotation and explicit
+  `Filtered`/`InvalidFields`/`TooLarge`/`LockFailed`/`RotateFailed`/
+  `WriteFailed` results.
 - `std/std/time.ae` adds `monotonic_millis`, backed by a monotonic runtime
   clock, for deadlines and cancellation budgets.
 - `proc_wait_read`, `Child.wait_stdout`/`wait_stderr`, and `proc_run_cancel`
@@ -54,7 +64,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   sessions use a monotonic timeout budget, and the cancellation variants return
   a `CancelWait`.
 - `std/std/fs_lock.ae` adds non-blocking `try_lock_shared` alongside
-  `lock_shared` and `try_lock_exclusive`.
+  `lock_shared` and `try_lock_exclusive`; runtime handles now carry
+  generations and distinguish open failure, contention and slot exhaustion.
 - `std/net/tls.ae` adds `TlsStream.is_open` and `TlsStream.wait_read_cancel`.
 - `examples/pi_coding_agent.ae` adds a runnable 7-tool Pi-class Coding Agent
   example (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`) combining
@@ -81,10 +92,22 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   linear in-place `+=` appends.
 - `std/std/io_cancel.ae` and `CancelWait` unify readiness waiting for process
   and TCP sources under `Ready`, `TimedOut`, `Cancelled` and `Closed`, with a
-  cancellation token observed in 50 ms slices and monotonic deadlines.
-- `AE_BACKTRACE=1` prints a native stack trace on both the pure C and legacy
-  C runtime failure paths, including worker-thread failures
-  (`backtrace_symbols_fd` on POSIX, `CaptureStackBackTrace` on Windows).
+  cancellation token observed in 50 ms slices and monotonic deadlines;
+  `io_wait_tls` and the event loop extend the same vocabulary to TLS and
+  timers.
+- The pure C runtime verifies TLS DNS/IP identities, restores terminal raw
+  mode on normal and signal exit, reports POSIX/Windows resize events, bounds
+  per-stream child output with backpressure, and implements POSIX process
+  groups plus Windows Job Object pipes and ConPTY. POSIX behavior is exercised
+  in the corpus; Windows process/PTY/terminal branches are cross-compiled and
+  still require native Windows runtime verification.
+- Channel `select` wakeups use a generation counter and condition variable,
+  while shared boxes and mutex handles use process-exit cleanup registries to
+  avoid leaked native objects and handle-identity double close.
+- `AE_BACKTRACE=1` prints a native stack trace on direct runtime failure paths
+  (`backtrace_symbols_fd` on POSIX, `RtlCaptureStackBackTrace` on Windows);
+  the pure C runtime also captures worker-thread failure frames before their
+  join reports the failure.
 - `std/std/plugin.ae` and the `plugin_open`/`plugin_call`/`plugin_close`
   builtins load native shared libraries, invoke an exported
   `const char *entry(const char *input)` function, copy the UTF-8 result into

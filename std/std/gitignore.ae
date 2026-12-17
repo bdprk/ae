@@ -1,22 +1,12 @@
 // std/std/gitignore.ae
-// .gitignore rule matching.
+// Repository `.gitignore` matching and file walking.
 //
-// The file is a list of patterns evaluated in order; the last matching rule
-// decides, and a `!` prefix re-includes. The supported forms are the ones a
-// repository actually uses:
-//
-//   name            any file or directory with that basename, at any depth
-//   dir/            a directory with that name; its contents match too
-//   /name           anchored at the repository root
-//   a/b             anchored, because it contains a slash
-//   *  ?  [a-z]     one path segment (the glob module's matcher)
-//   **              zero or more path segments
-//
-// A pattern matches a directory and therefore everything below it, which is
-// why a matching prefix is enough for a path. The trailing slash is recorded
-// but does not change the answer: a bare path carries no file type, so a
-// directory-only rule also matches a file of the same name. Blank lines and
-// `#` comments are skipped.
+// Parsing preserves escaped metacharacters, trailing-space quoting and leading
+// `\#`/`\!`, then matches path segments in rule order. Directory-only rules are
+// resolved against explicit path kinds by `gitignore_match_kind`; an ignored
+// ancestor cannot be re-included by a later negation. `gitignore_match` keeps
+// the legacy single-string shape by treating the leaf as a directory when its
+// kind is unknown.
 
 use "../core/glob.ae";
 use "./fs.ae";
@@ -38,46 +28,98 @@ pub fn gitignore_from_file(path: &string) -> Vec[GitignoreRule] {
     }
 }
 
-/// Walk files under `root` up to `max_depth`, filtering out paths matched by
-/// `rules` (relative to `root`).
+/// Walk files under `root` up to `max_depth`, pruning ignored directories and
+/// files using their actual kind. Returned paths are sorted.
 #[stable]
 pub fn gitignore_walk_files(root: &string, rules: &Vec[GitignoreRule], max_depth: i64) -> Vec[string] {
-    let all = walk_files(root, max_depth);
-    var kept: Vec[string] = Vec[];
-    var prefix = slice(root, 0, len(root));
-    if len(prefix) > 0 && !ends_with(prefix, "/") {
-        prefix += "/";
-    }
-    var i = 0;
-    while i < len(all) {
-        let full = all[i];
-        var rel = slice(full, 0, len(full));
-        if len(prefix) > 0 && starts_with(full, prefix) {
-            rel = slice(full, len(prefix), len(full));
-        }
-        if !gitignore_match(rules, rel) {
-            push(kept, slice(full, 0, len(full)));
-        }
-        i = i + 1;
-    }
-    return kept;
+    if max_depth <= 0 { return vec[]; }
+    var files = gi_walk(root, "", rules, max_depth);
+    sort(files);
+    return files;
 }
 
-/// Parse a .gitignore file body into matchable rules, in file order.
+fn gi_walk(dir: &string, rel_prefix: &string, rules: &Vec[GitignoreRule], remaining: i64) -> Vec[string] {
+    var files: Vec[string] = vec[];
+    match try_list_dir(dir) {
+        DirResult::Ok(names) => {
+            var i = 0;
+            while i < len(names) {
+                let name = names[i];
+                let full = path_join(dir, name);
+                var rel = slice(name, 0, len(name));
+                if len(rel_prefix) > 0 {
+                    rel = rel_prefix + "/" + name;
+                }
+                if path_is_dir(full) {
+                    if remaining > 1 && !gitignore_match_kind(rules, rel, true) {
+                        let nested = gi_walk(full, rel, rules, remaining - 1);
+                        var n = 0;
+                        while n < len(nested) {
+                            push(files, nested[n]);
+                            n = n + 1;
+                        }
+                    }
+                } else if !gitignore_match_kind(rules, rel, false) {
+                    push(files, full);
+                }
+                i = i + 1;
+            }
+        }
+        DirResult::Err(_) => {}
+    }
+    return files;
+}
+
+/// Parse a `.gitignore` file body into matchable rules, in file order.
 #[stable]
 pub fn gitignore_new(text: &string) -> Vec[GitignoreRule] {
     var rules: Vec[GitignoreRule] = vec[];
     let raw_lines = split(text, "\n");
     var i = 0;
     while i < len(raw_lines) {
-        let line = trim(raw_lines[i]);
-        if len(line) > 0 && !starts_with(line, "#") {
-            var pattern = slice(line, 0, len(line));
-            var negated = false;
-            if starts_with(pattern, "!") {
-                negated = true;
-                pattern = slice(pattern, 1, len(pattern));
+        let raw = raw_lines[i];
+        var end = len(raw);
+        if end > 0 && slice(raw, end - 1, end) == "\r" {
+            end = end - 1;
+        }
+        if end == 0 || slice(raw, 0, 1) == "#" {
+            i = i + 1;
+            continue;
+        }
+        var start = 0;
+        var negated = false;
+        if slice(raw, 0, 1) == "!" {
+            negated = true;
+            start = 1;
+        }
+        while end > start && slice(raw, end - 1, end) == " " {
+            var slashes = 0;
+            var j = end - 2;
+            while j >= start && slice(raw, j, j + 1) == "\\" {
+                slashes = slashes + 1;
+                j = j - 1;
             }
+            if slashes - (slashes / 2) * 2 == 1 { break; }
+            end = end - 1;
+        }
+        var pattern = "";
+        var j = start;
+        while j < end {
+            let ch = slice(raw, j, j + 1);
+            if ch == "\\" && j + 1 < end {
+                let escaped = slice(raw, j + 1, j + 2);
+                if escaped == "*" { pattern += "[*]"; }
+                else if escaped == "?" { pattern += "[?]"; }
+                else if escaped == "[" { pattern += "[[]"; }
+                else if escaped == "]" { pattern += "[]]"; }
+                else { pattern += escaped; }
+                j = j + 2;
+            } else {
+                pattern += ch;
+                j = j + 1;
+            }
+        }
+        if len(pattern) > 0 {
             var dir_only = false;
             if ends_with(pattern, "/") {
                 dir_only = true;
@@ -87,9 +129,7 @@ pub fn gitignore_new(text: &string) -> Vec[GitignoreRule] {
             if anchored {
                 pattern = slice(pattern, 1, len(pattern));
             }
-            if !anchored && contains(pattern, "/") {
-                anchored = true;
-            }
+            if contains(pattern, "/") { anchored = true; }
             if len(pattern) > 0 {
                 push(rules, GitignoreRule {
                     pattern: pattern,
@@ -104,23 +144,44 @@ pub fn gitignore_new(text: &string) -> Vec[GitignoreRule] {
     return rules;
 }
 
-/// Whether the relative path is ignored. The path uses `/` separators and is
-/// taken relative to the directory that owns the .gitignore file.
+/// Whether the relative path is ignored where its file/directory kind is not
+/// known. Use `gitignore_match_kind` when directory-only rules matter.
 #[stable]
 pub fn gitignore_match(rules: &Vec[GitignoreRule], path: &string) -> bool {
-    var normalized = slice(path, 0, len(path));
+    return gitignore_match_kind(rules, path, true);
+}
+
+/// Whether a relative file or directory path is ignored. A trailing `/` in
+/// `path` also marks it as a directory.
+#[stable]
+pub fn gitignore_match_kind(rules: &Vec[GitignoreRule], path: &string, is_dir: bool) -> bool {
+    var normalized = replace(slice(path, 0, len(path)), "\\", "/");
     while starts_with(normalized, "./") {
         normalized = slice(normalized, 2, len(normalized));
     }
+    while contains(normalized, "//") {
+        normalized = replace(normalized, "//", "/");
+    }
+    var kind_is_dir = is_dir;
     while ends_with(normalized, "/") {
+        kind_is_dir = true;
         normalized = slice(normalized, 0, len(normalized) - 1);
     }
     if len(normalized) == 0 { return false; }
     let segments = split(normalized, "/");
+    var prefix_len = 1;
+    while prefix_len < len(segments) {
+        if gi_decide(rules, &segments, prefix_len, true) { return true; }
+        prefix_len = prefix_len + 1;
+    }
+    return gi_decide(rules, &segments, len(segments), kind_is_dir);
+}
+
+fn gi_decide(rules: &Vec[GitignoreRule], segments: &Vec[string], limit: i64, is_dir: bool) -> bool {
     var ignored = false;
     var i = 0;
     while i < len(rules) {
-        if gitignore_rule_matches(rules, i, &segments) {
+        if gi_rule_matches(rules, i, segments, limit, is_dir) {
             ignored = !rules[i].negated;
         }
         i = i + 1;
@@ -128,37 +189,26 @@ pub fn gitignore_match(rules: &Vec[GitignoreRule], path: &string) -> bool {
     return ignored;
 }
 
-fn gitignore_rule_matches(rules: &Vec[GitignoreRule], index: i64, segments: &Vec[string]) -> bool {
-    let pattern = slice(rules[index].pattern, 0, len(rules[index].pattern));
-    let parts = split(pattern, "/");
-    if rules[index].anchored {
-        var limit = 1;
-        while limit <= len(segments) {
-            if match_prefix(&parts, 0, segments, 0, limit) { return true; }
-            limit = limit + 1;
+fn gi_rule_matches(rules: &Vec[GitignoreRule], index: i64, segments: &Vec[string], limit: i64, is_dir: bool) -> bool {
+    if rules[index].dir_only && !is_dir { return false; }
+    if !rules[index].anchored {
+        return glob_match(rules[index].pattern, segments[limit - 1]);
+    }
+    let parts = split(rules[index].pattern, "/");
+    return gi_match_parts(&parts, 0, segments, 0, limit);
+}
+
+fn gi_match_parts(parts: &Vec[string], pi: i64, segments: &Vec[string], si: i64, limit: i64) -> bool {
+    if pi >= len(parts) { return si == limit; }
+    if parts[pi] == "**" {
+        var next = si;
+        while next <= limit {
+            if gi_match_parts(parts, pi + 1, segments, next, limit) { return true; }
+            next = next + 1;
         }
         return false;
     }
-    var n = 1;
-    while n <= len(segments) {
-        if glob_match(pattern, segments[n - 1]) { return true; }
-        n = n + 1;
-    }
-    return false;
-}
-
-// Match `pat[pi..]` against the first `limit` segments of `path[si..]`. A
-// `**` segment consumes zero or more path segments; the other segments use
-// the glob matcher. Running out of pattern means the pattern matched a
-// prefix, which is a match: the rest of the path lives inside that directory.
-fn match_prefix(pat: &Vec[string], pi: i64, path: &Vec[string], si: i64, limit: i64) -> bool {
-    if pi >= len(pat) { return true; }
-    if pat[pi] == "**" {
-        if match_prefix(pat, pi + 1, path, si, limit) { return true; }
-        if si < limit { return match_prefix(pat, pi, path, si + 1, limit); }
-        return false;
-    }
     if si >= limit { return false; }
-    if !glob_match(pat[pi], path[si]) { return false; }
-    return match_prefix(pat, pi + 1, path, si + 1, limit);
+    if !glob_match(parts[pi], segments[si]) { return false; }
+    return gi_match_parts(parts, pi + 1, segments, si + 1, limit);
 }

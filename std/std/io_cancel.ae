@@ -4,6 +4,7 @@
 
 use "./proc.ae";
 use "../net/tcp.ae";
+use "../net/tls.ae";
 use "./sync/cancel.ae";
 
 #[stable]
@@ -14,4 +15,10 @@ pub fn io_wait_proc(handle: i64, which: i64, token: atomic, timeout_ms: i64) -> 
 #[stable]
 pub fn io_wait_tcp(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
     return tcp_wait_read_cancel(handle, token, timeout_ms);
+}
+
+/// Wait for TLS plaintext readiness through the same cancellation vocabulary.
+#[stable]
+pub fn io_wait_tls(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
+    return tls_wait_read_cancel(handle, token, timeout_ms);
 }

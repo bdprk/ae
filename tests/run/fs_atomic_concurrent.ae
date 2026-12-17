@@ -1,0 +1,79 @@
+use "std/std/fs.ae";
+use "std/std/fs_atomic.ae";
+
+fn main() {
+    let dir = ".ae-atomic-concurrent-" + to_string(now_ms());
+    let _made = mkdir(dir);
+    let path = child(dir, "shared.txt");
+    let t1 = spawn(|| -> string {
+        var i = 0;
+        var error = "";
+        while i < 30 {
+            match write_atomic(path, "writer-one-" + to_string(i)) {
+                StatusResult::Ok => {}
+                StatusResult::Err(reason) => { error = "" + reason; }
+            }
+            i = i + 1;
+        }
+        return error;
+    });
+    let t2 = spawn(|| -> string {
+        var i = 0;
+        var error = "";
+        while i < 30 {
+            match write_atomic(path, "writer-two-" + to_string(i)) {
+                StatusResult::Ok => {}
+                StatusResult::Err(reason) => { error = "" + reason; }
+            }
+            i = i + 1;
+        }
+        return error;
+    });
+    let t3 = spawn(|| -> string {
+        var i = 0;
+        var error = "";
+        while i < 30 {
+            match write_atomic(path, "writer-three-" + to_string(i)) {
+                StatusResult::Ok => {}
+                StatusResult::Err(reason) => { error = "" + reason; }
+            }
+            i = i + 1;
+        }
+        return error;
+    });
+    let t4 = spawn(|| -> string {
+        var i = 0;
+        var error = "";
+        while i < 30 {
+            match write_atomic(path, "writer-four-" + to_string(i)) {
+                StatusResult::Ok => {}
+                StatusResult::Err(reason) => { error = "" + reason; }
+            }
+            i = i + 1;
+        }
+        return error;
+    });
+    let r1 = wait(t1);
+    let r2 = wait(t2);
+    let r3 = wait(t3);
+    let r4 = wait(t4);
+    let all_ok = len(r1) == 0 && len(r2) == 0 && len(r3) == 0 && len(r4) == 0;
+    var complete = false;
+    match read_text(path) {
+        ReadResult::Ok(text) => {
+            complete = starts_with(text, "writer-") && contains(text, "-") && len(text) >= 12;
+        }
+        ReadResult::Err(_) => {}
+    }
+    var only_target = false;
+    match list(dir) {
+        DirResult::Ok(entries) => { only_target = len(entries) == 1; }
+        DirResult::Err(_) => {}
+    }
+    print(all_ok);
+    if !all_ok { print(r1 + "|" + r2 + "|" + r3 + "|" + r4); }
+    print(complete);
+    print(only_target);
+    let _rm_file = remove(path);
+    let _rm_dir = rmdir(dir);
+}

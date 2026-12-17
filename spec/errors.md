@@ -60,7 +60,7 @@ The two families whose success carries several values bind one read-only payload
 
 ## 5. Boundary Rules
 
-- One function propagates **one result shape**: the enclosing result must have the same `Ok` payload types. The error type must either match exactly or use the single `string -> ErrorContext` conversion: `Err(text)` becomes `ErrorContext { code: 0, message: text, context: <current function name> }` (an inherent impl method uses `Type::method`, a trait impl uses `Trait::method`). Other error-type differences, and crossing families such as `DirResult` from `try_list_dir` and `StatusResult` from `try_copy_file`, need a `match` at the boundary. [R:errors.propagation-boundary]
+- One function propagates **one result shape**: the enclosing result must have the same `Ok` payload types. The error type may match exactly, provide a compatible `TargetError::from(source_error) -> TargetError` inherent function or `From` trait implementation, or use the built-in `string -> ErrorContext` conversion: `Err(text)` becomes `ErrorContext { code: 0, message: text, context: <current function name> }` (an inherent impl method uses `Type::method`, a trait impl uses `Trait::method`). Crossing families such as `DirResult` from `try_list_dir` and `StatusResult` from `try_copy_file` need a conversion or a `match` at the boundary. [R:errors.propagation-boundary]
 - `?` cannot appear in `main` (nothing above it to return to); `main` also cannot be generic.
 - A bare `call();` statement **must** end with `?` to discard a propagatable result — there is no syntax for silently discarding return values otherwise.
 
@@ -79,5 +79,6 @@ The two families whose success carries several values bind one read-only payload
 | E9 | Only the used preset result enums appear in the generated C | Layout on demand (byte-size sanity) |
 | E10 | Allocation failure on the `Err` text path reports "out of memory" and exits | Terminal per `resource-model.md` §6 |
 | E11 | `Result[i64, string]` propagated by a function returning `Result[i64, ErrorContext]` | `Err` becomes `ErrorContext { code: 0, message: <text>, context: <function> }` |
+| E12 | `Result[i64, IoErr]` propagated by a function returning `Result[i64, AppErr]` with `AppErr::from(IoErr)` | Calls the converter and returns the resulting `AppErr` |
 
 See `examples/option_propagate.ae`, `examples/file_tidy.ae`, `tests/run/option_prelude.ae`, `tests/run/error_trait.ae`, `tests/run/result_error_chain.ae`, and the `ui` snapshots for the `?` rejections.
