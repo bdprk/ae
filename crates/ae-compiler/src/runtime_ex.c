@@ -4502,6 +4502,7 @@ static int64_t ae_proc_close(int64_t handle, size_t line, size_t column) {
 
 // unit: ae_legacy_proc_win_slots
 #ifdef _WIN32
+/* win32-header */
 typedef struct ae_legacy_proc_win_stream {
     void *fd;
     char *data;
@@ -4714,7 +4715,7 @@ static void ae_legacy_proc_win_release(ae_legacy_proc_win_slot *slot) { /* win32
     memset(slot, 0, sizeof *slot);
 }
 
-static wchar_t *ae_legacy_proc_win_command_line(ae_strview command) {
+static wchar_t *ae_legacy_proc_win_command_line(ae_strview command) { /* win32-header */
     const char *prefix = "cmd.exe /d /s /c \"";
     const size_t prefix_len = strlen(prefix);
     const size_t total = prefix_len + (size_t)command.len + 1u;
@@ -4729,6 +4730,7 @@ static wchar_t *ae_legacy_proc_win_command_line(ae_strview command) {
     return wide;
 }
 
+/* win32-header */
 typedef struct {
     STARTUPINFOW base;
     void *attribute_list;
@@ -5368,6 +5370,7 @@ static int64_t ae_legacy_tls_os_close(int64_t handle, size_t line, size_t column
 #endif
 
 #ifdef _WIN32
+/* win32-header */
 typedef struct ae_legacy_tls_slot {
     void *ssl;
     void *ctx;
