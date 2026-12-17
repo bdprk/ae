@@ -81,15 +81,16 @@ Measured by the gates above on the `tests/run` corpus:
   9/9 curated `tests/resolve` fixtures;
 - typechecker: 493/493 accepted programs keep their accept verdict, plus the
   curated positive and negative fixtures;
-- MIR + borrow checker: 490/493 accepted programs pass the stage (99.4%), and
+- MIR + borrow checker: 491/493 accepted programs pass the stage (99.6%), and
   the curated move/borrow fixtures keep their accept/reject verdicts;
 - the flagship `examples/pi_coding_agent.ae` passes the resolver, typechecker
   and MIR stages with no diagnostics;
 - codegen: the curated corpus builds and runs with identical output, and the
   stage-3 corpus emits bit-identical C11 across runs.
 
-The remaining MIR gaps are a moved-field case across a generic `&mut` call and
-raw pointer reborrows; the codegen stage still covers the documented core subset
+The remaining MIR gaps are one moved-field case after a generic `&mut` call and
+the raw-pointer rebinding case; the codegen stage still covers the documented
+core subset
 rather than structs, enums, vectors and traits.
 
 ## Scope Boundaries
