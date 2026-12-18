@@ -1,0 +1,70 @@
+use "std/std/term_record.ae";
+use "std/std/term_editor.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn esc_char() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn main() {
+    let dir = ".ae-term-record-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let path = child(dir, "rec.jsonl");
+
+    var rec = term_record_new();
+    print(term_record_input(&mut rec, "ab") == 1);
+    print(term_record_input(&mut rec, "\r") == 2);
+    print(term_record_input(&mut rec, "cd") == 3);
+    print(term_record_input(&mut rec, esc_char() + "[D") == 4);
+    print(term_record_input(&mut rec, "X") == 5);
+    print(term_record_input(&mut rec, esc_char() + "[200~YZ" + esc_char() + "[201~") == 6);
+    print(term_record_resize(&mut rec, 80, 24) == 7);
+    print(term_record_frame(&mut rec, "frame-1") == 8);
+    print(term_record_count(&rec) == 8);
+    print(term_record_resize_count(&rec) == 1);
+    print(term_record_last_cols(&rec) == 80);
+    print(term_record_last_rows(&rec) == 24);
+
+    let inputs = term_record_inputs(&rec);
+    print(len(inputs) == 6);
+    print(inputs[0] == "ab");
+    print(inputs[3] == esc_char() + "[D");
+    let frames = term_record_frames(&rec);
+    print(len(frames) == 1);
+    print(frames[0] == "frame-1");
+
+    print(term_record_save(path, &rec));
+    let loaded = term_record_load(path);
+    print(term_record_count(&loaded) == 8);
+    print(term_record_last_cols(&loaded) == 80);
+    print(len(term_record_inputs(&loaded)) == 6);
+    let loaded_frames = term_record_frames(&loaded);
+    print(loaded_frames[0] == "frame-1");
+
+    let editor = term_record_replay_editor(&loaded);
+    print(term_editor_text(&editor) == "ab\ncXYZd");
+    print(term_editor_row_count(&editor) == 2);
+    print(term_editor_cursor_row(&editor) == 1);
+    print(term_editor_cursor_col(&editor) == 4);
+    print(term_record_replay_plain(&loaded, 10, 2) == "ab\ncXYZd");
+
+    let jsonl = term_record_to_jsonl(&loaded);
+    let rows = lines(jsonl);
+    print(len(rows) == 8);
+    let doc = json_parse(rows[0]);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "input");
+    print(json_text(&doc, json_member(&doc, doc.root, "data")) == "ab");
+
+    let _corrupt = write_text(path, "not json\n");
+    let empty = term_record_load(path);
+    print(term_record_count(&empty) == 0);
+
+    let _rm = remove(path);
+    let _rd = rmdir(dir);
+    print("TERM_RECORD_OK");
+}
