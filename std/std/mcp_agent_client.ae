@@ -1,0 +1,204 @@
+// std/std/mcp_agent_client.ae
+// Stateful MCP Streamable HTTP agent state. A caller owns an `McpHttpClient`
+// transport beside this state; the helpers track the initialize handshake,
+// cache discovered tools, render OpenAI schemas and parse `tools/call` text
+// results.
+
+use "./mcp_http.ae";
+use "./mcp_tools.ae";
+use "./sync/cancel.ae";
+use "../core/json_value.ae";
+
+pub struct McpAgentClient {
+    tools: Vec[McpTool],
+    initialized: bool,
+    error: string,
+}
+
+/// Create an empty agent state paired with an externally owned
+/// `McpHttpClient`.
+#[stable]
+pub fn mcp_agent_client_new() -> McpAgentClient {
+    return McpAgentClient {
+        tools: vec[],
+        initialized: false,
+        error: "",
+    };
+}
+
+/// Override the MCP protocol version used by `initialize`.
+#[stable]
+pub fn mcp_agent_set_protocol_version(http: &mut McpHttpClient, version: &string) -> () {
+    mcp_http_set_protocol_version(http, version);
+}
+
+/// Perform the MCP `initialize` handshake and send `notifications/initialized`.
+#[stable]
+pub fn mcp_agent_initialize(
+http: &mut McpHttpClient,
+client: &mut McpAgentClient,
+client_name: &string,
+client_version: &string,
+token: atomic,
+timeout_ms: i64
+) -> bool {
+    client.error = "";
+    let params = "{\"protocolVersion\":" + json_quote(http.protocol_version)
+    + ",\"capabilities\":{},\"clientInfo\":{\"name\":" + json_quote(client_name)
+    + ",\"version\":" + json_quote(client_version) + "}}";
+    let reply = mcp_http_send_cancel_timeout(http, "initialize", params, token, timeout_ms);
+    if !mcp_http_reply_ok(&reply) {
+        client.error = mcp_http_reply_error(&reply);
+        if len(client.error) == 0 { client.error = "initialize HTTP " + to_string(mcp_http_reply_status(&reply)); }
+        return false;
+    }
+    let text = mcp_http_reply_text(&reply);
+    let doc = json_parse(text);
+    if !doc.ok {
+        client.error = "invalid initialize JSON";
+        return false;
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        client.error = jsonrpc_error_message(&doc, doc.root);
+        return false;
+    }
+    if jsonrpc_result_node(&doc, doc.root) < 0 {
+        client.error = "initialize response has no result";
+        return false;
+    }
+    let _ack = mcp_http_notify(http, "notifications/initialized", "");
+    client.initialized = true;
+    return true;
+}
+
+/// Request and cache `tools/list`. Returns the tool count or `-1` on error.
+#[stable]
+pub fn mcp_agent_refresh_tools(
+http: &mut McpHttpClient,
+client: &mut McpAgentClient,
+token: atomic,
+timeout_ms: i64
+) -> i64 {
+    client.error = "";
+    let reply = mcp_http_send_cancel_timeout(http, "tools/list", "{}", token, timeout_ms);
+    if !mcp_http_reply_ok(&reply) {
+        client.error = mcp_http_reply_error(&reply);
+        if len(client.error) == 0 { client.error = "tools/list HTTP " + to_string(mcp_http_reply_status(&reply)); }
+        return -1;
+    }
+    let text = mcp_http_reply_text(&reply);
+    let doc = json_parse(text);
+    if !doc.ok {
+        client.error = "invalid tools/list JSON";
+        return -1;
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        client.error = jsonrpc_error_message(&doc, doc.root);
+        return -1;
+    }
+    let result = jsonrpc_result_node(&doc, doc.root);
+    if result < 0 || json_member(&doc, result, "tools") < 0 {
+        client.error = "tools/list response has no tools array";
+        return -1;
+    }
+    client.tools = mcp_tools_parse_list(text);
+    return len(client.tools);
+}
+
+/// Call a remote MCP tool and parse its text content and error flag.
+#[stable]
+pub fn mcp_agent_call(
+http: &mut McpHttpClient,
+client: &mut McpAgentClient,
+name: &string,
+arguments_json: &string,
+token: atomic,
+timeout_ms: i64
+) -> McpToolCallResult {
+    client.error = "";
+    if !client.initialized {
+        return mcp_tool_call_error_result("client is not initialized");
+    }
+    let params = mcp_tool_call_params(name, arguments_json);
+    let reply = mcp_http_send_cancel_timeout(http, "tools/call", params, token, timeout_ms);
+    if !mcp_http_reply_ok(&reply) {
+        var message = mcp_http_reply_error(&reply);
+        if len(message) == 0 { message = "tools/call HTTP " + to_string(mcp_http_reply_status(&reply)); }
+        client.error = slice(message, 0, len(message));
+        return mcp_tool_call_error_result(message);
+    }
+    let text = mcp_http_reply_text(&reply);
+    let result = mcp_tool_call_result(text);
+    if len(result.error) > 0 { client.error = slice(result.error, 0, len(result.error)); }
+    return result;
+}
+
+/// Whether the initialize handshake completed.
+#[stable]
+pub fn mcp_agent_initialized(client: &McpAgentClient) -> bool {
+    return client.initialized;
+}
+
+/// MCP session identifier assigned by the server.
+#[stable]
+pub fn mcp_agent_session_id(http: &McpHttpClient) -> string {
+    return mcp_http_session(http);
+}
+
+/// Last client-side protocol or transport error, empty after success.
+#[stable]
+pub fn mcp_agent_error(client: &McpAgentClient) -> string {
+    return slice(client.error, 0, len(client.error));
+}
+
+/// Number of cached tools discovered by `mcp_agent_refresh_tools`.
+#[stable]
+pub fn mcp_agent_tool_count(client: &McpAgentClient) -> i64 {
+    return len(client.tools);
+}
+
+/// Copy the cached tools in discovery order.
+#[stable]
+pub fn mcp_agent_tools(client: &McpAgentClient) -> Vec[McpTool] {
+    var out: Vec[McpTool] = vec[];
+    var i = 0;
+    while i < len(client.tools) {
+        push(out, McpTool {
+            name: slice(client.tools[i].name, 0, len(client.tools[i].name)),
+            description: slice(client.tools[i].description, 0, len(client.tools[i].description)),
+            input_schema: slice(client.tools[i].input_schema, 0, len(client.tools[i].input_schema)),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Index of a cached tool by name, or `-1`.
+#[stable]
+pub fn mcp_agent_find_tool(client: &McpAgentClient, name: &string) -> i64 {
+    return mcp_tools_find(&client.tools, name);
+}
+
+/// Cache contents rendered as an OpenAI Chat `tools[]` array.
+#[stable]
+pub fn mcp_agent_openai_tools(client: &McpAgentClient) -> string {
+    return mcp_tools_to_openai(&client.tools);
+}
+
+/// Cache contents rendered as an MCP `tools[]` array.
+#[stable]
+pub fn mcp_agent_mcp_tools(client: &McpAgentClient) -> string {
+    return mcp_tools_to_mcp(&client.tools);
+}
+
+/// Last SSE event id observed by the HTTP transport.
+#[stable]
+pub fn mcp_agent_last_event_id(http: &McpHttpClient) -> string {
+    return mcp_http_last_event_id(http);
+}
+
+/// Update the event id sent as `Last-Event-ID` on later requests.
+#[stable]
+pub fn mcp_agent_set_last_event_id(http: &mut McpHttpClient, id: &string) -> () {
+    mcp_http_set_last_event_id(http, id);
+}

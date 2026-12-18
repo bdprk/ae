@@ -1,0 +1,140 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/mcp_agent_client.ae";
+use "std/std/sync/cancel.ae";
+use "std/core/json_value.ae";
+
+fn send_json(conn: &mut TcpStream, extra_headers: &string, body: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra_headers
+    + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+    conn.close();
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var all_ok = true;
+
+        var init_conn = tcp_accept_one(&listener);
+        let init_req = read_request(&init_conn);
+        let init_ok = init_req.method == "POST"
+        && request_header(&init_req, "Authorization") == "Bearer mcp-token"
+        && contains(init_req.body, "\"method\":\"initialize\"");
+        if !init_ok { all_ok = false; }
+        send_json(
+        &mut init_conn,
+        "Mcp-Session-Id: sess-42\r\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"mock\",\"version\":\"1\"}}}"
+        );
+
+        var notify_conn = tcp_accept_one(&listener);
+        let notify_req = read_request(&notify_conn);
+        let notify_ok = contains(notify_req.body, "notifications/initialized")
+        && request_header(&notify_req, "Mcp-Session-Id") == "sess-42";
+        if !notify_ok { all_ok = false; }
+        let _notify = notify_conn.send("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        notify_conn.close();
+
+        var list_conn = tcp_accept_one(&listener);
+        let list_req = read_request(&list_conn);
+        let list_ok = request_header(&list_req, "Mcp-Session-Id") == "sess-42"
+        && contains(list_req.body, "tools/list");
+        if !list_ok { all_ok = false; }
+        send_json(
+        &mut list_conn,
+        "",
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"add\",\"description\":\"Add numbers\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"integer\"},\"b\":{\"type\":\"integer\"}}}},{\"name\":\"echo\",\"description\":\"Echo text\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]}}"
+        );
+
+        var add_conn = tcp_accept_one(&listener);
+        let add_req = read_request(&add_conn);
+        let add_ok = contains(add_req.body, "\"name\":\"add\"")
+        && contains(add_req.body, "\"arguments\":{\"a\":2,\"b\":3}");
+        if !add_ok { all_ok = false; }
+        send_json(
+        &mut add_conn,
+        "",
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"5\"}],\"isError\":false}}"
+        );
+
+        var fail_conn = tcp_accept_one(&listener);
+        let fail_req = read_request(&fail_conn);
+        let _fail_seen = fail_req.body;
+        send_json(
+        &mut fail_conn,
+        "",
+        "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"tool failed\"}],\"isError\":true}}"
+        );
+
+        var missing_conn = tcp_accept_one(&listener);
+        let missing_req = read_request(&missing_conn);
+        let _missing_seen = missing_req.body;
+        send_json(
+        &mut missing_conn,
+        "",
+        "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32601,\"message\":\"unknown tool\"}}"
+        );
+
+        if all_ok { return 1; }
+        return 0;
+    });
+
+    let tok = cancel_new();
+    var http = mcp_http_new("127.0.0.1", port, false, "/mcp", "Bearer mcp-token");
+    var client = mcp_agent_client_new();
+    print(!mcp_agent_initialized(&client));
+    print(mcp_agent_initialize(&mut http, &mut client, "ae-agent", "1.0", tok, 3000));
+    print(mcp_agent_initialized(&client));
+    print(mcp_agent_session_id(&http) == "sess-42");
+    print(mcp_agent_error(&client) == "");
+    print(mcp_agent_refresh_tools(&mut http, &mut client, tok, 3000) == 2);
+    print(mcp_agent_tool_count(&client) == 2);
+    print(mcp_agent_find_tool(&client, "add") == 0);
+    print(mcp_agent_find_tool(&client, "echo") == 1);
+
+    let cached = mcp_agent_tools(&client);
+    print(cached[0].name == "add");
+
+    let openai = mcp_agent_openai_tools(&client);
+    let openai_doc = json_parse(openai);
+    print(openai_doc.ok);
+    print(json_count(&openai_doc, openai_doc.root) == 2);
+    let first = json_child(&openai_doc, openai_doc.root, 0);
+    let first_fn = json_member(&openai_doc, first, "function");
+    print(json_text(&openai_doc, json_member(&openai_doc, first_fn, "name")) == "add");
+
+    let mcp_tools = mcp_agent_mcp_tools(&client);
+    let mcp_doc = json_parse(mcp_tools);
+    print(mcp_doc.ok);
+    print(json_count(&mcp_doc, mcp_doc.root) == 2);
+
+    let added = mcp_agent_call(&mut http, &mut client, "add", "{\"a\":2,\"b\":3}", tok, 3000);
+    print(mcp_tool_call_ok(&added));
+    print(mcp_tool_call_text(&added) == "5");
+    print(!mcp_tool_call_is_error(&added));
+
+    let failed = mcp_agent_call(&mut http, &mut client, "fail", "{}", tok, 3000);
+    print(!mcp_tool_call_ok(&failed));
+    print(mcp_tool_call_is_error(&failed));
+    print(mcp_tool_call_text(&failed) == "tool failed");
+
+    let missing = mcp_agent_call(&mut http, &mut client, "missing", "{}", tok, 3000);
+    print(!mcp_tool_call_ok(&missing));
+    print(mcp_tool_call_error(&missing) == "unknown tool");
+    print(mcp_tool_call_text(&missing) == "");
+    print(mcp_agent_error(&client) == "unknown tool");
+    print(wait(server) == 1);
+
+    var fresh_http = mcp_http_new("127.0.0.1", port, false, "/mcp", "");
+    var fresh = mcp_agent_client_new();
+    let blocked = mcp_agent_call(&mut fresh_http, &mut fresh, "add", "{}", tok, 100);
+    print(!mcp_tool_call_ok(&blocked));
+    print(mcp_tool_call_error(&blocked) == "client is not initialized");
+    print(mcp_agent_last_event_id(&fresh_http) == "");
+    mcp_agent_set_last_event_id(&mut fresh_http, "evt-1");
+    print(mcp_agent_last_event_id(&fresh_http) == "evt-1");
+
+    print("MCP_AGENT_CLIENT_OK");
+}

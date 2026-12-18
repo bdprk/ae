@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/mcp_agent_client.ae` tracks MCP Streamable HTTP initialization,
+  caches discovered `tools/list` descriptors, renders OpenAI/MCP tool arrays
+  and parses `tools/call` text and error results with cancellation/deadlines.
 - Native plugin ABI v2 adds `ae_plugin_manifest` (exposed through
   `Plugin::manifest()`, with `{"abi":1|2}` synthesized for older plugins) and
   an `ae_plugin_call_v2` dispatcher whose non-zero status is surfaced as a
