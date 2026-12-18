@@ -5,6 +5,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_auth.ae` adds `agent_auth_force_refresh` for explicit
+  refresh-token rotation even while the access token still looks valid.
+- `std/std/provider.ae` adds `provider_http_reopen_credential` to resend the
+  original target and payload with a replacement credential.
+- `std/std/agent_provider.ae` refreshes stored OAuth credentials and reopens a
+  failed provider session with the new bearer token, retaining the original
+  session when refresh fails.
 - `std/std/term_record.ae` records terminal input chunks, resize events and
   rendered frames as JSONL, loads them back skipping malformed lines, and
   replays inputs through the shared `KeyStream` and `TuiEditor` for
