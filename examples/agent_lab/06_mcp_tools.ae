@@ -1,0 +1,177 @@
+// examples/agent_lab/06_mcp_tools.ae
+// Lab 6: MCP tools inside the agent loop.
+//
+// MCP exposes remote tools as JSON-RPC over HTTP. This lab runs a loopback
+// MCP server, performs the initialize handshake, discovers `tools/list`,
+// calls a tool directly, then wraps the same tool in `AgentTool` so the
+// model-facing registry can dispatch it.
+//
+//   ae run examples/agent_lab/06_mcp_tools.ae
+//
+// Expected: LAB06_OK.
+
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/mcp_agent_client.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/sync/cancel.ae";
+use "std/core/json_value.ae";
+use "std/std/text_stats.ae";
+
+fn respond_json(conn: &TcpStream, body: &string, extra: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra
+        + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+}
+
+fn respond_empty(conn: &TcpStream) -> () {
+    let _sent = conn.send("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+}
+
+fn lab_jsonrpc_id(body: &string) -> i64 {
+    let doc = json_parse(slice(body, 0, len(body)));
+    if !doc.ok { return 1; }
+    let node = json_member(&doc, doc.root, "id");
+    if node < 0 || json_kind(&doc, node) != 2 { return 1; }
+    match parse_int(json_number_text(&doc, node)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 1; }
+    }
+}
+
+fn lab_request_text(body: &string) -> string {
+    let doc = json_parse(slice(body, 0, len(body)));
+    if !doc.ok { return ""; }
+    let params = json_member(&doc, doc.root, "params");
+    if params < 0 { return ""; }
+    let args_node = json_member(&doc, params, "arguments");
+    if args_node < 0 || json_kind(&doc, args_node) != 5 { return ""; }
+    let text = json_member(&doc, args_node, "text");
+    if text < 0 || json_kind(&doc, text) != 3 { return ""; }
+    return json_text(&doc, text);
+}
+
+fn serve_request(conn: &TcpStream) -> string {
+    let req = read_request(conn);
+    let body = slice(req.body, 0, len(req.body));
+    if contains(body, "\"method\":\"initialize\"") {
+        let id = lab_jsonrpc_id(body);
+        let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
+            + ",\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lab-mcp\",\"version\":\"1\"}}}";
+        respond_json(conn, reply, "Mcp-Session-Id: lab-session\r\n");
+        return "initialize";
+    }
+    if contains(body, "notifications/initialized") {
+        respond_empty(conn);
+        return "notify";
+    }
+    if contains(body, "\"method\":\"tools/list\"") {
+        let id = lab_jsonrpc_id(body);
+        let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
+            + ",\"result\":{\"tools\":[{\"name\":\"word_count\",\"description\":\"Counts words in text\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}]}}";
+        respond_json(conn, reply, "");
+        return "list";
+    }
+    if contains(body, "\"method\":\"tools/call\"") {
+        let id = lab_jsonrpc_id(body);
+        let text = lab_request_text(body);
+        let count = count_words("" + text);
+        let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
+            + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"words=" + to_string(count) + "\"}],\"isError\":false}}";
+        respond_json(conn, reply, "");
+        return "call";
+    }
+    respond_json(conn, "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"unknown method\"}}", "");
+    return "unknown";
+}
+
+// The model-facing adapter. `AgentTool::agent_tool_call` borrows `&self`, so
+// the adapter owns no live session: each call opens a short MCP session,
+// initializes it, invokes the tool and closes. A long-lived session belongs in
+// the caller's loop, not inside a tool object.
+struct McpWordCountTool {
+    host: string,
+    port: i64,
+    target: string,
+}
+
+impl AgentTool for McpWordCountTool {
+    fn agent_tool_name(&self) -> string { return "word_count"; }
+    fn agent_tool_description(&self) -> string { return "Counts words through an MCP server."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let text = arg_string(&doc, "text");
+        var http = mcp_http_new(self.host, self.port, false, self.target, "Bearer lab-token");
+        var client = mcp_agent_client_new();
+        let token = cancel_new();
+        if !mcp_agent_initialize(&mut http, &mut client, "lab-agent", "1.0", token, 3000) {
+            return "error: " + mcp_agent_error(&client);
+        }
+        let result = mcp_agent_call(&mut http, &mut client, "word_count", "{\"text\":" + json_quote(text) + "}", token, 3000);
+        if !mcp_tool_call_ok(&result) { return "error: " + mcp_tool_call_error(&result); }
+        return mcp_tool_call_text(&result);
+    }
+}
+
+fn arg_string(doc: &JsonDoc, key: &string) -> string {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 || json_kind(doc, node) != 3 { return ""; }
+    return json_text(doc, node);
+}
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var served = 0;
+        var calls = 0;
+        while served < 7 {
+            var conn = tcp_accept_one(&listener);
+            let kind = serve_request(&conn);
+            if kind == "call" { calls = calls + 1; }
+            served = served + 1;
+        }
+        return calls;
+    });
+
+    let token = cancel_new();
+    var http = mcp_http_new("127.0.0.1", port, false, "/mcp", "Bearer lab-token");
+    var client = mcp_agent_client_new();
+    assert_true(mcp_agent_initialize(&mut http, &mut client, "lab-agent", "1.0", token, 3000), "mcp initialize");
+    assert_true(mcp_agent_initialized(&client), "client initialized");
+    assert_true(mcp_agent_session_id(&http) == "lab-session", "session id captured");
+    assert_true(mcp_agent_refresh_tools(&mut http, &mut client, token, 3000) == 1, "one tool discovered");
+    print("MCP_TOOLS=" + mcp_agent_openai_tools(&client));
+
+    let direct = mcp_agent_call(&mut http, &mut client, "word_count", "{\"text\":\"two words\"}", token, 3000);
+    assert_true(mcp_tool_call_ok(&direct), "direct call ok");
+    assert_true(mcp_tool_call_text(&direct) == "words=2", "direct call result");
+    print("DIRECT=" + mcp_tool_call_text(&direct));
+
+    var registry = agent_registry_new();
+    let added = agent_registry_add(&mut registry, McpWordCountTool {
+        host: "127.0.0.1",
+        port: port,
+        target: "/mcp",
+    } as dyn AgentTool);
+    assert_true(added, "mcp tool registers as an AgentTool");
+    let bridged = agent_registry_call_checked(&registry, "word_count", "{\"text\":\"one two three\"}");
+    assert_true(agent_tool_output_ok_flag(&bridged), "bridged call ok");
+    assert_true(agent_tool_output_text(&bridged) == "words=3", "bridged call result");
+    print("BRIDGED=" + agent_tool_output_text(&bridged));
+
+    let calls = wait(server);
+    assert_true(calls == 2, "server saw two tools/call requests");
+    print("LAB06_OK");
+}

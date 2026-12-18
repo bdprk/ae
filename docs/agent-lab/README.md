@@ -46,7 +46,7 @@ $env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
 ae run
 ```
 
-## 五个 Lab
+## 六个 Lab
 
 | Lab | 主题 | 产出 | 验收标记 |
 |---|---|---|---|
@@ -55,6 +55,7 @@ ae run
 | [03_agent_loop.ae](../../examples/agent_lab/03_agent_loop.ae) | 多轮工具循环 | 本地 mock 模型驱动一次真实的工具调用与回填 | `LAB03_OK` |
 | [04_connect_provider.ae](../../examples/agent_lab/04_connect_provider.ae) | 真实 Provider | 通过 HTTPS 调用任意 OpenAI 兼容端点 | `LAB04_OK` / `LAB04_SKIP` |
 | [05_coding_agent.ae](../../examples/agent_lab/05_coding_agent.ae) | 编码 Agent | 带审批、会话、成本、上下文压缩的完整 Agent | `AGENT_DONE turn=… tools=…` |
+| [06_mcp_tools.ae](../../examples/agent_lab/06_mcp_tools.ae) | MCP 工具 | 握手、发现、调用，并把远程工具包装成 `AgentTool` | `LAB06_OK` |
 
 运行：
 
@@ -64,6 +65,7 @@ $AE run examples/agent_lab/02_provider_stream.ae
 $AE run examples/agent_lab/03_agent_loop.ae
 $AE run examples/agent_lab/04_connect_provider.ae
 $AE run examples/agent_lab/05_coding_agent.ae -- "read note.txt and summarize"
+$AE run examples/agent_lab/06_mcp_tools.ae
 ```
 
 Lab 04 与 05 在没有 `AE_API_KEY` 时打印 `LAB04_SKIP` / `LAB05_SKIP` 并退出 0，离线环境也能完成语法与结构学习。
@@ -216,6 +218,21 @@ AGENT_DONE turns=... tools=...
 `provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
 
 语言层的常见坑见 [language-notes.md](language-notes.md)。
+
+## 第六章：MCP 工具
+
+MCP 把远程工具暴露成 JSON-RPC 方法。一次会话的顺序固定：
+
+1. `initialize`：交换协议版本与能力，服务端返回 `Mcp-Session-Id`。
+2. `notifications/initialized`：客户端确认。
+3. `tools/list`：拿到工具名、描述与 `inputSchema`。
+4. `tools/call`：传 `name` 与 `arguments`，读 `content[].text` 与 `isError`。
+
+`mcp_agent_client.ae` 把这四步收成 `mcp_agent_initialize`、`mcp_agent_refresh_tools`、`mcp_agent_call`。`mcp_agent_openai_tools` 直接产出模型可用的 `tools[]` 数组。
+
+把 MCP 工具接进 `AgentToolRegistry` 需要一个适配器。`AgentTool::agent_tool_call` 的接收者是 `&self`，适配器不能持有需要 `&mut` 的会话状态。Lab 06 的写法是每次调用开一个短会话：初始化、调用、结束。长连接会话应放在调用方的循环里，由调用方负责重连与 `Last-Event-ID` 续传。
+
+MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对象，两者可以原样对接。
 
 ## 项目模板
 
