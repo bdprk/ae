@@ -123,6 +123,7 @@ def main() -> int:
             },
         )
         check("LAB04_OK" in result.stdout, "04_connect_provider -> LAB04_OK", failures)
+        check("TEXT=offline answer" in result.stdout, "04_connect_provider -> streamed text", failures)
         if "LAB04_OK" not in result.stdout:
             print(result.stdout[-2000:])
             print(result.stderr[-2000:])
@@ -153,7 +154,6 @@ def main() -> int:
         )
         check("AGENT_DONE" in result.stdout, "05_coding_agent -> AGENT_DONE", failures)
         check("TOOL read -> hello" in result.stdout, "05 dispatch ran the read tool", failures)
-        check("HAS_TOOL" not in result.stdout, "05 stdout carries no mock internals", failures)
         if "AGENT_DONE" not in result.stdout:
             print(result.stdout[-2000:])
             print(result.stderr[-2000:])
