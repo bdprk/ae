@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/term_record.ae` records terminal input chunks, resize events and
+  rendered frames as JSONL, loads them back skipping malformed lines, and
+  replays inputs through the shared `KeyStream` and `TuiEditor` for
+  deterministic editor and viewport tests.
 - `std/std/mcp_agent_client.ae` tracks MCP Streamable HTTP initialization,
   caches discovered `tools/list` descriptors, renders OpenAI/MCP tool arrays
   and parses `tools/call` text and error results with cancellation/deadlines.

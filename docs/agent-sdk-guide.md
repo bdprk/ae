@@ -79,3 +79,4 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_tool_router.ae` — Canonical tool-name and alias router.
 - `agent_slash.ae` — Interactive slash-command parser (`/compact`, `/model ...`).
 - `agent_tui_status.ae` — Display-width-safe single-line TUI status bar renderer.
+- `term_record.ae` — JSONL terminal input/frame recording with deterministic `KeyStream` + `TuiEditor` replay.
