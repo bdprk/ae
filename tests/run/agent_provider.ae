@@ -1,0 +1,154 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/agent_auth.ae";
+use "std/std/agent_provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/oauth.ae";
+use "std/std/oauth_store.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+use "std/std/fs.ae";
+
+fn reply_http(conn: &mut TcpStream, status: &string, headers: &string, body: &string) -> () {
+    let head = status + "\r\n" + headers + "Content-Length: " + to_string(len(body))
+    + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+    conn.close();
+}
+
+fn main() {
+    let dir = ".ae-agent-provider-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let store_path = child(dir, "token.json");
+
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var all_ok = true;
+
+        var first = tcp_accept_one(&listener);
+        let req1 = read_request(&first);
+        if request_header(&req1, "Authorization") != "Bearer old-access" { all_ok = false; }
+        reply_http(&mut first, "HTTP/1.1 401 Unauthorized", "Content-Type: application/json\r\n", "{\"error\":\"unauthorized\"}");
+
+        var refresh = tcp_accept_one(&listener);
+        let req2 = read_request(&refresh);
+        let refresh_ok = req2.method == "POST"
+        && req2.target == "/token"
+        && contains(req2.body, "grant_type=refresh_token")
+        && contains(req2.body, "refresh_token=refresh-1");
+        if !refresh_ok { all_ok = false; }
+        reply_http(
+        &mut refresh,
+        "HTTP/1.1 200 OK",
+        "Content-Type: application/json\r\n",
+        "{\"access_token\":\"new-access\",\"refresh_token\":\"refresh-2\",\"token_type\":\"Bearer\",\"expires_in\":3600}"
+        );
+
+        var second = tcp_accept_one(&listener);
+        let req3 = read_request(&second);
+        let second_ok = request_header(&req3, "Authorization") == "Bearer new-access"
+        && req3.target == "/v1/chat/completions"
+        && contains(req3.body, "\"content\":\"hi\"");
+        if !second_ok { all_ok = false; }
+        let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        reply_http(&mut second, "HTTP/1.1 200 OK", "Content-Type: text/event-stream\r\n", sse);
+
+        var third = tcp_accept_one(&listener);
+        let req4 = read_request(&third);
+        let _seen = req4.body;
+        reply_http(&mut third, "HTTP/1.1 401 Unauthorized", "Content-Type: application/json\r\n", "{\"error\":\"unauthorized\"}");
+
+        if all_ok { return 1; }
+        return 0;
+    });
+
+    let initial_token = oauth_token_parse(
+    "{\"access_token\":\"old-access\",\"refresh_token\":\"refresh-1\",\"token_type\":\"Bearer\",\"expires_in\":3600}",
+    now_ms()
+    );
+    match oauth_store_save(store_path, &initial_token) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
+    }
+    let endpoint = "http://127.0.0.1:" + to_string(port) + "/token";
+    let cfg = agent_auth_config_new(store_path, endpoint, "ae-client", "openid", 0, 3000);
+
+    let tok = cancel_new();
+    let initial = provider_http_open_bearer(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "old-access",
+    "sys",
+    "hi",
+    "",
+    64
+    );
+    print(provider_http_status(&initial) == 401);
+
+    let wrapped = agent_provider_reopen(initial, &cfg, now_ms(), tok, 3000);
+    print(agent_provider_reopen_ok(&wrapped));
+    print(agent_provider_reopen_refreshed(&wrapped));
+    print(agent_provider_reopen_auth_status(&wrapped) == 2);
+    print(agent_provider_reopen_error(&wrapped) == "");
+
+    let step = agent_provider_reopen_take(wrapped);
+    var session = step.session;
+    let first_events = step.events;
+    print(provider_http_status(&session) == 200);
+    var acc = agent_accumulator_new();
+    let _first = agent_accumulator_absorb(&mut acc, &first_events);
+    while true {
+        let next_step = provider_http_next(session, tok, 3000);
+        let next_session = next_step.session;
+        let events = next_step.events;
+        session = next_session;
+        let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+        if provider_http_done(&session) { break; }
+    }
+    print(agent_accumulator_ok(&acc));
+    print(agent_accumulator_text(&acc) == "ok");
+
+    let stored = oauth_store_load(store_path, now_ms());
+    print(oauth_store_load_ok(&stored));
+    let stored_token = oauth_store_load_token(&stored);
+    print(oauth_token_access(&stored_token) == "new-access");
+    print(oauth_token_refresh(&stored_token) == "refresh-2");
+
+    let no_refresh = oauth_token_restore("old-access", "", "Bearer", "", 0, 0, "");
+    match oauth_store_save(store_path, &no_refresh) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
+    }
+    let failing = provider_http_open_bearer(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "old-access",
+    "sys",
+    "hi",
+    "",
+    64
+    );
+    print(provider_http_status(&failing) == 401);
+    let failed_wrap = agent_provider_reopen(failing, &cfg, now_ms(), tok, 3000);
+    print(!agent_provider_reopen_ok(&failed_wrap));
+    print(!agent_provider_reopen_refreshed(&failed_wrap));
+    print(agent_provider_reopen_auth_status(&failed_wrap) == 3);
+    print(agent_provider_reopen_error(&failed_wrap) == "no refresh token");
+    let failed_step = agent_provider_reopen_take(failed_wrap);
+    print(provider_http_status(&failed_step.session) == 401);
+    print(wait(server) == 1);
+
+    let _rm = remove(store_path);
+    let _rd = rmdir(dir);
+    print("AGENT_PROVIDER_OK");
+}

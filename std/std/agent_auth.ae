@@ -78,6 +78,10 @@ pub fn agent_auth_load(config: &AgentAuthConfig, current_ms: i64) -> AgentAuthRe
     if oauth_token_valid(&token, current_ms, config.skew_ms) {
         return agent_auth_result(1, &token, "");
     }
+    return agent_auth_refresh_token(config, token);
+}
+
+fn agent_auth_refresh_token(config: &AgentAuthConfig, token: OAuthToken) -> AgentAuthResult {
     let refresh_token = oauth_token_refresh(&token);
     if len(refresh_token) == 0 {
         return agent_auth_result(3, &token, "no refresh token");
@@ -99,6 +103,23 @@ pub fn agent_auth_load(config: &AgentAuthConfig, current_ms: i64) -> AgentAuthRe
         StatusResult::Err(reason) => { return agent_auth_result(3, &merged, reason); }
     }
     return agent_auth_result(3, &token, "credential save failed");
+}
+
+/// Force a refresh-token exchange even while the access token still looks
+/// valid, returning status `2` after persisting the rotated credential.
+#[stable]
+pub fn agent_auth_force_refresh(config: &AgentAuthConfig, current_ms: i64) -> AgentAuthResult {
+    let loaded = oauth_store_load(config.store_path, current_ms);
+    if !oauth_store_load_ok(&loaded) {
+        let message = oauth_store_load_error(&loaded);
+        let empty = oauth_token_restore("", "", "", "", 0, 0, "");
+        if oauth_store_load_status(&loaded) == 0 {
+            return agent_auth_result(0, &empty, message);
+        }
+        return agent_auth_result(3, &empty, message);
+    }
+    let token = oauth_store_load_token(&loaded);
+    return agent_auth_refresh_token(config, token);
 }
 
 /// Return the access token for `config`, or `""` when no usable credential

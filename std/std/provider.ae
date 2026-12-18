@@ -1836,6 +1836,63 @@ pub fn provider_http_reopen(
     return provider_http_step(provider, body, status, false, "", vec[], next_request);
 }
 
+/// Reopen a failed provider request with a fresh credential while keeping the
+/// original target and payload. Used after an authentication failure and an
+/// OAuth refresh-token exchange.
+#[stable]
+pub fn provider_http_reopen_credential(
+    session: ProviderHttpSession,
+    credential: &string,
+    auth_mode: ProviderAuthMode,
+    token: atomic,
+    timeout_ms: i64
+) -> ProviderHttpStep {
+    if cancel_is_set(token) {
+        return provider_http_failed_step(
+            session.provider,
+            session.body,
+            session.status,
+            "cancelled",
+            session.request
+        );
+    }
+    let request = session.request;
+    let next_attempt = request.attempt + 1;
+    let protocol = request.protocol;
+    let tls = request.tls;
+    let host = to_string(request.host);
+    let port = request.port;
+    let target = to_string(request.target);
+    let payload = to_string(request.payload);
+    var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
+    let auth = provider_http_auth(protocol, credential, auth_mode);
+    if len(auth) > 0 { headers += auth; }
+    var body = provider_http_send(
+        tls,
+        host,
+        port,
+        target,
+        headers,
+        payload
+    );
+    if timeout_ms >= 0 {
+        http_stream_set_timeout(&mut body, timeout_ms);
+    }
+    let status = http_stream_status(&body);
+    let provider = provider_stream_new(protocol);
+    let next_request = ProviderHttpRequest {
+        protocol: protocol,
+        tls: tls,
+        host: host,
+        port: port,
+        target: target,
+        headers: headers,
+        payload: payload,
+        attempt: next_attempt,
+    };
+    return provider_http_step(provider, body, status, false, "", vec[], next_request);
+}
+
 /// Retry budget, backoff bounds and overall deadline for a streaming request.
 ///
 /// `max_attempts` counts the initial request. `total_deadline_ms` is measured
