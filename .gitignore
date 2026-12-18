@@ -36,3 +36,7 @@ bench/results/*/summary.json
 /.local/
 /.zcode/
 /.wrangler/
+
+# agent lab sandboxes and default session directories
+/.ae-lab*/
+/.ae-agent/
