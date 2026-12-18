@@ -267,6 +267,17 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
 
+## 平台差异
+
+| 能力 | Windows | Linux |
+|---|---|---|
+| TLS | SChannel（`secur32.dll`） | OpenSSL（`libssl.so.3`） |
+| `bash` 工具 | `cmd.exe` 语义 | `/bin/sh` 语义 |
+| 终端 | Console API / ConPTY | termios / PTY |
+| 进程信号 | 无 POSIX 信号 | `SIGTERM` 等可用 |
+
+工具代码不要假设 POSIX 命令存在；跨平台任务用可执行文件或先探测平台。路径分隔符在 ae 的 `child` 与 `path_utils` 里处理，手写字符串拼接时两种分隔符都要考虑。
+
 ## 环境变量
 
 | 变量 | 默认 | 作用 |
