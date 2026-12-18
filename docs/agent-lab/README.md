@@ -259,7 +259,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
 
-日常查接口用 [cheatsheet.md](cheatsheet.md)。语言层的常见坑见 [language-notes.md](language-notes.md)。需要更多可运行示例时查 [fixtures.md](fixtures.md)，它按主题索引了 `tests/run/` 下的 Agent 夹具。
+日常查接口用 [cheatsheet.md](cheatsheet.md)，也可以用 `ae doc std/std/agent_tool_registry.ae` 从源码注释生成 Markdown。语言层的常见坑见 [language-notes.md](language-notes.md)。需要更多可运行示例时查 [fixtures.md](fixtures.md)，它按主题索引了 `tests/run/` 下的 Agent 夹具。
 
 ## 项目模板
 
