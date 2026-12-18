@@ -37,13 +37,11 @@ print(result);              // 报错：use of moved place
 print(to_string(true));   // 报错：to_string expects an i64, f64, string or string view
 ```
 
-用一个本地函数：
+用 `std/core/fmt.ae` 的 `bool_text`：
 
 ```ae
-fn bool_text(value: bool) -> string {
-    if value { return "true"; }
-    return "false";
-}
+use "std/core/fmt.ae";
+print(bool_text(true));
 ```
 
 ## `if` 不能作为表达式
