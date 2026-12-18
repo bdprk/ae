@@ -1,0 +1,196 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+use "std/core/json_value.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo argument"; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        return "echo:" + arg;
+    }
+}
+
+fn send_sse(conn: &mut TcpStream, payload: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+    + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n";
+    let _head = conn.send(head);
+    let _body = conn.send(payload);
+    conn.close();
+}
+
+fn main() {
+    var reg = agent_registry_new();
+    print(agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool));
+    let tools_json = agent_registry_openai_json(&reg);
+
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var all_ok = true;
+
+        var first = tcp_accept_one(&listener);
+        let request1 = read_request(&first);
+        let ok1 = request1.method == "POST"
+        && request1.target == "/v1/chat/completions"
+        && request_header(&request1, "Authorization") == "Bearer token"
+        && contains(request1.body, "\"role\":\"user\"")
+        && contains(request1.body, "\"content\":\"call echo\"")
+        && contains(request1.body, "\"tools\"")
+        && !contains(request1.body, "\"tool_calls\"");
+        if !ok1 { all_ok = false; }
+        let turn1 = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{\\\"text\\\":\\\"hi\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":11,\"completion_tokens\":7}}\n\ndata: [DONE]\n\n";
+        send_sse(&mut first, turn1);
+
+        var second = tcp_accept_one(&listener);
+        let request2 = read_request(&second);
+        let ok2 = request2.method == "POST"
+        && contains(request2.body, "\"tool_calls\"")
+        && contains(request2.body, "\"type\":\"function\"")
+        && contains(request2.body, "\"name\":\"echo\"")
+        && contains(request2.body, "\"role\":\"tool\"")
+        && contains(request2.body, "\"tool_call_id\":\"call_1\"")
+        && contains(request2.body, "\"content\":\"echo:");
+        if !ok2 { all_ok = false; }
+        let turn2 = "data: {\"choices\":[{\"delta\":{\"content\":\"final answer\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":20,\"completion_tokens\":5}}\n\ndata: [DONE]\n\n";
+        send_sse(&mut second, turn2);
+
+        if all_ok { return 1; }
+        return 0;
+    });
+
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, "call echo");
+    let payload1 = agent_openai_request_from_list("gpt-test", "be concise", &messages, 256, tools_json);
+    let doc1 = json_parse(payload1);
+    print(doc1.ok);
+
+    let tok = cancel_new();
+    var session = provider_http_open_payload(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "token",
+    payload1,
+    ProviderAuthMode::Bearer
+    );
+    print(provider_http_status(&session) == 200);
+    var acc = agent_accumulator_new();
+    while true {
+        let step = provider_http_next(session, tok, 5000);
+        let next_session = step.session;
+        let events = step.events;
+        session = next_session;
+        let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+        if provider_http_done(&session) { break; }
+    }
+    print(agent_accumulator_done(&acc));
+    print(agent_accumulator_ok(&acc));
+    print(agent_accumulator_call_count(&acc) == 1);
+    print(agent_accumulator_text(&acc) == "");
+    print(agent_accumulator_input_tokens(&acc) == 11);
+    print(agent_accumulator_output_tokens(&acc) == 7);
+    print(agent_accumulator_stop_reason(&acc) == "tool_calls");
+    print(agent_accumulator_events(&acc) > 0);
+    print(agent_accumulator_has_calls(&acc));
+
+    let calls = agent_accumulator_calls(&acc);
+    print(calls[0].id == "call_1");
+    print(calls[0].name == "echo");
+    print(calls[0].arguments == "{\"text\":\"hi\"}");
+
+    let out = agent_registry_call(&reg, agent_tool_call_name(&calls[0]), agent_tool_call_arguments(&calls[0]));
+    print(agent_tool_output_ok_flag(&out));
+    print(agent_tool_output_text(&out) == "echo:{\"text\":\"hi\"}");
+
+    var results: Vec[string] = vec[];
+    push(results, agent_tool_output_text(&out));
+    let appended = agent_openai_append_tool_round(&mut messages, &acc, &results);
+    print(appended == 2);
+    print(agent_messages_len(&messages) == 3);
+
+    let payload2 = agent_openai_request_from_list("gpt-test", "be concise", &messages, 256, tools_json);
+    let doc2 = json_parse(payload2);
+    print(doc2.ok);
+    let messages_node = json_member(&doc2, doc2.root, "messages");
+    print(json_count(&doc2, messages_node) == 4);
+
+    var session2 = provider_http_open_payload(
+    ProviderProtocol::OpenAiChat,
+    false,
+    "127.0.0.1",
+    port,
+    "gpt-test",
+    "token",
+    payload2,
+    ProviderAuthMode::Bearer
+    );
+    print(provider_http_status(&session2) == 200);
+    var acc2 = agent_accumulator_new();
+    while true {
+        let step = provider_http_next(session2, tok, 5000);
+        let next_session = step.session;
+        let events = step.events;
+        session2 = next_session;
+        let _absorbed = agent_accumulator_absorb(&mut acc2, &events);
+        if provider_http_done(&session2) { break; }
+    }
+    print(agent_accumulator_done(&acc2));
+    print(agent_accumulator_ok(&acc2));
+    print(agent_accumulator_text(&acc2) == "final answer");
+    print(agent_accumulator_call_count(&acc2) == 0);
+    print(agent_accumulator_input_tokens(&acc2) == 20);
+    print(agent_accumulator_output_tokens(&acc2) == 5);
+    print(agent_accumulator_stop_reason(&acc2) == "stop");
+    print(wait(server) == 1);
+
+    let responses = provider_openai_responses_input_request(
+    "gpt-test",
+    "sys",
+    "[{\"role\":\"user\",\"content\":\"hi\"}]",
+    128,
+    "[]"
+    );
+    let resp_doc = json_parse(responses);
+    print(resp_doc.ok);
+    print(json_count(&resp_doc, json_member(&resp_doc, resp_doc.root, "input")) == 1);
+    print(json_text(&resp_doc, json_member(&resp_doc, resp_doc.root, "instructions")) == "sys");
+    print(json_boolean(&resp_doc, json_member(&resp_doc, resp_doc.root, "stream")));
+
+    let anthropic = provider_anthropic_messages_request(
+    "claude-test",
+    "sys",
+    "[{\"role\":\"user\",\"content\":\"hi\"}]",
+    128,
+    "[]"
+    );
+    let anth_doc = json_parse(anthropic);
+    print(anth_doc.ok);
+    print(json_count(&anth_doc, json_member(&anth_doc, anth_doc.root, "messages")) == 1);
+    print(json_text(&anth_doc, json_member(&anth_doc, anth_doc.root, "system")) == "sys");
+    print(json_number_text(&anth_doc, json_member(&anth_doc, anth_doc.root, "max_tokens")) == "128");
+    print(json_boolean(&anth_doc, json_member(&anth_doc, anth_doc.root, "stream")));
+
+    let gemini = provider_gemini_contents_request(
+    "sys",
+    "[{\"role\":\"user\",\"parts\":[{\"text\":\"hi\"}]}]",
+    128,
+    ""
+    );
+    let gem_doc = json_parse(gemini);
+    print(gem_doc.ok);
+    print(json_count(&gem_doc, json_member(&gem_doc, gem_doc.root, "contents")) == 1);
+    print(json_member(&gem_doc, gem_doc.root, "systemInstruction") >= 0);
+    print(json_member(&gem_doc, gem_doc.root, "generationConfig") >= 0);
+
+    print("AGENT_RUNTIME_OK");
+}

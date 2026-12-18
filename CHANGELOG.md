@@ -115,6 +115,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_tool_registry.ae` adds a dynamic `AgentTool` trait
   registry that rejects duplicate names, renders OpenAI and MCP tool schema
   arrays, and dispatches calls with `error:`-prefixed failure classification.
+- `std/std/provider.ae` adds raw message-array request builders for OpenAI
+  Chat/Responses, Anthropic Messages and Gemini contents, plus
+  `provider_http_open_payload` for sending caller-built streaming payloads.
+- `std/std/agent_runtime.ae` adds stream accumulation of provider text, tool
+  calls, token usage, stop reasons and errors, plus OpenAI message-list
+  builders and `agent_openai_append_tool_round` for multi-turn tool loops.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   with incremental POST and long-lived GET streams, JSON/SSE replies,
   `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.
