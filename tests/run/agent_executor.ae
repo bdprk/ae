@@ -1,0 +1,76 @@
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/provider.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo"; }
+    fn agent_tool_schema(&self) -> string { return "{\"type\":\"object\"}"; }
+    fn agent_tool_call(&self, arg: string) -> string { return "echo:" + arg; }
+}
+
+struct FailTool {}
+impl AgentTool for FailTool {
+    fn agent_tool_name(&self) -> string { return "fail"; }
+    fn agent_tool_description(&self) -> string { return "Fail"; }
+    fn agent_tool_schema(&self) -> string { return "{\"type\":\"object\"}"; }
+    fn agent_tool_call(&self, arg: string) -> string { return "error: " + arg; }
+}
+
+fn main() {
+    var reg = agent_registry_new();
+    print(agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool));
+    print(agent_registry_add(&mut reg, FailTool {} as dyn AgentTool));
+
+    var stream = provider_stream_new(ProviderProtocol::OpenAiChat);
+    let events = provider_stream_feed(
+    &mut stream,
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"echo\",\"arguments\":\"hi\"}},{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"fail\",\"arguments\":\"x\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+    );
+    var acc = agent_accumulator_new();
+    let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+    print(agent_accumulator_call_count(&acc) == 2);
+
+    let calls = agent_accumulator_calls(&acc);
+    let results = agent_executor_run(&reg, &calls);
+    print(len(results) == 2);
+    print(results[0] == "echo:hi");
+    print(results[1] == "error: x");
+
+    let json_results = agent_executor_results_json(&results);
+    let doc = json_parse(json_results);
+    print(doc.ok);
+    print(json_count(&doc, doc.root) == 2);
+    print(json_text(&doc, json_child(&doc, doc.root, 0)) == "echo:hi");
+
+    let dir = ".ae-agent-executor-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(_) => {}
+    }
+    let path = child(dir, "session.jsonl");
+    var session = agent_session_open(path, "exec-1", "gpt-test", 4096);
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, "run tools");
+    print(agent_messages_len(&messages) == 1);
+
+    let appended = agent_executor_followup_openai(&mut messages, &acc, &reg, &mut session);
+    print(appended == 3);
+    print(agent_messages_len(&messages) == 4);
+    print(agent_session_count(&session) == 2);
+    print(!agent_session_last_tool_ok(&session));
+
+    let resumed = agent_session_resume(path);
+    print(agent_session_count(&resumed) == 2);
+    print(agent_session_last_message(&resumed) == "error: x");
+    print(agent_session_turns(&resumed) == 0);
+
+    let _rm = remove(path);
+    let _rd = rmdir(dir);
+    print("AGENT_EXECUTOR_OK");
+}
