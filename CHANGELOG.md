@@ -30,6 +30,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/provider.ae` adds `provider_http_open_at`, a streaming provider
   request against an explicit request target, for OpenAI-compatible gateways
   whose base path already carries a version segment.
+- `scripts/ae-local.ps1` runs the checkout's `ae` with an ASCII build
+  directory and `AE_STD`, so packages outside the repository resolve
+  `use "std/..."` imports on Windows.
 - `docs/agent-lab/` adds a five-stage Agent development course with runnable
   examples under `examples/agent_lab/`: tool contract, provider streams,
   multi-turn tool loop, real provider connection and a non-interactive coding
