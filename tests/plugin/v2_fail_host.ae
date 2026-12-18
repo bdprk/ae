@@ -1,0 +1,8 @@
+use "std/std/plugin.ae";
+
+fn main() {
+    let argv = args();
+    var plugin = plugin_load(argv[1]);
+    print(plugin.call(argv[2], ""));
+    plugin.close();
+}

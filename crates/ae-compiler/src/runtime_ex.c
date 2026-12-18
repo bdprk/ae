@@ -3882,6 +3882,8 @@ typedef struct {
     int cmd_fd;
     int resp_fd;
     int64_t pid;
+    char *manifest;
+    size_t manifest_len;
 #endif
 } ae_plugin_slot;
 static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS] AE_PLUGIN_UNUSED;
@@ -4000,11 +4002,13 @@ static int ae_plugin_worker_main(const char *cmd_arg, const char *resp_arg, cons
         (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: cannot load the shared library");
         return 1;
     }
+    int plugin_abi = 1;
     void *abi_raw = dlsym(library, "ae_plugin_abi_version");
     if (abi_raw) {
         int (*abi_version)(void) = NULL;
         memcpy(&abi_version, &abi_raw, sizeof abi_version);
-        if (!abi_version || abi_version() != 1) {
+        plugin_abi = abi_version ? abi_version() : 0;
+        if (plugin_abi < 1 || plugin_abi > 2) {
             (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: unsupported plugin ABI");
             (void)dlclose(library);
             return 1;
@@ -4020,10 +4024,23 @@ static int ae_plugin_worker_main(const char *cmd_arg, const char *resp_arg, cons
             return 1;
         }
     }
-    if (ae_plugin_worker_send((int)resp_fd, 0, "") != 0) {
+    const char *manifest_text = NULL;
+    void *manifest_raw = dlsym(library, "ae_plugin_manifest");
+    if (manifest_raw) {
+        const char *(*manifest_fn)(void) = NULL;
+        memcpy(&manifest_fn, &manifest_raw, sizeof manifest_fn);
+        if (manifest_fn) manifest_text = manifest_fn();
+    }
+    char default_manifest[32];
+    if (!manifest_text) {
+        snprintf(default_manifest, sizeof default_manifest, "{\"abi\":%d}", plugin_abi);
+        manifest_text = default_manifest;
+    }
+    if (ae_plugin_worker_send((int)resp_fd, 0, manifest_text) != 0) {
         (void)dlclose(library);
         return 1;
     }
+    void *v2_raw = dlsym(library, "ae_plugin_call_v2");
     for (;;) {
         uint32_t header[2];
         const int got = ae_plugin_read_fd((int)cmd_fd, header, sizeof header, 0);
@@ -4055,18 +4072,35 @@ static int ae_plugin_worker_main(const char *cmd_arg, const char *resp_arg, cons
         }
         symbol[symbol_len] = 0;
         input[input_len] = 0;
-        void *raw = dlsym(library, symbol);
-        if (!raw) {
-            free(symbol);
-            free(input);
-            (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: the export is missing");
-            continue;
+        const char *result = "";
+        if (v2_raw) {
+            typedef int (*ae_plugin_v2_entry)(const char *, const char *, const char **);
+            ae_plugin_v2_entry entry2 = NULL;
+            memcpy(&entry2, &v2_raw, sizeof entry2);
+            const char *output = NULL;
+            const int plugin_status = entry2(symbol, input, &output);
+            if (plugin_status != 0) {
+                const char *message = output ? output : "plugin_call: plugin reported an error";
+                (void)ae_plugin_worker_send((int)resp_fd, 2, message);
+                free(symbol);
+                free(input);
+                continue;
+            }
+            result = output ? output : "";
+        } else {
+            void *raw = dlsym(library, symbol);
+            if (!raw) {
+                free(symbol);
+                free(input);
+                (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: the export is missing");
+                continue;
+            }
+            typedef const char *(*ae_plugin_entry)(const char *);
+            ae_plugin_entry entry = NULL;
+            memcpy(&entry, &raw, sizeof entry);
+            result = entry(input);
+            if (!result) result = "";
         }
-        typedef const char *(*ae_plugin_entry)(const char *);
-        ae_plugin_entry entry = NULL;
-        memcpy(&entry, &raw, sizeof entry);
-        const char *result = entry(input);
-        if (!result) result = "";
         const size_t result_len = ae_plugin_text_length(result);
         if (result_len > AE_PLUGIN_RESULT_LIMIT) {
             free(symbol);
@@ -4136,6 +4170,9 @@ static void ae_plugin_stop_slot_locked(int index, int force) {
     ae_plugin_slot *slot = &ae_plugin_slots[index];
     if (!slot->used) return;
     slot->used = 0;
+    free(slot->manifest);
+    slot->manifest = NULL;
+    slot->manifest_len = 0;
     if (slot->cmd_fd >= 0) {
         (void)close(slot->cmd_fd);
         slot->cmd_fd = -1;
@@ -4288,7 +4325,8 @@ static int64_t ae_plugin_open(ae_strview path, size_t line, size_t column) {
         ae_plugin_table_release();
         ae_fail(copy, line, column);
     }
-    free(detail);
+    ae_plugin_slots[index].manifest = detail;
+    ae_plugin_slots[index].manifest_len = detail_len;
     ae_plugin_table_release();
     return (int64_t)(index + 1);
 #endif
@@ -4300,6 +4338,18 @@ static ae_string ae_plugin_call(int64_t handle, ae_strview symbol, ae_strview in
     if (index < 0) {
         ae_plugin_table_release();
         ae_fail("plugin_call on a closed handle", line, column);
+    }
+    if (symbol.len == 9 && memcmp(symbol.ptr, "@manifest", 9) == 0) {
+#ifdef _WIN32
+        const char *text = "{\"abi\":1}";
+        const size_t length = strlen(text);
+#else
+        const char *text = ae_plugin_slots[index].manifest ? ae_plugin_slots[index].manifest : "{\"abi\":1}";
+        const size_t length = ae_plugin_slots[index].manifest ? ae_plugin_slots[index].manifest_len : strlen(text);
+#endif
+        ae_string out = ae_str_from_len(text, (int64_t)length, line, column);
+        ae_plugin_table_release();
+        return out;
     }
 #ifdef _WIN32
     char *name = ae_plugin_cstr(symbol);

@@ -21,6 +21,12 @@ impl Plugin {
         return plugin_call(self.handle, symbol, input);
     }
 
+    /// Native plugin manifest JSON. Plugins without a manifest return
+    /// `{"abi":<1|2>}` so callers can still negotiate the ABI version.
+    pub fn manifest(&self) -> string {
+        return plugin_call(self.handle, "@manifest", "");
+    }
+
     pub fn close(&mut self) -> () {
         if self.handle != 0 {
             let _closed = plugin_close(self.handle);
