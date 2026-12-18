@@ -59,6 +59,8 @@ ae run
 | [07_retry.ae](../../examples/agent_lab/07_retry.ae) | 限流与重连 | 429 分类、`Retry-After` 延迟、请求重开 | `LAB07_OK` |
 | [08_subagents.ae](../../examples/agent_lab/08_subagents.ae) | 子代理调度 | 有界并发、任务 claim/complete、结果聚合 | `LAB08_OK` |
 
+建议顺序 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08。01–03 约 2 小时，04–05 约 2 小时，06–08 约 2 小时。每个 Lab 先原样运行，再按 `exercises.md` 修改一处、重跑、观察输出变化。
+
 运行：
 
 ```sh
