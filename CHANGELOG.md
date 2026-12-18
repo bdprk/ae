@@ -331,6 +331,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `ae doc` headings now show the documented declaration instead of the
+  `#[stable]`/`#[unstable]` attribute line that precedes it.
 - The Windows SChannel TLS client in the pure C runtime now completes real
   HTTPS sessions: the handshake is fed one TLS record at a time and the final
   record is consumed, `DecryptMessage` reads the `SECBUFFER_DATA` buffer
