@@ -1,0 +1,182 @@
+// std/std/agent_tool_registry.ae
+// Dynamic Coding Agent tool registry.
+//
+// Tools implement the `AgentTool` trait and are stored as `Vec[dyn AgentTool]`.
+// The registry validates duplicate names, renders OpenAI Function Calling or
+// MCP `tools/list` schema arrays, and dispatches calls to the matching tool.
+
+use "../core/json_value.ae";
+
+pub struct AgentToolOutput {
+    ok: bool,
+    text: string,
+}
+
+pub trait AgentTool {
+    fn agent_tool_name(&self) -> string;
+    fn agent_tool_description(&self) -> string;
+    fn agent_tool_schema(&self) -> string;
+    fn agent_tool_call(&self, arg: string) -> string;
+}
+
+pub struct AgentToolRegistry {
+    tools: Vec[dyn AgentTool],
+}
+
+/// Create an empty tool registry.
+#[stable]
+pub fn agent_registry_new() -> AgentToolRegistry {
+    return AgentToolRegistry { tools: Vec[] };
+}
+
+/// Construct a successful tool output.
+#[stable]
+pub fn agent_tool_output_ok(text: &string) -> AgentToolOutput {
+    return AgentToolOutput {
+        ok: true,
+        text: slice(text, 0, len(text)),
+    };
+}
+
+/// Construct a failed tool output.
+#[stable]
+pub fn agent_tool_output_err(text: &string) -> AgentToolOutput {
+    return AgentToolOutput {
+        ok: false,
+        text: slice(text, 0, len(text)),
+    };
+}
+
+/// Whether a tool call succeeded.
+#[stable]
+pub fn agent_tool_output_ok_flag(output: &AgentToolOutput) -> bool {
+    return output.ok;
+}
+
+/// Text produced by a tool call.
+#[stable]
+pub fn agent_tool_output_text(output: &AgentToolOutput) -> string {
+    return slice(output.text, 0, len(output.text));
+}
+
+/// Register `tool` under its `agent_tool_name`. Duplicate or empty names are
+/// rejected and return false; the rejected trait object is dropped.
+#[stable]
+pub fn agent_registry_add(registry: &mut AgentToolRegistry, tool: dyn AgentTool) -> bool {
+    let name = tool.agent_tool_name();
+    if len(name) == 0 {
+        return false;
+    }
+    var i = 0;
+    while i < len(registry.tools) {
+        if registry.tools[i].agent_tool_name() == name {
+            return false;
+        }
+        i = i + 1;
+    }
+    push(registry.tools, tool);
+    return true;
+}
+
+/// Number of registered tools.
+#[stable]
+pub fn agent_registry_count(registry: &AgentToolRegistry) -> i64 {
+    return len(registry.tools);
+}
+
+/// Index of the tool named `name`, or `-1` when absent.
+#[stable]
+pub fn agent_registry_find(registry: &AgentToolRegistry, name: &string) -> i64 {
+    var i = 0;
+    while i < len(registry.tools) {
+        if registry.tools[i].agent_tool_name() == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Registered tool names in registration order.
+#[stable]
+pub fn agent_registry_names(registry: &AgentToolRegistry) -> Vec[string] {
+    var names: Vec[string] = vec[];
+    var i = 0;
+    while i < len(registry.tools) {
+        push(names, registry.tools[i].agent_tool_name());
+        i = i + 1;
+    }
+    return names;
+}
+
+/// Render every registered tool as an OpenAI Chat Completions `tools[]`
+/// JSON array.
+#[stable]
+pub fn agent_registry_openai_json(registry: &AgentToolRegistry) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(registry.tools) {
+        if i > 0 { out += ","; }
+        let name = registry.tools[i].agent_tool_name();
+        let description = registry.tools[i].agent_tool_description();
+        let schema = registry.tools[i].agent_tool_schema();
+        out += "{\"type\":\"function\",\"function\":{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"parameters\":" + schema + "}}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Render every registered tool as an MCP `tools/list` `tools[]` JSON array.
+#[stable]
+pub fn agent_registry_mcp_json(registry: &AgentToolRegistry) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(registry.tools) {
+        if i > 0 { out += ","; }
+        let name = registry.tools[i].agent_tool_name();
+        let description = registry.tools[i].agent_tool_description();
+        let schema = registry.tools[i].agent_tool_schema();
+        out += "{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"inputSchema\":" + schema + "}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Dispatch `arg` to the tool named `name`. Unknown tools return a failed
+/// output with `"unknown tool: <name>"`.
+#[stable]
+pub fn agent_registry_call(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput {
+    var i = 0;
+    while i < len(registry.tools) {
+        if registry.tools[i].agent_tool_name() == name {
+            let owned = slice(arg, 0, len(arg));
+            let text = registry.tools[i].agent_tool_call(owned);
+            let trimmed = trim(text);
+            return AgentToolOutput {
+                ok: !starts_with(trimmed, "error:"),
+                text: slice(text, 0, len(text)),
+            };
+        }
+        i = i + 1;
+    }
+    return AgentToolOutput {
+        ok: false,
+        text: "error: unknown tool: " + slice(name, 0, len(name)),
+    };
+}
+
+/// One-line human-readable inventory of registered tool names.
+#[stable]
+pub fn agent_registry_inventory(registry: &AgentToolRegistry) -> string {
+    var out = "tools=" + to_string(len(registry.tools));
+    var i = 0;
+    while i < len(registry.tools) {
+        out += " " + registry.tools[i].agent_tool_name();
+        i = i + 1;
+    }
+    return out;
+}

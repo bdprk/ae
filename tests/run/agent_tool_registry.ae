@@ -1,0 +1,89 @@
+use "std/std/agent_tool_registry.ae";
+use "std/core/json_value.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo text"; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        return "echo:" + arg;
+    }
+}
+
+struct FailTool {}
+impl AgentTool for FailTool {
+    fn agent_tool_name(&self) -> string { return "fail"; }
+    fn agent_tool_description(&self) -> string { return "Always fails"; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{}}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let _ignored = len(arg);
+        return "error: boom";
+    }
+}
+
+struct EmptyNameTool {}
+impl AgentTool for EmptyNameTool {
+    fn agent_tool_name(&self) -> string { return ""; }
+    fn agent_tool_description(&self) -> string { return "invalid"; }
+    fn agent_tool_schema(&self) -> string { return "{}"; }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let _ignored = len(arg);
+        return "unreachable";
+    }
+}
+
+fn main() {
+    var reg = agent_registry_new();
+    print(agent_registry_count(&reg) == 0);
+    print(agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool));
+    print(!agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool));
+    print(agent_registry_count(&reg) == 1);
+    print(agent_registry_add(&mut reg, FailTool {} as dyn AgentTool));
+    print(agent_registry_count(&reg) == 2);
+    print(!agent_registry_add(&mut reg, EmptyNameTool {} as dyn AgentTool));
+
+    print(agent_registry_find(&reg, "echo") == 0);
+    print(agent_registry_find(&reg, "fail") == 1);
+    print(agent_registry_find(&reg, "missing") == -1);
+    let names = agent_registry_names(&reg);
+    print(len(names) == 2);
+    print(names[0] == "echo");
+    print(names[1] == "fail");
+
+    let openai = agent_registry_openai_json(&reg);
+    let openai_doc = json_parse(openai);
+    print(openai_doc.ok);
+    print(json_count(&openai_doc, openai_doc.root) == 2);
+    let first = json_child(&openai_doc, openai_doc.root, 0);
+    let first_fn = json_member(&openai_doc, first, "function");
+    print(json_text(&openai_doc, json_member(&openai_doc, first_fn, "name")) == "echo");
+    let params = json_member(&openai_doc, first_fn, "parameters");
+    print(json_text(&openai_doc, json_member(&openai_doc, params, "type")) == "object");
+
+    let mcp = agent_registry_mcp_json(&reg);
+    let mcp_doc = json_parse(mcp);
+    print(mcp_doc.ok);
+    print(json_count(&mcp_doc, mcp_doc.root) == 2);
+    let mcp_first = json_child(&mcp_doc, mcp_doc.root, 0);
+    print(json_text(&mcp_doc, json_member(&mcp_doc, mcp_first, "name")) == "echo");
+    let schema = json_member(&mcp_doc, mcp_first, "inputSchema");
+    print(json_text(&mcp_doc, json_member(&mcp_doc, schema, "type")) == "object");
+
+    let echoed = agent_registry_call(&reg, "echo", "hi");
+    print(agent_tool_output_ok_flag(&echoed));
+    print(agent_tool_output_text(&echoed) == "echo:hi");
+    let failed = agent_registry_call(&reg, "fail", "any");
+    print(!agent_tool_output_ok_flag(&failed));
+    print(agent_tool_output_text(&failed) == "error: boom");
+    let unknown = agent_registry_call(&reg, "nope", "any");
+    print(!agent_tool_output_ok_flag(&unknown));
+    print(agent_tool_output_text(&unknown) == "error: unknown tool: nope");
+
+    print(agent_registry_inventory(&reg) == "tools=2 echo fail");
+    print("AGENT_TOOL_REGISTRY_OK");
+}

@@ -49,6 +49,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_prompt_pack.ae` — Sectioned system-prompt assembler with token estimation.
 - `agent_skills.ae` — `SKILL.md` frontmatter (`name`, `description`) and Markdown body parser.
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`.
+- `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering and name-based dispatch.
 - `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.
 
 ### Code Reading, Editing & Navigation
