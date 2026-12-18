@@ -365,3 +365,257 @@ tools_json: &string
     let array_json = agent_openai_messages_json(&all);
     return provider_openai_chat_messages_request(model, array_json, max_tokens, tools_json);
 }
+
+fn agent_bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn agent_raw_object(arguments: &string) -> string {
+    let cleaned = trim(arguments);
+    if len(cleaned) == 0 { return "{}"; }
+    return slice(arguments, 0, len(arguments));
+}
+
+/// Whether a tool result follows the registry convention of an `error:`
+/// prefix.
+#[stable]
+pub fn agent_result_is_error(text: &string) -> bool {
+    let cleaned = trim(text);
+    return starts_with(cleaned, "error:");
+}
+
+/// Build an Anthropic `user` message with one text block.
+#[stable]
+pub fn agent_anthropic_user_message(content: &string) -> string {
+    return "{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":"
+    + json_quote(content) + "}]}";
+}
+
+/// Build an Anthropic `assistant` message carrying text and `tool_use`
+/// blocks. `arguments` are embedded as the `input` JSON object.
+#[stable]
+pub fn agent_anthropic_assistant_tool_calls_message(
+content: &string,
+calls: &Vec[AgentToolCall]
+) -> string {
+    var blocks = "[";
+    if len(content) > 0 {
+        blocks += "{\"type\":\"text\",\"text\":" + json_quote(content) + "}";
+    }
+    var i = 0;
+    while i < len(calls) {
+        if len(blocks) > 1 { blocks += ","; }
+        let arg_json = agent_raw_object(calls[i].arguments);
+        blocks += "{\"type\":\"tool_use\",\"id\":" + json_quote(calls[i].id)
+        + ",\"name\":" + json_quote(calls[i].name)
+        + ",\"input\":" + arg_json + "}";
+        i = i + 1;
+    }
+    blocks += "]";
+    return "{\"role\":\"assistant\",\"content\":" + blocks + "}";
+}
+
+/// Build one Anthropic `user` message containing a `tool_result` block for
+/// each call. Results are paired by position; extra entries are ignored.
+#[stable]
+pub fn agent_anthropic_tool_results_message(
+calls: &Vec[AgentToolCall],
+results: &Vec[string]
+) -> string {
+    var blocks = "[";
+    var count = len(calls);
+    if len(results) < count { count = len(results); }
+    var i = 0;
+    while i < count {
+        if i > 0 { blocks += ","; }
+        let is_error = agent_result_is_error(results[i]);
+        blocks += "{\"type\":\"tool_result\",\"tool_use_id\":" + json_quote(calls[i].id)
+        + ",\"content\":" + json_quote(results[i])
+        + ",\"is_error\":" + agent_bool_text(is_error) + "}";
+        i = i + 1;
+    }
+    blocks += "]";
+    return "{\"role\":\"user\",\"content\":" + blocks + "}";
+}
+
+/// Append the Anthropic assistant `tool_use` message and one `user` message
+/// with all `tool_result` blocks. Returns appended count or `-1` on mismatch.
+#[stable]
+pub fn agent_anthropic_append_tool_round(
+list: &mut AgentMessageList,
+acc: &AgentAccumulator,
+results: &Vec[string]
+) -> i64 {
+    if len(acc.calls) != len(results) { return -1; }
+    if len(acc.calls) == 0 { return 0; }
+    let text = slice(acc.text, 0, len(acc.text));
+    push(list.items, agent_anthropic_assistant_tool_calls_message(text, &acc.calls));
+    push(list.items, agent_anthropic_tool_results_message(&acc.calls, results));
+    return 2;
+}
+
+/// Build an Anthropic Messages streaming request from an `AgentMessageList`.
+#[stable]
+pub fn agent_anthropic_request_from_list(
+model: &string,
+system: &string,
+list: &AgentMessageList,
+max_tokens: i64,
+tools_json: &string
+) -> string {
+    let messages = agent_messages_json(list);
+    return provider_anthropic_messages_request(model, system, messages, max_tokens, tools_json);
+}
+
+/// Build a Gemini `user` content with one text part.
+#[stable]
+pub fn agent_gemini_user_message(content: &string) -> string {
+    return "{\"role\":\"user\",\"parts\":[{\"text\":" + json_quote(content) + "}]}";
+}
+
+/// Build a Gemini `model` content carrying text and `functionCall` parts.
+#[stable]
+pub fn agent_gemini_model_tool_calls_message(
+content: &string,
+calls: &Vec[AgentToolCall]
+) -> string {
+    var parts = "[";
+    if len(content) > 0 {
+        parts += "{\"text\":" + json_quote(content) + "}";
+    }
+    var i = 0;
+    while i < len(calls) {
+        if len(parts) > 1 { parts += ","; }
+        let arg_json = agent_raw_object(calls[i].arguments);
+        var call_json = "{\"functionCall\":{\"name\":" + json_quote(calls[i].name);
+        if len(calls[i].id) > 0 {
+            call_json += ",\"id\":" + json_quote(calls[i].id);
+        }
+        call_json += ",\"args\":" + arg_json + "}}";
+        parts += call_json;
+        i = i + 1;
+    }
+    parts += "]";
+    return "{\"role\":\"model\",\"parts\":" + parts + "}";
+}
+
+/// Build a Gemini `user` content carrying one `functionResponse` part per
+/// call. Results are paired by position; extra entries are ignored.
+#[stable]
+pub fn agent_gemini_tool_response_message(
+calls: &Vec[AgentToolCall],
+results: &Vec[string]
+) -> string {
+    var parts = "[";
+    var count = len(calls);
+    if len(results) < count { count = len(results); }
+    var i = 0;
+    while i < count {
+        if i > 0 { parts += ","; }
+        var response = "{\"functionResponse\":{\"name\":" + json_quote(calls[i].name);
+        if len(calls[i].id) > 0 {
+            response += ",\"id\":" + json_quote(calls[i].id);
+        }
+        response += ",\"response\":{\"content\":" + json_quote(results[i]) + "}}}";
+        parts += response;
+        i = i + 1;
+    }
+    parts += "]";
+    return "{\"role\":\"user\",\"parts\":" + parts + "}";
+}
+
+/// Append the Gemini model `functionCall` content and user
+/// `functionResponse` content. Returns appended count or `-1` on mismatch.
+#[stable]
+pub fn agent_gemini_append_tool_round(
+list: &mut AgentMessageList,
+acc: &AgentAccumulator,
+results: &Vec[string]
+) -> i64 {
+    if len(acc.calls) != len(results) { return -1; }
+    if len(acc.calls) == 0 { return 0; }
+    let text = slice(acc.text, 0, len(acc.text));
+    push(list.items, agent_gemini_model_tool_calls_message(text, &acc.calls));
+    push(list.items, agent_gemini_tool_response_message(&acc.calls, results));
+    return 2;
+}
+
+/// Build a Gemini contents streaming request from an `AgentMessageList`.
+#[stable]
+pub fn agent_gemini_request_from_list(
+system: &string,
+list: &AgentMessageList,
+max_tokens: i64,
+tools_json: &string
+) -> string {
+    let contents = agent_messages_json(list);
+    return provider_gemini_contents_request(system, contents, max_tokens, tools_json);
+}
+
+/// Build an OpenAI Responses `input` message with one `input_text` block.
+#[stable]
+pub fn agent_responses_user_message(content: &string) -> string {
+    return "{\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":"
+    + json_quote(content) + "}]}";
+}
+
+/// Build an OpenAI Responses `function_call` input item.
+#[stable]
+pub fn agent_responses_function_call_item(call: &AgentToolCall) -> string {
+    return "{\"type\":\"function_call\",\"call_id\":" + json_quote(call.id)
+    + ",\"name\":" + json_quote(call.name)
+    + ",\"arguments\":" + json_quote(call.arguments) + "}";
+}
+
+/// Build an OpenAI Responses `function_call_output` input item.
+#[stable]
+pub fn agent_responses_function_call_output_item(call: &AgentToolCall, content: &string) -> string {
+    return "{\"type\":\"function_call_output\",\"call_id\":" + json_quote(call.id)
+    + ",\"output\":" + json_quote(content) + "}";
+}
+
+/// Append OpenAI Responses output items for the assistant text, function calls
+/// and function outputs. Returns the appended item count or `-1` on mismatch.
+#[stable]
+pub fn agent_responses_append_tool_round(
+list: &mut AgentMessageList,
+acc: &AgentAccumulator,
+results: &Vec[string]
+) -> i64 {
+    if len(acc.calls) != len(results) { return -1; }
+    if len(acc.calls) == 0 { return 0; }
+    var appended = 0;
+    if len(acc.text) > 0 {
+        let text = slice(acc.text, 0, len(acc.text));
+        push(list.items, "{\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":"
+        + json_quote(text) + "}]}");
+        appended = appended + 1;
+    }
+    var i = 0;
+    while i < len(acc.calls) {
+        push(list.items, agent_responses_function_call_item(&acc.calls[i]));
+        appended = appended + 1;
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(acc.calls) {
+        push(list.items, agent_responses_function_call_output_item(&acc.calls[i], results[i]));
+        appended = appended + 1;
+        i = i + 1;
+    }
+    return appended;
+}
+
+/// Build an OpenAI Responses streaming request from an `AgentMessageList`.
+#[stable]
+pub fn agent_responses_request_from_list(
+model: &string,
+system: &string,
+list: &AgentMessageList,
+max_tokens: i64,
+tools_json: &string
+) -> string {
+    let input = agent_messages_json(list);
+    return provider_openai_responses_input_request(model, system, input, max_tokens, tools_json);
+}
