@@ -2171,6 +2171,16 @@ pub fn provider_http_flow_finished(step: &ProviderHttpFlowStep) -> bool {
     return step.finished;
 }
 
+/// Convert a flow step into a plain provider step for direct callers.
+#[stable]
+pub fn provider_http_flow_take_step(flow: ProviderHttpFlowStep) -> ProviderHttpStep {
+    let session = flow.session;
+    let events = flow.events;
+    let _delay_ms = flow.delay_ms;
+    let _finished = flow.finished;
+    return ProviderHttpStep { session: session, events: events };
+}
+
 /// Start the deadline clock for a flow.
 #[stable]
 pub fn provider_http_flow_begin() -> i64 {
