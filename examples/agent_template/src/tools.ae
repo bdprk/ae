@@ -20,7 +20,8 @@ fn clip(text: &string, limit: i64) -> string {
 
 fn resolve(root: &string, path: &string) -> string {
     if len(path) == 0 { return ""; }
-    if starts_with(path, "/") || contains(path, ":\\") { return slice(path, 0, len(path)); }
+    if starts_with(path, "/") || contains(path, ":\\") { return ""; }
+    if contains(path, "..") { return ""; }
     return child(root, path);
 }
 
