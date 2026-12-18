@@ -279,7 +279,13 @@ fn main() {
     var cost = cost_ledger_new(0, 0);
     var failure = "";
     while turn < max_turns && !done {
-        let payload = agent_openai_request_from_list(model, system, &messages, 2048, tools_json);
+        var payload = "";
+        match protocol {
+            ProviderProtocol::OpenAiChat => { payload = agent_openai_request_from_list(model, system, &messages, 2048, tools_json); }
+            ProviderProtocol::OpenAiResponses => { payload = agent_responses_request_from_list(model, system, &messages, 2048, tools_json); }
+            ProviderProtocol::AnthropicMessages => { payload = agent_anthropic_request_from_list(model, system, &messages, 2048, tools_json); }
+            ProviderProtocol::GeminiGenerateContent => { payload = agent_gemini_request_from_list(system, &messages, 2048, tools_json); }
+        }
         var http = provider_http_open_at(protocol, secure, host, port, target_base, api_key, payload, ProviderAuthMode::ApiKey);
         if provider_http_status(&http) < 200 || provider_http_status(&http) >= 300 {
             failure = "http " + to_string(provider_http_status(&http)) + ": " + provider_http_error(&http);
