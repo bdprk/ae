@@ -206,25 +206,6 @@ TOKENS=... COST=$...
 AGENT_DONE turns=... tools=...
 ```
 
-## 源码阅读路线
-
-按依赖顺序读，不要从最大的文件开始：
-
-| 顺序 | 文件 | 行数 | 关注点 |
-|---|---|---|---|
-| 1 | `std/std/agent_loop.ae` | 89 | 回合状态、错误熔断、取消 |
-| 2 | `std/std/agent_context.ae` | 122 | token 估算与窗口压缩 |
-| 3 | `std/std/agent_tool_registry.ae` | 211 | 工具契约、schema 包装、校验 |
-| 4 | `std/std/agent_executor.ae` | 81 | 工具执行与会话写入 |
-| 5 | `std/std/agent_session.ae` | 385 | JSONL 会话、恢复、压缩 |
-| 6 | `std/std/agent_runtime.ae` | 621 | 消息拼装、流累加器 |
-| 7 | `std/std/provider.ae` | 2248 | 先读 `provider_stream_feed`、`provider_http_open_at`、`provider_http_next`、`provider_retry_decision` 四处 |
-| 8 | `std/net/http_stream.ae` | 755 | 传输层分帧与 SSE 字节流 |
-
-`provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
-
-日常查接口用 [cheatsheet.md](cheatsheet.md)。语言层的常见坑见 [language-notes.md](language-notes.md)。需要更多可运行示例时查 [fixtures.md](fixtures.md)，它按主题索引了 `tests/run/` 下的 Agent 夹具。
-
 ## 第六章：MCP 工具
 
 MCP 把远程工具暴露成 JSON-RPC 方法。一次会话的顺序固定：
@@ -260,6 +241,25 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 两层分开的好处是：调度状态可以在崩溃后恢复，执行层可以替换为远程 worker。Lab 08 用 4 个搜索任务、2 个 worker 演示这个组合。
 
 `pool_spawn` 的闭包不能捕获外部字符串（编译期报 `borrow captures are not allowed`）。把路径、命令等字符串在闭包内部由字面量与捕获的 `i64` 拼出来，或写入文件后让闭包读文件。
+
+## 源码阅读路线
+
+按依赖顺序读，不要从最大的文件开始：
+
+| 顺序 | 文件 | 行数 | 关注点 |
+|---|---|---|---|
+| 1 | `std/std/agent_loop.ae` | 89 | 回合状态、错误熔断、取消 |
+| 2 | `std/std/agent_context.ae` | 122 | token 估算与窗口压缩 |
+| 3 | `std/std/agent_tool_registry.ae` | 211 | 工具契约、schema 包装、校验 |
+| 4 | `std/std/agent_executor.ae` | 81 | 工具执行与会话写入 |
+| 5 | `std/std/agent_session.ae` | 385 | JSONL 会话、恢复、压缩 |
+| 6 | `std/std/agent_runtime.ae` | 621 | 消息拼装、流累加器 |
+| 7 | `std/std/provider.ae` | 2248 | 先读 `provider_stream_feed`、`provider_http_open_at`、`provider_http_next`、`provider_retry_decision` 四处 |
+| 8 | `std/net/http_stream.ae` | 755 | 传输层分帧与 SSE 字节流 |
+
+`provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
+
+日常查接口用 [cheatsheet.md](cheatsheet.md)。语言层的常见坑见 [language-notes.md](language-notes.md)。需要更多可运行示例时查 [fixtures.md](fixtures.md)，它按主题索引了 `tests/run/` 下的 Agent 夹具。
 
 ## 项目模板
 
