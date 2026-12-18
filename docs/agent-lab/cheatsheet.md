@@ -1,0 +1,181 @@
+# Agent API 速查
+
+按使用顺序排列。签名取自 `std/` 源码，参数名保留原样。
+
+## 工具
+
+```ae
+pub trait AgentTool {
+    fn agent_tool_name(&self) -> string;
+    fn agent_tool_description(&self) -> string;
+    fn agent_tool_schema(&self) -> string;          // 参数对象 JSON
+    fn agent_tool_call(&self, arg: string) -> string; // 失败以 "error:" 开头
+}
+
+agent_registry_new() -> AgentToolRegistry
+agent_registry_add(registry: &mut AgentToolRegistry, tool: dyn AgentTool) -> bool
+agent_registry_count(registry: &AgentToolRegistry) -> i64
+agent_registry_find(registry: &AgentToolRegistry, name: &string) -> i64
+agent_registry_names(registry: &AgentToolRegistry) -> Vec[string]
+agent_registry_openai_json(registry: &AgentToolRegistry) -> string
+agent_registry_mcp_json(registry: &AgentToolRegistry) -> string
+agent_registry_call(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput
+agent_registry_call_checked(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput
+agent_registry_inventory(registry: &AgentToolRegistry) -> string
+agent_tool_output_ok_flag(output: &AgentToolOutput) -> bool
+agent_tool_output_text(output: &AgentToolOutput) -> string
+```
+
+## Schema
+
+```ae
+tool_spec_new(name: &string, description: &string) -> ToolSpec
+tool_spec_add_param(spec: &mut ToolSpec, name: &string, kind: &string, description: &string, required: bool)
+tool_spec_to_schema_json(spec: &ToolSpec) -> string   // 给 AgentTool 用
+tool_spec_to_openai_json(spec: &ToolSpec) -> string
+tool_spec_to_mcp_json(spec: &ToolSpec) -> string
+```
+
+## Provider 事件
+
+```ae
+provider_stream_new(protocol: ProviderProtocol) -> ProviderStream
+provider_stream_feed(stream: &mut ProviderStream, chunk: &string) -> Vec[ProviderEvent]
+provider_stream_finish(stream: &mut ProviderStream) -> Vec[ProviderEvent]
+provider_stream_done(stream: &ProviderStream) -> bool
+provider_stream_error(stream: &ProviderStream) -> string
+provider_stream_input_tokens(stream: &ProviderStream) -> i64
+provider_stream_output_tokens(stream: &ProviderStream) -> i64
+
+provider_event_kind_name(event: &ProviderEvent) -> string  // text_delta | tool_end | usage | done | error
+provider_event_text(event: &ProviderEvent) -> string
+provider_event_tool_id(event: &ProviderEvent) -> string
+provider_event_tool_name(event: &ProviderEvent) -> string
+provider_event_arguments(event: &ProviderEvent) -> string
+provider_event_input_tokens(event: &ProviderEvent) -> i64
+provider_event_output_tokens(event: &ProviderEvent) -> i64
+provider_event_stop_reason(event: &ProviderEvent) -> string
+provider_event_error(event: &ProviderEvent) -> string
+```
+
+## Provider 请求
+
+```ae
+provider_openai_chat_request(model, system, prompt, max_tokens, tools_json) -> string
+provider_openai_responses_request(model, system, prompt, max_tokens, tools_json) -> string
+provider_anthropic_request(model, system, prompt, max_tokens, tools_json) -> string
+provider_gemini_request(model, system, prompt, max_tokens, tools_json) -> string
+provider_request_target(protocol, model) -> string
+
+provider_http_open_at(protocol, tls, host, port, target, credential, payload, auth_mode) -> ProviderHttpSession
+provider_http_open_payload(protocol, tls, host, port, model, credential, payload, auth_mode) -> ProviderHttpSession
+provider_http_next(session: ProviderHttpSession, token: atomic, timeout_ms: i64) -> ProviderHttpStep
+provider_http_status(session: &ProviderHttpSession) -> i64
+provider_http_error(session: &ProviderHttpSession) -> string
+provider_http_done(session: &ProviderHttpSession) -> bool
+provider_http_input_tokens(session: &ProviderHttpSession) -> i64
+provider_http_output_tokens(session: &ProviderHttpSession) -> i64
+```
+
+`ProviderHttpStep` 的两个字段：`step.session`（下一轮传回）与 `step.events`。
+
+## 累加器与消息
+
+```ae
+agent_accumulator_new() -> AgentAccumulator
+agent_accumulator_absorb(acc: &mut AgentAccumulator, events: &Vec[ProviderEvent]) -> i64
+agent_accumulator_text(acc: &AgentAccumulator) -> string
+agent_accumulator_call_count(acc: &AgentAccumulator) -> i64
+agent_accumulator_calls(acc: &AgentAccumulator) -> Vec[AgentToolCall]
+agent_accumulator_has_calls(acc: &AgentAccumulator) -> bool
+agent_accumulator_ok(acc: &AgentAccumulator) -> bool
+agent_accumulator_error(acc: &AgentAccumulator) -> string
+
+agent_tool_call_id(call: &AgentToolCall) -> string
+agent_tool_call_name(call: &AgentToolCall) -> string
+agent_tool_call_arguments(call: &AgentToolCall) -> string
+
+agent_messages_new() -> AgentMessageList
+agent_messages_add_user(list: &mut AgentMessageList, content: &string)
+agent_messages_add_assistant_tool_calls(list: &mut AgentMessageList, content: &string, calls: &Vec[AgentToolCall])
+agent_messages_add_tool_result(list: &mut AgentMessageList, call: &AgentToolCall, result: &string)
+agent_messages_len(list: &AgentMessageList) -> i64
+agent_messages_json(list: &AgentMessageList) -> string
+
+agent_openai_request_from_list(model, system, list, max_tokens, tools_json) -> string
+agent_anthropic_request_from_list(model, system, list, max_tokens, tools_json) -> string
+agent_gemini_request_from_list(system, list, max_tokens, tools_json) -> string
+agent_responses_request_from_list(model, system, list, max_tokens, tools_json) -> string
+```
+
+## 执行器
+
+```ae
+agent_executor_run(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string]
+agent_executor_run_session(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
+agent_executor_followup_openai(messages: &mut AgentMessageList, acc: &AgentAccumulator, registry: &AgentToolRegistry, session: &mut AgentSession) -> i64
+agent_executor_results_json(results: &Vec[string]) -> string
+```
+
+## 会话与上下文
+
+```ae
+agent_session_open(path, id, model, max_tokens) -> AgentSession
+agent_session_resume(path) -> AgentSession
+agent_session_append_user(session, content) -> i64
+agent_session_append_assistant(session, content, input_tokens, output_tokens) -> i64
+agent_session_append_tool(session, tool, ok, output) -> i64
+agent_session_set_status(session, status)
+agent_session_status(session) -> string
+agent_session_count(session) -> i64
+agent_session_turns(session) -> i64
+agent_session_tokens(session) -> i64
+agent_session_summary(session, max_items, max_line_bytes) -> string
+agent_session_restore_context(session, win: &mut ContextWindow) -> i64
+agent_session_compact(session, keep_last) -> i64
+
+context_window_new(max_tokens: i64) -> ContextWindow
+context_window_push(win: &mut ContextWindow, role, content, pinned: bool) -> i64
+context_window_total_tokens(win: &ContextWindow) -> i64
+context_window_compact(win: &mut ContextWindow) -> i64
+context_window_len(win: &ContextWindow) -> i64
+```
+
+## 循环与审批
+
+```ae
+agent_state_new(max_turns: i64, max_consecutive_errors: i64) -> AgentState
+agent_should_stop(state: &mut AgentState, token: atomic) -> bool
+agent_record_turn(state: &mut AgentState, tool_name, ok, summary)
+agent_mark_done(state: &mut AgentState, reason)
+
+approval_new() -> ApprovalEngine
+approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "allow" | "deny"
+approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"
+```
+
+## 成本
+
+```ae
+cost_ledger_new(input_per_1k_micro: i64, output_per_1k_micro: i64) -> CostLedger
+cost_record_usage(ledger: &mut CostLedger, input_toks: i64, output_toks: i64)
+cost_total_tokens(ledger: &CostLedger) -> i64
+cost_total_micro_usd(ledger: &CostLedger) -> i64
+cost_format_usd(micro_usd: i64) -> string
+```
+
+## MCP
+
+```ae
+mcp_http_new(host, port, tls, target, authorization) -> McpHttpClient
+mcp_agent_client_new() -> McpAgentClient
+mcp_agent_initialize(http: &mut McpHttpClient, client: &mut McpAgentClient, client_name, client_version, token, timeout_ms) -> bool
+mcp_agent_refresh_tools(http, client, token, timeout_ms) -> i64
+mcp_agent_call(http, client, name, arguments_json, token, timeout_ms) -> McpToolCallResult
+mcp_agent_openai_tools(client: &McpAgentClient) -> string
+mcp_agent_tool_count(client: &McpAgentClient) -> i64
+mcp_agent_find_tool(client: &McpAgentClient, name: &string) -> i64
+mcp_tool_call_ok(result: &McpToolCallResult) -> bool
+mcp_tool_call_text(result: &McpToolCallResult) -> string
+mcp_tool_call_error(result: &McpToolCallResult) -> string
+```
