@@ -335,8 +335,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   HTTPS sessions: the handshake is fed one TLS record at a time and the final
   record is consumed, `DecryptMessage` reads the `SECBUFFER_DATA` buffer
   instead of the stream header, and `ISC_REQ_CONNECTION` is gone because it
-  makes `EncryptMessage` reject the established context. `https_client` works
-  against public hosts on Windows, including gzip and chunked responses.
+  makes `EncryptMessage` reject the established context; the server chain and
+  host name are checked through `CertVerifyCertificateChainPolicy`. The
+  `https_client` surface works against public hosts on Windows, including gzip
+  and chunked responses.
 - Legacy POSIX plugin calls now run in the same isolated worker process as
   the pure C backend, so a crashing or hung plugin terminates only its worker
   with `plugin_call: the isolated worker terminated or timed out`.
