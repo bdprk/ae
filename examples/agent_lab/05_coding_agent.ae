@@ -248,7 +248,7 @@ fn main() {
     var session = agent_session_open(session_path, "coding-agent", model, 6000);
     var context = context_window_new(6000);
     var system = "You are a coding agent working in " + slice(workspace, 0, len(workspace))
-        + ". Use read/grep before editing. Reply with a short summary when done.";
+    + ". Use read/grep before editing. Reply with a short summary when done.";
     let _system_tokens = context_window_push(&mut context, "system", system, true);
     if env_or("AE_RESUME", "0") == "1" && agent_session_count(&session) > 0 {
         let summary = agent_session_summary(&session, 12, 120);

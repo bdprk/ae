@@ -116,7 +116,7 @@ fn header_content_length(head: &string) -> i64 {
 
 fn sse_response(payload: &string) -> string {
     return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
-        + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n" + payload;
+    + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n" + payload;
 }
 
 fn main() {
@@ -138,7 +138,7 @@ fn main() {
                 let saw_user = contains(request, "write the note");
                 print("SERVER_TURN1_USER=" + bool_text(saw_user));
                 let payload = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"note\",\"arguments\":\"{\\\"name\\\":\\\"todo.md\\\",\\\"body\\\":\\\"ship the agent loop\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":9}}\n\n"
-                    + "data: [DONE]\n\n";
+                + "data: [DONE]\n\n";
                 let _sent = conn.send(sse_response(payload));
             } else {
                 let saw_tool_result = contains(request, "tool");
@@ -146,7 +146,7 @@ fn main() {
                 print("SERVER_TURN2_TOOL_ROLE=" + bool_text(saw_tool_result));
                 print("SERVER_TURN2_TOOL_BODY=" + bool_text(saw_body));
                 let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"The note is written.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":6}}\n\n"
-                    + "data: [DONE]\n\n";
+                + "data: [DONE]\n\n";
                 let _sent = conn.send(sse_response(payload));
             }
             conn.close();
@@ -169,8 +169,8 @@ fn main() {
     while turn < 3 {
         let payload = agent_openai_request_from_list("mock-model", "You are a careful agent.", &messages, 256, tools_json);
         var http = provider_http_open_payload(
-            ProviderProtocol::OpenAiChat, false, "127.0.0.1", port, "mock-model", "test-key", payload,
-            ProviderAuthMode::ApiKey
+        ProviderProtocol::OpenAiChat, false, "127.0.0.1", port, "mock-model", "test-key", payload,
+        ProviderAuthMode::ApiKey
         );
         if provider_http_status(&http) != 200 {
             failure = "http status " + to_string(provider_http_status(&http));
@@ -190,10 +190,10 @@ fn main() {
         }
         if agent_accumulator_has_calls(&acc) {
             let _assistant = agent_session_append_assistant(
-                &mut session,
-                agent_accumulator_text(&acc),
-                agent_accumulator_input_tokens(&acc),
-                agent_accumulator_output_tokens(&acc)
+            &mut session,
+            agent_accumulator_text(&acc),
+            agent_accumulator_input_tokens(&acc),
+            agent_accumulator_output_tokens(&acc)
             );
             let appended = agent_executor_followup_openai(&mut messages, &acc, &registry, &mut session);
             if appended < 0 { failure = "follow-up append"; break; }
@@ -201,10 +201,10 @@ fn main() {
         } else {
             final_text = agent_accumulator_text(&acc);
             let _assistant = agent_session_append_assistant(
-                &mut session,
-                final_text,
-                agent_accumulator_input_tokens(&acc),
-                agent_accumulator_output_tokens(&acc)
+            &mut session,
+            final_text,
+            agent_accumulator_input_tokens(&acc),
+            agent_accumulator_output_tokens(&acc)
             );
             break;
         }
