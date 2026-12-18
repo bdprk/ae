@@ -1,0 +1,86 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/agent_auth.ae";
+use "std/std/fs.ae";
+use "std/std/oauth.ae";
+use "std/std/oauth_store.ae";
+
+fn main() {
+    let dir = ".ae-agent-auth-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let store_path = child(dir, "token.json");
+
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let request = read_request(&conn);
+        let ok = request.method == "POST"
+        && contains(request.body, "grant_type=refresh_token")
+        && contains(request.body, "client_id=ae-client")
+        && contains(request.body, "refresh_token=refresh-1");
+        var body = "{\"access_token\":\"new-access\",\"refresh_token\":\"refresh-2\",\"token_type\":\"Bearer\",\"expires_in\":3600}";
+        if !ok {
+            body = "{\"error\":\"invalid_request\"}";
+        }
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+        + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+        let _sent = conn.send(head + body);
+        conn.close();
+        return 1;
+    });
+
+    let endpoint = "http://127.0.0.1:" + to_string(port) + "/token";
+    let cfg = agent_auth_config_new(store_path, endpoint, "ae-client", "openid", 0, 3000);
+
+    let missing = agent_auth_load(&cfg, 10000);
+    print(agent_auth_status(&missing) == 0);
+    print(!agent_auth_ok(&missing));
+    print(agent_auth_result_access(&missing) == "");
+
+    let no_refresh = oauth_token_restore("old-access", "", "Bearer", "", 0, 1000, "");
+    match oauth_store_save(store_path, &no_refresh) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
+    }
+    let stuck = agent_auth_load(&cfg, 10000);
+    print(agent_auth_status(&stuck) == 3);
+    print(agent_auth_result_error(&stuck) == "no refresh token");
+
+    let expired = oauth_token_parse(
+    "{\"access_token\":\"old-access\",\"refresh_token\":\"refresh-1\",\"token_type\":\"Bearer\",\"expires_in\":1}",
+    0
+    );
+    match oauth_store_save(store_path, &expired) {
+        StatusResult::Ok => { print(true); }
+        StatusResult::Err(_) => { print(false); }
+    }
+    let refreshed = agent_auth_load(&cfg, 10000);
+    print(agent_auth_status(&refreshed) == 2);
+    print(agent_auth_ok(&refreshed));
+    print(agent_auth_result_access(&refreshed) == "new-access");
+    print(agent_auth_result_refresh(&refreshed) == "refresh-2");
+    print(agent_auth_result_error(&refreshed) == "");
+
+    let stored = oauth_store_load(store_path, 10000);
+    print(oauth_store_load_ok(&stored));
+    let stored_token = oauth_store_load_token(&stored);
+    print(oauth_token_access(&stored_token) == "new-access");
+    print(oauth_token_refresh(&stored_token) == "refresh-2");
+    print(oauth_token_valid(&stored_token, 10000, 0));
+
+    let reused = agent_auth_load(&cfg, 10000);
+    print(agent_auth_status(&reused) == 1);
+    print(agent_auth_result_access(&reused) == "new-access");
+    print(agent_auth_authorization(&cfg, 10000) == "Bearer new-access");
+    print(agent_auth_access_token(&cfg, 10000) == "new-access");
+    print(agent_auth_now_ms() > 0);
+    print(wait(server) == 1);
+
+    let _rm = remove(store_path);
+    let _rd = rmdir(dir);
+    print("AGENT_AUTH_OK");
+}
