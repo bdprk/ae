@@ -18,7 +18,7 @@
 
 **1.4（B）** 让 registry 的记录顺序可观察：实现 `agent_registry_names_sorted`，按字典序返回工具名，不改变注册顺序。
 
-**1.5（C）** 阅读 `agent_registry_call_checked`，说明为什么 `agent_tool_schema` 必须返回参数对象而不是 OpenAI 包装对象。写一段 200 字以内的分析，附一个会让校验失效的最小 schema。
+**1.5（C）** 阅读 `agent_registry_call_checked`，说明 `agent_tool_schema` 应返回参数对象的原因。写一段 200 字以内的分析，附一个会让校验失效的最小包装对象 schema。
 
 ## 第二章 Provider 流
 
@@ -51,7 +51,7 @@
 
 **4.2（A）** 把 `AE_BASE_URL` 设置成带路径前缀的地址（如 `https://open.bigmodel.cn/api/paas/v4`），确认最终请求路径是 `/api/paas/v4/v1/chat/completions` 或服务实际要求的路径，并记录差异。
 
-**4.3（B）** 增加 `AE_TIMEOUT_MS`：把 `provider_http_next` 的超时传给 `provider_http_open_payload` 之后的每次读取，验证超时返回错误事件而不是挂死。
+**4.3（B）** 增加 `AE_TIMEOUT_MS`：把 `provider_http_next` 的超时传给 `provider_http_open_payload` 之后的每次读取，验证超时返回错误事件。
 
 **4.4（B）** 接入 `agent_retry` 的 `Retry-After` 解析：当服务端返回 429 时，打印建议等待毫秒数并重试一次。
 

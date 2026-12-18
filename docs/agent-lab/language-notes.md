@@ -118,7 +118,7 @@ $env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
 ae run
 ```
 
-## 会话与消息列表不是同一份状态
+## 会话与消息列表的区别
 
 `AgentMessageList` 只保存发给 Provider 的协议消息；`AgentSession` 保存审计与恢复记录。两者都要在工具回合后更新。只更新会话不会让模型看到工具结果，只更新消息列表则无法恢复会话。
 
