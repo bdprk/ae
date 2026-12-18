@@ -27,6 +27,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_provider.ae` refreshes stored OAuth credentials and reopens a
   failed provider session with the new bearer token, retaining the original
   session when refresh fails.
+- `std/net/http_stream.ae` sends a default `User-Agent: ae/1.0` header on
+  every request, so APIs that require one (GitHub) work without per-call
+  headers.
 - `std/std/tool_args.ae` unwraps OpenAI `function.parameters` and MCP
   `inputSchema` wrappers before validating required names and property types.
 - `std/std/provider.ae` adds `provider_http_open_at`, a streaming provider

@@ -33,7 +33,7 @@ pub struct HttpBody {
 #[stable]
 pub fn http_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
     var stream = tcp_dial(host, port);
-    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: ae/1.0\r\nConnection: close\r\n";
     if len(body) > 0 {
         request += "Content-Length: " + to_string(len(body)) + "\r\n";
     }
@@ -67,7 +67,7 @@ pub fn http_stream_open(host: &string, port: i64, method: &string, target: &stri
 #[stable]
 pub fn https_stream_open(host: &string, port: i64, method: &string, target: &string, headers: &string, body: &string) -> HttpBody {
     let handle = tls_connect(host, port);
-    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n";
+    var request = method + " " + target + " HTTP/1.1\r\nHost: " + host + "\r\nUser-Agent: ae/1.0\r\nConnection: close\r\n";
     if len(body) > 0 {
         request += "Content-Length: " + to_string(len(body)) + "\r\n";
     }
