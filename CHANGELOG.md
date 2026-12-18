@@ -278,6 +278,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- Legacy POSIX plugin calls now run in the same isolated worker process as
+  the pure C backend, so a crashing or hung plugin terminates only its worker
+  with `plugin_call: the isolated worker terminated or timed out`.
 
 - Assigning an owned struct field to another binding or field
   (`dest = source.field`, `dest.field = source.field`) now lowers as a

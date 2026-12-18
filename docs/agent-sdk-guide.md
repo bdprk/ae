@@ -31,7 +31,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
 - `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed xterm/kitty key, mouse and paste parsing, raw-mode recovery, resize watches and callbacks, OSC 52 response decoding and grapheme-safe layout.
 - `std/std/fs_lock.ae`, `std/std/fs_atomic.ae`, `std/std/gitignore.ae` and `std/std/log_file.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
-- `std/std/plugin.ae` — native text-ABI extensions for compiled C backends; POSIX pure C runs calls in an isolated worker process with crash and timeout boundaries, while Windows and legacy builds load in-process. None provides a capability sandbox.
+- `std/std/plugin.ae` — native text-ABI extensions for compiled C backends; POSIX pure C and legacy C backends run calls in an isolated worker process with crash and timeout boundaries, while Windows builds load in-process. None provides a capability sandbox.
 
 ## Agent Standard Library Modules (`std/std/`)
 
