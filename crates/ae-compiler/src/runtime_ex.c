@@ -3855,20 +3855,38 @@ static int64_t *ae_std_free_aligned(int64_t *block) {
 // A plugin exports `const char *entry(const char *input)`. Both the path and
 // the payload are copied at the boundary, so the AE allocator never owns
 // memory that belongs to the loaded object.
-// unit: -
-static int ae_plugin_worker_hook(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
-    return -1;
-}
+//
+// POSIX isolates every loaded library behind a small worker process. A plugin
+// that crashes or hangs therefore terminates only its worker; the host reports
+// the failure at the call site before it exits. Windows keeps the in-process
+// loader until its process creation and handle-transfer path has native
+// verification.
+#ifndef _WIN32
+#include <sys/wait.h>
+#include <signal.h>
+#include <poll.h>
+#endif
 // unit: ae_plugin_open
 #define AE_PLUGIN_MAX_SLOTS 32
+#define AE_PLUGIN_RESULT_LIMIT (16u * 1024u * 1024u)
+#define AE_PLUGIN_DEFAULT_TIMEOUT_MS 30000
+#if defined(__GNUC__) || defined(__clang__)
+#define AE_PLUGIN_UNUSED __attribute__((unused))
+#else
+#define AE_PLUGIN_UNUSED
+#endif
 typedef struct {
     void *library;
     int used;
+#ifndef _WIN32
+    int cmd_fd;
+    int resp_fd;
+    int64_t pid;
+#endif
 } ae_plugin_slot;
-static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS];
-static atomic_flag ae_plugin_table_lock = ATOMIC_FLAG_INIT;
+static ae_plugin_slot ae_plugin_slots[AE_PLUGIN_MAX_SLOTS] AE_PLUGIN_UNUSED;
+static atomic_flag ae_plugin_table_lock AE_PLUGIN_UNUSED = ATOMIC_FLAG_INIT;
+
 static void ae_plugin_table_acquire(void) {
     while (atomic_flag_test_and_set_explicit(&ae_plugin_table_lock, memory_order_acquire)) {
     }
@@ -3877,7 +3895,7 @@ static void ae_plugin_table_release(void) {
     atomic_flag_clear_explicit(&ae_plugin_table_lock, memory_order_release);
 }
 static size_t ae_plugin_text_length(const char *text) {
-    const size_t limit = 16u * 1024u * 1024u;
+    const size_t limit = AE_PLUGIN_RESULT_LIMIT;
     size_t length = 0;
     while (length <= limit && text[length]) length++;
     return length;
@@ -3894,31 +3912,301 @@ static char *ae_plugin_cstr(ae_strview text) {
     out[text.len] = 0;
     return out;
 }
+#ifndef _WIN32
+static int ae_plugin_timeout_ms(void) {
+    const char *raw = getenv("AE_PLUGIN_TIMEOUT_MS");
+    if (!raw || !*raw) return AE_PLUGIN_DEFAULT_TIMEOUT_MS;
+    char *end = NULL;
+    errno = 0;
+    const long value = strtol(raw, &end, 10);
+    if (errno != 0 || end == raw || *end || value < 1 || value > 3600000) {
+        return AE_PLUGIN_DEFAULT_TIMEOUT_MS;
+    }
+    return (int)value;
+}
+static int ae_plugin_wait_fd(int fd, short events, int64_t deadline) {
+    for (;;) {
+        int wait_ms = -1;
+        if (deadline > 0) {
+            const int64_t remaining = deadline - ae_mono_ms();
+            if (remaining <= 0) return 0;
+            wait_ms = remaining > INT_MAX ? INT_MAX : (int)remaining;
+        }
+        struct pollfd item;
+        item.fd = fd;
+        item.events = events;
+        item.revents = 0;
+        const int ready = poll(&item, 1, wait_ms);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (ready == 0) return 0;
+        if (item.revents & events) return 1;
+        if (item.revents & (POLLERR | POLLHUP | POLLNVAL)) return -1;
+    }
+}
+static int ae_plugin_write_fd(int fd, const void *data, size_t length, int64_t deadline) {
+    const char *cursor = (const char *)data;
+    while (length > 0) {
+        if (ae_plugin_wait_fd(fd, POLLOUT, deadline) != 1) return -1;
+        const ssize_t wrote = write(fd, cursor, length);
+        if (wrote < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        cursor += (size_t)wrote;
+        length -= (size_t)wrote;
+    }
+    return 0;
+}
+static int ae_plugin_read_fd(int fd, void *data, size_t length, int64_t deadline) {
+    char *cursor = (char *)data;
+    while (length > 0) {
+        if (ae_plugin_wait_fd(fd, POLLIN, deadline) != 1) return -1;
+        const ssize_t got = read(fd, cursor, length);
+        if (got < 0) {
+            if (errno == EINTR) continue;
+            return -1;
+        }
+        if (got == 0) return 0;
+        cursor += (size_t)got;
+        length -= (size_t)got;
+    }
+    return 1;
+}
+static int ae_plugin_worker_send(int fd, uint32_t status, const char *text) {
+    const size_t length = text ? strlen(text) : 0;
+    if (length > AE_PLUGIN_RESULT_LIMIT) return -1;
+    uint32_t header[2];
+    header[0] = status;
+    header[1] = (uint32_t)length;
+    if (ae_plugin_write_fd(fd, header, sizeof header, 0) != 0) return -1;
+    if (length > 0 && ae_plugin_write_fd(fd, text, length, 0) != 0) return -1;
+    return 0;
+}
+static int ae_plugin_worker_main(const char *cmd_arg, const char *resp_arg, const char *path) {
+    char *end = NULL;
+    errno = 0;
+    const long cmd_fd = strtol(cmd_arg, &end, 10);
+    if (errno != 0 || end == cmd_arg || *end || cmd_fd < 0 || cmd_fd > INT_MAX) return 2;
+    errno = 0;
+    const long resp_fd = strtol(resp_arg, &end, 10);
+    if (errno != 0 || end == resp_arg || *end || resp_fd < 0 || resp_fd > INT_MAX) return 2;
+    if (!freopen("/dev/null", "w", stdout)) return 2;
+    if (!freopen("/dev/null", "w", stderr)) return 2;
+    void *library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+    if (!library) {
+        (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: cannot load the shared library");
+        return 1;
+    }
+    void *abi_raw = dlsym(library, "ae_plugin_abi_version");
+    if (abi_raw) {
+        int (*abi_version)(void) = NULL;
+        memcpy(&abi_version, &abi_raw, sizeof abi_version);
+        if (!abi_version || abi_version() != 1) {
+            (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: unsupported plugin ABI");
+            (void)dlclose(library);
+            return 1;
+        }
+    }
+    void *init_raw = dlsym(library, "ae_plugin_init");
+    if (init_raw) {
+        int (*initialize)(const char *) = NULL;
+        memcpy(&initialize, &init_raw, sizeof initialize);
+        if (initialize && initialize("") != 0) {
+            (void)ae_plugin_worker_send((int)resp_fd, 1, "plugin_open: plugin initialization failed");
+            (void)dlclose(library);
+            return 1;
+        }
+    }
+    if (ae_plugin_worker_send((int)resp_fd, 0, "") != 0) {
+        (void)dlclose(library);
+        return 1;
+    }
+    for (;;) {
+        uint32_t header[2];
+        const int got = ae_plugin_read_fd((int)cmd_fd, header, sizeof header, 0);
+        if (got == 0) break;
+        if (got < 0) break;
+        const size_t symbol_len = header[0];
+        const size_t input_len = header[1];
+        if (symbol_len > AE_PLUGIN_RESULT_LIMIT || input_len > AE_PLUGIN_RESULT_LIMIT) {
+            (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: request exceeds 16 MiB");
+            continue;
+        }
+        char *symbol = (char *)malloc(symbol_len + 1);
+        char *input = (char *)malloc(input_len + 1);
+        if (!symbol || !input) {
+            free(symbol);
+            free(input);
+            (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: out of memory");
+            continue;
+        }
+        if (symbol_len > 0 && ae_plugin_read_fd((int)cmd_fd, symbol, symbol_len, 0) != 1) {
+            free(symbol);
+            free(input);
+            break;
+        }
+        if (input_len > 0 && ae_plugin_read_fd((int)cmd_fd, input, input_len, 0) != 1) {
+            free(symbol);
+            free(input);
+            break;
+        }
+        symbol[symbol_len] = 0;
+        input[input_len] = 0;
+        void *raw = dlsym(library, symbol);
+        if (!raw) {
+            free(symbol);
+            free(input);
+            (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: the export is missing");
+            continue;
+        }
+        typedef const char *(*ae_plugin_entry)(const char *);
+        ae_plugin_entry entry = NULL;
+        memcpy(&entry, &raw, sizeof entry);
+        const char *result = entry(input);
+        if (!result) result = "";
+        const size_t result_len = ae_plugin_text_length(result);
+        if (result_len > AE_PLUGIN_RESULT_LIMIT) {
+            free(symbol);
+            free(input);
+            (void)ae_plugin_worker_send((int)resp_fd, 2, "plugin_call: result exceeds 16 MiB");
+            continue;
+        }
+        uint32_t result_header[2];
+        result_header[0] = 0;
+        result_header[1] = (uint32_t)result_len;
+        int failed = ae_plugin_write_fd((int)resp_fd, result_header, sizeof result_header, 0) != 0;
+        if (!failed && result_len > 0) {
+            failed = ae_plugin_write_fd((int)resp_fd, result, result_len, 0) != 0;
+        }
+        free(symbol);
+        free(input);
+        if (failed) break;
+    }
+    void *shutdown_raw = dlsym(library, "ae_plugin_shutdown");
+    if (shutdown_raw) {
+        void (*shutdown)(void) = NULL;
+        memcpy(&shutdown, &shutdown_raw, sizeof shutdown);
+        if (shutdown) shutdown();
+    }
+    (void)dlclose(library);
+    return 0;
+}
+static int ae_plugin_worker_hook(int argc, char **argv) {
+    if (argc != 5 || strcmp(argv[1], "--ae-plugin-worker") != 0) return -1;
+    return ae_plugin_worker_main(argv[2], argv[3], argv[4]);
+}
+static int ae_plugin_executable_path(char *buffer, size_t capacity) {
+    if (capacity == 0) return -1;
+    const ssize_t length = readlink("/proc/self/exe", buffer, capacity - 1);
+    if (length >= 0) {
+        buffer[(size_t)length] = 0;
+        return 0;
+    }
+    if (ae_argv_g && ae_argc_g > 0 && ae_argv_g[0] && ae_argv_g[0][0]) {
+        const size_t source = strlen(ae_argv_g[0]);
+        if (source >= capacity) return -1;
+        memcpy(buffer, ae_argv_g[0], source + 1);
+        return 0;
+    }
+    return -1;
+}
+static int ae_plugin_read_reply(int fd, uint32_t *status, char **text, size_t *length, int64_t deadline) {
+    uint32_t header[2];
+    if (ae_plugin_read_fd(fd, header, sizeof header, deadline) != 1) return -1;
+    if (header[1] > AE_PLUGIN_RESULT_LIMIT) return -1;
+    char *payload = NULL;
+    if (header[1] > 0) {
+        payload = (char *)malloc((size_t)header[1] + 1u);
+        if (!payload) return -1;
+        if (ae_plugin_read_fd(fd, payload, header[1], deadline) != 1) {
+            free(payload);
+            return -1;
+        }
+        payload[header[1]] = 0;
+    }
+    *status = header[0];
+    *text = payload;
+    *length = header[1];
+    return 0;
+}
+static void ae_plugin_stop_slot_locked(int index, int force) {
+    ae_plugin_slot *slot = &ae_plugin_slots[index];
+    if (!slot->used) return;
+    slot->used = 0;
+    if (slot->cmd_fd >= 0) {
+        (void)close(slot->cmd_fd);
+        slot->cmd_fd = -1;
+    }
+    if (slot->resp_fd >= 0) {
+        (void)close(slot->resp_fd);
+        slot->resp_fd = -1;
+    }
+    if (slot->pid > 0) {
+        if (force) {
+            (void)kill((pid_t)slot->pid, SIGKILL);
+            int status = 0;
+            (void)waitpid((pid_t)slot->pid, &status, 0);
+            slot->pid = 0;
+            return;
+        }
+        const int64_t deadline = ae_mono_ms() + 1000;
+        int status = 0;
+        while (ae_mono_ms() < deadline) {
+            const pid_t waited = waitpid((pid_t)slot->pid, &status, WNOHANG);
+            if (waited == (pid_t)slot->pid || (waited < 0 && errno != EINTR)) break;
+            (void)poll(NULL, 0, 10);
+        }
+        if (waitpid((pid_t)slot->pid, &status, WNOHANG) == 0) {
+            (void)kill((pid_t)slot->pid, SIGKILL);
+            (void)waitpid((pid_t)slot->pid, &status, 0);
+        }
+        slot->pid = 0;
+    }
+}
+static void ae_plugin_cleanup(void) {
+    ae_plugin_table_acquire();
+    for (int i = 0; i < AE_PLUGIN_MAX_SLOTS; i++) {
+        if (ae_plugin_slots[i].used) ae_plugin_stop_slot_locked(i, 1);
+    }
+    ae_plugin_table_release();
+}
+static atomic_flag ae_plugin_cleanup_registered AE_PLUGIN_UNUSED = ATOMIC_FLAG_INIT;
+static void ae_plugin_register_cleanup(void) {
+    if (!atomic_flag_test_and_set_explicit(&ae_plugin_cleanup_registered, memory_order_acquire)) {
+        (void)atexit(ae_plugin_cleanup);
+    }
+}
+#else
+static int ae_plugin_worker_hook(int argc, char **argv) {
+    (void)argc;
+    (void)argv;
+    return -1;
+}
+#endif
+
 static int64_t ae_plugin_open(ae_strview path, size_t line, size_t column) {
     ae_plugin_table_acquire();
     int index = -1;
-    for (int i = 0; i < AE_PLUGIN_MAX_SLOTS; i++) {
+    for (int i = 0; i < 32; i++) {
         if (!ae_plugin_slots[i].used) { index = i; break; }
     }
     if (index < 0) {
         ae_plugin_table_release();
         ae_fail("plugin_open: too many loaded plugins", line, column);
     }
-    void *library = NULL;
 #ifdef _WIN32
     extern int __stdcall ae_win_plugin_free_library(void *module) __asm__("FreeLibrary"); /* win32-declared */
     char *name = ae_plugin_cstr(path);
     wchar_t *wide = ae_widen(name);
     ae_free(name);
+    void *library = NULL;
     if (wide) {
         library = ae_net_win_load_library((const uint16_t *)wide);
         ae_free(wide);
     }
-#else
-    char *name = ae_plugin_cstr(path);
-    library = dlopen(name, RTLD_NOW | RTLD_LOCAL);
-    ae_free(name);
-#endif
     if (!library) {
         ae_plugin_table_release();
         ae_fail("plugin_open: cannot load the shared library", line, column);
@@ -3927,6 +4215,83 @@ static int64_t ae_plugin_open(ae_strview path, size_t line, size_t column) {
     ae_plugin_slots[index].used = 1;
     ae_plugin_table_release();
     return (int64_t)(index + 1);
+#else
+    char executable[4096];
+    if (ae_plugin_executable_path(executable, sizeof executable) != 0) {
+        ae_plugin_table_release();
+        ae_fail("plugin_open: cannot determine the host executable", line, column);
+    }
+    char *name = ae_plugin_cstr(path);
+    int command_pipe[2] = { -1, -1 };
+    int response_pipe[2] = { -1, -1 };
+    if (pipe(command_pipe) != 0 || pipe(response_pipe) != 0) {
+        ae_free(name);
+        if (command_pipe[0] >= 0) { close(command_pipe[0]); close(command_pipe[1]); }
+        if (response_pipe[0] >= 0) { close(response_pipe[0]); close(response_pipe[1]); }
+        ae_plugin_table_release();
+        ae_fail("plugin_open: cannot create worker pipes", line, column);
+    }
+    (void)fcntl(command_pipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(command_pipe[1], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(response_pipe[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(response_pipe[1], F_SETFD, FD_CLOEXEC);
+    const pid_t child = fork();
+    if (child < 0) {
+        ae_free(name);
+        close(command_pipe[0]);
+        close(command_pipe[1]);
+        close(response_pipe[0]);
+        close(response_pipe[1]);
+        ae_plugin_table_release();
+        ae_fail("plugin_open: cannot start the plugin worker", line, column);
+    }
+    if (child == 0) {
+        close(command_pipe[1]);
+        close(response_pipe[0]);
+        char command_arg[32];
+        char response_arg[32];
+        snprintf(command_arg, sizeof command_arg, "%d", command_pipe[0]);
+        snprintf(response_arg, sizeof response_arg, "%d", response_pipe[1]);
+        (void)fcntl(command_pipe[0], F_SETFD, 0);
+        (void)fcntl(response_pipe[1], F_SETFD, 0);
+        char *arguments[] = {
+            executable,
+            (char *)"--ae-plugin-worker",
+            command_arg,
+            response_arg,
+            name,
+            NULL,
+        };
+        if (strchr(executable, '/')) execv(executable, arguments);
+        else execvp(executable, arguments);
+        _exit(127);
+    }
+    close(command_pipe[0]);
+    close(response_pipe[1]);
+    ae_free(name);
+    ae_plugin_slots[index].cmd_fd = command_pipe[1];
+    ae_plugin_slots[index].resp_fd = response_pipe[0];
+    ae_plugin_slots[index].pid = (int64_t)child;
+    ae_plugin_slots[index].used = 1;
+    ae_plugin_register_cleanup();
+    uint32_t status = 1;
+    char *detail = NULL;
+    size_t detail_len = 0;
+    const int64_t deadline = ae_mono_ms() + ae_plugin_timeout_ms();
+    if (ae_plugin_read_reply(response_pipe[0], &status, &detail, &detail_len, deadline) != 0
+        || status != 0) {
+        const char *message = detail && detail_len > 0 ? detail : "plugin_open: worker did not initialize";
+        char copy[256];
+        snprintf(copy, sizeof copy, "%s", message);
+        free(detail);
+        ae_plugin_stop_slot_locked(index, 1);
+        ae_plugin_table_release();
+        ae_fail(copy, line, column);
+    }
+    free(detail);
+    ae_plugin_table_release();
+    return (int64_t)(index + 1);
+#endif
 }
 
 static ae_string ae_plugin_call(int64_t handle, ae_strview symbol, ae_strview input, size_t line, size_t column) {
@@ -3936,14 +4301,10 @@ static ae_string ae_plugin_call(int64_t handle, ae_strview symbol, ae_strview in
         ae_plugin_table_release();
         ae_fail("plugin_call on a closed handle", line, column);
     }
+#ifdef _WIN32
     char *name = ae_plugin_cstr(symbol);
     char *argument = ae_plugin_cstr(input);
-    void *raw = NULL;
-#ifdef _WIN32
-    raw = ae_net_win_get_proc(ae_plugin_slots[index].library, name);
-#else
-    raw = dlsym(ae_plugin_slots[index].library, name);
-#endif
+    void *raw = ae_net_win_get_proc(ae_plugin_slots[index].library, name);
     if (!raw) {
         ae_free(name);
         ae_free(argument);
@@ -3967,6 +4328,46 @@ static ae_string ae_plugin_call(int64_t handle, ae_strview symbol, ae_strview in
     ae_free(argument);
     ae_plugin_table_release();
     return out;
+#else
+    if (symbol.len < 0 || input.len < 0
+        || (uint64_t)symbol.len > AE_PLUGIN_RESULT_LIMIT
+        || (uint64_t)input.len > AE_PLUGIN_RESULT_LIMIT) {
+        ae_plugin_table_release();
+        ae_fail("plugin_call: request exceeds 16 MiB", line, column);
+    }
+    uint32_t request[2];
+    request[0] = (uint32_t)symbol.len;
+    request[1] = (uint32_t)input.len;
+    const int64_t deadline = ae_mono_ms() + ae_plugin_timeout_ms();
+    int failed = ae_plugin_write_fd(ae_plugin_slots[index].cmd_fd, request, sizeof request, deadline) != 0;
+    if (!failed && symbol.len > 0) {
+        failed = ae_plugin_write_fd(ae_plugin_slots[index].cmd_fd, symbol.ptr, (size_t)symbol.len, deadline) != 0;
+    }
+    if (!failed && input.len > 0) {
+        failed = ae_plugin_write_fd(ae_plugin_slots[index].cmd_fd, input.ptr, (size_t)input.len, deadline) != 0;
+    }
+    uint32_t status = 2;
+    char *detail = NULL;
+    size_t detail_len = 0;
+    if (!failed) {
+        failed = ae_plugin_read_reply(ae_plugin_slots[index].resp_fd, &status, &detail, &detail_len, deadline) != 0;
+    }
+    if (failed || status != 0) {
+        const char *message = failed
+            ? "plugin_call: the isolated worker terminated or timed out"
+            : (detail && detail_len > 0 ? detail : "plugin_call: worker rejected the request");
+        char copy[256];
+        snprintf(copy, sizeof copy, "%s", message);
+        free(detail);
+        ae_plugin_stop_slot_locked(index, 1);
+        ae_plugin_table_release();
+        ae_fail(copy, line, column);
+    }
+    ae_string out = ae_str_from_len(detail ? detail : "", (int64_t)detail_len, line, column);
+    free(detail);
+    ae_plugin_table_release();
+    return out;
+#endif
 }
 
 static int64_t ae_plugin_close(int64_t handle, size_t line, size_t column) {
@@ -3978,15 +4379,16 @@ static int64_t ae_plugin_close(int64_t handle, size_t line, size_t column) {
         ae_plugin_table_release();
         return 0;
     }
+#ifdef _WIN32
     void *library = ae_plugin_slots[index].library;
     ae_plugin_slots[index].library = NULL;
     ae_plugin_slots[index].used = 0;
     ae_plugin_table_release();
-#ifdef _WIN32
     extern int __stdcall ae_win_plugin_free_library(void *module) __asm__("FreeLibrary"); /* win32-declared */
     (void)ae_win_plugin_free_library(library);
 #else
-    (void)dlclose(library);
+    ae_plugin_stop_slot_locked(index, 0);
+    ae_plugin_table_release();
 #endif
     return 0;
 }
