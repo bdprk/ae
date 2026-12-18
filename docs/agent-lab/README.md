@@ -277,4 +277,4 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 4. 在预算耗尽、HTTP 429、工具连续失败三种情况下各给出一个可观测的终止路径。
 5. 用 `term_event` + `term_screen` 做一个最小交互界面，能显示流式文本与工具状态。
 
-练习题见 [exercises.md](exercises.md)，设计与上线检查见 [design-guide.md](design-guide.md)。
+练习题见 [exercises.md](exercises.md)，设计与上线检查见 [design-guide.md](design-guide.md)，故障排查见 [troubleshooting.md](troubleshooting.md)。
