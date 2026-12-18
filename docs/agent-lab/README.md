@@ -278,6 +278,15 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 工具代码不要假设 POSIX 命令存在；跨平台任务用可执行文件或先探测平台。路径分隔符在 ae 的 `child` 与 `path_utils` 里处理，手写字符串拼接时两种分隔符都要考虑。
 
+## 已知限制
+
+- `tls_dial` 只建立直连，不支持 HTTP CONNECT 代理；需要代理的网络环境要先用其他方式转发。
+- HTTP/1.1 是唯一的 HTTP 版本；HTTP/2 与 HTTP/3 未实现。
+- 没有异步运行时；Provider 与工具调用都是阻塞式，取消通过 token 协作完成。
+- MCP 适配器每次调用建立一个短会话；长连接会话由调用方维护。
+- 交互式 TUI 需要真实终端；Lab 05 是非交互入口，界面示例见 `examples/pi_coding_agent.ae`。
+- Windows 的证书校验依赖系统信任存储；企业自签 CA 需要预先安装。
+
 ## 环境变量
 
 | 变量 | 默认 | 作用 |
