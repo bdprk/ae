@@ -74,6 +74,10 @@
 
 Windows 上检查系统证书与 TLS 版本；`SCHANNEL_CRED` 已启用 TLS 1.2/1.3 与强加密。Linux 上检查 `libssl.so.3` 是否可加载。企业代理环境下 `tls_dial` 只建立直连，需要代理时先确认网络路径。
 
+**`tls_connect: certificate verification failed (0x800B0109)`**
+
+服务器证书链不受信任。检查系统根证书、证书是否过期、主机名是否与证书 SAN 匹配（0x800B010F 表示名称不匹配）。企业自签 CA 需要先安装到系统信任存储。
+
 **`tls_send: encryption failed (0x80090308)`**
 
 旧版运行时的 SChannel 上下文标志问题，已在 1.0.2 的运行时修复。重新构建 `ae`，确认使用的是新二进制。
