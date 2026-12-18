@@ -39,6 +39,12 @@ $AE run examples/hello.ae      # 42
 powershell -File scripts/ae-local.ps1 run examples/hello.ae
 ```
 
+一键运行全部 Lab 与模板检查：
+
+```powershell
+python scripts/agent_lab_check.py --ae "$env:LOCALAPPDATA\ae-target\debug\ae.exe"
+```
+
 在仓库之外新建的包（`ae new my-agent`）需要 `AE_STD` 指向本仓库的 `std/` 目录，否则 `use "std/..."` 找不到标准库：
 
 ```powershell
