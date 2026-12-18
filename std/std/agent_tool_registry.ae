@@ -5,6 +5,7 @@
 // The registry validates duplicate names, renders OpenAI Function Calling or
 // MCP `tools/list` schema arrays, and dispatches calls to the matching tool.
 
+use "./tool_args.ae";
 use "../core/json_value.ae";
 
 pub struct AgentToolOutput {
@@ -166,6 +167,34 @@ pub fn agent_registry_call(registry: &AgentToolRegistry, name: &string, arg: &st
     return AgentToolOutput {
         ok: false,
         text: "error: unknown tool: " + slice(name, 0, len(name)),
+    };
+}
+
+/// Dispatch after validating `arg` against the tool's schema. Unknown tools
+/// and invalid arguments return a failed output with an `error:` prefix.
+#[stable]
+pub fn agent_registry_call_checked(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput {
+    let index = agent_registry_find(registry, name);
+    if index < 0 {
+        return AgentToolOutput {
+            ok: false,
+            text: "error: unknown tool: " + slice(name, 0, len(name)),
+        };
+    }
+    let schema = registry.tools[index].agent_tool_schema();
+    let check = tool_args_validate(schema, arg);
+    if !tool_args_ok_flag(&check) {
+        return AgentToolOutput {
+            ok: false,
+            text: "error: " + tool_args_error(&check),
+        };
+    }
+    let owned = slice(arg, 0, len(arg));
+    let text = registry.tools[index].agent_tool_call(owned);
+    let trimmed = trim(text);
+    return AgentToolOutput {
+        ok: !starts_with(trimmed, "error:"),
+        text: slice(text, 0, len(text)),
     };
 }
 

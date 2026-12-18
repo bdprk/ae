@@ -1,0 +1,54 @@
+use "std/std/tool_args.ae";
+use "std/std/agent_tool_registry.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo"; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string { return "echo:" + arg; }
+}
+
+fn main() {
+    let schema = "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"},\"count\":{\"type\":\"integer\"},\"flag\":{\"type\":\"boolean\"}},\"required\":[\"text\"]}";
+    let good = tool_args_validate(schema, "{\"text\":\"hi\",\"count\":2,\"flag\":true,\"extra\":1}");
+    print(tool_args_ok_flag(&good));
+    print(tool_args_error(&good) == "");
+
+    let missing = tool_args_validate(schema, "{\"count\":2}");
+    print(!tool_args_ok_flag(&missing));
+    print(tool_args_error(&missing) == "missing required argument: text");
+
+    let wrong = tool_args_validate(schema, "{\"text\":7}");
+    print(!tool_args_ok_flag(&wrong));
+    print(tool_args_error(&wrong) == "argument 'text' must be string");
+    let wrong_int = tool_args_validate(schema, "{\"text\":\"hi\",\"count\":\"2\"}");
+    print(!tool_args_ok_flag(&wrong_int));
+    print(tool_args_error(&wrong_int) == "argument 'count' must be integer");
+
+    let not_object = tool_args_validate(schema, "[]");
+    print(!tool_args_ok_flag(&not_object));
+    print(tool_args_error(&not_object) == "arguments must be a JSON object");
+    let broken = tool_args_validate(schema, "{bad");
+    print(!tool_args_ok_flag(&broken));
+    print(tool_args_error(&broken) == "arguments are not valid JSON");
+    let broken_schema = tool_args_validate("[1]", "{}");
+    print(!tool_args_ok_flag(&broken_schema));
+    print(tool_args_error(&broken_schema) == "tool schema is not a JSON object");
+
+    var reg = agent_registry_new();
+    print(agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool));
+    let checked_ok = agent_registry_call_checked(&reg, "echo", "{\"text\":\"hello\"}");
+    print(agent_tool_output_ok_flag(&checked_ok));
+    print(agent_tool_output_text(&checked_ok) == "echo:{\"text\":\"hello\"}");
+    let checked_bad = agent_registry_call_checked(&reg, "echo", "{}");
+    print(!agent_tool_output_ok_flag(&checked_bad));
+    print(agent_tool_output_text(&checked_bad) == "error: missing required argument: text");
+    let checked_missing = agent_registry_call_checked(&reg, "nope", "{}");
+    print(!agent_tool_output_ok_flag(&checked_missing));
+    print(agent_tool_output_text(&checked_missing) == "error: unknown tool: nope");
+
+    print("TOOL_ARGS_OK");
+}
