@@ -1,6 +1,0 @@
-{"record":"session","id":"lab03","model":"mock-model","max_tokens":1024}
-{"record":"message","seq":1,"role":"user","kind":"user","content":"write the note","tool":"","ok":true,"tokens":8,"in_tokens":0,"out_tokens":0,"ts_ms":33540406}
-{"record":"message","seq":2,"role":"assistant","kind":"assistant","content":"","tool":"","ok":true,"tokens":4,"in_tokens":40,"out_tokens":9,"ts_ms":33540421}
-{"record":"message","seq":3,"role":"tool","kind":"tool","content":"ok: wrote todo.md","tool":"note","ok":true,"tokens":9,"in_tokens":0,"out_tokens":0,"ts_ms":33540421}
-{"record":"message","seq":4,"role":"assistant","kind":"assistant","content":"The note is written.","tool":"","ok":true,"tokens":9,"in_tokens":55,"out_tokens":6,"ts_ms":33540421}
-{"record":"status","status":"completed"}
