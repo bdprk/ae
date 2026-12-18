@@ -1,0 +1,226 @@
+# Agent 开发实验课
+
+这套材料的目标：把一个只会写 ae 基础语法的开发者，带到能独立设计、实现、调试和交付一个 Agent 的水平。课程按"能运行、能修改、能扩展"三层组织，每一章都有一份可执行代码和明确的验收输出。
+
+## 适用对象与前置条件
+
+- 已读完 [Tutorial](../tutorial.md)，能写函数、结构体、枚举、`match`、`Vec[T]`、`Map`、模块导入。
+- 能编译本仓库的 `ae` 可执行文件。
+- 需要用真实模型时，需要一个提供 OpenAI 兼容流式接口的 API key（DeepSeek、Moonshot、Qwen、SiliconFlow、OpenAI 或本地 vLLM/Ollama 均可）。
+
+## 构建与运行
+
+Linux / macOS：
+
+```sh
+cargo build --release --locked
+export AE=target/release/ae
+```
+
+Windows（MinGW 工具链）：
+
+仓库路径包含非 ASCII 字符时，MinGW `ld` 找不到目标文件，需要把目标目录指向纯 ASCII 路径，并使用 GNU 工具链：
+
+```powershell
+$env:CARGO_TARGET_DIR = "D:/_cache/ae-target"
+cargo +1.100.1-x86_64-pc-windows-gnu build --bin ae --locked
+$env:AE = "D:/_cache/ae-target/debug/ae.exe"
+```
+
+`ae run` 需要一个 C11 GCC；`AE_CC` 可以指定其他编译器。构建成功后先验证：
+
+```sh
+$AE run examples/hello.ae      # 42
+```
+
+## 五个 Lab
+
+| Lab | 主题 | 产出 | 验收标记 |
+|---|---|---|---|
+| [01_tool_registry.ae](../../examples/agent_lab/01_tool_registry.ae) | 工具契约 | 一个带 JSON Schema、参数校验和错误约定的工具 | `LAB01_OK` |
+| [02_provider_stream.ae](../../examples/agent_lab/02_provider_stream.ae) | Provider 流 | 把 OpenAI 与 Anthropic 的 SSE 归一化成同一组事件 | `LAB02_OK` |
+| [03_agent_loop.ae](../../examples/agent_lab/03_agent_loop.ae) | 多轮工具循环 | 本地 mock 模型驱动一次真实的工具调用与回填 | `LAB03_OK` |
+| [04_connect_provider.ae](../../examples/agent_lab/04_connect_provider.ae) | 真实 Provider | 通过 HTTPS 调用任意 OpenAI 兼容端点 | `LAB04_OK` / `LAB04_SKIP` |
+| [05_coding_agent.ae](../../examples/agent_lab/05_coding_agent.ae) | 编码 Agent | 带审批、会话、成本、上下文压缩的完整 Agent | `AGENT_DONE turn=… tools=…` |
+
+运行：
+
+```sh
+$AE run examples/agent_lab/01_tool_registry.ae
+$AE run examples/agent_lab/02_provider_stream.ae
+$AE run examples/agent_lab/03_agent_loop.ae
+$AE run examples/agent_lab/04_connect_provider.ae
+$AE run examples/agent_lab/05_coding_agent.ae -- "read note.txt and summarize"
+```
+
+Lab 04 与 05 在没有 `AE_API_KEY` 时打印 `LAB04_SKIP` / `LAB05_SKIP` 并退出 0，离线环境也能完成语法与结构学习。
+
+## 第一章：工具契约
+
+Agent 的能力边界由工具定义。一个工具需要回答四个问题：
+
+1. 名字是什么（模型按名字调用）。
+2. 做什么（模型据此选择工具）。
+3. 参数结构是什么（JSON Schema，模型据此生成参数）。
+4. 失败如何表达（统一 `error:` 前缀，上层据此判定 ok）。
+
+`AgentTool` 把这些问题固定成四个方法：
+
+```ae
+pub trait AgentTool {
+    fn agent_tool_name(&self) -> string;
+    fn agent_tool_description(&self) -> string;
+    fn agent_tool_schema(&self) -> string;
+    fn agent_tool_call(&self, arg: string) -> string;
+}
+```
+
+`agent_tool_schema` 返回的是**参数对象本身**，例如
+`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`。
+registry 负责把它包装成 OpenAI `tools[]` 或 MCP `tools/list` 的外层结构。返回完整包装会让
+`agent_registry_call_checked` 的校验器看到错误的层级，参数校验会静默失效。
+
+`agent_registry_add` 拒绝空名字与重名，`agent_registry_call` 把返回值前缀 `error:` 解释为失败，`agent_registry_call_checked` 先按 schema 检查 `required` 与顶层类型，再调用工具。模型可能给出缺字段、类型错误或完全无关的 JSON，校验层把这些情况变成一条可读的错误结果，回填给模型继续修正。
+
+Lab 01 的关键代码路径：
+
+- `NoteTool` 实现 `AgentTool`，用 `json_parse` 读参数，用 `safe_path` 限制文件留在沙箱内。
+- `agent_registry_openai_json` 与 `agent_registry_mcp_json` 从同一个 schema 渲染两种协议。
+- `MISSING=error: missing required argument: name` 是校验层的输出。
+
+## 第二章：Provider 流
+
+四个协议的线上格式不同，事件语义相同：
+
+| 归一化事件 | OpenAI Chat | Anthropic Messages | Gemini |
+|---|---|---|---|
+| `text_delta` | `choices[0].delta.content` | `content_block_delta.text_delta.text` | `candidates[0].content.parts[].text` |
+| `tool_end` | `choices[0].delta.tool_calls[]` 完成时 | `content_block_stop` | `functionCall` |
+| `usage` | `usage.prompt_tokens/completion_tokens` | `message_start` / `message_delta` | `usageMetadata` |
+| `done` | `[DONE]` 或 `finish_reason` | `message_stop` | 流结束 |
+
+`provider_stream_feed` 接受任意切分的字节块，内部维护跨块的 SSE 边界；`provider_stream_finish` 处理 EOF 与缺失的结束标记。上层只依赖 `provider_event_kind_name` 与对应的读取函数。
+
+Lab 02 用 5 到 7 字节的切片喂入两段完整 SSE，验证跨块解析。实际网络里一个事件可能被拆成十几个 TCP 段，这一步不能假设"一次读取等于一条事件"。
+
+请求侧由 `provider_openai_chat_request`、`provider_anthropic_request`、`provider_gemini_request`、`provider_openai_responses_request` 生成。Gemini 的 model 在 URL 路径里，不在请求体里，所以 Lab 02 对 Gemini 只检查 `contents` 字段。
+
+## 第三章：多轮工具循环
+
+一个 Agent 回合的状态机：
+
+1. 用当前消息列表构造请求（system + 历史 + 工具 schema）。
+2. 流式读取，把事件折叠进 `AgentAccumulator`。
+3. 没有工具调用：把 assistant 文本写入消息列表，回合结束。
+4. 有工具调用：依次执行，把 assistant tool-call 消息与 tool 结果消息追加到列表，回到第 1 步。
+
+`agent_executor_followup_openai` 完成第 4 步的消息拼装与工具执行。它要求调用顺序与 `AgentToolCall.id` 一致，OpenAI 的 `tool_call_id` 必须能对上，否则下一轮请求会被服务端拒绝。
+
+Lab 03 的 mock 服务端会在第二回合检查请求里是否出现 `"role":"tool"` 与工具输出正文，这两个检查证明回填链路真的走通了。常见错误是只把工具结果写进会话文件，没有写进发给模型的消息列表，模型下一轮看不到结果。
+
+会话与消息列表是两套状态：
+
+- `AgentMessageList` 是发给模型的协议消息，必须严格符合 provider 的格式。
+- `AgentSession` 是落盘的审计与恢复记录，允许更宽松的字段。
+
+两者都要更新，但用途不同。
+
+## 第四章：真实 Provider
+
+Lab 04 从环境变量读取端点：
+
+```
+AE_API_KEY     必填
+AE_BASE_URL    默认 https://api.openai.com
+AE_MODEL       默认 gpt-4.1-mini
+AE_PROVIDER    openai-chat | openai-responses | anthropic | gemini
+AE_PROMPT      默认一个固定问题
+AE_SYSTEM      系统提示词
+```
+
+URL 由 `std/std/url.ae` 拆成 scheme、host、port、path，路径前缀与
+`provider_request_target` 拼接。国内常用的 OpenAI 兼容端点：
+
+| 服务 | AE_BASE_URL | AE_MODEL 示例 |
+|---|---|---|
+| DeepSeek | `https://api.deepseek.com` | `deepseek-chat` |
+| Moonshot | `https://api.moonshot.cn` | `moonshot-v1-8k` |
+| 智谱 | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` |
+| 阿里云百炼 | `https://dashscope.aliyuncs.com/compatible-mode` | `qwen-plus` |
+| 硅基流动 | `https://api.siliconflow.cn` | `deepseek-ai/DeepSeek-V3` |
+| 本地 Ollama | `http://127.0.0.1:11434` | `qwen2.5:7b` |
+
+TLS 路径在 Windows 上使用 SChannel，在 Linux 上使用 OpenSSL；两条路径都做了主机名校验。代理环境需要自行确认 `HTTPS_PROXY` 是否被运行时使用；当前 `tls_dial` 只建立直连，代理支持属于后续工作。
+
+## 第五章：编码 Agent
+
+Lab 05 把前面四章拼成一个可用的非交互 Agent：
+
+- 工具：`read`、`write`、`edit`、`grep`、`bash`。
+- 审批：`approval_new` + `approval_add_rule`，默认只允许只读工具；`AE_APPROVE=1` 打开写与命令执行。
+- 会话：JSONL 落盘，`AE_RESUME=1` 把上一轮摘要注入新任务。
+- 上下文：`context_window_new`、`context_window_push`、`context_window_compact`。
+- 成本：`cost_ledger_new`、`cost_record_usage`、`cost_format_usd`。
+- 预算：`AE_MAX_TURNS` 限制模型回合，`agent_loop` 的错误熔断另见 `agent_state_new`。
+
+运行示例：
+
+```sh
+export AE_API_KEY=sk-...
+export AE_BASE_URL=https://api.deepseek.com
+export AE_MODEL=deepseek-chat
+export AE_WORKSPACE=/path/to/workspace
+export AE_APPROVE=1
+$AE run examples/agent_lab/05_coding_agent.ae -- "read src/main.ae and list the functions"
+```
+
+验收输出包含：
+
+```
+AGENT_TOOLS=tools=5 read write edit grep bash
+TOOL read -> ...
+MODEL: ...
+TOKENS=... COST=$...
+AGENT_DONE turns=... tools=...
+```
+
+## 能力地图
+
+| Agent 概念 | ae 模块 | 关键函数 | Lab |
+|---|---|---|---|
+| 工具契约与注册 | `std/std/agent_tool_registry.ae` | `agent_registry_*`、`AgentTool` | 01 / 03 / 05 |
+| 参数校验 | `std/std/tool_args.ae` | `tool_args_validate` | 01 |
+| Schema 渲染 | `std/std/tool_schema.ae` | `tool_spec_*` | 01 |
+| Provider 请求 | `std/std/provider.ae` | `provider_*_request`、`provider_http_*` | 02 / 04 |
+| 流事件归一化 | `std/std/provider.ae` | `provider_stream_*` | 02 |
+| 多轮消息 | `std/std/agent_runtime.ae` | `agent_messages_*`、`agent_accumulator_*` | 03 |
+| 工具执行 | `std/std/agent_executor.ae` | `agent_executor_followup_openai` | 03 |
+| 会话 | `std/std/agent_session.ae` | `agent_session_*` | 03 / 05 |
+| 上下文窗口 | `std/std/agent_context.ae` | `context_window_*` | 05 |
+| 审批 | `std/std/agent_approval.ae` | `approval_*` | 05 |
+| 成本 | `std/std/agent_cost.ae` | `cost_*` | 05 |
+| 重试 | `std/std/agent_retry.ae`、`provider_retry_*` | | 进阶 |
+| 子代理 | `std/std/agent_subagent_pool.ae` | `agent_subagent_pool_*` | 进阶 |
+| MCP | `std/std/mcp_agent_client.ae` | `mcp_agent_*` | 进阶 |
+| TUI | `std/std/term_event.ae`、`term_editor.ae`、`term_screen.ae` | | 进阶 |
+| 插件 | `std/std/plugin.ae` | `Plugin` | 进阶 |
+
+## 从 Lab 到产品
+
+- 交互界面：用 `term_event.ae` 的 `KeyStream` 读键，用 `term_editor.ae` 维护输入，用 `term_screen.ae` 差分渲染。`examples/pi_coding_agent.ae` 演示了这些模块的组合方式。
+- MCP：`mcp_agent_client.ae` 提供 `initialize`、`tools/list`、`tools/call` 的会话状态，工具描述可以直接并入 `agent_registry_openai_json` 的输出。
+- 子代理：`agent_subagent_pool.ae` 提供有界并发、claim/complete/cancel 与 JSON 结果聚合，适合把检索、测试、审查拆成并行任务。
+- 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。
+- 发布：`ae build --release` 生成单文件可执行程序；插件与动态库的边界见 `std/std/plugin.ae` 与 `docs/handoff/2026-12-18-pi-parity-final.md`。
+
+## 完成标准
+
+能独立完成以下事项即可认为达到课程目标：
+
+1. 为一个新工具写出 schema、实现、注册与参数校验，并让模型在两轮内正确调用它。
+2. 接入一个未在示例中出现过的 OpenAI 兼容端点，不需要修改 `provider.ae`。
+3. 用 `AgentSession` 恢复一次中断的会话，并解释消息列表与会话记录的区别。
+4. 在预算耗尽、HTTP 429、工具连续失败三种情况下各给出一个可观测的终止路径。
+5. 用 `term_event` + `term_screen` 做一个最小交互界面，能显示流式文本与工具状态。
+
+练习题见 [exercises.md](exercises.md)。

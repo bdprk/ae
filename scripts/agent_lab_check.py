@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Run the five agent-lab programs and check their acceptance markers.
+
+Usage:
+    python scripts/agent_lab_check.py --ae D:/_cache/ae-target/debug/ae.exe
+
+Labs 01-03 run offline. Lab 04 and 05 start a loopback OpenAI-compatible
+server so the real provider path is exercised without an API key.
+"""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+class OpenAIHandler(BaseHTTPRequestHandler):
+    script = []
+    turn = 0
+    requests = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        OpenAIHandler.requests.append(body)
+        index = OpenAIHandler.turn
+        OpenAIHandler.turn += 1
+        chunks = OpenAIHandler.script[min(index, len(OpenAIHandler.script) - 1)]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for chunk in chunks:
+            self.wfile.write(("data: " + json.dumps(chunk) + "\n\n").encode())
+        self.wfile.write(b"data: [DONE]\n\n")
+        self.wfile.flush()
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_server(script):
+    OpenAIHandler.script = script
+    OpenAIHandler.turn = 0
+    OpenAIHandler.requests = []
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), OpenAIHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
+def run(ae: str, program: Path, extra_env=None, args=None):
+    env = os.environ.copy()
+    env.setdefault("AE_CC", "gcc")
+    if extra_env:
+        env.update(extra_env)
+    command = [ae, "run", str(program)]
+    if args:
+        command.append("--")
+        command.extend(args)
+    completed = subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=300
+    )
+    return completed
+
+
+def check(condition, label, failures):
+    status = "ok" if condition else "FAIL"
+    print(f"[{status}] {label}")
+    if not condition:
+        failures.append(label)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--ae", default=os.environ.get("AE_BIN", "ae"))
+    options = parser.parse_args()
+    ae = options.ae
+    failures = []
+
+    for name, marker in [
+        ("01_tool_registry", "LAB01_OK"),
+        ("02_provider_stream", "LAB02_OK"),
+        ("03_agent_loop", "LAB03_OK"),
+    ]:
+        result = run(ae, ROOT / "examples" / "agent_lab" / f"{name}.ae")
+        check(marker in result.stdout, f"{name} -> {marker}", failures)
+        if marker not in result.stdout:
+            print(result.stdout[-2000:])
+            print(result.stderr[-2000:])
+
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "offline answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 3}}],
+        ]
+    )
+    try:
+        result = run(
+            ae,
+            ROOT / "examples" / "agent_lab" / "04_connect_provider.ae",
+            {
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_PROMPT": "hello",
+            },
+        )
+        check("LAB04_OK" in result.stdout, "04_connect_provider -> LAB04_OK", failures)
+        if "LAB04_OK" not in result.stdout:
+            print(result.stdout[-2000:])
+            print(result.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    workspace = Path(tempfile.mkdtemp(prefix="ae-lab05-"))
+    (workspace / "note.txt").write_text("hello", encoding="utf-8")
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 20, "completion_tokens": 5}}],
+            [{"choices": [{"delta": {"content": "done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 30, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        result = run(
+            ae,
+            ROOT / "examples" / "agent_lab" / "05_coding_agent.ae",
+            {
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": str(workspace),
+                "AE_SESSION": str(workspace / "session.jsonl"),
+                "AE_APPROVE": "0",
+            },
+            ["read note.txt"],
+        )
+        check("AGENT_DONE" in result.stdout, "05_coding_agent -> AGENT_DONE", failures)
+        check("TOOL read -> hello" in result.stdout, "05 dispatch ran the read tool", failures)
+        check("HAS_TOOL" not in result.stdout, "05 stdout carries no mock internals", failures)
+        if "AGENT_DONE" not in result.stdout:
+            print(result.stdout[-2000:])
+            print(result.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    if failures:
+        print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
+        return 1
+    print("\nall agent-lab checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

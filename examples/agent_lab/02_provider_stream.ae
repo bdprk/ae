@@ -1,0 +1,132 @@
+// examples/agent_lab/02_provider_stream.ae
+// Lab 2: one event model for every provider.
+//
+// A provider stream is fed raw transport chunks and produces normalized
+// events: text_delta, tool_end, usage, done, error. Nothing above this layer
+// needs to know whether the bytes came from OpenAI, Anthropic or Gemini.
+//
+//   ae run examples/agent_lab/02_provider_stream.ae
+//
+// Expected: LAB02_OK.
+
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/core/json_value.ae";
+
+fn dump(event: &ProviderEvent) -> () {
+    let kind = provider_event_kind_name(event);
+    if kind == "text_delta" {
+        print("EVENT text_delta " + provider_event_text(event));
+    } else if kind == "tool_end" {
+        print("EVENT tool_end " + provider_event_tool_name(event) + " " + provider_event_arguments(event));
+    } else if kind == "usage" {
+        print("EVENT usage " + to_string(provider_event_input_tokens(event)) + "/" + to_string(provider_event_output_tokens(event)));
+    } else if kind == "done" {
+        print("EVENT done " + provider_event_stop_reason(event));
+    } else if kind == "error" {
+        print("EVENT error " + provider_event_error(event));
+    }
+}
+
+fn feed_into_accumulator(stream: &mut ProviderStream, acc: &mut AgentAccumulator, body: &string, chunk_size: i64) -> () {
+    var offset = 0;
+    while offset < len(body) {
+        var take = chunk_size;
+        if offset + take > len(body) { take = len(body) - offset; }
+        let chunk = slice(body, offset, offset + take);
+        let events = provider_stream_feed(stream, chunk);
+        var i = 0;
+        while i < len(events) {
+            dump(&events[i]);
+            i = i + 1;
+        }
+        let _absorbed = agent_accumulator_absorb(acc, &events);
+        offset = offset + take;
+    }
+    let tail = provider_stream_finish(stream);
+    var i = 0;
+    while i < len(tail) {
+        dump(&tail[i]);
+        i = i + 1;
+    }
+    let _absorbed_tail = agent_accumulator_absorb(acc, &tail);
+}
+
+fn feed_dump_only(stream: &mut ProviderStream, body: &string, chunk_size: i64) -> () {
+    var offset = 0;
+    while offset < len(body) {
+        var take = chunk_size;
+        if offset + take > len(body) { take = len(body) - offset; }
+        let chunk = slice(body, offset, offset + take);
+        let events = provider_stream_feed(stream, chunk);
+        var i = 0;
+        while i < len(events) {
+            dump(&events[i]);
+            i = i + 1;
+        }
+        offset = offset + take;
+    }
+    let tail = provider_stream_finish(stream);
+    var i = 0;
+    while i < len(tail) {
+        dump(&tail[i]);
+        i = i + 1;
+    }
+}
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn main() {
+    let openai_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n"
+        + "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n"
+        + "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"read\",\"arguments\":\"{\\\"path\\\":\\\"note.txt\\\"}\"}}]}}],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":7}}\n\n"
+        + "data: [DONE]\n\n";
+    var openai = provider_stream_new(ProviderProtocol::OpenAiChat);
+    var acc = agent_accumulator_new();
+    feed_into_accumulator(&mut openai, &mut acc, openai_sse, 7);
+    assert_true(provider_stream_done(&openai), "openai stream is done");
+    assert_true(provider_stream_input_tokens(&openai) == 12, "openai prompt tokens");
+    assert_true(provider_stream_output_tokens(&openai) == 7, "openai completion tokens");
+    assert_true(agent_accumulator_text(&acc) == "Hello", "accumulator joins text deltas");
+    assert_true(agent_accumulator_call_count(&acc) == 1, "accumulator records the tool call");
+    let calls = agent_accumulator_calls(&acc);
+    assert_true(agent_tool_call_name(&calls[0]) == "read", "tool call name");
+    assert_true(agent_tool_call_arguments(&calls[0]) == "{\"path\":\"note.txt\"}", "tool call arguments");
+    print("OPENAI_TEXT=" + agent_accumulator_text(&acc));
+
+    let anthropic_sse = "event: message_start\n"
+        + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":21,\"output_tokens\":0}}}\n\n"
+        + "event: content_block_delta\n"
+        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hi \"}}\n\n"
+        + "event: content_block_delta\n"
+        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"there\"}}\n\n"
+        + "event: message_delta\n"
+        + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":4}}\n\n"
+        + "event: message_stop\n"
+        + "data: {\"type\":\"message_stop\"}\n\n";
+    var anthropic = provider_stream_new(ProviderProtocol::AnthropicMessages);
+    feed_dump_only(&mut anthropic, anthropic_sse, 5);
+    assert_true(provider_stream_done(&anthropic), "anthropic stream is done");
+    assert_true(provider_stream_input_tokens(&anthropic) == 21, "anthropic input tokens");
+    assert_true(provider_stream_output_tokens(&anthropic) == 4, "anthropic output tokens");
+
+    let chat_request = provider_openai_chat_request("gpt-4.1", "be brief", "hello", 128, "[]");
+    let anth_request = provider_anthropic_request("claude-sonnet-4", "be brief", "hello", 128, "[]");
+    let gemini_request = provider_gemini_request("gemini-2.5-pro", "be brief", "hello", 128, "[]");
+    let responses_request = provider_openai_responses_request("gpt-5", "be brief", "hello", 128, "[]");
+    let chat_doc = json_parse(chat_request);
+    let anth_doc = json_parse(anth_request);
+    let gemini_doc = json_parse(gemini_request);
+    let responses_doc = json_parse(responses_request);
+    assert_true(chat_doc.ok && anth_doc.ok && gemini_doc.ok && responses_doc.ok, "all request bodies are json");
+    assert_true(json_text(&chat_doc, json_member(&chat_doc, chat_doc.root, "model")) == "gpt-4.1", "chat model");
+    assert_true(json_text(&anth_doc, json_member(&anth_doc, anth_doc.root, "model")) == "claude-sonnet-4", "anthropic model");
+    assert_true(json_kind(&gemini_doc, json_member(&gemini_doc, gemini_doc.root, "contents")) == 4, "gemini contents");
+    assert_true(json_text(&responses_doc, json_member(&responses_doc, responses_doc.root, "model")) == "gpt-5", "responses model");
+    print("LAB02_OK");
+}

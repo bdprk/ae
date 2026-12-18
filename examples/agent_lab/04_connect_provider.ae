@@ -1,0 +1,82 @@
+// examples/agent_lab/04_connect_provider.ae
+// Lab 4: talk to a real provider.
+//
+// This is the first lab that leaves loopback. It reads the endpoint from the
+// environment, so the same program works with OpenAI, DeepSeek, Moonshot,
+// Qwen, SiliconFlow, a local vLLM/Ollama server or any other OpenAI-compatible
+// streaming endpoint.
+//
+//   set AE_API_KEY=...
+//   set AE_MODEL=deepseek-chat
+//   set AE_BASE_URL=https://api.deepseek.com
+//   ae run examples/agent_lab/04_connect_provider.ae
+//
+// Without AE_API_KEY the program prints LAB04_SKIP and exits 0, so the lab
+// stays runnable offline.
+
+use "std/std/env.ae";
+use "std/std/url.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/sync/cancel.ae";
+
+fn join_base(base_path: &string, target: &string) -> string {
+    var base = slice(base_path, 0, len(base_path));
+    if len(base) == 0 || base == "/" { return slice(target, 0, len(target)); }
+    if ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
+    return base + target;
+}
+
+fn protocol_from_name(name: &string) -> ProviderProtocol {
+    if name == "openai-responses" { return ProviderProtocol::OpenAiResponses; }
+    if name == "anthropic" { return ProviderProtocol::AnthropicMessages; }
+    if name == "gemini" { return ProviderProtocol::GeminiGenerateContent; }
+    return ProviderProtocol::OpenAiChat;
+}
+
+fn main() {
+    let api_key = env_or("AE_API_KEY", "");
+    if len(api_key) == 0 {
+        print("LAB04_SKIP set AE_API_KEY to call a provider");
+        return;
+    }
+    let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
+    let model = env_or("AE_MODEL", "gpt-4.1-mini");
+    let protocol = protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
+    let system = env_or("AE_SYSTEM", "You are a terse assistant. Answer in one sentence.");
+    let prompt = env_or("AE_PROMPT", "Name one property that makes an agent loop reliable.");
+
+    let host = url_host(base_url);
+    var port = url_port(base_url);
+    if port == 0 {
+        if url_is_https(base_url) { port = 443; } else { port = 80; }
+    }
+    let secure = url_is_https(base_url);
+    let target = join_base(url_path(base_url), provider_request_target(protocol, model));
+    var scheme = "http";
+    if secure { scheme = "https"; }
+    print("ENDPOINT=" + scheme + "://" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target, 0, len(target)));
+
+    let payload = provider_openai_chat_request(model, system, prompt, 256, "");
+    var http = provider_http_open_payload(protocol, secure, host, port, model, api_key, payload, ProviderAuthMode::ApiKey);
+    if provider_http_status(&http) < 200 || provider_http_status(&http) >= 300 {
+        print("LAB04_HTTP=" + to_string(provider_http_status(&http)) + " " + provider_http_error(&http));
+        return;
+    }
+    let token = cancel_new();
+    var acc = agent_accumulator_new();
+    while true {
+        let step = provider_http_next(http, token, 120000);
+        http = step.session;
+        let events = step.events;
+        let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+        if provider_http_done(&http) { break; }
+    }
+    if !agent_accumulator_ok(&acc) {
+        print("LAB04_ERROR=" + agent_accumulator_error(&acc));
+        return;
+    }
+    print("TEXT=" + agent_accumulator_text(&acc));
+    print("TOKENS=" + to_string(agent_accumulator_input_tokens(&acc)) + "/" + to_string(agent_accumulator_output_tokens(&acc)));
+    print("LAB04_OK");
+}
