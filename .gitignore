@@ -40,3 +40,6 @@ bench/results/*/summary.json
 # agent lab sandboxes and default session directories
 /.ae-lab*/
 /.ae-agent/
+
+# package-lock test fixture left by `cargo test`
+/ae_lock_test.dat
