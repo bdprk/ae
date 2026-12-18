@@ -57,6 +57,8 @@ jobs:
         # .cursor/skills/verify-ae/features/. Each step asserts exit code and
         # stdout/stderr against the real binary.
         run: python scripts/verify_cli_features.py --ae target/debug/ae
+      - name: Agent lab course and template
+        run: python scripts/agent_lab_check.py --ae target/debug/ae
       - name: Pure-MIR examples differential gate (P3.2)
         # Every example builds through both backends and must match on exit
         # status, stdout and stderr; slow because it compiles 104 binaries.

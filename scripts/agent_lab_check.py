@@ -157,6 +157,39 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    template = Path(tempfile.mkdtemp(prefix="ae-agent-template-"))
+    import shutil
+    shutil.copytree(ROOT / "examples" / "agent_template", template, dirs_exist_ok=True)
+    (template / "note.txt").write_text("template body", encoding="utf-8")
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 20, "completion_tokens": 5}}],
+            [{"choices": [{"delta": {"content": "template done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 30, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        command = [ae, "run", "--", "read note.txt"]
+        env = os.environ.copy()
+        env.update(
+            {
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+            }
+        )
+        completed = subprocess.run(
+            command, cwd=template, env=env, capture_output=True, text=True, timeout=300
+        )
+        check("AGENT_DONE" in completed.stdout, "agent_template -> AGENT_DONE", failures)
+        check("TOOL read -> template body" in completed.stdout, "agent_template -> read tool", failures)
+        if "AGENT_DONE" not in completed.stdout:
+            print(completed.stdout[-2000:])
+            print(completed.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1

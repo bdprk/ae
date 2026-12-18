@@ -30,6 +30,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/provider.ae` adds `provider_http_open_at`, a streaming provider
   request against an explicit request target, for OpenAI-compatible gateways
   whose base path already carries a version segment.
+- `examples/agent_template/` is a copyable agent package with a minimal
+  provider loop and a tool module; `scripts/agent_lab_check.py` also verifies
+  the template, and CI runs the whole agent lab on both host systems.
 - `scripts/ae-local.ps1` runs the checkout's `ae` with an ASCII build
   directory and `AE_STD`, so packages outside the repository resolve
   `use "std/..."` imports on Windows.
