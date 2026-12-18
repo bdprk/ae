@@ -255,6 +255,109 @@ pub fn provider_gemini_request(
     return provider_join(&entries);
 }
 
+/// Build an OpenAI Chat Completions streaming request from a caller-supplied
+/// `messages` JSON array, enabling multi-turn tool conversations.
+#[stable]
+pub fn provider_openai_chat_messages_request(
+    model: &string,
+    messages_json: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var messages = "[]";
+    if len(messages_json) > 0 { messages = slice(messages_json, 0, len(messages_json)); }
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    push(entries, "\"messages\":" + messages);
+    push(entries, "\"stream\":true");
+    push(entries, "\"stream_options\":{\"include_usage\":true}");
+    if max_tokens > 0 {
+        push(entries, "\"max_tokens\":" + to_string(max_tokens));
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build an OpenAI Responses streaming request from a caller-supplied `input`
+/// JSON array.
+#[stable]
+pub fn provider_openai_responses_input_request(
+    model: &string,
+    system: &string,
+    input_json: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var input = "[]";
+    if len(input_json) > 0 { input = slice(input_json, 0, len(input_json)); }
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    let instructions_entry = provider_opt_entry("instructions", system);
+    if len(instructions_entry) > 0 { push(entries, instructions_entry); }
+    push(entries, "\"input\":" + input);
+    push(entries, "\"stream\":true");
+    if max_tokens > 0 {
+        push(entries, "\"max_output_tokens\":" + to_string(max_tokens));
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build an Anthropic Messages streaming request from a caller-supplied
+/// `messages` JSON array.
+#[stable]
+pub fn provider_anthropic_messages_request(
+    model: &string,
+    system: &string,
+    messages_json: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var messages = "[]";
+    if len(messages_json) > 0 { messages = slice(messages_json, 0, len(messages_json)); }
+    var limit = max_tokens;
+    if limit <= 0 { limit = 1024; }
+    var entries: Vec[string] = vec[];
+    push(entries, "\"model\":" + json_quote(model));
+    push(entries, "\"max_tokens\":" + to_string(limit));
+    let system_entry = provider_opt_entry("system", system);
+    if len(system_entry) > 0 { push(entries, system_entry); }
+    push(entries, "\"messages\":" + messages);
+    push(entries, "\"stream\":true");
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
+/// Build a Gemini generateContent streaming request from a caller-supplied
+/// `contents` JSON array.
+#[stable]
+pub fn provider_gemini_contents_request(
+    system: &string,
+    contents_json: &string,
+    max_tokens: i64,
+    tools_json: &string
+) -> string {
+    var contents = "[]";
+    if len(contents_json) > 0 { contents = slice(contents_json, 0, len(contents_json)); }
+    var entries: Vec[string] = vec[];
+    push(entries, "\"contents\":" + contents);
+    if len(system) > 0 {
+        push(
+            entries,
+            "\"systemInstruction\":{\"parts\":[{\"text\":" + json_quote(system) + "}]}"
+        );
+    }
+    if max_tokens > 0 {
+        push(entries, "\"generationConfig\":{\"maxOutputTokens\":" + to_string(max_tokens) + "}");
+    }
+    let tools_entry = provider_raw_entry("tools", tools_json);
+    if len(tools_entry) > 0 { push(entries, tools_entry); }
+    return provider_join(&entries);
+}
+
 fn provider_stream_event(stream: &mut ProviderStream, kind: ProviderEventKind) -> ProviderEvent {
     let protocol = slice(stream.protocol_name, 0, len(stream.protocol_name));
     return ProviderEvent {
@@ -1411,6 +1514,32 @@ pub fn provider_http_open_auth(
     auth_mode: ProviderAuthMode
 ) -> ProviderHttpSession {
     let payload = provider_http_payload(protocol, model, system, prompt, tools_json, max_tokens);
+    return provider_http_open_payload(
+        protocol,
+        tls,
+        host,
+        port,
+        model,
+        credential,
+        payload,
+        auth_mode
+    );
+}
+
+/// Open a streaming provider request with a caller-built JSON payload. This is
+/// the transport entry point for multi-turn conversations that include
+/// assistant tool calls and tool results.
+#[stable]
+pub fn provider_http_open_payload(
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: &string,
+    port: i64,
+    model: &string,
+    credential: &string,
+    payload: &string,
+    auth_mode: ProviderAuthMode
+) -> ProviderHttpSession {
     let target = provider_request_target(protocol, model);
     var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
     let auth = provider_http_auth(protocol, credential, auth_mode);
@@ -1425,7 +1554,7 @@ pub fn provider_http_open_auth(
         port: port,
         target: to_string(target),
         headers: to_string(headers),
-        payload: to_string(payload),
+        payload: slice(payload, 0, len(payload)),
         attempt: 0,
     };
     return ProviderHttpSession {
