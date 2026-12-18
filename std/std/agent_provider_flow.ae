@@ -1,0 +1,116 @@
+// std/std/agent_provider_flow.ae
+// Non-blocking provider flow with OAuth recovery. An authentication failure is
+// routed through `agent_provider_reopen` (refresh token + reopen with the new
+// bearer credential) instead of the generic retry-stop decision; all other
+// failures follow `ProviderRetryPolicy`. Per-call metadata is written to
+// `AgentProviderFlowState` so the returned `ProviderHttpStep` stays directly
+// consumable like `provider_http_next`.
+
+use "./provider.ae";
+use "./agent_auth.ae";
+use "./agent_provider.ae";
+use "./sync/cancel.ae";
+use "./time.ae";
+
+pub struct AgentProviderFlowState {
+    delay_ms: i64,
+    finished: bool,
+    refreshed: bool,
+    error: string,
+}
+
+/// Create empty metadata for the next flow step.
+#[stable]
+pub fn agent_provider_flow_state_new() -> AgentProviderFlowState {
+    return AgentProviderFlowState {
+        delay_ms: 0,
+        finished: false,
+        refreshed: false,
+        error: "",
+    };
+}
+
+fn agent_provider_flow_auth(
+session: ProviderHttpSession,
+auth: &AgentAuthConfig,
+current_ms: i64,
+token: atomic,
+timeout_ms: i64,
+state: &mut AgentProviderFlowState
+) -> ProviderHttpStep {
+    let reopened = agent_provider_reopen(session, auth, current_ms, token, timeout_ms);
+    let ok = agent_provider_reopen_ok(&reopened);
+    let refreshed = agent_provider_reopen_refreshed(&reopened);
+    let error = agent_provider_reopen_error(&reopened);
+    let step = agent_provider_reopen_take(reopened);
+    state.refreshed = refreshed;
+    state.finished = !ok;
+    state.delay_ms = 0;
+    state.error = slice(error, 0, len(error));
+    return step;
+}
+
+fn agent_provider_flow_normal(
+session: ProviderHttpSession,
+policy: ProviderRetryPolicy,
+started_ms: i64,
+token: atomic,
+timeout_ms: i64,
+state: &mut AgentProviderFlowState
+) -> ProviderHttpStep {
+    let flow = provider_http_flow_next(session, policy, started_ms, token, timeout_ms);
+    state.refreshed = false;
+    state.finished = provider_http_flow_finished(&flow);
+    state.delay_ms = provider_http_flow_delay_ms(&flow);
+    state.error = "";
+    return provider_http_flow_take_step(flow);
+}
+
+/// Advance a provider request. Auth failures trigger one refresh-token
+/// exchange and reopen; retryable failures return the policy delay; terminal
+/// states set `state.finished`.
+#[stable]
+pub fn agent_provider_flow_next(
+session: ProviderHttpSession,
+policy: ProviderRetryPolicy,
+started_ms: i64,
+auth: &AgentAuthConfig,
+current_ms: i64,
+token: atomic,
+timeout_ms: i64,
+state: &mut AgentProviderFlowState
+) -> ProviderHttpStep {
+    var is_auth = false;
+    match provider_http_failure_kind(&session) {
+        ProviderFailureKind::Auth => { is_auth = true; }
+        _ => {}
+    }
+    if is_auth {
+        return agent_provider_flow_auth(session, auth, current_ms, token, timeout_ms, state);
+    }
+    return agent_provider_flow_normal(session, policy, started_ms, token, timeout_ms, state);
+}
+
+/// Delay before the caller schedules the next step.
+#[stable]
+pub fn agent_provider_flow_delay_ms(state: &AgentProviderFlowState) -> i64 {
+    return state.delay_ms;
+}
+
+/// Whether the flow reached a terminal success or give-up state.
+#[stable]
+pub fn agent_provider_flow_finished(state: &AgentProviderFlowState) -> bool {
+    return state.finished;
+}
+
+/// Whether the last step performed a refresh-token exchange and reopen.
+#[stable]
+pub fn agent_provider_flow_refreshed(state: &AgentProviderFlowState) -> bool {
+    return state.refreshed;
+}
+
+/// Auth refresh failure text from the last step, empty otherwise.
+#[stable]
+pub fn agent_provider_flow_error(state: &AgentProviderFlowState) -> string {
+    return slice(state.error, 0, len(state.error));
+}

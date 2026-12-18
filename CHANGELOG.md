@@ -9,6 +9,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   refresh-token rotation even while the access token still looks valid.
 - `std/std/provider.ae` adds `provider_http_reopen_credential` to resend the
   original target and payload with a replacement credential.
+- `std/std/provider.ae` adds `provider_http_flow_take_step` so callers can
+  consume a retry flow step as a plain `ProviderHttpStep`.
+- `std/std/agent_provider_flow.ae` routes authentication failures through
+  OAuth refresh and credential reopen while preserving `ProviderRetryPolicy`
+  delays and terminal decisions through `AgentProviderFlowState`.
 - `std/std/agent_provider.ae` refreshes stored OAuth credentials and reopens a
   failed provider session with the new bearer token, retaining the original
   session when refresh fails.
