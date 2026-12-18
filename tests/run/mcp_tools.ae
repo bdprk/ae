@@ -1,0 +1,81 @@
+use "std/std/mcp_tools.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let init = mcp_tools_initialize_request(1, "ae-agent", "1.0");
+    let init_doc = json_parse(init);
+    print(init_doc.ok);
+    print(json_text(&init_doc, json_member(&init_doc, init_doc.root, "method")) == "initialize");
+    let init_params = json_member(&init_doc, init_doc.root, "params");
+    print(json_text(&init_doc, json_member(&init_doc, init_params, "protocolVersion")) == "2025-06-18");
+
+    let list_request = mcp_tools_list_request(2);
+    let list_doc = json_parse(list_request);
+    print(json_text(&list_doc, json_member(&list_doc, list_doc.root, "method")) == "tools/list");
+
+    let response = "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"read_file\",\"description\":\"Read a file\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},{\"name\":\"run\",\"description\":\"Run a command\"}]}}";
+    let tools = mcp_tools_parse_list(response);
+    print(mcp_tools_count(&tools) == 2);
+    print(tools[0].name == "read_file");
+    print(tools[0].description == "Read a file");
+    print(contains(tools[0].input_schema, "\"path\""));
+    print(tools[1].name == "run");
+    print(contains(tools[1].input_schema, "\"object\""));
+    print(mcp_tools_find(&tools, "run") == 1);
+    print(mcp_tools_find(&tools, "missing") == -1);
+
+    let bad = mcp_tools_parse_list("{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"code\":-32601,\"message\":\"no tools\"}}");
+    print(mcp_tools_count(&bad) == 0);
+    let malformed = mcp_tools_parse_list("{not json");
+    print(mcp_tools_count(&malformed) == 0);
+
+    let openai = mcp_tools_to_openai(&tools);
+    let openai_doc = json_parse(openai);
+    print(openai_doc.ok);
+    print(json_count(&openai_doc, openai_doc.root) == 2);
+    let first = json_child(&openai_doc, openai_doc.root, 0);
+    print(json_text(&openai_doc, json_member(&openai_doc, first, "type")) == "function");
+    let first_fn = json_member(&openai_doc, first, "function");
+    print(json_text(&openai_doc, json_member(&openai_doc, first_fn, "name")) == "read_file");
+    let first_params = json_member(&openai_doc, first_fn, "parameters");
+    print(json_text(&openai_doc, json_member(&openai_doc, first_params, "type")) == "object");
+
+    let mcp = mcp_tools_to_mcp(&tools);
+    let mcp_doc = json_parse(mcp);
+    print(mcp_doc.ok);
+    print(json_count(&mcp_doc, mcp_doc.root) == 2);
+    let mcp_first = json_child(&mcp_doc, mcp_doc.root, 0);
+    let mcp_schema = json_member(&mcp_doc, mcp_first, "inputSchema");
+    print(json_text(&mcp_doc, json_member(&mcp_doc, mcp_schema, "type")) == "object");
+
+    let call = mcp_tool_call_request(7, "read_file", "{\"path\":\"note.txt\"}");
+    let call_doc = json_parse(call);
+    print(call_doc.ok);
+    print(json_text(&call_doc, json_member(&call_doc, call_doc.root, "method")) == "tools/call");
+    let call_params = json_member(&call_doc, call_doc.root, "params");
+    print(json_text(&call_doc, json_member(&call_doc, call_params, "name")) == "read_file");
+    let call_args = json_member(&call_doc, call_params, "arguments");
+    print(json_text(&call_doc, json_member(&call_doc, call_args, "path")) == "note.txt");
+
+    let ok_response = "{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"alpha\"},{\"type\":\"text\",\"text\":\"beta\"}],\"isError\":false}}";
+    let ok_result = mcp_tool_call_result(ok_response);
+    print(mcp_tool_call_ok(&ok_result));
+    print(!mcp_tool_call_is_error(&ok_result));
+    print(mcp_tool_call_text(&ok_result) == "alpha\nbeta");
+    print(mcp_tool_call_error(&ok_result) == "");
+
+    let flagged = mcp_tool_call_result("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"failed\"}],\"isError\":true}}");
+    print(!mcp_tool_call_ok(&flagged));
+    print(mcp_tool_call_is_error(&flagged));
+    print(mcp_tool_call_text(&flagged) == "failed");
+
+    let rpc_error = mcp_tool_call_result("{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32601,\"message\":\"unknown tool\"}}");
+    print(!mcp_tool_call_ok(&rpc_error));
+    print(mcp_tool_call_error(&rpc_error) == "unknown tool");
+
+    let invalid = mcp_tool_call_result("{broken");
+    print(!mcp_tool_call_ok(&invalid));
+    print(mcp_tool_call_error(&invalid) == "invalid JSON-RPC response");
+
+    print("MCP_TOOLS_OK");
+}

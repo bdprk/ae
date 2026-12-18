@@ -1,0 +1,71 @@
+use "std/std/agent_session.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let dir = ".ae-agent-session-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(reason) => { print(reason); }
+    }
+    let path = child(dir, "session.jsonl");
+
+    let missing = agent_session_resume(path);
+    print(agent_session_status(&missing) == "missing");
+    print(agent_session_count(&missing) == 0);
+    print(!exists(path));
+
+    var session = agent_session_open(path, "sess-1", "gpt-test", 2048);
+    print(agent_session_status(&session) == "idle");
+    print(agent_session_id(&session) == "sess-1");
+    print(agent_session_model(&session) == "gpt-test");
+    print(exists(path));
+
+    let u = agent_session_append_user(&mut session, "read the note");
+    let a = agent_session_append_assistant(&mut session, "checking", 10, 5);
+    let t = agent_session_append_tool(&mut session, "read", true, "alpha");
+    let e = agent_session_append_event(&mut session, "turn_end", "ok");
+    print(u == 1 && a == 2 && t == 3 && e == 4);
+    print(agent_session_count(&session) == 4);
+    print(agent_session_turns(&session) == 1);
+    print(agent_session_tokens(&session) == 15);
+    print(agent_session_last_message(&session) == "ok");
+    print(agent_session_last_tool_ok(&session));
+
+    agent_session_set_status(&mut session, "completed");
+    print(agent_session_status(&session) == "completed");
+
+    let resumed = agent_session_resume(path);
+    print(agent_session_status(&resumed) == "completed");
+    print(agent_session_id(&resumed) == "sess-1");
+    print(agent_session_model(&resumed) == "gpt-test");
+    print(agent_session_count(&resumed) == 4);
+    print(agent_session_turns(&resumed) == 1);
+    print(agent_session_tokens(&resumed) == 15);
+    print(agent_session_last_message(&resumed) == "ok");
+    print(agent_session_last_tool_ok(&resumed));
+
+    let summary = agent_session_summary(&resumed, 2, 24);
+    print(contains(summary, "Compacted 4 turns"));
+    print(contains(summary, "more"));
+
+    var continued = resumed;
+    let next_seq = agent_session_append_tool(&mut continued, "edit", false, "not found");
+    print(next_seq == 5);
+    print(!agent_session_last_tool_ok(&continued));
+
+    let dropped = agent_session_compact(&mut continued, 2);
+    print(dropped == 3);
+    print(agent_session_count(&continued) == 2);
+
+    let compacted = agent_session_resume(path);
+    print(agent_session_count(&compacted) == 2);
+    print(agent_session_turns(&compacted) == 1);
+    print(agent_session_tokens(&compacted) == 15);
+    print(agent_session_status(&compacted) == "completed");
+    print(agent_session_last_message(&compacted) == "not found");
+    print(!agent_session_last_tool_ok(&compacted));
+
+    let _rm = remove(path);
+    let _rd = rmdir(dir);
+    print("AGENT_SESSION_OK");
+}
