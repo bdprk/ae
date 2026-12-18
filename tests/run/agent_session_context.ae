@@ -1,0 +1,29 @@
+use "std/std/agent_session.ae";
+use "std/std/agent_context.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let dir = ".ae-agent-session-ctx-" + to_string(now_ms());
+    match mkdir(dir) {
+        StatusResult::Ok => {}
+        StatusResult::Err(_) => {}
+    }
+    let path = child(dir, "session.jsonl");
+    var session = agent_session_open(path, "ctx-1", "gpt-test", 4096);
+    let _u = agent_session_append_user(&mut session, "hello");
+    let _a = agent_session_append_assistant(&mut session, "hi there", 4, 2);
+    let _t = agent_session_append_tool(&mut session, "read", true, "file body");
+
+    let resumed = agent_session_resume(path);
+    var win = context_window_new(4096);
+    print(context_window_len(&win) == 0);
+    let pushed = agent_session_restore_context(&resumed, &mut win);
+    print(pushed == 3);
+    print(context_window_len(&win) == 3);
+    print(context_window_total_tokens(&win) > 0);
+    print(context_window_compact(&mut win) == 0);
+
+    let _rm = remove(path);
+    let _rd = rmdir(dir);
+    print("AGENT_SESSION_CONTEXT_OK");
+}

@@ -131,6 +131,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `tests/run/unicode_uax29_cases.ae` runs the official `GraphemeBreakTest.txt`
   corpus and reports zero mismatches; `scripts/generate_unicode_tables.py`
   regenerates both the tables and the fixture.
+- `std/std/agent_session.ae` adds `agent_session_restore_context` to replay
+  retained messages into a `ContextWindow` after a restart.
 - `std/std/agent_session.ae` adds a resumable JSONL agent session store that
   records user, assistant, tool and event messages, restores transcript,
   turn count, token totals and status after a restart, produces compact
