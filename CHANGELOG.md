@@ -11,6 +11,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   original target and payload with a replacement credential.
 - `std/std/provider.ae` adds `provider_http_flow_take_step` so callers can
   consume a retry flow step as a plain `ProviderHttpStep`.
+- `std/std/agent_subagent_pool.ae` adds deterministic subagent scheduling
+  state with bounded parallel claims, completion/cancellation transitions and
+  JSON handoff result rendering.
 - `std/std/agent_executor.ae` dispatches accumulated tool calls through an
   `AgentToolRegistry`, records results in an `AgentSession`, renders JSON
   result arrays and appends OpenAI assistant/tool follow-up messages.
