@@ -172,7 +172,9 @@ URL 由 `std/std/url.ae` 拆成 scheme、host、port、path，路径前缀与
 | 硅基流动 | `https://api.siliconflow.cn` | `deepseek-ai/DeepSeek-V3` |
 | 本地 Ollama | `http://127.0.0.1:11434` | `qwen2.5:7b` |
 
-TLS 路径在 Windows 上使用 SChannel，在 Linux 上使用 OpenSSL；两条路径都做了主机名校验。`provider_http_open_at` 接受显式请求路径，`provider_http_open_payload` 用协议默认路径。当前 `tls_dial` 只建立直连，代理支持属于后续工作。
+本地验证记录：DeepSeek、SiliconFlow、Moonshot 在无效密钥下返回 401，智谱在 `AE_TARGET=/api/paas/v4/chat/completions` 下返回 401，Anthropic 返回 403。这说明 TLS、请求路径与鉴权头已到达服务端；真实推理需要有效密钥。
+
+TLS 路径在 Windows 上使用 SChannel，在 Linux 上使用 OpenSSL；两条路径都做了证书链与主机名校验。`provider_http_open_at` 接受显式请求路径，`provider_http_open_payload` 用协议默认路径。当前 `tls_dial` 只建立直连，代理支持属于后续工作。
 
 ## 第五章：编码 Agent
 
