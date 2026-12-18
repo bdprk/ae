@@ -122,4 +122,4 @@ ae run
 {"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}
 ```
 
-返回 OpenAI 的 `{"type":"function","function":{...}}` 包装会让 `tool_args_validate` 看不到 `properties`，参数校验静默失效。
+`tool_args_validate` 会自动解包 OpenAI 的 `{"type":"function","function":{...}}` 与 MCP 的 `{"name":...,"inputSchema":{...}}` 两种包装；返回裸参数对象仍然更清晰，也避免下游工具按错误层级读取。
