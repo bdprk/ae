@@ -89,7 +89,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ae", default=os.environ.get("AE_BIN", "ae"))
     options = parser.parse_args()
-    ae = options.ae
+    ae = str(Path(options.ae).resolve()) if Path(options.ae).exists() else options.ae
     failures = []
 
     for name, marker in [
