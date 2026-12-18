@@ -167,6 +167,33 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "resumed"}}]}],
+        ]
+    )
+    try:
+        result = run(
+            ae,
+            ROOT / "examples" / "agent_lab" / "05_coding_agent.ae",
+            {
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": str(workspace),
+                "AE_SESSION": str(workspace / "session.jsonl"),
+                "AE_RESUME": "1",
+            },
+            ["summarize the previous run"],
+        )
+        check("AGENT_RESUMED" in result.stdout, "05_coding_agent -> resume marker", failures)
+        check(any("Previous session" in request for request in OpenAIHandler.requests), "05_coding_agent -> summary in request", failures)
+        if "AGENT_RESUMED" not in result.stdout:
+            print(result.stdout[-2000:])
+            print(result.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     template = Path(tempfile.mkdtemp(prefix="ae-agent-template-"))
     import shutil
     shutil.copytree(ROOT / "examples" / "agent_template", template, dirs_exist_ok=True)
