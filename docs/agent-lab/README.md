@@ -46,7 +46,7 @@ $env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
 ae run
 ```
 
-## 七个 Lab
+## 八个 Lab
 
 | Lab | 主题 | 产出 | 验收标记 |
 |---|---|---|---|
@@ -57,6 +57,7 @@ ae run
 | [05_coding_agent.ae](../../examples/agent_lab/05_coding_agent.ae) | 编码 Agent | 带审批、会话、成本、上下文压缩的完整 Agent | `AGENT_DONE turn=… tools=…` |
 | [06_mcp_tools.ae](../../examples/agent_lab/06_mcp_tools.ae) | MCP 工具 | 握手、发现、调用，并把远程工具包装成 `AgentTool` | `LAB06_OK` |
 | [07_retry.ae](../../examples/agent_lab/07_retry.ae) | 限流与重连 | 429 分类、`Retry-After` 延迟、请求重开 | `LAB07_OK` |
+| [08_subagents.ae](../../examples/agent_lab/08_subagents.ae) | 子代理调度 | 有界并发、任务 claim/complete、结果聚合 | `LAB08_OK` |
 
 运行：
 
@@ -68,6 +69,7 @@ $AE run examples/agent_lab/04_connect_provider.ae
 $AE run examples/agent_lab/05_coding_agent.ae -- "read note.txt and summarize"
 $AE run examples/agent_lab/06_mcp_tools.ae
 $AE run examples/agent_lab/07_retry.ae
+$AE run examples/agent_lab/08_subagents.ae
 ```
 
 Lab 04 与 05 在没有 `AE_API_KEY` 时打印 `LAB04_SKIP` / `LAB05_SKIP` 并退出 0，离线环境也能完成语法与结构学习。
@@ -245,6 +247,17 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 3. `provider_http_reopen` 用同一个请求体重开，`request.attempt` 递增；返回的 `ProviderHttpStep` 携带新会话与首批事件。
 
 等待本身由调用方负责；工具可以在这段时间里执行其他任务或响应取消 token。重开次数用 `ProviderRetryPolicy` 限制，超过上限后把失败原因写进最终答复。
+
+## 第八章：子代理调度
+
+子代理分两层：
+
+- `subagent_pool` 是**调度状态**：`pending → running → done/cancelled`，`max_parallel` 限制同时运行数，`claim`/`complete` 负责状态迁移，`results_json` 聚合结果。
+- `pool` 是**执行层**：`pool_new(workers)` + `pool_spawn` + `pool_join`，工作线程数固定，任务按队列抢占。
+
+两层分开的好处是：调度状态可以在崩溃后恢复，执行层可以替换为远程 worker。Lab 08 用 4 个搜索任务、2 个 worker 演示这个组合。
+
+`pool_spawn` 的闭包不能捕获外部字符串（编译期报 `borrow captures are not allowed`）。把路径、命令等字符串在闭包内部由字面量与捕获的 `i64` 拼出来，或写入文件后让闭包读文件。
 
 ## 项目模板
 

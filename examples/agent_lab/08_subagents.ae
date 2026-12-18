@@ -1,0 +1,101 @@
+// examples/agent_lab/08_subagents.ae
+// Lab 8: bounded subagent scheduling.
+//
+// Two layers run together: `subagent_pool` tracks task state (pending,
+// running, done) and the work-stealing `pool` executes the actual searches
+// with at most two workers. Each worker writes one result file; the parent
+// reads the files and completes the scheduler entries.
+//
+//   ae run examples/agent_lab/08_subagents.ae
+//
+// Expected: LAB08_OK.
+
+use "std/std/fs.ae";
+use "std/std/agent_subagent.ae";
+use "std/std/agent_subagent_pool.ae";
+use "std/std/text_stats.ae";
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn main() {
+    let root = ".ae-lab08";
+    let _made = mkdir(root);
+    var i = 0;
+    while i < 4 {
+        let body = "needle hay needle\nneedle\n";
+        match write_text(".ae-lab08/in" + to_string(i) + ".txt", body) {
+            WriteResult::Ok(_) => {}
+            WriteResult::Err(err) => { print("FAIL seed " + err); exit(1); }
+        }
+        i = i + 1;
+    }
+
+    var scheduler = subagent_pool_new(2);
+    i = 0;
+    while i < 4 {
+        let _added = subagent_pool_add(&mut scheduler, subagent_task_new(
+        "t" + to_string(i), "searcher", "count needle occurrences", 2
+        ));
+        i = i + 1;
+    }
+    print("PENDING=" + to_string(subagent_pool_pending_count(&scheduler)));
+
+    let workers = pool_new(2);
+    i = 0;
+    while i < 4 {
+        let index = i;
+        pool_spawn(workers, || -> i64 {
+            match read_text(".ae-lab08/in" + to_string(index) + ".txt") {
+                ReadResult::Ok(text) => {
+                    let count = count_occurrences("" + text, "needle");
+                    match write_text(".ae-lab08/out" + to_string(index) + ".txt", to_string(count)) {
+                        WriteResult::Ok(_) => { return 1; }
+                        WriteResult::Err(_) => { return 0; }
+                    }
+                }
+                ReadResult::Err(_) => { return 0; }
+            }
+        });
+        i = i + 1;
+    }
+    let joined = pool_join(workers);
+    assert_true(joined == 4, "four workers completed");
+
+    var completed = 0;
+    var guard = 0;
+    while subagent_pool_pending_count(&scheduler) > 0 && guard < 8 {
+        let claimed = subagent_pool_claim_index(&mut scheduler);
+        assert_true(claimed >= 0, "a pending task can be claimed");
+        assert_true(subagent_pool_running_count(&scheduler) <= subagent_pool_max_parallel(&scheduler), "running count respects the limit");
+        let task = subagent_pool_task_at(&scheduler, claimed);
+        let id = slice(task.task_id, 0, len(task.task_id));
+        let number = slice(id, 1, len(id));
+        var summary = "missing";
+        match read_text(".ae-lab08/out" + number + ".txt") {
+            ReadResult::Ok(text) => { summary = "" + text; }
+            ReadResult::Err(_) => { summary = "missing"; }
+        }
+        let ok = subagent_pool_complete(&mut scheduler, id, subagent_result_ok(id, 1, summary));
+        assert_true(ok, "task completes by id");
+        completed = completed + 1;
+        guard = guard + 1;
+    }
+    assert_true(completed == 4, "all tasks completed");
+    assert_true(subagent_pool_done_count(&scheduler) == 4, "done count");
+    print("RESULTS=" + subagent_pool_results_json(&scheduler));
+    print("SUMMARY=" + subagent_pool_summary(&scheduler));
+
+    i = 0;
+    while i < 4 {
+        let _rm_in = remove(".ae-lab08/in" + to_string(i) + ".txt");
+        let _rm_out = remove(".ae-lab08/out" + to_string(i) + ".txt");
+        i = i + 1;
+    }
+    let _rmdir = rmdir(root);
+    print("LAB08_OK");
+}

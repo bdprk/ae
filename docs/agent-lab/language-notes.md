@@ -81,6 +81,26 @@ fn join_base(base_path: &string) -> string {
 }
 ```
 
+## `pool_spawn` 的闭包不能捕获外部字符串
+
+```ae
+let root = ".ae-lab";
+pool_spawn(workers, || -> i64 {
+    write_text(child(root, "out.txt"), "x");   // 报错：borrow captures are not allowed
+});
+```
+
+`pool_spawn` 把捕获值移入任务，字符串以借用方式出现在调用参数里会被拒绝。把路径在闭包内部用字面量与捕获的 `i64` 拼出来：
+
+```ae
+let index = 3;
+pool_spawn(workers, || -> i64 {
+    let path = ".ae-lab/out" + to_string(index) + ".txt";
+    write_text(path, "x");
+    return 1;
+});
+```
+
 ## 包外运行需要 `AE_STD`
 
 `use "std/std/provider.ae"` 先按当前文件目录解析，再回退到编译器内置的标准库。编译器从安装布局发现 `std/`；在仓库外用 `ae new` 创建包时，需要显式指定：

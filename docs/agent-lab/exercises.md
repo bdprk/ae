@@ -89,12 +89,20 @@
 
 **7.3（C）** 设计一个按失败类型分流的重试策略：`RateLimit` 等待后重开，`Server` 指数退避，`Auth` 不重试并提示刷新凭据，`Client` 直接返回。写出决策表与测试用例。
 
+## 第八章 子代理
+
+**8.1（A）** 把 Lab 08 的 worker 数改成 1 和 4，确认 `pool_join` 都返回 4，且 `running` 从不超限。
+
+**8.2（B）** 给 Lab 08 增加一个失败任务：输入文件不存在时写入 `error` 结果，`subagent_pool_results_json` 中出现 `ok:false`。
+
+**8.3（C）** 把 `subagent_pool` 的状态持久化成 JSONL，进程重启后恢复 pending 任务。说明哪些字段必须持久化、哪些可以从结果重算。
+
 ## 综合题
 
-**8.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
+**9.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
 
-**8.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
+**9.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
 
-**8.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
+**9.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
 
-**8.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
+**9.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
