@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- Native plugin ABI v2 adds `ae_plugin_manifest` (exposed through
+  `Plugin::manifest()`, with `{"abi":1|2}` synthesized for older plugins) and
+  an `ae_plugin_call_v2` dispatcher whose non-zero status is surfaced as a
+  plugin call failure.
 
 - `?` error propagation now supports custom error type conversions via
   `TargetError::from(source_err) -> TargetError` (inherent or `From` trait
