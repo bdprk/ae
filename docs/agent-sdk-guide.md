@@ -24,7 +24,7 @@ ae run --pure examples/pi_coding_agent.ae
 
 - `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
 - `std/std/json_rpc.ae`, `std/std/mcp_server.ae`, `std/std/mcp_http.ae`, `std/std/mcp_tools.ae` and `std/std/mcp_agent_client.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, MCP tool discovery/call schema bridging, and cancellable Streamable HTTP tool calls.
-- `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening; raw message-array builders and `provider_http_open_payload` carry multi-turn tool conversations.
+- `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening; raw message-array builders and `provider_http_open_payload` carry multi-turn tool conversations, while `provider_http_open_at` takes an explicit request target for gateways with a versioned base path.
 - `std/std/agent_runtime.ae` — Streaming `ProviderEvent` accumulator for text/tool calls/usage/stop/error plus OpenAI Chat, OpenAI Responses, Anthropic and Gemini message builders, tool-round appenders and request helpers for multi-turn agent loops.
 - `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.
 - `std/std/oauth_store.ae` — durable token files with a cross-process lock, atomic replacement, stable JSON encoding and missing/parse-error states.
@@ -74,7 +74,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `prompt_template.ae` — Linear O(N) `{{var}}` prompt renderer and unresolved-placeholder checker.
 - `agent_prompt_pack.ae` — Sectioned system-prompt assembler with token estimation.
 - `agent_skills.ae` — `SKILL.md` frontmatter (`name`, `description`) and Markdown body parser.
-- `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`.
+- `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`; `tool_spec_to_schema_json` returns the bare parameter object used by `AgentTool::agent_tool_schema`.
 - `tool_args.ae` — Tool-call argument validation for the required-name and top-level type subset.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering, name-based dispatch and schema-checked calls through `tool_args.ae`.
 - `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends OpenAI follow-up messages.
