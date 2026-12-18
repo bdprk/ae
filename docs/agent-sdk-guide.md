@@ -1,6 +1,6 @@
 # Building Coding Agents in `ae`
 
-从零开始的五阶段课程与可运行示例见 [Agent Lab](agent-lab/README.md)。
+从零开始的八阶段课程与可运行示例见 [Agent Lab](agent-lab/README.md)。
 
 `ae` provides a self-contained language and standard-library foundation for building Pi-class Coding Agents (`pi-ai` + `pi-tui` + `pi-coding-agent`). The pure C backend contains the POSIX and Windows system surfaces. Linux CI exercises the full non-interactive corpus; Windows CI exercises the same corpus, while interactive ConPTY and raw-console recovery still require a console runner.
 
