@@ -596,7 +596,10 @@ pub fn doc_blocks(source: &str) -> Vec<DocBlock> {
             index += 1;
         }
         let mut lookahead = index;
-        while lookahead < lines.len() && lines[lookahead].trim().is_empty() { lookahead += 1; }
+        while lookahead < lines.len() {
+            let line = lines[lookahead].trim();
+            if line.is_empty() || line.starts_with("#[") { lookahead += 1; } else { break; }
+        }
         let declaration = lines.get(lookahead).map(|line| line.trim()).unwrap_or("")
             .split(['{', ';']).next().unwrap_or("").trim().to_owned();
         blocks.push(DocBlock { line: start + 1, text, declaration });
@@ -681,6 +684,14 @@ mod doc_tests {
         assert_eq!(doc_examples("/// ```\n").unwrap_err(),
             "line 1: doc-comment code fence closes without opening");
         assert!(doc_examples("// ```ae\n// not doc\nfn main() {}\n").unwrap().is_empty());
+    }
+
+    #[test]
+    fn declaration_skips_attributes() {
+        let source = "/// x\n#[stable]\npub fn f() -> i64 { return 0; }\n";
+        let blocks = doc_blocks(source);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].declaration, "pub fn f() -> i64");
     }
 
     #[test]
