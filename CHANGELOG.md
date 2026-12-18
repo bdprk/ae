@@ -11,6 +11,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   original target and payload with a replacement credential.
 - `std/std/provider.ae` adds `provider_http_flow_take_step` so callers can
   consume a retry flow step as a plain `ProviderHttpStep`.
+- `std/std/agent_executor.ae` dispatches accumulated tool calls through an
+  `AgentToolRegistry`, records results in an `AgentSession`, renders JSON
+  result arrays and appends OpenAI assistant/tool follow-up messages.
 - `std/std/agent_provider_flow.ae` routes authentication failures through
   OAuth refresh and credential reopen while preserving `ProviderRetryPolicy`
   delays and terminal decisions through `AgentProviderFlowState`.

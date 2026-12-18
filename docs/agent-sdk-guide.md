@@ -53,6 +53,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_skills.ae` — `SKILL.md` frontmatter (`name`, `description`) and Markdown body parser.
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering and name-based dispatch.
+- `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends OpenAI follow-up messages.
 - `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.
 
 ### Code Reading, Editing & Navigation
