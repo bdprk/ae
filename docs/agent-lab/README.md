@@ -353,6 +353,12 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 - 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。
 - 发布：`ae build --release` 生成单文件可执行程序；插件与动态库的边界见 `std/std/plugin.ae` 与 `docs/handoff/2026-12-18-pi-parity-final.md`。
 
+## 验证记录
+
+- Windows 本机：`cargo test --test execution` 421/421 通过；`scripts/agent_lab_check.py` 全部通过；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
+- CI：Ubuntu 与 Windows 在包含全部 Lab 与 SChannel 修复的提交上通过 `Test` 工作流（Agent lab 步骤在两端均为 success）。
+- `ae doc`、`docs_lint`、`arch_lint`、`std_layering`、`std_doc_check`、`api_diff` 均通过。
+
 ## 完成标准
 
 能独立完成以下事项即可认为达到课程目标：
