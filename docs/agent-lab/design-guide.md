@@ -24,7 +24,7 @@
 3. **错误统一前缀 `error:`。** `agent_registry_call` 依赖这个前缀判定失败，`agent_executor` 依赖它统计错误。
 4. **输出有上限。** 用 `clip` 截断到 8–12 KB；大文件让模型用 `grep` 定位后再分段读取。
 5. **写操作有边界。** 路径必须落在工作区内，`..`、绝对路径、符号链接都要处理。参考 `tool_policy.ae` 的 `policy_check_write_path`。
-6. **幂等性。** `write` 覆盖同名文件是幂等的；`bash` 里的 `git commit`、`npm publish` 不是。非幂等操作需要审批或 dry-run。
+6. **幂等性。** `write` 覆盖同名文件是幂等的；`bash` 里的 `git commit`、`npm publish` 会改变外部状态。非幂等操作需要审批或 dry-run。
 
 工具数量控制在 5–10 个。超过 10 个后模型选择准确率下降，先合并同类工具。
 

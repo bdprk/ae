@@ -6,7 +6,7 @@
 
 **`LAB04_HTTP=401`**
 
-凭据缺失、过期或格式不对。OpenAI 兼容端点用 `Authorization: Bearer <key>`；Anthropic 用 `x-api-key`；Gemini 用 `x-goog-api-key`，这些由 `provider_http_auth` 按 `ProviderProtocol` 生成。检查实际发出的 header，而不是只看环境变量。
+凭据缺失、过期或格式不对。OpenAI 兼容端点用 `Authorization: Bearer <key>`；Anthropic 用 `x-api-key`；Gemini 用 `x-goog-api-key`，这些由 `provider_http_auth` 按 `ProviderProtocol` 生成。检查实际发出的 header。
 
 **`LAB04_HTTP=403`**
 
@@ -88,7 +88,7 @@ Windows 上检查系统证书与 TLS 版本；`SCHANNEL_CRED` 已启用 TLS 1.2/
 
 **读取大响应时卡住**
 
-`http_stream_next` 按块读取，SSE 场景用 `provider_http_next` 的超时参数；不要依赖单次 `recv` 拿到完整响应。大文件用 `Bytes` 接口而不是字符串。
+`http_stream_next` 按块读取，SSE 场景用 `provider_http_next` 的超时参数；不要依赖单次 `recv` 拿到完整响应。大文件用 `Bytes` 接口。
 
 ## 工具与子进程
 
@@ -116,4 +116,4 @@ Windows 上检查系统证书与 TLS 版本；`SCHANNEL_CRED` 已启用 TLS 1.2/
 
 **`ae run` 报 `C compiler failed`**
 
-`AE_CC` 指向的编译器不可用或不是 C11。`gcc --version` 应显示 11 以上。
+`AE_CC` 指向的编译器不可用，或编译器不支持 C11。`gcc --version` 应显示 11 以上。

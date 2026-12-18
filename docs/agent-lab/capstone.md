@@ -61,7 +61,7 @@ AE_API_KEY=... AE_APPROVE=1 ae run -- "review-workspace" "find compile errors"
 期望：
 
 - `report` 返回 `error: report requires AE_APPROVE=1`。
-- Agent 在最终答复中说明报告未写入，而不是假装完成。
+- Agent 在最终答复中说明报告未写入。
 - 退出码 0（任务完成，报告未写）。
 
 ### S3 工具连续失败
