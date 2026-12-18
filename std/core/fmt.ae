@@ -23,6 +23,12 @@ pub fn align_right(n: i64, width: i64) -> string {
     return pad + text;
 }
 
+// Render a boolean as "true" or "false".
+pub fn bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
 // Decimal `n`, left-aligned in `width` columns (space fill).
 pub fn align_left(n: i64, width: i64) -> string {
     let text = to_string(n);

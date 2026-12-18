@@ -5,6 +5,7 @@ use "../../std/core/fmt.ae";
 
 fn main() {
     print("[" + align_right(42, 5) + "]");
+    print("[" + bool_text(true) + "," + bool_text(false) + "]");
     print("[" + align_left(42, 5) + "]");
     print("[" + align_right(-7, 3) + "]");
     print(zero_pad(42, 5));
