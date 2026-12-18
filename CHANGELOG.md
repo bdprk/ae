@@ -112,6 +112,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_auth.ae` loads durable OAuth credentials, refreshes expired
   tokens through the token endpoint, merges rotated refresh tokens, persists
   the result atomically, and renders bearer authorization headers.
+- `std/std/agent_tool_registry.ae` adds a dynamic `AgentTool` trait
+  registry that rejects duplicate names, renders OpenAI and MCP tool schema
+  arrays, and dispatches calls with `error:`-prefixed failure classification.
 - `std/std/mcp_http.ae` adds a Model Context Protocol Streamable HTTP client
   with incremental POST and long-lived GET streams, JSON/SSE replies,
   `Mcp-Session-Id`, `Last-Event-ID`, cancellation and monotonic deadlines.
