@@ -36,11 +36,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `scripts/ae-local.ps1` runs the checkout's `ae` with an ASCII build
   directory and `AE_STD`, so packages outside the repository resolve
   `use "std/..."` imports on Windows.
-- `docs/agent-lab/` adds a six-stage Agent development course with runnable
+- `docs/agent-lab/` adds a seven-stage Agent development course with runnable
   examples under `examples/agent_lab/`: tool contract, provider streams,
   multi-turn tool loop, real provider connection, a non-interactive coding
-  agent with approval, session restore and cost accounting, and MCP tool
-  discovery plus an `AgentTool` bridge.
+  agent with approval, session restore and cost accounting, MCP tool
+  discovery plus an `AgentTool` bridge, and 429/`Retry-After` reopen handling.
   `scripts/agent_lab_check.py` runs the whole set against loopback mocks.
 - `std/std/term_record.ae` records terminal input chunks, resize events and
   rendered frames as JSONL, loads them back skipping malformed lines, and

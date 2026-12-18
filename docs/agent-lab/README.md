@@ -46,7 +46,7 @@ $env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
 ae run
 ```
 
-## 六个 Lab
+## 七个 Lab
 
 | Lab | 主题 | 产出 | 验收标记 |
 |---|---|---|---|
@@ -56,6 +56,7 @@ ae run
 | [04_connect_provider.ae](../../examples/agent_lab/04_connect_provider.ae) | 真实 Provider | 通过 HTTPS 调用任意 OpenAI 兼容端点 | `LAB04_OK` / `LAB04_SKIP` |
 | [05_coding_agent.ae](../../examples/agent_lab/05_coding_agent.ae) | 编码 Agent | 带审批、会话、成本、上下文压缩的完整 Agent | `AGENT_DONE turn=… tools=…` |
 | [06_mcp_tools.ae](../../examples/agent_lab/06_mcp_tools.ae) | MCP 工具 | 握手、发现、调用，并把远程工具包装成 `AgentTool` | `LAB06_OK` |
+| [07_retry.ae](../../examples/agent_lab/07_retry.ae) | 限流与重连 | 429 分类、`Retry-After` 延迟、请求重开 | `LAB07_OK` |
 
 运行：
 
@@ -66,6 +67,7 @@ $AE run examples/agent_lab/03_agent_loop.ae
 $AE run examples/agent_lab/04_connect_provider.ae
 $AE run examples/agent_lab/05_coding_agent.ae -- "read note.txt and summarize"
 $AE run examples/agent_lab/06_mcp_tools.ae
+$AE run examples/agent_lab/07_retry.ae
 ```
 
 Lab 04 与 05 在没有 `AE_API_KEY` 时打印 `LAB04_SKIP` / `LAB05_SKIP` 并退出 0，离线环境也能完成语法与结构学习。
@@ -233,6 +235,16 @@ MCP 把远程工具暴露成 JSON-RPC 方法。一次会话的顺序固定：
 把 MCP 工具接进 `AgentToolRegistry` 需要一个适配器。`AgentTool::agent_tool_call` 的接收者是 `&self`，适配器不能持有需要 `&mut` 的会话状态。Lab 06 的写法是每次调用开一个短会话：初始化、调用、结束。长连接会话应放在调用方的循环里，由调用方负责重连与 `Last-Event-ID` 续传。
 
 MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对象，两者可以原样对接。
+
+## 第七章：限流与重连
+
+429 的处理分三步：
+
+1. `provider_http_failure_kind` 返回 `RateLimit`，`provider_http_retryable` 为 true。
+2. `provider_http_retry_delay_ms` 优先读取响应头 `Retry-After`，没有时按指数退避计算，并受最大延迟约束。
+3. `provider_http_reopen` 用同一个请求体重开，`request.attempt` 递增；返回的 `ProviderHttpStep` 携带新会话与首批事件。
+
+等待本身由调用方负责；工具可以在这段时间里执行其他任务或响应取消 token。重开次数用 `ProviderRetryPolicy` 限制，超过上限后把失败原因写进最终答复。
 
 ## 项目模板
 

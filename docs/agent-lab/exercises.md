@@ -81,12 +81,20 @@
 
 **6.3（C）** 设计 `Last-Event-ID` 续传：服务端断开后，客户端用上一次的事件 id 重新打开 GET 长监听。说明 `mcp_http_set_last_event_id` 的调用时机与失败回退。
 
+## 第七章 限流与重连
+
+**7.1（A）** 把 Lab 07 的 `Retry-After` 改成 2 秒，确认 `DELAY_MS=2000`；再删除该响应头，确认退避按 `base_ms` 增长。
+
+**7.2（B）** 给 Lab 07 增加最大重试次数：用一个始终返回 429 的 mock，验证第 N 次后停止并打印最终失败原因。
+
+**7.3（C）** 设计一个按失败类型分流的重试策略：`RateLimit` 等待后重开，`Server` 指数退避，`Auth` 不重试并提示刷新凭据，`Client` 直接返回。写出决策表与测试用例。
+
 ## 综合题
 
-**7.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
+**8.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
 
-**7.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
+**8.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
 
-**7.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
+**8.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
 
-**7.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
+**8.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
