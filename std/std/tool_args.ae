@@ -1,0 +1,98 @@
+// std/std/tool_args.ae
+// Validate tool-call arguments against the JSON Schema subset produced by
+// `tool_schema.ae` and MCP `inputSchema` descriptors: a required-name list,
+// top-level property types and free-form extra properties.
+
+use "../core/json_value.ae";
+
+pub struct ToolArgsCheck {
+    ok: bool,
+    error: string,
+}
+
+fn tool_args_ok() -> ToolArgsCheck {
+    return ToolArgsCheck { ok: true, error: "" };
+}
+
+fn tool_args_err(message: &string) -> ToolArgsCheck {
+    return ToolArgsCheck {
+        ok: false,
+        error: slice(message, 0, len(message)),
+    };
+}
+
+fn tool_args_type_matches(kind: i64, type_name: &string) -> bool {
+    if type_name == "string" { return kind == 3; }
+    if type_name == "integer" || type_name == "number" { return kind == 2; }
+    if type_name == "boolean" { return kind == 1; }
+    if type_name == "object" { return kind == 5; }
+    if type_name == "array" { return kind == 4; }
+    return true;
+}
+
+/// Validate `arguments_json` against `schema_json`. Both must be JSON
+/// objects; `required` names must exist and declared property types must
+/// match. Unknown property types and extra arguments are accepted.
+#[stable]
+pub fn tool_args_validate(schema_json: &string, arguments_json: &string) -> ToolArgsCheck {
+    let schema_doc = json_parse(schema_json);
+    if !schema_doc.ok || json_kind(&schema_doc, schema_doc.root) != 5 {
+        return tool_args_err("tool schema is not a JSON object");
+    }
+    let args_doc = json_parse(arguments_json);
+    if !args_doc.ok {
+        return tool_args_err("arguments are not valid JSON");
+    }
+    if json_kind(&args_doc, args_doc.root) != 5 {
+        return tool_args_err("arguments must be a JSON object");
+    }
+
+    let required = json_member(&schema_doc, schema_doc.root, "required");
+    if required >= 0 && json_kind(&schema_doc, required) == 4 {
+        var r = 0;
+        while r < json_count(&schema_doc, required) {
+            let name = json_text(&schema_doc, json_child(&schema_doc, required, r));
+            if len(name) > 0 && json_member(&args_doc, args_doc.root, name) < 0 {
+                return tool_args_err("missing required argument: " + name);
+            }
+            r = r + 1;
+        }
+    }
+
+    let properties = json_member(&schema_doc, schema_doc.root, "properties");
+    if properties >= 0 && json_kind(&schema_doc, properties) == 5 {
+        var p = 0;
+        while p < json_count(&schema_doc, properties) {
+            let property = json_child(&schema_doc, properties, p);
+            let name = json_key(&schema_doc, property);
+            if len(name) > 0 {
+                let value = json_member(&args_doc, args_doc.root, name);
+                if value >= 0 {
+                    let type_node = json_member(&schema_doc, property, "type");
+                    if type_node >= 0 && json_kind(&schema_doc, type_node) == 3 {
+                        let type_name = json_text(&schema_doc, type_node);
+                        if !tool_args_type_matches(json_kind(&args_doc, value), type_name) {
+                            return tool_args_err(
+                            "argument '" + name + "' must be " + type_name
+                            );
+                        }
+                    }
+                }
+            }
+            p = p + 1;
+        }
+    }
+    return tool_args_ok();
+}
+
+/// Whether validation succeeded.
+#[stable]
+pub fn tool_args_ok_flag(check: &ToolArgsCheck) -> bool {
+    return check.ok;
+}
+
+/// Validation error text, empty on success.
+#[stable]
+pub fn tool_args_error(check: &ToolArgsCheck) -> string {
+    return slice(check.error, 0, len(check.error));
+}

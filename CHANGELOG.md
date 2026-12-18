@@ -11,6 +11,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   original target and payload with a replacement credential.
 - `std/std/provider.ae` adds `provider_http_flow_take_step` so callers can
   consume a retry flow step as a plain `ProviderHttpStep`.
+- `std/std/tool_args.ae` validates tool-call arguments against the produced
+  JSON Schema subset (`required` names and string/integer/number/boolean/
+  object/array property types); `agent_registry_call_checked` applies it before
+  dispatch.
 - `std/std/agent_subagent_pool.ae` adds deterministic subagent scheduling
   state with bounded parallel claims, completion/cancellation transitions and
   JSON handoff result rendering.
