@@ -3321,6 +3321,28 @@ typedef struct ae_schannel_api {
     ae_free_credentials_handle_fn free_credentials;
 } ae_schannel_api;
 
+typedef struct ae_schannel_cred {
+    unsigned long dwVersion;
+    unsigned long cCreds;
+    void *paCred;
+    void *hRootStore;
+    unsigned long cMappers;
+    void *aphMappers;
+    unsigned long cSupportedAlgs;
+    unsigned long *palgSupportedAlgs;
+    unsigned long grbitEnabledProtocols;
+    unsigned long dwMinimumCipherStrength;
+    unsigned long dwMaximumCipherStrength;
+    unsigned long dwSessionLifespan;
+    unsigned long dwFlags;
+    unsigned long dwCredFormat;
+} ae_schannel_cred;
+
+#define AE_SCHANNEL_CRED_VERSION 4UL
+#define AE_SCH_USE_STRONG_CRYPTO 0x00400000UL
+#define AE_SP_PROT_TLS1_2_CLIENT 0x00000800UL
+#define AE_SP_PROT_TLS1_3_CLIENT 0x00002000UL
+
 static ae_schannel_api ae_schannel AE_TLS_UNUSED;
 static int ae_schannel_state AE_TLS_UNUSED = 0;
 
@@ -3395,23 +3417,50 @@ static int64_t ae_tls_win_connect(ae_str host, int64_t port, size_t line, size_t
         ae_fail_at("tls_connect: the host name is not valid UTF-8", line, column);
     }
     wchar_t package[] = L"Microsoft Unified Security Protocol Provider";
-    long status = ae_schannel.acquire(NULL, package, AE_SECPKG_CRED_OUTBOUND, NULL, NULL, NULL, NULL, (ae_sec_handle *)&slot->cred, NULL);
+    // The default credentials of the UNISP package pick the protocol set the
+    // machine was provisioned with, which on current Windows excludes TLS 1.3.
+    // An explicit SCHANNEL_CRED enables 1.2 and 1.3 with strong crypto, the
+    // same set curl's Schannel backend requests.
+    ae_schannel_cred cred_data;
+    memset(&cred_data, 0, sizeof cred_data);
+    cred_data.dwVersion = AE_SCHANNEL_CRED_VERSION;
+    cred_data.dwFlags = AE_SCH_USE_STRONG_CRYPTO;
+    cred_data.grbitEnabledProtocols = AE_SP_PROT_TLS1_2_CLIENT | AE_SP_PROT_TLS1_3_CLIENT;
+    long status = ae_schannel.acquire(NULL, package, AE_SECPKG_CRED_OUTBOUND, NULL, &cred_data, NULL, NULL, (ae_sec_handle *)&slot->cred, NULL);
     if (status != AE_SEC_E_OK) {
         (void)ae_net_tcp_os_close((ae_net_tcp_socket)(intptr_t)fd);
-        ae_fail_at("tls_connect: cannot acquire an SChannel credential", line, column);
+        char message[96];
+        snprintf(message, sizeof message, "tls_connect: cannot acquire an SChannel credential (0x%08lx)", (unsigned long)status);
+        ae_fail_at(message, line, column);
     }
     slot->have_cred = 1;
-    for (int round = 0; round < 16; round++) {
+    // Handshake input is fed one complete TLS record at a time. SChannel does
+    // not retain a record it could not finish parsing, and a read that cut a
+    // flight in half is the normal case, so record framing has to live here.
+    for (int round = 0; round < 64; round++) {
+        unsigned long fed = 0;
+        if (slot->have_ctxt && slot->in_len > 0) {
+            for (;;) {
+                if (slot->in_len >= 5) {
+                    fed = 5UL + (((unsigned long)slot->in[3] << 8) | (unsigned long)slot->in[4]);
+                    if (slot->in_len >= fed) break;
+                }
+                if (ae_tls_win_fill(slot, slot->fd) == 0) {
+                    ae_fail_at("tls_connect: the server closed during the handshake", line, column);
+                }
+            }
+        }
         ae_sec_buffer output = {0, AE_SECBUFFER_TOKEN, NULL};
         ae_sec_buffer_desc output_desc = {AE_SECBUFFER_VERSION, 1, &output};
-        ae_sec_buffer input = {slot->in_len, AE_SECBUFFER_TOKEN, slot->in_len ? slot->in : NULL};
+        ae_sec_buffer input = {fed, AE_SECBUFFER_TOKEN, fed ? slot->in : NULL};
         ae_sec_buffer_desc input_desc = {AE_SECBUFFER_VERSION, 1, &input};
         unsigned long attributes = 0;
         status = ae_schannel.initialize((ae_sec_handle *)&slot->cred,
                                         slot->have_ctxt ? (ae_sec_handle *)&slot->ctxt : NULL,
                                         target, AE_ISC_FLAGS, 0, 0,
-                                        slot->in_len ? &input_desc : NULL, 0,
-                                        (ae_sec_handle *)&slot->ctxt, &output_desc, &attributes, NULL);
+                                        fed ? &input_desc : NULL, 0,
+                                        slot->have_ctxt ? NULL : (ae_sec_handle *)&slot->ctxt,
+                                        &output_desc, &attributes, NULL);
         slot->have_ctxt = 1;
         if (output.cb_buffer) {
             if (!ae_tls_win_send_all(slot->fd, (const char *)output.pv_buffer, output.cb_buffer)) {
@@ -3419,21 +3468,34 @@ static int64_t ae_tls_win_connect(ae_str host, int64_t port, size_t line, size_t
             }
             (void)ae_schannel.free_buffer(output.pv_buffer);
         }
-        if (status == AE_SEC_E_OK) break;
-        if (status != AE_SEC_I_CONTINUE_NEEDED && status != AE_SEC_I_INCOMPLETE_CREDENTIALS && status != AE_SEC_E_INCOMPLETE_MESSAGE) {
+        // The record just handed to SChannel is consumed whether or not it
+        // produced a token: a provider that returns EXTRA points into the
+        // same buffer, and the tail then moves to the front.
+        unsigned long extra = 0;
+        if (input.buffer_type == AE_SECBUFFER_EXTRA) extra = input.cb_buffer;
+        const unsigned long consumed = fed > extra ? fed - extra : 0;
+        if (status == AE_SEC_E_INCOMPLETE_MESSAGE) {
+            if (ae_tls_win_fill(slot, slot->fd) == 0) {
+                ae_fail_at("tls_connect: the server closed during the handshake", line, column);
+            }
+            continue;
+        }
+        if (status != AE_SEC_I_CONTINUE_NEEDED && status != AE_SEC_I_INCOMPLETE_CREDENTIALS && status != AE_SEC_E_OK) {
             char message[96];
             snprintf(message, sizeof message, "tls_connect: handshake failed (0x%08lx)", (unsigned long)status);
             ae_fail_at(message, line, column);
         }
-        if (status != AE_SEC_E_INCOMPLETE_MESSAGE) {
-            slot->in_len = 0;
-        }
-        if (ae_tls_win_fill(slot, slot->fd) == 0) {
-            ae_fail_at("tls_connect: the server closed during the handshake", line, column);
+        const unsigned long remaining = slot->in_len > consumed ? slot->in_len - consumed : 0;
+        if (remaining) memmove(slot->in, slot->in + consumed, remaining);
+        slot->in_len = remaining;
+        if (status == AE_SEC_E_OK) break;
+        if (fed == 0 || output.cb_buffer > 0) {
+            if (ae_tls_win_fill(slot, slot->fd) == 0) {
+                ae_fail_at("tls_connect: the server closed during the handshake", line, column);
+            }
         }
     }
     if (status != AE_SEC_E_OK) ae_fail_at("tls_connect: the handshake did not complete", line, column);
-    slot->in_len = 0;
     ae_sec_stream_sizes sizes;
     memset(&sizes, 0, sizeof sizes);
     if (ae_schannel.query((ae_sec_handle *)&slot->ctxt, AE_SECPKG_ATTR_STREAM_SIZES, &sizes) != AE_SEC_E_OK) {
@@ -3478,7 +3540,9 @@ static int64_t ae_tls_win_send(int64_t handle, ae_str data, size_t line, size_t 
         const long status = ae_schannel.encrypt((ae_sec_handle *)&slot->ctxt, 0, &desc, 0);
         if (status != AE_SEC_E_OK) {
             free(buffer);
-            ae_fail_at("tls_send: encryption failed", line, column);
+            char message[96];
+            snprintf(message, sizeof message, "tls_send: encryption failed (0x%08lx)", (unsigned long)status);
+            ae_fail_at(message, line, column);
         }
         const int ok = ae_tls_win_send_all(slot->fd, (const char *)buffer, total);
         free(buffer);
@@ -3538,20 +3602,36 @@ static ae_str ae_tls_win_recv(int64_t handle, int64_t limit, size_t line, size_t
             slot->in_len = 0;
             return ae_str_from_parts("", 0, false);
         }
-        if (status != AE_SEC_E_OK) ae_fail_at("tls_recv: decryption failed", line, column);
-        // The decrypted bytes are buffers[0]; any following record is
-        // buffers[3] with SECBUFFER_EXTRA.
+        if (status != AE_SEC_E_OK) {
+            char message[96];
+            snprintf(message, sizeof message, "tls_recv: decryption failed (0x%08lx)", (unsigned long)status);
+            ae_fail_at(message, line, column);
+        }
+        // SChannel reports the decrypted record as a stream header buffer
+        // followed by the data buffer, so the plaintext is whichever buffer
+        // carries SECBUFFER_DATA, not buffers[0]. Any following record is
+        // reported as SECBUFFER_EXTRA and stays in the transport buffer.
+        ae_sec_buffer *plain_buffer = NULL;
         unsigned long extra = 0;
         for (int i = 0; i < 4; i++) {
+            if (buffers[i].buffer_type == AE_SECBUFFER_DATA) plain_buffer = &buffers[i];
             if (buffers[i].buffer_type == AE_SECBUFFER_EXTRA) extra = buffers[i].cb_buffer;
         }
-        // SChannel reports a trailing record through SECBUFFER_EXTRA, but the
-        // transport keeps the undecrypted tail in slot->in, so only the
-        // plaintext length drives the copy below.
         (void)extra;
-        const unsigned long plain = buffers[0].cb_buffer;
+        const unsigned long plain = plain_buffer ? plain_buffer->cb_buffer : 0;
+        const char *plain_text = plain_buffer ? (const char *)plain_buffer->pv_buffer : "";
+        if (plain == 0) {
+            // A record that carries no application data (a TLS 1.3 session
+            // ticket, a key update or an alert) leaves nothing to return.
+            const unsigned long remaining = slot->in_len > record ? slot->in_len - record : 0;
+            if (remaining) memmove(slot->in, slot->in + record, remaining);
+            slot->in_len = remaining;
+            continue;
+        }
         if (plain > (unsigned long)limit) {
-            // Hand back what fits; keep the remainder for the next call.
+            // Hand back what fits; keep the remainder for the next call. The
+            // plaintext lives inside the transport buffer, so every copy out
+            // must happen before the consumed record is moved to the front.
             unsigned long keep = plain - (unsigned long)limit;
             if (slot->pending_cap < keep) {
                 unsigned char *grown = (unsigned char *)realloc(slot->pending, keep);
@@ -3559,27 +3639,26 @@ static ae_str ae_tls_win_recv(int64_t handle, int64_t limit, size_t line, size_t
                 slot->pending = grown;
                 slot->pending_cap = keep;
             }
-            memcpy(slot->pending, (unsigned char *)buffers[0].pv_buffer + limit, keep);
+            memcpy(slot->pending, plain_text + limit, keep);
             slot->pending_len = keep;
             slot->pending_pos = 0;
             const unsigned long take = (unsigned long)limit;
             char *out = (char *)ae_alloc_try((size_t)take + 1u);
             if (!out) ae_trap("out of memory");
-            memcpy(out, buffers[0].pv_buffer, take);
+            memcpy(out, plain_text, take);
             out[take] = 0;
-            // The record is consumed; later records move to the front.
             const unsigned long remaining = slot->in_len > record ? slot->in_len - record : 0;
             if (remaining) memmove(slot->in, slot->in + record, remaining);
             slot->in_len = remaining;
             return ae_str_from_parts(out, (int64_t)take, true);
         }
+        char *out = (char *)ae_alloc_try((size_t)plain + 1u);
+        if (!out) ae_trap("out of memory");
+        memcpy(out, plain_text, plain);
+        out[plain] = 0;
         const unsigned long remaining = slot->in_len > record ? slot->in_len - record : 0;
         if (remaining) memmove(slot->in, slot->in + record, remaining);
         slot->in_len = remaining;
-        char *out = (char *)ae_alloc_try((size_t)plain + 1u);
-        if (!out) ae_trap("out of memory");
-        memcpy(out, buffers[0].pv_buffer, plain);
-        out[plain] = 0;
         return ae_str_from_parts(out, (int64_t)plain, true);
     }
 }
