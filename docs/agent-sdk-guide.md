@@ -35,6 +35,26 @@ ae run --pure examples/pi_coding_agent.ae
 - `std/std/fs_lock.ae`, `std/std/fs_atomic.ae`, `std/std/gitignore.ae` and `std/std/log_file.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
 - `std/std/plugin.ae` — native plugin extensions for compiled C backends; POSIX pure C and legacy C backends run calls in an isolated worker process with crash and timeout boundaries, while Windows builds load in-process. ABI v2 adds `ae_plugin_manifest` capability JSON via `Plugin::manifest()` and an `ae_plugin_call_v2` dispatcher whose non-zero status is reported as a call failure. None provides a capability sandbox.
 
+## Multi-turn Tool Loop
+
+A provider-neutral loop can be assembled from the modules in this document:
+
+1. Create an `AgentSession` (`agent_session_open`) and an `AgentMessageList`
+   (`agent_messages_new`); append the initial user message.
+2. Build the request with `agent_openai_request_from_list`,
+   `agent_anthropic_request_from_list`, `agent_gemini_request_from_list` or
+   `agent_responses_request_from_list`, then send it through
+   `provider_http_open_payload` (or `agent_provider_flow_next` for OAuth-aware
+   retries).
+3. Fold `ProviderEvent` batches into an `AgentAccumulator`
+   (`agent_accumulator_absorb`). A terminal batch exposes
+   `agent_accumulator_calls`.
+4. Dispatch calls with `agent_executor_followup_openai`; it runs each call
+   through the `AgentToolRegistry`, records tool results in the session and
+   appends the assistant tool-call plus tool-result messages.
+5. Repeat until `agent_accumulator_ok` and no calls remain; the session file is
+   resumable with `agent_session_resume` and `agent_session_restore_context`.
+
 ## Agent Standard Library Modules (`std/std/`)
 
 ### Orchestration, Context & Memory
