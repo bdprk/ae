@@ -71,12 +71,22 @@
 
 **5.6（C）** 设计一个工作区边界策略：`write`/`edit` 只能落在 `AE_WORKSPACE` 内，`bash` 的工作目录固定为工作区，符号链接与 `..` 都要被拒绝。给出实现位置与测试用例清单。
 
+## 第六章 MCP
+
+**6.0（A）** 把 Lab 06 的 `tools/list` 响应改成两个工具，确认 `mcp_agent_tool_count == 2`，并打印 `mcp_agent_openai_tools` 的数组长度。
+
+**6.1（B）** 给 Lab 06 的适配器增加 `isError: true` 的处理：服务端返回错误时，`agent_tool_output_ok_flag` 必须为 false，`agent_tool_output_text` 以 `error:` 开头。
+
+**6.2（B）** 把 Lab 06 的短会话改成复用会话：在 `main` 里初始化一次，把 `McpHttpClient` 与 `McpAgentClient` 传给一个 `dispatch_mcp` 函数，代替 `AgentTool` 适配器。比较两种方式的握手次数。
+
+**6.3（C）** 设计 `Last-Event-ID` 续传：服务端断开后，客户端用上一次的事件 id 重新打开 GET 长监听。说明 `mcp_http_set_last_event_id` 的调用时机与失败回退。
+
 ## 综合题
 
-**6.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
+**7.1（B）** 用 `agent_subagent_pool.ae` 把 `grep` 搜索拆成三个并行子任务，主 Agent 汇总结果。验收：每个子任务有 claim/complete 记录，主流程只读取聚合结果。
 
-**6.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
+**7.2（B）** 用 `mcp_agent_client.ae` 连接一个本地 MCP stdio 服务，把 `tools/list` 的结果转换成 `AgentTool` 注册到 registry。验收：模型能调用一个来自 MCP 的工具。
 
-**6.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
+**7.3（C）** 用 `term_event.ae` + `term_screen.ae` 给 Lab 05 增加一个最小的流式界面：显示用户输入、模型文本增量、当前工具名与耗时。要求不引入新的编译器内建。
 
-**6.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
+**7.4（C）** 为 Lab 05 写一份故障复盘模板：记录一次工具失败、一次 429、一次会话恢复，各自的状态迁移与观测点。模板字段至少包含时间、输入、决策、输出、下一步。
