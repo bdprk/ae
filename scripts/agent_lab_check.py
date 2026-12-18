@@ -89,7 +89,14 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ae", default=os.environ.get("AE_BIN", "ae"))
     options = parser.parse_args()
-    ae = str(Path(options.ae).resolve()) if Path(options.ae).exists() else options.ae
+    candidate = Path(options.ae)
+    if not candidate.is_absolute():
+        candidate = (ROOT / candidate).resolve()
+    if not candidate.exists() and candidate.suffix == "":
+        windows_candidate = Path(str(candidate) + ".exe")
+        if windows_candidate.exists():
+            candidate = windows_candidate
+    ae = str(candidate) if candidate.exists() else options.ae
     failures = []
 
     for name, marker in [
