@@ -287,6 +287,20 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 - 交互式 TUI 需要真实终端；Lab 05 是非交互入口，界面示例见 `examples/pi_coding_agent.ae`。
 - Windows 的证书校验依赖系统信任存储；企业自签 CA 需要预先安装。
 
+## 项目结构
+
+一个可维护的 Agent 包通常拆成五个模块：
+
+| 文件 | 职责 | 依赖 |
+|---|---|---|
+| `src/main.ae` | 配置读取、循环、模型回合、最终输出 | 全部 |
+| `src/provider.ae` | 端点解析、请求体构造、流读取 | `std/std/provider.ae` |
+| `src/tools.ae` | `AgentTool` 实现与注册 | `std/std/agent_tool_registry.ae` |
+| `src/session.ae` | 会话打开、追加、恢复、摘要 | `std/std/agent_session.ae` |
+| `src/policy.ae` | 审批规则、工作区边界、脱敏 | `std/std/agent_approval.ae`、`tool_policy.ae` |
+
+依赖方向保持单向：`main` 依赖其余四个，其余模块互不依赖。工具层不读环境变量，配置由 `main` 注入，测试时可以直接用假配置构造工具。
+
 ## 环境变量
 
 | 变量 | 默认 | 作用 |
