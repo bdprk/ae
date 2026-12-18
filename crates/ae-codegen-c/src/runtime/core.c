@@ -3309,8 +3309,53 @@ typedef long (__stdcall *ae_free_context_buffer_fn)(void *);
 typedef long (__stdcall *ae_delete_security_context_fn)(ae_sec_handle *);
 typedef long (__stdcall *ae_free_credentials_handle_fn)(ae_sec_handle *);
 
+typedef struct ae_cert_enhkey_usage {
+    unsigned long c_usage;
+    char **usage;
+} ae_cert_enhkey_usage;
+
+typedef struct ae_cert_usage_match {
+    unsigned long dw_type;
+    ae_cert_enhkey_usage usage;
+} ae_cert_usage_match;
+
+typedef struct ae_cert_chain_para {
+    unsigned long cb_size;
+    ae_cert_usage_match requested_usage;
+} ae_cert_chain_para;
+
+typedef struct ae_cert_policy_ssl {
+    unsigned long cb_size;
+    unsigned long flags;
+    unsigned long subject_index;
+    unsigned long application_type;
+    wchar_t *server_name;
+} ae_cert_policy_ssl;
+
+typedef struct ae_cert_policy_para {
+    unsigned long cb_size;
+    unsigned long flags;
+    void *extra;
+} ae_cert_policy_para;
+
+typedef struct ae_cert_policy_status {
+    unsigned long cb_size;
+    unsigned long error;
+    long chain_index;
+    long element_index;
+    void *extra;
+} ae_cert_policy_status;
+
+typedef long (__stdcall *ae_cert_get_chain_fn)(void *, void *, void *, void *, ae_cert_chain_para *, unsigned long, void *, void **);
+typedef long (__stdcall *ae_cert_verify_policy_fn)(const char *, void *, ae_cert_policy_para *, ae_cert_policy_status *);
+typedef void (__stdcall *ae_cert_free_chain_fn)(void *);
+
 typedef struct ae_schannel_api {
     void *library;
+    void *crypt32;
+    ae_cert_get_chain_fn get_chain;
+    ae_cert_verify_policy_fn verify_policy;
+    ae_cert_free_chain_fn free_chain;
     ae_acquire_credentials_fn acquire;
     ae_initialize_context_fn initialize;
     ae_query_context_attributes_fn query;
@@ -3365,6 +3410,13 @@ static int ae_schannel_load(void) {
     AE_SCHANNEL_RESOLVE(delete_context, "DeleteSecurityContext");
     AE_SCHANNEL_RESOLVE(free_credentials, "FreeCredentialsHandle");
 #undef AE_SCHANNEL_RESOLVE
+    ae_schannel.crypt32 = LoadLibraryW(L"crypt32.dll");
+    if (!ae_schannel.crypt32) return 0;
+#define AE_CRYPT32_RESOLVE(field, symbol) do {         void *resolved = GetProcAddress(ae_schannel.crypt32, symbol);         if (!resolved) return 0;         memcpy(&ae_schannel.field, &resolved, sizeof resolved);     } while (0)
+    AE_CRYPT32_RESOLVE(get_chain, "CertGetCertificateChain");
+    AE_CRYPT32_RESOLVE(verify_policy, "CertVerifyCertificateChainPolicy");
+    AE_CRYPT32_RESOLVE(free_chain, "CertFreeCertificateChain");
+#undef AE_CRYPT32_RESOLVE
     ae_schannel_state = 1;
     return 1;
 }
@@ -3394,6 +3446,40 @@ static unsigned long ae_tls_win_fill(ae_tls_slot *slot, int fd) {
     if (got <= 0) return 0;
     slot->in_len += (unsigned long)got;
     return (unsigned long)got;
+}
+
+#define AE_SECPKG_ATTR_REMOTE_CERT_CONTEXT 0x53UL
+
+static void ae_tls_win_verify_peer(ae_tls_slot *slot, const wchar_t *host, size_t line, size_t column) {
+    void *cert = NULL;
+    if (ae_schannel.query((ae_sec_handle *)&slot->ctxt, AE_SECPKG_ATTR_REMOTE_CERT_CONTEXT, &cert) != AE_SEC_E_OK || !cert) {
+        ae_fail_at("tls_connect: cannot read the server certificate", line, column);
+    }
+    ae_cert_chain_para chain_para;
+    memset(&chain_para, 0, sizeof chain_para);
+    chain_para.cb_size = sizeof chain_para;
+    void *chain = NULL;
+    if (!ae_schannel.get_chain(NULL, cert, NULL, NULL, &chain_para, 0, NULL, &chain) || !chain) {
+        ae_fail_at("tls_connect: cannot build the server certificate chain", line, column);
+    }
+    ae_cert_policy_ssl ssl;
+    memset(&ssl, 0, sizeof ssl);
+    ssl.cb_size = sizeof ssl;
+    ssl.server_name = (wchar_t *)host;
+    ae_cert_policy_para policy;
+    memset(&policy, 0, sizeof policy);
+    policy.cb_size = sizeof policy;
+    policy.extra = &ssl;
+    ae_cert_policy_status status;
+    memset(&status, 0, sizeof status);
+    status.cb_size = sizeof status;
+    const long ok = ae_schannel.verify_policy((const char *)(intptr_t)4, chain, &policy, &status);
+    ae_schannel.free_chain(chain);
+    if (!ok || status.error != 0) {
+        char message[128];
+        snprintf(message, sizeof message, "tls_connect: certificate verification failed (0x%08lx)", (unsigned long)status.error);
+        ae_fail_at(message, line, column);
+    }
 }
 
 static int64_t ae_tls_win_connect(ae_str host, int64_t port, size_t line, size_t column) {
@@ -3496,6 +3582,7 @@ static int64_t ae_tls_win_connect(ae_str host, int64_t port, size_t line, size_t
         }
     }
     if (status != AE_SEC_E_OK) ae_fail_at("tls_connect: the handshake did not complete", line, column);
+    ae_tls_win_verify_peer(slot, target, line, column);
     ae_sec_stream_sizes sizes;
     memset(&sizes, 0, sizeof sizes);
     if (ae_schannel.query((ae_sec_handle *)&slot->ctxt, AE_SECPKG_ATTR_STREAM_SIZES, &sizes) != AE_SEC_E_OK) {
