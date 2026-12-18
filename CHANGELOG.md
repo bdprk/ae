@@ -27,6 +27,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_provider.ae` refreshes stored OAuth credentials and reopens a
   failed provider session with the new bearer token, retaining the original
   session when refresh fails.
+- `std/std/provider.ae` adds `provider_http_open_at`, a streaming provider
+  request against an explicit request target, for OpenAI-compatible gateways
+  whose base path already carries a version segment.
 - `docs/agent-lab/` adds a five-stage Agent development course with runnable
   examples under `examples/agent_lab/`: tool contract, provider streams,
   multi-turn tool loop, real provider connection and a non-interactive coding

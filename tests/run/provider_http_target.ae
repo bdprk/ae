@@ -1,0 +1,37 @@
+use "std/net/tcp.ae";
+use "std/std/provider.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        var request = "";
+        var guard = 0;
+        while guard < 16 && !contains(request, "\r\n\r\n") {
+            request += conn.recv(4096);
+            guard = guard + 1;
+        }
+        print(contains(request, "POST /custom/v9/chat HTTP/1.1"));
+        let payload = "data: [DONE]\n\n";
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+            + to_string(len(payload)) + "\r\n\r\n";
+        let _sent = conn.send(head + payload);
+        conn.close();
+        return 1;
+    });
+    let token = cancel_new();
+    var session = provider_http_open_at(
+        ProviderProtocol::OpenAiChat, false, "127.0.0.1", port,
+        "/custom/v9/chat", "test-key", "{}", ProviderAuthMode::ApiKey
+    );
+    print(provider_http_status(&session));
+    while true {
+        let step = provider_http_next(session, token, 3000);
+        session = step.session;
+        if provider_http_done(&session) { break; }
+    }
+    print(provider_http_error(&session) == "");
+    let _done = wait(server);
+}

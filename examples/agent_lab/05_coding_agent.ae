@@ -267,7 +267,9 @@ fn main() {
         if url_is_https(base_url) { port = 443; } else { port = 80; }
     }
     let secure = url_is_https(base_url);
-    let target_base = join_base(url_path(base_url), provider_request_target(protocol, model));
+    var target_base = join_base(url_path(base_url), provider_request_target(protocol, model));
+    let target_override = env_or("AE_TARGET", "");
+    if len(target_override) > 0 { target_base = slice(target_override, 0, len(target_override)); }
     print("AGENT_ENDPOINT=" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target_base, 0, len(target_base)));
 
     let token = cancel_new();
@@ -278,7 +280,7 @@ fn main() {
     var failure = "";
     while turn < max_turns && !done {
         let payload = agent_openai_request_from_list(model, system, &messages, 2048, tools_json);
-        var http = provider_http_open_payload(protocol, secure, host, port, model, api_key, payload, ProviderAuthMode::ApiKey);
+        var http = provider_http_open_at(protocol, secure, host, port, target_base, api_key, payload, ProviderAuthMode::ApiKey);
         if provider_http_status(&http) < 200 || provider_http_status(&http) >= 300 {
             failure = "http " + to_string(provider_http_status(&http)) + ": " + provider_http_error(&http);
             break;

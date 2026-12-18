@@ -52,13 +52,15 @@ fn main() {
         if url_is_https(base_url) { port = 443; } else { port = 80; }
     }
     let secure = url_is_https(base_url);
-    let target = join_base(url_path(base_url), provider_request_target(protocol, model));
+    var target = join_base(url_path(base_url), provider_request_target(protocol, model));
+    let target_override = env_or("AE_TARGET", "");
+    if len(target_override) > 0 { target = slice(target_override, 0, len(target_override)); }
     var scheme = "http";
     if secure { scheme = "https"; }
     print("ENDPOINT=" + scheme + "://" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target, 0, len(target)));
 
     let payload = provider_openai_chat_request(model, system, prompt, 256, "");
-    var http = provider_http_open_payload(protocol, secure, host, port, model, api_key, payload, ProviderAuthMode::ApiKey);
+    var http = provider_http_open_at(protocol, secure, host, port, target, api_key, payload, ProviderAuthMode::ApiKey);
     if provider_http_status(&http) < 200 || provider_http_status(&http) >= 300 {
         print("LAB04_HTTP=" + to_string(provider_http_status(&http)) + " " + provider_http_error(&http));
         return;

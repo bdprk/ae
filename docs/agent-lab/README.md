@@ -134,6 +134,7 @@ AE_API_KEY     必填
 AE_BASE_URL    默认 https://api.openai.com
 AE_MODEL       默认 gpt-4.1-mini
 AE_PROVIDER    openai-chat | openai-responses | anthropic | gemini
+AE_TARGET      覆盖默认请求路径，适用于网关自带版本前缀的端点
 AE_PROMPT      默认一个固定问题
 AE_SYSTEM      系统提示词
 ```
@@ -145,12 +146,12 @@ URL 由 `std/std/url.ae` 拆成 scheme、host、port、path，路径前缀与
 |---|---|---|
 | DeepSeek | `https://api.deepseek.com` | `deepseek-chat` |
 | Moonshot | `https://api.moonshot.cn` | `moonshot-v1-8k` |
-| 智谱 | `https://open.bigmodel.cn/api/paas/v4` | `glm-4-plus` |
+| 智谱 | `https://open.bigmodel.cn` + `AE_TARGET=/api/paas/v4/chat/completions` | `glm-4-plus` |
 | 阿里云百炼 | `https://dashscope.aliyuncs.com/compatible-mode` | `qwen-plus` |
 | 硅基流动 | `https://api.siliconflow.cn` | `deepseek-ai/DeepSeek-V3` |
 | 本地 Ollama | `http://127.0.0.1:11434` | `qwen2.5:7b` |
 
-TLS 路径在 Windows 上使用 SChannel，在 Linux 上使用 OpenSSL；两条路径都做了主机名校验。代理环境需要自行确认 `HTTPS_PROXY` 是否被运行时使用；当前 `tls_dial` 只建立直连，代理支持属于后续工作。
+TLS 路径在 Windows 上使用 SChannel，在 Linux 上使用 OpenSSL；两条路径都做了主机名校验。`provider_http_open_at` 接受显式请求路径，`provider_http_open_payload` 用协议默认路径。当前 `tls_dial` 只建立直连，代理支持属于后续工作。
 
 ## 第五章：编码 Agent
 

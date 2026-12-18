@@ -1541,6 +1541,25 @@ pub fn provider_http_open_payload(
     auth_mode: ProviderAuthMode
 ) -> ProviderHttpSession {
     let target = provider_request_target(protocol, model);
+    return provider_http_open_at(protocol, tls, host, port, target, credential, payload, auth_mode);
+}
+
+/// Open a streaming provider request against an explicit request target.
+///
+/// Use this when the endpoint does not follow the protocol's default path,
+/// for example an OpenAI-compatible gateway whose base path already contains
+/// a version segment (`/api/paas/v4/chat/completions`).
+#[stable]
+pub fn provider_http_open_at(
+    protocol: ProviderProtocol,
+    tls: bool,
+    host: &string,
+    port: i64,
+    target: &string,
+    credential: &string,
+    payload: &string,
+    auth_mode: ProviderAuthMode
+) -> ProviderHttpSession {
     var headers = "Content-Type: application/json\r\nAccept: text/event-stream\r\n";
     let auth = provider_http_auth(protocol, credential, auth_mode);
     if len(auth) > 0 { headers += auth; }
