@@ -10,6 +10,7 @@
 // Expected: LAB01_OK.
 
 use "std/std/agent_tool_registry.ae";
+use "std/std/tool_schema.ae";
 use "std/std/fs.ae";
 use "std/core/json_value.ae";
 
@@ -21,11 +22,11 @@ impl AgentTool for NoteTool {
     fn agent_tool_name(&self) -> string { return "note"; }
     fn agent_tool_description(&self) -> string { return "Reads or writes one note file under the sandbox root."; }
     fn agent_tool_schema(&self) -> string {
-        return "{\"type\":\"object\",\"properties\":{"
-            + "\"action\":{\"type\":\"string\",\"description\":\"read or write\"},"
-            + "\"name\":{\"type\":\"string\",\"description\":\"file name inside the sandbox\"},"
-            + "\"body\":{\"type\":\"string\",\"description\":\"content for the write action\"}"
-            + "},\"required\":[\"action\",\"name\"]}";
+        var spec = tool_spec_new("note", "Reads or writes one note file under the sandbox root.");
+        tool_spec_add_param(&mut spec, "action", "string", "read or write", true);
+        tool_spec_add_param(&mut spec, "name", "string", "file name inside the sandbox", true);
+        tool_spec_add_param(&mut spec, "body", "string", "content for the write action", false);
+        return tool_spec_to_schema_json(&spec);
     }
     fn agent_tool_call(&self, arg: string) -> string {
         let doc = json_parse(slice(arg, 0, len(arg)));

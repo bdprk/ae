@@ -78,6 +78,13 @@ fn tool_spec_params_object_json(spec: &ToolSpec) -> string {
     return "{\"type\":\"object\",\"properties\":" + props + ",\"required\":" + req + "}";
 }
 
+/// Render `spec` as the bare JSON Schema parameter object. This is the shape
+/// `AgentTool::agent_tool_schema` returns and `tool_args_validate` consumes.
+#[stable]
+pub fn tool_spec_to_schema_json(spec: &ToolSpec) -> string {
+    return tool_spec_params_object_json(spec);
+}
+
 /// Render `spec` as an MCP `tools/list` tool entry JSON object.
 #[stable]
 pub fn tool_spec_to_mcp_json(spec: &ToolSpec) -> string {
