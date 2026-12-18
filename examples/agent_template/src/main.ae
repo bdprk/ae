@@ -1,0 +1,106 @@
+// src/main.ae
+// A minimal but complete agent package. Copy this directory, change the name
+// in ae.toml, and extend src/tools.ae.
+//
+//   AE_API_KEY=... AE_BASE_URL=https://api.deepseek.com AE_MODEL=deepseek-chat \
+//   AE_WORKSPACE=. AE_APPROVE=1 ae run -- "read note.txt and summarize it"
+
+use "tools.ae";
+use "std/std/env.ae";
+use "std/std/url.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_loop.ae";
+use "std/std/sync/cancel.ae";
+
+fn protocol_from_name(name: &string) -> ProviderProtocol {
+    if name == "anthropic" { return ProviderProtocol::AnthropicMessages; }
+    if name == "gemini" { return ProviderProtocol::GeminiGenerateContent; }
+    return ProviderProtocol::OpenAiChat;
+}
+
+fn main() {
+    let api_key = env_or("AE_API_KEY", "");
+    if len(api_key) == 0 {
+        print("set AE_API_KEY to run this agent");
+        return;
+    }
+    let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
+    let model = env_or("AE_MODEL", "gpt-4.1-mini");
+    let protocol = protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
+    var workspace = env_or("AE_WORKSPACE", ".");
+    let approved = env_or("AE_APPROVE", "0") == "1";
+    let session_path = env_or("AE_SESSION", ".ae-agent/session.jsonl");
+    let _dir = mkdir(".ae-agent");
+
+    var prompt = env_or("AE_PROMPT", "");
+    let argv = program_args();
+    if len(argv) >= 2 { prompt = slice(argv[1], 0, len(argv[1])); }
+    if len(prompt) == 0 { print("usage: ae run -- \"your task\""); return; }
+
+    var registry = build_registry(workspace, approved);
+    let tools_json = agent_registry_openai_json(&registry);
+    var session = agent_session_open(session_path, "template", model, 6000);
+    let _user = agent_session_append_user(&mut session, prompt);
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, prompt);
+
+    let host = url_host(base_url);
+    var port = url_port(base_url);
+    if port == 0 {
+        if url_is_https(base_url) { port = 443; } else { port = 80; }
+    }
+    let secure = url_is_https(base_url);
+    let token = cancel_new();
+    var turn = 0;
+    var done = false;
+    while turn < 8 && !done {
+        let payload = agent_openai_request_from_list(model, "You are a careful coding agent.", &messages, 2048, tools_json);
+        var http = provider_http_open_payload(protocol, secure, host, port, model, api_key, payload, ProviderAuthMode::ApiKey);
+        if provider_http_status(&http) != 200 {
+            print("HTTP " + to_string(provider_http_status(&http)));
+            return;
+        }
+        var acc = agent_accumulator_new();
+        while true {
+            let step = provider_http_next(http, token, 120000);
+            http = step.session;
+            let _absorbed = agent_accumulator_absorb(&mut acc, &step.events);
+            if provider_http_done(&http) { break; }
+        }
+        if !agent_accumulator_ok(&acc) {
+            print("provider error: " + agent_accumulator_error(&acc));
+            return;
+        }
+        let text = agent_accumulator_text(&acc);
+        if len(text) > 0 { print("MODEL: " + slice(text, 0, len(text))); }
+        let _assistant = agent_session_append_assistant(
+            &mut session, text,
+            agent_accumulator_input_tokens(&acc),
+            agent_accumulator_output_tokens(&acc)
+        );
+        if !agent_accumulator_has_calls(&acc) {
+            agent_messages_push(&mut messages, agent_openai_assistant_message(text));
+            done = true;
+            break;
+        }
+        let calls = agent_accumulator_calls(&acc);
+        agent_messages_add_assistant_tool_calls(&mut messages, text, &calls);
+        var i = 0;
+        while i < len(calls) {
+            let name = agent_tool_call_name(&calls[i]);
+            let arg_text = agent_tool_call_arguments(&calls[i]);
+            let output = agent_registry_call_checked(&registry, name, arg_text);
+            let result = agent_tool_output_text(&output);
+            print("TOOL " + slice(name, 0, len(name)) + " -> " + slice(result, 0, len(result)));
+            agent_messages_add_tool_result(&mut messages, &calls[i], result);
+            let _tool = agent_session_append_tool(&mut session, name, agent_tool_output_ok_flag(&output), result);
+            i = i + 1;
+        }
+        turn = turn + 1;
+    }
+    agent_session_set_status(&mut session, "completed");
+    print("AGENT_DONE turns=" + to_string(turn));
+}

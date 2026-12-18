@@ -198,6 +198,10 @@ TOKENS=... COST=$...
 AGENT_DONE turns=... tools=...
 ```
 
+## 项目模板
+
+`examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
+
 ## 能力地图
 
 | Agent 概念 | ae 模块 | 关键函数 | Lab |
