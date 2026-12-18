@@ -21,7 +21,7 @@ ae run --pure examples/pi_coding_agent.ae
 ## Runtime and Protocol Foundation
 
 - `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
-- `std/std/json_rpc.ae`, `std/std/mcp_server.ae` and `std/std/mcp_http.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id` and `Last-Event-ID`.
+- `std/std/json_rpc.ae`, `std/std/mcp_server.ae`, `std/std/mcp_http.ae` and `std/std/mcp_tools.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, and MCP tool discovery/call schema bridging.
 - `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening.
 - `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.
 - `std/std/oauth_store.ae` — durable token files with a cross-process lock, atomic replacement, stable JSON encoding and missing/parse-error states.
@@ -38,6 +38,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_context.ae` — Token-budgeted context window manager with pinned system prompt preservation.
 - `agent_summary.ae` — Turn-history compaction summarizer for dropped context windows.
 - `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall.
+- `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking and summary rendering.
 - `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
 - `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`).

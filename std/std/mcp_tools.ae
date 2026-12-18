@@ -1,0 +1,241 @@
+// std/std/mcp_tools.ae
+// Bridge between MCP `tools/list` descriptors and Coding Agent tool schemas.
+//
+// `tools/list` returns `result.tools[]` objects with `name`, `description`
+// and `inputSchema`. The bridge parses those descriptors, renders them as
+// OpenAI Function Calling or MCP tool arrays, and builds/parses `tools/call`
+// JSON-RPC messages.
+
+use "./json_rpc.ae";
+use "../core/json_value.ae";
+
+pub struct McpTool {
+    name: string,
+    description: string,
+    input_schema: string,
+}
+
+pub struct McpToolCallResult {
+    ok: bool,
+    text: string,
+    is_error: bool,
+    error: string,
+}
+
+fn mcp_tool_schema_text(doc: &JsonDoc, node: i64) -> string {
+    if node < 0 {
+        return "{\"type\":\"object\",\"properties\":{}}";
+    }
+    return json_write(doc, node);
+}
+
+/// Build an MCP `initialize` request for protocol version `2025-06-18`.
+#[stable]
+pub fn mcp_tools_initialize_request(id: i64, client_name: &string, client_version: &string) -> string {
+    let params = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":"
+    + json_quote(client_name) + ",\"version\":" + json_quote(client_version) + "}}";
+    return jsonrpc_request(id, "initialize", params);
+}
+
+/// Build an MCP `tools/list` request.
+#[stable]
+pub fn mcp_tools_list_request(id: i64) -> string {
+    return jsonrpc_request(id, "tools/list", "{}");
+}
+
+/// Parse `result.tools[]` from a `tools/list` JSON-RPC response. Invalid
+/// responses, errors and non-array tool lists yield an empty vector.
+#[stable]
+pub fn mcp_tools_parse_list(response_json: &string) -> Vec[McpTool] {
+    var tools: Vec[McpTool] = vec[];
+    let doc = json_parse(response_json);
+    if !doc.ok || json_kind(&doc, doc.root) != 5 {
+        return tools;
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        return tools;
+    }
+    let result = jsonrpc_result_node(&doc, doc.root);
+    if result < 0 || json_kind(&doc, result) != 5 {
+        return tools;
+    }
+    let list = json_member(&doc, result, "tools");
+    if list < 0 || json_kind(&doc, list) != 4 {
+        return tools;
+    }
+    let count = json_count(&doc, list);
+    var i = 0;
+    while i < count {
+        let item = json_child(&doc, list, i);
+        if item >= 0 && json_kind(&doc, item) == 5 {
+            let name = json_text(&doc, json_member(&doc, item, "name"));
+            if len(name) > 0 {
+                let description = json_text(&doc, json_member(&doc, item, "description"));
+                let schema = mcp_tool_schema_text(&doc, json_member(&doc, item, "inputSchema"));
+                push(tools, McpTool {
+                    name: slice(name, 0, len(name)),
+                    description: slice(description, 0, len(description)),
+                    input_schema: slice(schema, 0, len(schema)),
+                });
+            }
+        }
+        i = i + 1;
+    }
+    return tools;
+}
+
+/// Number of parsed MCP tools.
+#[stable]
+pub fn mcp_tools_count(tools: &Vec[McpTool]) -> i64 {
+    return len(tools);
+}
+
+/// Find a tool by exact name; returns its 0-based index or `-1`.
+#[stable]
+pub fn mcp_tools_find(tools: &Vec[McpTool], name: &string) -> i64 {
+    var i = 0;
+    while i < len(tools) {
+        if tools[i].name == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Render parsed tools as an OpenAI Chat Completions `tools[]` JSON array.
+#[stable]
+pub fn mcp_tools_to_openai(tools: &Vec[McpTool]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(tools) {
+        if i > 0 { out += ","; }
+        let name = slice(tools[i].name, 0, len(tools[i].name));
+        let description = slice(tools[i].description, 0, len(tools[i].description));
+        let schema = slice(tools[i].input_schema, 0, len(tools[i].input_schema));
+        out += "{\"type\":\"function\",\"function\":{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"parameters\":" + schema + "}}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Render parsed tools as an MCP `tools/list` `tools[]` JSON array.
+#[stable]
+pub fn mcp_tools_to_mcp(tools: &Vec[McpTool]) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(tools) {
+        if i > 0 { out += ","; }
+        let name = slice(tools[i].name, 0, len(tools[i].name));
+        let description = slice(tools[i].description, 0, len(tools[i].description));
+        let schema = slice(tools[i].input_schema, 0, len(tools[i].input_schema));
+        out += "{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"inputSchema\":" + schema + "}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Build MCP `tools/call` params with an explicit arguments object.
+#[stable]
+pub fn mcp_tool_call_params(name: &string, arguments_json: &string) -> string {
+    var arguments = "{}";
+    if len(arguments_json) > 0 {
+        arguments = slice(arguments_json, 0, len(arguments_json));
+    }
+    return "{\"name\":" + json_quote(name) + ",\"arguments\":" + arguments + "}";
+}
+
+/// Build an MCP `tools/call` JSON-RPC request.
+#[stable]
+pub fn mcp_tool_call_request(id: i64, name: &string, arguments_json: &string) -> string {
+    return jsonrpc_request(id, "tools/call", mcp_tool_call_params(name, arguments_json));
+}
+
+/// Parse a `tools/call` JSON-RPC response into text content and status.
+#[stable]
+pub fn mcp_tool_call_result(response_json: &string) -> McpToolCallResult {
+    let doc = json_parse(response_json);
+    if !doc.ok || json_kind(&doc, doc.root) != 5 {
+        return McpToolCallResult {
+            ok: false,
+            text: "",
+            is_error: true,
+            error: "invalid JSON-RPC response",
+        };
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        let message = jsonrpc_error_message(&doc, doc.root);
+        return McpToolCallResult {
+            ok: false,
+            text: "",
+            is_error: true,
+            error: slice(message, 0, len(message)),
+        };
+    }
+    let result = jsonrpc_result_node(&doc, doc.root);
+    if result < 0 || json_kind(&doc, result) != 5 {
+        return McpToolCallResult {
+            ok: false,
+            text: "",
+            is_error: true,
+            error: "missing tool result",
+        };
+    }
+    let error_node = json_member(&doc, result, "isError");
+    var is_error = false;
+    if error_node >= 0 {
+        is_error = json_boolean(&doc, error_node);
+    }
+    var text = "";
+    let content = json_member(&doc, result, "content");
+    if content >= 0 && json_kind(&doc, content) == 4 {
+        let count = json_count(&doc, content);
+        var i = 0;
+        while i < count {
+            let item = json_child(&doc, content, i);
+            if item >= 0 && json_kind(&doc, item) == 5 {
+                let kind = json_text(&doc, json_member(&doc, item, "type"));
+                if kind == "text" {
+                    let block = json_text(&doc, json_member(&doc, item, "text"));
+                    if len(text) > 0 { text += "\n"; }
+                    text += block;
+                }
+            }
+            i = i + 1;
+        }
+    }
+    return McpToolCallResult {
+        ok: !is_error,
+        text: slice(text, 0, len(text)),
+        is_error: is_error,
+        error: "",
+    };
+}
+
+/// Whether a `tools/call` result reported success.
+#[stable]
+pub fn mcp_tool_call_ok(result: &McpToolCallResult) -> bool {
+    return result.ok;
+}
+
+/// Whether the MCP server flagged the tool result as an error.
+#[stable]
+pub fn mcp_tool_call_is_error(result: &McpToolCallResult) -> bool {
+    return result.is_error;
+}
+
+/// Concatenated text content blocks of a `tools/call` result.
+#[stable]
+pub fn mcp_tool_call_text(result: &McpToolCallResult) -> string {
+    return slice(result.text, 0, len(result.text));
+}
+
+/// Protocol or JSON-RPC error text of a failed `tools/call` result.
+#[stable]
+pub fn mcp_tool_call_error(result: &McpToolCallResult) -> string {
+    return slice(result.error, 0, len(result.error));
+}

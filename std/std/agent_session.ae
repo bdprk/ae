@@ -1,0 +1,368 @@
+// std/std/agent_session.ae
+// Resumable Coding Agent session transcript backed by append-only JSONL.
+//
+// A session file starts with one `session` header record, followed by
+// `message` records in emission order and optional `status` records. Reopening
+// the same path restores the transcript, turn count, token totals, next
+// sequence number and status, so an agent can resume after a restart.
+
+use "./jsonl.ae";
+use "./fs.ae";
+use "./fs_atomic.ae";
+use "./agent_context.ae";
+use "./agent_summary.ae";
+use "./time.ae";
+use "../core/json_value.ae";
+
+pub struct SessionMessage {
+    seq: i64,
+    role: string,
+    kind: string,
+    content: string,
+    tool: string,
+    ok: bool,
+    tokens: i64,
+    in_tokens: i64,
+    out_tokens: i64,
+}
+
+pub struct AgentSession {
+    path: string,
+    session_id: string,
+    model: string,
+    status: string,
+    max_tokens: i64,
+    next_seq: i64,
+    turns: i64,
+    input_tokens: i64,
+    output_tokens: i64,
+    messages: Vec[SessionMessage],
+}
+
+fn session_bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn session_int_field(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    let field = json_member(doc, node, key);
+    if field < 0 || json_kind(doc, field) != 2 {
+        return 0;
+    }
+    match parse_int(json_number_text(doc, field)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn session_header_json(path: &string, id: &string, model: &string, max_tokens: i64) -> string {
+    return "{\"record\":\"session\",\"id\":" + json_quote(id)
+    + ",\"model\":" + json_quote(model)
+    + ",\"max_tokens\":" + to_string(max_tokens) + "}";
+}
+
+fn session_message_json(msg: &SessionMessage) -> string {
+    return "{\"record\":\"message\",\"seq\":" + to_string(msg.seq)
+    + ",\"role\":" + json_quote(msg.role)
+    + ",\"kind\":" + json_quote(msg.kind)
+    + ",\"content\":" + json_quote(msg.content)
+    + ",\"tool\":" + json_quote(msg.tool)
+    + ",\"ok\":" + session_bool_text(msg.ok)
+    + ",\"tokens\":" + to_string(msg.tokens)
+    + ",\"in_tokens\":" + to_string(msg.in_tokens)
+    + ",\"out_tokens\":" + to_string(msg.out_tokens)
+    + ",\"ts_ms\":" + to_string(monotonic_millis()) + "}";
+}
+
+fn session_status_json(status: &string) -> string {
+    return "{\"record\":\"status\",\"status\":" + json_quote(status) + "}";
+}
+
+fn session_metrics_json(turns: i64, input_tokens: i64, output_tokens: i64, next_seq: i64) -> string {
+    return "{\"record\":\"metrics\",\"turns\":" + to_string(turns)
+    + ",\"input_tokens\":" + to_string(input_tokens)
+    + ",\"output_tokens\":" + to_string(output_tokens)
+    + ",\"next_seq\":" + to_string(next_seq) + "}";
+}
+
+fn session_apply_record(session: &mut AgentSession, line: &string) -> () {
+    let doc = json_parse(line);
+    if !doc.ok || json_kind(&doc, doc.root) != 5 {
+        return;
+    }
+    let record = json_text(&doc, json_member(&doc, doc.root, "record"));
+    if record == "session" {
+        let id = json_text(&doc, json_member(&doc, doc.root, "id"));
+        let model = json_text(&doc, json_member(&doc, doc.root, "model"));
+        if len(id) > 0 { session.session_id = id; }
+        if len(model) > 0 { session.model = model; }
+        let max_tokens = session_int_field(&doc, doc.root, "max_tokens");
+        if max_tokens > 0 { session.max_tokens = max_tokens; }
+        return;
+    }
+    if record == "status" {
+        let status = json_text(&doc, json_member(&doc, doc.root, "status"));
+        if len(status) > 0 { session.status = status; }
+        return;
+    }
+    if record == "metrics" {
+        session.turns = session_int_field(&doc, doc.root, "turns");
+        session.input_tokens = session_int_field(&doc, doc.root, "input_tokens");
+        session.output_tokens = session_int_field(&doc, doc.root, "output_tokens");
+        let next_seq = session_int_field(&doc, doc.root, "next_seq");
+        if next_seq > session.next_seq { session.next_seq = next_seq; }
+        return;
+    }
+    if record == "message" {
+        let seq = session_int_field(&doc, doc.root, "seq");
+        let role = json_text(&doc, json_member(&doc, doc.root, "role"));
+        let kind = json_text(&doc, json_member(&doc, doc.root, "kind"));
+        let content = json_text(&doc, json_member(&doc, doc.root, "content"));
+        let tool = json_text(&doc, json_member(&doc, doc.root, "tool"));
+        let ok_node = json_member(&doc, doc.root, "ok");
+        var ok = false;
+        if ok_node >= 0 { ok = json_boolean(&doc, ok_node); }
+        let tokens = session_int_field(&doc, doc.root, "tokens");
+        let in_tokens = session_int_field(&doc, doc.root, "in_tokens");
+        let out_tokens = session_int_field(&doc, doc.root, "out_tokens");
+        push(session.messages, SessionMessage {
+            seq: seq,
+            role: slice(role, 0, len(role)),
+            kind: slice(kind, 0, len(kind)),
+            content: slice(content, 0, len(content)),
+            tool: slice(tool, 0, len(tool)),
+            ok: ok,
+            tokens: tokens,
+            in_tokens: in_tokens,
+            out_tokens: out_tokens,
+        });
+        if seq >= session.next_seq {
+            session.next_seq = seq + 1;
+        }
+        if role == "assistant" {
+            session.turns = session.turns + 1;
+            session.input_tokens = session.input_tokens + in_tokens;
+            session.output_tokens = session.output_tokens + out_tokens;
+        }
+    }
+}
+
+/// Open or create a session file. An existing file is replayed into memory;
+/// a missing file receives a single `session` header record.
+#[stable]
+pub fn agent_session_open(path: &string, id: &string, model: &string, max_tokens: i64) -> AgentSession {
+    var budget = max_tokens;
+    if budget < 0 { budget = 0; }
+    var session = AgentSession {
+        path: slice(path, 0, len(path)),
+        session_id: slice(id, 0, len(id)),
+        model: slice(model, 0, len(model)),
+        status: "idle",
+        max_tokens: budget,
+        next_seq: 1,
+        turns: 0,
+        input_tokens: 0,
+        output_tokens: 0,
+        messages: vec[],
+    };
+    if exists(path) {
+        let lines_ok = jsonl_read_valid(path);
+        var i = 0;
+        while i < len(lines_ok) {
+            session_apply_record(&mut session, lines_ok[i]);
+            i = i + 1;
+        }
+        return session;
+    }
+    let header = session_header_json(path, id, model, budget);
+    let _written = jsonl_append(path, header);
+    return session;
+}
+
+/// Reopen an existing session file. A missing file yields an empty session
+/// with status `"missing"` and does not create a file.
+#[stable]
+pub fn agent_session_resume(path: &string) -> AgentSession {
+    if !exists(path) {
+        return AgentSession {
+            path: slice(path, 0, len(path)),
+            session_id: "",
+            model: "",
+            status: "missing",
+            max_tokens: 0,
+            next_seq: 1,
+            turns: 0,
+            input_tokens: 0,
+            output_tokens: 0,
+            messages: vec[],
+        };
+    }
+    return agent_session_open(path, "", "", 0);
+}
+
+fn session_append_message(session: &mut AgentSession, role: &string, kind: &string, content: &string, tool: &string, ok: bool, tokens: i64, in_tokens: i64, out_tokens: i64) -> i64 {
+    let seq = session.next_seq;
+    session.next_seq = seq + 1;
+    let msg = SessionMessage {
+        seq: seq,
+        role: slice(role, 0, len(role)),
+        kind: slice(kind, 0, len(kind)),
+        content: slice(content, 0, len(content)),
+        tool: slice(tool, 0, len(tool)),
+        ok: ok,
+        tokens: tokens,
+        in_tokens: in_tokens,
+        out_tokens: out_tokens,
+    };
+    let line = session_message_json(&msg);
+    let _written = jsonl_append(session.path, line);
+    push(session.messages, msg);
+    return seq;
+}
+
+/// Append a user message and return its sequence number.
+#[stable]
+pub fn agent_session_append_user(session: &mut AgentSession, content: &string) -> i64 {
+    let tokens = context_estimate_tokens(content) + 4;
+    return session_append_message(session, "user", "user", content, "", true, tokens, 0, 0);
+}
+
+/// Append an assistant message, record its token usage and count one turn.
+#[stable]
+pub fn agent_session_append_assistant(session: &mut AgentSession, content: &string, input_tokens: i64, output_tokens: i64) -> i64 {
+    let tokens = context_estimate_tokens(content) + 4;
+    session.turns = session.turns + 1;
+    if input_tokens > 0 { session.input_tokens = session.input_tokens + input_tokens; }
+    if output_tokens > 0 { session.output_tokens = session.output_tokens + output_tokens; }
+    return session_append_message(session, "assistant", "assistant", content, "", true, tokens, input_tokens, output_tokens);
+}
+
+/// Append a tool result message and return its sequence number.
+#[stable]
+pub fn agent_session_append_tool(session: &mut AgentSession, tool: &string, ok: bool, output: &string) -> i64 {
+    let tokens = context_estimate_tokens(output) + 4;
+    return session_append_message(session, "tool", "tool", output, tool, ok, tokens, 0, 0);
+}
+
+/// Append an event record (role `event`) carrying `kind` and `payload`.
+#[stable]
+pub fn agent_session_append_event(session: &mut AgentSession, kind: &string, payload: &string) -> i64 {
+    return session_append_message(session, "event", kind, payload, "", true, 0, 0, 0);
+}
+
+/// Persist a new session status and update the in-memory status.
+#[stable]
+pub fn agent_session_set_status(session: &mut AgentSession, status: &string) -> () {
+    session.status = slice(status, 0, len(status));
+    let line = session_status_json(status);
+    let _written = jsonl_append(session.path, line);
+}
+
+/// Current session status (`idle`, `running`, `completed`, `cancelled`,
+/// `failed` or a caller-defined value).
+#[stable]
+pub fn agent_session_status(session: &AgentSession) -> string {
+    return slice(session.status, 0, len(session.status));
+}
+
+/// Session identifier restored from the header record.
+#[stable]
+pub fn agent_session_id(session: &AgentSession) -> string {
+    return slice(session.session_id, 0, len(session.session_id));
+}
+
+/// Model name restored from the header record.
+#[stable]
+pub fn agent_session_model(session: &AgentSession) -> string {
+    return slice(session.model, 0, len(session.model));
+}
+
+/// Number of messages and events currently retained in memory.
+#[stable]
+pub fn agent_session_count(session: &AgentSession) -> i64 {
+    return len(session.messages);
+}
+
+/// Number of assistant turns recorded so far.
+#[stable]
+pub fn agent_session_turns(session: &AgentSession) -> i64 {
+    return session.turns;
+}
+
+/// Sum of recorded input and output tokens across assistant turns.
+#[stable]
+pub fn agent_session_tokens(session: &AgentSession) -> i64 {
+    return session.input_tokens + session.output_tokens;
+}
+
+/// Content of the most recent message, or `""` for an empty session.
+#[stable]
+pub fn agent_session_last_message(session: &AgentSession) -> string {
+    if len(session.messages) == 0 { return ""; }
+    let last = len(session.messages) - 1;
+    return "" + session.messages[last].content;
+}
+
+/// Whether the most recent tool message succeeded; false when no tool result
+/// has been recorded.
+#[stable]
+pub fn agent_session_last_tool_ok(session: &AgentSession) -> bool {
+    var i = len(session.messages) - 1;
+    while i >= 0 {
+        if session.messages[i].role == "tool" {
+            return session.messages[i].ok;
+        }
+        i = i - 1;
+    }
+    return false;
+}
+
+/// Compact summary of the retained transcript, one bullet per message.
+#[stable]
+pub fn agent_session_summary(session: &AgentSession, max_items: i64, max_line_bytes: i64) -> string {
+    var rows: Vec[string] = vec[];
+    var i = 0;
+    while i < len(session.messages) {
+        let line = slice(session.messages[i].role, 0, len(session.messages[i].role))
+        + ": " + slice(session.messages[i].content, 0, len(session.messages[i].content));
+        push(rows, line);
+        i = i + 1;
+    }
+    return summary_compact_turns(&rows, max_items, max_line_bytes);
+}
+
+/// Rewrite the session file keeping the header, the last `keep_last`
+/// messages and the current status; returns the number of dropped messages.
+#[stable]
+pub fn agent_session_compact(session: &mut AgentSession, keep_last: i64) -> i64 {
+    let total = len(session.messages);
+    var keep = keep_last;
+    if keep < 0 { keep = 0; }
+    if keep > total { keep = total; }
+    let dropped = total - keep;
+    var body = session_header_json(session.path, session.session_id, session.model, session.max_tokens) + "\n";
+    var kept: Vec[SessionMessage] = vec[];
+    var i = total - keep;
+    while i < total {
+        let msg = SessionMessage {
+            seq: session.messages[i].seq,
+            role: "" + session.messages[i].role,
+            kind: "" + session.messages[i].kind,
+            content: "" + session.messages[i].content,
+            tool: "" + session.messages[i].tool,
+            ok: session.messages[i].ok,
+            tokens: session.messages[i].tokens,
+            in_tokens: session.messages[i].in_tokens,
+            out_tokens: session.messages[i].out_tokens,
+        };
+        body += session_message_json(&msg) + "\n";
+        push(kept, msg);
+        i = i + 1;
+    }
+    body += session_status_json(session.status) + "\n";
+    body += session_metrics_json(session.turns, session.input_tokens, session.output_tokens, session.next_seq) + "\n";
+    let _replaced = write_atomic(session.path, body);
+    session.messages = kept;
+    return dropped;
+}
