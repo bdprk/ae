@@ -265,6 +265,23 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
 
+## 环境变量
+
+| 变量 | 默认 | 作用 |
+|---|---|---|
+| `AE_API_KEY` | 空 | Provider 凭据；为空时 Lab 04/05 走跳过路径 |
+| `AE_BASE_URL` | `https://api.openai.com` | 端点根地址，可带路径前缀 |
+| `AE_MODEL` | `gpt-4.1-mini` | 模型名 |
+| `AE_PROVIDER` | `openai-chat` | `openai-chat`、`openai-responses`、`anthropic`、`gemini` |
+| `AE_TARGET` | 空 | 覆盖默认请求路径 |
+| `AE_SYSTEM` | Lab 04 内置 | 系统提示词 |
+| `AE_PROMPT` | Lab 04 内置 | 无命令行参数时的提示词 |
+| `AE_WORKSPACE` | 当前目录 | Lab 05 的工具沙箱根 |
+| `AE_APPROVE` | `0` | `1` 允许写文件与执行命令 |
+| `AE_MAX_TURNS` | `8` | 模型回合上限 |
+| `AE_SESSION` | `.ae-agent/session.jsonl` | 会话文件 |
+| `AE_RESUME` | `0` | `1` 把上次摘要注入新任务 |
+
 ## 能力地图
 
 | Agent 概念 | ae 模块 | 关键函数 | Lab |
