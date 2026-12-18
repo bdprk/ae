@@ -33,6 +33,19 @@ $env:AE = "D:/_cache/ae-target/debug/ae.exe"
 $AE run examples/hello.ae      # 42
 ```
 
+仓库提供了 PowerShell 包装脚本 `scripts/ae-local.ps1`，它固定 ASCII 构建目录并把 `AE_STD` 指向仓库的 `std/`：
+
+```powershell
+powershell -File scripts/ae-local.ps1 run examples/hello.ae
+```
+
+在仓库之外新建的包（`ae new my-agent`）需要 `AE_STD` 指向本仓库的 `std/` 目录，否则 `use "std/..."` 找不到标准库：
+
+```powershell
+$env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
+ae run
+```
+
 ## 五个 Lab
 
 | Lab | 主题 | 产出 | 验收标记 |
