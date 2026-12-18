@@ -42,7 +42,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_context.ae` — Token-budgeted context window manager with pinned system prompt preservation.
 - `agent_summary.ae` — Turn-history compaction summarizer for dropped context windows.
 - `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall.
-- `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking and summary rendering.
+- `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking, summary rendering and context-window restore.
 - `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
 - `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel and aggregated JSON results.
