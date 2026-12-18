@@ -21,7 +21,7 @@ ae run --pure examples/pi_coding_agent.ae
 ## Runtime and Protocol Foundation
 
 - `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
-- `std/std/json_rpc.ae`, `std/std/mcp_server.ae`, `std/std/mcp_http.ae` and `std/std/mcp_tools.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, and MCP tool discovery/call schema bridging.
+- `std/std/json_rpc.ae`, `std/std/mcp_server.ae`, `std/std/mcp_http.ae`, `std/std/mcp_tools.ae` and `std/std/mcp_agent_client.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, MCP tool discovery/call schema bridging, and cancellable Streamable HTTP tool calls.
 - `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening; raw message-array builders and `provider_http_open_payload` carry multi-turn tool conversations.
 - `std/std/agent_runtime.ae` — Streaming `ProviderEvent` accumulator for text/tool calls/usage/stop/error plus OpenAI Chat, OpenAI Responses, Anthropic and Gemini message builders, tool-round appenders and request helpers for multi-turn agent loops.
 - `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.

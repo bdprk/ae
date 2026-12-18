@@ -239,3 +239,14 @@ pub fn mcp_tool_call_text(result: &McpToolCallResult) -> string {
 pub fn mcp_tool_call_error(result: &McpToolCallResult) -> string {
     return slice(result.error, 0, len(result.error));
 }
+
+/// Construct a failed `tools/call` result for a transport or protocol error.
+#[stable]
+pub fn mcp_tool_call_error_result(message: &string) -> McpToolCallResult {
+    return McpToolCallResult {
+        ok: false,
+        text: "",
+        is_error: true,
+        error: slice(message, 0, len(message)),
+    };
+}
