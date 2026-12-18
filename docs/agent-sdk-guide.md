@@ -45,6 +45,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking and summary rendering.
 - `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
+- `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel and aggregated JSON results.
 - `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`).
 
 ### Prompting, Schemas & Skills

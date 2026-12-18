@@ -1,0 +1,59 @@
+use "std/std/agent_subagent_pool.ae";
+use "std/std/agent_subagent.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var pool = subagent_pool_new(2);
+    print(subagent_pool_max_parallel(&pool) == 2);
+    print(subagent_pool_add(&mut pool, subagent_task_new("t1", "scout", "find A", 4)) == 0);
+    print(subagent_pool_add(&mut pool, subagent_task_new("t2", "scout", "find B", 4)) == 1);
+    print(subagent_pool_add(&mut pool, subagent_task_new("t3", "scout", "find C", 4)) == 2);
+    print(subagent_pool_count(&pool) == 3);
+    print(subagent_pool_pending_count(&pool) == 3);
+    print(subagent_pool_running_count(&pool) == 0);
+
+    print(subagent_pool_claim_index(&mut pool) == 0);
+    print(subagent_pool_claim_index(&mut pool) == 1);
+    print(subagent_pool_claim_index(&mut pool) == -1);
+    print(subagent_pool_running_count(&pool) == 2);
+    print(subagent_pool_pending_count(&pool) == 1);
+
+    let first = subagent_pool_task_at(&pool, 0);
+    print(first.task_id == "t1" && first.goal == "find A" && first.max_turns == 4);
+    print(subagent_pool_state(&pool, "t1") == "running");
+    print(subagent_pool_state(&pool, "missing") == "");
+
+    print(subagent_pool_complete(&mut pool, "t1", subagent_result_ok("t1", 2, "found A")));
+    print(subagent_pool_done_count(&pool) == 1);
+    print(subagent_pool_running_count(&pool) == 1);
+    print(subagent_pool_claim_index(&mut pool) == 2);
+    print(subagent_pool_claim_index(&mut pool) == -1);
+
+    print(subagent_pool_complete(&mut pool, "t2", subagent_result_err("t2", 4, "timed out")));
+    print(subagent_pool_complete(&mut pool, "t3", subagent_result_ok("t3", 1, "found C")));
+    print(!subagent_pool_complete(&mut pool, "t1", subagent_result_ok("t1", 1, "again")));
+    print(subagent_pool_done_count(&pool) == 3);
+    print(subagent_pool_running_count(&pool) == 0);
+    print(subagent_pool_summary(&pool) == "tasks=3 pending=0 running=0 done=3 cancelled=0");
+
+    let results = subagent_pool_results_json(&pool);
+    let doc = json_parse(results);
+    print(doc.ok);
+    print(json_count(&doc, doc.root) == 3);
+    let first_result = json_child(&doc, doc.root, 0);
+    print(json_text(&doc, json_member(&doc, first_result, "task_id")) == "t1");
+    print(json_text(&doc, json_member(&doc, first_result, "summary")) == "found A");
+    let second_result = json_child(&doc, doc.root, 1);
+    print(!json_boolean(&doc, json_member(&doc, second_result, "ok")));
+    print(json_text(&doc, json_member(&doc, second_result, "error")) == "timed out");
+
+    print(subagent_pool_add(&mut pool, subagent_task_new("t4", "scout", "find D", 2)) == 3);
+    print(subagent_pool_claim_index(&mut pool) == 3);
+    print(subagent_pool_cancel(&mut pool, "t4"));
+    print(!subagent_pool_cancel(&mut pool, "t4"));
+    print(subagent_pool_cancelled_count(&pool) == 1);
+    print(subagent_pool_running_count(&pool) == 0);
+    print(subagent_pool_summary(&pool) == "tasks=4 pending=0 running=0 done=3 cancelled=1");
+
+    print("AGENT_SUBAGENT_POOL_OK");
+}
