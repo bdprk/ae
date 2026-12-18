@@ -1,0 +1,77 @@
+// src/tools.ae
+// Tool definitions for the template agent. Add a tool here, register it in
+// `build_registry`, and the model sees it on the next request.
+
+use "std/std/fs.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/core/json_value.ae";
+
+fn arg_string(doc: &JsonDoc, key: &string) -> string {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 || json_kind(doc, node) != 3 { return ""; }
+    return json_text(doc, node);
+}
+
+fn clip(text: &string, limit: i64) -> string {
+    if len(text) <= limit { return slice(text, 0, len(text)); }
+    return slice(text, 0, limit) + "...[clipped]";
+}
+
+fn resolve(root: &string, path: &string) -> string {
+    if len(path) == 0 { return ""; }
+    if starts_with(path, "/") || contains(path, ":\\") { return slice(path, 0, len(path)); }
+    return child(root, path);
+}
+
+pub struct ReadTool {
+    root: string,
+}
+
+impl AgentTool for ReadTool {
+    fn agent_tool_name(&self) -> string { return "read"; }
+    fn agent_tool_description(&self) -> string { return "Reads a text file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let path = resolve(self.root, arg_string(&doc, "path"));
+        if len(path) == 0 { return "error: path is required"; }
+        match read_text(path) {
+            ReadResult::Ok(text) => { return clip("" + text, 12000); }
+            ReadResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+pub struct WriteTool {
+    root: string,
+    approved: bool,
+}
+
+impl AgentTool for WriteTool {
+    fn agent_tool_name(&self) -> string { return "write"; }
+    fn agent_tool_description(&self) -> string { return "Creates or replaces a text file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: write requires AE_APPROVE=1"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let path = resolve(self.root, arg_string(&doc, "path"));
+        if len(path) == 0 { return "error: path is required"; }
+        match write_text(path, arg_string(&doc, "content")) {
+            WriteResult::Ok(_) => { return "ok: wrote " + path; }
+            WriteResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+pub fn build_registry(root: &string, approved: bool) -> AgentToolRegistry {
+    var registry = agent_registry_new();
+    let _read = agent_registry_add(&mut registry, ReadTool { root: slice(root, 0, len(root)) } as dyn AgentTool);
+    let _write = agent_registry_add(&mut registry, WriteTool { root: slice(root, 0, len(root)), approved: approved } as dyn AgentTool);
+    return registry;
+}
