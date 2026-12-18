@@ -1,0 +1,232 @@
+// examples/agent_lab/03_agent_loop.ae
+// Lab 3: the multi-turn tool loop.
+//
+// Turn 1 asks the model for work. The mock provider answers with one tool
+// call. The executor runs the tool and appends the assistant tool-call
+// message plus the tool result to the conversation. Turn 2 sends that
+// conversation back and the model answers with plain text.
+//
+//   ae run examples/agent_lab/03_agent_loop.ae
+//
+// Expected: LAB03_OK.
+
+use "std/net/tcp.ae";
+use "std/std/fs.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/sync/cancel.ae";
+use "std/core/json_value.ae";
+
+struct NoteTool {
+    root: string,
+}
+
+impl AgentTool for NoteTool {
+    fn agent_tool_name(&self) -> string { return "note"; }
+    fn agent_tool_description(&self) -> string { return "Writes one note file inside the sandbox."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"name\",\"body\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let name_node = json_member(&doc, doc.root, "name");
+        let body_node = json_member(&doc, doc.root, "body");
+        if json_kind(&doc, name_node) != 3 || json_kind(&doc, body_node) != 3 {
+            return "error: name and body are required strings";
+        }
+        let name = json_text(&doc, name_node);
+        let body = json_text(&doc, body_node);
+        if contains(name, "/") || contains(name, "..") { return "error: name must stay inside the sandbox"; }
+        match write_text(child(self.root, name), body) {
+            WriteResult::Ok(_) => { return "ok: wrote " + name; }
+            WriteResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+fn bool_text(value: bool) -> string {
+    if value { return "true"; }
+    return "false";
+}
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn read_http_request(conn: &TcpStream) -> string {
+    var request = "";
+    var guard = 0;
+    while guard < 64 {
+        let chunk = conn.recv(4096);
+        if len(chunk) == 0 { break; }
+        request += chunk;
+        if contains(request, "\r\n\r\n") {
+            match find(request, "\r\n\r\n") {
+                IntResult::Ok(head_end) => {
+                    let head = slice(request, 0, head_end + 4);
+                    let content_length = header_content_length(head);
+                    if len(request) >= head_end + 4 + content_length { break; }
+                }
+                IntResult::Err(_) => { break; }
+            }
+        }
+        guard = guard + 1;
+    }
+    return request;
+}
+
+fn header_value_at(head: &string, at: i64) -> i64 {
+    var start = at;
+    while start < len(head) {
+        let ch = slice(head, start, start + 1);
+        if ch != " " && ch != "\t" { break; }
+        start = start + 1;
+    }
+    var end = start;
+    while end < len(head) {
+        let ch = slice(head, end, end + 1);
+        if ch == "\r" || ch == "\n" { break; }
+        end = end + 1;
+    }
+    match parse_int(trim(slice(head, start, end))) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn header_content_length(head: &string) -> i64 {
+    match find(head, "Content-Length:") {
+        IntResult::Ok(at) => { return header_value_at(head, at + 15); }
+        IntResult::Err(_) => {}
+    }
+    match find(head, "content-length:") {
+        IntResult::Ok(at) => { return header_value_at(head, at + 15); }
+        IntResult::Err(_) => {}
+    }
+    return 0;
+}
+
+fn sse_response(payload: &string) -> string {
+    return "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: "
+        + to_string(len(payload)) + "\r\nConnection: close\r\n\r\n" + payload;
+}
+
+fn main() {
+    let root = ".ae-lab03-" + to_string(now_ms());
+    let _made = mkdir(root);
+
+    var registry = agent_registry_new();
+    let _added = agent_registry_add(&mut registry, NoteTool { root: slice(root, 0, len(root)) } as dyn AgentTool);
+    let tools_json = agent_registry_openai_json(&registry);
+
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var turn = 0;
+        while turn < 2 {
+            var conn = tcp_accept_one(&listener);
+            let request = read_http_request(&conn);
+            if turn == 0 {
+                let saw_user = contains(request, "write the note");
+                print("SERVER_TURN1_USER=" + bool_text(saw_user));
+                let payload = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"note\",\"arguments\":\"{\\\"name\\\":\\\"todo.md\\\",\\\"body\\\":\\\"ship the agent loop\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}],\"usage\":{\"prompt_tokens\":40,\"completion_tokens\":9}}\n\n"
+                    + "data: [DONE]\n\n";
+                let _sent = conn.send(sse_response(payload));
+            } else {
+                let saw_tool_result = contains(request, "tool");
+                let saw_body = contains(request, "ship the agent loop");
+                print("SERVER_TURN2_TOOL_ROLE=" + bool_text(saw_tool_result));
+                print("SERVER_TURN2_TOOL_BODY=" + bool_text(saw_body));
+                let payload = "data: {\"choices\":[{\"delta\":{\"content\":\"The note is written.\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":55,\"completion_tokens\":6}}\n\n"
+                    + "data: [DONE]\n\n";
+                let _sent = conn.send(sse_response(payload));
+            }
+            conn.close();
+            turn = turn + 1;
+        }
+        return turn;
+    });
+
+    let session_path = child(root, "session.jsonl");
+    var session = agent_session_open(session_path, "lab03", "mock-model", 1024);
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, "write the note");
+    let _user_seq = agent_session_append_user(&mut session, "write the note");
+
+    let token = cancel_new();
+    var turn = 0;
+    var tool_rounds = 0;
+    var final_text = "";
+    var failure = "";
+    while turn < 3 {
+        let payload = agent_openai_request_from_list("mock-model", "You are a careful agent.", &messages, 256, tools_json);
+        var http = provider_http_open_payload(
+            ProviderProtocol::OpenAiChat, false, "127.0.0.1", port, "mock-model", "test-key", payload,
+            ProviderAuthMode::ApiKey
+        );
+        if provider_http_status(&http) != 200 {
+            failure = "http status " + to_string(provider_http_status(&http));
+            break;
+        }
+        var acc = agent_accumulator_new();
+        while true {
+            let step = provider_http_next(http, token, 5000);
+            http = step.session;
+            let events = step.events;
+            let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+            if provider_http_done(&http) { break; }
+        }
+        if !agent_accumulator_ok(&acc) {
+            failure = "provider error " + agent_accumulator_error(&acc);
+            break;
+        }
+        if agent_accumulator_has_calls(&acc) {
+            let _assistant = agent_session_append_assistant(
+                &mut session,
+                agent_accumulator_text(&acc),
+                agent_accumulator_input_tokens(&acc),
+                agent_accumulator_output_tokens(&acc)
+            );
+            let appended = agent_executor_followup_openai(&mut messages, &acc, &registry, &mut session);
+            if appended < 0 { failure = "follow-up append"; break; }
+            tool_rounds = tool_rounds + 1;
+        } else {
+            final_text = agent_accumulator_text(&acc);
+            let _assistant = agent_session_append_assistant(
+                &mut session,
+                final_text,
+                agent_accumulator_input_tokens(&acc),
+                agent_accumulator_output_tokens(&acc)
+            );
+            break;
+        }
+        turn = turn + 1;
+    }
+    let _messages = wait(server);
+    if len(failure) > 0 {
+        print("FAIL " + failure);
+        exit(1);
+    }
+
+    assert_true(tool_rounds == 1, "one tool round executed");
+    assert_true(final_text == "The note is written.", "final assistant text");
+    let note = child(root, "todo.md");
+    match read_text(note) {
+        ReadResult::Ok(text) => { assert_true("" + text == "ship the agent loop", "tool wrote the note"); }
+        ReadResult::Err(err) => { print("FAIL read note " + err); exit(1); }
+    }
+    assert_true(agent_session_count(&session) >= 4, "session recorded the turn");
+    assert_true(agent_session_tokens(&session) > 0, "session counted tokens");
+    agent_session_set_status(&mut session, "completed");
+    print("SESSION=" + agent_session_summary(&session, 6, 80));
+    print("MESSAGES=" + to_string(agent_messages_len(&messages)));
+    print("LAB03_OK");
+}

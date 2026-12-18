@@ -1,0 +1,115 @@
+// examples/agent_lab/01_tool_registry.ae
+// Lab 1: the tool contract.
+//
+// Every agent tool is one `AgentTool` implementation. The registry owns the
+// name, description and JSON schema, renders the OpenAI/MCP wire formats and
+// dispatches a model-produced argument object. Run:
+//
+//   ae run examples/agent_lab/01_tool_registry.ae
+//
+// Expected: LAB01_OK.
+
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+struct NoteTool {
+    root: string,
+}
+
+impl AgentTool for NoteTool {
+    fn agent_tool_name(&self) -> string { return "note"; }
+    fn agent_tool_description(&self) -> string { return "Reads or writes one note file under the sandbox root."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{"
+            + "\"action\":{\"type\":\"string\",\"description\":\"read or write\"},"
+            + "\"name\":{\"type\":\"string\",\"description\":\"file name inside the sandbox\"},"
+            + "\"body\":{\"type\":\"string\",\"description\":\"content for the write action\"}"
+            + "},\"required\":[\"action\",\"name\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let action_node = json_member(&doc, doc.root, "action");
+        let name_node = json_member(&doc, doc.root, "name");
+        if json_kind(&doc, action_node) != 3 || json_kind(&doc, name_node) != 3 {
+            return "error: action and name are required strings";
+        }
+        let action = json_text(&doc, action_node);
+        let name = json_text(&doc, name_node);
+        if contains(name, "/") || contains(name, "..") { return "error: name must stay inside the sandbox"; }
+        let path = child(self.root, name);
+        if action == "read" {
+            match read_text(path) {
+                ReadResult::Ok(text) => { return "" + text; }
+                ReadResult::Err(err) => { return "error: " + err; }
+            }
+        }
+        if action == "write" {
+            let body_node = json_member(&doc, doc.root, "body");
+            if json_kind(&doc, body_node) != 3 { return "error: body is required for write"; }
+            let body = json_text(&doc, body_node);
+            match write_text(path, body) {
+                WriteResult::Ok(_) => { return "ok"; }
+                WriteResult::Err(err) => { return "error: " + err; }
+            }
+        }
+        return "error: unknown action " + action;
+    }
+}
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn main() {
+    let root = ".ae-lab01-" + to_string(now_ms());
+    let _made = mkdir(root);
+    var registry = agent_registry_new();
+    let added = agent_registry_add(&mut registry, NoteTool { root: slice(root, 0, len(root)) } as dyn AgentTool);
+    assert_true(added, "registry accepts the first tool");
+    assert_true(agent_registry_count(&registry) == 1, "registry counts one tool");
+
+    let inventory = agent_registry_inventory(&registry);
+    print("INVENTORY=" + inventory);
+
+    let openai = agent_registry_openai_json(&registry);
+    let openai_doc = json_parse(openai);
+    assert_true(openai_doc.ok, "openai tool array is valid json");
+    let first = json_child(&openai_doc, openai_doc.root, 0);
+    let function = json_member(&openai_doc, first, "function");
+    let name_node = json_member(&openai_doc, function, "name");
+    assert_true(json_text(&openai_doc, name_node) == "note", "openai schema carries the tool name");
+
+    let mcp = agent_registry_mcp_json(&registry);
+    let mcp_doc = json_parse(mcp);
+    assert_true(mcp_doc.ok, "mcp tool array is valid json");
+    let mcp_first = json_child(&mcp_doc, mcp_doc.root, 0);
+    let input_schema = json_member(&mcp_doc, mcp_first, "inputSchema");
+    assert_true(json_kind(&mcp_doc, input_schema) == 5, "mcp entry carries an input schema object");
+
+    let write_arg = "{\"action\":\"write\",\"name\":\"todo.md\",\"body\":\"ship the lab\"}";
+    let write_out = agent_registry_call_checked(&registry, "note", write_arg);
+    assert_true(agent_tool_output_ok_flag(&write_out), "valid write call succeeds");
+    assert_true(agent_tool_output_text(&write_out) == "ok", "write returns ok");
+
+    let read_arg = "{\"action\":\"read\",\"name\":\"todo.md\"}";
+    let read_out = agent_registry_call_checked(&registry, "note", read_arg);
+    assert_true(agent_tool_output_ok_flag(&read_out), "valid read call succeeds");
+    assert_true(agent_tool_output_text(&read_out) == "ship the lab", "read returns the stored body");
+
+    let missing_arg = "{\"action\":\"read\"}";
+    let missing_out = agent_registry_call_checked(&registry, "note", missing_arg);
+    assert_true(!agent_tool_output_ok_flag(&missing_out), "missing required parameter fails");
+    print("MISSING=" + agent_tool_output_text(&missing_out));
+
+    let unknown_out = agent_registry_call_checked(&registry, "missing", "{}");
+    assert_true(!agent_tool_output_ok_flag(&unknown_out), "unknown tool fails");
+
+    let _rm = remove(child(root, "todo.md"));
+    let _rmdir = rmdir(root);
+    print("LAB01_OK");
+}

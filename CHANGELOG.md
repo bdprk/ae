@@ -27,6 +27,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `std/std/agent_provider.ae` refreshes stored OAuth credentials and reopens a
   failed provider session with the new bearer token, retaining the original
   session when refresh fails.
+- `docs/agent-lab/` adds a five-stage Agent development course with runnable
+  examples under `examples/agent_lab/`: tool contract, provider streams,
+  multi-turn tool loop, real provider connection and a non-interactive coding
+  agent with approval, session restore and cost accounting.
+  `scripts/agent_lab_check.py` runs the whole set against loopback mocks.
 - `std/std/term_record.ae` records terminal input chunks, resize events and
   rendered frames as JSONL, loads them back skipping malformed lines, and
   replays inputs through the shared `KeyStream` and `TuiEditor` for

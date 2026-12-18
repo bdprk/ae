@@ -1,0 +1,336 @@
+// examples/agent_lab/05_coding_agent.ae
+// Lab 5: a non-interactive coding agent.
+//
+// One prompt in, a bounded tool loop out. The agent talks to any
+// OpenAI-compatible streaming endpoint, runs a small tool set (read, write,
+// edit, grep, bash), applies an approval policy, records a resumable JSONL
+// session and prints token accounting.
+//
+//   set AE_API_KEY=...
+//   set AE_MODEL=deepseek-chat
+//   set AE_BASE_URL=https://api.deepseek.com
+//   ae run examples/agent_lab/05_coding_agent.ae -- "find the TODO in src and fix it"
+//
+// Environment:
+//   AE_API_KEY     credential (required)
+//   AE_BASE_URL    default https://api.openai.com
+//   AE_MODEL       default gpt-4.1-mini
+//   AE_WORKSPACE   sandbox root, default the current directory
+//   AE_APPROVE     1 allows write/edit/bash; default 0 allows read/grep only
+//   AE_MAX_TURNS   model turns per prompt, default 8
+//   AE_SESSION     session file, default .ae-agent/session.jsonl
+//   AE_RESUME      1 replays the previous session summary into the prompt
+//   AE_PROMPT      fallback when no prompt argument and stdin is empty
+//
+// Expected: AGENT_DONE turns=<n> tools=<n> and exit code 0.
+
+use "std/std/env.ae";
+use "std/std/url.ae";
+use "std/std/fs.ae";
+use "std/std/proc.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_context.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_loop.ae";
+use "std/std/agent_approval.ae";
+use "std/std/agent_hooks.ae";
+use "std/std/agent_cost.ae";
+use "std/std/edit_patch.ae";
+use "std/std/code_search.ae";
+use "std/core/json_value.ae";
+use "std/core/fmt.ae";
+
+fn out_copy(text: &string) -> string { return slice(text, 0, len(text)); }
+
+fn clip(text: &string, limit: i64) -> string {
+    if len(text) <= limit { return out_copy(text); }
+    return slice(text, 0, limit) + "...[clipped]";
+}
+
+fn arg_string(doc: &JsonDoc, key: &string) -> string {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 || json_kind(doc, node) != 3 { return ""; }
+    return json_text(doc, node);
+}
+
+fn safe_path(root: &string, path: &string) -> string {
+    if len(path) == 0 { return ""; }
+    if starts_with(path, "/") || contains(path, ":\\") { return out_copy(path); }
+    return child(root, path);
+}
+
+struct ReadTool { root: string, }
+impl AgentTool for ReadTool {
+    fn agent_tool_name(&self) -> string { return "read"; }
+    fn agent_tool_description(&self) -> string { return "Reads a text file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let path = safe_path(self.root, arg_string(&doc, "path"));
+        if len(path) == 0 { return "error: path is required"; }
+        match read_text(path) {
+            ReadResult::Ok(text) => { return clip("" + text, 12000); }
+            ReadResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+struct WriteTool { root: string, approved: bool, }
+impl AgentTool for WriteTool {
+    fn agent_tool_name(&self) -> string { return "write"; }
+    fn agent_tool_description(&self) -> string { return "Creates or replaces a text file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: write requires AE_APPROVE=1"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let path = safe_path(self.root, arg_string(&doc, "path"));
+        let content = arg_string(&doc, "content");
+        if len(path) == 0 { return "error: path is required"; }
+        match write_text(path, content) {
+            WriteResult::Ok(_) => { return "ok: wrote " + path; }
+            WriteResult::Err(err) => { return "error: " + err; }
+        }
+    }
+}
+
+struct EditTool { root: string, approved: bool, }
+impl AgentTool for EditTool {
+    fn agent_tool_name(&self) -> string { return "edit"; }
+    fn agent_tool_description(&self) -> string { return "Replaces one unique exact snippet in a file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old\":{\"type\":\"string\"},\"new\":{\"type\":\"string\"}},\"required\":[\"path\",\"old\",\"new\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: edit requires AE_APPROVE=1"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let path = safe_path(self.root, arg_string(&doc, "path"));
+        let old_text = arg_string(&doc, "old");
+        let new_text = arg_string(&doc, "new");
+        if len(path) == 0 || len(old_text) == 0 { return "error: path and old are required"; }
+        let result = edit_file_unique(path, old_text, new_text);
+        if result.ok { return "ok: edited " + path; }
+        return "error: " + result.error;
+    }
+}
+
+struct GrepTool { root: string, }
+impl AgentTool for GrepTool {
+    fn agent_tool_name(&self) -> string { return "grep"; }
+    fn agent_tool_description(&self) -> string { return "Searches the workspace for a literal string."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"needle\":{\"type\":\"string\"}},\"required\":[\"needle\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let needle = arg_string(&doc, "needle");
+        if len(needle) == 0 { return "error: needle is required"; }
+        let hits = code_search_repo(self.root, needle, 8, 40);
+        var out = "hits=" + to_string(len(hits));
+        var i = 0;
+        while i < len(hits) && i < 20 {
+            out += "\n" + hits[i].path + ":" + to_string(hits[i].line_no) + ": " + hits[i].line_text;
+            i = i + 1;
+        }
+        return out;
+    }
+}
+
+struct BashTool { approved: bool, timeout_ms: i64, }
+impl AgentTool for BashTool {
+    fn agent_tool_name(&self) -> string { return "bash"; }
+    fn agent_tool_description(&self) -> string { return "Runs a shell command with a timeout."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: bash requires AE_APPROVE=1"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let command = arg_string(&doc, "command");
+        if len(command) == 0 { return "error: command is required"; }
+        let tok = cancel_new();
+        let result = proc_run_cancel(command, tok, self.timeout_ms);
+        if result.timed_out { return "error: command timed out"; }
+        if result.cancelled { return "error: command cancelled"; }
+        var out = "exit=" + to_string(result.exit_code) + "\n" + result.stdout;
+        if len(result.stderr) > 0 { out += "\nstderr:\n" + result.stderr; }
+        return clip(out, 8000);
+    }
+}
+
+fn protocol_from_name(name: &string) -> ProviderProtocol {
+    if name == "openai-responses" { return ProviderProtocol::OpenAiResponses; }
+    if name == "anthropic" { return ProviderProtocol::AnthropicMessages; }
+    if name == "gemini" { return ProviderProtocol::GeminiGenerateContent; }
+    return ProviderProtocol::OpenAiChat;
+}
+
+fn join_base(base_path: &string, target: &string) -> string {
+    var base = slice(base_path, 0, len(base_path));
+    if len(base) == 0 || base == "/" { return out_copy(target); }
+    if ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
+    return base + target;
+}
+
+fn dispatch(registry: &AgentToolRegistry, approval: &ApprovalEngine, name: &string, arg: &string) -> string {
+    let decision = approval_evaluate(approval, name, arg);
+    if decision == "deny" { return "error: denied by approval policy"; }
+    let output = agent_registry_call_checked(registry, name, arg);
+    return agent_tool_output_text(&output);
+}
+
+fn main() {
+    let api_key = env_or("AE_API_KEY", "");
+    if len(api_key) == 0 {
+        print("LAB05_SKIP set AE_API_KEY to run the coding agent");
+        return;
+    }
+    let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
+    let model = env_or("AE_MODEL", "gpt-4.1-mini");
+    let protocol = protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
+    var workspace = env_or("AE_WORKSPACE", "");
+    if len(workspace) == 0 {
+        match current_dir() {
+            ReadResult::Ok(here) => { workspace = "" + here; }
+            ReadResult::Err(_) => { workspace = "."; }
+        }
+    }
+    let approved = env_or("AE_APPROVE", "0") == "1";
+    var max_turns = 8;
+    match parse_int(env_or("AE_MAX_TURNS", "8")) {
+        IntResult::Ok(value) => { max_turns = value; }
+        IntResult::Err(_) => {}
+    }
+    let session_path = env_or("AE_SESSION", ".ae-agent/session.jsonl");
+    let _session_dir = mkdir(".ae-agent");
+
+    var prompt = env_or("AE_PROMPT", "");
+    let argv = program_args();
+    if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
+    if len(prompt) == 0 {
+        match read_stdin() {
+            ReadResult::Ok(text) => { prompt = trim("" + text); }
+            ReadResult::Err(_) => {}
+        }
+    }
+    if len(prompt) == 0 {
+        print("usage: ae run examples/agent_lab/05_coding_agent.ae -- \"your task\"");
+        return;
+    }
+
+    var approval = approval_new();
+    approval_add_rule(&mut approval, "read", "", "allow");
+    approval_add_rule(&mut approval, "grep", "", "allow");
+    if approved {
+        approval_add_rule(&mut approval, "write", "", "allow");
+        approval_add_rule(&mut approval, "edit", "", "allow");
+        approval_add_rule(&mut approval, "bash", "", "allow");
+    }
+    var registry = agent_registry_new();
+    let _r1 = agent_registry_add(&mut registry, ReadTool { root: slice(workspace, 0, len(workspace)) } as dyn AgentTool);
+    let _r2 = agent_registry_add(&mut registry, WriteTool { root: slice(workspace, 0, len(workspace)), approved: approved } as dyn AgentTool);
+    let _r3 = agent_registry_add(&mut registry, EditTool { root: slice(workspace, 0, len(workspace)), approved: approved } as dyn AgentTool);
+    let _r4 = agent_registry_add(&mut registry, GrepTool { root: slice(workspace, 0, len(workspace)) } as dyn AgentTool);
+    let _r5 = agent_registry_add(&mut registry, BashTool { approved: approved, timeout_ms: 60000 } as dyn AgentTool);
+    let tools_json = agent_registry_openai_json(&registry);
+    print("AGENT_TOOLS=" + agent_registry_inventory(&registry));
+
+    var session = agent_session_open(session_path, "coding-agent", model, 6000);
+    var context = context_window_new(6000);
+    var system = "You are a coding agent working in " + slice(workspace, 0, len(workspace))
+        + ". Use read/grep before editing. Reply with a short summary when done.";
+    let _system_tokens = context_window_push(&mut context, "system", system, true);
+    if env_or("AE_RESUME", "0") == "1" && agent_session_count(&session) > 0 {
+        let summary = agent_session_summary(&session, 12, 120);
+        let previous_task = slice(prompt, 0, len(prompt));
+        prompt = "Previous session:\n" + summary + "\n\nNew task:\n" + previous_task;
+        print("AGENT_RESUMED messages=" + to_string(agent_session_count(&session)));
+    }
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, prompt);
+    let _user_seq = agent_session_append_user(&mut session, prompt);
+    let _prompt_tokens = context_window_push(&mut context, "user", prompt, false);
+
+    let host = url_host(base_url);
+    var port = url_port(base_url);
+    if port == 0 {
+        if url_is_https(base_url) { port = 443; } else { port = 80; }
+    }
+    let secure = url_is_https(base_url);
+    let target_base = join_base(url_path(base_url), provider_request_target(protocol, model));
+    print("AGENT_ENDPOINT=" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target_base, 0, len(target_base)));
+
+    let token = cancel_new();
+    var turn = 0;
+    var tool_calls = 0;
+    var done = false;
+    var cost = cost_ledger_new(0, 0);
+    var failure = "";
+    while turn < max_turns && !done {
+        let payload = agent_openai_request_from_list(model, system, &messages, 2048, tools_json);
+        var http = provider_http_open_payload(protocol, secure, host, port, model, api_key, payload, ProviderAuthMode::ApiKey);
+        if provider_http_status(&http) < 200 || provider_http_status(&http) >= 300 {
+            failure = "http " + to_string(provider_http_status(&http)) + ": " + provider_http_error(&http);
+            break;
+        }
+        var acc = agent_accumulator_new();
+        while true {
+            let step = provider_http_next(http, token, 180000);
+            http = step.session;
+            let events = step.events;
+            let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+            if provider_http_done(&http) { break; }
+        }
+        if !agent_accumulator_ok(&acc) {
+            failure = "provider: " + agent_accumulator_error(&acc);
+            break;
+        }
+        let in_tokens = agent_accumulator_input_tokens(&acc);
+        let out_tokens = agent_accumulator_output_tokens(&acc);
+        cost_record_usage(&mut cost, in_tokens, out_tokens);
+        let text = agent_accumulator_text(&acc);
+        if len(trim(text)) > 0 { print("MODEL: " + slice(text, 0, len(text))); }
+        let _assistant = agent_session_append_assistant(&mut session, text, in_tokens, out_tokens);
+        let _ctx = context_window_push(&mut context, "assistant", text, false);
+
+        if !agent_accumulator_has_calls(&acc) {
+            agent_messages_push(&mut messages, agent_openai_assistant_message(text));
+            done = true;
+            break;
+        }
+        let calls = agent_accumulator_calls(&acc);
+        agent_messages_add_assistant_tool_calls(&mut messages, text, &calls);
+        var i = 0;
+        while i < len(calls) {
+            let name = agent_tool_call_name(&calls[i]);
+            let arg_text = agent_tool_call_arguments(&calls[i]);
+            let result = dispatch(&registry, &approval, name, arg_text);
+            print("TOOL " + slice(name, 0, len(name)) + " -> " + clip(result, 120));
+            agent_messages_add_tool_result(&mut messages, &calls[i], result);
+            let _tool_seq = agent_session_append_tool(&mut session, name, !starts_with(trim(result), "error:"), result);
+            let _tool_ctx = context_window_push(&mut context, "tool", result, false);
+            let _compact = context_window_compact(&mut context);
+            tool_calls = tool_calls + 1;
+            i = i + 1;
+        }
+        turn = turn + 1;
+    }
+    if turn >= max_turns && !done { failure = "turn budget exhausted"; }
+    agent_session_set_status(&mut session, "completed");
+    print("TOKENS=" + to_string(cost_total_tokens(&cost)) + " COST=" + cost_format_usd(cost_total_micro_usd(&cost)));
+    if len(failure) > 0 {
+        print("AGENT_FAILED " + failure);
+        exit(1);
+    }
+    print("AGENT_DONE turns=" + to_string(turn) + " tools=" + to_string(tool_calls));
+}
