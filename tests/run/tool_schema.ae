@@ -19,5 +19,11 @@ fn main() {
     print(oai_doc.ok);
     print(json_text(&oai_doc, json_member(&oai_doc, oai_doc.root, "type")) == "function");
     print(contains(oai, "\"parameters\":{\"type\":\"object\""));
+
+    let bare = tool_spec_to_schema_json(&spec);
+    let bare_doc = json_parse(bare);
+    print(bare_doc.ok);
+    print(json_text(&bare_doc, json_member(&bare_doc, bare_doc.root, "type")) == "object");
+    print(contains(bare, "\"required\":[\"path\",\"target\"]"));
     print("TOOL_SCHEMA_OK");
 }

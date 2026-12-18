@@ -4,6 +4,7 @@
 
 use "std/std/fs.ae";
 use "std/std/agent_tool_registry.ae";
+use "std/std/tool_schema.ae";
 use "std/core/json_value.ae";
 
 fn arg_string(doc: &JsonDoc, key: &string) -> string {
@@ -31,7 +32,9 @@ impl AgentTool for ReadTool {
     fn agent_tool_name(&self) -> string { return "read"; }
     fn agent_tool_description(&self) -> string { return "Reads a text file."; }
     fn agent_tool_schema(&self) -> string {
-        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}";
+        var spec = tool_spec_new("read", "Reads a text file.");
+        tool_spec_add_param(&mut spec, "path", "string", "path inside the workspace", true);
+        return tool_spec_to_schema_json(&spec);
     }
     fn agent_tool_call(&self, arg: string) -> string {
         let doc = json_parse(slice(arg, 0, len(arg)));
@@ -54,7 +57,10 @@ impl AgentTool for WriteTool {
     fn agent_tool_name(&self) -> string { return "write"; }
     fn agent_tool_description(&self) -> string { return "Creates or replaces a text file."; }
     fn agent_tool_schema(&self) -> string {
-        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}";
+        var spec = tool_spec_new("write", "Creates or replaces a text file.");
+        tool_spec_add_param(&mut spec, "path", "string", "path inside the workspace", true);
+        tool_spec_add_param(&mut spec, "content", "string", "full file content", true);
+        return tool_spec_to_schema_json(&spec);
     }
     fn agent_tool_call(&self, arg: string) -> string {
         if !self.approved { return "error: write requires AE_APPROVE=1"; }
