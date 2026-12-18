@@ -50,5 +50,15 @@ fn main() {
     print(!agent_tool_output_ok_flag(&checked_missing));
     print(agent_tool_output_text(&checked_missing) == "error: unknown tool: nope");
 
+    let openai_wrapped = "{\"type\":\"function\",\"function\":{\"name\":\"echo\",\"parameters\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}}";
+    let openai_bad = tool_args_validate(openai_wrapped, "{}");
+    let openai_good = tool_args_validate(openai_wrapped, "{\"text\":\"hi\"}");
+    print(!tool_args_ok_flag(&openai_bad));
+    print(tool_args_ok_flag(&openai_good));
+    let mcp_wrapped = "{\"name\":\"echo\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}";
+    let mcp_bad = tool_args_validate(mcp_wrapped, "{}");
+    let mcp_good = tool_args_validate(mcp_wrapped, "{\"text\":\"hi\"}");
+    print(!tool_args_ok_flag(&mcp_bad));
+    print(tool_args_ok_flag(&mcp_good));
     print("TOOL_ARGS_OK");
 }
