@@ -77,9 +77,9 @@ fn main() {
         let text = agent_accumulator_text(&acc);
         if len(text) > 0 { print("MODEL: " + slice(text, 0, len(text))); }
         let _assistant = agent_session_append_assistant(
-            &mut session, text,
-            agent_accumulator_input_tokens(&acc),
-            agent_accumulator_output_tokens(&acc)
+        &mut session, text,
+        agent_accumulator_input_tokens(&acc),
+        agent_accumulator_output_tokens(&acc)
         );
         if !agent_accumulator_has_calls(&acc) {
             agent_messages_push(&mut messages, agent_openai_assistant_message(text));

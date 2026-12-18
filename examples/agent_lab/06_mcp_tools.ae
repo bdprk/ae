@@ -20,7 +20,7 @@ use "std/std/text_stats.ae";
 
 fn respond_json(conn: &TcpStream, body: &string, extra: &string) -> () {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra
-        + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
     let _sent = conn.send(head + body);
 }
 
@@ -57,7 +57,7 @@ fn serve_request(conn: &TcpStream) -> string {
     if contains(body, "\"method\":\"initialize\"") {
         let id = lab_jsonrpc_id(body);
         let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
-            + ",\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lab-mcp\",\"version\":\"1\"}}}";
+        + ",\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lab-mcp\",\"version\":\"1\"}}}";
         respond_json(conn, reply, "Mcp-Session-Id: lab-session\r\n");
         return "initialize";
     }
@@ -68,7 +68,7 @@ fn serve_request(conn: &TcpStream) -> string {
     if contains(body, "\"method\":\"tools/list\"") {
         let id = lab_jsonrpc_id(body);
         let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
-            + ",\"result\":{\"tools\":[{\"name\":\"word_count\",\"description\":\"Counts words in text\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}]}}";
+        + ",\"result\":{\"tools\":[{\"name\":\"word_count\",\"description\":\"Counts words in text\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"]}}]}}";
         respond_json(conn, reply, "");
         return "list";
     }
@@ -77,7 +77,7 @@ fn serve_request(conn: &TcpStream) -> string {
         let text = lab_request_text(body);
         let count = count_words("" + text);
         let reply = "{\"jsonrpc\":\"2.0\",\"id\":" + to_string(id)
-            + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"words=" + to_string(count) + "\"}],\"isError\":false}}";
+        + ",\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"words=" + to_string(count) + "\"}],\"isError\":false}}";
         respond_json(conn, reply, "");
         return "call";
     }
