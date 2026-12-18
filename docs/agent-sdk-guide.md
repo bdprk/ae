@@ -25,6 +25,7 @@ ae run --pure examples/pi_coding_agent.ae
 - `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening.
 - `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.
 - `std/std/oauth_store.ae` — durable token files with a cross-process lock, atomic replacement, stable JSON encoding and missing/parse-error states.
+- `std/std/agent_auth.ae` — loads stored OAuth credentials, refreshes expired tokens through the token endpoint, persists rotated refresh tokens and renders bearer headers.
 - `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process, terminal and timer readiness.
 - `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
 - `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed xterm/kitty key, mouse and paste parsing, raw-mode recovery, resize watches and callbacks, OSC 52 response decoding and grapheme-safe layout.

@@ -1,0 +1,158 @@
+// std/std/agent_auth.ae
+// OAuth credential lifecycle for Coding Agents: load a stored token, refresh
+// it through the token endpoint when it is missing or inside the skew window,
+// merge rotated refresh tokens, and persist the result atomically.
+
+use "./oauth.ae";
+use "./oauth_store.ae";
+use "./time.ae";
+
+pub struct AgentAuthConfig {
+    store_path: string,
+    token_endpoint: string,
+    client_id: string,
+    scope: string,
+    skew_ms: i64,
+    refresh_timeout_ms: i64,
+}
+
+pub struct AgentAuthResult {
+    status: i64,
+    access_token: string,
+    refresh_token: string,
+    error: string,
+}
+
+fn agent_auth_result(status: i64, token: &OAuthToken, error: &string) -> AgentAuthResult {
+    return AgentAuthResult {
+        status: status,
+        access_token: oauth_token_access(token),
+        refresh_token: oauth_token_refresh(token),
+        error: slice(error, 0, len(error)),
+    };
+}
+
+fn agent_auth_empty(error: &string) -> AgentAuthResult {
+    let empty = oauth_token_restore("", "", "", "", 0, 0, "");
+    return agent_auth_result(3, &empty, error);
+}
+
+/// Build an OAuth credential configuration for `store_path`.
+#[stable]
+pub fn agent_auth_config_new(
+store_path: &string,
+token_endpoint: &string,
+client_id: &string,
+scope: &string,
+skew_ms: i64,
+refresh_timeout_ms: i64
+) -> AgentAuthConfig {
+    var skew = skew_ms;
+    if skew < 0 { skew = 0; }
+    var timeout = refresh_timeout_ms;
+    if timeout <= 0 { timeout = 30000; }
+    return AgentAuthConfig {
+        store_path: slice(store_path, 0, len(store_path)),
+        token_endpoint: slice(token_endpoint, 0, len(token_endpoint)),
+        client_id: slice(client_id, 0, len(client_id)),
+        scope: slice(scope, 0, len(scope)),
+        skew_ms: skew,
+        refresh_timeout_ms: timeout,
+    };
+}
+
+/// Load a usable access token. Status values: `0` missing store, `1` loaded
+/// and valid, `2` refreshed and persisted, `3` error.
+#[stable]
+pub fn agent_auth_load(config: &AgentAuthConfig, current_ms: i64) -> AgentAuthResult {
+    let loaded = oauth_store_load(config.store_path, current_ms);
+    if !oauth_store_load_ok(&loaded) {
+        let message = oauth_store_load_error(&loaded);
+        let empty = oauth_token_restore("", "", "", "", 0, 0, "");
+        if oauth_store_load_status(&loaded) == 0 {
+            return agent_auth_result(0, &empty, message);
+        }
+        return agent_auth_result(3, &empty, message);
+    }
+    let token = oauth_store_load_token(&loaded);
+    if oauth_token_valid(&token, current_ms, config.skew_ms) {
+        return agent_auth_result(1, &token, "");
+    }
+    let refresh_token = oauth_token_refresh(&token);
+    if len(refresh_token) == 0 {
+        return agent_auth_result(3, &token, "no refresh token");
+    }
+    let next = oauth_refresh(
+    config.token_endpoint,
+    config.client_id,
+    refresh_token,
+    config.scope,
+    config.refresh_timeout_ms
+    );
+    let next_error = oauth_token_error(&next);
+    if len(next_error) > 0 {
+        return agent_auth_result(3, &token, next_error);
+    }
+    let merged = oauth_token_merge(&token, next);
+    match oauth_store_save(config.store_path, &merged) {
+        StatusResult::Ok => { return agent_auth_result(2, &merged, ""); }
+        StatusResult::Err(reason) => { return agent_auth_result(3, &merged, reason); }
+    }
+    return agent_auth_result(3, &token, "credential save failed");
+}
+
+/// Return the access token for `config`, or `""` when no usable credential
+/// exists.
+#[stable]
+pub fn agent_auth_access_token(config: &AgentAuthConfig, current_ms: i64) -> string {
+    let result = agent_auth_load(config, current_ms);
+    if result.status == 1 || result.status == 2 {
+        return slice(result.access_token, 0, len(result.access_token));
+    }
+    return "";
+}
+
+/// Return a ready-to-send `Authorization` value (`Bearer <token>`) or `""`.
+#[stable]
+pub fn agent_auth_authorization(config: &AgentAuthConfig, current_ms: i64) -> string {
+    let token = agent_auth_access_token(config, current_ms);
+    if len(token) == 0 { return ""; }
+    return "Bearer " + token;
+}
+
+/// Status code of an auth result: `0` missing, `1` valid, `2` refreshed,
+/// `3` error.
+#[stable]
+pub fn agent_auth_status(result: &AgentAuthResult) -> i64 {
+    return result.status;
+}
+
+/// Whether an auth result carries a usable access token.
+#[stable]
+pub fn agent_auth_ok(result: &AgentAuthResult) -> bool {
+    return result.status == 1 || result.status == 2;
+}
+
+/// Access token carried by an auth result.
+#[stable]
+pub fn agent_auth_result_access(result: &AgentAuthResult) -> string {
+    return slice(result.access_token, 0, len(result.access_token));
+}
+
+/// Refresh token carried by an auth result.
+#[stable]
+pub fn agent_auth_result_refresh(result: &AgentAuthResult) -> string {
+    return slice(result.refresh_token, 0, len(result.refresh_token));
+}
+
+/// Error text of a failed auth result, empty on success.
+#[stable]
+pub fn agent_auth_result_error(result: &AgentAuthResult) -> string {
+    return slice(result.error, 0, len(result.error));
+}
+
+/// Current wall-clock milliseconds used for credential expiry decisions.
+#[stable]
+pub fn agent_auth_now_ms() -> i64 {
+    return now_ms();
+}
