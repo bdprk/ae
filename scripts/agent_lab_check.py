@@ -97,6 +97,7 @@ def main() -> int:
         ("02_provider_stream", "LAB02_OK"),
         ("03_agent_loop", "LAB03_OK"),
         ("06_mcp_tools", "LAB06_OK"),
+        ("07_retry", "LAB07_OK"),
     ]:
         result = run(ae, ROOT / "examples" / "agent_lab" / f"{name}.ae")
         check(marker in result.stdout, f"{name} -> {marker}", failures)

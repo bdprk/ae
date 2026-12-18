@@ -1,0 +1,84 @@
+// examples/agent_lab/07_retry.ae
+// Lab 7: rate limits and request reopen.
+//
+// The mock server answers the first request with 429 + Retry-After: 1 and the
+// second with a normal SSE stream. The lab classifies the failure, computes
+// the delay the server asked for, reopens the same request and reads the
+// recovered stream.
+//
+//   ae run examples/agent_lab/07_retry.ae
+//
+// Expected: LAB07_OK.
+
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/sync/cancel.ae";
+
+fn sse_body() -> string {
+    return "data: {\"choices\":[{\"delta\":{\"content\":\"recovered\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}\n\n"
+    + "data: [DONE]\n\n";
+}
+
+fn send_response(conn: &TcpStream, status: i64, reason: &string, extra: &string, body: &string) -> () {
+    let head = "HTTP/1.1 " + to_string(status) + " " + reason + "\r\nContent-Type: text/event-stream\r\n"
+    + extra + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+}
+
+fn assert_true(condition: bool, label: &string) -> () {
+    if !condition {
+        print("FAIL " + label);
+        exit(1);
+    }
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var conn = tcp_accept_one(&listener);
+        let first = read_request(&conn);
+        let first_ok = contains(first.body, "\"model\"");
+        send_response(&conn, 429, "Too Many Requests", "Retry-After: 1\r\n", "{\"error\":{\"message\":\"slow down\"}}");
+        var conn2 = tcp_accept_one(&listener);
+        let second = read_request(&conn2);
+        let second_ok = contains(second.body, "\"model\"");
+        send_response(&conn2, 200, "OK", "", sse_body());
+        if first_ok && second_ok { return 1; }
+        return 0;
+    });
+
+    let token = cancel_new();
+    let payload = provider_openai_chat_request("mock-model", "be brief", "hello", 64, "");
+    let first = provider_http_open_at(
+    ProviderProtocol::OpenAiChat, false, "127.0.0.1", port,
+    "/v1/chat/completions", "test-key", payload, ProviderAuthMode::ApiKey
+    );
+    assert_true(provider_http_status(&first) == 429, "first request is rate limited");
+    assert_true(provider_failure_kind_name(provider_http_failure_kind(&first)) == "rate_limit", "classified as rate limit");
+    assert_true(provider_http_retryable(&first), "rate limit is retryable");
+    let delay = provider_http_retry_delay_ms(&first, 0, 200, 5000);
+    assert_true(delay == 1000, "Retry-After drives the delay");
+    print("DELAY_MS=" + to_string(delay) + " KIND=" + provider_failure_kind_name(provider_http_failure_kind(&first)));
+
+    let step = provider_http_reopen(first, token, 5000);
+    var http = step.session;
+    assert_true(provider_http_status(&http) == 200, "reopened request is 200");
+    var acc = agent_accumulator_new();
+    let first_events = step.events;
+    let _first_batch = agent_accumulator_absorb(&mut acc, &first_events);
+    while true {
+        let next = provider_http_next(http, token, 5000);
+        http = next.session;
+        let events = next.events;
+        let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+        if provider_http_done(&http) { break; }
+    }
+    assert_true(agent_accumulator_ok(&acc), "recovered stream is ok");
+    assert_true(agent_accumulator_text(&acc) == "recovered", "recovered text");
+    print("TEXT=" + agent_accumulator_text(&acc));
+    assert_true(wait(server) == 1, "mock saw both requests");
+    print("LAB07_OK");
+}
