@@ -198,6 +198,25 @@ TOKENS=... COST=$...
 AGENT_DONE turns=... tools=...
 ```
 
+## 源码阅读路线
+
+按依赖顺序读，不要从最大的文件开始：
+
+| 顺序 | 文件 | 行数 | 关注点 |
+|---|---|---|---|
+| 1 | `std/std/agent_loop.ae` | 89 | 回合状态、错误熔断、取消 |
+| 2 | `std/std/agent_context.ae` | 122 | token 估算与窗口压缩 |
+| 3 | `std/std/agent_tool_registry.ae` | 211 | 工具契约、schema 包装、校验 |
+| 4 | `std/std/agent_executor.ae` | 81 | 工具执行与会话写入 |
+| 5 | `std/std/agent_session.ae` | 385 | JSONL 会话、恢复、压缩 |
+| 6 | `std/std/agent_runtime.ae` | 621 | 消息拼装、流累加器 |
+| 7 | `std/std/provider.ae` | 2248 | 先读 `provider_stream_feed`、`provider_http_open_at`、`provider_http_next`、`provider_retry_decision` 四处 |
+| 8 | `std/net/http_stream.ae` | 755 | 传输层分帧与 SSE 字节流 |
+
+`provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
+
+语言层的常见坑见 [language-notes.md](language-notes.md)。
+
 ## 项目模板
 
 `examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
