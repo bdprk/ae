@@ -217,7 +217,7 @@ AGENT_DONE turns=... tools=...
 
 `provider.ae` 的后半部分是重试与 OAuth 恢复，读到这里之前先跳过。
 
-语言层的常见坑见 [language-notes.md](language-notes.md)。
+语言层的常见坑见 [language-notes.md](language-notes.md)。需要更多可运行示例时查 [fixtures.md](fixtures.md)，它按主题索引了 `tests/run/` 下的 Agent 夹具。
 
 ## 第六章：MCP 工具
 
