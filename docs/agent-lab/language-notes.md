@@ -21,6 +21,16 @@ print(name);
 
 `slice(s, 0, len(s))` 产生一个独立的 `string` 副本，是这类代码的常用写法。
 
+## `push` 会移入元素
+
+```ae
+let result = dispatch(...);
+push(results, result);
+print(result);              // 报错：use of moved place
+```
+
+`push` 把元素移入容器。需要继续使用同一值时，先完成其他调用，再 `push`；或者 `push(results, slice(result, 0, len(result)))` 显式复制。
+
 ## `to_string` 不接受 `bool`
 
 ```ae
