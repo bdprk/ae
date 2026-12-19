@@ -1,0 +1,47 @@
+use "std/std/agent_runtime.ae";
+use "std/std/provider.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let p1 = ProviderProtocol::OpenAiChat;
+    let u1 = agent_user_message_for(p1, "hello");
+    var m1 = agent_messages_new();
+    agent_messages_push(&mut m1, u1);
+    let r1 = agent_request_from_list(p1, "m", "", &m1, 128, "[]");
+    let d1 = json_parse(r1);
+    print(d1.ok);
+    print(json_count(&d1, json_member(&d1, d1.root, "messages")) == 1);
+
+    let p2 = ProviderProtocol::OpenAiResponses;
+    let u2 = agent_user_message_for(p2, "hello");
+    var m2 = agent_messages_new();
+    agent_messages_push(&mut m2, u2);
+    let r2 = agent_request_from_list(p2, "m", "", &m2, 128, "[]");
+    let d2 = json_parse(r2);
+    print(d2.ok);
+    print(json_count(&d2, json_member(&d2, d2.root, "input")) == 1);
+
+    let p3 = ProviderProtocol::AnthropicMessages;
+    let u3 = agent_user_message_for(p3, "hello");
+    var m3 = agent_messages_new();
+    agent_messages_push(&mut m3, u3);
+    let r3 = agent_request_from_list(p3, "m", "", &m3, 128, "[]");
+    let d3 = json_parse(r3);
+    print(d3.ok);
+    print(json_count(&d3, json_member(&d3, d3.root, "messages")) == 1);
+
+    let p4 = ProviderProtocol::GeminiGenerateContent;
+    let u4 = agent_user_message_for(p4, "hello");
+    var m4 = agent_messages_new();
+    agent_messages_push(&mut m4, u4);
+    let r4 = agent_request_from_list(p4, "m", "", &m4, 128, "[]");
+    let d4 = json_parse(r4);
+    print(d4.ok);
+    print(json_count(&d4, json_member(&d4, d4.root, "contents")) == 1);
+
+    print(contains(u1, "\"role\":\"user\""));
+    print(contains(u2, "\"role\":\"user\""));
+    print(contains(u3, "\"role\":\"user\""));
+    print(contains(u4, "\"role\":\"user\""));
+    print("AGENT_PROTOCOL_DISPATCH_OK");
+}

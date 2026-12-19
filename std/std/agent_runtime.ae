@@ -323,6 +323,46 @@ results: &Vec[string]
     return len(acc.calls) + 1;
 }
 
+/// Build a protocol-selected streaming request body from an `AgentMessageList`,
+/// prepending `system` when non-empty.
+#[stable]
+pub fn agent_request_from_list(
+protocol: ProviderProtocol,
+model: &string,
+system: &string,
+list: &AgentMessageList,
+max_tokens: i64,
+tools_json: &string
+) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => {
+            return agent_openai_request_from_list(model, system, list, max_tokens, tools_json);
+        }
+        ProviderProtocol::OpenAiResponses => {
+            return agent_responses_request_from_list(model, system, list, max_tokens, tools_json);
+        }
+        ProviderProtocol::AnthropicMessages => {
+            return agent_anthropic_request_from_list(model, system, list, max_tokens, tools_json);
+        }
+        ProviderProtocol::GeminiGenerateContent => {
+            return agent_gemini_request_from_list(system, list, max_tokens, tools_json);
+        }
+    }
+    return "";
+}
+
+/// Build a protocol-selected user message object.
+#[stable]
+pub fn agent_user_message_for(protocol: ProviderProtocol, content: &string) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return agent_openai_user_message(content); }
+        ProviderProtocol::OpenAiResponses => { return agent_responses_user_message(content); }
+        ProviderProtocol::AnthropicMessages => { return agent_anthropic_user_message(content); }
+        ProviderProtocol::GeminiGenerateContent => { return agent_gemini_user_message(content); }
+    }
+    return "";
+}
+
 /// Build an OpenAI Chat streaming request body from an `AgentMessageList`,
 /// prepending `system` when non-empty.
 #[stable]
