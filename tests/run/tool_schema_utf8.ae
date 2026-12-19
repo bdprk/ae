@@ -1,0 +1,27 @@
+use "std/std/tool_schema.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var spec = tool_spec_new("tool\t\"x\"", "desc\n中文");
+    tool_spec_add_param(&mut spec, "path\t", "string", "line\nnext", true);
+    let schema_json = tool_spec_to_schema_json(&spec);
+    let schema = json_parse(schema_json);
+    print(schema.ok);
+    let props = json_member(&schema, schema.root, "properties");
+    let path_node = json_member(&schema, props, "path\t");
+    print(path_node >= 0);
+    print(json_text(&schema, json_member(&schema, path_node, "description")) == "line\nnext");
+    let required = json_member(&schema, schema.root, "required");
+    print(json_text(&schema, json_child(&schema, required, 0)) == "path\t");
+
+    let mcp = json_parse(tool_spec_to_mcp_json(&spec));
+    print(mcp.ok);
+    print(json_text(&mcp, json_member(&mcp, mcp.root, "name")) == "tool\t\"x\"");
+    print(json_text(&mcp, json_member(&mcp, mcp.root, "description")) == "desc\n中文");
+
+    let openai = json_parse(tool_spec_to_openai_json(&spec));
+    print(openai.ok);
+    let func = json_member(&openai, openai.root, "function");
+    print(json_text(&openai, json_member(&openai, func, "name")) == "tool\t\"x\"");
+    print("TOOL_SCHEMA_UTF8_OK");
+}
