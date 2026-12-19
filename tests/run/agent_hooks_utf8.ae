@@ -1,0 +1,25 @@
+use "std/std/agent_hooks.ae";
+use "std/core/utf8.ae";
+
+fn main() {
+    let raw = "中文😀abc";
+    let clipped = agent_clip_output(raw, 4);
+    print(is_utf8(clipped));
+    print(contains(clipped, "中"));
+    print(!contains(clipped, "文"));
+    print(contains(clipped, "[truncated]"));
+    let boundary = agent_clip_output(raw, 7);
+    print(boundary == "中文\n...[truncated]");
+    print(agent_clip_output("abc", 10) == "abc");
+
+    let secrets = "github_pat_abc xoxb-token AKIA1234 AIza5678 sk_live_zzz Bearer tok";
+    let clean = agent_redact_secrets(secrets);
+    print(!contains(clean, "github_pat_abc"));
+    print(!contains(clean, "xoxb-token"));
+    print(!contains(clean, "AKIA1234"));
+    print(!contains(clean, "AIza5678"));
+    print(!contains(clean, "sk_live_zzz"));
+    print(!contains(clean, "Bearer tok"));
+    print(contains(clean, "[REDACTED]"));
+    print("AGENT_HOOKS_UTF8_OK");
+}
