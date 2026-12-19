@@ -19,6 +19,7 @@ use "std/std/provider.ae";
 use "std/std/agent_runtime.ae";
 use "std/std/agent_tool_registry.ae";
 use "std/std/agent_toolbox.ae";
+use "std/std/agent_check_tool.ae";
 use "std/std/agent_approval.ae";
 use "std/std/agent_executor.ae";
 use "std/std/agent_session.ae";
@@ -64,6 +65,7 @@ fn agent_cli_approval(approved: bool) -> ApprovalEngine {
     approval_add_rule(&mut approval, "skills", "", "allow");
     approval_add_rule(&mut approval, "todo", "", "allow");
     approval_add_rule(&mut approval, "git", "", "allow");
+    approval_add_rule(&mut approval, "check", "", "allow");
     if approved {
         approval_add_rule(&mut approval, "write", "", "allow");
         approval_add_rule(&mut approval, "edit", "", "allow");
@@ -148,6 +150,14 @@ fn main() {
         print("AGENT_MCP_TOOLS=" + to_string(mcp_added));
     }
 
+    let check_binary = env_or("AE_BIN", "");
+    var check_added = 0;
+    if len(check_binary) > 0 {
+        if agent_registry_add(&mut registry, check_tool_new(workspace, check_binary, agent_cli_int("AE_CHECK_TIMEOUT_MS", 30000)) as dyn AgentTool) {
+            check_added = 1;
+        }
+    }
+
     if parse_bool_or(env_or("AE_DRY_RUN", "0"), false) {
         print("AGENT_DRY_RUN=1");
         print("AGENT_TOOLS=" + agent_registry_inventory(&registry));
@@ -155,6 +165,7 @@ fn main() {
         print("AGENT_WORKSPACE=" + slice(workspace, 0, len(workspace)));
         print("AGENT_SESSION=" + slice(session_path, 0, len(session_path)));
         print("AGENT_APPROVED=" + to_string(approved));
+        print("AGENT_CHECK_TOOL=" + to_string(check_added));
         print("DRY_RUN_OK");
         return;
     }
