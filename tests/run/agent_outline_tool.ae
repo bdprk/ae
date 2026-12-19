@@ -1,0 +1,31 @@
+use "std/std/agent_outline_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-outline-tool-" + to_string(now_ms());
+    let _mk = mkdir(root);
+    let source = child(root, "sample.ae");
+    let body = "fn alpha() -> i64 { return 1; }\nstruct Point { x: i64 }\nenum Color { Red, Green }\ntrait Named { fn name(&self) -> string; }\nimpl Named for Point { fn name(&self) -> string { return \"p\"; } }\n";
+    let _w = write_text(source, body);
+
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, outline_tool_new(root, 2048) as dyn AgentTool));
+    let outlined = agent_registry_call(&registry, "outline", "{\"path\":\"sample.ae\"}");
+    print(agent_tool_output_ok_flag(&outlined));
+    let text = agent_tool_output_text(&outlined);
+    print(contains(text, "symbols=5"));
+    print(contains(text, "L1 [fn] fn alpha"));
+    print(contains(text, "L2 [struct] struct Point"));
+    print(contains(text, "L3 [enum] enum Color"));
+    print(contains(text, "L4 [trait] trait Named"));
+    print(contains(text, "L5 [impl] impl Named for Point"));
+
+    let missing = agent_registry_call(&registry, "outline", "{\"path\":\"missing.ae\"}");
+    print(!agent_tool_output_ok_flag(&missing));
+    print(contains(agent_tool_output_text(&missing), "error:"));
+
+    let _r1 = remove(source);
+    let _rd = rmdir(root);
+    print("AGENT_OUTLINE_TOOL_OK");
+}
