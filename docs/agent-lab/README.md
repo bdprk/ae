@@ -281,6 +281,18 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `examples/agent_cli/` 是完整版起点：13 个标准/记忆/计划/技能/TODO/git 工具、审批门控、检查点与 `undo`、会话恢复与上下文回放、消息裁剪、重试、MCP 工具发现、trace/event JSONL 与成本统计。它在 `scripts/agent_lab_check.py` 中被逐项验证，并证明可以用 `ae build -o <name> --release` 构建成独立可执行文件。
 
+运行完整 CLI：
+
+```sh
+cd examples/agent_cli
+AE_STD=<repo>/std AE_DRY_RUN=1 ae run                 # 检查 13 个工具与配置
+AE_STD=<repo>/std AE_API_KEY=... AE_BASE_URL=https://api.deepseek.com \
+AE_MODEL=deepseek-chat AE_WORKSPACE=. AE_APPROVE=1 \
+ae run -- "read note.txt and summarize it"
+```
+
+全部环境变量（端点、审批、会话、检查点、MCP、trace/events、成本）列在 `examples/agent_cli/README.md` 的表格里。
+
 ## 平台差异
 
 | 能力 | Windows | Linux |
