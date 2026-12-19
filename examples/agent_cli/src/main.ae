@@ -20,6 +20,7 @@ use "std/std/agent_runtime.ae";
 use "std/std/agent_tool_registry.ae";
 use "std/std/agent_toolbox.ae";
 use "std/std/agent_check_tool.ae";
+use "std/std/agent_outline_tool.ae";
 use "std/std/agent_approval.ae";
 use "std/std/agent_executor.ae";
 use "std/std/agent_session.ae";
@@ -66,6 +67,7 @@ fn agent_cli_approval(approved: bool) -> ApprovalEngine {
     approval_add_rule(&mut approval, "todo", "", "allow");
     approval_add_rule(&mut approval, "git", "", "allow");
     approval_add_rule(&mut approval, "check", "", "allow");
+    approval_add_rule(&mut approval, "outline", "", "allow");
     if approved {
         approval_add_rule(&mut approval, "write", "", "allow");
         approval_add_rule(&mut approval, "edit", "", "allow");
@@ -158,6 +160,13 @@ fn main() {
         }
     }
 
+    var outline_added = 0;
+    if parse_bool_or(env_or("AE_OUTLINE", "0"), false) {
+        if agent_registry_add(&mut registry, outline_tool_new(workspace, agent_cli_int("AE_MAX_OUTPUT_BYTES", 12288)) as dyn AgentTool) {
+            outline_added = 1;
+        }
+    }
+
     if parse_bool_or(env_or("AE_DRY_RUN", "0"), false) {
         print("AGENT_DRY_RUN=1");
         print("AGENT_TOOLS=" + agent_registry_inventory(&registry));
@@ -166,6 +175,7 @@ fn main() {
         print("AGENT_SESSION=" + slice(session_path, 0, len(session_path)));
         print("AGENT_APPROVED=" + to_string(approved));
         print("AGENT_CHECK_TOOL=" + to_string(check_added));
+        print("AGENT_OUTLINE_TOOL=" + to_string(outline_added));
         print("DRY_RUN_OK");
         return;
     }
