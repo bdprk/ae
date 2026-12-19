@@ -66,6 +66,8 @@ ae run tests/run/<name>.ae
 | `agent_subagent.ae` | 子任务信封与 JSON 结果 |
 | `agent_subagent_pool.ae` | 有界并发调度状态机 |
 | `mcp_agent_client.ae` | MCP 初始化、工具发现、调用 |
+| `mcp_tool_adapter.ae` | MCP stdio 工具包装为 AgentTool 并注册 |
+| `mcp_http_tool_adapter.ae` | MCP Streamable HTTP 工具包装与注册 |
 | `mcp_stdio_agent.ae` | MCP stdio 握手、工具发现、调用、错误与超时 |
 | `mcp_http.ae` | Streamable HTTP POST + SSE |
 | `mcp_http_cancel.ae` | 取消中的 MCP 请求 |

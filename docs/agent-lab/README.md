@@ -229,6 +229,8 @@ MCP 把远程工具暴露成 JSON-RPC 方法。一次会话的顺序固定：
 
 MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对象，两者可以原样对接。
 
+需要直接进 registry 时，`std/std/mcp_tool_adapter.ae` 提供 `mcp_http_tools_register` 与 `mcp_stdio_tools_register`：它把发现到的 `McpTool` 批量包装成 `AgentTool`，每次调用完成独立握手并调用目标工具，`isError` 结果转换为 `error:` 前缀。需要跨调用保持 `Mcp-Session-Id` 或 `Last-Event-ID` 时仍使用上文的持久会话写法。
+
 本地 stdio MCP 服务用 `std/std/mcp_stdio_agent.ae`：传输层是 `mcp.ae` 的 `McpClient`，`mcp_stdio_agent_initialize`、`mcp_stdio_agent_refresh_tools`、`mcp_stdio_agent_call` 与 HTTP 版本的 `mcp_agent_*` 对应。stdin/stdout 长连接不会自行退出，结束时调用 `mcp_stdio_agent_close`（或 `mcp_terminate`）立即终止进程组；`mcp_close` 会等待服务端自行退出，只适用于读完一行就结束的短进程。`tests/run/mcp_stdio_agent.ae` 用脚本化 mock 服务覆盖握手、发现、普通/错误工具结果、未知工具与超时。
 
 ## 第七章：限流与重连
