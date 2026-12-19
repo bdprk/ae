@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_eval.ae` adds `eval_report_to_json` and `eval_report_save`
+  for CI artifacts, including per-case pass flags, latency and notes.
 - `std/std/agent_context_pack.ae` adds `context_pack_build`: workspace search
   hits expanded to bounded context snippets with file and byte limits.
 - `std/std/agent_standard_tools.ae` read tool now accepts optional 1-based
