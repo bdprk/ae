@@ -304,6 +304,7 @@ def main() -> int:
             timeout=300,
         )
         check("AGENT_RESUMED" in resumed.stdout, "agent_cli -> session resume", failures)
+        check("AGENT_CONTEXT_RESTORED=" in resumed.stdout, "agent_cli -> context restore", failures)
         check(any("Previous session" in request for request in OpenAIHandler.requests), "agent_cli -> resume summary in request", failures)
         if "AGENT_RESUMED" not in resumed.stdout:
             print(resumed.stdout[-2000:])
