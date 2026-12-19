@@ -53,6 +53,7 @@ ae run tests/run/<name>.ae
 | `agent_summary.ae` | 历史压缩摘要 |
 | `agent_summary_utf8.ae` | UTF-8 边界安全的摘要裁剪 |
 | `agent_memory.ae` | JSONL 持久化记忆与召回 |
+| `agent_memory_tool.ae` | 记忆读写/删除/检索/渲染工具 |
 | `agent_memory_advanced.ae` | 转义、删除、重新激活、排序检索、渲染与压缩 |
 | `agent_events.ae` | 生命周期事件总线 |
 | `agent_events_surface.ae` | 事件计数、末序号、清空与 JSONL 保存 |

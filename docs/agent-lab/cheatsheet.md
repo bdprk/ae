@@ -207,6 +207,7 @@ memory_render(entries: &Vec[MemoryEntry], max_chars: i64) -> string
 memory_prompt(path: &string, query: &string, limit: i64, max_chars: i64) -> string
 memory_compact(path: &string) -> bool
 memory_clear(path: &string) -> bool
+memory_tool_new(path: &string, max_chars: i64) -> MemoryTool
 ```
 
 ## 诊断
