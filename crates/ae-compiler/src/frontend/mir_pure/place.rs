@@ -26,6 +26,21 @@ impl PureMirBuilder<'_> {
         }
     }
 
+    /// A place behind an explicit `&mut` borrow keeps the addressable element
+    /// projection instead of materializing a temporary: `&mut items[0]` writes
+    /// through the vector's element storage.
+    pub(super) fn lower_mutable_place(&mut self, expr: &Expr) -> Place {
+        match expr {
+            Expr::VecIndexOf(base, index, ..) => {
+                let mut place = self.lower_place(base);
+                let idx_local = self.lower_index_local(index);
+                place.projection.push(ProjectionElem::Index(idx_local));
+                place
+            }
+            _ => self.lower_place(expr),
+        }
+    }
+
     pub(super) fn lower_field_place(&mut self, base: &Expr, fname: &str) -> Place {
         let base_ty = expr_type(base, self.ctx);
         let mut place = self.lower_place(base);

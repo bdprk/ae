@@ -8,10 +8,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - A `&mut` place borrow of a struct field (`bump(&mut outer.inner)`) now
   reaches a `&mut T` parameter: the address is taken through the field chain,
   the root must be a `var` binding or a `&mut` parameter and stay live for the
-  call, and the callee writes through the owner's storage. `&mut` on a vector
-  element remains rejected because `VecIndexOf` is not an addressable lvalue
-  yet. `tests/run/mutable_field_borrow.ae` covers direct, nested and `&mut`
-  parameter roots; the interpreter reports the shape as unsupported.
+  call, and the callee writes through the owner's storage. `&mut` on an owned
+  struct vector element (`bump(&mut items[0])`) writes through the vector's
+  element storage as well. `tests/run/mutable_field_borrow.ae` covers direct,
+  nested, parameter and vector-element roots; the interpreter reports the
+  shape as unsupported.
 - `std/std/agent_tui_prompt.ae` turns a `TuiEditor` into a raw-terminal
   prompt: `tui_prompt_apply`/`tui_prompt_event` classify Enter as submit,
   Ctrl-C/Ctrl-D/Esc as cancel and feed every other key to the grapheme-aware editor;

@@ -87,6 +87,23 @@ pub(in super::super) fn emit_place(
                     );
                     cur_ty = Some(elem);
                 }
+                Some(TyKind::Vector(elem_id)) => {
+                    let elem =
+                        types
+                            .vector_elem(elem_id)
+                            .ok_or_else(|| CodegenError::UnsupportedFeature {
+                                body_name: body.name.clone(),
+                                detail: format!(
+                                    "vector element type for id {elem_id} is not carried on the body"
+                                ),
+                            })?;
+                    let c_ty = types.c_type(elem);
+                    expr = format!(
+                        "(*(({c_ty} *)ae_vec_at(&{expr}, (int64_t)_{}, (size_t)0, (size_t)0)))",
+                        idx_local.0
+                    );
+                    cur_ty = Some(elem);
+                }
                 other => {
                     return Err(CodegenError::UnsupportedType {
                         body_name: body.name.clone(),

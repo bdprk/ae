@@ -22,5 +22,11 @@ fn main() {
     bump(&mut box.value);
     print(box.value.n);
     print(box.label);
+
+    var items = vec[Inner { n: 10 }, Inner { n: 20 }];
+    bump(&mut items[0]);
+    print(items[0].n);
+    print(items[1].n);
+
     print("MUTABLE_FIELD_BORROW_OK");
 }
