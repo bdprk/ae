@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_executor.ae` adds schema-checked dispatch helpers
+  `agent_executor_run_checked` and `agent_executor_run_session_checked`.
 - `std/std/agent_toolbox.ae` adds `agent_toolbox_config_from_env` reading
   `AE_APPROVE`, `AE_MEMORY`, `AE_PLAN`, `AE_SKILLS`, `AE_MAX_OUTPUT_BYTES` and
   `AE_BASH_TIMEOUT_MS`.
