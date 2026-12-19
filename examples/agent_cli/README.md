@@ -94,6 +94,6 @@ AE_DRY_RUN=1 ae run
 
 ## 已知边界
 
-- 没有交互式 TUI；输入来自命令行参数或 stdin。
-- 重试策略尚未接入 `provider_http_flow_*`（失败直接以 `AGENT_FAILED` 结束）。
-- `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；`ask` 在非交互 CLI 中按拒绝处理。
+- 没有全屏 transcript TUI；`AE_TUI` 只提供 raw-mode 行编辑，任务输出仍按行滚动。CI 用管道输入验证这套逻辑，真实控制台的 ANSI/VT 交互未纳入自动门禁。
+- 重试覆盖 HTTP 失败重开与 `Retry-After` 退避；语义层重试和 OAuth 自动刷新调度未接入 CLI。
+- `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；非交互模式下 `ask` 按拒绝处理。
