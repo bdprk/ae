@@ -288,6 +288,10 @@ plan_tool_new(path: &string, -> PlanTool
 approval_new() -> ApprovalEngine
 approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "allow" | "deny"
 approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"
+approval_to_json(eng: &ApprovalEngine) -> string
+approval_from_json(text: &string) -> ApprovalEngine
+approval_save(path: &string, eng: &ApprovalEngine) -> bool
+approval_load(path: &string) -> ApprovalEngine
 ```
 
 ## 子代理

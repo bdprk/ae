@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_approval.ae` adds `approval_to_json`/`from_json` and atomic
+  `approval_save`/`load`, persisting allow/deny rules across runs.
 - `std/std/env_bool.ae` `parse_bool` is now trimmed and case-insensitive
   (`TrUe`, `YES`, `oFf`, `1`/`0`), with `parse_bool_or` returning the fallback
   for unrecognized text.

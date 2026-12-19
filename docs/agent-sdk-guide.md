@@ -105,7 +105,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 
 ### Safety, Reliability & Observability
 - `tool_policy.ae` — Shell command and workspace-boundary safety guardrails, including normalized workspace-relative path resolution and symlink-escape rejection (`policy_resolve_write_path`, `policy_check_read_path`), plus Windows destructive-command and reset/clean/pipe-to-shell screening.
-- `agent_approval.ae` — Session-scoped rule-based tool approval engine (`deny` > `allow` > `ask`).
+- `agent_approval.ae` — Session-scoped rule-based tool approval engine (`deny` > `allow` > `ask`) with JSON persistence.
 - `agent_hooks.ae` — Secret redaction (`sk-`, `ghp_`, GitHub/Slack/AWS/Google/Stripe prefixes, `Bearer `) and UTF-8-boundary output clipping hooks.
 - `agent_output.ae` — Large tool-output offload: writes the full text to a timestamped `.txt` under a sanitized label and returns a bounded preview plus byte count.
 - `agent_retry.ae` — HTTP/LLM rate-limit status detection, capped exponential backoff, and `Retry-After` parsing.
