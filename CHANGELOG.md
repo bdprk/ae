@@ -49,7 +49,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   message lists via
   `agent_messages_trim`, provider-neutral request building, streaming
   text through `write_stdout`, `Retry-After`-aware reopen/backoff through
-  `sleep_ms`, optional stdio MCP tool discovery, trace/event JSONL logs and
+  `sleep_ms`, optional stdio and Streamable HTTP MCP tool discovery, trace/event JSONL logs and
   token/cost accounting in one CLI.
 - `write_stdout(text)` and `write_stderr(text)` are new builtins: they write
   the text byte for byte without a trailing newline and return the byte count.
