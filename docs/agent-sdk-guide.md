@@ -109,7 +109,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_trace.ae` — Monotonic-clock span tracer with JSONL export.
 - `agent_cache.ae` — Bounded in-memory tool-result cache with eviction.
 - `agent_events.ae` — Structured lifecycle event bus with JSONL export.
-- `agent_eval.ae` — Lightweight benchmark and regression evaluation harness.
+- `agent_eval.ae` — Lightweight benchmark and regression evaluation harness with JSON report export and atomic save.
 - `agent_todo.ae` — Source-code `TODO:` / `FIXME:` marker scanner.
 - `agent_env_check.ae` — Preflight required environment-variable readiness checker.
 - `agent_tool_router.ae` — Canonical tool-name and alias router.

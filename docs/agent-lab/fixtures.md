@@ -108,6 +108,7 @@ ae run tests/run/<name>.ae
 | `agent_todo.ae` | TODO/FIXME 扫描 |
 | `agent_env_check.ae` | 环境变量预检 |
 | `agent_eval.ae` | 最小评估框架 |
+| `agent_eval_json.ae` | 评估报告 JSON 导出与保存 |
 
 ## 终端与渲染
 

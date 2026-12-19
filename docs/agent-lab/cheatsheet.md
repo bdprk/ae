@@ -274,6 +274,17 @@ approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "
 approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"
 ```
 
+## 评估
+
+```ae
+eval_report_new(suite_name: &string) -> EvalReport
+eval_record(report: &mut EvalReport, case_id: &string, passed: bool, latency_ms: i64, note: &string)
+eval_pass_rate_pct(report: &EvalReport) -> i64
+eval_report_summary(report: &EvalReport) -> string
+eval_report_to_json(report: &EvalReport) -> string
+eval_report_save(path: &string, report: &EvalReport) -> bool
+```
+
 ## 成本
 
 ```ae
