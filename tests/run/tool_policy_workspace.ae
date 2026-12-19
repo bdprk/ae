@@ -1,0 +1,58 @@
+use "std/std/tool_policy.ae";
+use "std/std/fs.ae";
+use "std/std/fs_link.ae";
+
+fn main() {
+    let d1 = policy_check_write_path("/workspace_evil/file", "/workspace");
+    print(!d1.allowed && contains(d1.reason, "escapes"));
+    let d2 = policy_check_write_path("/workspace/foo..bar.txt", "/workspace");
+    print(d2.allowed);
+    let d3 = policy_check_write_path("/workspace/a/../b", "/workspace");
+    print(!d3.allowed && contains(d3.reason, "traversal"));
+    let d4 = policy_check_write_path("", "/workspace");
+    print(!d4.allowed && contains(d4.reason, "empty"));
+
+    let ws = "ae_policy_ws";
+    let out = "ae_policy_out";
+    let _m1 = mkdir(ws);
+    let _m2 = mkdir(out);
+    let r1 = policy_resolve_write_path("src/main.ae", ws);
+    print(r1.allowed);
+    print(ends_with(r1.path, "/ae_policy_ws/src/main.ae"));
+    let r2 = policy_resolve_write_path("deep/new/file.ae", ws);
+    print(r2.allowed);
+    print(ends_with(r2.path, "/ae_policy_ws/deep/new/file.ae"));
+    let r3 = policy_resolve_write_path("../escape.txt", ws);
+    print(!r3.allowed && contains(r3.reason, "traversal"));
+    let r4 = policy_resolve_write_path("/etc/hosts", ws);
+    print(!r4.allowed && contains(r4.reason, "escapes"));
+    let rd = policy_check_read_path("src/main.ae", ws);
+    print(rd.allowed);
+
+    let link = child(ws, "escape");
+    let _rm = remove(link);
+    var out_abs = slice(out, 0, len(out));
+    match real_path(out) {
+        ReadResult::Ok(real) => { out_abs = slice(real, 0, len(real)); }
+        ReadResult::Err(_) => {}
+    }
+    var linked = false;
+    match make_symlink(out_abs, link) {
+        StatusResult::Ok => { linked = true; }
+        StatusResult::Err(_) => {}
+    }
+    if linked {
+        let r5 = policy_resolve_write_path("escape/secret.txt", ws);
+        print(!r5.allowed && contains(r5.reason, "escapes"));
+        let r6 = policy_check_write_path("escape/secret.txt", ws);
+        print(!r6.allowed);
+    } else {
+        print(true);
+        print(true);
+    }
+
+    let _c1 = remove(link);
+    let _c2 = rmdir(ws);
+    let _c3 = rmdir(out);
+    print("TOOL_POLICY_WORKSPACE_OK");
+}

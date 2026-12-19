@@ -1,9 +1,19 @@
 // std/std/tool_policy.ae
 // Deterministic safety & permission policy checks for Coding Agent tool calls.
 
+use "./fs.ae";
+use "./fs_link.ae";
+use "./path.ae";
+
 pub struct PolicyDecision {
     allowed: bool,
     requires_confirm: bool,
+    reason: string,
+}
+
+pub struct PolicyPath {
+    allowed: bool,
+    path: string,
     reason: string,
 }
 
@@ -49,15 +59,113 @@ pub fn policy_check_shell(command: &string) -> PolicyDecision {
 /// does not contain parent-directory traversal (`..`).
 #[stable]
 pub fn policy_check_write_path(path: &string, workspace_root: &string) -> PolicyDecision {
-    let p = trim(path);
-    if len(p) == 0 {
-        return decision_deny("empty path");
-    }
-    if contains(p, "..") {
-        return decision_deny("path traversal '..' is blocked");
-    }
-    if len(workspace_root) > 0 && !starts_with(p, workspace_root) {
-        return decision_deny("path escapes workspace root");
+    let resolved = policy_resolve_write_path(path, workspace_root);
+    if !resolved.allowed {
+        let reason = slice(resolved.reason, 0, len(resolved.reason));
+        return decision_deny(reason);
     }
     return decision_allow();
+}
+
+/// Read-path counterpart of `policy_check_write_path`.
+#[stable]
+pub fn policy_check_read_path(path: &string, workspace_root: &string) -> PolicyDecision {
+    let resolved = policy_resolve_write_path(path, workspace_root);
+    if !resolved.allowed {
+        let reason = slice(resolved.reason, 0, len(resolved.reason));
+        return decision_deny(reason);
+    }
+    return decision_allow();
+}
+
+fn policy_path_deny(reason: &string) -> PolicyPath {
+    return PolicyPath {
+        allowed: false,
+        path: "",
+        reason: slice(reason, 0, len(reason)),
+    };
+}
+
+fn policy_path_allow(path: &string) -> PolicyPath {
+    return PolicyPath {
+        allowed: true,
+        path: slice(path, 0, len(path)),
+        reason: "",
+    };
+}
+
+fn policy_has_parent_segment(path: &string) -> bool {
+    let parts = components(path);
+    var i = 0;
+    while i < len(parts) {
+        if parts[i] == ".." { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn policy_under_root(path_norm: &string, root_norm: &string) -> bool {
+    if len(root_norm) == 0 { return true; }
+    if path_norm == root_norm { return true; }
+    if ends_with(root_norm, "/") { return starts_with(path_norm, root_norm); }
+    let prefix = root_norm + "/";
+    return starts_with(path_norm, prefix);
+}
+
+fn policy_canonical(path: &string) -> string {
+    var probe = slice(path, 0, len(path));
+    var suffix = "";
+    var guard = 0;
+    while len(probe) > 0 && !exists(probe) && guard < 256 {
+        let part = path_name(probe);
+        if len(part) == 0 { break; }
+        let next_suffix = "/" + part + suffix;
+        suffix = next_suffix;
+        let parent = path_parent(probe);
+        if len(parent) == 0 || parent == probe { probe = ""; break; }
+        probe = parent;
+        guard += 1;
+    }
+    if len(probe) == 0 { return normalize(path); }
+    match real_path(probe) {
+        ReadResult::Ok(real) => { return normalize(real) + suffix; }
+        ReadResult::Err(_) => { return normalize(path); }
+    }
+    return normalize(path);
+}
+
+/// Resolve a workspace-relative or absolute target path to a normalized,
+/// symlink-resolved path inside `workspace_root`. Traversal segments and
+/// symlinks escaping the root are denied.
+#[stable]
+pub fn policy_resolve_write_path(path: &string, workspace_root: &string) -> PolicyPath {
+    let raw = trim(path);
+    if len(raw) == 0 { return policy_path_deny("empty path"); }
+    if policy_has_parent_segment(raw) {
+        return policy_path_deny("path traversal '..' is blocked");
+    }
+    let root = trim(workspace_root);
+    var candidate = "";
+    if len(root) == 0 {
+        candidate = normalize(raw);
+    } else {
+        let root_norm = normalize(root);
+        if is_absolute(raw) {
+            candidate = normalize(raw);
+        } else {
+            let root_copy = slice(root_norm, 0, len(root_norm));
+            candidate = normalize(root_copy + "/" + raw);
+        }
+        if !policy_under_root(candidate, root_norm) {
+            return policy_path_deny("path escapes workspace root");
+        }
+    }
+    let canonical = policy_canonical(candidate);
+    if len(root) > 0 {
+        let root_canonical = policy_canonical(normalize(root));
+        if !policy_under_root(canonical, root_canonical) {
+            return policy_path_deny("path escapes workspace root");
+        }
+    }
+    return policy_path_allow(canonical);
 }
