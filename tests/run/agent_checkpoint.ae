@@ -1,0 +1,76 @@
+use "std/std/agent_checkpoint.ae";
+use "std/std/fs.ae";
+
+fn read_or_empty(path: &string) -> string {
+    match read_text(path) {
+        ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
+        ReadResult::Err(_) => { return ""; }
+    }
+    return "";
+}
+
+fn write_ok(path: &string, text: &string) -> bool {
+    match write_text(path, text) {
+        WriteResult::Ok(_) => { return true; }
+        WriteResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn main() {
+    let dir = "ae_checkpoint_test_dir";
+    let _m0 = mkdir(dir);
+    let a = child(dir, "a.txt");
+    let b = child(dir, "b.txt");
+    let c = child(dir, "c.txt");
+    let ck = child(dir, "checkpoint.jsonl");
+    let _r0 = remove(ck);
+    let _r1 = remove(c);
+    print(write_ok(a, "original A\nline two \"q\" 中文"));
+    print(write_ok(b, "original B"));
+
+    print(checkpoint_count(ck) == 0);
+    print(checkpoint_capture(ck, a));
+    print(checkpoint_capture(ck, b));
+    print(checkpoint_capture(ck, c));
+    print(checkpoint_capture(ck, a));
+    print(checkpoint_count(ck) == 3);
+    print(checkpoint_captured(ck, a));
+    print(checkpoint_captured(ck, c));
+    print(!checkpoint_captured(ck, child(dir, "missing.txt")));
+    print(checkpoint_capture(ck, "") == false);
+
+    print(write_ok(a, "changed A"));
+    let _rb = remove(b);
+    print(write_ok(c, "created C"));
+    print(read_or_empty(a) == "changed A");
+    print(exists(c));
+
+    let first = checkpoint_restore(ck);
+    print(first.ok);
+    print(first.restored == 2);
+    print(first.removed == 1);
+    print(first.error == "");
+    print(read_or_empty(a) == "original A\nline two \"q\" 中文");
+    print(read_or_empty(b) == "original B");
+    print(!exists(c));
+
+    let second = checkpoint_restore(ck);
+    print(second.ok);
+    print(second.restored == 2);
+    print(second.removed == 0);
+    print(read_or_empty(a) == "original A\nline two \"q\" 中文");
+
+    let entries = checkpoint_entries(ck);
+    print(entries[0].path == a);
+    print(entries[2].existed == false);
+    print(checkpoint_discard(ck));
+    print(!exists(ck));
+    print(checkpoint_discard(ck));
+
+    let _clean1 = remove(a);
+    let _clean2 = remove(b);
+    let _clean3 = remove(c);
+    let _clean4 = rmdir(dir);
+    print("AGENT_CHECKPOINT_OK");
+}
