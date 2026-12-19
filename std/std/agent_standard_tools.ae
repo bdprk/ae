@@ -170,9 +170,9 @@ impl AgentTool for CodingWriteTool {
         if !resolved.allowed { return "error: " + resolved.reason; }
         let cap_err = standard_tool_capture(self.checkpoint_path, resolved.path);
         if len(cap_err) > 0 { return "error: " + cap_err; }
-        match write_text(resolved.path, content) {
-            WriteResult::Ok(_) => { return "ok: wrote " + resolved.path; }
-            WriteResult::Err(err) => { return "error: " + err; }
+        match write_atomic(resolved.path, content) {
+            StatusResult::Ok => { return "ok: wrote " + resolved.path; }
+            StatusResult::Err(err) => { return "error: " + err; }
         }
         return "error: write failed";
     }
