@@ -228,6 +228,54 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    cli = Path(tempfile.mkdtemp(prefix="ae-agent-cli-"))
+    shutil.copytree(ROOT / "examples" / "agent_cli", cli, dirs_exist_ok=True)
+    (cli / "note.txt").write_text("cli body", encoding="utf-8")
+    dry = subprocess.run(
+        [ae, "run"],
+        cwd=cli,
+        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    check("DRY_RUN_OK" in dry.stdout, "agent_cli -> dry run", failures)
+    check("tools=13" in dry.stdout, "agent_cli -> complete toolbox", failures)
+    if "DRY_RUN_OK" not in dry.stdout:
+        print(dry.stdout[-2000:])
+        print(dry.stderr[-2000:])
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 20, "completion_tokens": 5}}],
+            [{"choices": [{"delta": {"content": "cli answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 30, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        completed = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "4",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_DONE" in completed.stdout, "agent_cli -> AGENT_DONE", failures)
+        check("TOOL read -> cli body" in completed.stdout, "agent_cli -> read tool", failures)
+        check("cli answer" in completed.stdout, "agent_cli -> streamed text", failures)
+        if "AGENT_DONE" not in completed.stdout or "TOOL read -> cli body" not in completed.stdout:
+            print(completed.stdout[-2000:])
+            print(completed.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1

@@ -1,0 +1,263 @@
+// examples/agent_cli/src/main.ae
+// A complete, provider-neutral coding agent CLI built on the ae agent stack.
+//
+// It wires the toolbox registry (read/write/edit/patch/grep/bash/list/undo plus
+// memory/plan/skills/TODO/git), the rule-based approval engine, resumable
+// sessions, context compaction, streaming text output and cost accounting into
+// one runnable package.
+//
+//   AE_API_KEY=... AE_BASE_URL=https://api.deepseek.com AE_MODEL=deepseek-chat \
+//   AE_WORKSPACE=. AE_APPROVE=1 ae run -- "read note.txt and summarize it"
+
+use "std/std/env.ae";
+use "std/std/env_bool.ae";
+use "std/std/url.ae";
+use "std/std/path.ae";
+use "std/std/fs.ae";
+use "std/std/time.ae";
+use "std/std/provider.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_toolbox.ae";
+use "std/std/agent_approval.ae";
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_loop.ae";
+use "std/std/agent_context.ae";
+use "std/std/agent_cost.ae";
+use "std/std/sync/cancel.ae";
+
+fn agent_cli_int(name: &string, fallback: i64) -> i64 {
+    let text = env_or(name, "");
+    if len(text) == 0 { return fallback; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+    return fallback;
+}
+
+fn agent_cli_clip(text: &string, limit: i64) -> string {
+    if len(text) <= limit { return slice(text, 0, len(text)); }
+    return slice(text, 0, limit) + "...[clipped]";
+}
+
+fn agent_cli_join_base(base_path: &string, target: &string) -> string {
+    var base = slice(base_path, 0, len(base_path));
+    if len(base) == 0 || base == "/" { return slice(target, 0, len(target)); }
+    if ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
+    return base + target;
+}
+
+fn agent_cli_approval(approved: bool) -> ApprovalEngine {
+    var approval = approval_new();
+    approval_add_rule(&mut approval, "read", "", "allow");
+    approval_add_rule(&mut approval, "grep", "", "allow");
+    approval_add_rule(&mut approval, "list", "", "allow");
+    approval_add_rule(&mut approval, "memory", "", "allow");
+    approval_add_rule(&mut approval, "plan", "", "allow");
+    approval_add_rule(&mut approval, "skills", "", "allow");
+    approval_add_rule(&mut approval, "todo", "", "allow");
+    approval_add_rule(&mut approval, "git", "", "allow");
+    if approved {
+        approval_add_rule(&mut approval, "write", "", "allow");
+        approval_add_rule(&mut approval, "edit", "", "allow");
+        approval_add_rule(&mut approval, "patch", "", "allow");
+        approval_add_rule(&mut approval, "bash", "", "allow");
+        approval_add_rule(&mut approval, "undo", "", "allow");
+    }
+    return approval;
+}
+
+fn agent_cli_append_round(protocol: ProviderProtocol, messages: &mut AgentMessageList, acc: &AgentAccumulator, results: &Vec[string]) -> i64 {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return agent_openai_append_tool_round(messages, acc, results); }
+        ProviderProtocol::OpenAiResponses => { return agent_responses_append_tool_round(messages, acc, results); }
+        ProviderProtocol::AnthropicMessages => { return agent_anthropic_append_tool_round(messages, acc, results); }
+        ProviderProtocol::GeminiGenerateContent => { return agent_gemini_append_tool_round(messages, acc, results); }
+    }
+    return -1;
+}
+
+fn main() {
+    var workspace = env_or("AE_WORKSPACE", ".");
+    if !is_absolute(workspace) {
+        match current_dir() {
+            ReadResult::Ok(here) => {
+                if workspace == "." {
+                    workspace = "" + here;
+                } else {
+                    let base = "" + here;
+                    let tail = slice(workspace, 0, len(workspace));
+                    workspace = base + "/" + tail;
+                }
+            }
+            ReadResult::Err(_) => {}
+        }
+    }
+    let model = env_or("AE_MODEL", "gpt-4.1-mini");
+    let protocol = provider_protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
+    let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
+    var state_dir = env_or("AE_STATE_DIR", "");
+    if len(state_dir) == 0 { state_dir = child(workspace, ".ae-agent"); }
+    let session_path = env_or("AE_SESSION", child(state_dir, "session.jsonl"));
+    let _state_mk = mkdir(state_dir);
+
+    var toolbox = agent_toolbox_config_new(
+    workspace,
+    env_or("AE_MEMORY", child(state_dir, "memory.jsonl")),
+    env_or("AE_PLAN", child(state_dir, "plan.json")),
+    env_or("AE_SKILLS", child(state_dir, "skills"))
+    );
+    agent_toolbox_config_set(&mut toolbox, approved, agent_cli_int("AE_MAX_OUTPUT_BYTES", 0), agent_cli_int("AE_BASH_TIMEOUT_MS", 0));
+    agent_toolbox_config_set_checkpoint(&mut toolbox, env_or("AE_CHECKPOINT", child(state_dir, "checkpoint.jsonl")));
+    let registry = agent_toolbox_registry(&toolbox);
+
+    if parse_bool_or(env_or("AE_DRY_RUN", "0"), false) {
+        print("AGENT_DRY_RUN=1");
+        print("AGENT_TOOLS=" + agent_registry_inventory(&registry));
+        print("AGENT_PROVIDER=" + provider_protocol_name(protocol));
+        print("AGENT_WORKSPACE=" + slice(workspace, 0, len(workspace)));
+        print("AGENT_SESSION=" + slice(session_path, 0, len(session_path)));
+        print("AGENT_APPROVED=" + to_string(approved));
+        print("DRY_RUN_OK");
+        return;
+    }
+
+    let api_key = env_or("AE_API_KEY", "");
+    if len(api_key) == 0 {
+        print("AGENT_FAILED missing AE_API_KEY (set AE_DRY_RUN=1 to inspect the toolbox)");
+        exit(1);
+    }
+
+    var prompt = env_or("AE_PROMPT", "");
+    let argv = program_args();
+    if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
+    if len(prompt) == 0 {
+        match read_stdin() {
+            ReadResult::Ok(text) => { prompt = trim("" + text); }
+            ReadResult::Err(_) => {}
+        }
+    }
+    if len(prompt) == 0 {
+        print("usage: ae run -- \"your task\"");
+        exit(2);
+    }
+
+    let resume = parse_bool_or(env_or("AE_RESUME", "0"), false);
+    let max_turns = agent_cli_int("AE_MAX_TURNS", 8);
+    var session = agent_session_open(session_path, "agent-cli", model, agent_cli_int("AE_CONTEXT_TOKENS", 8000));
+    if resume && exists(session_path) {
+        session = agent_session_resume(session_path);
+        let previous = agent_session_summary(&session, 12, 120);
+        let task = slice(prompt, 0, len(prompt));
+        prompt = "Previous session:\n" + previous + "\n\nNew task:\n" + task;
+        print("AGENT_RESUMED messages=" + to_string(agent_session_count(&session)));
+    }
+    let _user_seq = agent_session_append_user(&mut session, prompt);
+
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, prompt);
+    var context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
+    let system = "You are a careful coding agent working in " + slice(workspace, 0, len(workspace))
+    + ". Use read/list/grep before editing. Write, edit, patch, bash and undo require approval."
+    + " Reply with a short summary when the task is complete.";
+    let _system_tokens = context_window_push(&mut context, "system", system, true);
+
+    let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
+    let host = url_host(base_url);
+    var port = url_port(base_url);
+    if port == 0 {
+        if url_is_https(base_url) { port = 443; } else { port = 80; }
+    }
+    let secure = url_is_https(base_url);
+    var target = agent_cli_join_base(url_path(base_url), provider_request_target(protocol, model));
+    let target_override = env_or("AE_TARGET", "");
+    if len(target_override) > 0 { target = slice(target_override, 0, len(target_override)); }
+    print("AGENT_ENDPOINT=" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target, 0, len(target)));
+
+    var approval = agent_cli_approval(approved);
+    let approval_file = env_or("AE_APPROVALS", child(state_dir, "approvals.json"));
+    if exists(approval_file) { approval = approval_load(approval_file); }
+
+    let tools_json = agent_registry_openai_json(&registry);
+    let token = cancel_new();
+    var state = agent_state_new(max_turns, 3);
+    var cost = cost_ledger_new(agent_cli_int("AE_INPUT_PER_1K_MICRO", 0), agent_cli_int("AE_OUTPUT_PER_1K_MICRO", 0));
+    var tools_run = 0;
+    var failure = "";
+    var done = false;
+
+    while !agent_should_stop(&mut state, token) && !done {
+        let payload = agent_request_from_list(protocol, model, system, &messages, agent_cli_int("AE_MAX_TOKENS", 2048), tools_json);
+        var http = provider_http_open_at(protocol, secure, host, port, target, api_key, payload, ProviderAuthMode::ApiKey);
+        let status = provider_http_status(&http);
+        if status < 200 || status >= 300 {
+            failure = "http " + to_string(status) + ": " + provider_http_error(&http);
+            break;
+        }
+
+        var acc = agent_accumulator_new();
+        var streamed = "";
+        while true {
+            let step = provider_http_next(http, token, agent_cli_int("AE_TIMEOUT_MS", 180000));
+            http = step.session;
+            let events = step.events;
+            let piece = agent_events_text(&events);
+            if len(piece) > 0 {
+                let _write = write_stdout(piece);
+                streamed += piece;
+            }
+            let _absorbed = agent_accumulator_absorb(&mut acc, &events);
+            if provider_http_done(&http) { break; }
+        }
+        if len(streamed) > 0 { let _newline = write_stdout("\n"); }
+        if !agent_accumulator_ok(&acc) {
+            failure = "provider: " + agent_accumulator_error(&acc);
+            break;
+        }
+
+        let text = agent_accumulator_text(&acc);
+        let input_tokens = agent_accumulator_input_tokens(&acc);
+        let output_tokens = agent_accumulator_output_tokens(&acc);
+        cost_record_usage(&mut cost, input_tokens, output_tokens);
+        let _assistant = agent_session_append_assistant(&mut session, text, input_tokens, output_tokens);
+        let _ctx_text = context_window_push(&mut context, "assistant", text, false);
+
+        if !agent_accumulator_has_calls(&acc) {
+            agent_mark_done(&mut state, "completed");
+            done = true;
+            break;
+        }
+
+        let calls = agent_accumulator_calls(&acc);
+        let results = agent_executor_run_session_approval(&registry, &approval, false, &calls, &mut session);
+        var i = 0;
+        var round_ok = true;
+        while i < len(calls) {
+            let name = agent_tool_call_name(&calls[i]);
+            let result = slice(results[i], 0, len(results[i]));
+            print("TOOL " + slice(name, 0, len(name)) + " -> " + agent_cli_clip(result, 160));
+            let _ctx_tool = context_window_push(&mut context, "tool", result, false);
+            let _compact = context_window_compact(&mut context);
+            if agent_result_is_error(result) { round_ok = false; }
+            tools_run = tools_run + 1;
+            i = i + 1;
+        }
+        let _appended = agent_cli_append_round(protocol, &mut messages, &acc, &results);
+        agent_record_turn(&mut state, "round", round_ok, text);
+    }
+
+    if !done && len(failure) == 0 {
+        failure = "stopped: " + state.stop_reason;
+    }
+    if len(failure) > 0 {
+        agent_session_set_status(&mut session, "failed");
+        print("AGENT_FAILED " + failure);
+        exit(1);
+    }
+    agent_session_set_status(&mut session, "completed");
+    print("AGENT_DONE turns=" + to_string(state.turns_run) + " tools=" + to_string(tools_run)
+    + " tokens=" + to_string(cost_total_tokens(&cost))
+    + " cost=" + cost_format_usd(cost_total_micro_usd(&cost)));
+}
