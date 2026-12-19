@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_standard_tools.ae` adds a `list` tool (gitignore-aware
+  workspace listing with an entry cap) alongside read/write/edit/grep/bash.
 - `std/std/agent_memory_tool.ae` wraps the memory store as an `AgentTool`
   (`get`/`set`/`delete`/`search`/`render`) with a `memory_tool_new` constructor.
 - `std/std/agent_cost.ae` adds input/output token and micro-USD accessors,
