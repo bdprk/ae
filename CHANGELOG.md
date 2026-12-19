@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/env_bool.ae` `parse_bool` is now trimmed and case-insensitive
+  (`TrUe`, `YES`, `oFf`, `1`/`0`), with `parse_bool_or` returning the fallback
+  for unrecognized text.
 - `std/std/agent_toolbox.ae` builds a complete 11-tool registry in one call:
   six standard workspace tools plus memory, plan, skills, TODO and read-only
   git tools; `coding_tools_add` lets callers extend an existing registry.
