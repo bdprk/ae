@@ -161,7 +161,7 @@ fn main() {
             ReadResult::Err(_) => {}
         }
     }
-    let model = env_or("AE_MODEL", "gpt-4.1-mini");
+    var model = env_or("AE_MODEL", "gpt-4.1-mini");
     let protocol = provider_protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
     let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
     let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
@@ -566,7 +566,7 @@ fn main() {
             if line_text == "/exit" || line_text == "/quit" { stop_chat = true; break; }
             if line_text == "/help" {
                 agent_cli_help();
-                print("  chat: /clear, /status, /compact, /approve <tool>, /exit");
+                print("  chat: /clear, /status, /compact, /model <name>, /approve <tool>, /exit");
                 continue;
             }
             if line_text == "/clear" {
@@ -574,6 +574,17 @@ fn main() {
                 context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
                 let _system_again = context_window_push(&mut context, "system", system, true);
                 print("SESSION_CLEARED");
+                continue;
+            }
+            if starts_with(line_text, "/model ") {
+                let next_model = trim(slice(line_text, 7, len(line_text)));
+                if len(next_model) == 0 {
+                    print("error: /model expects a model name");
+                    continue;
+                }
+                model = next_model;
+                target = agent_cli_join_base(url_path(base_url), provider_request_target(protocol, model));
+                print("MODEL=" + slice(model, 0, len(model)));
                 continue;
             }
             if line_text == "/status" {
