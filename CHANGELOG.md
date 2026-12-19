@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_cost.ae` adds input/output token and micro-USD accessors,
+  `cost_calls`, `cost_reset` and `cost_merge` for aggregating subagents.
+- `std/std/agent_trace.ae` adds `trace_spans_to_jsonl` and atomic
+  `trace_save`.
 - `std/std/agent_events.ae` adds event count, last sequence, clear and atomic
   JSONL `event_bus_save`.
 - Local `var` struct bindings can now be reassigned from another owned

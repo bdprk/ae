@@ -324,8 +324,15 @@ eval_report_save(path: &string, report: &EvalReport) -> bool
 ```ae
 cost_ledger_new(input_per_1k_micro: i64, output_per_1k_micro: i64) -> CostLedger
 cost_record_usage(ledger: &mut CostLedger, input_toks: i64, output_toks: i64)
+cost_input_tokens(ledger: &CostLedger) -> i64
+cost_output_tokens(ledger: &CostLedger) -> i64
+cost_calls(ledger: &CostLedger) -> i64
+cost_input_micro_usd(ledger: &CostLedger) -> i64
+cost_output_micro_usd(ledger: &CostLedger) -> i64
 cost_total_tokens(ledger: &CostLedger) -> i64
 cost_total_micro_usd(ledger: &CostLedger) -> i64
+cost_merge(dst: &mut CostLedger, src: &CostLedger)
+cost_reset(ledger: &mut CostLedger)
 cost_format_usd(micro_usd: i64) -> string
 ```
 

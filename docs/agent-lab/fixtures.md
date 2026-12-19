@@ -57,8 +57,10 @@ ae run tests/run/<name>.ae
 | `agent_events.ae` | 生命周期事件总线 |
 | `agent_events_surface.ae` | 事件计数、末序号、清空与 JSONL 保存 |
 | `agent_trace.ae` | span 时序与 JSON 导出 |
+| `agent_trace_surface.ae` | 多 span JSONL 导出与原子保存 |
 | `agent_trace_utf8.ae` | span JSON 的转义与控制字符回环 |
 | `agent_cost.ae` | token 与 micro-USD 账本 |
+| `agent_cost_surface.ae` | 分侧 token/费用、调用数、归并与重置 |
 | `agent_cache.ae` | 有界工具结果缓存 |
 | `agent_cache_surface.ae` | 容量、命中计数、peek/remove/keys |
 | `agent_ratelimit.ae` | 令牌桶限流 |
