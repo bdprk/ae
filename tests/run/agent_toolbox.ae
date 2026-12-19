@@ -41,6 +41,9 @@ fn main() {
     print(contains(agent_tool_output_text(&skills), "review"));
     let todo = agent_registry_call(&registry, "todo", "{\"path\":\"note.txt\"}");
     print(contains(agent_tool_output_text(&todo), "TODO polish"));
+    let env_cfg = agent_toolbox_config_from_env(root);
+    let env_registry = agent_toolbox_registry(&env_cfg);
+    print(agent_registry_count(&env_registry) == 11);
 
     let _r1 = remove(note);
     let _r2 = remove(memory_path);

@@ -34,6 +34,7 @@ coding_tool_config_set_limits(config: &mut CodingToolConfig, max_output_bytes: i
 coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry
 coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolConfig) -> i64
 agent_toolbox_config_new(workspace: &string, memory_path, plan_path, skills_root) -> AgentToolboxConfig
+agent_toolbox_config_from_env(workspace: &string, -> AgentToolboxConfig
 agent_toolbox_config_set(config: &mut AgentToolboxConfig, approved: bool, max_output_bytes: i64, bash_timeout_ms: i64)
 agent_toolbox_registry(config: &AgentToolboxConfig) -> AgentToolRegistry
 ```

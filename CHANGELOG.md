@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_toolbox.ae` adds `agent_toolbox_config_from_env` reading
+  `AE_APPROVE`, `AE_MEMORY`, `AE_PLAN`, `AE_SKILLS`, `AE_MAX_OUTPUT_BYTES` and
+  `AE_BASH_TIMEOUT_MS`.
 - `std/std/agent_config.ae` adds `agent_config_to_json`/`agent_config_save`,
   and `agent_config_apply_env` now also reads `AE_MAX_TURNS`/`AE_TIMEOUT_MS`.
 - `std/std/agent_approval.ae` adds `approval_to_json`/`from_json` and atomic
