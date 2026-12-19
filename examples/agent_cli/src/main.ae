@@ -347,9 +347,10 @@ fn main() {
     }
     var messages = agent_messages_new();
     var context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
-    let system = "You are a careful coding agent working in " + slice(workspace, 0, len(workspace))
+    let default_system = "You are a careful coding agent working in " + slice(workspace, 0, len(workspace))
     + ". Use read/list/grep before editing. Write, edit, patch, bash and undo require approval."
     + " Reply with a short summary when the task is complete.";
+    let system = env_or("AE_SYSTEM", default_system);
     let _system_tokens = context_window_push(&mut context, "system", system, true);
     if resume && exists(session_path) {
         let restored = agent_session_restore_context(&session, &mut context);
