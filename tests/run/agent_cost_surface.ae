@@ -1,0 +1,25 @@
+use "std/std/agent_cost.ae";
+
+fn main() {
+    var ledger = cost_ledger_new(3000, 15000);
+    cost_record_usage(&mut ledger, 1000, 1000);
+    print(cost_input_tokens(&ledger) == 1000);
+    print(cost_output_tokens(&ledger) == 1000);
+    print(cost_calls(&ledger) == 1);
+    print(cost_input_micro_usd(&ledger) == 3000);
+    print(cost_output_micro_usd(&ledger) == 15000);
+    print(cost_total_micro_usd(&ledger) == 18000);
+    print(cost_total_tokens(&ledger) == 2000);
+
+    var sub = cost_ledger_new(3000, 15000);
+    cost_record_usage(&mut sub, 500, 200);
+    cost_merge(&mut ledger, &sub);
+    print(cost_input_tokens(&ledger) == 1500);
+    print(cost_output_tokens(&ledger) == 1200);
+    print(cost_calls(&ledger) == 2);
+    cost_reset(&mut ledger);
+    print(cost_total_tokens(&ledger) == 0);
+    print(cost_calls(&ledger) == 0);
+    print(cost_total_micro_usd(&ledger) == 0);
+    print("AGENT_COST_SURFACE_OK");
+}
