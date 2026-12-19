@@ -1,0 +1,43 @@
+use "std/std/agent_memory_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let path = "ae_memory_tool_test.jsonl";
+    let _r0 = remove(path);
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, memory_tool_new(path, 400) as dyn AgentTool));
+    print(agent_registry_count(&registry) == 1);
+
+    let set = agent_registry_call(&registry, "memory", "{\"action\":\"set\",\"key\":\"lang\",\"value\":\"ae\"}");
+    print(agent_tool_output_ok_flag(&set));
+    print(agent_tool_output_text(&set) == "ok");
+    let set2 = agent_registry_call(&registry, "memory", "{\"action\":\"set\",\"key\":\"topic\",\"value\":\"memory tool\"}");
+    print(agent_tool_output_ok_flag(&set2));
+
+    let get = agent_registry_call(&registry, "memory", "{\"action\":\"get\",\"key\":\"lang\"}");
+    print(agent_tool_output_ok_flag(&get));
+    print(agent_tool_output_text(&get) == "ae");
+    let missing = agent_registry_call(&registry, "memory", "{\"action\":\"get\"}");
+    print(!agent_tool_output_ok_flag(&missing));
+
+    let search = agent_registry_call(&registry, "memory", "{\"action\":\"search\",\"query\":\"memory\"}");
+    print(agent_tool_output_ok_flag(&search));
+    print(contains(agent_tool_output_text(&search), "topic: memory tool"));
+    let none = agent_registry_call(&registry, "memory", "{\"action\":\"search\",\"query\":\"absent\"}");
+    print(!agent_tool_output_ok_flag(&none));
+
+    let rendered = agent_registry_call(&registry, "memory", "{\"action\":\"render\",\"query\":\"lang\"}");
+    print(agent_tool_output_ok_flag(&rendered));
+    print(contains(agent_tool_output_text(&rendered), "- lang: ae"));
+
+    let deleted = agent_registry_call(&registry, "memory", "{\"action\":\"delete\",\"key\":\"lang\"}");
+    print(agent_tool_output_ok_flag(&deleted));
+    print(agent_tool_output_text(&deleted) == "ok: deleted");
+    print(agent_registry_call(&registry, "memory", "{\"action\":\"delete\",\"key\":\"lang\"}").text == "error: key not found");
+    let bad = agent_registry_call(&registry, "memory", "{\"action\":\"unknown\"}");
+    print(!agent_tool_output_ok_flag(&bad));
+
+    let _r1 = remove(path);
+    print("AGENT_MEMORY_TOOL_OK");
+}
