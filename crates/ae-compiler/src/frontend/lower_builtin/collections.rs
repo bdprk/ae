@@ -88,7 +88,7 @@ impl<'a> Parser<'a> {
                         ),
                         _ => {
                             self.seek_scalar_offset(argument.range.end);
-                            return Err(self.fail("to_string expects an i64, f64, string or string view"));
+                            return Err(self.fail("to_string expects an i64, f64, bool, string or string view"));
                         }
                     };
                     self.seek_scalar_offset(expression.range.end);
