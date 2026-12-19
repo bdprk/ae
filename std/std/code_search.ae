@@ -1,5 +1,6 @@
 // std/std/code_search.ae
-// `.gitignore`-aware repository text search (grep) for Coding Agents.
+// `.gitignore`-aware repository text search (grep) for Coding Agents,
+// literal and byte-oriented regex flavours.
 
 use "./fs.ae";
 use "./gitignore.ae";
