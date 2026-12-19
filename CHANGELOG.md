@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/core/parse.ae` adds `parse_bool`/`parse_bool_or` for `true`/`false`,
+  `1`/`0`, `yes`/`no` and `on`/`off` with surrounding whitespace ignored.
 - `std/std/agent_loop.ae` adds `agent_state_to_json`/`from_json` and atomic
   `agent_state_save`/`load`, preserving budgets, counters and turn history.
 - `to_string` now accepts `bool`, returning `"true"`/`"false"` on the
