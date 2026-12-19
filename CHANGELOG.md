@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_config.ae` adds `agent_config_parse_json` and
+  `agent_config_load` (JSON or `KEY=VALUE`), plus `provider`/`target` fields
+  and `AE_PROVIDER`/`AE_TARGET` environment overrides.
 - `std/std/agent_plan.ae` adds JSON persistence: `plan_to_json`,
   `plan_from_json`, `plan_save` (atomic) and `plan_load` (missing/invalid
   files return an empty plan).
