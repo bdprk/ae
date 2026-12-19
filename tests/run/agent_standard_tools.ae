@@ -12,9 +12,9 @@ fn main() {
     var cfg = coding_tool_config_new(root, false);
     coding_tool_config_set_limits(&mut cfg, 5, 1000);
     let registry = coding_tool_registry(&cfg);
-    print(agent_registry_count(&registry) == 5);
+    print(agent_registry_count(&registry) == 6);
     let names = agent_registry_names(&registry);
-    print(names[0] == "read" && names[1] == "write" && names[4] == "bash");
+    print(names[0] == "read" && names[1] == "write" && names[4] == "bash" && names[5] == "list");
 
     let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
     print(agent_tool_output_ok_flag(&read));
@@ -42,6 +42,10 @@ fn main() {
     let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
     print(agent_tool_output_ok_flag(&grep));
     print(contains(agent_tool_output_text(&grep), "note.txt:1:"));
+    let listed = agent_registry_call(&writing, "list", "{\"max_entries\":20}");
+    print(agent_tool_output_ok_flag(&listed));
+    print(contains(agent_tool_output_text(&listed), "note.txt"));
+    print(contains(agent_tool_output_text(&listed), "new.txt"));
     let bash = agent_registry_call(&writing, "bash", "{\"command\":\"echo standard-tool\"}");
     print(agent_tool_output_ok_flag(&bash));
     print(contains(agent_tool_output_text(&bash), "standard-tool"));

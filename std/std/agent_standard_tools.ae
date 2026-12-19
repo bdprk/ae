@@ -6,6 +6,7 @@
 
 use "./agent_tool_registry.ae";
 use "./agent_hooks.ae";
+use "./agent_file_tree.ae";
 use "./code_search.ae";
 use "./edit_patch.ae";
 use "./fs.ae";
@@ -210,6 +211,34 @@ struct CodingBashTool {
     max_output_bytes: i64,
 }
 
+struct CodingListTool {
+    root: string,
+    max_output_bytes: i64,
+}
+
+impl AgentTool for CodingListTool {
+    fn agent_tool_name(&self) -> string { return "list"; }
+    fn agent_tool_description(&self) -> string { return "Lists workspace files, honoring .gitignore."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"max_entries\":{\"type\":\"integer\"}}}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let raw = standard_tool_arg(&doc, "path");
+        var target = slice(self.root, 0, len(self.root));
+        if len(raw) > 0 {
+            let resolved = standard_tool_path(self.root, raw);
+            if !resolved.allowed { return "error: " + resolved.reason; }
+            target = slice(resolved.path, 0, len(resolved.path));
+        }
+        let max_entries = standard_tool_int(&doc, "max_entries", 200);
+        let tree = file_tree_scan(target, 8, max_entries);
+        if !tree.ok { return "error: " + tree.error; }
+        return agent_clip_output(tree.text, self.max_output_bytes);
+    }
+}
+
 impl AgentTool for CodingBashTool {
     fn agent_tool_name(&self) -> string { return "bash"; }
     fn agent_tool_description(&self) -> string { return "Runs a shell command with a timeout."; }
@@ -258,6 +287,10 @@ pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
         timeout_ms: config.bash_timeout_ms,
+        max_output_bytes: config.max_output_bytes,
+    } as dyn AgentTool);
+    let _list = agent_registry_add(&mut registry, CodingListTool {
+        root: slice(config.root, 0, len(config.root)),
         max_output_bytes: config.max_output_bytes,
     } as dyn AgentTool);
     return registry;
