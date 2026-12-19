@@ -38,6 +38,7 @@ ae run tests/run/<name>.ae
 | `provider_http.ae` | 真实 HTTP 流：状态、事件、token 统计 |
 | `provider_http_target.ae` | 显式请求路径 `provider_http_open_at` |
 | `provider_retry.ae` | 失败分类与 `Retry-After` |
+| `provider_protocol_parse.ae` | 协议名/别名解析 |
 | `provider_retry_policy.ae` | 重试决策状态机 |
 | `agent_runtime.ae` | 流累加器：文本、工具调用、usage |
 | `agent_runtime_protocols.ae` | 四协议的多轮消息构造 |
