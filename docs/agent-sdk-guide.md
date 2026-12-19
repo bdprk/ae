@@ -76,6 +76,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `prompt_template.ae` — Linear O(N) `{{var}}` prompt renderer and unresolved-placeholder checker.
 - `agent_prompt_pack.ae` — Sectioned system-prompt assembler with token estimation.
 - `agent_skills.ae` — `SKILL.md` frontmatter (`name`, `description`) and Markdown body parser.
+- `agent_skill_registry.ae` — Disk-backed skill discovery: recursive `SKILL.md` loading, duplicate suppression, name lookup, query selection and a budgeted prompt block.
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`; `tool_spec_to_schema_json` returns the bare parameter object used by `AgentTool::agent_tool_schema`.
 - `tool_args.ae` — Tool-call argument validation for the required-name and top-level type subset.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering, name-based dispatch and schema-checked calls through `tool_args.ae`.

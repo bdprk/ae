@@ -80,6 +80,7 @@ ae run tests/run/<name>.ae
 |---|---|
 | `agent_prompt_pack.ae` | 分段系统提示词与 token 估算 |
 | `agent_skills.ae` | `SKILL.md` frontmatter 与正文解析 |
+| `agent_skill_registry.ae` | 技能目录扫描、去重、检索与 prompt 渲染 |
 | `agent_config.ae` | 分层配置加载 |
 | `agent_hooks.ae` | 密钥脱敏与输出裁剪 |
 | `agent_markdown.ae` | 代码块提取 |

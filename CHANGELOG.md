@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_skill_registry.ae` adds disk-backed `SKILL.md` discovery:
+  recursive sorted loading with duplicate-name suppression, name lookup,
+  query selection across name/description/body, and a budgeted `Skills:`
+  prompt block.
 - `std/std/agent_executor.ae` adds provider-neutral tool follow-ups:
   `agent_executor_followup_anthropic`, `agent_executor_followup_gemini`,
   `agent_executor_followup_responses` and `agent_executor_followup`
