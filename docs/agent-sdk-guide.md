@@ -107,7 +107,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_toolbox.ae` — One-call complete 13-tool registry combining the standard tools with memory, plan, skills, TODO and read-only git inspection; `agent_toolbox_config_from_env` reads the path/approval/limit/checkpoint environment.
 - `agent_diff_apply.ae` — Deterministic 1-based line-range replacement and insertion, plus multi-hunk unified-diff application (`patch_apply_unified`) with exact context verification.
 - `code_search.ae` — `.gitignore`-aware repository code grep with `max_hits` cap, in literal and byte-oriented regex flavours (`code_search_repo`/`code_search_regex_repo`); the standard `grep` tool selects one with its optional `regex` argument.
-- `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
+- `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`); `agent_outline_tool.ae` exposes it as the `outline` AgentTool with workspace path policy and an output budget.
 - `agent_chunker.ae` — Line-aware overlapping code chunker for large-file indexing and RAG.
 - `agent_context_pack.ae` — Workspace search hits expanded to bounded context snippets with file/byte limits for prompt assembly (`context_pack_build`).
 - `agent_workspace.ae` — File content fingerprinting for optimistic concurrency checks between `read` and `edit`.
