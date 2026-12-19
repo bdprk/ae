@@ -590,7 +590,8 @@ fn main() {
             if line_text == "/status" {
                 print("SESSION messages=" + to_string(agent_session_count(&session))
                 + " turns=" + to_string(agent_session_turns(&session))
-                + " tokens=" + to_string(cost_total_tokens(&cost)));
+                + " tokens=" + to_string(cost_total_tokens(&cost))
+                + " model=" + slice(model, 0, len(model)));
                 continue;
             }
             if line_text == "/compact" {
