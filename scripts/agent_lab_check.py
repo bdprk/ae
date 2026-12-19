@@ -611,7 +611,7 @@ def main() -> int:
                 "AE_MAX_TURNS": "4",
                 "AE_CHAT": "1",
             },
-            input="/status\n/compact\ntell me more\n",
+            input="/clear\n/status\n/compact\ntell me more\n",
             capture_output=True,
             text=True,
             timeout=300,
@@ -620,6 +620,7 @@ def main() -> int:
         check("first done" in chat_run.stdout and "second done" in chat_run.stdout, "agent_cli -> chat answers", failures)
         check(any("tell me more" in request for request in OpenAIHandler.requests), "agent_cli -> chat prompt in request", failures)
         check("SESSION messages=" in chat_run.stdout, "agent_cli -> chat status command", failures)
+        check("SESSION_CLEARED" in chat_run.stdout, "agent_cli -> chat clear command", failures)
         check("SESSION_COMPACTED dropped=" in chat_run.stdout, "agent_cli -> chat compact command", failures)
         if "second done" not in chat_run.stdout or "SESSION messages=" not in chat_run.stdout:
             print(chat_run.stdout[-2000:])

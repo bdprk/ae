@@ -433,7 +433,14 @@ fn main() {
             if line_text == "/exit" || line_text == "/quit" { stop_chat = true; break; }
             if line_text == "/help" {
                 agent_cli_help();
-                print("  chat: /status, /compact, /approve <tool>, /exit");
+                print("  chat: /clear, /status, /compact, /approve <tool>, /exit");
+                continue;
+            }
+            if line_text == "/clear" {
+                messages = agent_messages_new();
+                context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
+                let _system_again = context_window_push(&mut context, "system", system, true);
+                print("SESSION_CLEARED");
                 continue;
             }
             if line_text == "/status" {
