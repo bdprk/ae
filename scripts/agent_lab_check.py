@@ -30,6 +30,7 @@ def free_port() -> int:
 
 class OpenAIHandler(BaseHTTPRequestHandler):
     script = []
+    statuses = []
     turn = 0
     requests = []
 
@@ -39,8 +40,17 @@ class OpenAIHandler(BaseHTTPRequestHandler):
         OpenAIHandler.requests.append(body)
         index = OpenAIHandler.turn
         OpenAIHandler.turn += 1
+        code = OpenAIHandler.statuses[min(index, len(OpenAIHandler.statuses) - 1)] if OpenAIHandler.statuses else 200
+        if code >= 400:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Retry-After", "1")
+            self.end_headers()
+            self.wfile.write(b'{"error":{"message":"retry me"}}')
+            self.wfile.flush()
+            return
         chunks = OpenAIHandler.script[min(index, len(OpenAIHandler.script) - 1)]
-        self.send_response(200)
+        self.send_response(code)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         for chunk in chunks:
@@ -52,8 +62,9 @@ class OpenAIHandler(BaseHTTPRequestHandler):
         pass
 
 
-def start_server(script):
+def start_server(script, statuses=None):
     OpenAIHandler.script = script
+    OpenAIHandler.statuses = statuses or []
     OpenAIHandler.turn = 0
     OpenAIHandler.requests = []
     port = free_port()
@@ -743,6 +754,40 @@ def main() -> int:
         if "AGENT_FAILED stopped: max_turns" not in budget_run.stdout:
             print(budget_run.stdout[-2000:])
             print(budget_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "placeholder"}}]}],
+            [{"choices": [{"delta": {"content": "retried answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}}],
+        ],
+        statuses=[500, 200],
+    )
+    try:
+        retry_run = subprocess.run(
+            [ae, "run", "--", "retry please"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_RETRY_MAX": "2",
+                "AE_RETRY_BASE_MS": "10",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("retried answer" in retry_run.stdout, "agent_cli -> retry recovers", failures)
+        check("AGENT_DONE" in retry_run.stdout, "agent_cli -> retry completes", failures)
+        check(len(OpenAIHandler.requests) == 2, "agent_cli -> retry request count", failures)
+        if "AGENT_DONE" not in retry_run.stdout:
+            print(retry_run.stdout[-2000:])
+            print(retry_run.stderr[-2000:])
     finally:
         server.shutdown()
 
