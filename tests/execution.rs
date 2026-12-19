@@ -11526,8 +11526,8 @@ fn place_borrow_arguments_match_across_backends() {
     }
 }
 
-/// P2.4: a mutable place borrow (`&mut h.item`) writes through the owner's
-/// storage and leaves the owner usable after the call.
+/// P2.4: a mutable place borrow (`&mut h.item`, `&mut items[0]`) writes
+/// through the owner's storage and leaves the owner usable after the call.
 #[test]
 fn mutable_field_borrow_matches_across_backends() {
     fn lines(bytes: &[u8]) -> String {
