@@ -398,6 +398,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `trace_span_to_json` now uses `json_quote`, so tabs, carriage returns,
+  control bytes and Unicode in span names/details round-trip as valid JSON.
 - `summary_clip_line` now truncates on a UTF-8 boundary and returns an empty
   string when a budget cannot hold the `...` marker.
 - `agent_clip_output` no longer cuts inside a multi-byte UTF-8 sequence; a
