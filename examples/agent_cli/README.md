@@ -34,6 +34,7 @@ AE_DRY_RUN=1 ae run
 | `AE_TARGET` | 空 | 覆盖请求路径（网关需要显式 `/v1/chat/completions` 时使用） |
 | `AE_WORKSPACE` | `.` | 工具的工作区根目录，相对路径按当前目录解析为绝对路径 |
 | `AE_APPROVE` | `0` | `1` 放开 write/edit/patch/bash/undo；`0` 时这些工具返回 `approval required` |
+| `AE_INTERACTIVE` | `0` | `1` 时对 `ask` 决策在 stdin 上询问 `approve <tool>? [y/N]`，回答 `y` 后为该工具写入 allow 规则 |
 | `AE_APPROVALS` | `.ae-agent/approvals.json` | 审批规则文件；存在时优先于 `AE_APPROVE` |
 | `AE_STATE_DIR` | `.ae-agent` | 会话、记忆、计划、技能、检查点与审批的默认目录 |
 | `AE_SESSION` | `.ae-agent/session.jsonl` | JSONL 会话文件 |
@@ -68,7 +69,7 @@ AE_DRY_RUN=1 ae run
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
 - **MCP 扩展**：设置 `AE_MCP_COMMAND` 后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
-- **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则。
+- **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **上下文**：`context_window_*` 跟踪预算；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
