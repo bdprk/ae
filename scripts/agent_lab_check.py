@@ -33,11 +33,13 @@ class OpenAIHandler(BaseHTTPRequestHandler):
     statuses = []
     turn = 0
     requests = []
+    auth_headers = []
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8", "replace")
         OpenAIHandler.requests.append(body)
+        OpenAIHandler.auth_headers.append(self.headers.get("Authorization", ""))
         index = OpenAIHandler.turn
         OpenAIHandler.turn += 1
         code = OpenAIHandler.statuses[min(index, len(OpenAIHandler.statuses) - 1)] if OpenAIHandler.statuses else 200
@@ -67,6 +69,7 @@ def start_server(script, statuses=None):
     OpenAIHandler.statuses = statuses or []
     OpenAIHandler.turn = 0
     OpenAIHandler.requests = []
+    OpenAIHandler.auth_headers = []
     port = free_port()
     server = ThreadingHTTPServer(("127.0.0.1", port), OpenAIHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -425,6 +428,48 @@ def main() -> int:
         if "AGENT_DONE" not in completed.stdout or "TOOL read -> cli body" not in completed.stdout:
             print(completed.stdout[-2000:])
             print(completed.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "oauth answer"}}]}],
+        ]
+    )
+    try:
+        oauth_store = cli / "oauth.json"
+        oauth_store.write_text(
+            '{"access_token":"oauth-lab-token","refresh_token":"r",'
+            '"token_type":"Bearer","scope":"","expires_in":3600,'
+            '"expires_at_ms":9999999999999,"error":""}\n',
+            encoding="utf-8",
+        )
+        oauth_run = subprocess.run(
+            [ae, "run", "--", "oauth check"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "",
+                "AE_OAUTH_STORE": str(oauth_store),
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_OAUTH status=1" in oauth_run.stdout, "agent_cli -> OAuth store loaded", failures)
+        check("oauth answer" in oauth_run.stdout, "agent_cli -> OAuth request completed", failures)
+        check(
+            any(header == "Bearer oauth-lab-token" for header in OpenAIHandler.auth_headers),
+            "agent_cli -> OAuth bearer header",
+            failures,
+        )
+        if "oauth answer" not in oauth_run.stdout:
+            print(oauth_run.stdout[-2000:])
+            print(oauth_run.stderr[-2000:])
     finally:
         server.shutdown()
 

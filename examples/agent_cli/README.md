@@ -15,7 +15,7 @@ export AE_APPROVE=1
 ae run -- "read note.txt and summarize it"
 ```
 
-不设置 `AE_API_KEY` 时不能运行模型；先用 dry run 检查工具与配置：
+不设置 `AE_API_KEY` 或 `AE_OAUTH_STORE` 时不能运行模型；先用 dry run 检查工具与配置：
 
 ```sh
 AE_DRY_RUN=1 ae run
@@ -27,7 +27,13 @@ AE_DRY_RUN=1 ae run
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
-| `AE_API_KEY` | 空（必填） | Provider API key |
+| `AE_API_KEY` | 空（必填） | Provider API key；设置 `AE_OAUTH_STORE` 时可省略 |
+| `AE_OAUTH_STORE` | 空 | OAuth token JSON 文件；存在时优先用其 access token，并在每次请求前按过期窗口刷新 |
+| `AE_OAUTH_TOKEN_ENDPOINT` | 空 | OAuth 刷新端点 |
+| `AE_OAUTH_CLIENT_ID` | 空 | OAuth client id |
+| `AE_OAUTH_SCOPE` | 空 | 刷新请求的 scope |
+| `AE_OAUTH_SKEW_MS` | `60000` | 提前刷新的时间窗口 |
+| `AE_OAUTH_TIMEOUT_MS` | `30000` | 刷新请求超时 |
 | `AE_BASE_URL` | `https://api.openai.com` | 端点；可带路径前缀，例如 `https://gateway/v1` |
 | `AE_MODEL` | `gpt-4.1-mini` | 模型名 |
 | `AE_PROVIDER` | `openai-chat` | `openai-chat` / `openai-responses` / `anthropic` / `gemini` |
@@ -85,6 +91,7 @@ AE_DRY_RUN=1 ae run
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
 - **MCP 扩展**：设置 `AE_MCP_COMMAND`（stdio）或 `AE_MCP_URL`（Streamable HTTP）后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
+- **OAuth**：`AE_OAUTH_STORE` 指向 `oauth_store_save` 写出的 token 文件时，CLI 用 `agent_auth_load` 载入；有效 token 直接以 Bearer 发送，进入 `AE_OAUTH_SKEW_MS` 窗口时通过 `AE_OAUTH_TOKEN_ENDPOINT` 刷新并原子写回，每个模型回合前复查一次。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/compact`、`/approve <tool>` 与 `/exit`；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
@@ -95,5 +102,5 @@ AE_DRY_RUN=1 ae run
 ## 已知边界
 
 - 没有全屏 transcript TUI；`AE_TUI` 只提供 raw-mode 行编辑，任务输出仍按行滚动。CI 用管道输入验证这套逻辑，真实控制台的 ANSI/VT 交互未纳入自动门禁。
-- 重试覆盖 HTTP 失败重开与 `Retry-After` 退避；语义层重试和 OAuth 自动刷新调度未接入 CLI。
+- 重试覆盖 HTTP 失败重开与 `Retry-After` 退避；语义层重试未接入 CLI，OAuth 刷新在每次模型请求前按过期窗口执行，后台定时刷新未接入。
 - `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；非交互模式下 `ask` 按拒绝处理。
