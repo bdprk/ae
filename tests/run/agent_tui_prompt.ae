@@ -24,6 +24,9 @@ fn main() {
     let rendered = tui_prompt_render(&editor, 20);
     print(contains(rendered, "> "));
     print(contains(rendered, "hie"));
+    print(tui_prompt_apply(&mut editor, esc() + "[D") == "edit");
+    print(tui_prompt_apply(&mut editor, "X") == "edit");
+    print(term_editor_text(&editor) == "hiXe");
     print(tui_prompt_apply(&mut editor, "\r") == "submit");
     print(tui_prompt_apply(&mut editor, esc()) == "cancel");
     print(tui_prompt_apply(&mut editor, ctrl_c()) == "cancel");
