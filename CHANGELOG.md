@@ -5,6 +5,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_standard_tools.ae` adds `coding_tool_config_set_checkpoint`:
+  write, edit and patch capture each file's original state once before the
+  first modification, and the new `undo` tool reports, restores or discards the
+  checkpoint; `agent_toolbox.ae` adds `agent_toolbox_config_set_checkpoint`
+  and reads `AE_CHECKPOINT`, raising the standard registry to eight tools and
+  the toolbox registry to thirteen.
 - `std/std/agent_standard_tools.ae` adds a `patch` tool that applies a unified
   diff to a workspace file through `patch_apply_unified` with exact context
   checking, workspace path policy, approval gating and atomic write-back; the

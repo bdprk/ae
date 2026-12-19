@@ -115,8 +115,8 @@ ae run tests/run/<name>.ae
 | `agent_diff_apply_unified.ae` | 多 hunk 统一 diff 应用与上下文校验 |
 | `agent_workspace.ae` | 文件指纹与并发一致性 |
 | `agent_file_tree.ae` | `.gitignore` 感知的工作区文件列表 |
-| `agent_standard_tools.ae` | 标准 read/write/edit/grep/bash 注册表 |
-| `agent_toolbox.ae` | 标准工具 + memory/plan/skills/todo/git 的完整 11 工具注册表 |
+| `agent_standard_tools.ae` | 标准 read/write/edit/patch/grep/bash/list/undo 注册表与检查点回滚 |
+| `agent_toolbox.ae` | 标准工具 + memory/plan/skills/todo/git 的完整 13 工具注册表 |
 | `agent_checkpoint.ae` | 文件检查点：首次捕获、恢复与丢弃 |
 | `agent_diagnostics.ae` | 编译器诊断解析 |
 | `agent_diagnostics_json.ae` | `ae check --json` 结构化诊断与错误码查询 |
