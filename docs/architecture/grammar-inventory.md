@@ -221,7 +221,7 @@ shape, and none can be shadowed or redefined:
 | Group | Names (arity/shape) | Witness |
 |---|---|---|
 | lengths | `len(e)` (string/view/vec/map/array; tokens cursor rejected) | `exec#len_reports_array_lengths_and_string_sizes` |
-| string ops | `read_file(w)`, `write_file(w, c)`, `bytes(w)`, `contains(w, p)`, `starts_with(w, p)`, `ends_with(w, p)`, `slice(w, i, j)`, `split(w, sep)`, `trim(w)`, `find(w, p)`→IntResult, `count_lines_with(w, p)`, `lines(w)`, `join(strvec-var, sep)`, `utf8_len(w)`, `utf8_prefix(w, n)` | `exec#contains_and_slice_cover_text_processing`, `exec#fused_split_and_lines_keep_their_edge_cases`, `exec#utf8_length_and_prefix_count_characters_not_bytes`, `examples/split_arena.ae:13` |
+| string ops | `read_file(w)`, `write_file(w, c)`, `write_stdout(w)`, `write_stderr(w)`, `bytes(w)`, `contains(w, p)`, `starts_with(w, p)`, `ends_with(w, p)`, `slice(w, i, j)`, `split(w, sep)`, `trim(w)`, `find(w, p)`→IntResult, `count_lines_with(w, p)`, `lines(w)`, `join(strvec-var, sep)`, `utf8_len(w)`, `utf8_prefix(w, n)` | `exec#contains_and_slice_cover_text_processing`, `exec#fused_split_and_lines_keep_their_edge_cases`, `exec#utf8_length_and_prefix_count_characters_not_bytes`, `examples/split_arena.ae:13` |
 | views | `slice_view(base, i, j)` → StrView (base = string var or struct-var field; borrows base) | `tests/run/slice_view.ae`; `exec#slice_views_are_zero_copy_and_borrow_tracked` |
 | cursors | `tokenize(base, sep)` → Tokens (same base rule) | `examples/tokens.ae` |
 | vectors | `strvec_new()`, `f64vec_new()` | `exec#string_vectors_start_empty_and_copy_borrowed_elements`; `examples/float_stats.ae` |

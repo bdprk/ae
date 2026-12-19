@@ -5,6 +5,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `write_stdout(text)` and `write_stderr(text)` are new builtins: they write
+  the text byte for byte without a trailing newline and return the byte count.
+  The legacy and pure C backends and the interpreter implement the same
+  contract, giving streaming output and terminal control sequences a native
+  sink that `print` cannot express. `std/std/io/writer.ae` adds the
+  `RawStdout`/`RawStderr` sinks and `std/std/io.ae` adds `write_raw`/`write_err`
+  wrappers over the builtins.
 - `std/std/agent_runtime.ae` adds `agent_events_text`: joins the text deltas
   in one `ProviderEvent` batch in stream order so a caller can render
   incremental model output as it arrives.
