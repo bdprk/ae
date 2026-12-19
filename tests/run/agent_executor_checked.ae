@@ -1,0 +1,39 @@
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/fs.ae";
+
+struct CheckedTool {}
+impl AgentTool for CheckedTool {
+    fn agent_tool_name(&self) -> string { return "checked"; }
+    fn agent_tool_description(&self) -> string { return "Checked"; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"string\"}},\"required\":[\"x\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string { return "ok:" + arg; }
+}
+
+fn main() {
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, CheckedTool {} as dyn AgentTool));
+    var calls: Vec[AgentToolCall] = vec[];
+    push(calls, AgentToolCall { id: "1", name: "checked", arguments: "{\"x\":\"hi\"}" });
+    push(calls, AgentToolCall { id: "2", name: "checked", arguments: "{}" });
+    let results = agent_executor_run_checked(&registry, &calls);
+    print(len(results) == 2);
+    print(contains(results[0], "ok:"));
+    print(contains(results[1], "missing required argument: x"));
+
+    let dir = ".ae-executor-checked-" + to_string(now_ms());
+    let _mk = mkdir(dir);
+    let path = child(dir, "session.jsonl");
+    var session = agent_session_open(path, "checked", "m", 1024);
+    let session_results = agent_executor_run_session_checked(&registry, &calls, &mut session);
+    print(len(session_results) == 2);
+    print(agent_session_count(&session) == 2);
+    print(!agent_session_last_tool_ok(&session));
+    let _r = remove(path);
+    let _rd = rmdir(dir);
+    print("AGENT_EXECUTOR_CHECKED_OK");
+}

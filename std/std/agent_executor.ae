@@ -53,6 +53,45 @@ session: &mut AgentSession
     return results;
 }
 
+/// Dispatch every call after validating its arguments against the tool schema.
+#[stable]
+pub fn agent_executor_run_checked(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string] {
+    var results: Vec[string] = vec[];
+    var i = 0;
+    while i < len(calls) {
+        let name = agent_tool_call_name(&calls[i]);
+        let arg_text = agent_tool_call_arguments(&calls[i]);
+        let output = agent_registry_call_checked(registry, name, arg_text);
+        push(results, agent_tool_output_text(&output));
+        i = i + 1;
+    }
+    return results;
+}
+
+/// Schema-checked variant of `agent_executor_run_session`.
+#[stable]
+pub fn agent_executor_run_session_checked(
+registry: &AgentToolRegistry,
+calls: &Vec[AgentToolCall],
+session: &mut AgentSession
+) -> Vec[string] {
+    var results: Vec[string] = vec[];
+    var i = 0;
+    while i < len(calls) {
+        let name = agent_tool_call_name(&calls[i]);
+        let arg_text = agent_tool_call_arguments(&calls[i]);
+        let output = agent_registry_call_checked(registry, name, arg_text);
+        let ok = agent_tool_output_ok_flag(&output);
+        let text = agent_tool_output_text(&output);
+        let name_copy = slice(name, 0, len(name));
+        let text_copy = slice(text, 0, len(text));
+        let _seq = agent_session_append_tool(session, name_copy, ok, text_copy);
+        push(results, text);
+        i = i + 1;
+    }
+    return results;
+}
+
 /// Run accumulated calls and append the OpenAI assistant tool-call message
 /// plus tool result messages to `messages`. Returns the appended message count
 /// or `-1` on mismatch.
