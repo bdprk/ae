@@ -1,0 +1,37 @@
+use "std/std/agent_context_pack.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-context-pack-" + to_string(now_ms());
+    let _mk = mkdir(root);
+    let a = child(root, "a.ae");
+    let b = child(root, "b.ae");
+    let c = child(root, "c.ae");
+    let _w1 = write_text(a, "line1\nline2\nlet needle = 1;\nline4\nline5\nline6\nline7\n");
+    let _w2 = write_text(b, "one\ntwo\nneedle here\nfour\n");
+    let _w3 = write_text(c, "unrelated\ncontent\n");
+
+    let pack = context_pack_build(root, "needle", 10, 1000);
+    print(pack.ok);
+    print(pack.files == 2);
+    print(contains(pack.text, "a.ae:1-7"));
+    print(contains(pack.text, "let needle = 1;"));
+    print(contains(pack.text, "b.ae:1-4"));
+    print(!contains(pack.text, "c.ae"));
+
+    let limited = context_pack_build(root, "needle", 1, 1000);
+    print(limited.files == 1);
+    print(!contains(limited.text, "b.ae"));
+
+    let tiny = context_pack_build(root, "needle", 10, 10);
+    print(tiny.ok);
+    print(tiny.files == 0);
+    let empty = context_pack_build(root, "", 10, 1000);
+    print(!empty.ok);
+
+    let _r1 = remove(a);
+    let _r2 = remove(b);
+    let _r3 = remove(c);
+    let _rd = rmdir(root);
+    print("AGENT_CONTEXT_PACK_OK");
+}
