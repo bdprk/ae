@@ -23,6 +23,7 @@ ae run tests/run/<name>.ae
 | `agent_approval.ae` | allow/deny/ask 规则与优先级 |
 | `agent_approval_store.ae` | 审批规则 JSON 持久化与恢复 |
 | `agent_executor.ae` | 批量执行工具并写入会话 |
+| `agent_executor_checked.ae` | schema 校验后的批量执行与会话写入 |
 | `agent_executor_protocols.ae` | 四协议工具回合回填与统一分派 |
 | `agent_session.ae` | 会话打开、追加、恢复、摘要 |
 | `agent_session_context.ae` | 会话回放到上下文窗口 |

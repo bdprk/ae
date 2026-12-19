@@ -175,6 +175,8 @@ agent_user_message_for(protocol: ProviderProtocol, content: &string) -> string
 ```ae
 agent_executor_run(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string]
 agent_executor_run_session(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
+agent_executor_run_checked(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string]
+agent_executor_run_session_checked(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
 agent_executor_followup_openai(messages: &mut AgentMessageList, acc: &AgentAccumulator, registry: &AgentToolRegistry, session: &mut AgentSession) -> i64
 agent_executor_followup_anthropic(messages, acc, registry, session) -> i64
 agent_executor_followup_gemini(messages, acc, registry, session) -> i64

@@ -84,7 +84,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`; `tool_spec_to_schema_json` returns the bare parameter object used by `AgentTool::agent_tool_schema`, with `json_quote` escaping for names/descriptions.
 - `tool_args.ae` — Tool-call argument validation for required names, top-level and nested property types, array item types and enum membership; also unwraps OpenAI `function.parameters`/MCP `inputSchema` envelopes.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering, name-based dispatch and schema-checked calls through `tool_args.ae`.
-- `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends follow-up messages for OpenAI Chat, OpenAI Responses, Anthropic and Gemini (`agent_executor_followup` dispatches by `ProviderProtocol`).
+- `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends follow-up messages for OpenAI Chat, OpenAI Responses, Anthropic and Gemini (`agent_executor_followup` dispatches by `ProviderProtocol`); schema-checked `agent_executor_run_checked` variants are available.
 - `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.
 
 ### Code Reading, Editing & Navigation
