@@ -45,7 +45,7 @@ internal errors, missing tools, or performance regressions.
 - Text: `split`/`join`/`lines`/`slice`/`find`/`trim`/`replace`/`repeat`/
   `contains`/`starts_with`/`ends_with`, UTF-8 helpers.
 - Console: `print` plus the raw byte sinks `write_stdout`/`write_stderr`
-  (no trailing newline, byte-count result); `read_stdin`/`read_line` cover
+  (no trailing newline, byte-count result); `read_stdin`/`read_stdin_line` cover
   whole-input and prompt-loop input.
 - Data: `Vec[T]`, `Map[K,V]`, JSON path queries, parsing/formatting.
 - Hosted services: TCP (listen/connect/accept/read/write/timeouts), UDP,

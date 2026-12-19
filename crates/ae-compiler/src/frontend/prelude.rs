@@ -136,7 +136,7 @@ pub(super) const RESERVED: &[&str] = &[
     "try_append_file",
     "exit",
     "read_stdin",
-    "read_line",
+    "read_stdin_line",
     "cwd",
     "json_get",
     "json_int",

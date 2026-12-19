@@ -32,13 +32,13 @@ impl<'a> Parser<'a> {
                     let ty = Type::Vector(self.tables.ctx.intern_vector_elem(Type::String));
                     Ok((Expr::Args(line, column), ty))
                 }
-                "read_stdin" | "read_line" | "cwd" => {
+                "read_stdin" | "read_stdin_line" | "cwd" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     let ty = self.prelude_type("ReadResult");
                     self.seek_scalar_offset(expression.range.end);
                     let built = if name == "read_stdin" {
                         Expr::ReadStdin(ty, line, column)
-                    } else if name == "read_line" {
+                    } else if name == "read_stdin_line" {
                         Expr::ReadLine(ty, line, column)
                     } else {
                         Expr::Cwd(ty, line, column)

@@ -89,6 +89,7 @@ impl LspServer {
             ("print", 3, "fn print(val: any)"),
             ("write_stdout", 3, "fn write_stdout(text: string) -> i64"),
             ("write_stderr", 3, "fn write_stderr(text: string) -> i64"),
+            ("read_stdin_line", 3, "fn read_stdin_line() -> ReadResult"),
             ("len", 3, "fn len(val: any) -> i64"),
             ("push", 3, "fn push(v: &mut vec, val: any)"),
             ("pop", 3, "fn pop(v: &mut vec) -> any"),

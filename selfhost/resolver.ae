@@ -350,7 +350,7 @@ fn is_builtin_name(name: &string) -> bool {
     if name == "try_remove_file" || name == "try_create_dir" || name == "try_remove_dir" || name == "try_write_file" || name == "read_file_bytes" || name == "try_read_file_bytes" { return true; }
     if name == "strvec_new" || name == "istrmap_new" || name == "strmap_new" || name == "imap_new" || name == "f64map_new" || name == "imapf_new" { return true; }
     if name == "BoolResult" || name == "FloatResult" || name == "count_lines_with" || name == "term_cols" || name == "term_rows" || name == "loop" { return true; }
-    if name == "StatusResult" || name == "try_copy_file" || name == "try_file_info" || name == "read_stdin" || name == "read_line" || name == "run_command" || name == "now_s" { return true; }
+    if name == "StatusResult" || name == "try_copy_file" || name == "try_file_info" || name == "read_stdin" || name == "read_stdin_line" || name == "run_command" || name == "now_s" { return true; }
     if name == "json_get" || name == "json_int" || name == "json_bool" || name == "json_len" || name == "json_has" || name == "f64vec_new" { return true; }
     if len(name) == 1 && contains("ABCDEFGHIJKLMNOPQRSTUVWXYZ", name) { return true; }
     if name == "sqrt" || name == "abs" || name == "floor" || name == "ceil" || name == "round" { return true; }

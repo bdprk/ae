@@ -542,7 +542,7 @@ pub(super) fn expr_intrinsic(
             ],
         ),
         Expr::ReadStdin(..) => ("read_stdin", vec![]),
-        Expr::ReadLine(..) => ("read_line", vec![]),
+        Expr::ReadLine(..) => ("read_stdin_line", vec![]),
         Expr::Cwd(..) => ("cwd", vec![]),
         Expr::StrVecNew(..) => ("strvec_new", vec![]),
         Expr::F64VecNew(..) => ("f64vec_new", vec![]),

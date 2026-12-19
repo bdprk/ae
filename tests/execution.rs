@@ -4398,19 +4398,19 @@ fn standard_input_arrives_as_bytes_without_newline_translation() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\nfalse\n");
 }
 #[test]
-fn read_line_returns_lines_without_terminators() {
+fn read_stdin_line_returns_lines_without_terminators() {
     let source = r#"fn main() {
-    let first = read_line();
+    let first = read_stdin_line();
     match first {
         ReadResult::Ok(text) => { print("1:" + text); }
         ReadResult::Err(reason) => { print("1-err:" + reason); }
     }
-    let second = read_line();
+    let second = read_stdin_line();
     match second {
         ReadResult::Ok(text) => { print("2:" + text); }
         ReadResult::Err(reason) => { print("2-err:" + reason); }
     }
-    let third = read_line();
+    let third = read_stdin_line();
     match third {
         ReadResult::Ok(text) => { print("3:" + text); }
         ReadResult::Err(reason) => { print("3-err:" + reason); }

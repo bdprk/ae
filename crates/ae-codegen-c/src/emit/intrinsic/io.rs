@@ -211,7 +211,7 @@ pub(super) fn emit(
                 }),
             }
         }
-        "read_line" => {
+        "read_stdin_line" => {
             let dest_ty = types.infer_place_ty(body, destination);
             match dest_ty {
                 Some(TyKind::Enum(_, eid)) => {
@@ -224,7 +224,7 @@ pub(super) fn emit(
                     );
                     let _ = writeln!(
                         out,
-                        "    {{ ae_read_result _read = ae_try_read_line_value();\n      if (_read.status == 0) {{ {dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
+                        "    {{ ae_read_result _read = ae_try_read_stdin_line_value();\n      if (_read.status == 0) {{ {dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
                     );
                     for release in string_temp_releases(body, args) {
                         let _ = writeln!(out, "    {release};");
@@ -238,7 +238,7 @@ pub(super) fn emit(
                 }
                 other => Err(CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
-                    detail: format!("read_line into {other:?} is not supported yet"),
+                    detail: format!("read_stdin_line into {other:?} is not supported yet"),
                 }),
             }
         }
