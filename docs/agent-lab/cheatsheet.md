@@ -183,6 +183,15 @@ memory_compact(path: &string) -> bool
 memory_clear(path: &string) -> bool
 ```
 
+## 诊断
+
+```ae
+diag_parse_ae_line(line: &string) -> DiagnosticItem
+diag_extract_all(stderr_text: &string) -> Vec[DiagnosticItem]
+diag_parse_json(text: &string) -> Vec[DiagnosticItem]
+diag_has_code(items: &Vec[DiagnosticItem], code: &string) -> bool
+```
+
 ## 检查点
 
 ```ae

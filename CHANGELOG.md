@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_diagnostics.ae` adds `diag_parse_json` for the `ae check --json`
+  array (`file`, `line`, `column`, `message`, `code`) and `diag_has_code`.
+  `DiagnosticItem` now carries the stable error code.
 - `std/std/agent_skill_registry.ae` adds disk-backed `SKILL.md` discovery:
   recursive sorted loading with duplicate-name suppression, name lookup,
   query selection across name/description/body, and a budgeted `Skills:`
