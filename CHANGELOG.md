@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_diff_apply.ae` adds `patch_apply_unified`: multi-hunk unified
+  diff application with exact context/removal verification, insertion hunks,
+  bounds/count checks and original content preserved on error.
 - `std/std/agent_runtime.ae` adds `agent_request_from_list` and
   `agent_user_message_for`, protocol-selected wrappers over the OpenAI Chat,
   OpenAI Responses, Anthropic and Gemini request/user builders.
