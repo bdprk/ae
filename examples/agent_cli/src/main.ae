@@ -21,6 +21,11 @@ use "std/std/agent_tool_registry.ae";
 use "std/std/agent_toolbox.ae";
 use "std/std/agent_check_tool.ae";
 use "std/std/agent_outline_tool.ae";
+use "std/std/agent_tui_prompt.ae";
+use "std/std/term_editor.ae";
+use "std/std/term_input.ae";
+use "std/std/term_ansi.ae";
+use "std/std/term_event.ae";
 use "std/std/agent_approval.ae";
 use "std/std/agent_executor.ae";
 use "std/std/agent_session.ae";
@@ -99,6 +104,41 @@ fn agent_cli_help() {
     print("  AE_CHAT=1 keeps reading one task per stdin line after each run");
 }
 
+fn agent_cli_read_line(tui: bool) -> ReadResult {
+    if !tui {
+        let _prompt_write = write_stdout("> ");
+        return read_stdin_line();
+    }
+    let _guard = term_raw_enter();
+    var editor = term_editor_new("");
+    var width = term_cols();
+    let terminal = width > 0;
+    if width < 20 { width = 80; }
+    var key_stream = term_key_stream_new();
+    while true {
+        let raw = term_key(200);
+        if len(raw) == 0 && !terminal { return ReadResult::Err("end of input"); }
+        let events = term_key_stream_feed(&mut key_stream, raw);
+        var event_index = 0;
+        while event_index < len(events) {
+            let action = tui_prompt_event(&mut editor, &events[event_index]);
+            if action == "submit" {
+                let _newline = write_stdout("\n");
+                return ReadResult::Ok(term_editor_text(&editor));
+            }
+            if action == "cancel" {
+                let _newline = write_stdout("^C\n");
+                return ReadResult::Err("cancelled");
+            }
+            event_index = event_index + 1;
+        }
+        let current_width = term_cols();
+        if current_width >= 20 { width = current_width; }
+        let _frame = write_stdout("\r" + ansi_clear_line() + tui_prompt_render(&editor, width));
+    }
+    return ReadResult::Err("cancelled");
+}
+
 fn main() {
     var workspace = env_or("AE_WORKSPACE", ".");
     if !is_absolute(workspace) {
@@ -120,6 +160,7 @@ fn main() {
     let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
     let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
     let chat = parse_bool_or(env_or("AE_CHAT", "0"), false);
+    let tui = parse_bool_or(env_or("AE_TUI", "0"), false);
     let early_argv = program_args();
     if len(early_argv) >= 2 {
         let early_flag = slice(early_argv[1], 0, len(early_argv[1]));
@@ -246,7 +287,7 @@ fn main() {
     if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
     if len(prompt) == 0 {
         if chat {
-            match read_stdin_line() {
+            match agent_cli_read_line(tui) {
                 ReadResult::Ok(text) => { prompt = trim("" + text); }
                 ReadResult::Err(_) => {}
             }
@@ -459,8 +500,7 @@ fn main() {
         var stop_chat = false;
         var next_prompt = "";
         while true {
-            let _prompt_write = write_stdout("> ");
-            let next_line = read_stdin_line();
+            let next_line = agent_cli_read_line(tui);
             var line_text = "";
             match next_line {
                 ReadResult::Ok(line) => { line_text = trim("" + line); }
