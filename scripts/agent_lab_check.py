@@ -908,6 +908,38 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "tui single answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}],
+        ]
+    )
+    try:
+        tui_single = subprocess.run(
+            [ae, "run"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "1",
+                "AE_TUI": "1",
+            },
+            input="hello\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("tui single answer" in tui_single.stdout, "agent_cli -> TUI first task", failures)
+        check(tui_single.returncode == 0, "agent_cli -> TUI first task exit", failures)
+        if "tui single answer" not in tui_single.stdout:
+            print(tui_single.stdout[-2000:])
+            print(tui_single.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
