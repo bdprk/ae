@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- Local `var` struct bindings can now be reassigned from another owned
+  struct (the source moves), a struct literal, or a call returning a struct;
+  use-after-move of the source is still rejected.
 - Local `var` vector bindings can now be reassigned from another owned
   vector (the source moves), a vector literal, or a call returning a vector;
   use-after-move of the source is still rejected.
