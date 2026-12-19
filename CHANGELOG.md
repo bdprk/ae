@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `to_string` now accepts `bool`, returning `"true"`/`"false"` on the
+  legacy, pure-MIR and interpreter backends.
 - `std/std/tool_policy.ae` now blocks `format`/`del /f /s`/`rd /s /q`/`shutdown`
   and asks for confirmation on `git reset --hard`, `git clean`, `chmod -R 777`
   and curl/wget piped into a shell.

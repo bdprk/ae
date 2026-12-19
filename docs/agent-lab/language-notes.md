@@ -31,18 +31,14 @@ print(result);              // 报错：use of moved place
 
 `push` 把元素移入容器。需要继续使用同一值时，先完成其他调用，再 `push`；或者 `push(results, slice(result, 0, len(result)))` 显式复制。
 
-## `to_string` 不接受 `bool`
+## `to_string` 接受 `bool`
 
 ```ae
-print(to_string(true));   // 报错：to_string expects an i64, f64, string or string view
+print(to_string(true));   // true
+print(to_string(false));  // false
 ```
 
-用 `std/core/fmt.ae` 的 `bool_text`：
-
-```ae
-use "std/core/fmt.ae";
-print(bool_text(true));
-```
+整数、浮点、字符串、字符串视图与 `bool` 都可直接转换；`std/core/fmt.ae` 的 `bool_text` 仍可用于显式表达布尔格式化意图。
 
 ## `if` 不能作为表达式
 
