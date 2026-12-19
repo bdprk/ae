@@ -382,6 +382,40 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    (cli / "restore.txt").write_text("orig", encoding="utf-8")
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_edit", "function": {"name": "write", "arguments": "{\"path\":\"restore.txt\",\"content\":\"changed\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_undo", "function": {"name": "undo", "arguments": "{\"action\":\"restore\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "undo done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 30, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        undo_run = subprocess.run(
+            [ae, "run", "--", "change then undo"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_APPROVE": "1",
+                "AE_MAX_TURNS": "4",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL undo -> ok: restored=1" in undo_run.stdout, "agent_cli -> undo tool", failures)
+        check((cli / "restore.txt").read_text(encoding="utf-8") == "orig", "agent_cli -> undo restores content", failures)
+        if "TOOL undo -> ok: restored=1" not in undo_run.stdout:
+            print(undo_run.stdout[-2000:])
+            print(undo_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
