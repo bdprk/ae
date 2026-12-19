@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_executor.ae` adds provider-neutral tool follow-ups:
+  `agent_executor_followup_anthropic`, `agent_executor_followup_gemini`,
+  `agent_executor_followup_responses` and `agent_executor_followup`
+  dispatching by `ProviderProtocol`, all recording results in the session.
 - `std/std/tool_policy.ae` adds `policy_resolve_write_path` and
   `policy_check_read_path`: lexical `..` segment checks, root-boundary checks
   (so `/workspace_evil` cannot pass as `/workspace`), workspace-relative

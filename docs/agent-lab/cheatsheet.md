@@ -123,6 +123,10 @@ agent_responses_request_from_list(model, system, list, max_tokens, tools_json) -
 agent_executor_run(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string]
 agent_executor_run_session(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
 agent_executor_followup_openai(messages: &mut AgentMessageList, acc: &AgentAccumulator, registry: &AgentToolRegistry, session: &mut AgentSession) -> i64
+agent_executor_followup_anthropic(messages, acc, registry, session) -> i64
+agent_executor_followup_gemini(messages, acc, registry, session) -> i64
+agent_executor_followup_responses(messages, acc, registry, session) -> i64
+agent_executor_followup(protocol: ProviderProtocol, messages, acc, registry, session) -> i64
 agent_executor_results_json(results: &Vec[string]) -> string
 ```
 
