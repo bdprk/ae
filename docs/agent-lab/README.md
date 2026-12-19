@@ -343,6 +343,13 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 | 工具执行 | `std/std/agent_executor.ae` | `agent_executor_followup` | 03 |
 | 会话 | `std/std/agent_session.ae` | `agent_session_*` | 03 / 05 |
 | 上下文窗口 | `std/std/agent_context.ae` | `context_window_*` | 05 |
+| 上下文包 | `std/std/agent_context_pack.ae` | `context_pack_build` | 进阶 |
+| 标准工具 | `std/std/agent_standard_tools.ae` | `coding_tool_registry` | 05 / 09 |
+| 记忆 | `std/std/agent_memory.ae`、`agent_memory_tool.ae` | `memory_*`、`memory_tool_new` | 09 |
+| 计划 | `std/std/agent_plan.ae`、`agent_plan_tool.ae` | `plan_*`、`plan_tool_new` | 进阶 |
+| 技能 | `std/std/agent_skill_registry.ae`、`agent_skill_tool.ae` | `skill_registry_*`、`skill_tool_new` | 09 |
+| 回滚 | `std/std/agent_checkpoint.ae` | `checkpoint_*` | 09 |
+| TODO 扫描 | `std/std/agent_todo_tool.ae` | `todo_tool_new` | 进阶 |
 | 审批 | `std/std/agent_approval.ae` | `approval_*` | 05 |
 | 成本 | `std/std/agent_cost.ae` | `cost_*` | 05 |
 | 重试 | `std/std/agent_retry.ae`、`provider_retry_*` | | 进阶 |
@@ -359,7 +366,8 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 - 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。
 - 发布：`ae build --release` 生成单文件可执行程序；插件与动态库的边界见 `std/std/plugin.ae` 与 `docs/handoff/2026-12-18-pi-parity-final.md`。
 - 回滚：`agent_checkpoint.ae` 在写入前 `checkpoint_capture`，结束时 `checkpoint_restore` 恢复原内容并删除新建文件，`checkpoint_discard` 提交结果。
-- 标准工具：`agent_standard_tools.ae` 用 `coding_tool_config_new` + `coding_tool_registry` 直接得到带工作区边界、审批、输出上限与命令超时的 `read`/`write`/`edit`/`grep`/`bash` 注册表。
+- 标准工具：`agent_standard_tools.ae` 用 `coding_tool_config_new` + `coding_tool_registry` 直接得到带工作区边界、审批、输出上限、工作区根目录与命令超时的 `read`/`write`/`edit`/`grep`/`bash`/`list` 注册表。
+- 模型可调用工具：`agent_memory_tool.ae`、`agent_plan_tool.ae`、`agent_skill_tool.ae`、`agent_todo_tool.ae` 把记忆、计划、技能与 TODO 扫描直接接入 registry。
 
 ## 验证记录
 
