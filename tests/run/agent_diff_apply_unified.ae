@@ -1,0 +1,29 @@
+use "std/std/agent_diff_apply.ae";
+
+fn main() {
+    let source = "alpha\nbeta\ngamma\ndelta\n";
+    let patch = "--- a/x\n+++ b/x\n@@ -2,2 +2,2 @@\n beta\n-gamma\n+GAMMA\n";
+    let result = patch_apply_unified(source, patch);
+    print(result.ok);
+    print(result.content == "alpha\nbeta\nGAMMA\ndelta");
+
+    let multi = "one\ntwo\nthree\nfour\nfive\n";
+    let two_hunks = "@@ -1,1 +1,1 @@\n-one\n+ONE\n@@ -4,2 +4,2 @@\n four\n-five\n+FIVE\n";
+    let second = patch_apply_unified(multi, two_hunks);
+    print(second.ok);
+    print(second.content == "ONE\ntwo\nthree\nfour\nFIVE");
+
+    let inserted = patch_apply_unified("one\ntwo\n", "@@ -1,0 +2,2 @@\n+new1\n+new2\n");
+    print(inserted.ok);
+    print(inserted.content == "one\nnew1\nnew2\ntwo");
+
+    let mismatch = patch_apply_unified(source, "@@ -2,1 +2,1 @@\n-WRONG\n+X\n");
+    print(!mismatch.ok);
+    print(contains(mismatch.error, "mismatch"));
+    print(mismatch.content == source);
+
+    let malformed = patch_apply_unified(source, "@@ bad @@\n");
+    print(!malformed.ok);
+    print(contains(malformed.error, "hunk header"));
+    print("AGENT_DIFF_APPLY_UNIFIED_OK");
+}
