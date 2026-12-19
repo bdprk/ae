@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_standard_tools.ae` adds a `patch` tool that applies a unified
+  diff to a workspace file through `patch_apply_unified` with exact context
+  checking, workspace path policy, approval gating and atomic write-back; the
+  standard registry now holds seven tools and the toolbox registry twelve.
 - `std/std/agent_executor.ae` adds schema-checked dispatch helpers
   `agent_executor_run_checked` and `agent_executor_run_session_checked`.
 - `std/std/agent_toolbox.ae` adds `agent_toolbox_config_from_env` reading
