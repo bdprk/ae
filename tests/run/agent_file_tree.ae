@@ -1,0 +1,42 @@
+use "std/std/agent_file_tree.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-file-tree-" + to_string(now_ms());
+    let sub = child(root, "sub");
+    let _m1 = mkdir(root);
+    let _m2 = mkdir(sub);
+    let keep = child(root, "keep.ae");
+    let nested = child(sub, "nested.ae");
+    let skip = child(root, "skip.log");
+    let ignore = child(root, ".gitignore");
+    let _w1 = write_text(keep, "fn a() {}");
+    let _w2 = write_text(nested, "fn b() {}");
+    let _w3 = write_text(skip, "log");
+    let _w4 = write_text(ignore, "*.log\n");
+
+    let tree = file_tree_scan(root, 4, 10);
+    print(tree.ok);
+    print(tree.count == 3);
+    print(!tree.truncated);
+    print(contains(tree.text, "keep.ae"));
+    print(contains(tree.text, "sub/nested.ae"));
+    print(!contains(tree.text, "skip.log"));
+
+    let limited = file_tree_scan(root, 4, 1);
+    print(limited.ok);
+    print(limited.truncated);
+    print(contains(limited.text, "truncated") || contains(limited.text, "more files"));
+
+    let missing = file_tree_scan("ae_file_tree_missing_dir", 2, 10);
+    print(!missing.ok);
+    print(contains(missing.error, "directory"));
+
+    let _r1 = remove(keep);
+    let _r2 = remove(nested);
+    let _r3 = remove(skip);
+    let _r4 = remove(ignore);
+    let _d1 = rmdir(sub);
+    let _d2 = rmdir(root);
+    print("AGENT_FILE_TREE_OK");
+}
