@@ -2,6 +2,7 @@
 // Monotonic-clock span tracer for Coding Agent LLM and tool call telemetry.
 
 use "./time.ae";
+use "../core/json_value.ae";
 
 pub struct TraceSpan {
     name: string,
@@ -10,26 +11,6 @@ pub struct TraceSpan {
     end_ms: i64,
     ok: bool,
     detail: string,
-}
-
-fn trace_escape(text: &string) -> string {
-    var out = "";
-    var i = 0;
-    let n = len(text);
-    while i < n {
-        let ch = slice(text, i, i + 1);
-        if ch == "\"" {
-            out += "\\\"";
-        } else if ch == "\\" {
-            out += "\\\\";
-        } else if ch == "\n" {
-            out += "\\n";
-        } else {
-            out += ch;
-        }
-        i = i + 1;
-    }
-    return out;
 }
 
 /// Begin a new span recorded against `monotonic_millis()`.
@@ -65,9 +46,9 @@ pub fn trace_span_to_json(span: &TraceSpan) -> string {
     if dur < 0 { dur = 0; }
     var ok_s = "false";
     if span.ok { ok_s = "true"; }
-    return "{\"name\":\"" + trace_escape(span.name)
-        + "\",\"kind\":\"" + trace_escape(span.kind)
-        + "\",\"duration_ms\":" + to_string(dur)
+    return "{\"name\":" + json_quote(span.name)
+        + ",\"kind\":" + json_quote(span.kind)
+        + ",\"duration_ms\":" + to_string(dur)
         + ",\"ok\":" + ok_s
-        + ",\"detail\":\"" + trace_escape(span.detail) + "\"}";
+        + ",\"detail\":" + json_quote(span.detail) + "}";
 }

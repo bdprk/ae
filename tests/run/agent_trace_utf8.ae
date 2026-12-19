@@ -1,0 +1,15 @@
+use "std/std/agent_trace.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var span = trace_start("tool\tname", "kind\r");
+    let _dur = trace_finish(&mut span, true, "detail\ttab\n换行\"quote\"");
+    let json = trace_span_to_json(&span);
+    let doc = json_parse(json);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "name")) == "tool\tname");
+    print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "kind\r");
+    print(json_text(&doc, json_member(&doc, doc.root, "detail")) == "detail\ttab\n换行\"quote\"");
+    print(json_boolean(&doc, json_member(&doc, doc.root, "ok")));
+    print("AGENT_TRACE_UTF8_OK");
+}
