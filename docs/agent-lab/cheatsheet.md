@@ -163,6 +163,7 @@ agent_messages_add_user(list: &mut AgentMessageList, content: &string)
 agent_messages_add_assistant_tool_calls(list: &mut AgentMessageList, content: &string, calls: &Vec[AgentToolCall])
 agent_messages_add_tool_result(list: &mut AgentMessageList, call: &AgentToolCall, result: &string)
 agent_messages_len(list: &AgentMessageList) -> i64
+agent_messages_trim(list: &mut AgentMessageList, keep_last: i64) -> i64
 agent_messages_json(list: &AgentMessageList) -> string
 
 agent_openai_request_from_list(model, system, list, max_tokens, tools_json) -> string
