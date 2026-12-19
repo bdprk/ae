@@ -222,6 +222,8 @@ impl AgentTool for CodingBashTool {
         if !doc.ok { return "error: invalid json"; }
         let command = standard_tool_arg(&doc, "command");
         if len(command) == 0 { return "error: command is required"; }
+        let decision = policy_check_shell(command);
+        if !decision.allowed { return "error: " + decision.reason; }
         let token = cancel_new();
         let result = proc_run_cancel(standard_tool_shell(self.root, command), token, self.timeout_ms);
         if result.timed_out { return "error: command timed out"; }
