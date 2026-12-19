@@ -354,6 +354,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 - 子代理：`agent_subagent_pool.ae` 提供有界并发、claim/complete/cancel 与 JSON 结果聚合，适合把检索、测试、审查拆成并行任务。
 - 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。
 - 发布：`ae build --release` 生成单文件可执行程序；插件与动态库的边界见 `std/std/plugin.ae` 与 `docs/handoff/2026-12-18-pi-parity-final.md`。
+- 回滚：`agent_checkpoint.ae` 在写入前 `checkpoint_capture`，结束时 `checkpoint_restore` 恢复原内容并删除新建文件，`checkpoint_discard` 提交结果。
 
 ## 验证记录
 

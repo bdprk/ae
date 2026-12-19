@@ -83,6 +83,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 
 ### Code Reading, Editing & Navigation
 - `edit_patch.ae` — Exact-once unique search-and-replace editor (`edit_replace_unique`, `edit_file_unique` via `write_atomic`).
+- `agent_checkpoint.ae` — First-capture file checkpoint: records original content or absence per path, restores originals and removes created files, and discards the record.
 - `agent_diff_apply.ae` — Deterministic 1-based line-range replacement and insertion.
 - `code_search.ae` — `.gitignore`-aware repository code grep with `max_hits` cap.
 - `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
