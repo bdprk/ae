@@ -1,0 +1,37 @@
+use "std/std/agent_plan.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let path = "ae_plan_store_test.json";
+    let _r0 = remove(path);
+    var plan = plan_new("ship feature");
+    let _s0 = plan_add_step(&mut plan, "design");
+    let _s1 = plan_add_step(&mut plan, "implement");
+    let _s2 = plan_add_step(&mut plan, "test");
+    print(plan_set_status(&mut plan, 0, "done"));
+    print(plan_set_status(&mut plan, 1, "in_progress"));
+
+    print(plan_save(path, &plan));
+    let loaded = plan_load(path);
+    print(loaded.goal == "ship feature");
+    print(len(loaded.steps) == 3);
+    print(loaded.steps[1].status == "in_progress");
+    print(plan_progress_pct(&loaded) == 33);
+    print(contains(plan_render_markdown(&loaded), "[x] design"));
+    print(contains(plan_render_markdown(&loaded), "[/] implement"));
+
+    let json = plan_to_json(&loaded);
+    let doc = json_parse(json);
+    print(doc.ok);
+    print(json_count(&doc, json_member(&doc, doc.root, "steps")) == 3);
+
+    let invalid = plan_from_json("not a plan");
+    print(invalid.goal == "");
+    print(len(invalid.steps) == 0);
+    let missing = plan_load("ae_plan_store_missing.json");
+    print(missing.goal == "");
+
+    let _r1 = remove(path);
+    print("AGENT_PLAN_STORE_OK");
+}
