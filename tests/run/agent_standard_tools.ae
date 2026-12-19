@@ -1,0 +1,55 @@
+use "std/std/agent_standard_tools.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-standard-tools-" + to_string(now_ms());
+    let _mk = mkdir(root);
+    let note = child(root, "note.txt");
+    let new_file = child(root, "new.txt");
+    let _w0 = write_text(note, "hello world\nsecond line\n");
+
+    var cfg = coding_tool_config_new(root, false);
+    coding_tool_config_set_limits(&mut cfg, 5, 1000);
+    let registry = coding_tool_registry(&cfg);
+    print(agent_registry_count(&registry) == 5);
+    let names = agent_registry_names(&registry);
+    print(names[0] == "read" && names[1] == "write" && names[4] == "bash");
+
+    let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
+    print(agent_tool_output_ok_flag(&read));
+    print(contains(agent_tool_output_text(&read), "hello"));
+    let escaped = agent_registry_call(&registry, "read", "{\"path\":\"../outside.txt\"}");
+    print(!agent_tool_output_ok_flag(&escaped));
+    print(contains(agent_tool_output_text(&escaped), "traversal"));
+    let denied = agent_registry_call(&registry, "write", "{\"path\":\"new.txt\",\"content\":\"x\"}");
+    print(!agent_tool_output_ok_flag(&denied));
+    print(contains(agent_tool_output_text(&denied), "approval"));
+
+    var approved = coding_tool_config_new(root, true);
+    let writing = coding_tool_registry(&approved);
+    let wrote = agent_registry_call(&writing, "write", "{\"path\":\"new.txt\",\"content\":\"created\"}");
+    print(agent_tool_output_ok_flag(&wrote));
+    let new_read = agent_registry_call(&writing, "read", "{\"path\":\"new.txt\"}");
+    print(agent_tool_output_text(&new_read) == "created");
+    let edited = agent_registry_call(&writing, "edit", "{\"path\":\"note.txt\",\"old\":\"hello world\",\"new\":\"HELLO\"}");
+    print(agent_tool_output_ok_flag(&edited));
+    let after = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
+    print(contains(agent_tool_output_text(&after), "HELLO"));
+
+    let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
+    print(agent_tool_output_ok_flag(&grep));
+    print(contains(agent_tool_output_text(&grep), "note.txt:1:"));
+    let bash = agent_registry_call(&writing, "bash", "{\"command\":\"echo standard-tool\"}");
+    print(agent_tool_output_ok_flag(&bash));
+    print(contains(agent_tool_output_text(&bash), "standard-tool"));
+
+    let checked = agent_registry_call_checked(&writing, "read", "{}");
+    print(!agent_tool_output_ok_flag(&checked));
+    print(contains(agent_tool_output_text(&checked), "missing required argument"));
+
+    let _c1 = remove(note);
+    let _c2 = remove(new_file);
+    let _rd = rmdir(root);
+    print("AGENT_STANDARD_TOOLS_OK");
+}

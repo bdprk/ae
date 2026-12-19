@@ -1,0 +1,216 @@
+// std/std/agent_standard_tools.ae
+// Ready-made Coding Agent tools: read, write, edit, grep and bash. Each tool
+// enforces the workspace path policy, approval flag and output budget through
+// `CodingToolConfig`, so an agent package can register a safe baseline in one
+// call.
+
+use "./agent_tool_registry.ae";
+use "./agent_hooks.ae";
+use "./code_search.ae";
+use "./edit_patch.ae";
+use "./fs.ae";
+use "./proc.ae";
+use "./sync/cancel.ae";
+use "./tool_policy.ae";
+use "../core/json_value.ae";
+
+pub struct CodingToolConfig {
+    root: string,
+    approved: bool,
+    max_output_bytes: i64,
+    bash_timeout_ms: i64,
+}
+
+/// Build a standard tool configuration. Output is clipped to 12 KiB and bash
+/// commands default to a 60 second budget.
+#[stable]
+pub fn coding_tool_config_new(root: &string, approved: bool) -> CodingToolConfig {
+    return CodingToolConfig {
+        root: slice(root, 0, len(root)),
+        approved: approved,
+        max_output_bytes: 12288,
+        bash_timeout_ms: 60000,
+    };
+}
+
+/// Override the output byte budget and the bash timeout.
+#[stable]
+pub fn coding_tool_config_set_limits(config: &mut CodingToolConfig, max_output_bytes: i64, bash_timeout_ms: i64) -> () {
+    if max_output_bytes > 0 { config.max_output_bytes = max_output_bytes; }
+    if bash_timeout_ms > 0 { config.bash_timeout_ms = bash_timeout_ms; }
+}
+
+fn standard_tool_arg(doc: &JsonDoc, key: &string) -> string {
+    let node = json_member(doc, doc.root, key);
+    return json_text(doc, node);
+}
+
+fn standard_tool_path(config_root: &string, raw: &string) -> PolicyPath {
+    return policy_resolve_write_path(raw, config_root);
+}
+
+struct CodingReadTool {
+    root: string,
+    max_output_bytes: i64,
+}
+
+impl AgentTool for CodingReadTool {
+    fn agent_tool_name(&self) -> string { return "read"; }
+    fn agent_tool_description(&self) -> string { return "Reads a text file inside the workspace."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let raw = standard_tool_arg(&doc, "path");
+        if len(raw) == 0 { return "error: path is required"; }
+        let resolved = standard_tool_path(self.root, raw);
+        if !resolved.allowed { return "error: " + resolved.reason; }
+        match read_text(resolved.path) {
+            ReadResult::Ok(text) => {
+                return agent_clip_output(text, self.max_output_bytes);
+            }
+            ReadResult::Err(err) => { return "error: " + err; }
+        }
+        return "error: read failed";
+    }
+}
+
+struct CodingWriteTool {
+    root: string,
+    approved: bool,
+}
+
+impl AgentTool for CodingWriteTool {
+    fn agent_tool_name(&self) -> string { return "write"; }
+    fn agent_tool_description(&self) -> string { return "Creates or replaces a text file inside the workspace."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"content\":{\"type\":\"string\"}},\"required\":[\"path\",\"content\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: write requires approval"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let raw = standard_tool_arg(&doc, "path");
+        let content = standard_tool_arg(&doc, "content");
+        if len(raw) == 0 { return "error: path is required"; }
+        let resolved = standard_tool_path(self.root, raw);
+        if !resolved.allowed { return "error: " + resolved.reason; }
+        match write_text(resolved.path, content) {
+            WriteResult::Ok(_) => { return "ok: wrote " + resolved.path; }
+            WriteResult::Err(err) => { return "error: " + err; }
+        }
+        return "error: write failed";
+    }
+}
+
+struct CodingEditTool {
+    root: string,
+    approved: bool,
+}
+
+impl AgentTool for CodingEditTool {
+    fn agent_tool_name(&self) -> string { return "edit"; }
+    fn agent_tool_description(&self) -> string { return "Replaces one unique text occurrence inside a workspace file."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old\":{\"type\":\"string\"},\"new\":{\"type\":\"string\"}},\"required\":[\"path\",\"old\",\"new\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: edit requires approval"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let raw = standard_tool_arg(&doc, "path");
+        let old_text = standard_tool_arg(&doc, "old");
+        let new_text = standard_tool_arg(&doc, "new");
+        if len(raw) == 0 || len(old_text) == 0 { return "error: path and old are required"; }
+        let resolved = standard_tool_path(self.root, raw);
+        if !resolved.allowed { return "error: " + resolved.reason; }
+        let result = edit_file_unique(resolved.path, old_text, new_text);
+        if result.ok { return "ok: edited " + resolved.path; }
+        return "error: " + result.error;
+    }
+}
+
+struct CodingGrepTool {
+    root: string,
+    max_output_bytes: i64,
+}
+
+impl AgentTool for CodingGrepTool {
+    fn agent_tool_name(&self) -> string { return "grep"; }
+    fn agent_tool_description(&self) -> string { return "Searches workspace files for a literal string."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"needle\":{\"type\":\"string\"}},\"required\":[\"needle\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let needle = standard_tool_arg(&doc, "needle");
+        if len(needle) == 0 { return "error: needle is required"; }
+        let hits = code_search_repo(self.root, needle, 8, 40);
+        var out = "hits=" + to_string(len(hits));
+        var i = 0;
+        while i < len(hits) {
+            out += "\n" + hits[i].path + ":" + to_string(hits[i].line_no) + ": " + hits[i].line_text;
+            i = i + 1;
+        }
+        return agent_clip_output(out, self.max_output_bytes);
+    }
+}
+
+struct CodingBashTool {
+    approved: bool,
+    timeout_ms: i64,
+    max_output_bytes: i64,
+}
+
+impl AgentTool for CodingBashTool {
+    fn agent_tool_name(&self) -> string { return "bash"; }
+    fn agent_tool_description(&self) -> string { return "Runs a shell command with a timeout."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: bash requires approval"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let command = standard_tool_arg(&doc, "command");
+        if len(command) == 0 { return "error: command is required"; }
+        let token = cancel_new();
+        let result = proc_run_cancel(command, token, self.timeout_ms);
+        if result.timed_out { return "error: command timed out"; }
+        if result.cancelled { return "error: command cancelled"; }
+        var out = "exit=" + to_string(result.exit_code) + "\n" + result.stdout;
+        if len(result.stderr) > 0 { out += "\nstderr:\n" + result.stderr; }
+        return agent_clip_output(out, self.max_output_bytes);
+    }
+}
+
+/// Build a registry with the five standard tools.
+#[stable]
+pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
+    var registry = agent_registry_new();
+    let _read = agent_registry_add(&mut registry, CodingReadTool {
+        root: slice(config.root, 0, len(config.root)),
+        max_output_bytes: config.max_output_bytes,
+    } as dyn AgentTool);
+    let _write = agent_registry_add(&mut registry, CodingWriteTool {
+        root: slice(config.root, 0, len(config.root)),
+        approved: config.approved,
+    } as dyn AgentTool);
+    let _edit = agent_registry_add(&mut registry, CodingEditTool {
+        root: slice(config.root, 0, len(config.root)),
+        approved: config.approved,
+    } as dyn AgentTool);
+    let _grep = agent_registry_add(&mut registry, CodingGrepTool {
+        root: slice(config.root, 0, len(config.root)),
+        max_output_bytes: config.max_output_bytes,
+    } as dyn AgentTool);
+    let _bash = agent_registry_add(&mut registry, CodingBashTool {
+        approved: config.approved,
+        timeout_ms: config.bash_timeout_ms,
+        max_output_bytes: config.max_output_bytes,
+    } as dyn AgentTool);
+    return registry;
+}
