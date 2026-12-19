@@ -5,9 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
-- The standard `bash` tool now runs commands with the workspace root as the
-  working directory (`cd /d "<root>"` on Windows, `cd "<root>"` elsewhere)
-  instead of inheriting the host process directory.
+- The standard `bash` tool now applies `policy_check_shell` before execution
+  and runs commands with the workspace root as the working directory
+  (`cd /d "<root>"` on Windows, `cd "<root>"` elsewhere) instead of inheriting
+  the host process directory.
 - `std/std/agent_eval.ae` adds `eval_report_to_json` and `eval_report_save`
   for CI artifacts, including per-case pass flags, latency and notes.
 - `std/std/agent_context_pack.ae` adds `context_pack_build`: workspace search
