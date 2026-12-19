@@ -262,6 +262,8 @@ def main() -> int:
                 "AE_MODEL": "mock-model",
                 "AE_WORKSPACE": ".",
                 "AE_MAX_TURNS": "4",
+                "AE_TRACE": str(cli / "trace.jsonl"),
+                "AE_EVENTS": str(cli / "events.jsonl"),
             },
             capture_output=True,
             text=True,
@@ -270,6 +272,8 @@ def main() -> int:
         check("AGENT_DONE" in completed.stdout, "agent_cli -> AGENT_DONE", failures)
         check("TOOL read -> cli body" in completed.stdout, "agent_cli -> read tool", failures)
         check("cli answer" in completed.stdout, "agent_cli -> streamed text", failures)
+        check((cli / "trace.jsonl").exists() and (cli / "trace.jsonl").stat().st_size > 0, "agent_cli -> trace file", failures)
+        check((cli / "events.jsonl").exists() and (cli / "events.jsonl").stat().st_size > 0, "agent_cli -> event file", failures)
         if "AGENT_DONE" not in completed.stdout or "TOOL read -> cli body" not in completed.stdout:
             print(completed.stdout[-2000:])
             print(completed.stderr[-2000:])

@@ -25,6 +25,8 @@ use "std/std/agent_session.ae";
 use "std/std/agent_loop.ae";
 use "std/std/agent_context.ae";
 use "std/std/agent_cost.ae";
+use "std/std/agent_trace.ae";
+use "std/std/agent_events.ae";
 use "std/std/sync/cancel.ae";
 
 fn agent_cli_int(name: &string, fallback: i64) -> i64 {
@@ -187,6 +189,9 @@ fn main() {
     var tools_run = 0;
     var failure = "";
     var done = false;
+    var spans: Vec[TraceSpan] = Vec[];
+    var bus = event_bus_new();
+    let _ev_start = event_bus_emit(&mut bus, "agent.start", "");
 
     while !agent_should_stop(&mut state, token) && !done {
         let payload = agent_request_from_list(protocol, model, system, &messages, agent_cli_int("AE_MAX_TOKENS", 2048), tools_json);
@@ -207,6 +212,7 @@ fn main() {
             failure = "http " + to_string(status) + ": " + provider_http_error(&http) + " (attempts=" + to_string(retry_attempt + 1) + ")";
             break;
         }
+        var llm_span = trace_start("provider.turn", "llm");
 
         var acc = agent_accumulator_new();
         var streamed = "";
@@ -227,6 +233,8 @@ fn main() {
             failure = "provider: " + agent_accumulator_error(&acc);
             break;
         }
+        let _span_ms = trace_finish(&mut llm_span, true, "");
+        push(spans, llm_span);
 
         let text = agent_accumulator_text(&acc);
         let input_tokens = agent_accumulator_input_tokens(&acc);
@@ -242,6 +250,7 @@ fn main() {
         }
 
         let calls = agent_accumulator_calls(&acc);
+        var tool_span = trace_start("tools.batch", "tool");
         let results = agent_executor_run_session_approval(&registry, &approval, false, &calls, &mut session);
         var i = 0;
         var round_ok = true;
@@ -249,12 +258,15 @@ fn main() {
             let name = agent_tool_call_name(&calls[i]);
             let result = slice(results[i], 0, len(results[i]));
             print("TOOL " + slice(name, 0, len(name)) + " -> " + agent_cli_clip(result, 160));
+            let _ev_tool = event_bus_emit(&mut bus, "tool.call", name);
             let _ctx_tool = context_window_push(&mut context, "tool", result, false);
             let _compact = context_window_compact(&mut context);
             if agent_result_is_error(result) { round_ok = false; }
             tools_run = tools_run + 1;
             i = i + 1;
         }
+        let _tool_ms = trace_finish(&mut tool_span, round_ok, "");
+        push(spans, tool_span);
         let _appended = agent_cli_append_round(protocol, &mut messages, &acc, &results);
         agent_record_turn(&mut state, "round", round_ok, text);
     }
@@ -264,10 +276,20 @@ fn main() {
     }
     if len(failure) > 0 {
         agent_session_set_status(&mut session, "failed");
+        let _ev_error = event_bus_emit(&mut bus, "agent.error", failure);
+        let trace_path = env_or("AE_TRACE", "");
+        if len(trace_path) > 0 { let _saved = trace_save(trace_path, &spans); }
+        let events_path = env_or("AE_EVENTS", "");
+        if len(events_path) > 0 { let _saved = event_bus_save(events_path, &bus); }
         print("AGENT_FAILED " + failure);
         exit(1);
     }
     agent_session_set_status(&mut session, "completed");
+    let _ev_done = event_bus_emit(&mut bus, "agent.done", state.stop_reason);
+    let trace_path_ok = env_or("AE_TRACE", "");
+    if len(trace_path_ok) > 0 { let _saved = trace_save(trace_path_ok, &spans); }
+    let events_path_ok = env_or("AE_EVENTS", "");
+    if len(events_path_ok) > 0 { let _saved = event_bus_save(events_path_ok, &bus); }
     print("AGENT_DONE turns=" + to_string(state.turns_run) + " tools=" + to_string(tools_run)
     + " tokens=" + to_string(cost_total_tokens(&cost))
     + " cost=" + cost_format_usd(cost_total_micro_usd(&cost)));
