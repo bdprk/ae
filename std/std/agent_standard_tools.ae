@@ -71,6 +71,12 @@ fn standard_tool_int(doc: &JsonDoc, key: &string, fallback: i64) -> i64 {
     return fallback;
 }
 
+fn standard_tool_bool(doc: &JsonDoc, key: &string, fallback: bool) -> bool {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 { return fallback; }
+    return json_boolean(doc, node);
+}
+
 fn standard_tool_range(text: &string, start_line: i64, end_line: i64) -> string {
     if start_line <= 0 && end_line <= 0 { return slice(text, 0, len(text)); }
     let rows = lines(text);
@@ -209,16 +215,21 @@ struct CodingGrepTool {
 
 impl AgentTool for CodingGrepTool {
     fn agent_tool_name(&self) -> string { return "grep"; }
-    fn agent_tool_description(&self) -> string { return "Searches workspace files for a literal string."; }
+    fn agent_tool_description(&self) -> string { return "Searches workspace files for a literal string or a byte-oriented regex."; }
     fn agent_tool_schema(&self) -> string {
-        return "{\"type\":\"object\",\"properties\":{\"needle\":{\"type\":\"string\"}},\"required\":[\"needle\"]}";
+        return "{\"type\":\"object\",\"properties\":{\"needle\":{\"type\":\"string\"},\"regex\":{\"type\":\"boolean\"}},\"required\":[\"needle\"]}";
     }
     fn agent_tool_call(&self, arg: string) -> string {
         let doc = json_parse(slice(arg, 0, len(arg)));
         if !doc.ok { return "error: invalid json"; }
         let needle = standard_tool_arg(&doc, "needle");
         if len(needle) == 0 { return "error: needle is required"; }
-        let hits = code_search_repo(self.root, needle, 8, 40);
+        var hits: Vec[SearchHit] = Vec[];
+        if standard_tool_bool(&doc, "regex", false) {
+            hits = code_search_regex_repo(self.root, needle, 8, 40);
+        } else {
+            hits = code_search_repo(self.root, needle, 8, 40);
+        }
         var out = "hits=" + to_string(len(hits));
         var i = 0;
         while i < len(hits) {
