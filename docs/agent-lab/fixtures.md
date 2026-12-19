@@ -18,6 +18,7 @@ ae run tests/run/<name>.ae
 | `tool_schema.ae` | `ToolSpec` 到 MCP/OpenAI/裸 schema 的三种渲染 |
 | `tool_schema_utf8.ae` | schema 名称/描述的控制字符与 Unicode 转义 |
 | `tool_policy.ae` | 命令与写入路径的安全判定 |
+| `tool_policy_shell.ae` | Windows 破坏性命令、reset/clean/管道脚本确认 |
 | `tool_policy_workspace.ae` | 工作区边界：前缀、`..` 段、相对路径与符号链接逃逸 |
 | `agent_approval.ae` | allow/deny/ask 规则与优先级 |
 | `agent_executor.ae` | 批量执行工具并写入会话 |

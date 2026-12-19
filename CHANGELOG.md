@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/tool_policy.ae` now blocks `format`/`del /f /s`/`rd /s /q`/`shutdown`
+  and asks for confirmation on `git reset --hard`, `git clean`, `chmod -R 777`
+  and curl/wget piped into a shell.
 - `std/std/tool_args.ae` validates nested objects recursively, array item
   types and enum membership in addition to required names and top-level types.
 - `std/std/agent_todo_tool.ae` exposes TODO/FIXME scanning as an
