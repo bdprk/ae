@@ -499,6 +499,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `ae build -o <out> --release` now resolves the current package without an
+  explicit source path, and the argument dispatch no longer indexes past the
+  argument list when `--release` is the only flag; the CLI feature gate covers
+  both the built artifact and the usage error.
 - Standard modules that defined the same private byte helpers can now be
   imported together: `fmt`/`rational`, `ini`/`toml`, `json`/`toml`,
   `regex`/`string_utils`, `regex`/`syntax_highlight` and `parse`/`regex`
