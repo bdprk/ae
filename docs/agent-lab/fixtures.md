@@ -70,6 +70,7 @@ ae run tests/run/<name>.ae
 |---|---|
 | `agent_subagent.ae` | 子任务信封与 JSON 结果 |
 | `agent_subagent_pool.ae` | 有界并发调度状态机 |
+| `agent_subagent_pool_store.ae` | 子代理池 JSON 持久化与恢复 |
 | `mcp_agent_client.ae` | MCP 初始化、工具发现、调用 |
 | `mcp_tool_adapter.ae` | MCP stdio 工具包装为 AgentTool 并注册 |
 | `mcp_http_tool_adapter.ae` | MCP Streamable HTTP 工具包装与注册 |

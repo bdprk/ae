@@ -70,7 +70,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking, summary rendering and context-window restore.
 - `agent_plan.ae` — Structured task/checklist planner with progress percentage, Markdown rendering and atomic JSON save/load persistence.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
-- `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel and aggregated JSON results.
+- `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel, aggregated JSON results, and atomic JSON persistence.
 - `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`), now also accepting a JSON config object and carrying `provider`/`target` alongside model, endpoint, key, turn and timeout settings.
 
 ### Prompting, Schemas & Skills
