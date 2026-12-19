@@ -1,0 +1,70 @@
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_approval.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/provider.ae";
+use "std/std/fs.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo"; }
+    fn agent_tool_schema(&self) -> string { return "{\"type\":\"object\"}"; }
+    fn agent_tool_call(&self, arg: string) -> string { return "echo:" + arg; }
+}
+
+fn main() {
+    var registry = agent_registry_new();
+    let _add = agent_registry_add(&mut registry, EchoTool {} as dyn AgentTool);
+    var approval = approval_new();
+    approval_add_rule(&mut approval, "echo", "{\"tag\":\"hi\"", "allow");
+    approval_add_rule(&mut approval, "echo", "{\"tag\":\"bad\"", "deny");
+
+    var calls: Vec[AgentToolCall] = vec[];
+    push(calls, AgentToolCall { id: "1", name: "echo", arguments: "{\"tag\":\"hi\"}" });
+    push(calls, AgentToolCall { id: "2", name: "echo", arguments: "{\"tag\":\"bad\"}" });
+    push(calls, AgentToolCall { id: "3", name: "echo", arguments: "{\"tag\":\"ask\"}" });
+
+    let strict = agent_executor_run_approval(&registry, &approval, false, &calls);
+    print(len(strict) == 3);
+    print(strict[0] == "echo:{\"tag\":\"hi\"}");
+    print(strict[1] == "error: denied by approval policy");
+    print(strict[2] == "error: approval required for echo");
+    let open = agent_executor_run_approval(&registry, &approval, true, &calls);
+    print(open[1] == "error: denied by approval policy");
+    print(open[2] == "echo:{\"tag\":\"ask\"}");
+
+    let dir = ".ae-executor-approval-" + to_string(now_ms());
+    let _mk = mkdir(dir);
+    let path = child(dir, "session.jsonl");
+    var session = agent_session_open(path, "approval", "m", 4096);
+    let gated = agent_executor_run_session_approval(&registry, &approval, false, &calls, &mut session);
+    print(len(gated) == 3);
+    print(agent_session_count(&session) == 3);
+    print(!agent_session_last_tool_ok(&session));
+    print(agent_session_last_message(&session) == "error: approval required for echo");
+
+    var stream = provider_stream_new(ProviderProtocol::OpenAiChat);
+    let events = provider_stream_feed(
+    &mut stream,
+    "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{\\\"tag\\\":\\\"hi\\\"}\"}},{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"echo\",\"arguments\":\"{\\\"tag\\\":\\\"bad\\\"}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"
+    );
+    var acc = agent_accumulator_new();
+    let _ab = agent_accumulator_absorb(&mut acc, &events);
+    var messages = agent_messages_new();
+    agent_messages_add_user(&mut messages, "run");
+    let path2 = child(dir, "session2.jsonl");
+    var session2 = agent_session_open(path2, "approval2", "m", 4096);
+    let appended = agent_executor_followup_approval(ProviderProtocol::OpenAiChat, &mut messages, &acc, &registry, &mut session2, &approval, false);
+    print(appended == 3);
+    print(agent_messages_len(&messages) == 4);
+    print(agent_session_count(&session2) == 2);
+    print(!agent_session_last_tool_ok(&session2));
+    print(agent_session_last_message(&session2) == "error: denied by approval policy");
+
+    let _r1 = remove(path);
+    let _r2 = remove(path2);
+    let _rd = rmdir(dir);
+    print("AGENT_EXECUTOR_APPROVAL_OK");
+}

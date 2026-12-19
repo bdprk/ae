@@ -7,8 +7,16 @@
 use "./agent_runtime.ae";
 use "./agent_tool_registry.ae";
 use "./agent_session.ae";
+use "./agent_approval.ae";
 use "./provider.ae";
 use "../core/json_value.ae";
+
+fn agent_executor_approval_error(approval: &ApprovalEngine, name: &string, arg_text: &string, allow_ask: bool) -> string {
+    let decision = approval_evaluate(approval, name, arg_text);
+    if decision == "deny" { return "error: denied by approval policy"; }
+    if decision == "ask" && !allow_ask { return "error: approval required for " + name; }
+    return "";
+}
 
 /// Dispatch every call in order and return the tool result texts.
 #[stable]
@@ -83,6 +91,66 @@ session: &mut AgentSession
         let output = agent_registry_call_checked(registry, name, arg_text);
         let ok = agent_tool_output_ok_flag(&output);
         let text = agent_tool_output_text(&output);
+        let name_copy = slice(name, 0, len(name));
+        let text_copy = slice(text, 0, len(text));
+        let _seq = agent_session_append_tool(session, name_copy, ok, text_copy);
+        push(results, text);
+        i = i + 1;
+    }
+    return results;
+}
+
+/// Dispatch every call after consulting `approval`: `deny` and `ask` (unless
+/// `allow_ask`) return an error result without running the tool, while allowed
+/// calls validate their arguments against the tool schema first.
+#[stable]
+pub fn agent_executor_run_approval(
+registry: &AgentToolRegistry,
+approval: &ApprovalEngine,
+allow_ask: bool,
+calls: &Vec[AgentToolCall]
+) -> Vec[string] {
+    var results: Vec[string] = vec[];
+    var i = 0;
+    while i < len(calls) {
+        let name = agent_tool_call_name(&calls[i]);
+        let arg_text = agent_tool_call_arguments(&calls[i]);
+        let gate = agent_executor_approval_error(approval, name, arg_text, allow_ask);
+        if len(gate) > 0 {
+            push(results, gate);
+        } else {
+            let output = agent_registry_call_checked(registry, name, arg_text);
+            push(results, agent_tool_output_text(&output));
+        }
+        i = i + 1;
+    }
+    return results;
+}
+
+/// Session-recording variant of `agent_executor_run_approval`.
+#[stable]
+pub fn agent_executor_run_session_approval(
+registry: &AgentToolRegistry,
+approval: &ApprovalEngine,
+allow_ask: bool,
+calls: &Vec[AgentToolCall],
+session: &mut AgentSession
+) -> Vec[string] {
+    var results: Vec[string] = vec[];
+    var i = 0;
+    while i < len(calls) {
+        let name = agent_tool_call_name(&calls[i]);
+        let arg_text = agent_tool_call_arguments(&calls[i]);
+        let gate = agent_executor_approval_error(approval, name, arg_text, allow_ask);
+        var text = "";
+        var ok = false;
+        if len(gate) > 0 {
+            text = gate;
+        } else {
+            let output = agent_registry_call_checked(registry, name, arg_text);
+            text = agent_tool_output_text(&output);
+            ok = agent_tool_output_ok_flag(&output);
+        }
         let name_copy = slice(name, 0, len(name));
         let text_copy = slice(text, 0, len(text));
         let _seq = agent_session_append_tool(session, name_copy, ok, text_copy);
@@ -174,6 +242,39 @@ session: &mut AgentSession
         }
         ProviderProtocol::GeminiGenerateContent => {
             return agent_executor_followup_gemini(messages, acc, registry, session);
+        }
+    }
+    return -1;
+}
+
+/// Approval-gated variant of `agent_executor_followup`: each call passes
+/// through `approval` before schema-checked dispatch, results are recorded in
+/// `session` and appended to `messages` through the matching protocol builder.
+/// Returns the appended item count or `-1` on mismatch.
+#[stable]
+pub fn agent_executor_followup_approval(
+protocol: ProviderProtocol,
+messages: &mut AgentMessageList,
+acc: &AgentAccumulator,
+registry: &AgentToolRegistry,
+session: &mut AgentSession,
+approval: &ApprovalEngine,
+allow_ask: bool
+) -> i64 {
+    let calls = agent_accumulator_calls(acc);
+    let results = agent_executor_run_session_approval(registry, approval, allow_ask, &calls, session);
+    match protocol {
+        ProviderProtocol::OpenAiChat => {
+            return agent_openai_append_tool_round(messages, acc, &results);
+        }
+        ProviderProtocol::OpenAiResponses => {
+            return agent_responses_append_tool_round(messages, acc, &results);
+        }
+        ProviderProtocol::AnthropicMessages => {
+            return agent_anthropic_append_tool_round(messages, acc, &results);
+        }
+        ProviderProtocol::GeminiGenerateContent => {
+            return agent_gemini_append_tool_round(messages, acc, &results);
         }
     }
     return -1;
