@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/code_search.ae` adds `code_search_regex_text` and
+  `code_search_regex_repo`: `.gitignore`-aware line search with the std
+  byte-oriented regex engine. The standard `grep` tool accepts
+  `{"regex":true}` to select the regex path over literal matching.
 - `std/std/agent_runtime.ae` adds `agent_messages_trim`: keeps the first
   message plus the most recent messages and moves the cut to the next `user`
   message so a tool round is never split.
