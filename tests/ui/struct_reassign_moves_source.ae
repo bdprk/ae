@@ -1,0 +1,8 @@
+struct S { name: string }
+
+fn main() {
+    var a = S { name: "a" };
+    var b = S { name: "b" };
+    a = b;
+    print(b.name);
+}

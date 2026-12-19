@@ -1,0 +1,24 @@
+struct S { name: string, n: i64 }
+
+fn make_struct() -> S {
+    return S { name: "made", n: 9 };
+}
+
+fn main() {
+    var a = S { name: "old", n: 1 };
+    var b = S { name: "new", n: 2 };
+    a = b;
+    print(a.name);
+    print(a.n);
+
+    var c = S { name: "literal", n: 3 };
+    a = c;
+    print(a.name);
+    print(a.n);
+
+    var d = make_struct();
+    a = d;
+    print(a.name);
+    print(a.n);
+    print("STRUCT_REASSIGN_OK");
+}

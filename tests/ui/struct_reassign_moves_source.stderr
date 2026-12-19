@@ -1,0 +1,1 @@
+ae: $DIR/struct_reassign_moves_source.ae:7:11: cannot use 'b' because it was moved
