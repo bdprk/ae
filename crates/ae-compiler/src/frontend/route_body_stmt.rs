@@ -227,9 +227,14 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                                 || scalar_body_expression(value, resolved, supports_call, supports_field);
                         }
                         // Re-initializing an owned vector (after a move) takes
-                        // a fresh vector: a literal or a call returning one.
+                        // a fresh vector: a literal, another owned vector, or a
+                        // call returning one.
                         if resolved.owned_vectors.contains(&id) {
                             return matches!(value.kind, ae_syntax::expression::ExpressionKind::Vector(_))
+                                || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(other))
+                                    if other != "self" && resolved.scalar_reads.get(&value.range.start)
+                                        .is_some_and(|other_id| other_id != &id
+                                            && resolved.owned_vectors.contains(other_id)))
                                 || scalar_body_expression(value, resolved, supports_call, supports_field);
                         }
                         if resolved.vector_definitions.contains(&id) {
