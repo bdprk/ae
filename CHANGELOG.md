@@ -5,6 +5,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/mcp_stdio_agent.ae` adds a stateful MCP stdio client beside a
+  caller-owned `McpClient`: `initialize` negotiation, cached `tools/list`
+  discovery, OpenAI/MCP tool arrays, cancellable `tools/call` parsing and
+  immediate process-group shutdown. `std/std/mcp.ae` adds `mcp_terminate`
+  so a long-lived stdio server can be released without waiting for EOF.
 - `std/std/agent_auth.ae` adds `agent_auth_force_refresh` for explicit
   refresh-token rotation even while the access token still looks valid.
 - `std/std/provider.ae` adds `provider_http_reopen_credential` to resend the

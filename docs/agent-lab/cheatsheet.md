@@ -168,6 +168,8 @@ cost_format_usd(micro_usd: i64) -> string
 
 ```ae
 mcp_http_new(host, port, tls, target, authorization) -> McpHttpClient
+mcp_start(command: &string) -> McpClient
+mcp_terminate(client: &mut McpClient) -> i64
 mcp_agent_client_new() -> McpAgentClient
 mcp_agent_initialize(http: &mut McpHttpClient, client: &mut McpAgentClient, client_name, client_version, token, timeout_ms) -> bool
 mcp_agent_refresh_tools(http, client, token, timeout_ms) -> i64
@@ -178,4 +180,12 @@ mcp_agent_find_tool(client: &McpAgentClient, name: &string) -> i64
 mcp_tool_call_ok(result: &McpToolCallResult) -> bool
 mcp_tool_call_text(result: &McpToolCallResult) -> string
 mcp_tool_call_error(result: &McpToolCallResult) -> string
+
+mcp_stdio_agent_new() -> McpStdioAgent
+mcp_stdio_agent_initialize(client: &mut McpClient, agent: &mut McpStdioAgent, client_name, client_version, token, timeout_ms) -> bool
+mcp_stdio_agent_refresh_tools(client, agent, token, timeout_ms) -> i64
+mcp_stdio_agent_call(client, agent, name, arguments_json, token, timeout_ms) -> McpToolCallResult
+mcp_stdio_agent_openai_tools(agent: &McpStdioAgent) -> string
+mcp_stdio_agent_tool_count(agent: &McpStdioAgent) -> i64
+mcp_stdio_agent_close(client, agent) -> i64
 ```
