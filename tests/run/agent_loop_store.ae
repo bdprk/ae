@@ -1,0 +1,36 @@
+use "std/std/agent_loop.ae";
+use "std/std/fs.ae";
+use "std/std/sync/cancel.ae";
+
+fn main() {
+    let path = "ae_agent_loop_test.json";
+    let _r0 = remove(path);
+    var state = agent_state_new(4, 2);
+    agent_record_turn(&mut state, "read", true, "read ok");
+    agent_record_turn(&mut state, "edit", false, "edit failed");
+    agent_record_turn(&mut state, "edit", false, "edit failed again");
+    let token = cancel_new();
+    print(agent_should_stop(&mut state, token));
+    print(state.stop_reason == "max_consecutive_errors");
+
+    print(agent_state_save(path, &state));
+    let loaded = agent_state_load(path);
+    print(loaded.max_turns == 4);
+    print(loaded.max_consecutive_errors == 2);
+    print(loaded.turns_run == 3);
+    print(loaded.consecutive_errors == 2);
+    print(loaded.finished);
+    print(loaded.stop_reason == "max_consecutive_errors");
+    print(len(loaded.history) == 3);
+    print(loaded.history[1].tool_name == "edit");
+    print(!loaded.history[1].ok);
+
+    var fresh = agent_state_from_json("not a state");
+    print(fresh.max_turns == 1);
+    print(fresh.turns_run == 0);
+    print(!fresh.finished);
+    let missing = agent_state_load("ae_agent_loop_missing.json");
+    print(missing.max_turns == 1);
+    let _r1 = remove(path);
+    print("AGENT_LOOP_STORE_OK");
+}
