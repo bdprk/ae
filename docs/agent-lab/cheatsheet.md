@@ -226,6 +226,13 @@ patch_insert_after_line(source: &string, after_line: i64, addition: &string) -> 
 patch_apply_unified(source: &string, patch: &string) -> PatchResult
 ```
 
+## 文件树
+
+```ae
+file_tree_scan(root: &string, max_depth: i64, max_entries: i64) -> FileTree
+file_tree_render(root: &string, max_depth: i64, max_entries: i64) -> string
+```
+
 ## 检查点
 
 ```ae
