@@ -1,0 +1,63 @@
+// std/std/agent_output.ae
+// Large tool-output offload: stores the full text in a file and returns a
+// bounded preview plus the file handle for later reads.
+
+use "./fs.ae";
+use "./fs_atomic.ae";
+use "./agent_hooks.ae";
+use "./filename_safe.ae";
+
+pub struct OutputRef {
+    ok: bool,
+    path: string,
+    bytes: i64,
+    preview: string,
+    truncated: bool,
+    error: string,
+}
+
+/// Store `text` under `dir` with a sanitized label and a timestamped `.txt`
+/// name. `preview_bytes` caps the returned preview; the file keeps the full
+/// text.
+#[stable]
+pub fn output_store(dir: &string, label: &string, text: &string, preview_bytes: i64) -> OutputRef {
+    var preview_size = preview_bytes;
+    if preview_size < 0 { preview_size = 0; }
+    let safe = sanitize_filename(label);
+    var name = "output";
+    if len(safe) > 0 { name = safe; }
+    if len(name) > 40 { name = slice(name, 0, 40); }
+    let _mk = mkdir(dir);
+    let path = child(dir, name + "-" + to_string(now_ms()) + ".txt");
+    match write_atomic(path, text) {
+        StatusResult::Ok => {
+            let preview = agent_clip_output(text, preview_size);
+            return OutputRef {
+                ok: true,
+                path: path,
+                bytes: len(text),
+                preview: preview,
+                truncated: len(text) > preview_size,
+                error: "",
+            };
+        }
+        StatusResult::Err(err) => {
+            return OutputRef {
+                ok: false,
+                path: "",
+                bytes: 0,
+                preview: "",
+                truncated: false,
+                error: slice(err, 0, len(err)),
+            };
+        }
+    }
+    return OutputRef {
+        ok: false,
+        path: "",
+        bytes: 0,
+        preview: "",
+        truncated: false,
+        error: "write failed",
+    };
+}

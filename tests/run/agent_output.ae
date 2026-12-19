@@ -1,0 +1,29 @@
+use "std/std/agent_output.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let dir = ".ae-output-store-" + to_string(now_ms());
+    let text = "0123456789abcdefghij";
+    let stored = output_store(dir, "tool/result", text, 8);
+    print(stored.ok);
+    print(stored.bytes == len(text));
+    print(stored.truncated);
+    print(starts_with(stored.preview, "01234567"));
+    print(ends_with(stored.path, ".txt"));
+    print(contains(stored.path, "tool_result"));
+    match read_text(stored.path) {
+        ReadResult::Ok(saved) => { print(saved == text); }
+        ReadResult::Err(_) => { print(false); }
+    }
+
+    let short = output_store(dir, "", "short", 100);
+    print(short.ok);
+    print(!short.truncated);
+    print(short.preview == "short");
+    print(contains(short.path, "output-")); 
+
+    let _r1 = remove(stored.path);
+    let _r2 = remove(short.path);
+    let _rd = rmdir(dir);
+    print("AGENT_OUTPUT_OK");
+}
