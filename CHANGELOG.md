@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_standard_tools.ae` read tool now accepts optional 1-based
+  `start`/`end` line bounds in addition to whole-file reads.
 - `std/std/agent_hooks.ae` expands secret redaction to GitHub `gho_`/`ghu_`/
   `ghs_`/`ghr_`/`github_pat_` tokens, Slack `xoxb-`/`xoxp-`, AWS `AKIA`,
   Google `AIza`, Stripe `sk_live_`/`sk_test_` and keeps `agent_clip_output`
