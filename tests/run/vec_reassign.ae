@@ -1,0 +1,42 @@
+struct Item { v: i64 }
+
+fn make_values() -> Vec[i64] {
+    return vec[7, 8];
+}
+
+fn main() {
+    var a: Vec[i64] = vec[];
+    push(a, 1);
+    var b: Vec[i64] = vec[];
+    push(b, 2);
+    push(b, 3);
+    a = b;
+    print(len(a));
+    print(a[0]);
+    print(a[1]);
+
+    var c: Vec[string] = vec["old"];
+    var d: Vec[string] = vec["new"];
+    c = d;
+    print(len(c));
+    print(c[0]);
+
+    var e: Vec[i64] = vec[];
+    e = vec[4, 5];
+    print(len(e));
+    print(e[1]);
+
+    var f: Vec[i64] = vec[];
+    f = make_values();
+    print(len(f));
+    print(f[0]);
+
+    var g: Vec[Item] = vec[];
+    push(g, Item { v: 1 });
+    var h: Vec[Item] = vec[];
+    push(h, Item { v: 9 });
+    g = h;
+    print(len(g));
+    print(g[0].v);
+    print("VEC_REASSIGN_OK");
+}

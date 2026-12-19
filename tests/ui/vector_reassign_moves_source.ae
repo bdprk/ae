@@ -1,0 +1,8 @@
+fn main() {
+    var a: Vec[i64] = vec[];
+    push(a, 1);
+    var b: Vec[i64] = vec[];
+    push(b, 2);
+    a = b;
+    print(len(b));
+}

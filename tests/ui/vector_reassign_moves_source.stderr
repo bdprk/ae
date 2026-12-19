@@ -1,0 +1,1 @@
+ae: $DIR/vector_reassign_moves_source.ae:7:15: cannot use 'b' because it was moved
