@@ -1,0 +1,35 @@
+use "std/std/tool_args.ae";
+
+fn main() {
+    let schema = "{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"fast\",\"slow\"]},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"config\":{\"type\":\"object\",\"properties\":{\"retries\":{\"type\":\"integer\"},\"flags\":{\"type\":\"array\",\"items\":{\"type\":\"boolean\"}}},\"required\":[\"retries\"]}},\"required\":[\"mode\",\"config\"]}";
+
+    let valid = "{\"mode\":\"fast\",\"files\":[\"a\",\"b\"],\"config\":{\"retries\":2,\"flags\":[true,false]}}";
+    let valid_check = tool_args_validate(schema, valid);
+    print(tool_args_ok_flag(&valid_check));
+
+    let bad_enum = "{\"mode\":\"medium\",\"config\":{\"retries\":1}}";
+    let e1 = tool_args_validate(schema, bad_enum);
+    print(!tool_args_ok_flag(&e1));
+    print(contains(tool_args_error(&e1), "enum"));
+
+    let bad_item = "{\"mode\":\"fast\",\"files\":[\"a\",2],\"config\":{\"retries\":1}}";
+    let e2 = tool_args_validate(schema, bad_item);
+    print(!tool_args_ok_flag(&e2));
+    print(contains(tool_args_error(&e2), "files[1]"));
+
+    let missing_nested = "{\"mode\":\"fast\",\"config\":{}}";
+    let e3 = tool_args_validate(schema, missing_nested);
+    print(!tool_args_ok_flag(&e3));
+    print(contains(tool_args_error(&e3), "config.retries"));
+
+    let wrong_nested = "{\"mode\":\"fast\",\"config\":{\"retries\":\"two\"}}";
+    let e4 = tool_args_validate(schema, wrong_nested);
+    print(!tool_args_ok_flag(&e4));
+    print(contains(tool_args_error(&e4), "must be integer"));
+
+    let bad_flags = "{\"mode\":\"fast\",\"config\":{\"retries\":1,\"flags\":[true,\"no\"]}}";
+    let e5 = tool_args_validate(schema, bad_flags);
+    print(!tool_args_ok_flag(&e5));
+    print(contains(tool_args_error(&e5), "config.flags[1]"));
+    print("TOOL_ARGS_NESTED_OK");
+}
