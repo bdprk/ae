@@ -1,6 +1,26 @@
 use std::{fs, process::Command, sync::atomic::{AtomicUsize, Ordering}};
 static NEXT: AtomicUsize = AtomicUsize::new(0);
 
+/// A Python launcher that works on hosts whose PATH exposes only the
+/// WindowsApps placeholder; `py -3` is the fallback before giving up.
+fn python_command() -> Command {
+    let candidates: &[(&str, &[&str])] = if cfg!(windows) {
+        &[("python", &[]), ("py", &["-3"]), ("python3", &[])]
+    } else {
+        &[("python3", &[]), ("python", &[])]
+    };
+    for (exe, args) in candidates {
+        let mut probe = Command::new(exe);
+        probe.args(*args).arg("--version");
+        if probe.output().map(|out| out.status.success()).unwrap_or(false) {
+            let mut command = Command::new(exe);
+            command.args(*args);
+            return command;
+        }
+    }
+    Command::new("python")
+}
+
 /// ADR-0224 R3a: the shared statement grammar must accept every function body
 /// the compiler accepts. The corpus is the same run/example tree the other
 /// suites use, so a new statement shape cannot land without the shared parser
@@ -13268,12 +13288,8 @@ fn python_ctypes_shares_a_strided_buffer_with_an_exported_function() {
          print(lib.stride_sum(fresh, 2, 1))\n",
     )
     .unwrap();
-    let python = if cfg!(windows) { "python" } else { "python3" };
-    let run = Command::new(python)
-        .arg(&script)
-        .arg(&artifact)
-        .output()
-        .unwrap();
+    let mut run_cmd = python_command();
+    let run = run_cmd.arg(&script).arg(&artifact).output().unwrap();
     assert!(run.status.success(), "python failed: {}", String::from_utf8_lossy(&run.stderr));
     let stdout = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     assert_eq!(stdout, "100\n1090\n7\n", "strided reads, owner mutation and release must all work");
