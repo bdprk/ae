@@ -7,6 +7,7 @@
 use "./agent_tool_registry.ae";
 use "./agent_hooks.ae";
 use "./agent_file_tree.ae";
+use "./agent_checkpoint.ae";
 use "./agent_diff_apply.ae";
 use "./code_search.ae";
 use "./edit_patch.ae";
@@ -22,6 +23,7 @@ pub struct CodingToolConfig {
     approved: bool,
     max_output_bytes: i64,
     bash_timeout_ms: i64,
+    checkpoint_path: string,
 }
 
 /// Build a standard tool configuration. Output is clipped to 12 KiB and bash
@@ -33,6 +35,7 @@ pub fn coding_tool_config_new(root: &string, approved: bool) -> CodingToolConfig
         approved: approved,
         max_output_bytes: 12288,
         bash_timeout_ms: 60000,
+        checkpoint_path: "",
     };
 }
 
@@ -41,6 +44,14 @@ pub fn coding_tool_config_new(root: &string, approved: bool) -> CodingToolConfig
 pub fn coding_tool_config_set_limits(config: &mut CodingToolConfig, max_output_bytes: i64, bash_timeout_ms: i64) -> () {
     if max_output_bytes > 0 { config.max_output_bytes = max_output_bytes; }
     if bash_timeout_ms > 0 { config.bash_timeout_ms = bash_timeout_ms; }
+}
+
+/// Enable a checkpoint record at `path`: write, edit and patch capture each
+/// file's original state once before the first modification, and the `undo`
+/// tool can restore or discard those captures.
+#[stable]
+pub fn coding_tool_config_set_checkpoint(config: &mut CodingToolConfig, path: &string) -> () {
+    config.checkpoint_path = slice(path, 0, len(path));
 }
 
 fn standard_tool_arg(doc: &JsonDoc, key: &string) -> string {
@@ -94,6 +105,12 @@ fn standard_tool_shell(root: &string, command: &string) -> string {
     return "cd \"" + root + "\" && " + command;
 }
 
+fn standard_tool_capture(checkpoint_path: &string, file: &string) -> string {
+    if len(checkpoint_path) == 0 { return ""; }
+    if !checkpoint_capture(checkpoint_path, file) { return "checkpoint capture failed"; }
+    return "";
+}
+
 struct CodingReadTool {
     root: string,
     max_output_bytes: i64,
@@ -127,6 +144,7 @@ impl AgentTool for CodingReadTool {
 struct CodingWriteTool {
     root: string,
     approved: bool,
+    checkpoint_path: string,
 }
 
 impl AgentTool for CodingWriteTool {
@@ -144,6 +162,8 @@ impl AgentTool for CodingWriteTool {
         if len(raw) == 0 { return "error: path is required"; }
         let resolved = standard_tool_path(self.root, raw);
         if !resolved.allowed { return "error: " + resolved.reason; }
+        let cap_err = standard_tool_capture(self.checkpoint_path, resolved.path);
+        if len(cap_err) > 0 { return "error: " + cap_err; }
         match write_text(resolved.path, content) {
             WriteResult::Ok(_) => { return "ok: wrote " + resolved.path; }
             WriteResult::Err(err) => { return "error: " + err; }
@@ -155,6 +175,7 @@ impl AgentTool for CodingWriteTool {
 struct CodingEditTool {
     root: string,
     approved: bool,
+    checkpoint_path: string,
 }
 
 impl AgentTool for CodingEditTool {
@@ -173,6 +194,8 @@ impl AgentTool for CodingEditTool {
         if len(raw) == 0 || len(old_text) == 0 { return "error: path and old are required"; }
         let resolved = standard_tool_path(self.root, raw);
         if !resolved.allowed { return "error: " + resolved.reason; }
+        let cap_err = standard_tool_capture(self.checkpoint_path, resolved.path);
+        if len(cap_err) > 0 { return "error: " + cap_err; }
         let result = edit_file_unique(resolved.path, old_text, new_text);
         if result.ok { return "ok: edited " + resolved.path; }
         return "error: " + result.error;
@@ -268,6 +291,7 @@ impl AgentTool for CodingBashTool {
 struct CodingPatchTool {
     root: string,
     approved: bool,
+    checkpoint_path: string,
 }
 
 impl AgentTool for CodingPatchTool {
@@ -292,6 +316,8 @@ impl AgentTool for CodingPatchTool {
         }
         let applied = patch_apply_unified(source, diff);
         if !applied.ok { return "error: " + applied.error; }
+        let cap_err = standard_tool_capture(self.checkpoint_path, resolved.path);
+        if len(cap_err) > 0 { return "error: " + cap_err; }
         match write_atomic(resolved.path, applied.content) {
             StatusResult::Ok => { return "ok: patched " + resolved.path; }
             StatusResult::Err(err) => { return "error: " + err; }
@@ -300,7 +326,40 @@ impl AgentTool for CodingPatchTool {
     }
 }
 
-/// Add the seven standard tools to an existing registry. Returns the number of
+struct CodingUndoTool {
+    approved: bool,
+    checkpoint_path: string,
+}
+
+impl AgentTool for CodingUndoTool {
+    fn agent_tool_name(&self) -> string { return "undo"; }
+    fn agent_tool_description(&self) -> string { return "Inspects, restores or discards the workspace write checkpoint."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\",\"enum\":[\"restore\",\"discard\",\"status\"]}},\"required\":[\"action\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let action = standard_tool_arg(&doc, "action");
+        if len(self.checkpoint_path) == 0 { return "error: checkpoint is not enabled"; }
+        if action == "status" {
+            return "captured=" + to_string(checkpoint_count(self.checkpoint_path));
+        }
+        if !self.approved { return "error: undo " + action + " requires approval"; }
+        if action == "restore" {
+            let result = checkpoint_restore(self.checkpoint_path);
+            if !result.ok { return "error: " + result.error; }
+            return "ok: restored=" + to_string(result.restored) + " removed=" + to_string(result.removed);
+        }
+        if action == "discard" {
+            if !checkpoint_discard(self.checkpoint_path) { return "error: discard failed"; }
+            return "ok: discarded";
+        }
+        return "error: unknown action";
+    }
+}
+
+/// Add the eight standard tools to an existing registry. Returns the number of
 /// tools added; duplicate names are skipped by the registry.
 #[stable]
 pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolConfig) -> i64 {
@@ -312,10 +371,12 @@ pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolCon
     if agent_registry_add(registry, CodingWriteTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
+        checkpoint_path: slice(config.checkpoint_path, 0, len(config.checkpoint_path)),
     } as dyn AgentTool) { added = added + 1; }
     if agent_registry_add(registry, CodingEditTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
+        checkpoint_path: slice(config.checkpoint_path, 0, len(config.checkpoint_path)),
     } as dyn AgentTool) { added = added + 1; }
     if agent_registry_add(registry, CodingGrepTool {
         root: slice(config.root, 0, len(config.root)),
@@ -334,11 +395,16 @@ pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolCon
     if agent_registry_add(registry, CodingPatchTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
+        checkpoint_path: slice(config.checkpoint_path, 0, len(config.checkpoint_path)),
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingUndoTool {
+        approved: config.approved,
+        checkpoint_path: slice(config.checkpoint_path, 0, len(config.checkpoint_path)),
     } as dyn AgentTool) { added = added + 1; }
     return added;
 }
 
-/// Build a registry with the seven standard tools.
+/// Build a registry with the eight standard tools.
 #[stable]
 pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
     var registry = agent_registry_new();

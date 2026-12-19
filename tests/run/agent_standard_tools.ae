@@ -13,9 +13,12 @@ fn main() {
     var cfg = coding_tool_config_new(root, false);
     coding_tool_config_set_limits(&mut cfg, 5, 1000);
     let registry = coding_tool_registry(&cfg);
-    print(agent_registry_count(&registry) == 7);
+    print(agent_registry_count(&registry) == 8);
     let names = agent_registry_names(&registry);
-    print(names[0] == "read" && names[1] == "write" && names[4] == "bash" && names[5] == "list" && names[6] == "patch");
+    print(names[0] == "read" && names[1] == "write" && names[4] == "bash" && names[5] == "list" && names[6] == "patch" && names[7] == "undo");
+    let no_ckpt = agent_registry_call(&registry, "undo", "{\"action\":\"status\"}");
+    print(!agent_tool_output_ok_flag(&no_ckpt));
+    print(contains(agent_tool_output_text(&no_ckpt), "not enabled"));
 
     let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
     print(agent_tool_output_ok_flag(&read));
@@ -28,6 +31,8 @@ fn main() {
     print(contains(agent_tool_output_text(&denied), "approval"));
 
     var approved = coding_tool_config_new(root, true);
+    let checkpoint = child(root, "checkpoint.jsonl");
+    coding_tool_config_set_checkpoint(&mut approved, checkpoint);
     let writing = coding_tool_registry(&approved);
     let wrote = agent_registry_call(&writing, "write", "{\"path\":\"new.txt\",\"content\":\"created\"}");
     print(agent_tool_output_ok_flag(&wrote));
@@ -81,8 +86,24 @@ fn main() {
     print(!agent_tool_output_ok_flag(&checked));
     print(contains(agent_tool_output_text(&checked), "missing required argument"));
 
+    let undo_status = agent_registry_call(&writing, "undo", "{\"action\":\"status\"}");
+    print(agent_tool_output_text(&undo_status) == "captured=2");
+    let undo_restore = agent_registry_call(&writing, "undo", "{\"action\":\"restore\"}");
+    print(agent_tool_output_ok_flag(&undo_restore));
+    print(contains(agent_tool_output_text(&undo_restore), "restored=1 removed=1"));
+    let restored_read = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
+    print(contains(agent_tool_output_text(&restored_read), "hello world"));
+    let undo_discard = agent_registry_call(&writing, "undo", "{\"action\":\"discard\"}");
+    print(agent_tool_output_ok_flag(&undo_discard));
+    let undo_after = agent_registry_call(&writing, "undo", "{\"action\":\"status\"}");
+    print(agent_tool_output_text(&undo_after) == "captured=0");
+    let undo_unknown = agent_registry_call(&writing, "undo", "{\"action\":\"bogus\"}");
+    print(!agent_tool_output_ok_flag(&undo_unknown));
+    print(contains(agent_tool_output_text(&undo_unknown), "unknown action"));
+
     let _c1 = remove(note);
     let _c2 = remove(new_file);
+    let _c3 = remove(checkpoint);
     let _rd = rmdir(root);
     print("AGENT_STANDARD_TOOLS_OK");
 }
