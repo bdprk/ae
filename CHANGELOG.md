@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/provider.ae` adds `provider_protocol_from_name` accepting canonical
+  protocol names and `responses`/`anthropic`/`gemini` aliases.
 - `std/std/agent_loop.ae` adds `agent_state_to_json`/`from_json` and atomic
   `agent_state_save`/`load`, preserving budgets, counters and turn history.
 - `to_string` now accepts `bool`, returning `"true"`/`"false"` on the
