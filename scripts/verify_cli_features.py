@@ -368,6 +368,37 @@ def build_artifacts(h: Harness) -> None:
         overwrite.stderr,
     )
 
+    pkg = h.work / "pkg"
+    write(
+        pkg / "ae.toml",
+        '[package]\nname = "pkg-agent"\nversion = "0.1.0"\nedition = "2026"\nae = "1.0.2"\n',
+    )
+    write(pkg / "src" / "main.ae", HELLO)
+    pkg_exe = h.work / exe_suffix("pkg-agent")
+    h.run(
+        "build-artifacts.package-build",
+        ["build", "-o", str(pkg_exe), "--release"],
+        cwd=pkg,
+    )
+    h.require(pkg_exe.is_file(), "build-artifacts.package-build.artifact", f"missing {pkg_exe}")
+    pkg_run = run_direct(pkg_exe)
+    h.require(
+        normalize(pkg_run.stdout).splitlines() == ["hello, ae", "42"],
+        "build-artifacts.package-build.run",
+        pkg_run.stdout + pkg_run.stderr,
+    )
+    usage = h.run(
+        "build-artifacts.package-build-usage",
+        ["build", "--release"],
+        cwd=pkg,
+        expect=2,
+    )
+    h.require(
+        "panicked" not in usage.stderr and "usage:" in normalize(usage.stderr),
+        "build-artifacts.package-build-usage.message",
+        usage.stderr,
+    )
+
 
 def format_source(h: Harness) -> None:
     ugly = h.work / "ugly.ae"

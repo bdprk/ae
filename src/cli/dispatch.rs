@@ -319,7 +319,10 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             args.len() == 1
                 || matches!(first, Some("--release" | "--debug" | "--interp" | "--"))
         }
-        "build" => first == Some("-o"),
+        "build" => {
+            args.len() == 1
+                || matches!(first, Some("-o" | "--release" | "--debug" | "--shared"))
+        }
         _ => false,
     };
     if implicit_project {
@@ -383,7 +386,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             None
         }
         "run" if level.is_some() => None,
-        "build" if (args.len() == 4 || level.is_some()) && args[2] == "-o" => {
+        "build" if args.len() >= 4 && args[2] == "-o" => {
             Some(PathBuf::from(&args[3]))
         }
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
