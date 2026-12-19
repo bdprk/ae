@@ -196,6 +196,10 @@ fn main() {
     + ". Use read/list/grep before editing. Write, edit, patch, bash and undo require approval."
     + " Reply with a short summary when the task is complete.";
     let _system_tokens = context_window_push(&mut context, "system", system, true);
+    if resume && exists(session_path) {
+        let restored = agent_session_restore_context(&session, &mut context);
+        print("AGENT_CONTEXT_RESTORED=" + to_string(restored));
+    }
 
     let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
     let host = url_host(base_url);
@@ -325,6 +329,7 @@ fn main() {
         exit(1);
     }
     agent_session_set_status(&mut session, "completed");
+    let _session_kept = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
     let _ev_done = event_bus_emit(&mut bus, "agent.done", state.stop_reason);
     let trace_path_ok = env_or("AE_TRACE", "");
     if len(trace_path_ok) > 0 { let _saved = trace_save(trace_path_ok, &spans); }
