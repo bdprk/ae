@@ -3,6 +3,7 @@
 // stat and recent one-line log entries rooted at a workspace directory.
 
 use "./agent_git.ae";
+use "./agent_hooks.ae";
 use "./agent_tool_registry.ae";
 use "./proc.ae";
 use "./sync/cancel.ae";
@@ -10,12 +11,27 @@ use "../core/json_value.ae";
 
 pub struct GitTool {
     root: string,
+    max_output_bytes: i64,
 }
 
-/// Build a git inspection tool rooted at `root`.
+/// Build a git inspection tool rooted at `root` with the default 12 KiB cap.
 #[stable]
 pub fn git_tool_new(root: &string) -> GitTool {
-    return GitTool { root: slice(root, 0, len(root)) };
+    return GitTool {
+        root: slice(root, 0, len(root)),
+        max_output_bytes: 12288,
+    };
+}
+
+/// Build a git inspection tool with an explicit output cap.
+#[stable]
+pub fn git_tool_new_limited(root: &string, max_output_bytes: i64) -> GitTool {
+    var budget = max_output_bytes;
+    if budget <= 0 { budget = 12288; }
+    return GitTool {
+        root: slice(root, 0, len(root)),
+        max_output_bytes: budget,
+    };
 }
 
 fn git_tool_run(root: &string, git_args: &string) -> ProcOutput {
@@ -53,28 +69,28 @@ impl AgentTool for GitTool {
                 out += entries[i].code + " " + entries[i].path;
                 i = i + 1;
             }
-            return out;
+            return agent_clip_output(out, self.max_output_bytes);
         }
         if action == "diff" {
             let result = git_tool_run(self.root, "diff --stat");
             if result.exit_code != 0 { return git_tool_failure(&result); }
             let text = trim(result.stdout);
             if len(text) == 0 { return "no diff"; }
-            return text;
+            return agent_clip_output(text, self.max_output_bytes);
         }
         if action == "patch" {
             let result = git_tool_run(self.root, "diff");
             if result.exit_code != 0 { return git_tool_failure(&result); }
             let text = trim(result.stdout);
             if len(text) == 0 { return "no diff"; }
-            return text;
+            return agent_clip_output(text, self.max_output_bytes);
         }
         if action == "log" {
             let result = git_tool_run(self.root, "log -n 5 --oneline");
             if result.exit_code != 0 { return git_tool_failure(&result); }
             let text = trim(result.stdout);
             if len(text) == 0 { return "no commits"; }
-            return text;
+            return agent_clip_output(text, self.max_output_bytes);
         }
         return "error: unknown action";
     }

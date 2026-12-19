@@ -114,7 +114,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_file_tree.ae` — `.gitignore`-aware workspace file listing with depth/entry limits and workspace-relative paths (`file_tree_scan`/`file_tree_render`).
 - `agent_diagnostics.ae` — Compiler diagnostic parser for both the `ae: <path>:<line>:<col>: <message>` text form and the structured `ae check --json` array, with stable error codes.
 - `agent_git.ae` — `git status --porcelain` parser and dirty-state detector.
-- `agent_git_tool.ae` — `AgentTool` wrapper for read-only git status, diff stat, full `git diff` and recent log inspection.
+- `agent_git_tool.ae` — `AgentTool` wrapper for read-only git status, diff stat, full `git diff` and recent log inspection, all clipped to a configurable output budget (`git_tool_new_limited`).
 - `agent_check_tool.ae` — `ae check --json` as an `AgentTool` with workspace path policy, a timeout and stable `path:line:col: code message` output (`check_tool_new`); the CLI registers it when `AE_BIN` is set.
 
 ### Safety, Reliability & Observability

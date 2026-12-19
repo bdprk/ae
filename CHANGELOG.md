@@ -15,7 +15,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   lines. `examples/agent_cli` registers it when `AE_BIN` is set (14 tools).
 - `std/std/agent_git_tool.ae` adds a `patch` action returning the full
   `git diff` text, alongside the existing `status`, `diff --stat` and `log`
-  inspections.
+  inspections; every result is clipped to a `git_tool_new_limited` budget
+  (12 KiB by default), and the toolbox passes its configured cap.
 - `read_stdin_line() -> ReadResult` is a new builtin: it reads one line without the
   terminator (`\n` or `\r\n`), returns `Ok("")` for an empty line and
   `Err("end of input")` at EOF, so prompt loops can terminate cleanly. The
