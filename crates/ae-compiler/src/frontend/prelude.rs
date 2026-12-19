@@ -31,6 +31,7 @@ pub(super) const RESERVED: &[&str] = &[
     "write_file",
     "write_stdout",
     "write_stderr",
+    "sleep_ms",
     "bytes",
     "contains",
     "slice",

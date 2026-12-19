@@ -165,6 +165,19 @@ pub(super) fn try_emit(
                 materialized: true,
             }
         }
+        Expr::SleepMs(ms) => {
+            let value = emit_expr(ms, out, next, false, ctx);
+            let id = *next;
+            *next += 1;
+            out.push_str(&format!("    int64_t t{id} = ae_sleep_ms({});\n", value.text));
+            Emitted {
+                text: format!("t{id}"),
+                ty: Type::Int(IntTy::I64),
+                owned: false,
+                moves: Vec::new(),
+                materialized: true,
+            }
+        }
         Expr::TermRawOn(line, col) => {
             let id = *next;
             *next += 1;

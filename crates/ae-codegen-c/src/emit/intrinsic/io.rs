@@ -270,6 +270,18 @@ pub(super) fn emit(
                 &string_temp_releases(body, args),
             )
         }
+        "sleep_ms" => {
+            let ms = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            finish_value_releasing(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("ae_sleep_ms_value({ms})"),
+                &string_temp_releases(body, args),
+            )
+        }
         "path_join" => {
             let a = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let b = arg_exprs.get(1).map(String::as_str).unwrap_or("0");

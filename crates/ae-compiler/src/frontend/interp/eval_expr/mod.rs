@@ -109,6 +109,7 @@ pub(super) fn eval_expr(
         | Expr::WriteFile(..)
         | Expr::WriteStdout(..)
         | Expr::WriteStderr(..)
+        | Expr::SleepMs(..)
         | Expr::TryWriteFile(..)
         | Expr::TryAppendFile(..)
         | Expr::TryListDir(..)

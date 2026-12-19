@@ -64,7 +64,7 @@ pub(super) fn emit_intrinsic(
             map::emit(call, types, out)
         }
         "print" | "exit" | "args" | "read_file" | "read_file_bytes" | "read_stdin"
-        | "write_file" | "write_stdout" | "write_stderr" | "path_join" | "path_name" | "path_parent" | "path_exists"
+        | "write_file" | "write_stdout" | "write_stderr" | "sleep_ms" | "path_join" | "path_name" | "path_parent" | "path_exists"
         | "path_is_dir" | "list_dir" | "file_info" | "run_command" | "json_get" | "json_int"
         | "json_len" | "json_bool" | "json_has" | "append_file" | "copy_file" | "rename_path"
         | "remove_file" | "remove_dir" | "create_dir" | "set_cwd" | "read_link" | "real_path"

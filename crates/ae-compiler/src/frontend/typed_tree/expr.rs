@@ -127,6 +127,7 @@ pub(in crate::frontend) enum Expr {
     RunCommand(Box<Expr>, usize, Type, usize, usize),
     NowMs,
     NowS,
+    SleepMs(Box<Expr>),
     Field(Box<Expr>, String, Type),
     StrEq(Box<Expr>, Box<Expr>, bool),
     Neg(Box<Expr>, usize, usize),

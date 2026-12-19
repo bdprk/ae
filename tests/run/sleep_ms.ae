@@ -1,0 +1,10 @@
+fn main() {
+    let started = now_ms();
+    let slept = sleep_ms(80);
+    let elapsed = now_ms() - started;
+    print(to_string(slept));
+    print(elapsed >= 40);
+    print(to_string(sleep_ms(0)));
+    print(to_string(sleep_ms(-5)));
+    print("SLEEP_MS_OK");
+}

@@ -286,6 +286,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         Expr::Len(a, ..)
         | Expr::WriteStdout(a)
         | Expr::WriteStderr(a)
+        | Expr::SleepMs(a)
         | Expr::TermReadKey(a, ..)
         | Expr::Neg(a, ..)
         | Expr::Not(a)

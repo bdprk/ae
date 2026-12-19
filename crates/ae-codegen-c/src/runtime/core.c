@@ -1845,6 +1845,19 @@ static inline int64_t ae_mono_ms(void) {
     return (int64_t)ts.tv_sec * 1000 + (int64_t)(ts.tv_nsec / 1000000);
 #endif
 }
+static inline int64_t ae_sleep_ms_value(int64_t ms) {
+    if (ms <= 0) return 0;
+#ifdef _WIN32
+    extern void __stdcall Sleep(unsigned long ms);
+    Sleep((unsigned long)ms);
+#else
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000);
+    ts.tv_nsec = (long)((ms % 1000) * 1000000L);
+    nanosleep(&ts, NULL);
+#endif
+    return ms;
+}
 static inline ae_status_result ae_try_create_dir_value(ae_str path) {
     if (path.len == 0) {
         return ae_status_fail_value(ae_str_alloc_copy("empty path", (int64_t)strlen("empty path")));

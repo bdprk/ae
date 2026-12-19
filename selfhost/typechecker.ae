@@ -905,7 +905,7 @@ fn check_call_args(
     if callee == "find" { return ExprRes { ty: "IntResult", next: p, diags: slice(diags, 0, len(diags)) }; }
     if callee == "try_read_file" { return ExprRes { ty: "ReadResult", next: p, diags: slice(diags, 0, len(diags)) }; }
     if callee == "write_file" { return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) }; }
-    if callee == "write_stdout" || callee == "write_stderr" { return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) }; }
+    if callee == "write_stdout" || callee == "write_stderr" || callee == "sleep_ms" { return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) }; }
     if callee == "args" { return ExprRes { ty: "vec[string]", next: p, diags: slice(diags, 0, len(diags)) }; }
 
     if callee == "abs" && argc == 1 && arg_types[0] == "i64" { return ExprRes { ty: "i64", next: p, diags: slice(diags, 0, len(diags)) }; }

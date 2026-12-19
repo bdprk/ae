@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <limits.h>
+#include <time.h>
 #if !defined(_WIN32) && (defined(__GLIBC__) || defined(__APPLE__))
 #include <execinfo.h>
 #endif
@@ -750,6 +751,22 @@ static int64_t ae_write_stderr(ae_strview text) {
     if (text.len > 0 && fwrite(text.ptr, 1, (size_t)text.len, stderr) != (size_t)text.len) return -1;
     fflush(stderr);
     return text.len;
+}
+// Block the current thread for `ms` milliseconds (negative or zero is a
+// no-op) and return the requested duration. Backoff loops and CLI retry
+// scheduling use this instead of spinning on the clock.
+static int64_t ae_sleep_ms(int64_t ms) {
+    if (ms <= 0) return 0;
+#ifdef _WIN32
+    extern void Sleep(unsigned long ms); /* win32-declared */
+    Sleep((unsigned long)ms);
+#else
+    struct timespec ts;
+    ts.tv_sec = (time_t)(ms / 1000);
+    ts.tv_nsec = (long)((ms % 1000) * 1000000L);
+    nanosleep(&ts, NULL);
+#endif
+    return ms;
 }
 static void ae_print_i64(int64_t value) {
     char buffer[32];

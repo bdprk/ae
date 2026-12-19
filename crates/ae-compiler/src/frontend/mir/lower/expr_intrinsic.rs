@@ -177,6 +177,7 @@ pub(super) fn expr_intrinsic(
         Expr::WriteStderr(text) => {
             ("write_stderr", vec![lower_operand(text, bindings, lowering)])
         }
+        Expr::SleepMs(ms) => ("sleep_ms", vec![lower_operand(ms, bindings, lowering)]),
         Expr::Bytes(e, ..) => ("bytes", vec![lower_operand(e, bindings, lowering)]),
         Expr::Contains(haystack, needle, ..) => (
             "contains",
