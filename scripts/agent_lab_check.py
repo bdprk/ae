@@ -349,6 +349,38 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_write", "function": {"name": "write", "arguments": "{\"path\":\"out.txt\",\"content\":\"created\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "write done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        write_run = subprocess.run(
+            [ae, "run", "--", "create out.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_APPROVE": "1",
+                "AE_MAX_TURNS": "3",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL write -> ok: wrote" in write_run.stdout, "agent_cli -> approved write", failures)
+        check((cli / "out.txt").is_file() and (cli / "out.txt").read_text(encoding="utf-8") == "created", "agent_cli -> write result on disk", failures)
+        if "TOOL write -> ok: wrote" not in write_run.stdout:
+            print(write_run.stdout[-2000:])
+            print(write_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
