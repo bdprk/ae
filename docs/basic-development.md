@@ -44,6 +44,8 @@ internal errors, missing tools, or performance regressions.
   `try_list_dir`, `run_command`.
 - Text: `split`/`join`/`lines`/`slice`/`find`/`trim`/`replace`/`repeat`/
   `contains`/`starts_with`/`ends_with`, UTF-8 helpers.
+- Console: `print` plus the raw byte sinks `write_stdout`/`write_stderr`
+  (no trailing newline, byte-count result).
 - Data: `Vec[T]`, `Map[K,V]`, JSON path queries, parsing/formatting.
 - Hosted services: TCP (listen/connect/accept/read/write/timeouts), UDP,
   HTTP helpers in `std/net`.
