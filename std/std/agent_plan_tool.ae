@@ -1,0 +1,78 @@
+// std/std/agent_plan_tool.ae
+// AgentTool wrapper over the persisted plan store: create, add steps, update
+// status, show Markdown, query the next pending step and progress.
+
+use "./agent_plan.ae";
+use "./agent_tool_registry.ae";
+use "../core/json_value.ae";
+
+pub struct PlanTool {
+    path: string,
+}
+
+fn plan_tool_int(doc: &JsonDoc, key: &string, fallback: i64) -> i64 {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 { return fallback; }
+    let text = json_number_text(doc, node);
+    if len(text) == 0 { return fallback; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+    return fallback;
+}
+
+/// Build a plan tool persisting at `path`.
+#[stable]
+pub fn plan_tool_new(path: &string) -> PlanTool {
+    return PlanTool { path: slice(path, 0, len(path)) };
+}
+
+impl AgentTool for PlanTool {
+    fn agent_tool_name(&self) -> string { return "plan"; }
+    fn agent_tool_description(&self) -> string { return "Maintains a persisted task checklist."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},\"goal\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"index\":{\"type\":\"integer\"},\"status\":{\"type\":\"string\"}},\"required\":[\"action\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let action = json_text(&doc, json_member(&doc, doc.root, "action"));
+        if action == "new" {
+            let goal = json_text(&doc, json_member(&doc, doc.root, "goal"));
+            if len(goal) == 0 { return "error: goal is required"; }
+            let plan = plan_new(goal);
+            if !plan_save(self.path, &plan) { return "error: save failed"; }
+            return "ok";
+        }
+        var plan = plan_load(self.path);
+        if action == "add" {
+            let title = json_text(&doc, json_member(&doc, doc.root, "title"));
+            if len(title) == 0 { return "error: title is required"; }
+            let index = plan_add_step(&mut plan, title);
+            if !plan_save(self.path, &plan) { return "error: save failed"; }
+            return "ok: step " + to_string(index);
+        }
+        if action == "status" {
+            let index = plan_tool_int(&doc, "index", -1);
+            let status = json_text(&doc, json_member(&doc, doc.root, "status"));
+            if len(status) == 0 { return "error: status is required"; }
+            if !plan_set_status(&mut plan, index, status) { return "error: index out of range"; }
+            if !plan_save(self.path, &plan) { return "error: save failed"; }
+            return "ok";
+        }
+        if action == "show" {
+            return plan_render_markdown(&plan);
+        }
+        if action == "next" {
+            return to_string(plan_next_pending(&plan));
+        }
+        if action == "progress" {
+            return to_string(plan_progress_pct(&plan)) + "%";
+        }
+        if action == "goal" {
+            return plan.goal;
+        }
+        return "error: unknown action";
+    }
+}
