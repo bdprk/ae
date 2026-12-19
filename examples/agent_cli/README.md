@@ -36,6 +36,7 @@ AE_DRY_RUN=1 ae run
 | `AE_OAUTH_TIMEOUT_MS` | `30000` | 刷新请求超时 |
 | `AE_BASE_URL` | `https://api.openai.com` | 端点；可带路径前缀，例如 `https://gateway/v1` |
 | `AE_MODEL` | `gpt-4.1-mini` | 模型名 |
+| `AE_SYSTEM` | 空 | 覆盖默认 system prompt；空值使用内置编码代理提示 |
 | `AE_PROVIDER` | `openai-chat` | `openai-chat` / `openai-responses` / `anthropic` / `gemini` |
 | `AE_TARGET` | 空 | 覆盖请求路径（网关需要显式 `/v1/chat/completions` 时使用） |
 | `AE_WORKSPACE` | `.` | 工具的工作区根目录，相对路径按当前目录解析为绝对路径 |
