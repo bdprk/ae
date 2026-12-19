@@ -56,6 +56,8 @@ AE_DRY_RUN=1 ae run
 | `AE_TRACE` | 空 | 非空时把 `provider.turn`/`tools.batch` 时序 JSONL 写到该路径 |
 | `AE_EVENTS` | 空 | 非空时把 `agent.start`/`tool.call`/`agent.done` 事件 JSONL 写到该路径 |
 | `AE_MCP_COMMAND` | 空 | 非空时启动该 stdio 命令，完成 MCP 初始化后把 `tools/list` 工具注册进 registry |
+| `AE_MCP_URL` | 空 | 非空时连接 Streamable HTTP MCP 端点，注册其工具 |
+| `AE_MCP_AUTH` | 空 | HTTP MCP 的 `Authorization` 头（如 `Bearer ...`） |
 | `AE_MCP_TIMEOUT_MS` | `30000` | MCP 握手与工具调用超时 |
 | `AE_BIN` | 空 | 非空时注册 `check` 工具，用该 ae 可执行文件运行 `ae check --json` 并返回诊断 |
 | `AE_CHECK_TIMEOUT_MS` | `30000` | `check` 工具超时 |
@@ -72,7 +74,7 @@ AE_DRY_RUN=1 ae run
 
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
-- **MCP 扩展**：设置 `AE_MCP_COMMAND` 后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
+- **MCP 扩展**：设置 `AE_MCP_COMMAND`（stdio）或 `AE_MCP_URL`（Streamable HTTP）后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/compact`、`/approve <tool>` 与 `/exit`。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
