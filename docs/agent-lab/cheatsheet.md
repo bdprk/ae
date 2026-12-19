@@ -46,6 +46,8 @@ agent_config_parse_kv(cfg: &mut AgentConfig, text: &string)
 agent_config_parse_json(cfg: &mut AgentConfig, text: &string)
 agent_config_apply_env(cfg: &mut AgentConfig)
 agent_config_load(cfg: &mut AgentConfig, path: &string) -> bool
+agent_config_to_json(cfg: &AgentConfig) -> string
+agent_config_save(path: &string, cfg: &AgentConfig) -> bool
 ```
 
 ## 输出

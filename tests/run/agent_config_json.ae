@@ -29,6 +29,15 @@ fn main() {
     var missing = agent_config_default();
     print(!agent_config_load(&mut missing, "ae_agent_config_missing.file"));
 
+    let saved_path = "ae_agent_config_saved.json";
+    let _r3 = remove(saved_path);
+    print(agent_config_save(saved_path, &cfg));
+    var reloaded = agent_config_default();
+    print(agent_config_load(&mut reloaded, saved_path));
+    print(reloaded.model == "claude" && reloaded.provider == "anthropic");
+    print(reloaded.max_turns == 9 && reloaded.target == "/v1/messages");
+    let _r4 = remove(saved_path);
+
     let _r1 = remove(json_path);
     let _r2 = remove(kv_path);
     print("AGENT_CONFIG_JSON_OK");
