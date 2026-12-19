@@ -237,6 +237,15 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                                             && resolved.owned_vectors.contains(other_id)))
                                 || scalar_body_expression(value, resolved, supports_call, supports_field);
                         }
+                        // Reassigning an owned struct takes a fresh construction
+                        // or another owned struct (which moves in).
+                        if resolved.owned_struct_bindings.contains(&id) {
+                            return matches!(&value.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(other))
+                                    if other != "self" && resolved.scalar_reads.get(&value.range.start)
+                                        .is_some_and(|other_id| other_id != &id
+                                            && resolved.owned_struct_bindings.contains(other_id)))
+                                || scalar_body_expression(value, resolved, supports_call, supports_field);
+                        }
                         if resolved.vector_definitions.contains(&id) {
                             return false;
                         }
