@@ -64,7 +64,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_loop.ae` — Bounded multi-turn loop controller (`max_turns`, consecutive-error circuit breaker, `Cancel` token).
 - `agent_context.ae` — Token-budgeted context window manager with pinned system prompt preservation.
 - `agent_summary.ae` — Turn-history compaction summarizer for dropped context windows.
-- `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall.
+- `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall, tombstones, relevance-ranked search, prompt rendering, compaction and timestamps.
 - `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking, summary rendering and context-window restore.
 - `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.

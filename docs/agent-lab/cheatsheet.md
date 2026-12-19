@@ -141,6 +141,21 @@ context_window_compact(win: &mut ContextWindow) -> i64
 context_window_len(win: &ContextWindow) -> i64
 ```
 
+## 记忆
+
+```ae
+memory_set(path: &string, key: &string, value: &string) -> bool
+memory_get(path: &string, key: &string) -> string
+memory_load(path: &string) -> Vec[MemoryEntry]
+memory_delete(path: &string, key: &string) -> bool
+memory_recall(path: &string, query: &string) -> Vec[MemoryEntry]
+memory_search(path: &string, query: &string, limit: i64) -> Vec[MemoryEntry]
+memory_render(entries: &Vec[MemoryEntry], max_chars: i64) -> string
+memory_prompt(path: &string, query: &string, limit: i64, max_chars: i64) -> string
+memory_compact(path: &string) -> bool
+memory_clear(path: &string) -> bool
+```
+
 ## 循环与审批
 
 ```ae

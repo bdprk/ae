@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_memory.ae` adds `memory_delete` tombstones, relevance-ranked
+  `memory_search`, `memory_render`/`memory_prompt` budgeted prompt blocks,
+  `memory_compact`, `memory_clear` and an `updated_ms` timestamp on
+  `MemoryEntry`.
 - `std/std/mcp_stdio_agent.ae` adds a stateful MCP stdio client beside a
   caller-owned `McpClient`: `initialize` negotiation, cached `tools/list`
   discovery, OpenAI/MCP tool arrays, cancellable `tools/call` parsing and
@@ -339,6 +343,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `memory_set` now JSON-escapes keys and values through `json_quote`, so
+  tabs, carriage returns, control bytes and Unicode round-trip instead of
+  producing invalid JSON records.
 - `ae doc` headings now show the documented declaration instead of the
   `#[stable]`/`#[unstable]` attribute line that precedes it.
 - The Windows SChannel TLS client in the pure C runtime now completes real

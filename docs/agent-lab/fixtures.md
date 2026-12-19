@@ -48,6 +48,7 @@ ae run tests/run/<name>.ae
 | `agent_plan.ae` | 任务清单与进度 |
 | `agent_summary.ae` | 历史压缩摘要 |
 | `agent_memory.ae` | JSONL 持久化记忆与召回 |
+| `agent_memory_advanced.ae` | 转义、删除、重新激活、排序检索、渲染与压缩 |
 | `agent_events.ae` | 生命周期事件总线 |
 | `agent_trace.ae` | span 时序与 JSON 导出 |
 | `agent_cost.ae` | token 与 micro-USD 账本 |
