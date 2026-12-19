@@ -17,6 +17,6 @@ fn main() {
     let _r1 = remove(child(root, ".gitignore"));
     let _r2 = remove(child(root, "main.ae"));
     let _r3 = remove(child(root, "ignored.log"));
-    let _rd = remove(root);
+    let _rd = rmdir(root);
     print("CODE_SEARCH_OK");
 }
