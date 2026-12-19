@@ -1,0 +1,64 @@
+// std/std/agent_toolbox.ae
+// One-call complete Coding Agent tool registry: six standard workspace tools
+// plus memory, plan, skills, TODO and read-only git inspection tools.
+
+use "./agent_standard_tools.ae";
+use "./agent_tool_registry.ae";
+use "./agent_memory_tool.ae";
+use "./agent_plan_tool.ae";
+use "./agent_skill_tool.ae";
+use "./agent_todo_tool.ae";
+use "./agent_git_tool.ae";
+
+pub struct AgentToolboxConfig {
+    workspace: string,
+    approved: bool,
+    memory_path: string,
+    plan_path: string,
+    skills_root: string,
+    max_output_bytes: i64,
+    bash_timeout_ms: i64,
+}
+
+/// Build a toolbox configuration. Output is clipped to 12 KiB and bash
+/// commands default to a 60 second budget.
+#[stable]
+pub fn agent_toolbox_config_new(
+workspace: &string,
+memory_path: &string,
+plan_path: &string,
+skills_root: &string
+) -> AgentToolboxConfig {
+    return AgentToolboxConfig {
+        workspace: slice(workspace, 0, len(workspace)),
+        approved: false,
+        memory_path: slice(memory_path, 0, len(memory_path)),
+        plan_path: slice(plan_path, 0, len(plan_path)),
+        skills_root: slice(skills_root, 0, len(skills_root)),
+        max_output_bytes: 12288,
+        bash_timeout_ms: 60000,
+    };
+}
+
+/// Allow or block write/edit/bash tools and override output/command limits.
+#[stable]
+pub fn agent_toolbox_config_set(config: &mut AgentToolboxConfig, approved: bool, max_output_bytes: i64, bash_timeout_ms: i64) -> () {
+    config.approved = approved;
+    if max_output_bytes > 0 { config.max_output_bytes = max_output_bytes; }
+    if bash_timeout_ms > 0 { config.bash_timeout_ms = bash_timeout_ms; }
+}
+
+/// Build the full toolbox registry.
+#[stable]
+pub fn agent_toolbox_registry(config: &AgentToolboxConfig) -> AgentToolRegistry {
+    var registry = agent_registry_new();
+    var coding = coding_tool_config_new(config.workspace, config.approved);
+    coding_tool_config_set_limits(&mut coding, config.max_output_bytes, config.bash_timeout_ms);
+    let _standard = coding_tools_add(&mut registry, &coding);
+    let _memory = agent_registry_add(&mut registry, memory_tool_new(config.memory_path, config.max_output_bytes) as dyn AgentTool);
+    let _plan = agent_registry_add(&mut registry, plan_tool_new(config.plan_path) as dyn AgentTool);
+    let _skills = agent_registry_add(&mut registry, skill_tool_new(config.skills_root, config.max_output_bytes) as dyn AgentTool);
+    let _todo = agent_registry_add(&mut registry, todo_tool_new(config.workspace, 50) as dyn AgentTool);
+    let _git = agent_registry_add(&mut registry, git_tool_new(config.workspace) as dyn AgentTool);
+    return registry;
+}
