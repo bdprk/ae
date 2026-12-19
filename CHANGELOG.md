@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_runtime.ae` adds `agent_events_text`: joins the text deltas
+  in one `ProviderEvent` batch in stream order so a caller can render
+  incremental model output as it arrives.
 - `std/std/agent_executor.ae` adds approval-gated dispatch:
   `agent_executor_run_approval` and `agent_executor_run_session_approval`
   consult an `ApprovalEngine` before schema-checked tool execution (`deny`
