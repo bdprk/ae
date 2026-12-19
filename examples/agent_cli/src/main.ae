@@ -27,6 +27,9 @@ use "std/std/agent_context.ae";
 use "std/std/agent_cost.ae";
 use "std/std/agent_trace.ae";
 use "std/std/agent_events.ae";
+use "std/std/mcp.ae";
+use "std/std/mcp_stdio_agent.ae";
+use "std/std/mcp_tool_adapter.ae";
 use "std/std/sync/cancel.ae";
 
 fn agent_cli_int(name: &string, fallback: i64) -> i64 {
@@ -113,7 +116,35 @@ fn main() {
     );
     agent_toolbox_config_set(&mut toolbox, approved, agent_cli_int("AE_MAX_OUTPUT_BYTES", 0), agent_cli_int("AE_BASH_TIMEOUT_MS", 0));
     agent_toolbox_config_set_checkpoint(&mut toolbox, env_or("AE_CHECKPOINT", child(state_dir, "checkpoint.jsonl")));
-    let registry = agent_toolbox_registry(&toolbox);
+    var registry = agent_toolbox_registry(&toolbox);
+
+    let mcp_command = env_or("AE_MCP_COMMAND", "");
+    var mcp_added = 0;
+    var mcp_tool_names: Vec[string] = Vec[];
+    if len(mcp_command) > 0 {
+        let mcp_token = cancel_new();
+        let mcp_timeout = agent_cli_int("AE_MCP_TIMEOUT_MS", 30000);
+        var transport = mcp_start(mcp_command);
+        var mcp_agent = mcp_stdio_agent_new();
+        if mcp_stdio_agent_initialize(&mut transport, &mut mcp_agent, "ae-agent-cli", "0.1", mcp_token, mcp_timeout) {
+            let discovered = mcp_stdio_agent_refresh_tools(&mut transport, &mut mcp_agent, mcp_token, mcp_timeout);
+            if discovered > 0 {
+                let mcp_tools = mcp_stdio_agent_tools(&mcp_agent);
+                mcp_added = mcp_stdio_tools_register(&mut registry, mcp_command, &mcp_tools, mcp_timeout);
+                var mcp_index = 0;
+                while mcp_index < len(mcp_tools) {
+                    push(mcp_tool_names, slice(mcp_tools[mcp_index].name, 0, len(mcp_tools[mcp_index].name)));
+                    mcp_index = mcp_index + 1;
+                }
+            } else {
+                print("AGENT_MCP_ERROR " + mcp_stdio_agent_error(&mcp_agent));
+            }
+        } else {
+            print("AGENT_MCP_ERROR " + mcp_stdio_agent_error(&mcp_agent));
+        }
+        let _mcp_closed = mcp_stdio_agent_close(&mut transport, &mut mcp_agent);
+        print("AGENT_MCP_TOOLS=" + to_string(mcp_added));
+    }
 
     if parse_bool_or(env_or("AE_DRY_RUN", "0"), false) {
         print("AGENT_DRY_RUN=1");
@@ -181,6 +212,11 @@ fn main() {
     var approval = agent_cli_approval(approved);
     let approval_file = env_or("AE_APPROVALS", child(state_dir, "approvals.json"));
     if exists(approval_file) { approval = approval_load(approval_file); }
+    var mcp_rule = 0;
+    while mcp_rule < len(mcp_tool_names) {
+        approval_add_rule(&mut approval, mcp_tool_names[mcp_rule], "", "allow");
+        mcp_rule = mcp_rule + 1;
+    }
 
     let tools_json = agent_registry_openai_json(&registry);
     let token = cancel_new();
