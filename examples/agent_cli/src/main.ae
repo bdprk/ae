@@ -222,7 +222,7 @@ fn main() {
         mcp_rule = mcp_rule + 1;
     }
 
-    let tools_json = agent_registry_openai_json(&registry);
+    let tools_json = agent_tool_schemas_for(protocol, &registry);
     let token = cancel_new();
     var state = agent_state_new(max_turns, 3);
     var cost = cost_ledger_new(agent_cli_int("AE_INPUT_PER_1K_MICRO", 0), agent_cli_int("AE_OUTPUT_PER_1K_MICRO", 0));
