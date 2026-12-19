@@ -78,6 +78,21 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((Expr::WriteFile(Box::new(path), Box::new(content), line, column), Type::Int(IntTy::I64)))
                 }
+                "write_stdout" | "write_stderr" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (content, content_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if !matches!(content_ty, Type::String | Type::StrView) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail(&format!("{name} expects a string or string view argument")));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    let written = if name == "write_stdout" {
+                        Expr::WriteStdout(Box::new(content))
+                    } else {
+                        Expr::WriteStderr(Box::new(content))
+                    };
+                    Ok((written, Type::Int(IntTy::I64)))
+                }
                 "path_exists" | "path_is_dir" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 1)?;
                     let (path, path_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;

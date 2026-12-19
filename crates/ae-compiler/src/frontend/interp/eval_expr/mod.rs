@@ -107,6 +107,8 @@ pub(super) fn eval_expr(
         | Expr::TryReadFile(..)
         | Expr::ReadFileBytes(..)
         | Expr::WriteFile(..)
+        | Expr::WriteStdout(..)
+        | Expr::WriteStderr(..)
         | Expr::TryWriteFile(..)
         | Expr::TryAppendFile(..)
         | Expr::TryListDir(..)

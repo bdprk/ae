@@ -1,0 +1,17 @@
+fn main() {
+    let a = write_stdout("hello ");
+    let b = write_stdout("raw");
+    let c = write_stdout("\n");
+    print(to_string(a) + "," + to_string(b) + "," + to_string(c));
+    let text = "viewed";
+    let view = slice_view(text, 0, 4);
+    let d = write_stdout(view);
+    let _newline1 = write_stdout("\n");
+    print(to_string(d));
+    let wide = write_stdout("你好");
+    let _newline2 = write_stdout("\n");
+    print(to_string(wide));
+    let e = write_stderr("err\n");
+    print(to_string(e));
+    print("WRITE_STDOUT_OK");
+}

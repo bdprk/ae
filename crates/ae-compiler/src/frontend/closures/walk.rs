@@ -418,6 +418,8 @@ fn walk_expr(
         Expr::Neg(a, ..)
         | Expr::Not(a)
         | Expr::Len(a, ..)
+        | Expr::WriteStdout(a)
+        | Expr::WriteStderr(a)
         | Expr::TermReadKey(a, ..)
         | Expr::TcpListen(a, ..)
         | Expr::TcpAccept(a, ..)

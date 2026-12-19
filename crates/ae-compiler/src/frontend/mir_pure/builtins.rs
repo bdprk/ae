@@ -206,6 +206,8 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("write_file", vec![p_op, t_op])
             }
+            Expr::WriteStdout(t) => ("write_stdout", vec![self.lower_operand(t)]),
+            Expr::WriteStderr(t) => ("write_stderr", vec![self.lower_operand(t)]),
             Expr::TryWriteFile(p, t, _, line, column) => {
                 let p_op = self.lower_operand(p);
                 let t_op = self.lower_operand(t);

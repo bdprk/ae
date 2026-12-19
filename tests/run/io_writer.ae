@@ -1,11 +1,23 @@
 // tests/run/io_writer.ae
-// S4.2: the Write trait (Stdout, FileWriter) and the file-backed BufWriter.
+// S4.2: the Write trait (Stdout, RawStdout, RawStderr, FileWriter) and the
+// file-backed BufWriter.
 use "../../std/std/io/writer.ae";
 
 fn main() {
     let wrote = write_string[Stdout](stdout(), "hello");
     match wrote {
         WriteResult::Ok(count) => { print(count); }
+        WriteResult::Err(reason) => { print(reason); }
+    }
+
+    let raw = write_string[RawStdout](raw_stdout(), "raw");
+    match raw {
+        WriteResult::Ok(count) => { print(":" + to_string(count)); }
+        WriteResult::Err(reason) => { print(reason); }
+    }
+    let raw_err = write_string[RawStderr](raw_stderr(), "e");
+    match raw_err {
+        WriteResult::Ok(count) => { print(to_string(count)); }
         WriteResult::Err(reason) => { print(reason); }
     }
 

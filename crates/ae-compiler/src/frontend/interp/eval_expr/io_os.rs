@@ -93,6 +93,18 @@ pub(super) fn eval_io_os_expr(
                 Err(_) => Err(trap("cannot write file", *line, *col)),
             }
         }
+        Expr::WriteStdout(text) => {
+            let t = path_operand(eval_expr(env, text, locals, caller_locals, false))?;
+            env.out.push_str(&t);
+            Ok(Val::Int(t.len() as i64))
+        }
+        Expr::WriteStderr(text) => {
+            let t = path_operand(eval_expr(env, text, locals, caller_locals, false))?;
+            let mut stderr = std::io::stderr();
+            let _ = stderr.write_all(t.as_bytes());
+            let _ = stderr.flush();
+            Ok(Val::Int(t.len() as i64))
+        }
         Expr::TryWriteFile(path, text, ty, ..) => {
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             let t = path_operand(eval_expr(env, text, locals, caller_locals, false))?;

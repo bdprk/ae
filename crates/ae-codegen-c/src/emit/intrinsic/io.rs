@@ -253,6 +253,23 @@ pub(super) fn emit(
                 }),
             }
         }
+        "write_stdout" | "write_stderr" => {
+            let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
+            let helper = if name == "write_stdout" {
+                "ae_write_stdout_value"
+            } else {
+                "ae_write_stderr_value"
+            };
+            finish_value_releasing(
+                out,
+                body,
+                types,
+                destination,
+                target,
+                &format!("{helper}({text})"),
+                &string_temp_releases(body, args),
+            )
+        }
         "path_join" => {
             let a = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let b = arg_exprs.get(1).map(String::as_str).unwrap_or("0");

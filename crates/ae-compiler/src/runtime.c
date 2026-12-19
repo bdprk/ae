@@ -737,6 +737,20 @@ typedef struct { const char *ptr; int64_t len; } ae_strview;
 static void ae_print_view(ae_strview text) {
     if (!ae_emit(text.ptr, text.len, 1)) ae_fail("output error", 0, 0);
 }
+// Raw console writes: the text goes out byte for byte without a trailing
+// newline, which `print` cannot express. `ae_write_stdout` reuses the console
+// sink so Windows UTF-8 output keeps the same handling as `print`; stderr has
+// no console sink and uses the C stream directly.
+static int64_t ae_write_stdout(ae_strview text) {
+    if (text.len > 0 && !ae_emit(text.ptr, text.len, 0)) return -1;
+    if (fflush(stdout) != 0) return -1;
+    return text.len;
+}
+static int64_t ae_write_stderr(ae_strview text) {
+    if (text.len > 0 && fwrite(text.ptr, 1, (size_t)text.len, stderr) != (size_t)text.len) return -1;
+    fflush(stderr);
+    return text.len;
+}
 static void ae_print_i64(int64_t value) {
     char buffer[32];
     const int length = snprintf(buffer, sizeof buffer, "%" PRId64, value);
