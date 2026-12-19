@@ -63,7 +63,7 @@ def start_server(script):
     return server, port
 
 
-class AnthropicHandler(BaseHTTPRequestHandler):
+class RawSseHandler(BaseHTTPRequestHandler):
     script = []
     turn = 0
     requests = []
@@ -71,10 +71,10 @@ class AnthropicHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(length).decode("utf-8", "replace")
-        AnthropicHandler.requests.append(body)
-        index = AnthropicHandler.turn
-        AnthropicHandler.turn += 1
-        chunks = AnthropicHandler.script[min(index, len(AnthropicHandler.script) - 1)]
+        RawSseHandler.requests.append(body)
+        index = RawSseHandler.turn
+        RawSseHandler.turn += 1
+        chunks = RawSseHandler.script[min(index, len(RawSseHandler.script) - 1)]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -86,12 +86,12 @@ class AnthropicHandler(BaseHTTPRequestHandler):
         pass
 
 
-def start_anthropic(script):
-    AnthropicHandler.script = script
-    AnthropicHandler.turn = 0
-    AnthropicHandler.requests = []
+def start_raw_sse(script):
+    RawSseHandler.script = script
+    RawSseHandler.turn = 0
+    RawSseHandler.requests = []
     port = free_port()
-    server = ThreadingHTTPServer(("127.0.0.1", port), AnthropicHandler)
+    server = ThreadingHTTPServer(("127.0.0.1", port), RawSseHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     return server, port
@@ -555,7 +555,7 @@ def main() -> int:
         'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
         'event: message_stop\ndata: {"type":"message_stop"}\n\n',
     ]
-    server, port = start_anthropic([anthropic_tool, anthropic_text])
+    server, port = start_raw_sse([anthropic_tool, anthropic_text])
     try:
         anthropic_run = subprocess.run(
             [ae, "run", "--", "read note.txt"],
@@ -578,9 +578,9 @@ def main() -> int:
         check("anthropic answer" in anthropic_run.stdout, "agent_cli -> anthropic text", failures)
         check("AGENT_DONE" in anthropic_run.stdout, "agent_cli -> anthropic completes", failures)
         check(
-            bool(AnthropicHandler.requests)
-            and '"input_schema"' in AnthropicHandler.requests[0]
-            and '"type":"function"' not in AnthropicHandler.requests[0],
+            bool(RawSseHandler.requests)
+            and '"input_schema"' in RawSseHandler.requests[0]
+            and '"type":"function"' not in RawSseHandler.requests[0],
             "agent_cli -> anthropic tool schema shape",
             failures,
         )
@@ -622,6 +622,47 @@ def main() -> int:
         if "second done" not in chat_run.stdout:
             print(chat_run.stdout[-2000:])
             print(chat_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    gemini_tool = [
+        'data: {"candidates":[{"content":{"parts":[{"text":"Hel"},{"functionCall":{"id":"gcall_1","name":"read","args":{"path":"note.txt"}}}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2}}\n\n',
+    ]
+    gemini_text = [
+        'data: {"candidates":[{"content":{"parts":[{"text":"gemini answer"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":3}}\n\n',
+    ]
+    server, port = start_raw_sse([gemini_tool, gemini_text])
+    try:
+        gemini_run = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "gemini-test",
+                "AE_PROVIDER": "gemini",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL read -> cli body" in gemini_run.stdout, "agent_cli -> gemini tool call", failures)
+        check("gemini answer" in gemini_run.stdout, "agent_cli -> gemini text", failures)
+        check("AGENT_DONE" in gemini_run.stdout, "agent_cli -> gemini completes", failures)
+        check(
+            bool(RawSseHandler.requests)
+            and '"functionDeclarations"' in RawSseHandler.requests[0]
+            and '"input_schema"' not in RawSseHandler.requests[0],
+            "agent_cli -> gemini tool schema shape",
+            failures,
+        )
+        if "AGENT_DONE" not in gemini_run.stdout:
+            print(gemini_run.stdout[-2000:])
+            print(gemini_run.stderr[-2000:])
     finally:
         server.shutdown()
 
