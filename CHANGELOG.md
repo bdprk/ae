@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_config.ae` adds `agent_config_to_json`/`agent_config_save`,
+  and `agent_config_apply_env` now also reads `AE_MAX_TURNS`/`AE_TIMEOUT_MS`.
 - `std/std/agent_approval.ae` adds `approval_to_json`/`from_json` and atomic
   `approval_save`/`load`, persisting allow/deny rules across runs.
 - `std/std/env_bool.ae` `parse_bool` is now trimmed and case-insensitive

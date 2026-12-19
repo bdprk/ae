@@ -73,7 +73,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_plan_tool.ae` — `AgentTool` wrapper over the persisted plan (`new`/`add`/`status`/`show`/`next`/`progress`/`goal`).
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
 - `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel, aggregated JSON results, and atomic JSON persistence.
-- `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`), now also accepting a JSON config object and carrying `provider`/`target` alongside model, endpoint, key, turn and timeout settings.
+- `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`), now also accepting a JSON config object, saving JSON, and carrying `provider`/`target` alongside model, endpoint, key, turn and timeout settings.
 
 ### Prompting, Schemas & Skills
 - `prompt_template.ae` — Linear O(N) `{{var}}` prompt renderer and unresolved-placeholder checker.
