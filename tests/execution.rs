@@ -13654,3 +13654,38 @@ fn vendor_copies_registry_archives() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     assert!(vendor.join("lib-0.1.0.aepkg").is_file());
 }
+
+#[test]
+fn check_tool_returns_structured_compiler_diagnostics() {
+    let dir = unique_temp_dir("check-tool");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("bad.ae"), "fn main() { print(1 + true); }\n").unwrap();
+    let source = r#"use "std/std/agent_check_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/env.ae";
+fn main() {
+    let root = env_or("AE_CHECK_DIR", ".");
+    let binary = env_or("AE_BIN", "ae");
+    let tool = check_tool_new(root, binary, 20000);
+    var registry = agent_registry_new();
+    let _added = agent_registry_add(&mut registry, tool as dyn AgentTool);
+    let output = agent_registry_call(&registry, "check", "{\"path\":\"bad.ae\"}");
+    print(agent_tool_output_ok_flag(&output));
+    let text = agent_tool_output_text(&output);
+    print(contains(text, "E0203"));
+    print(contains(text, "bad.ae:1:"));
+}"#;
+    let output = execute_with_env(
+        source,
+        &[
+            ("AE_CHECK_DIR", dir.to_str().unwrap()),
+            ("AE_BIN", env!("CARGO_BIN_EXE_ae")),
+        ],
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "true\ntrue\ntrue\n"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
