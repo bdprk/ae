@@ -156,6 +156,17 @@ memory_compact(path: &string) -> bool
 memory_clear(path: &string) -> bool
 ```
 
+## 检查点
+
+```ae
+checkpoint_entries(path: &string) -> Vec[CheckpointEntry]
+checkpoint_captured(path: &string, file: &string) -> bool
+checkpoint_count(path: &string) -> i64
+checkpoint_capture(path: &string, file: &string) -> bool
+checkpoint_restore(path: &string) -> CheckpointResult
+checkpoint_discard(path: &string) -> bool
+```
+
 ## 循环与审批
 
 ```ae

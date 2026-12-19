@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_checkpoint.ae` adds reversible file checkpoints for coding
+  agents: first-capture of original content or absence, restore of originals
+  with removal of created files, and discard.
 - `std/std/agent_memory.ae` adds `memory_delete` tombstones, relevance-ranked
   `memory_search`, `memory_render`/`memory_prompt` budgeted prompt blocks,
   `memory_compact`, `memory_clear` and an `updated_ms` timestamp on
