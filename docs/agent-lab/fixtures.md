@@ -88,6 +88,7 @@ ae run tests/run/<name>.ae
 | `agent_config.ae` | 分层配置加载 |
 | `agent_config_json.ae` | JSON/KV 配置加载与 provider/target 字段 |
 | `agent_hooks.ae` | 密钥脱敏与输出裁剪 |
+| `agent_output.ae` | 大工具输出落盘、预览与字节统计 |
 | `agent_markdown.ae` | 代码块提取 |
 | `agent_outline.ae` | 源码符号大纲 |
 | `agent_chunker.ae` | 大文件重叠切片 |

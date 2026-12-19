@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_output.ae` adds `output_store`: writes the full tool output
+  under a sanitized label and returns a byte count, bounded preview and the
+  `.txt` path for later reads.
 - `std/std/agent_config.ae` adds `agent_config_parse_json` and
   `agent_config_load` (JSON or `KEY=VALUE`), plus `provider`/`target` fields
   and `AE_PROVIDER`/`AE_TARGET` environment overrides.
