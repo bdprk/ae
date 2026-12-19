@@ -1213,6 +1213,56 @@ static inline ae_read_result ae_try_read_stdin_value(void) {
     out.text = ae_str_from_parts(buffer, (int64_t)length, true);
     return out;
 }
+static inline ae_read_result ae_try_read_line_value(void) {
+    ae_read_result out;
+    out.status = 0;
+    out.error = ae_str_from_parts("", 0, false);
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    size_t capacity = 256;
+    size_t length = 0;
+    char *buffer = (char *)malloc(capacity);
+    if (!buffer) ae_trap("out of memory");
+    bool saw_any = false;
+    errno = 0;
+    for (;;) {
+        if (length + 1 == capacity) {
+            capacity *= 2;
+            char *grown = (char *)realloc(buffer, capacity);
+            if (!grown) {
+                free(buffer);
+                ae_trap("out of memory");
+            }
+            buffer = grown;
+        }
+        const int ch = fgetc(stdin);
+        if (ch == EOF) {
+            if (ferror(stdin)) {
+                free(buffer);
+                out.status = 1;
+                out.text = ae_str_from_parts("", 0, false);
+                out.error = ae_io_error();
+                return out;
+            }
+            if (!saw_any) {
+                free(buffer);
+                out.status = 1;
+                out.text = ae_str_from_parts("", 0, false);
+                out.error = ae_str_from_parts("end of input", 12, false);
+                return out;
+            }
+            break;
+        }
+        saw_any = true;
+        if (ch == '\n') break;
+        buffer[length++] = (char)ch;
+    }
+    if (length > 0 && buffer[length - 1] == '\r') length--;
+    buffer[length] = 0;
+    out.text = ae_str_from_parts(buffer, (int64_t)length, true);
+    return out;
+}
 static inline ae_str ae_read_file_value(ae_str path, size_t line, size_t column) {
     ae_read_result out = ae_try_read_file_value(path);
     if (out.status != 0) {

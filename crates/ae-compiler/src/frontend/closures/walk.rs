@@ -536,6 +536,7 @@ fn walk_expr(
         | Expr::StrLit(..)
         | Expr::Args(..)
         | Expr::ReadStdin(..)
+        | Expr::ReadLine(..)
         | Expr::Cwd(..)
         | Expr::StrVecNew(..)
         | Expr::F64VecNew(..)

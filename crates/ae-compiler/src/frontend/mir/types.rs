@@ -196,6 +196,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::RunCommand(_, _, ty, ..)
         | Expr::MapGet(_, _, ty, ..)
         | Expr::ReadStdin(ty, ..)
+        | Expr::ReadLine(ty, ..)
         | Expr::Cwd(ty, ..) => *ty,
         Expr::TryWriteFile(_, _, ty, ..)
         | Expr::TryCopyFile(_, _, ty, ..)

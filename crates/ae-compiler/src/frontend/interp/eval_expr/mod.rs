@@ -134,6 +134,7 @@ pub(super) fn eval_expr(
         | Expr::RunCommand(..)
         | Expr::Env(..)
         | Expr::ReadStdin(..)
+        | Expr::ReadLine(..)
         | Expr::Cwd(..) => io_os::eval_io_os_expr(env, expr, locals, caller_locals),
         Expr::JsonGet(..)
         | Expr::JsonBool(..)

@@ -1090,6 +1090,65 @@ static AE_READ_RESULT ae_try_read_stdin(size_t line, size_t column) {
     return out;
 }
 
+// One line of standard input without the terminator. EOF before any byte is
+// the Err("end of input") that ends a prompt loop; an empty line is Ok("").
+static AE_READ_RESULT ae_try_read_line(size_t line, size_t column) {
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+#endif
+    size_t capacity = 256;
+    size_t length = 0;
+    char *buffer = ae_alloc_try(capacity);
+    if (!buffer) {
+        AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_str_from("out of memory", line, column) } } };
+        return out;
+    }
+    bool saw_any = false;
+    errno = 0;
+    for (;;) {
+        if (length + 1 == capacity) {
+            if (capacity > ((size_t)-1) / 2) {
+                ae_free(buffer);
+                AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_str_from("input too large", line, column) } } };
+                return out;
+            }
+            char *grown = ae_alloc_try(capacity * 2);
+            if (!grown) {
+                ae_free(buffer);
+                AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_str_from("out of memory", line, column) } } };
+                return out;
+            }
+            memcpy(grown, buffer, length);
+            ae_free(buffer);
+            buffer = grown;
+            capacity = capacity * 2;
+        }
+        const int ch = fgetc(stdin);
+        if (ch == EOF) {
+            if (ferror(stdin)) {
+                const int code = errno;
+                ae_free(buffer);
+                AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_io_message(code, line, column) } } };
+                return out;
+            }
+            if (!saw_any) {
+                ae_free(buffer);
+                AE_READ_RESULT out = { AE_READ_ERR, { .v1 = { ae_str_from("end of input", line, column) } } };
+                return out;
+            }
+            break;
+        }
+        saw_any = true;
+        if (ch == '\n') break;
+        buffer[length++] = (char)ch;
+    }
+    if (length > 0 && buffer[length - 1] == '\r') length--;
+    ae_string text = ae_str_from_len(buffer, (int64_t)length, line, column);
+    ae_free(buffer);
+    AE_READ_RESULT out = { AE_READ_OK, { .v0 = { text } } };
+    return out;
+}
+
 // Current working directory, in the same `/`-separated form the rest of the
 // language uses for paths.
 static AE_READ_RESULT ae_try_cwd(size_t line, size_t column) { /* win32-header */
