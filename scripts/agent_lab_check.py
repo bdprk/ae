@@ -244,6 +244,32 @@ def main() -> int:
     if "DRY_RUN_OK" not in dry.stdout:
         print(dry.stdout[-2000:])
         print(dry.stderr[-2000:])
+    built = cli / ("agent-cli.exe" if os.name == "nt" else "agent-cli")
+    build = subprocess.run(
+        [ae, "build", "-o", str(built), "--release"],
+        cwd=cli,
+        env={**os.environ, "AE_STD": str(ROOT / "std")},
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    check(built.is_file(), "agent_cli -> standalone build", failures)
+    if built.is_file():
+        standalone = subprocess.run(
+            [str(built)],
+            cwd=cli,
+            env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("DRY_RUN_OK" in standalone.stdout, "agent_cli -> standalone dry run", failures)
+        if "DRY_RUN_OK" not in standalone.stdout:
+            print(standalone.stdout[-2000:])
+            print(standalone.stderr[-2000:])
+    else:
+        print(build.stdout[-2000:])
+        print(build.stderr[-2000:])
     server, port = start_server(
         [
             [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_1", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 20, "completion_tokens": 5}}],
