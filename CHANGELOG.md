@@ -5,6 +5,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `read_line() -> ReadResult` is a new builtin: it reads one line without the
+  terminator (`\n` or `\r\n`), returns `Ok("")` for an empty line and
+  `Err("end of input")` at EOF, so prompt loops can terminate cleanly. The
+  interpreter's `read_stdin` now reads the whole stream like the compiled
+  backends instead of only the first line. `std/std/io.ae` exposes
+  `read_one_line`.
 - `std/std/agent_tool_registry.ae` renders tool schemas for every provider:
   `agent_registry_anthropic_json` (`input_schema`), the flat
   `agent_registry_openai_responses_json`, and
