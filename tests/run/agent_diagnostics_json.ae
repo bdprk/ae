@@ -1,0 +1,17 @@
+use "std/std/agent_diagnostics.ae";
+
+fn main() {
+    let text = "[{\"file\":\"src/main.ae\",\"line\":42,\"column\":10,\"message\":\"unknown variable 'foo'\",\"byte_start\":18,\"byte_end\":19,\"code\":\"E0101\",\"suggestions\":[],\"secondary\":[]},{\"file\":\"std/std/fs.ae\",\"line\":7,\"column\":3,\"message\":\"type mismatch\",\"code\":\"E0202\"},{\"message\":\"no file\"}]";
+    let items = diag_parse_json(text);
+    print(len(items) == 2);
+    print(items[0].path == "src/main.ae");
+    print(items[0].line_no == 42 && items[0].col_no == 10);
+    print(items[0].message == "unknown variable 'foo'");
+    print(items[0].code == "E0101");
+    print(items[1].path == "std/std/fs.ae" && items[1].code == "E0202");
+    print(diag_has_code(&items, "E0101"));
+    print(!diag_has_code(&items, "E9999"));
+    print(len(diag_parse_json("[]")) == 0);
+    print(len(diag_parse_json("not json")) == 0);
+    print("AGENT_DIAGNOSTICS_JSON_OK");
+}
