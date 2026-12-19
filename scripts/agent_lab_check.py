@@ -940,6 +940,40 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_tui_ask", "function": {"name": "write", "arguments": "{\"path\":\"tui_approved.txt\",\"content\":\"tui ok\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "tui approval done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        tui_ask = subprocess.run(
+            [ae, "run", "--", "create tui_approved.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+                "AE_INTERACTIVE": "1",
+                "AE_TUI": "1",
+            },
+            input="y\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL write -> ok: wrote" in tui_ask.stdout, "agent_cli -> TUI approval executes", failures)
+        check((cli / "tui_approved.txt").is_file() and (cli / "tui_approved.txt").read_text(encoding="utf-8") == "tui ok", "agent_cli -> TUI approval on disk", failures)
+        if "TOOL write -> ok: wrote" not in tui_ask.stdout:
+            print(tui_ask.stdout[-2000:])
+            print(tui_ask.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
