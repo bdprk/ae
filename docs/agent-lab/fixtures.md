@@ -90,6 +90,7 @@ ae run tests/run/<name>.ae
 | `agent_outline.ae` | 源码符号大纲 |
 | `agent_chunker.ae` | 大文件重叠切片 |
 | `agent_diff_apply.ae` | 行范围替换与插入 |
+| `agent_diff_apply_unified.ae` | 多 hunk 统一 diff 应用与上下文校验 |
 | `agent_workspace.ae` | 文件指纹与并发一致性 |
 | `agent_standard_tools.ae` | 标准 read/write/edit/grep/bash 注册表 |
 | `agent_checkpoint.ae` | 文件检查点：首次捕获、恢复与丢弃 |

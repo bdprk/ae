@@ -202,6 +202,14 @@ diag_parse_json(text: &string) -> Vec[DiagnosticItem]
 diag_has_code(items: &Vec[DiagnosticItem], code: &string) -> bool
 ```
 
+## 补丁
+
+```ae
+patch_replace_lines(source: &string, start_line: i64, end_line: i64, replacement: &string) -> PatchResult
+patch_insert_after_line(source: &string, after_line: i64, addition: &string) -> PatchResult
+patch_apply_unified(source: &string, patch: &string) -> PatchResult
+```
+
 ## 检查点
 
 ```ae
