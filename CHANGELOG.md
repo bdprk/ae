@@ -504,6 +504,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- The standard `write` tool writes through `write_atomic` instead of a plain
+  truncating write, so a crash mid-write no longer leaves a truncated
+  workspace file.
 - `ae build -o <out> --release` now resolves the current package without an
   explicit source path, and the argument dispatch no longer indexes past the
   argument list when `--release` is the only flag; the CLI feature gate covers
