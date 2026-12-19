@@ -1,6 +1,9 @@
 // std/std/agent_eval.ae
 // Lightweight evaluation & benchmark harness for Coding Agent regressions.
 
+use "./fs_atomic.ae";
+use "../core/json_value.ae";
+
 pub struct EvalRecord {
     case_id: string,
     passed: bool,
@@ -63,4 +66,36 @@ pub fn eval_report_summary(report: &EvalReport) -> string {
         + ": " + to_string(report.passed_count) + "/" + to_string(total)
         + " passed (" + to_string(eval_pass_rate_pct(report)) + "%), "
         + to_string(report.total_latency_ms) + "ms";
+}
+
+/// Serialize the report as a JSON object with every record.
+#[stable]
+pub fn eval_report_to_json(report: &EvalReport) -> string {
+    var out = "{\"suite\":" + json_quote(report.suite_name)
+    + ",\"passed\":" + to_string(report.passed_count)
+    + ",\"failed\":" + to_string(report.failed_count)
+    + ",\"total_latency_ms\":" + to_string(report.total_latency_ms)
+    + ",\"records\":[";
+    var i = 0;
+    while i < len(report.records) {
+        if i > 0 { out += ","; }
+        var flag = "false";
+        if report.records[i].passed { flag = "true"; }
+        out += "{\"case\":" + json_quote(report.records[i].case_id)
+        + ",\"passed\":" + flag
+        + ",\"latency_ms\":" + to_string(report.records[i].latency_ms)
+        + ",\"note\":" + json_quote(report.records[i].note) + "}";
+        i = i + 1;
+    }
+    return out + "]}";
+}
+
+/// Atomically save the report JSON at `path`.
+#[stable]
+pub fn eval_report_save(path: &string, report: &EvalReport) -> bool {
+    match write_atomic(path, eval_report_to_json(report)) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
 }
