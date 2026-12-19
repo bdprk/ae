@@ -45,6 +45,20 @@ tool_spec_to_openai_json(spec: &ToolSpec) -> string
 tool_spec_to_mcp_json(spec: &ToolSpec) -> string
 ```
 
+## 技能
+
+```ae
+skill_parse_markdown(text: &string) -> SkillDoc
+skill_registry_new() -> SkillRegistry
+skill_registry_load(root: &string) -> SkillRegistry
+skill_registry_count(registry: &SkillRegistry) -> i64
+skill_registry_names(registry: &SkillRegistry) -> Vec[string]
+skill_registry_find(registry: &SkillRegistry, name: &string) -> i64
+skill_registry_get(registry: &SkillRegistry, name: &string) -> SkillDoc
+skill_registry_select(registry: &SkillRegistry, query: &string) -> Vec[SkillDoc]
+skill_registry_prompt(registry: &SkillRegistry, max_chars: i64) -> string
+```
+
 ## Provider 事件
 
 ```ae
