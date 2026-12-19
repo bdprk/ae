@@ -414,7 +414,22 @@ fn main() {
         var status = provider_http_status(&http);
         var retry_attempt = 0;
         let retry_max = agent_cli_int("AE_RETRY_MAX", 3);
+        var oauth_recovered = false;
         while status < 200 || status >= 300 {
+            if status == 401 && len(oauth_store) > 0 && !oauth_recovered {
+                let forced = agent_auth_force_refresh(&oauth_config, now_ms());
+                let forced_status = agent_auth_status(&forced);
+                if forced_status == 1 || forced_status == 2 {
+                    credential = agent_auth_result_access(&forced);
+                    auth_mode = ProviderAuthMode::Bearer;
+                    let recovered = provider_http_reopen_credential(http, credential, auth_mode, token, agent_cli_int("AE_TIMEOUT_MS", 180000));
+                    http = recovered.session;
+                    status = provider_http_status(&http);
+                    oauth_recovered = true;
+                    print("AGENT_OAUTH_REFRESHED=1");
+                    continue;
+                }
+            }
             if !provider_http_retryable(&http) || retry_attempt + 1 >= retry_max { break; }
             let delay = provider_http_retry_delay_ms(&http, retry_attempt, agent_cli_int("AE_RETRY_BASE_MS", 500), agent_cli_int("AE_RETRY_MAX_DELAY_MS", 8000));
             if delay > 0 { let _slept = sleep_ms(delay); }
