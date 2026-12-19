@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_toolbox.ae` builds a complete 11-tool registry in one call:
+  six standard workspace tools plus memory, plan, skills, TODO and read-only
+  git tools; `coding_tools_add` lets callers extend an existing registry.
 - `std/std/agent_git_tool.ae` exposes read-only git inspection as an
   `AgentTool` (`status` porcelain, `diff --stat`, `log -n 5 --oneline`).
 - `std/std/provider.ae` adds `provider_protocol_from_name` accepting canonical

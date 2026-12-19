@@ -90,7 +90,8 @@ A provider-neutral loop can be assembled from the modules in this document:
 ### Code Reading, Editing & Navigation
 - `edit_patch.ae` — Exact-once unique search-and-replace editor (`edit_replace_unique`, `edit_file_unique` via `write_atomic`).
 - `agent_checkpoint.ae` — First-capture file checkpoint: records original content or absence per path, restores originals and removes created files, and discards the record.
-- `agent_standard_tools.ae` — Ready-made `read`/`write`/`edit`/`grep`/`bash`/`list` tool registry with workspace path policy, approval flags, shell policy checks, output clipping, workspace-root command execution and command timeouts (`coding_tool_registry`); the read tool accepts optional 1-based `start`/`end` line bounds.
+- `agent_standard_tools.ae` — Ready-made `read`/`write`/`edit`/`grep`/`bash`/`list` tool registry with workspace path policy, approval flags, shell policy checks, output clipping, workspace-root command execution and command timeouts (`coding_tool_registry`); the read tool accepts optional 1-based `start`/`end` line bounds; `coding_tools_add` extends an existing registry.
+- `agent_toolbox.ae` — One-call complete 11-tool registry combining the standard tools with memory, plan, skills, TODO and read-only git inspection.
 - `agent_diff_apply.ae` — Deterministic 1-based line-range replacement and insertion, plus multi-hunk unified-diff application (`patch_apply_unified`) with exact context verification.
 - `code_search.ae` — `.gitignore`-aware repository code grep with `max_hits` cap.
 - `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
