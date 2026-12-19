@@ -9,6 +9,8 @@ use "./agent_plan_tool.ae";
 use "./agent_skill_tool.ae";
 use "./agent_todo_tool.ae";
 use "./agent_git_tool.ae";
+use "./env.ae";
+use "./fs.ae";
 
 pub struct AgentToolboxConfig {
     workspace: string,
@@ -46,6 +48,32 @@ pub fn agent_toolbox_config_set(config: &mut AgentToolboxConfig, approved: bool,
     config.approved = approved;
     if max_output_bytes > 0 { config.max_output_bytes = max_output_bytes; }
     if bash_timeout_ms > 0 { config.bash_timeout_ms = bash_timeout_ms; }
+}
+
+fn agent_toolbox_env_int(name: &string, fallback: i64) -> i64 {
+    let text = env_or(name, "");
+    if len(text) == 0 { return fallback; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { if value > 0 { return value; } }
+        IntResult::Err(_) => {}
+    }
+    return fallback;
+}
+
+/// Build a toolbox configuration from `AE_APPROVE`, `AE_MEMORY`, `AE_PLAN`,
+/// `AE_SKILLS`, `AE_MAX_OUTPUT_BYTES` and `AE_BASH_TIMEOUT_MS`.
+#[stable]
+pub fn agent_toolbox_config_from_env(workspace: &string) -> AgentToolboxConfig {
+    let root = slice(workspace, 0, len(workspace));
+    let memory = env_or("AE_MEMORY", child(root, "memory.jsonl"));
+    let plan = env_or("AE_PLAN", child(root, "plan.json"));
+    let skills = env_or("AE_SKILLS", child(root, "skills"));
+    var config = agent_toolbox_config_new(root, memory, plan, skills);
+    let approved = env_or("AE_APPROVE", "0") == "1";
+    let max_output = agent_toolbox_env_int("AE_MAX_OUTPUT_BYTES", config.max_output_bytes);
+    let bash_timeout = agent_toolbox_env_int("AE_BASH_TIMEOUT_MS", config.bash_timeout_ms);
+    agent_toolbox_config_set(&mut config, approved, max_output, bash_timeout);
+    return config;
 }
 
 /// Build the full toolbox registry.
