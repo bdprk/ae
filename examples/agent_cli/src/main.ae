@@ -270,6 +270,8 @@ fn main() {
         approval_add_rule(&mut approval, mcp_tool_names[mcp_rule], "", "allow");
         mcp_rule = mcp_rule + 1;
     }
+    if check_added > 0 { approval_add_rule(&mut approval, "check", "", "allow"); }
+    if outline_added > 0 { approval_add_rule(&mut approval, "outline", "", "allow"); }
 
     let tools_json = agent_tool_schemas_for(protocol, &registry);
     let token = cancel_new();
