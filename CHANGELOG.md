@@ -68,8 +68,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   and the context window, `/model <name>`, `/approve`) and
   `AE_TUI` raw-mode input in one CLI. `AE_OAUTH_STORE` selects a refreshable
   OAuth credential loaded through `agent_auth_load`; the CLI refreshes it
-  before each model request when it enters the configured skew window and
-  sends it with the provider's Bearer header shape.
+  before each model request when it enters the configured skew window, sends
+  it with the provider's Bearer header shape, and forces one refresh-and-reopen
+  when the provider answers 401. `AE_SYSTEM` replaces the built-in system
+  prompt.
 - `write_stdout(text)` and `write_stderr(text)` are new builtins: they write
   the text byte for byte without a trailing newline and return the byte count.
   The legacy and pure C backends and the interpreter implement the same
