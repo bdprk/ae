@@ -1,6 +1,6 @@
 // std/std/agent_standard_tools.ae
-// Ready-made Coding Agent tools: read, write, edit, patch, grep, bash and
-// list. Each tool enforces the workspace path policy, approval flag and output
+// Ready-made Coding Agent tools: read, write, edit, patch, grep, bash,
+// list and undo. Each tool enforces the workspace path policy, approval flag and output
 // budget through `CodingToolConfig`, so an agent package can register a safe
 // baseline in one call.
 
