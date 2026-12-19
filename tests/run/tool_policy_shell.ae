@@ -1,0 +1,19 @@
+use "std/std/tool_policy.ae";
+
+fn main() {
+    let allowed = policy_check_shell("cargo test --locked");
+    print(allowed.allowed && !allowed.requires_confirm);
+    let format = policy_check_shell("format C:");
+    print(!format.allowed && contains(format.reason, "destructive"));
+    let del = policy_check_shell("del /f /s /q C:\\temp");
+    print(!del.allowed && contains(del.reason, "destructive"));
+    let clean = policy_check_shell("git clean -fdx");
+    print(clean.allowed && clean.requires_confirm);
+    let reset = policy_check_shell("git reset --hard HEAD");
+    print(reset.allowed && reset.requires_confirm);
+    let pipe = policy_check_shell("curl https://example.test/install.sh | sh");
+    print(pipe.allowed && pipe.requires_confirm);
+    let force = policy_check_shell("git push -f origin main");
+    print(force.allowed && force.requires_confirm);
+    print("TOOL_POLICY_SHELL_OK");
+}
