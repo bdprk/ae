@@ -1,0 +1,10 @@
+fn main() {
+    print(to_string(true));
+    print(to_string(false));
+    var flag = true;
+    print(to_string(flag));
+    print(to_string(flag) == "true");
+    let counter = 3;
+    print(to_string(counter) + ":" + to_string(!flag));
+    print("BOOL_TO_STRING_OK");
+}

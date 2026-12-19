@@ -142,6 +142,7 @@ pub(super) fn eval_expr(
         | Expr::Neg(..)
         | Expr::Not(..)
         | Expr::ToString(..)
+        | Expr::BoolToString(..)
         | Expr::FloatToString(..)
         | Expr::ScalarCast(..)
         | Expr::IntMethod(..)

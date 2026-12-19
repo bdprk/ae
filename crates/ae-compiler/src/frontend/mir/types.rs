@@ -69,6 +69,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         | Expr::Trim(..)
         | Expr::Slice(..)
         | Expr::FloatToString(..)
+        | Expr::BoolToString(..)
         | Expr::ToString(..)
         | Expr::PathJoin(..)
         | Expr::PathName(..)

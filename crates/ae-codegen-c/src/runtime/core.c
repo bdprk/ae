@@ -179,6 +179,9 @@ static inline ae_str ae_str_from_char(uint32_t value) {
     const size_t length = ae_utf8_encode(value, buffer);
     return ae_str_alloc_copy(buffer, (int64_t)length);
 }
+static inline ae_str ae_str_from_bool(int64_t value) {
+    return value ? ae_str_alloc_copy("true", 4) : ae_str_alloc_copy("false", 5);
+}
 static inline ae_str ae_str_from_f64(double value) {
     char buffer[96];
     const size_t length = ae_f64_text(value, buffer, sizeof buffer);

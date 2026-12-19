@@ -362,7 +362,7 @@ pub(super) fn expr_intrinsic(
                 )),
             ],
         ),
-        Expr::ToString(e, ..) => ("to_string", vec![lower_operand(e, bindings, lowering)]),
+        Expr::ToString(e, ..) | Expr::BoolToString(e, ..) => ("to_string", vec![lower_operand(e, bindings, lowering)]),
         Expr::Lines(e, ..) => ("lines", vec![lower_operand(e, bindings, lowering)]),
         Expr::CountLinesWith(text, pattern, ..) => (
             "count_lines_with",

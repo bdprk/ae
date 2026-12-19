@@ -1241,6 +1241,10 @@ static ae_string ae_to_string_char(uint32_t value, size_t line, size_t column) {
     const size_t len = ae_utf8_encode(value, buf);
     return ae_str_from_len(buf, (int64_t)len, line, column);
 }
+static ae_string ae_to_string_bool(int64_t value, size_t line, size_t column) {
+    if (value) { return ae_str_from_len("true", 4, line, column); }
+    return ae_str_from_len("false", 5, line, column);
+}
 
 // ---- f64 text (ADR-37) ------------------------------------------------------
 // One spelling on every platform. `%g` alone is not enough: UCRT writes a NaN
