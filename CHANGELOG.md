@@ -433,6 +433,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `tool_spec_to_schema_json`/`to_mcp_json`/`to_openai_json` now use
+  `json_quote` for names and descriptions, so tabs, control bytes and Unicode
+  round-trip as valid JSON.
 - `trace_span_to_json` now uses `json_quote`, so tabs, carriage returns,
   control bytes and Unicode in span names/details round-trip as valid JSON.
 - `summary_clip_line` now truncates on a UTF-8 boundary and returns an empty
