@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/tool_policy.ae` adds `policy_resolve_write_path` and
+  `policy_check_read_path`: lexical `..` segment checks, root-boundary checks
+  (so `/workspace_evil` cannot pass as `/workspace`), workspace-relative
+  resolution and symlink-escape rejection through canonical existing ancestors.
 - `std/std/agent_checkpoint.ae` adds reversible file checkpoints for coding
   agents: first-capture of original content or absence, restore of originals
   with removal of created files, and discard.
