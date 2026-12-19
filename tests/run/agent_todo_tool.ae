@@ -1,0 +1,42 @@
+use "std/std/agent_todo_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-todo-tool-" + to_string(now_ms());
+    let sub = child(root, "sub");
+    let _m1 = mkdir(root);
+    let _m2 = mkdir(sub);
+    let a = child(root, "a.ae");
+    let b = child(sub, "b.ae");
+    let skip = child(root, "skip.log");
+    let ignore = child(root, ".gitignore");
+    let _w1 = write_text(a, "fn a() {}\n// TODO: add cache\n");
+    let _w2 = write_text(b, "// FIXME: handle empty\n");
+    let _w3 = write_text(skip, "// TODO: ignored\n");
+    let _w4 = write_text(ignore, "*.log\n");
+
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, todo_tool_new(root, 10) as dyn AgentTool));
+
+    let all = agent_registry_call(&registry, "todo", "{}");
+    print(agent_tool_output_ok_flag(&all));
+    print(contains(agent_tool_output_text(&all), "TODO add cache"));
+    print(contains(agent_tool_output_text(&all), "FIXME handle empty"));
+    print(!contains(agent_tool_output_text(&all), "ignored"));
+
+    let one = agent_registry_call(&registry, "todo", "{\"path\":\"a.ae\"}");
+    print(agent_tool_output_ok_flag(&one));
+    print(contains(agent_tool_output_text(&one), "a.ae:2: TODO add cache"));
+    print(!contains(agent_tool_output_text(&one), "FIXME"));
+    let escaped = agent_registry_call(&registry, "todo", "{\"path\":\"../escape\"}");
+    print(!agent_tool_output_ok_flag(&escaped));
+
+    let _r1 = remove(a);
+    let _r2 = remove(b);
+    let _r3 = remove(skip);
+    let _r4 = remove(ignore);
+    let _d1 = rmdir(sub);
+    let _d2 = rmdir(root);
+    print("AGENT_TODO_TOOL_OK");
+}
