@@ -36,6 +36,8 @@ fn main() {
     print(agent_tool_output_ok_flag(&edited));
     let after = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
     print(contains(agent_tool_output_text(&after), "HELLO"));
+    let range = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\",\"start\":2,\"end\":2}");
+    print(agent_tool_output_text(&range) == "second line");
 
     let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
     print(agent_tool_output_ok_flag(&grep));
