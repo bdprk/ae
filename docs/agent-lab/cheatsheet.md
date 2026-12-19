@@ -264,6 +264,10 @@ agent_state_new(max_turns: i64, max_consecutive_errors: i64) -> AgentState
 agent_should_stop(state: &mut AgentState, token: atomic) -> bool
 agent_record_turn(state: &mut AgentState, tool_name, ok, summary)
 agent_mark_done(state: &mut AgentState, reason)
+agent_state_to_json(state: &AgentState) -> string
+agent_state_from_json(text: &string) -> AgentState
+agent_state_save(path: &string, state: &AgentState) -> bool
+agent_state_load(path: &string) -> AgentState
 
 plan_new(goal: &string) -> AgentPlan
 plan_add_step(plan: &mut AgentPlan, title: &string) -> i64
