@@ -276,6 +276,37 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "resumed cli"}}]}],
+        ]
+    )
+    try:
+        resumed = subprocess.run(
+            [ae, "run", "--", "continue the previous task"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_RESUME": "1",
+                "AE_MAX_TURNS": "2",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_RESUMED" in resumed.stdout, "agent_cli -> session resume", failures)
+        check(any("Previous session" in request for request in OpenAIHandler.requests), "agent_cli -> resume summary in request", failures)
+        if "AGENT_RESUMED" not in resumed.stdout:
+            print(resumed.stdout[-2000:])
+            print(resumed.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
