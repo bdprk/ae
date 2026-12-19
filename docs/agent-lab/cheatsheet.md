@@ -43,6 +43,8 @@ agent_toolbox_config_from_env(workspace: &string, -> AgentToolboxConfig
 agent_toolbox_config_set(config: &mut AgentToolboxConfig, approved: bool, max_output_bytes: i64, bash_timeout_ms: i64)
 agent_toolbox_config_set_checkpoint(config: &mut AgentToolboxConfig, path: &string)
 agent_toolbox_registry(config: &AgentToolboxConfig) -> AgentToolRegistry
+check_tool_new(root: &string, binary: &string, timeout_ms: i64) -> CheckTool
+outline_tool_new(root: &string, max_output_bytes: i64) -> OutlineTool
 ```
 
 ## 配置
