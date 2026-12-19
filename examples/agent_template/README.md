@@ -47,4 +47,4 @@ ae run -- "read note.txt"
 - 重试与限流：`agent_retry.ae`、`agent_ratelimit.ae`。
 - 观测：`agent_trace.ae`、`agent_events.ae`、`agent_cost.ae`。
 
-完整示例与练习见 `docs/agent-lab/`。
+完整示例与练习见 `docs/agent-lab/`。需要完整工具箱、审批、会话恢复、MCP 与流式输出时，直接以 `examples/agent_cli/` 为起点。
