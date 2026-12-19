@@ -229,6 +229,17 @@ agent_should_stop(state: &mut AgentState, token: atomic) -> bool
 agent_record_turn(state: &mut AgentState, tool_name, ok, summary)
 agent_mark_done(state: &mut AgentState, reason)
 
+plan_new(goal: &string) -> AgentPlan
+plan_add_step(plan: &mut AgentPlan, title: &string) -> i64
+plan_set_status(plan: &mut AgentPlan, index: i64, status: &string) -> bool
+plan_next_pending(plan: &AgentPlan) -> i64
+plan_progress_pct(plan: &AgentPlan) -> i64
+plan_render_markdown(plan: &AgentPlan) -> string
+plan_to_json(plan: &AgentPlan) -> string
+plan_from_json(text: &string) -> AgentPlan
+plan_save(path: &string, plan: &AgentPlan) -> bool
+plan_load(path: &string) -> AgentPlan
+
 approval_new() -> ApprovalEngine
 approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "allow" | "deny"
 approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"

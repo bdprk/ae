@@ -68,7 +68,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_summary.ae` — Turn-history compaction summarizer for dropped context windows.
 - `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall, tombstones, relevance-ranked search, prompt rendering, compaction and timestamps.
 - `agent_session.ae` — Resumable JSONL session transcript with turn/token accounting, compaction, status tracking, summary rendering and context-window restore.
-- `agent_plan.ae` — Structured task/checklist planner with progress percentage and Markdown rendering.
+- `agent_plan.ae` — Structured task/checklist planner with progress percentage, Markdown rendering and atomic JSON save/load persistence.
 - `agent_subagent.ae` — Subagent task delegation envelope and JSON handoff protocol.
 - `agent_subagent_pool.ae` — Bounded-parallel subagent scheduler state with claim, complete, cancel and aggregated JSON results.
 - `agent_config.ae` — Layered runtime configuration loader (`defaults < KV file < env`).

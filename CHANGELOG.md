@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_plan.ae` adds JSON persistence: `plan_to_json`,
+  `plan_from_json`, `plan_save` (atomic) and `plan_load` (missing/invalid
+  files return an empty plan).
 - `std/std/agent_diff_apply.ae` adds `patch_apply_unified`: multi-hunk unified
   diff application with exact context/removal verification, insertion hunks,
   bounds/count checks and original content preserved on error.

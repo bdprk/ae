@@ -49,6 +49,7 @@ ae run tests/run/<name>.ae
 |---|---|
 | `agent_loop.ae` | 回合上限、连续错误熔断、取消 |
 | `agent_plan.ae` | 任务清单与进度 |
+| `agent_plan_store.ae` | 计划 JSON 持久化与恢复 |
 | `agent_summary.ae` | 历史压缩摘要 |
 | `agent_memory.ae` | JSONL 持久化记忆与召回 |
 | `agent_memory_advanced.ae` | 转义、删除、重新激活、排序检索、渲染与压缩 |
