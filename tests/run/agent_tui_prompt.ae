@@ -13,6 +13,10 @@ fn ctrl_c() -> string {
     return to_string(3 as u32 as char);
 }
 
+fn ctrl_d() -> string {
+    return to_string(4 as u32 as char);
+}
+
 fn main() {
     var editor = term_editor_new("");
     print(tui_prompt_apply(&mut editor, "h") == "edit");
@@ -30,6 +34,7 @@ fn main() {
     print(tui_prompt_apply(&mut editor, "\r") == "submit");
     print(tui_prompt_apply(&mut editor, esc()) == "cancel");
     print(tui_prompt_apply(&mut editor, ctrl_c()) == "cancel");
+    print(tui_prompt_apply(&mut editor, ctrl_d()) == "cancel");
     print(tui_prompt_apply(&mut editor, "") == "none");
     print("AGENT_TUI_PROMPT_OK");
 }

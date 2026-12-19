@@ -22,7 +22,7 @@ pub fn tui_prompt_event(editor: &mut TuiEditor, event: &KeyEvent) -> string {
     let key = key_event_key(event);
     if key == "enter" && !key_event_shift(event) { return "submit"; }
     if key == "esc" { return "cancel"; }
-    if key_event_ctrl(event) && (key == "c" || key == "ctrl-3") { return "cancel"; }
+    if key_event_ctrl(event) && (key == "c" || key == "ctrl-3" || key == "d" || key == "ctrl-4") { return "cancel"; }
     let _action = term_editor_handle_key(editor, event);
     return "edit";
 }
