@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_check_tool.ae` wraps `ae check --json` as an `AgentTool`:
+  it resolves the path under the workspace policy, runs the compiler with a
+  timeout and returns `diagnostics=<n>` plus `path:line:col: code message`
+  lines. `examples/agent_cli` registers it when `AE_BIN` is set (14 tools).
 - `std/std/agent_git_tool.ae` adds a `patch` action returning the full
   `git diff` text, alongside the existing `status`, `diff --stat` and `log`
   inspections.
