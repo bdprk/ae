@@ -399,7 +399,7 @@ fn main() {
         exit(1);
     }
     agent_session_set_status(&mut session, "completed");
-    let _session_kept = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
+    let _session_dropped = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
     let _ev_done = event_bus_emit(&mut bus, "agent.done", state.stop_reason);
     let trace_path_ok = env_or("AE_TRACE", "");
     if len(trace_path_ok) > 0 { let _saved = trace_save(trace_path_ok, &spans); }
@@ -434,8 +434,8 @@ fn main() {
                 continue;
             }
             if line_text == "/compact" {
-                let kept = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
-                print("SESSION_COMPACTED messages=" + to_string(kept));
+                let dropped = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
+                print("SESSION_COMPACTED dropped=" + to_string(dropped));
                 continue;
             }
             if starts_with(line_text, "/approve ") {
