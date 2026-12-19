@@ -1,6 +1,6 @@
 # ae Agent CLI
 
-一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；可选通过 stdio MCP 服务器扩展工具。不依赖 Python、Node 或任何外部 Agent 框架，`ae build --release` 后是一个独立可执行文件。
+一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；可选通过 stdio MCP 服务器扩展工具。不依赖 Python、Node 或任何外部 Agent 框架，`ae build -o agent.exe --release` 后是一个独立可执行文件。
 
 ## 运行
 
