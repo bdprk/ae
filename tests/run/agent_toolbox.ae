@@ -19,7 +19,7 @@ fn main() {
     var cfg = agent_toolbox_config_new(root, memory_path, plan_path, skills_root);
     agent_toolbox_config_set(&mut cfg, true, 4000, 5000);
     let registry = agent_toolbox_registry(&cfg);
-    print(agent_registry_count(&registry) == 11);
+    print(agent_registry_count(&registry) == 12);
     let names = agent_registry_names(&registry);
     print(contains(agent_registry_inventory(&registry), "memory"));
     print(contains(agent_registry_inventory(&registry), "plan"));
@@ -43,7 +43,7 @@ fn main() {
     print(contains(agent_tool_output_text(&todo), "TODO polish"));
     let env_cfg = agent_toolbox_config_from_env(root);
     let env_registry = agent_toolbox_registry(&env_cfg);
-    print(agent_registry_count(&env_registry) == 11);
+    print(agent_registry_count(&env_registry) == 12);
 
     let _r1 = remove(note);
     let _r2 = remove(memory_path);
