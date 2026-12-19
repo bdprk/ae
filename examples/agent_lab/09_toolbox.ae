@@ -1,0 +1,61 @@
+use "std/std/agent_memory.ae";
+use "std/std/agent_checkpoint.ae";
+use "std/std/agent_standard_tools.ae";
+use "std/std/agent_skill_registry.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+use "std/core/fmt.ae";
+
+fn main() {
+    let root = ".ae-lab09-" + to_string(now_ms());
+    let skills_dir = child(root, "skills");
+    let review_dir = child(skills_dir, "review");
+    let _m0 = mkdir(root);
+    let _m1 = mkdir(skills_dir);
+    let _m2 = mkdir(review_dir);
+
+    let note = child(root, "note.txt");
+    let _w0 = write_text(note, "hello lab\n");
+    let skill_file = child(review_dir, "SKILL.md");
+    let _w1 = write_text(skill_file, "---\nname: review\ndescription: Review code\n---\nCheck invariants.");
+
+    let cfg = coding_tool_config_new(root, true);
+    let registry = coding_tool_registry(&cfg);
+    print("TOOLS=" + agent_registry_inventory(&registry));
+    let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
+    print("READ=" + agent_tool_output_text(&read));
+    let write = agent_registry_call(&registry, "write", "{\"path\":\"new.txt\",\"content\":\"created\"}");
+    print("WRITE_OK=" + bool_text(agent_tool_output_ok_flag(&write)));
+    let edit = agent_registry_call(&registry, "edit", "{\"path\":\"note.txt\",\"old\":\"hello lab\",\"new\":\"HELLO LAB\"}");
+    print("EDIT_OK=" + bool_text(agent_tool_output_ok_flag(&edit)));
+
+    let memory_path = child(root, "memory.jsonl");
+    let _ms1 = memory_set(memory_path, "lab", "09");
+    let _ms2 = memory_set(memory_path, "topic", "toolbox");
+    let hits = memory_search(memory_path, "toolbox", 5);
+    print("MEMORY=" + to_string(len(hits)));
+    print("PROMPT_OK=" + bool_text(contains(memory_prompt(memory_path, "toolbox", 1, 200), "- topic: toolbox")));
+    let _compact = memory_compact(memory_path);
+
+    let checkpoint_path = child(root, "checkpoint.jsonl");
+    let _cap = checkpoint_capture(checkpoint_path, note);
+    let _change = write_text(note, "changed");
+    let restored = checkpoint_restore(checkpoint_path);
+    print("RESTORE=" + to_string(restored.restored));
+    let after = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
+    print("AFTER=" + agent_tool_output_text(&after));
+
+    let skills = skill_registry_load(skills_dir);
+    print("SKILLS=" + to_string(skill_registry_count(&skills)));
+    print("SKILL_PROMPT_OK=" + bool_text(contains(skill_registry_prompt(&skills, 200), "- review: Review code")));
+
+    let _r1 = remove(note);
+    let _r2 = remove(child(root, "new.txt"));
+    let _r3 = remove(memory_path);
+    let _r4 = remove(checkpoint_path);
+    let _r5 = remove(skill_file);
+    let _rd1 = rmdir(review_dir);
+    let _rd2 = rmdir(skills_dir);
+    let _rd3 = rmdir(root);
+    print("LAB09_OK");
+}
