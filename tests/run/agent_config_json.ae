@@ -1,0 +1,35 @@
+use "std/std/agent_config.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let text = "{\"model\":\"claude\",\"base_url\":\"https://example.test\",\"api_key\":\"secret\",\"max_turns\":9,\"timeout_ms\":1234,\"provider\":\"anthropic\",\"target\":\"/v1/messages\"}";
+    var cfg = agent_config_default();
+    print(cfg.provider == "openai-chat" && cfg.target == "");
+    agent_config_parse_json(&mut cfg, text);
+    print(cfg.model == "claude");
+    print(cfg.base_url == "https://example.test");
+    print(cfg.api_key == "secret");
+    print(cfg.max_turns == 9 && cfg.timeout_ms == 1234);
+    print(cfg.provider == "anthropic" && cfg.target == "/v1/messages");
+
+    let json_path = "ae_agent_config_test.json";
+    let kv_path = "ae_agent_config_test.kv";
+    let _w1 = write_text(json_path, text);
+    var from_json = agent_config_default();
+    print(agent_config_load(&mut from_json, json_path));
+    print(from_json.model == "claude" && from_json.provider == "anthropic");
+
+    let _w2 = write_text(kv_path, "MODEL=kv-model\nMAX_TURNS=3\nPROVIDER=gemini\nTARGET=/v1beta\n");
+    var from_kv = agent_config_default();
+    print(agent_config_load(&mut from_kv, kv_path));
+    print(from_kv.model == "kv-model");
+    print(from_kv.max_turns == 3);
+    print(from_kv.provider == "gemini" && from_kv.target == "/v1beta");
+
+    var missing = agent_config_default();
+    print(!agent_config_load(&mut missing, "ae_agent_config_missing.file"));
+
+    let _r1 = remove(json_path);
+    let _r2 = remove(kv_path);
+    print("AGENT_CONFIG_JSON_OK");
+}
