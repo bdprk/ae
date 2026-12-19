@@ -1,0 +1,31 @@
+use "std/std/agent_events.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    var bus = event_bus_new();
+    print(event_bus_len(&bus) == 0);
+    let _s1 = event_bus_emit(&mut bus, "start", "{}");
+    let _s2 = event_bus_emit(&mut bus, "tool", "{\"name\":\"read\"}");
+    let _s3 = event_bus_emit(&mut bus, "tool", "{\"name\":\"edit\"}");
+    print(event_bus_len(&bus) == 3);
+    print(event_bus_last_seq(&bus) == 3);
+    print(event_bus_count_kind(&bus, "tool") == 2);
+
+    let path = "ae_events_test.jsonl";
+    let _r0 = remove(path);
+    print(event_bus_save(path, &bus));
+    match read_text(path) {
+        ReadResult::Ok(saved) => {
+            print(len(lines(saved)) == 3);
+            print(contains(saved, "\"seq\":1"));
+            print(contains(saved, "\"kind\":\"tool\""));
+        }
+        ReadResult::Err(_) => { print(false); }
+    }
+
+    event_bus_clear(&mut bus);
+    print(event_bus_len(&bus) == 0);
+    print(event_bus_last_seq(&bus) == 0);
+    let _r1 = remove(path);
+    print("AGENT_EVENTS_SURFACE_OK");
+}
