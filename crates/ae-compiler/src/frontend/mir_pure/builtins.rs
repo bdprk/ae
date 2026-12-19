@@ -500,6 +500,7 @@ impl PureMirBuilder<'_> {
                 ("find", vec![t_op, p_op])
             }
             Expr::ReadStdin(..) => ("read_stdin", Vec::new()),
+            Expr::ReadLine(..) => ("read_line", Vec::new()),
             Expr::Cwd(..) => ("cwd", Vec::new()),
             Expr::StrVecNew(..) => ("strvec_new", Vec::new()),
             Expr::F64VecNew(..) => ("f64vec_new", Vec::new()),

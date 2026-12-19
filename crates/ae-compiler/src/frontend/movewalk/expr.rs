@@ -501,6 +501,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::PluginClose(..)
         | Expr::Args(..)
         | Expr::ReadStdin(..)
+        | Expr::ReadLine(..)
         | Expr::Cwd(..)
         | Expr::StrVecNew(..)
         | Expr::F64VecNew(..)

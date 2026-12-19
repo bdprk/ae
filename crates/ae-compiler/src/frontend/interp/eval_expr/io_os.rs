@@ -376,6 +376,18 @@ pub(super) fn eval_io_os_expr(
             }
         }
         Expr::ReadStdin(ty, ..) => {
+            let mut text = String::new();
+            match std::io::stdin().read_to_string(&mut text) {
+                Ok(_) => result_value(env, ty, true, vec![Val::Str(text)]),
+                Err(error) => result_value(
+                    env,
+                    ty,
+                    false,
+                    vec![Val::Str(format!("cannot read stdin: {error}"))],
+                ),
+            }
+        }
+        Expr::ReadLine(ty, ..) => {
             let mut line = String::new();
             let read = std::io::stdin().read_line(&mut line);
             match read {

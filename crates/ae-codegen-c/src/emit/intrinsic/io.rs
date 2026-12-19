@@ -211,6 +211,37 @@ pub(super) fn emit(
                 }),
             }
         }
+        "read_line" => {
+            let dest_ty = types.infer_place_ty(body, destination);
+            match dest_ty {
+                Some(TyKind::Enum(_, eid)) => {
+                    let dest_expr = emit_place(body, destination, types, dest_ty)?;
+                    let ok = format!(
+                        "((ae_enum_{eid}){{ .tag = 0, .u = {{ .v0 = {{ .f0 = _read.text }} }} }})"
+                    );
+                    let err = format!(
+                        "((ae_enum_{eid}){{ .tag = 1, .u = {{ .v1 = {{ .f0 = _read.error }} }} }})"
+                    );
+                    let _ = writeln!(
+                        out,
+                        "    {{ ae_read_result _read = ae_try_read_line_value();\n      if (_read.status == 0) {{ {dest_expr} = {ok}; }} else {{ {dest_expr} = {err}; }} }}"
+                    );
+                    for release in string_temp_releases(body, args) {
+                        let _ = writeln!(out, "    {release};");
+                    }
+                    if let Some(next_bb) = target {
+                        let _ = writeln!(out, "    goto bb{};", next_bb.0);
+                    } else {
+                        out.push_str("    ae_trap(\"diverging call returned\");\n");
+                    }
+                    Ok(())
+                }
+                other => Err(CodegenError::UnsupportedFeature {
+                    body_name: body.name.clone(),
+                    detail: format!("read_line into {other:?} is not supported yet"),
+                }),
+            }
+        }
         "write_file" => {
             let path = arg_exprs.first().map(String::as_str).unwrap_or("0");
             let content = arg_exprs.get(1).map(String::as_str).unwrap_or("0");

@@ -4398,6 +4398,39 @@ fn standard_input_arrives_as_bytes_without_newline_translation() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\nfalse\n");
 }
 #[test]
+fn read_line_returns_lines_without_terminators() {
+    let source = r#"fn main() {
+    let first = read_line();
+    match first {
+        ReadResult::Ok(text) => { print("1:" + text); }
+        ReadResult::Err(reason) => { print("1-err:" + reason); }
+    }
+    let second = read_line();
+    match second {
+        ReadResult::Ok(text) => { print("2:" + text); }
+        ReadResult::Err(reason) => { print("2-err:" + reason); }
+    }
+    let third = read_line();
+    match third {
+        ReadResult::Ok(text) => { print("3:" + text); }
+        ReadResult::Err(reason) => { print("3-err:" + reason); }
+    }
+}"#;
+    let output = execute_with_stdin(source, b"a\r\nb\n\n");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "1:a\n2:b\n3:\n"
+    );
+    let empty = execute_with_stdin(source, b"");
+    assert!(empty.status.success(), "{}", String::from_utf8_lossy(&empty.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&empty.stdout).replace("\r\n", "\n"),
+        "1-err:end of input\n2-err:end of input\n3-err:end of input\n"
+    );
+}
+
+#[test]
 fn working_directory_is_a_usable_path() {
     let output = execute(r#"fn main() {
     let here = cwd();

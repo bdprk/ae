@@ -121,6 +121,7 @@ pub(in crate::frontend) enum Expr {
     JsonHas(Box<Expr>, Box<Expr>, usize, usize),
     Find(Box<Expr>, Box<Expr>, Type, usize, usize),
     ReadStdin(Type, usize, usize),
+    ReadLine(Type, usize, usize),
     Cwd(Type, usize, usize),
     StrVecNew(usize, usize),
     F64VecNew(usize, usize),

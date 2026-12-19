@@ -126,6 +126,21 @@ pub(super) fn try_emit(
                 materialized: true,
             }
         }
+        Expr::ReadLine(ty, line, col) => {
+            let id = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    {}t{id} = ae_try_read_line({line}, {col});\n",
+                ty.c_temp(ctx)
+            ));
+            Emitted {
+                text: format!("t{id}"),
+                ty: *ty,
+                owned: true,
+                moves: Vec::new(),
+                materialized: true,
+            }
+        }
         Expr::Cwd(ty, line, col) => {
             let id = *next;
             *next += 1;
