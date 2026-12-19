@@ -410,14 +410,52 @@ fn main() {
     + " cost=" + cost_format_usd(cost_total_micro_usd(&cost)));
 
         if !chat { break; }
-        let _prompt_write = write_stdout("> ");
-        let next_line = read_stdin_line();
+        var stop_chat = false;
         var next_prompt = "";
-        match next_line {
-            ReadResult::Ok(line) => { next_prompt = trim("" + line); }
-            ReadResult::Err(_) => {}
+        while true {
+            let _prompt_write = write_stdout("> ");
+            let next_line = read_stdin_line();
+            var line_text = "";
+            match next_line {
+                ReadResult::Ok(line) => { line_text = trim("" + line); }
+                ReadResult::Err(_) => { stop_chat = true; break; }
+            }
+            if len(line_text) == 0 { stop_chat = true; break; }
+            if line_text == "/exit" || line_text == "/quit" { stop_chat = true; break; }
+            if line_text == "/help" {
+                agent_cli_help();
+                print("  chat: /status, /compact, /approve <tool>, /exit");
+                continue;
+            }
+            if line_text == "/status" {
+                print("SESSION messages=" + to_string(agent_session_count(&session))
+                + " turns=" + to_string(agent_session_turns(&session))
+                + " tokens=" + to_string(cost_total_tokens(&cost)));
+                continue;
+            }
+            if line_text == "/compact" {
+                let kept = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
+                print("SESSION_COMPACTED messages=" + to_string(kept));
+                continue;
+            }
+            if starts_with(line_text, "/approve ") {
+                let tool_name = trim(slice(line_text, 9, len(line_text)));
+                if len(tool_name) == 0 {
+                    print("error: /approve expects a tool name");
+                    continue;
+                }
+                approval_add_rule(&mut approval, tool_name, "", "allow");
+                print("APPROVED " + slice(tool_name, 0, len(tool_name)));
+                continue;
+            }
+            if starts_with(line_text, "/") {
+                print("error: unknown command");
+                continue;
+            }
+            next_prompt = line_text;
+            break;
         }
-        if len(next_prompt) == 0 { break; }
+        if stop_chat || len(next_prompt) == 0 { break; }
         prompt = slice(next_prompt, 0, len(next_prompt));
     }
 }
