@@ -42,6 +42,9 @@ AE_DRY_RUN=1 ae run
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
 | `AE_TIMEOUT_MS` | `180000` | 单次流式读取超时 |
+| `AE_RETRY_MAX` | `3` | 可重试 HTTP 失败的最大请求次数（含首次） |
+| `AE_RETRY_BASE_MS` | `500` | 指数退避基数 |
+| `AE_RETRY_MAX_DELAY_MS` | `8000` | 退避上限；`Retry-After` 同样受此上限约束 |
 | `AE_MAX_OUTPUT_BYTES` | 12288 | 工具输出截断 |
 | `AE_BASH_TIMEOUT_MS` | 60000 | bash 工具超时 |
 | `AE_CHECKPOINT` | `.ae-agent/checkpoint.jsonl` | write/edit/patch 的检查点；`undo` 工具据此恢复 |
