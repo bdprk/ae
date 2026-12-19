@@ -2,6 +2,7 @@
 // Structured lifecycle event bus for Coding Agent UIs and telemetry sinks.
 
 use "./time.ae";
+use "./fs_atomic.ae";
 use "../core/json_value.ae";
 
 pub struct AgentEvent {
@@ -64,4 +65,35 @@ pub fn event_bus_to_jsonl(bus: &EventBus) -> string {
         i = i + 1;
     }
     return out;
+}
+
+/// Number of buffered events.
+#[stable]
+pub fn event_bus_len(bus: &EventBus) -> i64 {
+    return len(bus.events);
+}
+
+/// Sequence number of the last emitted event, or `0` when empty.
+#[stable]
+pub fn event_bus_last_seq(bus: &EventBus) -> i64 {
+    if len(bus.events) == 0 { return 0; }
+    return bus.events[len(bus.events) - 1].seq;
+}
+
+/// Drop every buffered event; the next emit uses a fresh sequence.
+#[stable]
+pub fn event_bus_clear(bus: &mut EventBus) -> () {
+    bus.next_seq = 1;
+    let empty: Vec[AgentEvent] = vec[];
+    bus.events = empty;
+}
+
+/// Atomically save the JSONL event stream at `path`.
+#[stable]
+pub fn event_bus_save(path: &string, bus: &EventBus) -> bool {
+    match write_atomic(path, event_bus_to_jsonl(bus)) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
 }
