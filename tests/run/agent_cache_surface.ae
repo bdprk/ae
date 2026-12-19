@@ -1,0 +1,31 @@
+use "std/std/agent_cache.ae";
+
+fn main() {
+    var cache = cache_new(3);
+    print(cache_capacity(&cache) == 3);
+    cache_put(&mut cache, "a", "one");
+    cache_put(&mut cache, "b", "two");
+    cache_put(&mut cache, "c", "three");
+    print(cache_len(&cache) == 3);
+    let stored_keys = cache_keys(&cache);
+    print(stored_keys[0] == "a" && stored_keys[2] == "c");
+    print(cache_peek(&cache, "b") == "two");
+    print(cache_hits(&cache) == 0 && cache_misses(&cache) == 0);
+    print(cache_get(&mut cache, "b") == "two");
+    print(cache_get(&mut cache, "missing") == "");
+    print(cache_hits(&cache) == 1 && cache_misses(&cache) == 1);
+    print(cache_remove(&mut cache, "b"));
+    print(cache_peek(&cache, "b") == "");
+    print(!cache_remove(&mut cache, "b"));
+    cache_put(&mut cache, "d", "four");
+    print(cache_len(&cache) == 3);
+    print(cache_peek(&cache, "a") == "one");
+    var small = cache_new(2);
+    cache_put(&mut small, "x", "1");
+    cache_put(&mut small, "y", "2");
+    cache_put(&mut small, "z", "3");
+    print(cache_len(&small) == 2);
+    print(cache_peek(&small, "x") == "");
+    print(cache_peek(&small, "y") == "2");
+    print("AGENT_CACHE_SURFACE_OK");
+}
