@@ -59,6 +59,7 @@ ae run tests/run/<name>.ae
 | `agent_trace_utf8.ae` | span JSON 的转义与控制字符回环 |
 | `agent_cost.ae` | token 与 micro-USD 账本 |
 | `agent_cache.ae` | 有界工具结果缓存 |
+| `agent_cache_surface.ae` | 容量、命中计数、peek/remove/keys |
 | `agent_ratelimit.ae` | 令牌桶限流 |
 | `agent_retry.ae` | HTTP 限流状态与退避 |
 | `agent_retry_budget.ae` | 会话级重试预算 |

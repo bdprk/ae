@@ -274,6 +274,22 @@ approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "
 approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"
 ```
 
+## 缓存
+
+```ae
+cache_new(capacity: i64) -> ResultCache
+cache_put(cache: &mut ResultCache, key: &string, value: &string)
+cache_get(cache: &mut ResultCache, key: &string) -> string
+cache_peek(cache: &ResultCache, key: &string) -> string
+cache_remove(cache: &mut ResultCache, key: &string) -> bool
+cache_len(cache: &ResultCache) -> i64
+cache_capacity(cache: &ResultCache) -> i64
+cache_hits(cache: &ResultCache) -> i64
+cache_misses(cache: &ResultCache) -> i64
+cache_keys(cache: &ResultCache) -> Vec[string]
+cache_clear(cache: &mut ResultCache)
+```
+
 ## 评估
 
 ```ae

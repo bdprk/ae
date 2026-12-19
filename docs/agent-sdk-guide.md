@@ -107,7 +107,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_ratelimit.ae` — Monotonic token-bucket rate limiter.
 - `agent_cost.ae` — Exact integer micro-USD LLM token and cost ledger.
 - `agent_trace.ae` — Monotonic-clock span tracer with JSONL export.
-- `agent_cache.ae` — Bounded in-memory tool-result cache with eviction.
+- `agent_cache.ae` — Bounded in-memory tool-result cache with eviction, hit/miss counters, peek/remove/key inspection.
 - `agent_events.ae` — Structured lifecycle event bus with JSONL export.
 - `agent_eval.ae` — Lightweight benchmark and regression evaluation harness with JSON report export and atomic save.
 - `agent_todo.ae` — Source-code `TODO:` / `FIXME:` marker scanner.
