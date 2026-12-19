@@ -61,6 +61,9 @@ fn main() {
     let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
     print(agent_tool_output_ok_flag(&grep));
     print(contains(agent_tool_output_text(&grep), "note.txt:1:"));
+    let regex_grep = agent_registry_call(&writing, "grep", "{\"needle\":\"^HEL+O$\",\"regex\":true}");
+    print(agent_tool_output_ok_flag(&regex_grep));
+    print(contains(agent_tool_output_text(&regex_grep), "note.txt:1:"));
     let listed = agent_registry_call(&writing, "list", "{\"max_entries\":20}");
     print(agent_tool_output_ok_flag(&listed));
     print(contains(agent_tool_output_text(&listed), "note.txt"));
