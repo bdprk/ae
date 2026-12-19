@@ -82,7 +82,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_skill_registry.ae` — Disk-backed skill discovery: recursive `SKILL.md` loading, duplicate suppression, name lookup, query selection and a budgeted prompt block.
 - `agent_skill_tool.ae` — `AgentTool` wrapper over a skills directory (`list`/`search`/`use`).
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`; `tool_spec_to_schema_json` returns the bare parameter object used by `AgentTool::agent_tool_schema`.
-- `tool_args.ae` — Tool-call argument validation for the required-name and top-level type subset.
+- `tool_args.ae` — Tool-call argument validation for required names, top-level and nested property types, array item types and enum membership; also unwraps OpenAI `function.parameters`/MCP `inputSchema` envelopes.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering, name-based dispatch and schema-checked calls through `tool_args.ae`.
 - `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends follow-up messages for OpenAI Chat, OpenAI Responses, Anthropic and Gemini (`agent_executor_followup` dispatches by `ProviderProtocol`).
 - `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.

@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/tool_args.ae` validates nested objects recursively, array item
+  types and enum membership in addition to required names and top-level types.
 - `std/std/agent_todo_tool.ae` exposes TODO/FIXME scanning as an
   `AgentTool`, scanning one workspace file or the gitignore-filtered tree.
 - `std/std/agent_skill_tool.ae` exposes a skills directory as an `AgentTool`
