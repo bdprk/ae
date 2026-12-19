@@ -353,6 +353,7 @@ fn main() {
     let _system_tokens = context_window_push(&mut context, "system", system, true);
     if resume && exists(session_path) {
         let restored = agent_session_restore_context(&session, &mut context);
+        let _restored_compact = context_window_compact(&mut context);
         print("AGENT_CONTEXT_RESTORED=" + to_string(restored));
     }
 
@@ -564,7 +565,8 @@ fn main() {
             }
             if line_text == "/compact" {
                 let dropped = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
-                print("SESSION_COMPACTED dropped=" + to_string(dropped));
+                let context_dropped = context_window_compact(&mut context);
+                print("SESSION_COMPACTED dropped=" + to_string(dropped) + " context=" + to_string(context_dropped));
                 continue;
             }
             if starts_with(line_text, "/approve ") {
