@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_events.ae` adds event count, last sequence, clear and atomic
+  JSONL `event_bus_save`.
 - Local `var` struct bindings can now be reassigned from another owned
   struct (the source moves), a struct literal, or a call returning a struct;
   use-after-move of the source is still rejected.
