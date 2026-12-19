@@ -1,0 +1,18 @@
+use "std/std/agent_summary.ae";
+use "std/core/utf8.ae";
+
+fn main() {
+    let clipped = summary_clip_line("中文测试", 8);
+    print(is_utf8(clipped));
+    print(contains(clipped, "中"));
+    print(!contains(clipped, "文"));
+    print(contains(clipped, "..."));
+    print(summary_clip_line("中文", 6) == "中文");
+    let tight = summary_clip_line("中文测试", 5);
+    print(is_utf8(tight));
+    let turns = vec["中文测试内容很长", "第二个中文条目"];
+    let digest = summary_compact_turns(&turns, 2, 9);
+    print(is_utf8(digest));
+    print(contains(digest, "[Compacted 2 turns]"));
+    print("AGENT_SUMMARY_UTF8_OK");
+}

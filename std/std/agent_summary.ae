@@ -1,14 +1,22 @@
 // std/std/agent_summary.ae
 // Deterministic turn-history summarizer for Coding Agent context compaction.
 
-/// Clip `line` to at most `max_bytes` bytes, appending `"..."` if truncated.
+use "../core/utf8.ae";
+
+/// Clip `line` to at most `max_bytes` bytes on a UTF-8 boundary, appending
+/// `"..."` if truncated. A budget that cannot hold the marker yields `""`.
 #[stable]
 pub fn summary_clip_line(line: &string, max_bytes: i64) -> string {
     let t = trim(line);
     if max_bytes <= 0 { return ""; }
     if len(t) <= max_bytes { return t; }
-    if max_bytes <= 3 { return slice(t, 0, max_bytes); }
-    return slice(t, 0, max_bytes - 3) + "...";
+    if max_bytes <= 3 { return ""; }
+    let raw = bytes(t);
+    var cut = max_bytes - 3;
+    while cut > 0 && is_utf8_continuation_byte(raw[cut]) {
+        cut = cut - 1;
+    }
+    return slice(t, 0, cut) + "...";
 }
 
 /// Condense a list of turn strings into a compact bulleted digest with at most
