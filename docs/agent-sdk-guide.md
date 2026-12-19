@@ -52,7 +52,8 @@ A provider-neutral loop can be assembled from the modules in this document:
 3. Fold `ProviderEvent` batches into an `AgentAccumulator`
    (`agent_accumulator_absorb`). A terminal batch exposes
    `agent_accumulator_calls`.
-4. Dispatch calls with `agent_executor_followup_openai`; it runs each call
+4. Dispatch calls with `agent_executor_followup` (or the protocol-specific
+   `agent_executor_followup_openai`/`_anthropic`/`_gemini`/`_responses`); it runs each call
    through the `AgentToolRegistry`, records tool results in the session and
    appends the assistant tool-call plus tool-result messages.
 5. Repeat until `agent_accumulator_ok` and no calls remain; the session file is
@@ -78,7 +79,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `tool_schema.ae` — Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`; `tool_spec_to_schema_json` returns the bare parameter object used by `AgentTool::agent_tool_schema`.
 - `tool_args.ae` — Tool-call argument validation for the required-name and top-level type subset.
 - `agent_tool_registry.ae` — Dynamic `AgentTool` trait registry with duplicate-name checks, OpenAI/MCP schema rendering, name-based dispatch and schema-checked calls through `tool_args.ae`.
-- `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends OpenAI follow-up messages.
+- `agent_executor.ae` — Dispatches accumulated model tool calls through the registry, records results in the agent session and appends follow-up messages for OpenAI Chat, OpenAI Responses, Anthropic and Gemini (`agent_executor_followup` dispatches by `ProviderProtocol`).
 - `agent_markdown.ae` — Fenced Markdown code-block extractor for LLM replies.
 
 ### Code Reading, Editing & Navigation

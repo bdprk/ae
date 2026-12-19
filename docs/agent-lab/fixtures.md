@@ -19,6 +19,7 @@ ae run tests/run/<name>.ae
 | `tool_policy_workspace.ae` | 工作区边界：前缀、`..` 段、相对路径与符号链接逃逸 |
 | `agent_approval.ae` | allow/deny/ask 规则与优先级 |
 | `agent_executor.ae` | 批量执行工具并写入会话 |
+| `agent_executor_protocols.ae` | 四协议工具回合回填与统一分派 |
 | `agent_session.ae` | 会话打开、追加、恢复、摘要 |
 | `agent_session_context.ae` | 会话回放到上下文窗口 |
 | `agent_context.ae` | token 预算、pinned 消息、压缩 |

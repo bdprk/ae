@@ -141,7 +141,7 @@ Lab 02 用 5 到 7 字节的切片喂入两段完整 SSE，验证跨块解析。
 3. 没有工具调用：把 assistant 文本写入消息列表，回合结束。
 4. 有工具调用：依次执行，把 assistant tool-call 消息与 tool 结果消息追加到列表，回到第 1 步。
 
-`agent_executor_followup_openai` 完成第 4 步的消息拼装与工具执行。它要求调用顺序与 `AgentToolCall.id` 一致，OpenAI 的 `tool_call_id` 必须能对上，否则下一轮请求会被服务端拒绝。
+`agent_executor_followup_openai` 完成第 4 步的消息拼装与工具执行。它要求调用顺序与 `AgentToolCall.id` 一致，OpenAI 的 `tool_call_id` 必须能对上，否则下一轮请求会被服务端拒绝。Anthropic、Gemini 与 OpenAI Responses 分别用 `agent_executor_followup_anthropic`、`agent_executor_followup_gemini`、`agent_executor_followup_responses`，`agent_executor_followup` 按 `ProviderProtocol` 统一分派。
 
 Lab 03 的 mock 服务端会在第二回合检查请求里是否出现 `"role":"tool"` 与工具输出正文，这两个检查证明回填链路真的走通了。常见错误是只把工具结果写进会话文件，没有写进发给模型的消息列表，模型下一轮看不到结果。
 
@@ -261,7 +261,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 | 1 | `std/std/agent_loop.ae` | 89 | 回合状态、错误熔断、取消 |
 | 2 | `std/std/agent_context.ae` | 122 | token 估算与窗口压缩 |
 | 3 | `std/std/agent_tool_registry.ae` | 211 | 工具契约、schema 包装、校验 |
-| 4 | `std/std/agent_executor.ae` | 81 | 工具执行与会话写入 |
+| 4 | `std/std/agent_executor.ae` | 154 | 工具执行与会话写入 |
 | 5 | `std/std/agent_session.ae` | 385 | JSONL 会话、恢复、压缩 |
 | 6 | `std/std/agent_runtime.ae` | 621 | 消息拼装、流累加器 |
 | 7 | `std/std/provider.ae` | 2248 | 先读 `provider_stream_feed`、`provider_http_open_at`、`provider_http_next`、`provider_retry_decision` 四处 |
@@ -336,7 +336,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 | Provider 请求 | `std/std/provider.ae` | `provider_*_request`、`provider_http_*` | 02 / 04 |
 | 流事件归一化 | `std/std/provider.ae` | `provider_stream_*` | 02 |
 | 多轮消息 | `std/std/agent_runtime.ae` | `agent_messages_*`、`agent_accumulator_*` | 03 |
-| 工具执行 | `std/std/agent_executor.ae` | `agent_executor_followup_openai` | 03 |
+| 工具执行 | `std/std/agent_executor.ae` | `agent_executor_followup` | 03 |
 | 会话 | `std/std/agent_session.ae` | `agent_session_*` | 03 / 05 |
 | 上下文窗口 | `std/std/agent_context.ae` | `context_window_*` | 05 |
 | 审批 | `std/std/agent_approval.ae` | `approval_*` | 05 |
