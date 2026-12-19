@@ -63,6 +63,40 @@ def start_server(script):
     return server, port
 
 
+class AnthropicHandler(BaseHTTPRequestHandler):
+    script = []
+    turn = 0
+    requests = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        AnthropicHandler.requests.append(body)
+        index = AnthropicHandler.turn
+        AnthropicHandler.turn += 1
+        chunks = AnthropicHandler.script[min(index, len(AnthropicHandler.script) - 1)]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for chunk in chunks:
+            self.wfile.write(chunk.encode())
+        self.wfile.flush()
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_anthropic(script):
+    AnthropicHandler.script = script
+    AnthropicHandler.turn = 0
+    AnthropicHandler.requests = []
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), AnthropicHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
 def run(ae: str, program: Path, extra_env=None, args=None):
     env = os.environ.copy()
     env.setdefault("AE_CC", "gcc")
@@ -502,6 +536,57 @@ def main() -> int:
         if "TOOL write -> ok: wrote" not in ask_run.stdout:
             print(ask_run.stdout[-2000:])
             print(ask_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
+    anthropic_tool = [
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":1}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"read"}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"note.txt\\"}"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":5}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ]
+    anthropic_text = [
+        'event: message_start\ndata: {"type":"message_start","message":{"usage":{"input_tokens":20,"output_tokens":1}}}\n\n',
+        'event: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\n',
+        'event: content_block_delta\ndata: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"anthropic answer"}}\n\n',
+        'event: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\n',
+        'event: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\n\n',
+        'event: message_stop\ndata: {"type":"message_stop"}\n\n',
+    ]
+    server, port = start_anthropic([anthropic_tool, anthropic_text])
+    try:
+        anthropic_run = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "claude-test",
+                "AE_PROVIDER": "anthropic",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL read -> cli body" in anthropic_run.stdout, "agent_cli -> anthropic tool call", failures)
+        check("anthropic answer" in anthropic_run.stdout, "agent_cli -> anthropic text", failures)
+        check("AGENT_DONE" in anthropic_run.stdout, "agent_cli -> anthropic completes", failures)
+        check(
+            bool(AnthropicHandler.requests)
+            and '"input_schema"' in AnthropicHandler.requests[0]
+            and '"type":"function"' not in AnthropicHandler.requests[0],
+            "agent_cli -> anthropic tool schema shape",
+            failures,
+        )
+        if "AGENT_DONE" not in anthropic_run.stdout:
+            print(anthropic_run.stdout[-2000:])
+            print(anthropic_run.stderr[-2000:])
     finally:
         server.shutdown()
 
