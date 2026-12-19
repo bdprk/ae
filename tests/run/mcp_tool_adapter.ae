@@ -1,0 +1,46 @@
+use "std/std/agent_tool_registry.ae";
+use "std/std/mcp_tool_adapter.ae";
+use "std/std/mcp_tools.ae";
+
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn main() {
+    var command = "sh tests/run/mcp_stdio_mock.sh";
+    if is_windows() {
+        command = "powershell -NoProfile -ExecutionPolicy Bypass -File tests/run/mcp_stdio_mock.ps1";
+    }
+    var tools: Vec[McpTool] = vec[];
+    push(tools, McpTool {
+        name: "echo",
+        description: "Echo the message",
+        input_schema: "{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}",
+    });
+    push(tools, McpTool {
+        name: "fail",
+        description: "Always fails",
+        input_schema: "{\"type\":\"object\",\"properties\":{}}",
+    });
+
+    var registry = agent_registry_new();
+    print(mcp_stdio_tools_register(&mut registry, command, &tools, 10000) == 2);
+    print(agent_registry_count(&registry) == 2);
+
+    let echo = agent_registry_call(&registry, "echo", "{\"message\":\"hi\"}");
+    print(agent_tool_output_ok_flag(&echo));
+    print(agent_tool_output_text(&echo) == "echo:hi");
+
+    let fail = agent_registry_call(&registry, "fail", "{}");
+    print(!agent_tool_output_ok_flag(&fail));
+    print(agent_tool_output_text(&fail) == "error: boom");
+
+    let missing = agent_registry_call_checked(&registry, "echo", "{}");
+    print(!agent_tool_output_ok_flag(&missing));
+    print(contains(agent_tool_output_text(&missing), "missing required argument"));
+    print("MCP_STDIO_TOOL_ADAPTER_OK");
+}

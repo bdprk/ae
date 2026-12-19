@@ -1,0 +1,55 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/mcp_tool_adapter.ae";
+use "std/std/mcp_tools.ae";
+
+fn send_json(conn: &mut TcpStream, body: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "
+    + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+    conn.close();
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var all_ok = true;
+
+        var init_conn = tcp_accept_one(&listener);
+        let init_req = read_request(&init_conn);
+        if !contains(init_req.body, "\"method\":\"initialize\"") { all_ok = false; }
+        if request_header(&init_req, "Authorization") != "Bearer tool-token" { all_ok = false; }
+        send_json(&mut init_conn, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"mock\",\"version\":\"1\"}}}");
+
+        var notify_conn = tcp_accept_one(&listener);
+        let notify_req = read_request(&notify_conn);
+        if !contains(notify_req.body, "notifications/initialized") { all_ok = false; }
+        let _accepted = notify_conn.send("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        notify_conn.close();
+
+        var call_conn = tcp_accept_one(&listener);
+        let call_req = read_request(&call_conn);
+        if !contains(call_req.body, "\"name\":\"echo\"") { all_ok = false; }
+        if !contains(call_req.body, "\"arguments\":{\"message\":\"hi\"}") { all_ok = false; }
+        send_json(&mut call_conn, "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"echo:hi\"}],\"isError\":false}}");
+
+        if all_ok { return 1; }
+        return 0;
+    });
+
+    var tools: Vec[McpTool] = vec[];
+    push(tools, McpTool {
+        name: "echo",
+        description: "Echo the message",
+        input_schema: "{\"type\":\"object\",\"properties\":{\"message\":{\"type\":\"string\"}},\"required\":[\"message\"]}",
+    });
+    var registry = agent_registry_new();
+    print(mcp_http_tools_register(&mut registry, "127.0.0.1", port, false, "/mcp", "Bearer tool-token", &tools, 3000) == 1);
+    let out = agent_registry_call(&registry, "echo", "{\"message\":\"hi\"}");
+    print(agent_tool_output_ok_flag(&out));
+    print(agent_tool_output_text(&out) == "echo:hi");
+    print(wait(server) == 1);
+    print("MCP_HTTP_TOOL_ADAPTER_OK");
+}

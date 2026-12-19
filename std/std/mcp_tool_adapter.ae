@@ -1,0 +1,176 @@
+// std/std/mcp_tool_adapter.ae
+// Bridges MCP tools into an `AgentToolRegistry`. Each call opens a fresh MCP
+// session (Streamable HTTP or stdio), performs the initialize handshake, calls
+// the selected tool and returns its text or an `error:` result. Persistent
+// sessions stay with callers that need `Last-Event-ID` continuity or per-call
+// state.
+
+use "./agent_tool_registry.ae";
+use "./mcp_tools.ae";
+use "./mcp_stdio_agent.ae";
+use "./mcp_http.ae";
+use "./mcp_agent_client.ae";
+use "./sync/cancel.ae";
+
+pub struct McpStdioTool {
+    command: string,
+    name: string,
+    description: string,
+    schema: string,
+    timeout_ms: i64,
+}
+
+pub struct McpHttpTool {
+    host: string,
+    port: i64,
+    tls: bool,
+    target: string,
+    authorization: string,
+    name: string,
+    description: string,
+    schema: string,
+    timeout_ms: i64,
+}
+
+/// Build a stdio MCP tool adapter from one discovered `McpTool`.
+#[stable]
+pub fn mcp_stdio_tool_new(command: &string, tool: &McpTool, timeout_ms: i64) -> McpStdioTool {
+    return McpStdioTool {
+        command: slice(command, 0, len(command)),
+        name: slice(tool.name, 0, len(tool.name)),
+        description: slice(tool.description, 0, len(tool.description)),
+        schema: slice(tool.input_schema, 0, len(tool.input_schema)),
+        timeout_ms: timeout_ms,
+    };
+}
+
+impl AgentTool for McpStdioTool {
+    fn agent_tool_name(&self) -> string {
+        return slice(self.name, 0, len(self.name));
+    }
+    fn agent_tool_description(&self) -> string {
+        return slice(self.description, 0, len(self.description));
+    }
+    fn agent_tool_schema(&self) -> string {
+        return slice(self.schema, 0, len(self.schema));
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let command = slice(self.command, 0, len(self.command));
+        let name = slice(self.name, 0, len(self.name));
+        let timeout = self.timeout_ms;
+        let token = cancel_new();
+        var transport = mcp_start(command);
+        var agent = mcp_stdio_agent_new();
+        if !mcp_stdio_agent_initialize(&mut transport, &mut agent, "ae-mcp-tool", "1.0", token, timeout) {
+            let message = mcp_stdio_agent_error(&agent);
+            let _closed = mcp_stdio_agent_close(&mut transport, &mut agent);
+            return "error: " + message;
+        }
+        let result = mcp_stdio_agent_call(&mut transport, &mut agent, name, arg, token, timeout);
+        let ok = mcp_tool_call_ok(&result);
+        let text = mcp_tool_call_text(&result);
+        let error = mcp_tool_call_error(&result);
+        let _closed = mcp_stdio_agent_close(&mut transport, &mut agent);
+        if ok { return text; }
+        if len(error) > 0 { return "error: " + error; }
+        return "error: " + text;
+    }
+}
+
+/// Build a Streamable HTTP MCP tool adapter from one discovered `McpTool`.
+#[stable]
+pub fn mcp_http_tool_new(
+host: &string,
+port: i64,
+tls: bool,
+target: &string,
+authorization: &string,
+tool: &McpTool,
+timeout_ms: i64
+) -> McpHttpTool {
+    return McpHttpTool {
+        host: slice(host, 0, len(host)),
+        port: port,
+        tls: tls,
+        target: slice(target, 0, len(target)),
+        authorization: slice(authorization, 0, len(authorization)),
+        name: slice(tool.name, 0, len(tool.name)),
+        description: slice(tool.description, 0, len(tool.description)),
+        schema: slice(tool.input_schema, 0, len(tool.input_schema)),
+        timeout_ms: timeout_ms,
+    };
+}
+
+impl AgentTool for McpHttpTool {
+    fn agent_tool_name(&self) -> string {
+        return slice(self.name, 0, len(self.name));
+    }
+    fn agent_tool_description(&self) -> string {
+        return slice(self.description, 0, len(self.description));
+    }
+    fn agent_tool_schema(&self) -> string {
+        return slice(self.schema, 0, len(self.schema));
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let host = slice(self.host, 0, len(self.host));
+        let target = slice(self.target, 0, len(self.target));
+        let authorization = slice(self.authorization, 0, len(self.authorization));
+        let name = slice(self.name, 0, len(self.name));
+        let timeout = self.timeout_ms;
+        let token = cancel_new();
+        var http = mcp_http_new(host, self.port, self.tls, target, authorization);
+        var client = mcp_agent_client_new();
+        if !mcp_agent_initialize(&mut http, &mut client, "ae-mcp-tool", "1.0", token, timeout) {
+            let message = mcp_agent_error(&client);
+            return "error: " + message;
+        }
+        let result = mcp_agent_call(&mut http, &mut client, name, arg, token, timeout);
+        let ok = mcp_tool_call_ok(&result);
+        let text = mcp_tool_call_text(&result);
+        let error = mcp_tool_call_error(&result);
+        if ok { return text; }
+        if len(error) > 0 { return "error: " + error; }
+        return "error: " + text;
+    }
+}
+
+/// Register every stdio MCP tool. Returns the number of tools added; duplicate
+/// names are skipped by the registry.
+#[stable]
+pub fn mcp_stdio_tools_register(
+registry: &mut AgentToolRegistry,
+command: &string,
+tools: &Vec[McpTool],
+timeout_ms: i64
+) -> i64 {
+    var added = 0;
+    var i = 0;
+    while i < len(tools) {
+        let tool = mcp_stdio_tool_new(command, &tools[i], timeout_ms);
+        if agent_registry_add(registry, tool as dyn AgentTool) { added += 1; }
+        i = i + 1;
+    }
+    return added;
+}
+
+/// Register every Streamable HTTP MCP tool. Returns the number added.
+#[stable]
+pub fn mcp_http_tools_register(
+registry: &mut AgentToolRegistry,
+host: &string,
+port: i64,
+tls: bool,
+target: &string,
+authorization: &string,
+tools: &Vec[McpTool],
+timeout_ms: i64
+) -> i64 {
+    var added = 0;
+    var i = 0;
+    while i < len(tools) {
+        let tool = mcp_http_tool_new(host, port, tls, target, authorization, &tools[i], timeout_ms);
+        if agent_registry_add(registry, tool as dyn AgentTool) { added += 1; }
+        i = i + 1;
+    }
+    return added;
+}
