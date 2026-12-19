@@ -1,0 +1,32 @@
+use "std/std/agent_tui_prompt.ae";
+use "std/std/term_editor.ae";
+
+fn esc() -> string {
+    return to_string(27 as u32 as char);
+}
+
+fn del() -> string {
+    return to_string(127 as u32 as char);
+}
+
+fn ctrl_c() -> string {
+    return to_string(3 as u32 as char);
+}
+
+fn main() {
+    var editor = term_editor_new("");
+    print(tui_prompt_apply(&mut editor, "h") == "edit");
+    print(tui_prompt_apply(&mut editor, "i") == "edit");
+    print(tui_prompt_apply(&mut editor, "!") == "edit");
+    print(tui_prompt_apply(&mut editor, del()) == "edit");
+    print(tui_prompt_apply(&mut editor, "e") == "edit");
+    print(term_editor_text(&editor) == "hie");
+    let rendered = tui_prompt_render(&editor, 20);
+    print(contains(rendered, "> "));
+    print(contains(rendered, "hie"));
+    print(tui_prompt_apply(&mut editor, "\r") == "submit");
+    print(tui_prompt_apply(&mut editor, esc()) == "cancel");
+    print(tui_prompt_apply(&mut editor, ctrl_c()) == "cancel");
+    print(tui_prompt_apply(&mut editor, "") == "none");
+    print("AGENT_TUI_PROMPT_OK");
+}
