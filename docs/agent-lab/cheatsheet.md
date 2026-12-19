@@ -145,6 +145,7 @@ provider_http_output_tokens(session: &ProviderHttpSession) -> i64
 
 ```ae
 agent_accumulator_new() -> AgentAccumulator
+agent_events_text(events: &Vec[ProviderEvent]) -> string
 agent_accumulator_absorb(acc: &mut AgentAccumulator, events: &Vec[ProviderEvent]) -> i64
 agent_accumulator_text(acc: &AgentAccumulator) -> string
 agent_accumulator_call_count(acc: &AgentAccumulator) -> i64
