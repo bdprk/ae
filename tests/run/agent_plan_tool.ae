@@ -1,0 +1,32 @@
+use "std/std/agent_plan_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let path = "ae_plan_tool_test.json";
+    let _r0 = remove(path);
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, plan_tool_new(path) as dyn AgentTool));
+
+    let created = agent_registry_call(&registry, "plan", "{\"action\":\"new\",\"goal\":\"ship\"}");
+    print(agent_tool_output_ok_flag(&created));
+    let add = agent_registry_call(&registry, "plan", "{\"action\":\"add\",\"title\":\"design\"}");
+    print(agent_tool_output_text(&add) == "ok: step 0");
+    let add2 = agent_registry_call(&registry, "plan", "{\"action\":\"add\",\"title\":\"build\"}");
+    print(agent_tool_output_ok_flag(&add2));
+    let status = agent_registry_call(&registry, "plan", "{\"action\":\"status\",\"index\":0,\"status\":\"done\"}");
+    print(agent_tool_output_text(&status) == "ok");
+    let show = agent_registry_call(&registry, "plan", "{\"action\":\"show\"}");
+    print(contains(agent_tool_output_text(&show), "[x] design"));
+    print(contains(agent_tool_output_text(&show), "[ ] build"));
+    let next = agent_registry_call(&registry, "plan", "{\"action\":\"next\"}");
+    print(agent_tool_output_text(&next) == "1");
+    let progress = agent_registry_call(&registry, "plan", "{\"action\":\"progress\"}");
+    print(agent_tool_output_text(&progress) == "50%");
+    let goal = agent_registry_call(&registry, "plan", "{\"action\":\"goal\"}");
+    print(agent_tool_output_text(&goal) == "ship");
+    let bad = agent_registry_call(&registry, "plan", "{\"action\":\"unknown\"}");
+    print(!agent_tool_output_ok_flag(&bad));
+    let _r1 = remove(path);
+    print("AGENT_PLAN_TOOL_OK");
+}
