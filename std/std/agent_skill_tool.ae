@@ -1,0 +1,64 @@
+// std/std/agent_skill_tool.ae
+// AgentTool wrapper over a skills directory: list descriptions, search, or
+// load one skill body on demand.
+
+use "./agent_skill_registry.ae";
+use "./agent_tool_registry.ae";
+use "./agent_hooks.ae";
+use "../core/json_value.ae";
+
+pub struct SkillTool {
+    root: string,
+    max_chars: i64,
+}
+
+/// Build a skill tool scanning `root`; rendered prompts are bounded by
+/// `max_chars`.
+#[stable]
+pub fn skill_tool_new(root: &string, max_chars: i64) -> SkillTool {
+    var budget = max_chars;
+    if budget <= 0 { budget = 4000; }
+    return SkillTool { root: slice(root, 0, len(root)), max_chars: budget };
+}
+
+impl AgentTool for SkillTool {
+    fn agent_tool_name(&self) -> string { return "skills"; }
+    fn agent_tool_description(&self) -> string { return "Lists, searches and loads SKILL.md instructions."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"query\":{\"type\":\"string\"}},\"required\":[\"action\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let action = json_text(&doc, json_member(&doc, doc.root, "action"));
+        let registry = skill_registry_load(self.root);
+        if action == "list" {
+            let prompt = skill_registry_prompt(&registry, self.max_chars);
+            if len(prompt) == 0 { return "error: no skills"; }
+            return prompt;
+        }
+        if action == "search" {
+            let query = json_text(&doc, json_member(&doc, doc.root, "query"));
+            let selected = skill_registry_select(&registry, query);
+            if len(selected) == 0 { return "error: no skills"; }
+            var out = "";
+            var i = 0;
+            while i < len(selected) {
+                if i > 0 { out += "\n"; }
+                out += "- " + slice(selected[i].name, 0, len(selected[i].name))
+                    + ": " + slice(selected[i].description, 0, len(selected[i].description));
+                i = i + 1;
+            }
+            return out;
+        }
+        if action == "use" {
+            let name = json_text(&doc, json_member(&doc, doc.root, "name"));
+            if len(name) == 0 { return "error: name is required"; }
+            let skill = skill_registry_get(&registry, name);
+            if !skill.ok { return "error: skill not found"; }
+            let body = slice(skill.body, 0, len(skill.body));
+            return agent_clip_output(body, self.max_chars);
+        }
+        return "error: unknown action";
+    }
+}
