@@ -236,7 +236,11 @@ impl PureMirBuilder<'_> {
                 Rvalue::Use(Operand::Copy(Place::from_local(length)))
             }
             Expr::BorrowAs(inner, mutable, ..) => {
-                let place = self.lower_place(inner);
+                let place = if *mutable {
+                    self.lower_mutable_place(inner)
+                } else {
+                    self.lower_place(inner)
+                };
                 // `&v as *const T` names an address, not a borrow (the
                 // expression's type is the raw pointer); a real `&T` keeps
                 // its loan (ADR-0237).

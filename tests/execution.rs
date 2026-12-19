@@ -11332,7 +11332,7 @@ fn indexed_borrow_arguments_match_across_backends() {
         (
             "mutable element borrow",
             r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { var items = vec[T { n: 1 }]; show(&mut items[0]); }"#,
-            "a mutable borrow of a vector element is not supported yet",
+            "this parameter borrows a field or element immutably",
         ),
         (
             "element shape mismatch",

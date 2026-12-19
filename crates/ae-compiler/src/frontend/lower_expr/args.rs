@@ -341,10 +341,6 @@ impl<'a> Parser<'a> {
             // struct/vector element read is a view), so the callee sees
             // the owner's storage; the borrow lives only for the call.
             if element_index.is_some() || !fields.is_empty() {
-                if *argument_mutability && element_index.is_some() {
-                    self.seek_scalar_offset(name_range.start);
-                    return Err(self.fail("a mutable borrow of a vector element is not supported yet; borrow a struct field"));
-                }
                 let wants_mut = matches!(expected, Type::StructMut(_));
                 if *argument_mutability && !wants_mut {
                     self.seek_scalar_offset(name_range.start);
@@ -353,10 +349,6 @@ impl<'a> Parser<'a> {
                 if wants_mut && !*argument_mutability {
                     self.seek_scalar_offset(name_range.start);
                     return Err(self.fail("this parameter borrows mutably; write '&mut name.field' or '&mut name[index]'"));
-                }
-                if wants_mut && element_index.is_some() {
-                    self.seek_scalar_offset(name_range.start);
-                    return Err(self.fail("a mutable borrow of a vector element is not supported yet; borrow a struct field"));
                 }
                 let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")

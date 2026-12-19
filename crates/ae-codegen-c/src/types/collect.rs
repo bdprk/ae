@@ -351,6 +351,12 @@ impl ModuleTypes {
                         } else {
                             return;
                         }
+                    } else if let TyKind::Vector(elem_id) = cur_ty {
+                        if let Some(elem_ty) = self.vector_elems.get(&elem_id).copied() {
+                            cur_ty = elem_ty;
+                        } else {
+                            return;
+                        }
                     } else {
                         return;
                     }
