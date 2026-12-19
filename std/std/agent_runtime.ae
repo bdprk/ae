@@ -300,6 +300,31 @@ pub fn agent_messages_len(list: &AgentMessageList) -> i64 {
     return len(list.items);
 }
 
+/// Keep the first message plus at most `keep_last` trailing messages, moving
+/// the cut forward to the next `user` message so a tool round is never split.
+/// Returns the number of messages kept.
+#[stable]
+pub fn agent_messages_trim(list: &mut AgentMessageList, keep_last: i64) -> i64 {
+    if keep_last < 1 || len(list.items) <= keep_last + 1 { return len(list.items); }
+    var start = len(list.items) - keep_last;
+    if start < 1 { start = 1; }
+    var cut = start;
+    while cut < len(list.items) {
+        if contains(list.items[cut], "\"role\":\"user\"") { break; }
+        cut = cut + 1;
+    }
+    if cut >= len(list.items) { cut = start; }
+    var kept: Vec[string] = vec[];
+    push(kept, slice(list.items[0], 0, len(list.items[0])));
+    var i = cut;
+    while i < len(list.items) {
+        push(kept, slice(list.items[i], 0, len(list.items[i])));
+        i = i + 1;
+    }
+    list.items = kept;
+    return len(list.items);
+}
+
 /// Copy all encoded message objects.
 #[stable]
 pub fn agent_messages_items(list: &AgentMessageList) -> Vec[string] {

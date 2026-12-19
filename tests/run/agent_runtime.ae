@@ -195,5 +195,28 @@ fn main() {
     print(json_member(&gem_doc, gem_doc.root, "systemInstruction") >= 0);
     print(json_member(&gem_doc, gem_doc.root, "generationConfig") >= 0);
 
+    var trimmed = agent_messages_new();
+    agent_messages_push(&mut trimmed, "{\"role\":\"user\",\"content\":\"first\"}");
+    agent_messages_push(&mut trimmed, "{\"role\":\"assistant\",\"content\":\"a1\"}");
+    agent_messages_push(&mut trimmed, "{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"t1\"}");
+    agent_messages_push(&mut trimmed, "{\"role\":\"user\",\"content\":\"second\"}");
+    agent_messages_push(&mut trimmed, "{\"role\":\"assistant\",\"content\":\"a2\"}");
+    agent_messages_push(&mut trimmed, "{\"role\":\"tool\",\"tool_call_id\":\"c2\",\"content\":\"t2\"}");
+    print(agent_messages_trim(&mut trimmed, 3) == 4);
+    let trimmed_items = agent_messages_items(&trimmed);
+    print(contains(trimmed_items[0], "first"));
+    print(contains(trimmed_items[1], "second"));
+
+    var split_round = agent_messages_new();
+    agent_messages_push(&mut split_round, "{\"role\":\"user\",\"content\":\"first\"}");
+    agent_messages_push(&mut split_round, "{\"role\":\"assistant\",\"content\":\"a1\"}");
+    agent_messages_push(&mut split_round, "{\"role\":\"tool\",\"tool_call_id\":\"c1\",\"content\":\"t1\"}");
+    agent_messages_push(&mut split_round, "{\"role\":\"assistant\",\"content\":\"a2\"}");
+    agent_messages_push(&mut split_round, "{\"role\":\"tool\",\"tool_call_id\":\"c2\",\"content\":\"t2\"}");
+    agent_messages_push(&mut split_round, "{\"role\":\"user\",\"content\":\"third\"}");
+    print(agent_messages_trim(&mut split_round, 3) == 2);
+    let split_items = agent_messages_items(&split_round);
+    print(contains(split_items[1], "third"));
+
     print("AGENT_RUNTIME_OK");
 }
