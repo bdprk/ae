@@ -1,0 +1,41 @@
+use "std/std/agent_subagent.ae";
+use "std/std/agent_subagent_pool.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let path = "ae_subagent_pool_test.json";
+    let _r0 = remove(path);
+    var pool = subagent_pool_new(2);
+    let _a = subagent_pool_add(&mut pool, subagent_task_new("t1", "search", "find bugs", 4));
+    let _b = subagent_pool_add(&mut pool, subagent_task_new("t2", "test", "run suite", 3));
+    let _c = subagent_pool_add(&mut pool, subagent_task_new("t3", "review", "review patch", 2));
+    let first = subagent_pool_claim_index(&mut pool);
+    print(first == 0);
+    print(subagent_pool_running_count(&pool) == 1);
+    print(subagent_pool_complete(&mut pool, "t1", subagent_result_ok("t1", 2, "found one bug")));
+    print(subagent_pool_done_count(&pool) == 1);
+
+    let json = subagent_pool_to_json(&pool);
+    let doc = json_parse(json);
+    print(doc.ok);
+    print(json_number_text(&doc, json_member(&doc, doc.root, "max_parallel")) == "2");
+    print(json_count(&doc, json_member(&doc, doc.root, "tasks")) == 3);
+
+    print(subagent_pool_save(path, &pool));
+    let loaded = subagent_pool_load(path);
+    print(subagent_pool_max_parallel(&loaded) == 2);
+    print(subagent_pool_count(&loaded) == 3);
+    print(subagent_pool_done_count(&loaded) == 1);
+    print(subagent_pool_pending_count(&loaded) == 2);
+    let task = subagent_pool_task_at(&loaded, 0);
+    print(task.task_id == "t1");
+    print(contains(subagent_pool_results_json(&loaded), "found one bug"));
+
+    var fresh = subagent_pool_from_json("not a pool");
+    print(subagent_pool_count(&fresh) == 0);
+    let missing = subagent_pool_load("ae_subagent_pool_missing.json");
+    print(subagent_pool_count(&missing) == 0);
+    let _r1 = remove(path);
+    print("AGENT_SUBAGENT_POOL_STORE_OK");
+}
