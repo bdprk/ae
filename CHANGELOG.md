@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_cache.ae` adds capacity, hit/miss counters, non-counting
+  `cache_peek`, `cache_remove` and `cache_keys`.
 - The standard `bash` tool now applies `policy_check_shell` before execution
   and runs commands with the workspace root as the working directory
   (`cd /d "<root>"` on Windows, `cd "<root>"` elsewhere) instead of inheriting
