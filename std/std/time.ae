@@ -26,6 +26,13 @@ pub fn now_millis() -> i64 {
     return now_ms();
 }
 
+/// Block the current thread for `ms` milliseconds; a non-positive value
+/// returns immediately. Returns the slept duration.
+#[stable]
+pub fn sleep_millis(ms: i64) -> i64 {
+    return sleep_ms(ms);
+}
+
 /// Milliseconds per second, named so callers do not repeat the constant.
 #[stable]
 pub fn millis_per_second() -> i64 {
