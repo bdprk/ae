@@ -520,7 +520,11 @@ impl<'a> Parser<'a> {
                 self.record_borrow_bases(a);
                 self.record_borrow_bases(b);
             }
-            Expr::Neg(a, _, _) | Expr::Not(a) | Expr::Len(a, _, _) => self.record_borrow_bases(a),
+            Expr::Neg(a, _, _)
+            | Expr::Not(a)
+            | Expr::Len(a, _, _)
+            | Expr::WriteStdout(a)
+            | Expr::WriteStderr(a) => self.record_borrow_bases(a),
             Expr::Index(_, _, a, _, _, _) => self.record_borrow_bases(a),
             Expr::VecIndex(_, a, _, _, _, _) => self.record_borrow_bases(a),
             Expr::VecIndexOf(base, index, _, _, elem_ty) => {

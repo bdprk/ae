@@ -1,11 +1,10 @@
 // std/std/io/writer.ae
-// Hosted writer surface (P4.3): the `Write` trait, the stdout sink and a
-// file-backed `BufWriter` over the compiler primitives.
+// Hosted writer surface (P4.3): the `Write` trait, the stdout/stderr sinks and
+// a file-backed `BufWriter` over the compiler primitives.
 //
-// The runtime exposes exactly two text sinks: `print` (stdout) and the
-// `try_write_file`/`try_append_file` family (files). There is no stderr
-// primitive, so this module does not invent one; a stderr helper waits for a
-// runtime console split.
+// The runtime exposes three text sinks: `print` (stdout with one newline),
+// `write_stdout`/`write_stderr` (exact bytes, no trailing newline) and the
+// `try_write_file`/`try_append_file` family (files).
 //
 // `BufWriter` accumulates text and flushes one whole-file write. Its write
 // and flush functions take `&mut` because a buffer is mutated in place; the
@@ -37,6 +36,50 @@ impl Write for Stdout {
         let _tag = writer.tag;
         print(text);
         return WriteResult::Ok(len(text));
+    }
+}
+
+#[derive(Copy)]
+/// The raw standard-output sink: exact bytes, no trailing newline.
+#[stable]
+pub struct RawStdout {
+    tag: i64,
+}
+
+/// The raw standard-output sink value.
+#[stable]
+pub fn raw_stdout() -> RawStdout {
+    return RawStdout { tag: 0 };
+}
+
+impl Write for RawStdout {
+    fn write(writer: RawStdout, text: string) -> WriteResult {
+        let _tag = writer.tag;
+        let written = write_stdout(text);
+        if written < 0 { return WriteResult::Err("write failed"); }
+        return WriteResult::Ok(written);
+    }
+}
+
+#[derive(Copy)]
+/// The raw standard-error sink: exact bytes, no trailing newline.
+#[stable]
+pub struct RawStderr {
+    tag: i64,
+}
+
+/// The raw standard-error sink value.
+#[stable]
+pub fn raw_stderr() -> RawStderr {
+    return RawStderr { tag: 0 };
+}
+
+impl Write for RawStderr {
+    fn write(writer: RawStderr, text: string) -> WriteResult {
+        let _tag = writer.tag;
+        let written = write_stderr(text);
+        if written < 0 { return WriteResult::Err("write failed"); }
+        return WriteResult::Ok(written);
     }
 }
 

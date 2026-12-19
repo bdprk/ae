@@ -332,6 +332,7 @@ fn is_builtin_name(name: &string) -> bool {
     if name == "find" || name == "contains" || name == "starts_with" || name == "ends_with" || name == "trim" || name == "split" || name == "lines" { return true; }
     if name == "to_string" || name == "to_i64" || name == "to_f64" || name == "parse_i64" || name == "parse_f64" { return true; }
     if name == "read_file" || name == "try_read_file" || name == "write_file" || name == "try_list_dir" { return true; }
+    if name == "write_stdout" || name == "write_stderr" { return true; }
     if name == "path_exists" || name == "path_is_dir" || name == "args" { return true; }
     if name == "map_new" || name == "map_get" || name == "map_set" || name == "map_has" || name == "map_remove" || name == "map_keys" { return true; }
     if name == "map_inc" || name == "map_values" || name == "keys" || name == "sort" || name == "insert" || name == "remove_at" || name == "swap" || name == "reverse" || name == "join" { return true; }

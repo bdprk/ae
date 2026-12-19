@@ -118,6 +118,8 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "read_file_bytes",
     "try_read_file_bytes",
     "write_file",
+    "write_stdout",
+    "write_stderr",
     "now_ms",
     "now_s",
     "args",

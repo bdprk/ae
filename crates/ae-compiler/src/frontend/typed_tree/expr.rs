@@ -19,6 +19,8 @@ pub(in crate::frontend) enum Expr {
     ReadFile(Box<Expr>, usize, usize),
     ReadFileBytes(Box<Expr>, Box<Expr>, Box<Expr>, Type, usize, usize),
     WriteFile(Box<Expr>, Box<Expr>, usize, usize),
+    WriteStdout(Box<Expr>),
+    WriteStderr(Box<Expr>),
     Bytes(Box<Expr>, usize, usize),
     Contains(Box<Expr>, Box<Expr>, usize, usize),
     Slice(Box<Expr>, Box<Expr>, Box<Expr>, usize, usize),

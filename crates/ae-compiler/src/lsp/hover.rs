@@ -157,6 +157,8 @@ impl LspServer {
             "pool_new" => Some("fn pool_new(workers: i64) -> pool".to_owned()),
             "pool_join" => Some("fn pool_join(p: pool) -> i64".to_owned()),
             "print" => Some("fn print(val: any)\nOutputs formatted representation to stdout.".to_owned()),
+            "write_stdout" => Some("fn write_stdout(text: string) -> i64\nWrites text to stdout without a trailing newline; returns bytes written.".to_owned()),
+            "write_stderr" => Some("fn write_stderr(text: string) -> i64\nWrites text to stderr without a trailing newline; returns bytes written.".to_owned()),
             "len" => Some("fn len(v: any) -> i64\nReturns number of elements in vector or bytes in string.".to_owned()),
             _ => {
                 for line in doc.text.lines() {

@@ -29,6 +29,8 @@ pub(super) const RESERVED: &[&str] = &[
     "read_file_bytes",
     "try_read_file_bytes",
     "write_file",
+    "write_stdout",
+    "write_stderr",
     "bytes",
     "contains",
     "slice",

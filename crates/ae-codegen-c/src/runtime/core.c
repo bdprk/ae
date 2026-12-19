@@ -130,6 +130,18 @@ static inline void ae_print_str(ae_str value) {
     if (value.len > 0) fwrite(value.ptr, 1, (size_t)value.len, stdout);
     fputc(10, stdout);
 }
+static inline int64_t ae_write_stdout_value(ae_str value) {
+    int64_t written = 0;
+    if (value.len > 0) written = (int64_t)fwrite(value.ptr, 1, (size_t)value.len, stdout);
+    fflush(stdout);
+    return written;
+}
+static inline int64_t ae_write_stderr_value(ae_str value) {
+    int64_t written = 0;
+    if (value.len > 0) written = (int64_t)fwrite(value.ptr, 1, (size_t)value.len, stderr);
+    fflush(stderr);
+    return written;
+}
 static inline bool ae_utf8_continue_byte(unsigned char byte) { return (byte & 0xC0) == 0x80; }
 // Same rule as the main runtime: len/slice count bytes, but a slice may not
 // end in the middle of a character. Malformed input bytes are left alone.

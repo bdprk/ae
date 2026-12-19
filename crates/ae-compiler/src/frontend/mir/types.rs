@@ -219,6 +219,8 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
             }
         }
         Expr::WriteFile(..)
+        | Expr::WriteStdout(..)
+        | Expr::WriteStderr(..)
         | Expr::CountLinesWith(..)
         | Expr::Utf8Len(..)
         | Expr::NowMs

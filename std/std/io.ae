@@ -18,6 +18,16 @@ pub fn write_line(text: &string) {
     print(text);
 }
 
+/// Write `text` to standard output exactly, without adding a newline.
+pub fn write_raw(text: &string) -> i64 {
+    return write_stdout(text);
+}
+
+/// Write `text` to standard error exactly, without adding a newline.
+pub fn write_err(text: &string) -> i64 {
+    return write_stderr(text);
+}
+
 /// Write one integer as a line.
 pub fn write_number(value: i64) {
     print(value);

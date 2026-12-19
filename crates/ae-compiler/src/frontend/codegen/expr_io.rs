@@ -41,6 +41,9 @@ pub(super) fn try_emit(
             }
         }
         Expr::WriteFile(..) => emit_write_file_expr(expr, out, next, moving, ctx),
+        Expr::WriteStdout(content) | Expr::WriteStderr(content) => {
+            emit_write_console_expr(expr, content, out, next, ctx)
+        }
         Expr::TcpListen(port, line, col) => {
             let p = emit_expr(port, out, next, false, ctx);
             let id = *next;
@@ -621,6 +624,37 @@ fn emit_write_file_expr(
     if p.owned {
         drop_owned_temp(out, &p, ctx);
     }
+    if c.owned {
+        drop_owned_temp(out, &c, ctx);
+    }
+    Emitted {
+        text: format!("t{id}"),
+        ty: Type::Int(IntTy::I64),
+        owned: false,
+        moves: Vec::new(),
+        materialized: true,
+    }
+}
+
+fn emit_write_console_expr(
+    expr: &Expr,
+    content: &Expr,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &CodegenCtx<'_>,
+) -> Emitted {
+    let helper = if matches!(expr, Expr::WriteStdout(_)) {
+        "ae_write_stdout"
+    } else {
+        "ae_write_stderr"
+    };
+    let c = emit_expr(content, out, next, false, ctx);
+    let id = *next;
+    *next += 1;
+    out.push_str(&format!(
+        "    int64_t t{id} = {helper}(AE_VIEW({}));\n",
+        c.text
+    ));
     if c.owned {
         drop_owned_temp(out, &c, ctx);
     }
