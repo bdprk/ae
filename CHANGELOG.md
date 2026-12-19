@@ -5,6 +5,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_tool_registry.ae` renders tool schemas for every provider:
+  `agent_registry_anthropic_json` (`input_schema`), the flat
+  `agent_registry_openai_responses_json`, and
+  `agent_registry_gemini_tools_json` (one `functionDeclarations` array).
+  `agent_runtime.ae`'s `agent_tool_schemas_for` selects the shape by
+  `ProviderProtocol`; the CLI, template and Lab 05 use it instead of the
+  OpenAI-only renderer.
 - `std/std/code_search.ae` adds `code_search_regex_text` and
   `code_search_regex_repo`: `.gitignore`-aware line search with the std
   byte-oriented regex engine. The standard `grep` tool accepts
