@@ -62,7 +62,7 @@ fn is_word_start(byte: i64) -> bool {
     return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || byte == 95;
 }
 
-fn is_word_byte(byte: i64) -> bool {
+fn syntax_is_word_byte(byte: i64) -> bool {
     return is_word_start(byte) || (byte >= 48 && byte <= 57);
 }
 
@@ -222,7 +222,7 @@ pub fn syntax_highlight_line(state: &mut SyntaxState, line: &string) -> string {
         }
         if is_word_start(raw[i]) {
             var end = i + 1;
-            while end < size && is_word_byte(raw[end]) { end = end + 1; }
+            while end < size && syntax_is_word_byte(raw[end]) { end = end + 1; }
             let word = slice(line, i, end);
             if syntax_keyword(kind, word) {
                 out += styled(line, "1;38;2;86;156;214", word);

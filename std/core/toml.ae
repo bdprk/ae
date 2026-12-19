@@ -12,13 +12,13 @@ pub struct TomlDoc {
     bool_vals: Vec[bool],
 }
 
-fn is_ws(b: i64) -> bool {
+fn toml_is_ws(b: i64) -> bool {
     return b == 32 || b == 9 || b == 13;
 }
 
-fn skip_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
+fn toml_skip_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
     var i = start;
-    while i < end && is_ws(raw[i]) {
+    while i < end && toml_is_ws(raw[i]) {
         i += 1;
     }
     return i;
@@ -26,13 +26,13 @@ fn skip_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
 
 fn rtrim_ws(raw: &Vec[i64], start: i64, end: i64) -> i64 {
     var hi = end;
-    while hi > start && is_ws(raw[hi - 1]) {
+    while hi > start && toml_is_ws(raw[hi - 1]) {
         hi -= 1;
     }
     return hi;
 }
 
-fn find_entry_index(doc: &TomlDoc, table: &string, key: &string) -> i64 {
+fn toml_find_entry_index(doc: &TomlDoc, table: &string, key: &string) -> i64 {
     let n = len(doc.keys);
     var i = 0;
     while i < n {
@@ -44,7 +44,7 @@ fn find_entry_index(doc: &TomlDoc, table: &string, key: &string) -> i64 {
     return -1;
 }
 
-fn set_entry(
+fn toml_set_entry(
 doc: &mut TomlDoc,
 table: string,
 key: string,
@@ -87,7 +87,7 @@ fn parse_quoted_string(text: &string, raw: &Vec[i64], start: i64, end: i64) -> s
         let b = raw[i];
         if b == 34 {
             out += to_string(slice(text, seg_start, i));
-            let tail = skip_ws(raw, i + 1, end);
+            let tail = toml_skip_ws(raw, i + 1, end);
             if tail >= end || raw[tail] == 35 {
                 ok = true;
             }
@@ -130,7 +130,7 @@ fn has_valid_closing_quote(raw: &Vec[i64], start: i64, end: i64) -> bool {
     while i < end {
         let b = raw[i];
         if b == 34 {
-            let tail = skip_ws(raw, i + 1, end);
+            let tail = toml_skip_ws(raw, i + 1, end);
             return tail >= end || raw[tail] == 35;
         }
         if b == 92 {
@@ -216,7 +216,7 @@ pub fn toml_parse(text: &string) -> TomlDoc {
             line_end += 1;
         }
 
-        let lo = skip_ws(&raw, line_start, line_end);
+        let lo = toml_skip_ws(&raw, line_start, line_end);
         let hi = rtrim_ws(&raw, lo, line_end);
 
         if lo < hi && raw[lo] != 35 {
@@ -226,9 +226,9 @@ pub fn toml_parse(text: &string) -> TomlDoc {
                     close += 1;
                 }
                 if close < hi {
-                    let tail = skip_ws(&raw, close + 1, hi);
+                    let tail = toml_skip_ws(&raw, close + 1, hi);
                     if tail >= hi || raw[tail] == 35 {
-                        let t_lo = skip_ws(&raw, lo + 1, close);
+                        let t_lo = toml_skip_ws(&raw, lo + 1, close);
                         let t_hi = rtrim_ws(&raw, t_lo, close);
                         if t_lo < t_hi {
                             current_table = to_string(slice(text, t_lo, t_hi));
@@ -242,13 +242,13 @@ pub fn toml_parse(text: &string) -> TomlDoc {
                 }
                 if eq < hi {
                     let k_hi = rtrim_ws(&raw, lo, eq);
-                    let v_lo = skip_ws(&raw, eq + 1, hi);
+                    let v_lo = toml_skip_ws(&raw, eq + 1, hi);
                     if lo < k_hi && v_lo < hi {
                         let key = to_string(slice(text, lo, k_hi));
                         if raw[v_lo] == 34 {
                             if has_valid_closing_quote(&raw, v_lo, hi) {
                                 let sval = parse_quoted_string(text, &raw, v_lo, hi);
-                                set_entry(&mut doc, to_string(current_table), key, 0, sval, 0, false);
+                                toml_set_entry(&mut doc, to_string(current_table), key, 0, sval, 0, false);
                             }
                         } else {
                             var comment_at = v_lo;
@@ -259,13 +259,13 @@ pub fn toml_parse(text: &string) -> TomlDoc {
                             if v_lo < v_hi {
                                 let tok = slice(text, v_lo, v_hi);
                                 if tok == "true" {
-                                    set_entry(&mut doc, to_string(current_table), key, 2, "", 0, true);
+                                    toml_set_entry(&mut doc, to_string(current_table), key, 2, "", 0, true);
                                 } else if tok == "false" {
-                                    set_entry(&mut doc, to_string(current_table), key, 2, "", 0, false);
+                                    toml_set_entry(&mut doc, to_string(current_table), key, 2, "", 0, false);
                                 } else {
                                     let parsed = parse_signed_int(&raw, v_lo, v_hi);
                                     if parsed[0] == 1 {
-                                        set_entry(&mut doc, to_string(current_table), key, 1, "", parsed[1], false);
+                                        toml_set_entry(&mut doc, to_string(current_table), key, 1, "", parsed[1], false);
                                     }
                                 }
                             }
@@ -284,13 +284,13 @@ pub fn toml_parse(text: &string) -> TomlDoc {
 /// Return `true` if `doc` contains an entry for `key` under `table`.
 /// Use `""` for `table` to look up top-level keys outside any `[table]`.
 pub fn toml_has(doc: &TomlDoc, table: &string, key: &string) -> bool {
-    return find_entry_index(doc, table, key) >= 0;
+    return toml_find_entry_index(doc, table, key) >= 0;
 }
 
 /// Return the string value for `key` under `table`, or a copy of `fallback`
 /// when absent or when the entry is not a string.
 pub fn toml_get_str(doc: &TomlDoc, table: &string, key: &string, fallback: &string) -> string {
-    let idx = find_entry_index(doc, table, key);
+    let idx = toml_find_entry_index(doc, table, key);
     if idx < 0 || doc.kinds[idx] != 0 {
         return to_string(fallback);
     }
@@ -300,7 +300,7 @@ pub fn toml_get_str(doc: &TomlDoc, table: &string, key: &string, fallback: &stri
 /// Return the integer value for `key` under `table`, or `fallback`
 /// when absent or when the entry is not an integer.
 pub fn toml_get_int(doc: &TomlDoc, table: &string, key: &string, fallback: i64) -> i64 {
-    let idx = find_entry_index(doc, table, key);
+    let idx = toml_find_entry_index(doc, table, key);
     if idx < 0 || doc.kinds[idx] != 1 {
         return fallback;
     }
@@ -310,7 +310,7 @@ pub fn toml_get_int(doc: &TomlDoc, table: &string, key: &string, fallback: i64) 
 /// Return the boolean value for `key` under `table`, or `fallback`
 /// when absent or when the entry is not a boolean.
 pub fn toml_get_bool(doc: &TomlDoc, table: &string, key: &string, fallback: bool) -> bool {
-    let idx = find_entry_index(doc, table, key);
+    let idx = toml_find_entry_index(doc, table, key);
     if idx < 0 || doc.kinds[idx] != 2 {
         return fallback;
     }

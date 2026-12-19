@@ -131,7 +131,7 @@ pub fn to_lower_ascii(text: &string) -> string {
 }
 
 // ASCII whitespace bytes, the same set the builtin `trim` removes.
-fn is_space_byte(byte: i64) -> bool {
+fn string_utils_is_space_byte(byte: i64) -> bool {
     return byte == 32 || byte == 9 || byte == 10 || byte == 13 || byte == 11 || byte == 12;
 }
 
@@ -139,7 +139,7 @@ fn is_space_byte(byte: i64) -> bool {
 pub fn trim_start(text: &string) -> string {
     let data = bytes(text);
     var at = 0;
-    while at < len(data) && is_space_byte(data[at]) { at += 1; }
+    while at < len(data) && string_utils_is_space_byte(data[at]) { at += 1; }
     return slice(text, at, len(text));
 }
 
@@ -147,7 +147,7 @@ pub fn trim_start(text: &string) -> string {
 pub fn trim_end(text: &string) -> string {
     let data = bytes(text);
     var end = len(data);
-    while end > 0 && is_space_byte(data[end - 1]) { end -= 1; }
+    while end > 0 && string_utils_is_space_byte(data[end - 1]) { end -= 1; }
     return slice(text, 0, end);
 }
 
@@ -284,7 +284,7 @@ pub fn is_whitespace_only(text: &string) -> bool {
     let data = bytes(text);
     var i = 0;
     while i < len(data) {
-        if !is_space_byte(data[i]) { return false; }
+        if !string_utils_is_space_byte(data[i]) { return false; }
         i += 1;
     }
     return true;
@@ -299,10 +299,10 @@ pub fn split_whitespace(text: &string) -> Vec[string] {
     let total = len(text);
     var at = 0;
     while at < total {
-        while at < total && is_space_byte(data[at]) { at += 1; }
+        while at < total && string_utils_is_space_byte(data[at]) { at += 1; }
         if at >= total { break; }
         let start = at;
-        while at < total && !is_space_byte(data[at]) { at += 1; }
+        while at < total && !string_utils_is_space_byte(data[at]) { at += 1; }
         push(out, slice(text, start, at));
     }
     return out;

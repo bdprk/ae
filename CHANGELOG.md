@@ -442,6 +442,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- Standard modules that defined the same private byte helpers can now be
+  imported together: `fmt`/`rational`, `ini`/`toml`, `json`/`toml`,
+  `regex`/`string_utils` and `regex`/`syntax_highlight` helpers are
+  module-prefixed.
 - `tool_spec_to_schema_json`/`to_mcp_json`/`to_openai_json` now use
   `json_quote` for names and descriptions, so tabs, control bytes and Unicode
   round-trip as valid JSON.
