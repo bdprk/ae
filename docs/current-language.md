@@ -322,9 +322,7 @@ By combining `for name in names` with these functions, one can write file organi
 ## Standard Input and Working Directory
 
 `read_stdin() -> ReadResult` reads the **entire** standard input and returns raw bytes: returns `Ok("")` if the input is empty, and `Err(reason)` if reading fails. Content is not translated for line endings (on Windows, `stdin` is set to binary mode), so `a\r\nb` is read back as 4 bytes rather than 3—`len`, `bytes`, and `split` see the actual bytes on the disk/pipe. Reading does not validate UTF-8, consistent with `read_file`; `slice`/`utf8_*` still check boundaries based on code points. The entire input resides in memory; it is not suitable for massive streams.
-`read_line() -> ReadResult` reads one line of standard input: the terminator (`
-`, or `
-`) is removed, an empty line is `Ok("")`, and EOF before any byte is `Err("end of input")`; prompt loops use that error to stop. Reading fails with the OS text in `Err`.
+`read_line() -> ReadResult` reads one line of standard input: the terminator (`\n`, or `\r\n`) is removed, an empty line is `Ok("")`, and EOF before any byte is `Err("end of input")`; prompt loops use that error to stop. Reading fails with the OS text in `Err`.
 
 ```ae
 fn main() {
