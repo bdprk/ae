@@ -1,0 +1,130 @@
+use "std/std/agent_executor.ae";
+use "std/std/agent_session.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/agent_runtime.ae";
+use "std/std/provider.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+struct EchoTool {}
+impl AgentTool for EchoTool {
+    fn agent_tool_name(&self) -> string { return "echo"; }
+    fn agent_tool_description(&self) -> string { return "Echo"; }
+    fn agent_tool_schema(&self) -> string { return "{\"type\":\"object\"}"; }
+    fn agent_tool_call(&self, arg: string) -> string { return "echo:" + arg; }
+}
+
+fn main() {
+    var reg = agent_registry_new();
+    let _add = agent_registry_add(&mut reg, EchoTool {} as dyn AgentTool);
+    let dir = ".ae-agent-executor-protocols-" + to_string(now_ms());
+    let _mk = mkdir(dir);
+
+    var ostream = provider_stream_new(ProviderProtocol::OpenAiChat);
+    let oev = provider_stream_feed(&mut ostream, "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{\\\"x\\\":1}\"}}]}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n");
+    var oacc = agent_accumulator_new();
+    let _oa = agent_accumulator_absorb(&mut oacc, &oev);
+    var omessages = agent_messages_new();
+    agent_messages_add_user(&mut omessages, "go");
+    let opath = child(dir, "openai.jsonl");
+    var osession = agent_session_open(opath, "o1", "m", 4096);
+    let oapp = agent_executor_followup(ProviderProtocol::OpenAiChat, &mut omessages, &oacc, &reg, &mut osession);
+    print(oapp == 2);
+    print(agent_messages_len(&omessages) == 3);
+    print(agent_session_last_message(&osession) == "echo:{\"x\":1}");
+    let oreq = agent_openai_request_from_list("m", "sys", &omessages, 128, "[]");
+    let odoc = json_parse(oreq);
+    let omsgs = json_member(&odoc, odoc.root, "messages");
+    print(json_count(&odoc, omsgs) == 4);
+    let otool = json_child(&odoc, omsgs, 3);
+    print(json_text(&odoc, json_member(&odoc, otool, "role")) == "tool");
+    print(json_text(&odoc, json_member(&odoc, otool, "content")) == "echo:{\"x\":1}");
+    print(json_text(&odoc, json_member(&odoc, otool, "tool_call_id")) == "c1");
+
+    var astream = provider_stream_new(ProviderProtocol::AnthropicMessages);
+    let aev = provider_stream_feed(&mut astream, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"echo\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"x\\\":1}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":5}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+    var aacc = agent_accumulator_new();
+    let _aa = agent_accumulator_absorb(&mut aacc, &aev);
+    print(agent_accumulator_call_count(&aacc) == 1);
+    var amessages = agent_messages_new();
+    agent_messages_push(&mut amessages, agent_anthropic_user_message("go"));
+    let apath = child(dir, "anthropic.jsonl");
+    var asession = agent_session_open(apath, "a1", "m", 4096);
+    let aapp = agent_executor_followup_anthropic(&mut amessages, &aacc, &reg, &mut asession);
+    print(aapp == 2);
+    print(agent_messages_len(&amessages) == 3);
+    print(agent_session_last_message(&asession) == "echo:{\"x\":1}");
+    let areq = agent_anthropic_request_from_list("m", "sys", &amessages, 128, "[]");
+    let adoc = json_parse(areq);
+    let amsgs = json_member(&adoc, adoc.root, "messages");
+    let aassist = json_child(&adoc, amsgs, 1);
+    let ac1 = json_member(&adoc, aassist, "content");
+    let atool = json_child(&adoc, ac1, 0);
+    print(json_text(&adoc, json_member(&adoc, atool, "type")) == "tool_use");
+    print(json_text(&adoc, json_member(&adoc, atool, "name")) == "echo");
+    let aresult = json_child(&adoc, amsgs, 2);
+    let ac2 = json_member(&adoc, aresult, "content");
+    let ablock = json_child(&adoc, ac2, 0);
+    print(json_text(&adoc, json_member(&adoc, ablock, "type")) == "tool_result");
+    print(json_text(&adoc, json_member(&adoc, ablock, "tool_use_id")) == "toolu_1");
+    print(json_text(&adoc, json_member(&adoc, ablock, "content")) == "echo:{\"x\":1}");
+    print(!json_boolean(&adoc, json_member(&adoc, ablock, "is_error")));
+
+    var gstream = provider_stream_new(ProviderProtocol::GeminiGenerateContent);
+    let gev = provider_stream_feed(&mut gstream, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"functionCall\":{\"id\":\"gcall_1\",\"name\":\"echo\",\"args\":{\"x\":1}}}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":7,\"candidatesTokenCount\":3}}\n\n");
+    var gacc = agent_accumulator_new();
+    let _ga = agent_accumulator_absorb(&mut gacc, &gev);
+    print(agent_accumulator_call_count(&gacc) == 1);
+    var gmessages = agent_messages_new();
+    agent_messages_push(&mut gmessages, agent_gemini_user_message("go"));
+    let gpath = child(dir, "gemini.jsonl");
+    var gsession = agent_session_open(gpath, "g1", "m", 4096);
+    let gapp = agent_executor_followup(ProviderProtocol::GeminiGenerateContent, &mut gmessages, &gacc, &reg, &mut gsession);
+    print(gapp == 2);
+    print(agent_messages_len(&gmessages) == 3);
+    print(agent_session_last_message(&gsession) == "echo:{\"x\":1}");
+    let greq = agent_gemini_request_from_list("sys", &gmessages, 128, "[]");
+    let gdoc = json_parse(greq);
+    let gcontents = json_member(&gdoc, gdoc.root, "contents");
+    let gmodel = json_child(&gdoc, gcontents, 1);
+    let gparts = json_member(&gdoc, gmodel, "parts");
+    let gfc = json_member(&gdoc, json_child(&gdoc, gparts, 0), "functionCall");
+    print(json_text(&gdoc, json_member(&gdoc, gfc, "name")) == "echo");
+    let guser = json_child(&gdoc, gcontents, 2);
+    let guparts = json_member(&gdoc, guser, "parts");
+    let gfr = json_member(&gdoc, json_child(&gdoc, guparts, 0), "functionResponse");
+    print(json_text(&gdoc, json_member(&gdoc, gfr, "name")) == "echo");
+    let gresp = json_member(&gdoc, gfr, "response");
+    print(json_text(&gdoc, json_member(&gdoc, gresp, "content")) == "echo:{\"x\":1}");
+
+    var rstream = provider_stream_new(ProviderProtocol::OpenAiResponses);
+    let rev = provider_stream_feed(&mut rstream, "event: response.output_item.added\ndata: {\"type\":\"response.output_item.added\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc_1\",\"call_id\":\"call_2\",\"name\":\"echo\",\"arguments\":\"\"}}\n\nevent: response.function_call_arguments.delta\ndata: {\"type\":\"response.function_call_arguments.delta\",\"item_id\":\"fc_1\",\"delta\":\"{\\\"x\\\":1}\"}\n\nevent: response.function_call_arguments.done\ndata: {\"type\":\"response.function_call_arguments.done\",\"item_id\":\"fc_1\",\"arguments\":\"{\\\"x\\\":1}\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":9,\"output_tokens\":4}}}\n\n");
+    var racc = agent_accumulator_new();
+    let _ra = agent_accumulator_absorb(&mut racc, &rev);
+    print(agent_accumulator_call_count(&racc) == 1);
+    var rmessages = agent_messages_new();
+    agent_messages_push(&mut rmessages, agent_responses_user_message("go"));
+    let rpath = child(dir, "responses.jsonl");
+    var rsession = agent_session_open(rpath, "r1", "m", 4096);
+    let rapp = agent_executor_followup_responses(&mut rmessages, &racc, &reg, &mut rsession);
+    print(rapp == 2);
+    print(agent_messages_len(&rmessages) == 3);
+    print(agent_session_last_message(&rsession) == "echo:{\"x\":1}");
+    let rreq = agent_responses_request_from_list("m", "sys", &rmessages, 128, "[]");
+    let rdoc = json_parse(rreq);
+    let rinput = json_member(&rdoc, rdoc.root, "input");
+    print(json_count(&rdoc, rinput) == 3);
+    let rcall = json_child(&rdoc, rinput, 1);
+    print(json_text(&rdoc, json_member(&rdoc, rcall, "type")) == "function_call");
+    print(json_text(&rdoc, json_member(&rdoc, rcall, "call_id")) == "call_2");
+    let rout = json_child(&rdoc, rinput, 2);
+    print(json_text(&rdoc, json_member(&rdoc, rout, "type")) == "function_call_output");
+    print(json_text(&rdoc, json_member(&rdoc, rout, "output")) == "echo:{\"x\":1}");
+
+    let _c1 = remove(opath);
+    let _c2 = remove(apath);
+    let _c3 = remove(gpath);
+    let _c4 = remove(rpath);
+    let _rd = rmdir(dir);
+    print("AGENT_EXECUTOR_PROTOCOLS_OK");
+}
