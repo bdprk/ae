@@ -2,6 +2,7 @@
 // Monotonic-clock span tracer for Coding Agent LLM and tool call telemetry.
 
 use "./time.ae";
+use "./fs_atomic.ae";
 use "../core/json_value.ae";
 
 pub struct TraceSpan {
@@ -51,4 +52,27 @@ pub fn trace_span_to_json(span: &TraceSpan) -> string {
         + ",\"duration_ms\":" + to_string(dur)
         + ",\"ok\":" + ok_s
         + ",\"detail\":" + json_quote(span.detail) + "}";
+}
+
+/// Render a span list as JSONL.
+#[stable]
+pub fn trace_spans_to_jsonl(spans: &Vec[TraceSpan]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(spans) {
+        if i > 0 { out += "\n"; }
+        out += trace_span_to_json(&spans[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Atomically save a span list as JSONL at `path`.
+#[stable]
+pub fn trace_save(path: &string, spans: &Vec[TraceSpan]) -> bool {
+    match write_atomic(path, trace_spans_to_jsonl(spans)) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
 }

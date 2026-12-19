@@ -1,0 +1,33 @@
+use "std/std/agent_trace.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var first = trace_start("request", "llm");
+    let _d1 = trace_finish(&mut first, true, "ok");
+    var second = trace_start("read_file", "tool");
+    let _d2 = trace_finish(&mut second, false, "missing");
+    var spans: Vec[TraceSpan] = vec[];
+    push(spans, first);
+    push(spans, second);
+    let jsonl = trace_spans_to_jsonl(&spans);
+    print(len(lines(jsonl)) == 2);
+    let first_doc = json_parse(lines(jsonl)[0]);
+    print(first_doc.ok);
+    print(json_text(&first_doc, json_member(&first_doc, first_doc.root, "name")) == "request");
+
+    let path = "ae_trace_test.jsonl";
+    let _r0 = remove(path);
+    print(trace_save(path, &spans));
+    match read_text(path) {
+        ReadResult::Ok(saved) => {
+            print(len(lines(saved)) == 2);
+            let doc = json_parse(lines(saved)[1]);
+            print(doc.ok);
+            print(json_text(&doc, json_member(&doc, doc.root, "kind")) == "tool");
+        }
+        ReadResult::Err(_) => { print(false); }
+    }
+    let _r1 = remove(path);
+    print("AGENT_TRACE_SURFACE_OK");
+}

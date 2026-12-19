@@ -38,6 +38,52 @@ pub fn cost_total_tokens(ledger: &CostLedger) -> i64 {
     return ledger.input_tokens + ledger.output_tokens;
 }
 
+/// Input tokens recorded so far.
+#[stable]
+pub fn cost_input_tokens(ledger: &CostLedger) -> i64 {
+    return ledger.input_tokens;
+}
+
+/// Output tokens recorded so far.
+#[stable]
+pub fn cost_output_tokens(ledger: &CostLedger) -> i64 {
+    return ledger.output_tokens;
+}
+
+/// Number of recorded completion calls.
+#[stable]
+pub fn cost_calls(ledger: &CostLedger) -> i64 {
+    return ledger.calls;
+}
+
+/// Input-side cost in micro-USD.
+#[stable]
+pub fn cost_input_micro_usd(ledger: &CostLedger) -> i64 {
+    return (ledger.input_tokens * ledger.input_per_1k_micro) / 1000;
+}
+
+/// Output-side cost in micro-USD.
+#[stable]
+pub fn cost_output_micro_usd(ledger: &CostLedger) -> i64 {
+    return (ledger.output_tokens * ledger.output_per_1k_micro) / 1000;
+}
+
+/// Clear counters while keeping the configured rates.
+#[stable]
+pub fn cost_reset(ledger: &mut CostLedger) -> () {
+    ledger.input_tokens = 0;
+    ledger.output_tokens = 0;
+    ledger.calls = 0;
+}
+
+/// Merge the counters of `src` into `dst` (the destination keeps its rates).
+#[stable]
+pub fn cost_merge(dst: &mut CostLedger, src: &CostLedger) -> () {
+    dst.input_tokens = dst.input_tokens + src.input_tokens;
+    dst.output_tokens = dst.output_tokens + src.output_tokens;
+    dst.calls = dst.calls + src.calls;
+}
+
 /// Total accumulated cost in micro-USD.
 #[stable]
 pub fn cost_total_micro_usd(ledger: &CostLedger) -> i64 {
