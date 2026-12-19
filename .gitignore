@@ -40,7 +40,16 @@ bench/results/*/summary.json
 # agent lab sandboxes and default session directories
 /.ae-lab*/
 /.ae-agent/
+/.ae-*/
 /examples/agent_cli/.ae-agent/
+
+# scratch files written by std/agent fixtures that run from the repository root
+/ae_agent_config_test.*
+/ae_agent_memory_adv_test.jsonl
+/ae_checkpoint_test_dir/
+/ae_edit_patch_test.tmp
+/ae_mcp_client_response.json
+/jsonl_session_test.jsonl
 
 # package-lock test fixture left by `cargo test`
 /ae_lock_test.dat
