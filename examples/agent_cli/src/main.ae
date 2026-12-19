@@ -351,7 +351,8 @@ fn main() {
     let default_system = "You are a careful coding agent working in " + slice(workspace, 0, len(workspace))
     + ". Use read/list/grep before editing. Write, edit, patch, bash and undo require approval."
     + " Reply with a short summary when the task is complete.";
-    let system = env_or("AE_SYSTEM", default_system);
+    var system = env_or("AE_SYSTEM", default_system);
+    if len(system) == 0 { system = default_system; }
     let _system_tokens = context_window_push(&mut context, "system", system, true);
     if resume && exists(session_path) {
         let restored = agent_session_restore_context(&session, &mut context);
