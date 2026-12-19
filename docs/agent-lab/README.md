@@ -366,7 +366,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 - 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。
 - 发布：`ae build --release` 生成单文件可执行程序；插件与动态库的边界见 `std/std/plugin.ae` 与 `docs/handoff/2026-12-18-pi-parity-final.md`。
 - 回滚：`agent_checkpoint.ae` 在写入前 `checkpoint_capture`，结束时 `checkpoint_restore` 恢复原内容并删除新建文件，`checkpoint_discard` 提交结果。
-- 标准工具：`agent_standard_tools.ae` 用 `coding_tool_config_new` + `coding_tool_registry` 直接得到带工作区边界、审批、输出上限、工作区根目录与命令超时的 `read`/`write`/`edit`/`grep`/`bash`/`list` 注册表。
+- 标准工具：`agent_standard_tools.ae` 用 `coding_tool_config_new` + `coding_tool_registry` 直接得到带工作区边界、审批、输出上限、工作区根目录与命令超时的 `read`/`write`/`edit`/`patch`/`grep`/`bash`/`list` 注册表；`patch` 按 `patch_apply_unified` 的精确上下文校验应用 unified diff。
 - 模型可调用工具：`agent_memory_tool.ae`、`agent_plan_tool.ae`、`agent_skill_tool.ae`、`agent_todo_tool.ae` 把记忆、计划、技能与 TODO 扫描直接接入 registry。
 
 ## 验证记录
