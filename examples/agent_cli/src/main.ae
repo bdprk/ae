@@ -191,9 +191,20 @@ fn main() {
     while !agent_should_stop(&mut state, token) && !done {
         let payload = agent_request_from_list(protocol, model, system, &messages, agent_cli_int("AE_MAX_TOKENS", 2048), tools_json);
         var http = provider_http_open_at(protocol, secure, host, port, target, api_key, payload, ProviderAuthMode::ApiKey);
-        let status = provider_http_status(&http);
+        var status = provider_http_status(&http);
+        var retry_attempt = 0;
+        let retry_max = agent_cli_int("AE_RETRY_MAX", 3);
+        while status < 200 || status >= 300 {
+            if !provider_http_retryable(&http) || retry_attempt + 1 >= retry_max { break; }
+            let delay = provider_http_retry_delay_ms(&http, retry_attempt, agent_cli_int("AE_RETRY_BASE_MS", 500), agent_cli_int("AE_RETRY_MAX_DELAY_MS", 8000));
+            if delay > 0 { let _slept = sleep_ms(delay); }
+            retry_attempt = retry_attempt + 1;
+            let reopened = provider_http_reopen(http, token, agent_cli_int("AE_TIMEOUT_MS", 180000));
+            http = reopened.session;
+            status = provider_http_status(&http);
+        }
         if status < 200 || status >= 300 {
-            failure = "http " + to_string(status) + ": " + provider_http_error(&http);
+            failure = "http " + to_string(status) + ": " + provider_http_error(&http) + " (attempts=" + to_string(retry_attempt + 1) + ")";
             break;
         }
 
