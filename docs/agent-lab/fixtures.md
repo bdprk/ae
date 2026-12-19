@@ -55,6 +55,7 @@ ae run tests/run/<name>.ae
 | `agent_memory.ae` | JSONL 持久化记忆与召回 |
 | `agent_memory_advanced.ae` | 转义、删除、重新激活、排序检索、渲染与压缩 |
 | `agent_events.ae` | 生命周期事件总线 |
+| `agent_events_surface.ae` | 事件计数、末序号、清空与 JSONL 保存 |
 | `agent_trace.ae` | span 时序与 JSON 导出 |
 | `agent_trace_utf8.ae` | span JSON 的转义与控制字符回环 |
 | `agent_cost.ae` | token 与 micro-USD 账本 |
