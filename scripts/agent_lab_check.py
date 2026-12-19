@@ -715,6 +715,37 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_budget", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "unexpected extra turn"}, "finish_reason": "stop"}]}],
+        ]
+    )
+    try:
+        budget_run = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "1",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_FAILED stopped: max_turns" in budget_run.stdout, "agent_cli -> turn budget stops", failures)
+        check(budget_run.returncode == 1, "agent_cli -> turn budget exit code", failures)
+        if "AGENT_FAILED stopped: max_turns" not in budget_run.stdout:
+            print(budget_run.stdout[-2000:])
+            print(budget_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
