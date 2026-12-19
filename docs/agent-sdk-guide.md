@@ -14,6 +14,19 @@ Run the self-contained 7-tool Coding Agent example:
 ae run --pure examples/pi_coding_agent.ae
 ```
 
+For a usable package instead of a demo, `examples/agent_cli` is a complete CLI
+agent: the 13-tool toolbox, approval engine, resumable sessions, context
+compaction, streaming text through `write_stdout`, and token/cost accounting.
+Set `AE_API_KEY`, `AE_BASE_URL`, `AE_MODEL`, `AE_WORKSPACE` and `AE_APPROVE`,
+then run it inside the package:
+
+```sh
+cd examples/agent_cli
+ae run -- "read note.txt and summarize it"
+```
+
+`AE_DRY_RUN=1 ae run` prints the resolved toolbox and exits without a provider.
+
 `examples/pi_coding_agent.ae` demonstrates:
 - Dynamic tool dispatch via `Vec[dyn Tool]` (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`)
 - Real loopback HTTP/1.1 + SSE streaming (`std/net/tcp.ae`, `std/net/http_pool.ae`, `std/std/http_sse.ae`)
