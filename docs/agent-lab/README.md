@@ -385,7 +385,7 @@ ae run -- "read note.txt and summarize it"
 
 ## 验证记录
 
-- Windows 本机：`cargo test --test execution` 421/421 通过；`scripts/agent_lab_check.py` 全部通过；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
+- Windows 本机：`cargo test --test execution` 423/423 通过；`cargo test --test snapshots` 6/6；`cargo test --test pure_e2e_corpus_gate` 561 项；`scripts/interp_parity.py` 658 agreed、0 diverged；`scripts/agent_lab_check.py` 全部通过（含 OpenAI/Responses/Anthropic/Gemini、MCP、交互审批、chat 命令与独立二进制）；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
 - CI：Ubuntu 与 Windows 在包含全部 Lab 与 SChannel 修复的提交上通过 `Test` 工作流（Agent lab 步骤在两端均为 success）。
 - `ae doc`、`docs_lint`、`arch_lint`、`std_layering`、`std_doc_check`、`api_diff` 均通过。
 
