@@ -94,6 +94,7 @@ fn agent_cli_help() {
     print("  AE_APPROVE=1 allows write/edit/patch/bash/undo; AE_INTERACTIVE=1 prompts per ask");
     print("  AE_BIN=<ae> adds the check tool; AE_OUTLINE=1 adds the outline tool");
     print("  AE_MCP_COMMAND=<stdio server> registers its MCP tools");
+    print("  AE_CHAT=1 keeps reading one task per stdin line after each run");
 }
 
 fn main() {
@@ -230,10 +231,7 @@ fn main() {
         prompt = "Previous session:\n" + previous + "\n\nNew task:\n" + task;
         print("AGENT_RESUMED messages=" + to_string(agent_session_count(&session)));
     }
-    let _user_seq = agent_session_append_user(&mut session, prompt);
-
     var messages = agent_messages_new();
-    agent_messages_add_user(&mut messages, prompt);
     var context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
     let system = "You are a careful coding agent working in " + slice(workspace, 0, len(workspace))
     + ". Use read/list/grep before editing. Write, edit, patch, bash and undo require approval."
@@ -267,14 +265,21 @@ fn main() {
 
     let tools_json = agent_tool_schemas_for(protocol, &registry);
     let token = cancel_new();
-    var state = agent_state_new(max_turns, 3);
     var cost = cost_ledger_new(agent_cli_int("AE_INPUT_PER_1K_MICRO", 0), agent_cli_int("AE_OUTPUT_PER_1K_MICRO", 0));
-    var tools_run = 0;
-    var failure = "";
-    var done = false;
     var spans: Vec[TraceSpan] = Vec[];
     var bus = event_bus_new();
     let _ev_start = event_bus_emit(&mut bus, "agent.start", "");
+    let chat = parse_bool_or(env_or("AE_CHAT", "0"), false);
+
+    while true {
+        let _user_seq = agent_session_append_user(&mut session, prompt);
+        agent_messages_add_user(&mut messages, prompt);
+        let _prompt_ctx = context_window_push(&mut context, "user", prompt, false);
+
+        var state = agent_state_new(max_turns, 3);
+        var tools_run = 0;
+        var failure = "";
+        var done = false;
 
     while !agent_should_stop(&mut state, token) && !done {
         let payload = agent_request_from_list(protocol, model, system, &messages, agent_cli_int("AE_MAX_TOKENS", 2048), tools_json);
@@ -403,4 +408,16 @@ fn main() {
     print("AGENT_DONE turns=" + to_string(state.turns_run) + " tools=" + to_string(tools_run)
     + " tokens=" + to_string(cost_total_tokens(&cost))
     + " cost=" + cost_format_usd(cost_total_micro_usd(&cost)));
+
+        if !chat { break; }
+        let _prompt_write = write_stdout("> ");
+        let next_line = read_stdin_line();
+        var next_prompt = "";
+        match next_line {
+            ReadResult::Ok(line) => { next_prompt = trim("" + line); }
+            ReadResult::Err(_) => {}
+        }
+        if len(next_prompt) == 0 { break; }
+        prompt = slice(next_prompt, 0, len(next_prompt));
+    }
 }

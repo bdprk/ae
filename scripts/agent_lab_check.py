@@ -590,6 +590,41 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_chat", "function": {"name": "read", "arguments": "{\"path\":\"note.txt\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "first done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "second done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 30, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        chat_run = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "4",
+                "AE_CHAT": "1",
+            },
+            input="tell me more\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check(chat_run.stdout.count("AGENT_DONE") == 2, "agent_cli -> two chat turns", failures)
+        check("first done" in chat_run.stdout and "second done" in chat_run.stdout, "agent_cli -> chat answers", failures)
+        check(any("tell me more" in request for request in OpenAIHandler.requests), "agent_cli -> chat prompt in request", failures)
+        if "second done" not in chat_run.stdout:
+            print(chat_run.stdout[-2000:])
+            print(chat_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
