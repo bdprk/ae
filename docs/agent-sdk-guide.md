@@ -93,6 +93,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
 - `agent_chunker.ae` — Line-aware overlapping code chunker for large-file indexing and RAG.
 - `agent_workspace.ae` — File content fingerprinting for optimistic concurrency checks between `read` and `edit`.
+- `agent_file_tree.ae` — `.gitignore`-aware workspace file listing with depth/entry limits and workspace-relative paths (`file_tree_scan`/`file_tree_render`).
 - `agent_diagnostics.ae` — Compiler diagnostic parser for both the `ae: <path>:<line>:<col>: <message>` text form and the structured `ae check --json` array, with stable error codes.
 - `agent_git.ae` — `git status --porcelain` parser and dirty-state detector.
 

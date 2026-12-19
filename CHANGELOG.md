@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_file_tree.ae` adds `.gitignore`-aware workspace listings:
+  `file_tree_scan`/`file_tree_render` return workspace-relative paths with
+  depth/entry limits and a truncation footer.
 - `std/std/agent_output.ae` adds `output_store`: writes the full tool output
   under a sanitized label and returns a byte count, bounded preview and the
   `.txt` path for later reads.
