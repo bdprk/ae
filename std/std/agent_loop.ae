@@ -3,6 +3,9 @@
 // circuit breaking and cancellation-token integration.
 
 use "./sync/cancel.ae";
+use "./fs.ae";
+use "./fs_atomic.ae";
+use "../core/json_value.ae";
 
 pub struct AgentTurn {
     turn_index: i64,
@@ -86,4 +89,94 @@ pub fn agent_record_turn(state: &mut AgentState, tool_name: &string, ok: bool, s
 pub fn agent_mark_done(state: &mut AgentState, reason: &string) -> () {
     state.finished = true;
     state.stop_reason = slice(reason, 0, len(reason));
+}
+
+fn agent_state_json_int(doc: &JsonDoc, node: i64, fallback: i64) -> i64 {
+    if node < 0 { return fallback; }
+    let text = json_number_text(doc, node);
+    if len(text) == 0 { return fallback; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+    return fallback;
+}
+
+/// Serialize loop state (budgets, counters and turn history) as JSON.
+#[stable]
+pub fn agent_state_to_json(state: &AgentState) -> string {
+    var out = "{\"max_turns\":" + to_string(state.max_turns)
+    + ",\"max_consecutive_errors\":" + to_string(state.max_consecutive_errors)
+    + ",\"turns_run\":" + to_string(state.turns_run)
+    + ",\"consecutive_errors\":" + to_string(state.consecutive_errors)
+    + ",\"finished\":";
+    if state.finished { out += "true"; } else { out += "false"; }
+    out += ",\"stop_reason\":" + json_quote(state.stop_reason) + ",\"history\":[";
+    var i = 0;
+    while i < len(state.history) {
+        if i > 0 { out += ","; }
+        var ok_text = "false";
+        if state.history[i].ok { ok_text = "true"; }
+        out += "{\"turn_index\":" + to_string(state.history[i].turn_index)
+        + ",\"tool_name\":" + json_quote(state.history[i].tool_name)
+        + ",\"ok\":" + ok_text
+        + ",\"summary\":" + json_quote(state.history[i].summary) + "}";
+        i = i + 1;
+    }
+    return out + "]}";
+}
+
+/// Rebuild loop state from `agent_state_to_json`. Invalid input yields a fresh
+/// one-turn state.
+#[stable]
+pub fn agent_state_from_json(text: &string) -> AgentState {
+    var state = agent_state_new(1, 1);
+    let doc = json_parse(text);
+    if !doc.ok || json_kind(&doc, doc.root) != 5 { return state; }
+    state.max_turns = agent_state_json_int(&doc, json_member(&doc, doc.root, "max_turns"), 1);
+    state.max_consecutive_errors = agent_state_json_int(&doc, json_member(&doc, doc.root, "max_consecutive_errors"), 1);
+    if state.max_turns < 1 { state.max_turns = 1; }
+    if state.max_consecutive_errors < 1 { state.max_consecutive_errors = 1; }
+    state.turns_run = agent_state_json_int(&doc, json_member(&doc, doc.root, "turns_run"), 0);
+    state.consecutive_errors = agent_state_json_int(&doc, json_member(&doc, doc.root, "consecutive_errors"), 0);
+    state.finished = json_boolean(&doc, json_member(&doc, doc.root, "finished"));
+    state.stop_reason = json_text(&doc, json_member(&doc, doc.root, "stop_reason"));
+    let history = json_member(&doc, doc.root, "history");
+    if history >= 0 && json_kind(&doc, history) == 4 {
+        var i = 0;
+        let count = json_count(&doc, history);
+        while i < count {
+            let item = json_child(&doc, history, i);
+            if item >= 0 && json_kind(&doc, item) == 5 {
+                push(state.history, AgentTurn {
+                    turn_index: agent_state_json_int(&doc, json_member(&doc, item, "turn_index"), i + 1),
+                    tool_name: json_text(&doc, json_member(&doc, item, "tool_name")),
+                    ok: json_boolean(&doc, json_member(&doc, item, "ok")),
+                    summary: json_text(&doc, json_member(&doc, item, "summary")),
+                });
+            }
+            i = i + 1;
+        }
+    }
+    return state;
+}
+
+/// Atomically save loop state at `path`.
+#[stable]
+pub fn agent_state_save(path: &string, state: &AgentState) -> bool {
+    match write_atomic(path, agent_state_to_json(state)) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+/// Load loop state; a missing or invalid file yields a fresh one-turn state.
+#[stable]
+pub fn agent_state_load(path: &string) -> AgentState {
+    match read_text(path) {
+        ReadResult::Ok(text) => { return agent_state_from_json(text); }
+        ReadResult::Err(_) => { return agent_state_new(1, 1); }
+    }
+    return agent_state_new(1, 1);
 }
