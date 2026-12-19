@@ -41,6 +41,8 @@ AE_DRY_RUN=1 ae run
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
+| `AE_MAX_MESSAGES` | `60` | 协议消息列表上限；超过时保留首条与最近 `AE_KEEP_MESSAGES` 条 |
+| `AE_KEEP_MESSAGES` | `40` | 裁剪后保留的尾部消息数 |
 | `AE_TIMEOUT_MS` | `180000` | 单次流式读取超时 |
 | `AE_RETRY_MAX` | `3` | 可重试 HTTP 失败的最大请求次数（含首次） |
 | `AE_RETRY_BASE_MS` | `500` | 指数退避基数 |
@@ -67,6 +69,7 @@ AE_DRY_RUN=1 ae run
 - **MCP 扩展**：设置 `AE_MCP_COMMAND` 后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要。
+- **上下文**：`context_window_*` 跟踪预算；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
 - **退出码**：`0` 完成，`1` 运行失败，`2` 参数错误。
 

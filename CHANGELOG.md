@@ -5,13 +5,17 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_runtime.ae` adds `agent_messages_trim`: keeps the first
+  message plus the most recent messages and moves the cut to the next `user`
+  message so a tool round is never split.
 - `sleep_ms(ms)` is a new builtin: it blocks the current thread for `ms`
   milliseconds (non-positive values return immediately) and returns the slept
   duration as `i64`; the legacy and pure C backends and the interpreter share
   the contract. Retry/backoff loops no longer need to spin on `now_ms`.
 - `examples/agent_cli` is a complete runnable coding-agent package: the
   13-tool toolbox, approval-gated dispatch, resumable JSONL sessions,
-  context-window compaction, provider-neutral request building, streaming
+  context-window compaction, bounded protocol message lists via
+  `agent_messages_trim`, provider-neutral request building, streaming
   text through `write_stdout`, `Retry-After`-aware reopen/backoff through
   `sleep_ms`, optional stdio MCP tool discovery, trace/event JSONL logs and
   token/cost accounting in one CLI.
