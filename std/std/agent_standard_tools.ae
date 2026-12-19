@@ -45,6 +45,35 @@ fn standard_tool_arg(doc: &JsonDoc, key: &string) -> string {
     return json_text(doc, node);
 }
 
+fn standard_tool_int(doc: &JsonDoc, key: &string, fallback: i64) -> i64 {
+    let node = json_member(doc, doc.root, key);
+    if node < 0 { return fallback; }
+    let text = json_number_text(doc, node);
+    if len(text) == 0 { return fallback; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return fallback; }
+    }
+    return fallback;
+}
+
+fn standard_tool_range(text: &string, start_line: i64, end_line: i64) -> string {
+    if start_line <= 0 && end_line <= 0 { return slice(text, 0, len(text)); }
+    let rows = lines(text);
+    var start = start_line - 1;
+    if start < 0 { start = 0; }
+    var end = end_line;
+    if end <= 0 || end > len(rows) { end = len(rows); }
+    var body = "";
+    var i = start;
+    while i < end {
+        if i > start { body += "\n"; }
+        body += rows[i];
+        i = i + 1;
+    }
+    return body;
+}
+
 fn standard_tool_path(config_root: &string, raw: &string) -> PolicyPath {
     return policy_resolve_write_path(raw, config_root);
 }
@@ -58,7 +87,7 @@ impl AgentTool for CodingReadTool {
     fn agent_tool_name(&self) -> string { return "read"; }
     fn agent_tool_description(&self) -> string { return "Reads a text file inside the workspace."; }
     fn agent_tool_schema(&self) -> string {
-        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}";
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"start\":{\"type\":\"integer\"},\"end\":{\"type\":\"integer\"}},\"required\":[\"path\"]}";
     }
     fn agent_tool_call(&self, arg: string) -> string {
         let doc = json_parse(slice(arg, 0, len(arg)));
@@ -69,7 +98,9 @@ impl AgentTool for CodingReadTool {
         if !resolved.allowed { return "error: " + resolved.reason; }
         match read_text(resolved.path) {
             ReadResult::Ok(text) => {
-                return agent_clip_output(text, self.max_output_bytes);
+                let start = standard_tool_int(&doc, "start", 0);
+                let end = standard_tool_int(&doc, "end", 0);
+                return agent_clip_output(standard_tool_range(text, start, end), self.max_output_bytes);
             }
             ReadResult::Err(err) => { return "error: " + err; }
         }
