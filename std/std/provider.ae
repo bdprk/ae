@@ -102,6 +102,22 @@ pub fn provider_protocol_name(protocol: ProviderProtocol) -> string {
     return "unknown";
 }
 
+/// Resolve a protocol from its canonical name or a short alias; unknown names
+/// select OpenAI Chat.
+#[stable]
+pub fn provider_protocol_from_name(name: &string) -> ProviderProtocol {
+    if name == "openai-responses" || name == "responses" {
+        return ProviderProtocol::OpenAiResponses;
+    }
+    if name == "anthropic-messages" || name == "anthropic" {
+        return ProviderProtocol::AnthropicMessages;
+    }
+    if name == "gemini-generate-content" || name == "gemini" {
+        return ProviderProtocol::GeminiGenerateContent;
+    }
+    return ProviderProtocol::OpenAiChat;
+}
+
 /// Default HTTPS host for a provider protocol.
 #[stable]
 pub fn provider_default_host(protocol: ProviderProtocol) -> string {
