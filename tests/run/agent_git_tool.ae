@@ -1,0 +1,39 @@
+use "std/std/agent_git_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/proc.ae";
+use "std/std/sync/cancel.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-git-tool-" + to_string(now_ms());
+    let _mk = mkdir(root);
+    let file = child(root, "a.txt");
+    let _w = write_text(file, "hello");
+    let token = cancel_new();
+    let init_root = slice(root, 0, len(root));
+    let init = proc_run_cancel("git -C \"" + init_root + "\" init", token, 15000);
+    print(init.exit_code == 0);
+
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, git_tool_new(root) as dyn AgentTool));
+    let status = agent_registry_call(&registry, "git", "{\"action\":\"status\"}");
+    print(agent_tool_output_ok_flag(&status));
+    print(contains(agent_tool_output_text(&status), "?? a.txt"));
+    let diff = agent_registry_call(&registry, "git", "{\"action\":\"diff\"}");
+    print(agent_tool_output_ok_flag(&diff));
+    print(agent_tool_output_text(&diff) == "no diff");
+    let bad = agent_registry_call(&registry, "git", "{\"action\":\"unknown\"}");
+    print(!agent_tool_output_ok_flag(&bad));
+
+    let clean_root = slice(root, 0, len(root));
+    var cleanup = "rm -rf \"" + clean_root + "\"";
+    match env("OS") {
+        ReadResult::Ok(value) => {
+            let win_root = slice(root, 0, len(root));
+            if value == "Windows_NT" { cleanup = "rmdir /s /q \"" + win_root + "\""; }
+        }
+        ReadResult::Err(_) => {}
+    }
+    let _clean = proc_run_cancel(cleanup, token, 15000);
+    print("AGENT_GIT_TOOL_OK");
+}
