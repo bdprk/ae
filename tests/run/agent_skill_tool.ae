@@ -1,0 +1,36 @@
+use "std/std/agent_skill_tool.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-skill-tool-" + to_string(now_ms());
+    let review = child(root, "review");
+    let _m1 = mkdir(root);
+    let _m2 = mkdir(review);
+    let skill = child(review, "SKILL.md");
+    let _w = write_text(skill, "---\nname: review\ndescription: Review code\n---\nCheck invariants first.");
+
+    var registry = agent_registry_new();
+    print(agent_registry_add(&mut registry, skill_tool_new(root, 200) as dyn AgentTool));
+
+    let list = agent_registry_call(&registry, "skills", "{\"action\":\"list\"}");
+    print(agent_tool_output_ok_flag(&list));
+    print(contains(agent_tool_output_text(&list), "- review: Review code"));
+
+    let search = agent_registry_call(&registry, "skills", "{\"action\":\"search\",\"query\":\"review\"}");
+    print(agent_tool_output_ok_flag(&search));
+    print(contains(agent_tool_output_text(&search), "review"));
+
+    let used = agent_registry_call(&registry, "skills", "{\"action\":\"use\",\"name\":\"review\"}");
+    print(agent_tool_output_ok_flag(&used));
+    print(contains(agent_tool_output_text(&used), "Check invariants first."));
+    let missing = agent_registry_call(&registry, "skills", "{\"action\":\"use\",\"name\":\"missing\"}");
+    print(!agent_tool_output_ok_flag(&missing));
+    let bad = agent_registry_call(&registry, "skills", "{\"action\":\"unknown\"}");
+    print(!agent_tool_output_ok_flag(&bad));
+
+    let _r1 = remove(skill);
+    let _d1 = rmdir(review);
+    let _d2 = rmdir(root);
+    print("AGENT_SKILL_TOOL_OK");
+}
