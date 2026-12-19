@@ -1,6 +1,8 @@
 // std/std/tool_schema.ae
 // Declarative JSON Schema builder for OpenAI Function Calling and MCP `tools/list`.
 
+use "../core/json_value.ae";
+
 pub struct ToolParam {
     name: string,
     kind: string,
@@ -12,26 +14,6 @@ pub struct ToolSpec {
     name: string,
     description: string,
     params: Vec[ToolParam],
-}
-
-fn schema_escape(text: &string) -> string {
-    var out = "";
-    var i = 0;
-    let n = len(text);
-    while i < n {
-        let ch = slice(text, i, i + 1);
-        if ch == "\"" {
-            out += "\\\"";
-        } else if ch == "\\" {
-            out += "\\\\";
-        } else if ch == "\n" {
-            out += "\\n";
-        } else {
-            out += ch;
-        }
-        i = i + 1;
-    }
-    return out;
 }
 
 /// Create a new tool specification with no parameters yet.
@@ -62,13 +44,13 @@ fn tool_spec_params_object_json(spec: &ToolSpec) -> string {
     var i = 0;
     while i < len(spec.params) {
         if i > 0 { props += ","; }
-        let pname = schema_escape(spec.params[i].name);
-        let pkind = schema_escape(spec.params[i].kind);
-        let pdesc = schema_escape(spec.params[i].description);
-        props += "\"" + pname + "\":{\"type\":\"" + pkind + "\",\"description\":\"" + pdesc + "\"}";
+        let pname = json_quote(spec.params[i].name);
+        let pkind = json_quote(spec.params[i].kind);
+        let pdesc = json_quote(spec.params[i].description);
+        props += pname + ":{\"type\":" + pkind + ",\"description\":" + pdesc + "}";
         if spec.params[i].required {
             if req_count > 0 { req += ","; }
-            req += "\"" + schema_escape(spec.params[i].name) + "\"";
+            req += json_quote(spec.params[i].name);
             req_count = req_count + 1;
         }
         i = i + 1;
@@ -88,17 +70,14 @@ pub fn tool_spec_to_schema_json(spec: &ToolSpec) -> string {
 /// Render `spec` as an MCP `tools/list` tool entry JSON object.
 #[stable]
 pub fn tool_spec_to_mcp_json(spec: &ToolSpec) -> string {
-    let n = schema_escape(spec.name);
-    let d = schema_escape(spec.description);
     let schema = tool_spec_params_object_json(spec);
-    return "{\"name\":\"" + n + "\",\"description\":\"" + d + "\",\"inputSchema\":" + schema + "}";
+    return "{\"name\":" + json_quote(spec.name) + ",\"description\":" + json_quote(spec.description) + ",\"inputSchema\":" + schema + "}";
 }
 
 /// Render `spec` as an OpenAI Chat Completions `tools[]` function entry JSON object.
 #[stable]
 pub fn tool_spec_to_openai_json(spec: &ToolSpec) -> string {
-    let n = schema_escape(spec.name);
-    let d = schema_escape(spec.description);
     let schema = tool_spec_params_object_json(spec);
-    return "{\"type\":\"function\",\"function\":{\"name\":\"" + n + "\",\"description\":\"" + d + "\",\"parameters\":" + schema + "}}";
+    return "{\"type\":\"function\",\"function\":{\"name\":" + json_quote(spec.name)
+    + ",\"description\":" + json_quote(spec.description) + ",\"parameters\":" + schema + "}}";
 }
