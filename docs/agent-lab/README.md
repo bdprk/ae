@@ -52,7 +52,7 @@ $env:AE_STD = "D:/用户/trevv/桌面/ae/ae/std"
 ae run
 ```
 
-## 八个 Lab
+## 九个 Lab
 
 | Lab | 主题 | 产出 | 验收标记 |
 |---|---|---|---|
@@ -64,8 +64,9 @@ ae run
 | [06_mcp_tools.ae](../../examples/agent_lab/06_mcp_tools.ae) | MCP 工具 | 握手、发现、调用，并把远程工具包装成 `AgentTool` | `LAB06_OK` |
 | [07_retry.ae](../../examples/agent_lab/07_retry.ae) | 限流与重连 | 429 分类、`Retry-After` 延迟、请求重开 | `LAB07_OK` |
 | [08_subagents.ae](../../examples/agent_lab/08_subagents.ae) | 子代理调度 | 有界并发、任务 claim/complete、结果聚合 | `LAB08_OK` |
+| [09_toolbox.ae](../../examples/agent_lab/09_toolbox.ae) | 生产工具箱 | 标准工具、记忆、检查点与技能目录组合 | `LAB09_OK` |
 
-建议顺序 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08。01–03 约 2 小时，04–05 约 2 小时，06–08 约 2 小时。每个 Lab 先原样运行，再按 `exercises.md` 修改一处、重跑、观察输出变化。
+建议顺序 01 → 02 → 03 → 04 → 05 → 06 → 07 → 08 → 09。01–03 约 2 小时，04–05 约 2 小时，06–08 约 2 小时，09 约 1 小时。每个 Lab 先原样运行，再按 `exercises.md` 修改一处、重跑、观察输出变化。
 
 运行：
 
@@ -78,6 +79,7 @@ $AE run examples/agent_lab/05_coding_agent.ae -- "read note.txt and summarize"
 $AE run examples/agent_lab/06_mcp_tools.ae
 $AE run examples/agent_lab/07_retry.ae
 $AE run examples/agent_lab/08_subagents.ae
+$AE run examples/agent_lab/09_toolbox.ae
 ```
 
 Lab 04 与 05 在没有 `AE_API_KEY` 时打印 `LAB04_SKIP` / `LAB05_SKIP` 并退出 0，离线环境也能完成语法与结构学习。
