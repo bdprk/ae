@@ -44,6 +44,12 @@ agent_config_apply_env(cfg: &mut AgentConfig)
 agent_config_load(cfg: &mut AgentConfig, path: &string) -> bool
 ```
 
+## 输出
+
+```ae
+output_store(dir: &string, label: &string, text: &string, preview_bytes: i64) -> OutputRef
+```
+
 ## 策略
 
 ```ae
