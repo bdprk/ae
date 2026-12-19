@@ -253,13 +253,14 @@ def main() -> int:
     checked_dry = subprocess.run(
         [ae, "run"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": ".", "AE_BIN": ae},
+        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": ".", "AE_BIN": ae, "AE_OUTLINE": "1"},
         capture_output=True,
         text=True,
         timeout=300,
     )
     check("AGENT_CHECK_TOOL=1" in checked_dry.stdout, "agent_cli -> check tool registered", failures)
-    check("tools=14" in checked_dry.stdout, "agent_cli -> check tool inventory", failures)
+    check("AGENT_OUTLINE_TOOL=1" in checked_dry.stdout, "agent_cli -> outline tool registered", failures)
+    check("tools=15" in checked_dry.stdout, "agent_cli -> optional tool inventory", failures)
     if "DRY_RUN_OK" not in dry.stdout:
         print(dry.stdout[-2000:])
         print(dry.stderr[-2000:])
