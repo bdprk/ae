@@ -45,6 +45,16 @@ fn main() {
     let bash = agent_registry_call(&writing, "bash", "{\"command\":\"echo standard-tool\"}");
     print(agent_tool_output_ok_flag(&bash));
     print(contains(agent_tool_output_text(&bash), "standard-tool"));
+    var pwd_command = "pwd";
+    var windows = false;
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
+        ReadResult::Err(_) => {}
+    }
+    if windows { pwd_command = "cd"; }
+    let cwd_out = agent_registry_call(&writing, "bash", "{\"command\":\"" + pwd_command + "\"}");
+    print(agent_tool_output_ok_flag(&cwd_out));
+    print(contains(agent_tool_output_text(&cwd_out), ".ae-standard-tools-"));
 
     let checked = agent_registry_call_checked(&writing, "read", "{}");
     print(!agent_tool_output_ok_flag(&checked));

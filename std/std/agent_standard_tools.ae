@@ -78,6 +78,19 @@ fn standard_tool_path(config_root: &string, raw: &string) -> PolicyPath {
     return policy_resolve_write_path(raw, config_root);
 }
 
+fn standard_tool_shell(root: &string, command: &string) -> string {
+    if len(root) == 0 { return slice(command, 0, len(command)); }
+    var windows = false;
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
+        ReadResult::Err(_) => {}
+    }
+    if windows {
+        return "cd /d \"" + root + "\" && " + command;
+    }
+    return "cd \"" + root + "\" && " + command;
+}
+
 struct CodingReadTool {
     root: string,
     max_output_bytes: i64,
@@ -191,6 +204,7 @@ impl AgentTool for CodingGrepTool {
 }
 
 struct CodingBashTool {
+    root: string,
     approved: bool,
     timeout_ms: i64,
     max_output_bytes: i64,
@@ -209,7 +223,7 @@ impl AgentTool for CodingBashTool {
         let command = standard_tool_arg(&doc, "command");
         if len(command) == 0 { return "error: command is required"; }
         let token = cancel_new();
-        let result = proc_run_cancel(command, token, self.timeout_ms);
+        let result = proc_run_cancel(standard_tool_shell(self.root, command), token, self.timeout_ms);
         if result.timed_out { return "error: command timed out"; }
         if result.cancelled { return "error: command cancelled"; }
         var out = "exit=" + to_string(result.exit_code) + "\n" + result.stdout;
@@ -239,6 +253,7 @@ pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
         max_output_bytes: config.max_output_bytes,
     } as dyn AgentTool);
     let _bash = agent_registry_add(&mut registry, CodingBashTool {
+        root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
         timeout_ms: config.bash_timeout_ms,
         max_output_bytes: config.max_output_bytes,
