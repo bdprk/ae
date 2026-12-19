@@ -5,6 +5,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_executor.ae` adds approval-gated dispatch:
+  `agent_executor_run_approval` and `agent_executor_run_session_approval`
+  consult an `ApprovalEngine` before schema-checked tool execution (`deny`
+  blocks, `ask` runs only with `allow_ask`), and
+  `agent_executor_followup_approval` appends the gated results through the
+  protocol-specific message builders.
 - `std/std/agent_standard_tools.ae` adds `coding_tool_config_set_checkpoint`:
   write, edit and patch capture each file's original state once before the
   first modification, and the new `undo` tool reports, restores or discards the

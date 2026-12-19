@@ -179,6 +179,9 @@ agent_executor_run(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> 
 agent_executor_run_session(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
 agent_executor_run_checked(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall]) -> Vec[string]
 agent_executor_run_session_checked(registry: &AgentToolRegistry, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
+agent_executor_run_approval(registry: &AgentToolRegistry, approval: &ApprovalEngine, allow_ask: bool, calls: &Vec[AgentToolCall]) -> Vec[string]
+agent_executor_run_session_approval(registry: &AgentToolRegistry, approval: &ApprovalEngine, allow_ask: bool, calls: &Vec[AgentToolCall], session: &mut AgentSession) -> Vec[string]
+agent_executor_followup_approval(protocol: ProviderProtocol, messages: &mut AgentMessageList, acc: &AgentAccumulator, registry: &AgentToolRegistry, session: &mut AgentSession, approval: &ApprovalEngine, allow_ask: bool) -> i64
 agent_executor_followup_openai(messages: &mut AgentMessageList, acc: &AgentAccumulator, registry: &AgentToolRegistry, session: &mut AgentSession) -> i64
 agent_executor_followup_anthropic(messages, acc, registry, session) -> i64
 agent_executor_followup_gemini(messages, acc, registry, session) -> i64
