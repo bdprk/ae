@@ -846,6 +846,7 @@ def main() -> int:
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
+                "AE_SYSTEM": "custom system prompt",
                 "AE_WORKSPACE": ".",
                 "AE_MAX_TURNS": "4",
                 "AE_CHAT": "1",
@@ -858,6 +859,7 @@ def main() -> int:
         check(chat_run.stdout.count("AGENT_DONE") == 2, "agent_cli -> two chat turns", failures)
         check("first done" in chat_run.stdout and "second done" in chat_run.stdout, "agent_cli -> chat answers", failures)
         check(any("tell me more" in request for request in OpenAIHandler.requests), "agent_cli -> chat prompt in request", failures)
+        check(any("custom system prompt" in request for request in OpenAIHandler.requests), "agent_cli -> custom system prompt", failures)
         check("SESSION messages=" in chat_run.stdout, "agent_cli -> chat status command", failures)
         check("SESSION_CLEARED" in chat_run.stdout, "agent_cli -> chat clear command", failures)
         check("SESSION_COMPACTED dropped=" in chat_run.stdout, "agent_cli -> chat compact command", failures)
