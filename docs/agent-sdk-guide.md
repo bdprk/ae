@@ -18,7 +18,10 @@ For a usable package instead of a demo, `examples/agent_cli` is a complete CLI
 agent: the 13-tool toolbox, approval engine, resumable sessions, context
 compaction, streaming text through `write_stdout`, and token/cost accounting.
 Set `AE_API_KEY`, `AE_BASE_URL`, `AE_MODEL`, `AE_WORKSPACE` and `AE_APPROVE`,
-then run it inside the package:
+then run it inside the package. For a refreshable credential, set
+`AE_OAUTH_STORE` to an `oauth_store_save` token file and configure
+`AE_OAUTH_TOKEN_ENDPOINT`, `AE_OAUTH_CLIENT_ID` and `AE_OAUTH_SCOPE`; the CLI
+refreshes it before each model request when it enters the skew window.
 
 ```sh
 cd examples/agent_cli
