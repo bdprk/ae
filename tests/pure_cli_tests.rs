@@ -160,6 +160,7 @@ fn ae_std_import_resolves_from_an_external_project() {
     let dir = temp_dir("std-import");
     let cache = dir.join("cache");
     let pkg = dir.join("app");
+    let std_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
     let new = Command::new(env!("CARGO_BIN_EXE_ae"))
         .arg("new")
         .arg(&pkg)
@@ -173,6 +174,7 @@ fn ae_std_import_resolves_from_an_external_project() {
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_ae"))
         .env("AE_CACHE", &cache)
+        .env("AE_STD", &std_root)
         .current_dir(&pkg)
         .arg("run")
         .output()
