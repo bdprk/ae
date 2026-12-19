@@ -83,6 +83,22 @@ pub fn agent_accumulator_absorb(acc: &mut AgentAccumulator, events: &Vec[Provide
     return i;
 }
 
+/// Concatenate the text deltas in one event batch in stream order, so a caller
+/// can render incremental model output as it arrives without waiting for the
+/// whole reply.
+#[stable]
+pub fn agent_events_text(events: &Vec[ProviderEvent]) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(events) {
+        if provider_event_kind_name(&events[i]) == "text_delta" {
+            out += provider_event_text(&events[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
 /// Accumulated assistant text.
 #[stable]
 pub fn agent_accumulator_text(acc: &AgentAccumulator) -> string {

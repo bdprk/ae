@@ -136,15 +136,18 @@ fn main() {
     );
     print(provider_http_status(&session2) == 200);
     var acc2 = agent_accumulator_new();
+    var streamed = "";
     while true {
         let step = provider_http_next(session2, tok, 5000);
         let next_session = step.session;
         let events = step.events;
         session2 = next_session;
+        streamed += agent_events_text(&events);
         let _absorbed = agent_accumulator_absorb(&mut acc2, &events);
         if provider_http_done(&session2) { break; }
     }
     print(agent_accumulator_done(&acc2));
+    print(streamed == "final answer");
     print(agent_accumulator_ok(&acc2));
     print(agent_accumulator_text(&acc2) == "final answer");
     print(agent_accumulator_call_count(&acc2) == 0);
