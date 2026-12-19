@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_hooks.ae` expands secret redaction to GitHub `gho_`/`ghu_`/
+  `ghs_`/`ghr_`/`github_pat_` tokens, Slack `xoxb-`/`xoxp-`, AWS `AKIA`,
+  Google `AIza`, Stripe `sk_live_`/`sk_test_` and keeps `agent_clip_output`
+  on a UTF-8 boundary.
 - `examples/agent_lab/09_toolbox.ae` and the updated lab check add a ninth
   offline lab combining the standard tool registry, memory, checkpoint and
   skill discovery.
@@ -390,6 +394,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `agent_clip_output` no longer cuts inside a multi-byte UTF-8 sequence; a
+  boundary-safe prefix is returned before the truncation marker.
 - `memory_set` now JSON-escapes keys and values through `json_quote`, so
   tabs, carriage returns, control bytes and Unicode round-trip instead of
   producing invalid JSON records.
