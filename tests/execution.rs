@@ -11332,7 +11332,7 @@ fn indexed_borrow_arguments_match_across_backends() {
         (
             "mutable element borrow",
             r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { var items = vec[T { n: 1 }]; show(&mut items[0]); }"#,
-            "a place borrow is read-only",
+            "a mutable borrow of a vector element is not supported yet",
         ),
         (
             "element shape mismatch",
@@ -11480,9 +11480,9 @@ fn place_borrow_arguments_match_across_backends() {
 
     for (label, source, needle) in [
         (
-            "mutable place borrow",
-            r#"struct T { n: i64 } struct H { item: T } fn mutate(t: &mut T) { t.n = 2; } fn main() { var h = H { item: T { n: 1 } }; mutate(&mut h.item); }"#,
-            "a place borrow is read-only",
+            "mutable place borrow of an immutable root",
+            r#"struct T { n: i64 } struct H { item: T } fn mutate(t: &mut T) { t.n = 2; } fn main() { let h = H { item: T { n: 1 } }; mutate(&mut h.item); }"#,
+            "cannot borrow 'h' mutably",
         ),
         (
             "root moved before the borrow",
@@ -11524,6 +11524,47 @@ fn place_borrow_arguments_match_across_backends() {
             String::from_utf8_lossy(&result.stderr)
         );
     }
+}
+
+/// P2.4: a mutable place borrow (`&mut h.item`) writes through the owner's
+/// storage and leaves the owner usable after the call.
+#[test]
+fn mutable_field_borrow_matches_across_backends() {
+    fn lines(bytes: &[u8]) -> String {
+        String::from_utf8_lossy(bytes).lines().collect::<Vec<_>>().join("\n")
+    }
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("run")
+        .join("mutable_field_borrow.ae");
+    let expected = lines(&fs::read(fixture.with_extension("stdout")).unwrap());
+    for (label, codegen) in [("mir", Some("mir")), ("tree", Some("tree")), ("default", None)] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
+        command.arg("run").arg(&fixture);
+        if let Some(codegen) = codegen {
+            command.env("AE_CODEGEN", codegen);
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success(),
+            "mode {label} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(lines(&output.stdout), expected, "mode {label} output differs");
+    }
+
+    let interpreted = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("run")
+        .arg(&fixture)
+        .arg("--interp")
+        .output()
+        .unwrap();
+    assert!(!interpreted.status.success());
+    assert!(
+        String::from_utf8_lossy(&interpreted.stderr).contains("cannot run in the interpreter"),
+        "interpreter must report the unsupported shape, got {}",
+        String::from_utf8_lossy(&interpreted.stderr)
+    );
 }
 
 /// P2.4: vector operations through a nested struct-field receiver

@@ -1,0 +1,26 @@
+struct Inner { n: i64 }
+struct Outer { inner: Inner, tag: i64 }
+struct Box { value: Inner, label: string }
+
+fn bump(value: &mut Inner) {
+    value.n += 1;
+}
+
+fn bump_outer(outer: &mut Outer) {
+    bump(&mut outer.inner);
+}
+
+fn main() {
+    var outer = Outer { inner: Inner { n: 1 }, tag: 7 };
+    bump(&mut outer.inner);
+    print(outer.inner.n);
+    bump_outer(&mut outer);
+    print(outer.inner.n);
+
+    var box = Box { value: Inner { n: 40 }, label: "b" };
+    bump(&mut box.value);
+    bump(&mut box.value);
+    print(box.value.n);
+    print(box.label);
+    print("MUTABLE_FIELD_BORROW_OK");
+}

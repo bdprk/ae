@@ -16,7 +16,7 @@ pub(super) fn eval_concurrency_expr(
             Expr::Variable(id, ..) => Ok(Val::Ptr(*id)),
             _ if !*mutable => eval_expr(env, operand, locals, caller_locals, false),
             _ => Err(Flow::Trap(
-                "internal: pointer operand is not a variable".to_owned(),
+                "mutable field borrows cannot run in the interpreter; run the compiled program".to_owned(),
             )),
         },
         Expr::PtrCast(operand, ..) => match eval_expr(env, operand, locals, caller_locals, moving)?

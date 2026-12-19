@@ -339,19 +339,37 @@ impl<'a> Parser<'a> {
             // A place borrow: `&name[index]`, `&name.field`, and
             // `&name.field[index]`. The place is addressed in place (a
             // struct/vector element read is a view), so the callee sees
-            // the owner's storage; the borrow is read-only and lives only
-            // for the call.
+            // the owner's storage; the borrow lives only for the call.
             if element_index.is_some() || !fields.is_empty() {
-                if *argument_mutability || matches!(expected, Type::StructMut(_)) {
+                if *argument_mutability && element_index.is_some() {
                     self.seek_scalar_offset(name_range.start);
-                    return Err(self.fail("a place borrow is read-only; '&mut name.field'/'&mut name[index]' is not supported yet"));
+                    return Err(self.fail("a mutable borrow of a vector element is not supported yet; borrow a struct field"));
                 }
-                let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
+                let wants_mut = matches!(expected, Type::StructMut(_));
+                if *argument_mutability && !wants_mut {
+                    self.seek_scalar_offset(name_range.start);
+                    return Err(self.fail("this parameter borrows a field or element immutably; write '&name.field' or '&name[index]'"));
+                }
+                if wants_mut && !*argument_mutability {
+                    self.seek_scalar_offset(name_range.start);
+                    return Err(self.fail("this parameter borrows mutably; write '&mut name.field' or '&mut name[index]'"));
+                }
+                if wants_mut && element_index.is_some() {
+                    self.seek_scalar_offset(name_range.start);
+                    return Err(self.fail("a mutable borrow of a vector element is not supported yet; borrow a struct field"));
+                }
+                let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
+                if wants_mut && !binding_mutable {
+                    return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
+                }
                 if self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
+                }
+                if wants_mut && self.is_borrowed(slot) && !self.only_view_borrows_active(slot) {
+                    return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")).with_code("E0106"));
                 }
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
@@ -403,6 +421,7 @@ impl<'a> Parser<'a> {
                 }
                 let borrows_place = match expected {
                     Type::StructRef(sid) => matches!(ty, Type::Struct(found) if found == sid),
+                    Type::StructMut(sid) => matches!(ty, Type::Struct(found) if found == sid),
                     Type::VectorRef(wanted) => matches!(ty, Type::Vector(found) if found == wanted),
                     // A borrowed map takes the owner's header pointer
                     // directly (ADR-0245): the argument's MapOf place
@@ -418,10 +437,12 @@ impl<'a> Parser<'a> {
                         shape.name(self.tables.ctx),
                     )));
                 }
-                if !self.is_borrowed(slot) {
+                if wants_mut {
+                    self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
+                } else if !self.is_borrowed(slot) {
                     self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
                 }
-                args.push(Argument::Value(Expr::BorrowAs(Box::new(place), false, line, column)));
+                args.push(Argument::Value(Expr::BorrowAs(Box::new(place), wants_mut, line, column)));
                 return Ok(());
             }
             if matches!(expected, Type::StructMut(_)) && !*argument_mutability {

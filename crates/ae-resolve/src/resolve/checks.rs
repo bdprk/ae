@@ -225,14 +225,16 @@ impl Walker<'_> {
         false
     }
 
-    /// A `&mut binding` / `&mut binding as *mut T` needs a `var` binding:
-    /// the compiler's `cannot take a mutable pointer to an immutable
-    /// binding; declare it with 'var'` (probe b1).
+    /// A `&mut binding` / `&mut binding.field` needs a binding that is
+    /// writable: a `var` local or a `&mut T` parameter (whose writes go
+    /// through the pointer). The compiler's diagnostic is `cannot take a
+    /// mutable pointer to an immutable binding; declare it with 'var'`
+    /// (probe b1).
     pub(super) fn mutable_borrow_gate(&mut self, target: Option<DefId>, range: Range<usize>) {
         let Some(def) = target.and_then(|id| self.defs_local(id)) else {
             return;
         };
-        if !def.mutable {
+        if !def.mutable && !def.writable_through {
             self.diagnostics.push(ae_syntax::diagnostic_range(
                 &self.module.file,
                 &self.module.source,
