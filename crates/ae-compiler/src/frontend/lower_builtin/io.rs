@@ -16,6 +16,16 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(expression.range.end);
                     Ok((if name == "now_ms" { Expr::NowMs } else { Expr::NowS }, Type::Int(IntTy::I64)))
                 }
+                "sleep_ms" => {
+                    self.expect_resolved_builtin_arity(expression, arguments, 1)?;
+                    let (ms, ms_ty) = self.lower_scalar_body_expression(&arguments[0], slots)?;
+                    if ms_ty != Type::Int(IntTy::I64) {
+                        self.seek_scalar_offset(arguments[0].range.end);
+                        return Err(self.fail("sleep_ms expects an i64 duration"));
+                    }
+                    self.seek_scalar_offset(expression.range.end);
+                    Ok((Expr::SleepMs(Box::new(ms)), Type::Int(IntTy::I64)))
+                }
                 "args" => {
                     self.expect_resolved_builtin_arity(expression, arguments, 0)?;
                     self.seek_scalar_offset(expression.range.end);

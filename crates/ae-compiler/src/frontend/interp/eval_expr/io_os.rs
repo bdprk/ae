@@ -105,6 +105,18 @@ pub(super) fn eval_io_os_expr(
             let _ = stderr.flush();
             Ok(Val::Int(t.len() as i64))
         }
+        Expr::SleepMs(ms) => {
+            let amount = match eval_expr(env, ms, locals, caller_locals, false)? {
+                Val::Int(value) => value,
+                _ => return Err(Flow::Trap("internal: sleep duration".to_owned())),
+            };
+            if amount > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(amount as u64));
+                Ok(Val::Int(amount))
+            } else {
+                Ok(Val::Int(0))
+            }
+        }
         Expr::TryWriteFile(path, text, ty, ..) => {
             let p = path_operand(eval_expr(env, path, locals, caller_locals, false))?;
             let t = path_operand(eval_expr(env, text, locals, caller_locals, false))?;

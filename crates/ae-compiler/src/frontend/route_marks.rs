@@ -120,6 +120,7 @@ pub(super) const RESOLVED_BUILTINS: &[&str] = &[
     "write_file",
     "write_stdout",
     "write_stderr",
+    "sleep_ms",
     "now_ms",
     "now_s",
     "args",

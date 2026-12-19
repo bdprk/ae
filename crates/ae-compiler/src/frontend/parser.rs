@@ -524,7 +524,8 @@ impl<'a> Parser<'a> {
             | Expr::Not(a)
             | Expr::Len(a, _, _)
             | Expr::WriteStdout(a)
-            | Expr::WriteStderr(a) => self.record_borrow_bases(a),
+            | Expr::WriteStderr(a)
+            | Expr::SleepMs(a) => self.record_borrow_bases(a),
             Expr::Index(_, _, a, _, _, _) => self.record_borrow_bases(a),
             Expr::VecIndex(_, a, _, _, _, _) => self.record_borrow_bases(a),
             Expr::VecIndexOf(base, index, _, _, elem_ty) => {

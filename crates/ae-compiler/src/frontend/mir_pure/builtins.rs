@@ -208,6 +208,7 @@ impl PureMirBuilder<'_> {
             }
             Expr::WriteStdout(t) => ("write_stdout", vec![self.lower_operand(t)]),
             Expr::WriteStderr(t) => ("write_stderr", vec![self.lower_operand(t)]),
+            Expr::SleepMs(ms) => ("sleep_ms", vec![self.lower_operand(ms)]),
             Expr::TryWriteFile(p, t, _, line, column) => {
                 let p_op = self.lower_operand(p);
                 let t_op = self.lower_operand(t);

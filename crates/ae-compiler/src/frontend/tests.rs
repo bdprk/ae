@@ -624,7 +624,7 @@ fn runtime_units_attach_leading_comments_to_the_function() {
         assert!(WIN32_DECLS.contains(&name), "self-declared Win32 symbol not in the audit list: {name}");
         declared += 1;
     }
-    assert_eq!(declared, 31, "expected thirty-one self-declared Win32 entry points");
+    assert_eq!(declared, 32, "expected thirty-two self-declared Win32 entry points");
 }
 
 #[test]

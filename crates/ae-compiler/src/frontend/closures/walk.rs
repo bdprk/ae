@@ -420,6 +420,7 @@ fn walk_expr(
         | Expr::Len(a, ..)
         | Expr::WriteStdout(a)
         | Expr::WriteStderr(a)
+        | Expr::SleepMs(a)
         | Expr::TermReadKey(a, ..)
         | Expr::TcpListen(a, ..)
         | Expr::TcpAccept(a, ..)
