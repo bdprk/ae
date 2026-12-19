@@ -274,6 +274,24 @@ approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "
 approval_evaluate(eng: &ApprovalEngine, tool, arg) -> string       // "allow" | "deny" | "ask"
 ```
 
+## 子代理
+
+```ae
+subagent_task_new(task_id: &string, role: &string, goal: &string, max_turns: i64) -> SubagentTask
+subagent_result_ok(task_id: &string, turns_used: i64, summary: &string) -> SubagentResult
+subagent_result_err(task_id: &string, turns_used: i64, error: &string) -> SubagentResult
+subagent_pool_new(max_parallel: i64) -> SubagentPool
+subagent_pool_add(pool: &mut SubagentPool, task: SubagentTask) -> i64
+subagent_pool_claim_index(pool: &mut SubagentPool) -> i64
+subagent_pool_complete(pool: &mut SubagentPool, task_id, result: SubagentResult) -> bool
+subagent_pool_cancel(pool: &mut SubagentPool, task_id: &string) -> bool
+subagent_pool_results_json(pool: &SubagentPool) -> string
+subagent_pool_to_json(pool: &SubagentPool) -> string
+subagent_pool_from_json(text: &string) -> SubagentPool
+subagent_pool_save(path: &string, pool: &SubagentPool) -> bool
+subagent_pool_load(path: &string) -> SubagentPool
+```
+
 ## 缓存
 
 ```ae

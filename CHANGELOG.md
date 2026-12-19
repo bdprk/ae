@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_subagent_pool.ae` adds JSON persistence:
+  `subagent_pool_to_json`/`from_json` and atomic `save`/`load`, preserving
+  tasks, states and recorded results across restarts.
 - `std/std/agent_cache.ae` adds capacity, hit/miss counters, non-counting
   `cache_peek`, `cache_remove` and `cache_keys`.
 - The standard `bash` tool now applies `policy_check_shell` before execution
