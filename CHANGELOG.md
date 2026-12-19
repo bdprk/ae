@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_loop.ae` adds `agent_state_to_json`/`from_json` and atomic
+  `agent_state_save`/`load`, preserving budgets, counters and turn history.
 - `to_string` now accepts `bool`, returning `"true"`/`"false"` on the
   legacy, pure-MIR and interpreter backends.
 - `std/std/tool_policy.ae` now blocks `format`/`del /f /s`/`rd /s /q`/`shutdown`

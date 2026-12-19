@@ -63,7 +63,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 ## Agent Standard Library Modules (`std/std/`)
 
 ### Orchestration, Context & Memory
-- `agent_loop.ae` — Bounded multi-turn loop controller (`max_turns`, consecutive-error circuit breaker, `Cancel` token).
+- `agent_loop.ae` — Bounded multi-turn loop controller (`max_turns`, consecutive-error circuit breaker, `Cancel` token) with JSON state persistence.
 - `agent_context.ae` — Token-budgeted context window manager with pinned system prompt preservation.
 - `agent_summary.ae` — Turn-history compaction summarizer with UTF-8-boundary line clipping for dropped context windows.
 - `agent_memory.ae` — Persistent JSONL-backed cross-session key-value memory store with recall, tombstones, relevance-ranked search, prompt rendering, compaction and timestamps.

@@ -51,6 +51,7 @@ ae run tests/run/<name>.ae
 | 夹具 | 主题 |
 |---|---|
 | `agent_loop.ae` | 回合上限、连续错误熔断、取消 |
+| `agent_loop_store.ae` | 循环预算/计数/历史的 JSON 持久化 |
 | `agent_plan.ae` | 任务清单与进度 |
 | `agent_plan_store.ae` | 计划 JSON 持久化与恢复 |
 | `agent_plan_tool.ae` | 计划维护工具（new/add/status/show/next/progress） |
