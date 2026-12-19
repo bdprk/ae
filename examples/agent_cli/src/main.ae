@@ -117,6 +117,7 @@ fn main() {
     let protocol = provider_protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
     let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
     let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
+    let chat = parse_bool_or(env_or("AE_CHAT", "0"), false);
     let early_argv = program_args();
     if len(early_argv) >= 2 {
         let early_flag = slice(early_argv[1], 0, len(early_argv[1]));
@@ -207,9 +208,16 @@ fn main() {
     let argv = program_args();
     if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
     if len(prompt) == 0 {
-        match read_stdin() {
-            ReadResult::Ok(text) => { prompt = trim("" + text); }
-            ReadResult::Err(_) => {}
+        if chat {
+            match read_stdin_line() {
+                ReadResult::Ok(text) => { prompt = trim("" + text); }
+                ReadResult::Err(_) => {}
+            }
+        } else {
+            match read_stdin() {
+                ReadResult::Ok(text) => { prompt = trim("" + text); }
+                ReadResult::Err(_) => {}
+            }
         }
     }
     if len(prompt) == 0 {
@@ -269,7 +277,6 @@ fn main() {
     var spans: Vec[TraceSpan] = Vec[];
     var bus = event_bus_new();
     let _ev_start = event_bus_emit(&mut bus, "agent.start", "");
-    let chat = parse_bool_or(env_or("AE_CHAT", "0"), false);
 
     while true {
         let _user_seq = agent_session_append_user(&mut session, prompt);
