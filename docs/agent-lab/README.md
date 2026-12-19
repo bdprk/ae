@@ -279,7 +279,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
 
-`examples/agent_cli/` 是完整版起点：13 个标准/记忆/计划/技能/TODO/git 工具、审批门控、检查点与 `undo`、会话恢复与上下文回放、消息裁剪、重试、MCP 工具发现、trace/event JSONL 与成本统计。它在 `scripts/agent_lab_check.py` 中被逐项验证，并证明可以用 `ae build -o <name> --release` 构建成独立可执行文件。
+`examples/agent_cli/` 是完整版起点：13 个标准/记忆/计划/技能/TODO/git 工具、审批门控（含 stdin 交互询问）、检查点与 `undo`、会话恢复与上下文回放、消息裁剪、重试、MCP 工具发现、`AE_BIN` 的 `check` 工具、`AE_OUTLINE` 的 `outline` 工具、`AE_CHAT` 多任务模式（`/status`、`/compact`、`/approve`）、trace/event JSONL 与成本统计。它在 `scripts/agent_lab_check.py` 中被逐项验证，并证明可以用 `ae build -o <name> --release` 构建成独立可执行文件。
 
 运行完整 CLI：
 
