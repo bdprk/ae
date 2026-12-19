@@ -1,0 +1,128 @@
+// std/std/agent_skill_registry.ae
+// Disk-backed skill discovery for Coding Agents. Scans a skills root for
+// `SKILL.md` files, parses each through `agent_skills.ae`, keeps the first
+// document per skill name and renders prompt-ready descriptions or bodies.
+
+use "./agent_skills.ae";
+use "./fs.ae";
+
+pub struct SkillRegistry {
+    skills: Vec[SkillDoc],
+    error: string,
+}
+
+fn skill_copy(doc: &SkillDoc) -> SkillDoc {
+    return SkillDoc {
+        ok: doc.ok,
+        name: slice(doc.name, 0, len(doc.name)),
+        description: slice(doc.description, 0, len(doc.description)),
+        body: slice(doc.body, 0, len(doc.body)),
+    };
+}
+
+/// An empty skill registry.
+#[stable]
+pub fn skill_registry_new() -> SkillRegistry {
+    return SkillRegistry { skills: vec[], error: "" };
+}
+
+/// Index of a skill by exact name, or `-1`.
+#[stable]
+pub fn skill_registry_find(registry: &SkillRegistry, name: &string) -> i64 {
+    var i = 0;
+    while i < len(registry.skills) {
+        if registry.skills[i].name == name { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Recursively load `SKILL.md` files under `root`, keeping the first document
+/// per name in sorted path order. Unreadable or malformed files are skipped.
+#[stable]
+pub fn skill_registry_load(root: &string) -> SkillRegistry {
+    var registry = skill_registry_new();
+    let files = walk_files(root, 6);
+    var i = 0;
+    while i < len(files) {
+        if ends_with(files[i], "SKILL.md") {
+            match read_text(files[i]) {
+                ReadResult::Ok(text) => {
+                    let doc = skill_parse_markdown(text);
+                    if doc.ok && skill_registry_find(&registry, doc.name) < 0 {
+                        push(registry.skills, skill_copy(&doc));
+                    }
+                }
+                ReadResult::Err(_) => {}
+            }
+        }
+        i = i + 1;
+    }
+    return registry;
+}
+
+/// Number of loaded skills.
+#[stable]
+pub fn skill_registry_count(registry: &SkillRegistry) -> i64 {
+    return len(registry.skills);
+}
+
+/// Loaded skill names in discovery order.
+#[stable]
+pub fn skill_registry_names(registry: &SkillRegistry) -> Vec[string] {
+    var names: Vec[string] = vec[];
+    var i = 0;
+    while i < len(registry.skills) {
+        push(names, slice(registry.skills[i].name, 0, len(registry.skills[i].name)));
+        i = i + 1;
+    }
+    return names;
+}
+
+/// Copy one skill by name; `ok` is false when the name is absent.
+#[stable]
+pub fn skill_registry_get(registry: &SkillRegistry, name: &string) -> SkillDoc {
+    let index = skill_registry_find(registry, name);
+    if index < 0 {
+        return SkillDoc { ok: false, name: "", description: "", body: "" };
+    }
+    return skill_copy(&registry.skills[index]);
+}
+
+/// Skills whose name, description or body contains `query`. An empty query
+/// returns every skill.
+#[stable]
+pub fn skill_registry_select(registry: &SkillRegistry, query: &string) -> Vec[SkillDoc] {
+    var out: Vec[SkillDoc] = vec[];
+    var i = 0;
+    while i < len(registry.skills) {
+        if len(query) == 0 || contains(registry.skills[i].name, query)
+            || contains(registry.skills[i].description, query)
+            || contains(registry.skills[i].body, query) {
+            push(out, skill_copy(&registry.skills[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Render the skill list as a prompt-ready `Skills:` block, keeping whole
+/// lines and staying within `max_chars` bytes.
+#[stable]
+pub fn skill_registry_prompt(registry: &SkillRegistry, max_chars: i64) -> string {
+    if max_chars <= 0 || len(registry.skills) == 0 { return ""; }
+    var out = "Skills:\n";
+    var i = 0;
+    while i < len(registry.skills) {
+        let name = slice(registry.skills[i].name, 0, len(registry.skills[i].name));
+        let description = slice(registry.skills[i].description, 0, len(registry.skills[i].description));
+        var line = "- " + name;
+        if len(description) > 0 { line += ": " + description; }
+        line += "\n";
+        if len(out) + len(line) > max_chars { break; }
+        out += line;
+        i = i + 1;
+    }
+    if out == "Skills:\n" { return ""; }
+    return out;
+}

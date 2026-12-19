@@ -1,0 +1,70 @@
+use "std/std/agent_skill_registry.ae";
+use "std/std/fs.ae";
+
+fn write_ok(path: &string, text: &string) -> bool {
+    match write_text(path, text) {
+        WriteResult::Ok(_) => { return true; }
+        WriteResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn main() {
+    let root = ".ae-skill-registry-" + to_string(now_ms());
+    let alpha_dir = child(root, "alpha");
+    let beta_dir = child(root, "beta");
+    let broken_dir = child(root, "broken");
+    let dup_dir = child(root, "dup");
+    let _m0 = mkdir(root);
+    let _m1 = mkdir(alpha_dir);
+    let _m2 = mkdir(beta_dir);
+    let _m3 = mkdir(broken_dir);
+    let _m4 = mkdir(dup_dir);
+
+    let alpha_file = child(alpha_dir, "SKILL.md");
+    let beta_file = child(beta_dir, "SKILL.md");
+    let broken_file = child(broken_dir, "SKILL.md");
+    let dup_file = child(dup_dir, "SKILL.md");
+    let notes_file = child(root, "notes.md");
+    print(write_ok(alpha_file, "---\nname: alpha\ndescription: Code review checklist\n---\nCheck invariants."));
+    print(write_ok(beta_file, "---\nname: beta\ndescription: Test runner\n---\nRun tests."));
+    print(write_ok(broken_file, "not frontmatter"));
+    print(write_ok(dup_file, "---\nname: alpha\ndescription: Duplicate\n---\nDuplicate body."));
+    print(write_ok(notes_file, "plain notes"));
+
+    let registry = skill_registry_load(root);
+    print(skill_registry_count(&registry) == 2);
+    let names = skill_registry_names(&registry);
+    print(names[0] == "alpha");
+    print(names[1] == "beta");
+    print(skill_registry_find(&registry, "alpha") == 0);
+    print(skill_registry_find(&registry, "missing") == -1);
+    let alpha = skill_registry_get(&registry, "alpha");
+    print(alpha.ok);
+    print(alpha.description == "Code review checklist");
+    print(contains(alpha.body, "Check invariants"));
+    print(!skill_registry_get(&registry, "missing").ok);
+
+    let review = skill_registry_select(&registry, "review");
+    print(len(review) == 1 && review[0].name == "alpha");
+    let run = skill_registry_select(&registry, "run");
+    print(len(run) == 1 && run[0].name == "beta");
+    print(len(skill_registry_select(&registry, "")) == 2);
+
+    let prompt = skill_registry_prompt(&registry, 200);
+    print(contains(prompt, "- alpha: Code review checklist"));
+    print(contains(prompt, "- beta: Test runner"));
+    print(skill_registry_prompt(&registry, 5) == "");
+
+    let _c1 = remove(alpha_file);
+    let _c2 = remove(beta_file);
+    let _c3 = remove(broken_file);
+    let _c4 = remove(dup_file);
+    let _c5 = remove(notes_file);
+    let _d1 = rmdir(alpha_dir);
+    let _d2 = rmdir(beta_dir);
+    let _d3 = rmdir(broken_dir);
+    let _d4 = rmdir(dup_dir);
+    let _d5 = rmdir(root);
+    print("AGENT_SKILL_REGISTRY_OK");
+}
