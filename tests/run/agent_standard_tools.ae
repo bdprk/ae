@@ -55,6 +55,9 @@ fn main() {
     let cwd_out = agent_registry_call(&writing, "bash", "{\"command\":\"" + pwd_command + "\"}");
     print(agent_tool_output_ok_flag(&cwd_out));
     print(contains(agent_tool_output_text(&cwd_out), ".ae-standard-tools-"));
+    let blocked = agent_registry_call(&writing, "bash", "{\"command\":\"rm -rf /\"}");
+    print(!agent_tool_output_ok_flag(&blocked));
+    print(contains(agent_tool_output_text(&blocked), "destructive"));
 
     let checked = agent_registry_call_checked(&writing, "read", "{}");
     print(!agent_tool_output_ok_flag(&checked));
