@@ -666,6 +666,52 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    responses_tool = [
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"Hel"}\n\n',
+        'event: response.output_item.added\ndata: {"type":"response.output_item.added","output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_2","name":"read","arguments":""}}\n\n',
+        'event: response.function_call_arguments.delta\ndata: {"type":"response.function_call_arguments.delta","item_id":"fc_1","delta":"{\\"path\\":\\"note.txt\\"}"}\n\n',
+        'event: response.function_call_arguments.done\ndata: {"type":"response.function_call_arguments.done","item_id":"fc_1","arguments":"{\\"path\\":\\"note.txt\\"}"}\n\n',
+        'event: response.completed\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":10,"output_tokens":2}}}\n\n',
+    ]
+    responses_text = [
+        'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"responses answer"}\n\n',
+        'event: response.completed\ndata: {"type":"response.completed","response":{"usage":{"input_tokens":20,"output_tokens":3}}}\n\n',
+    ]
+    server, port = start_raw_sse([responses_tool, responses_text])
+    try:
+        responses_run = subprocess.run(
+            [ae, "run", "--", "read note.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "responses-test",
+                "AE_PROVIDER": "openai-responses",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("TOOL read -> cli body" in responses_run.stdout, "agent_cli -> responses tool call", failures)
+        check("responses answer" in responses_run.stdout, "agent_cli -> responses text", failures)
+        check("AGENT_DONE" in responses_run.stdout, "agent_cli -> responses completes", failures)
+        check(
+            bool(RawSseHandler.requests)
+            and '"type":"function"' in RawSseHandler.requests[0]
+            and '"function":{' not in RawSseHandler.requests[0],
+            "agent_cli -> responses tool schema shape",
+            failures,
+        )
+        if "AGENT_DONE" not in responses_run.stdout:
+            print(responses_run.stdout[-2000:])
+            print(responses_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
