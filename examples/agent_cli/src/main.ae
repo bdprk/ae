@@ -31,6 +31,8 @@ use "std/std/agent_trace.ae";
 use "std/std/agent_events.ae";
 use "std/std/mcp.ae";
 use "std/std/mcp_stdio_agent.ae";
+use "std/std/mcp_http.ae";
+use "std/std/mcp_agent_client.ae";
 use "std/std/mcp_tool_adapter.ae";
 use "std/std/sync/cancel.ae";
 
@@ -168,6 +170,41 @@ fn main() {
         }
         let _mcp_closed = mcp_stdio_agent_close(&mut transport, &mut mcp_agent);
         print("AGENT_MCP_TOOLS=" + to_string(mcp_added));
+    }
+
+    let mcp_url = env_or("AE_MCP_URL", "");
+    var mcp_http_added = 0;
+    if len(mcp_url) > 0 {
+        let mcp_auth = env_or("AE_MCP_AUTH", "");
+        let mcp_host = url_host(mcp_url);
+        var mcp_port = url_port(mcp_url);
+        let mcp_secure = url_is_https(mcp_url);
+        if mcp_port == 0 {
+            if mcp_secure { mcp_port = 443; } else { mcp_port = 80; }
+        }
+        var mcp_target = url_path(mcp_url);
+        if len(mcp_target) == 0 || mcp_target == "/" { mcp_target = "/mcp"; }
+        let mcp_timeout = agent_cli_int("AE_MCP_TIMEOUT_MS", 30000);
+        let mcp_token = cancel_new();
+        var mcp_http = mcp_http_new(mcp_host, mcp_port, mcp_secure, mcp_target, mcp_auth);
+        var mcp_client = mcp_agent_client_new();
+        if mcp_agent_initialize(&mut mcp_http, &mut mcp_client, "ae-agent-cli", "0.1", mcp_token, mcp_timeout) {
+            let discovered = mcp_agent_refresh_tools(&mut mcp_http, &mut mcp_client, mcp_token, mcp_timeout);
+            if discovered > 0 {
+                let http_tools = mcp_agent_tools(&mcp_client);
+                mcp_http_added = mcp_http_tools_register(&mut registry, mcp_host, mcp_port, mcp_secure, mcp_target, mcp_auth, &http_tools, mcp_timeout);
+                var http_index = 0;
+                while http_index < len(http_tools) {
+                    push(mcp_tool_names, slice(http_tools[http_index].name, 0, len(http_tools[http_index].name)));
+                    http_index = http_index + 1;
+                }
+            } else {
+                print("AGENT_MCP_HTTP_ERROR " + mcp_agent_error(&mcp_client));
+            }
+        } else {
+            print("AGENT_MCP_HTTP_ERROR " + mcp_agent_error(&mcp_client));
+        }
+        print("AGENT_MCP_HTTP_TOOLS=" + to_string(mcp_http_added));
     }
 
     let check_binary = env_or("AE_BIN", "");

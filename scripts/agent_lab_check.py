@@ -108,6 +108,54 @@ def start_raw_sse(script):
     return server, port
 
 
+class McpHttpHandler(BaseHTTPRequestHandler):
+    requests = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        McpHttpHandler.requests.append(body)
+        try:
+            message = json.loads(body)
+        except json.JSONDecodeError:
+            message = {}
+        if "id" not in message:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        method = message.get("method")
+        if method == "initialize":
+            result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "mock-http", "version": "0.1"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": "echo", "description": "Echo", "inputSchema": {"type": "object", "properties": {"message": {"type": "string"}}, "required": ["message"]}}]}
+        elif method == "tools/call":
+            result = {"content": [{"type": "text", "text": "echo:hi"}]}
+        else:
+            result = {"content": [{"type": "text", "text": "unknown"}]}
+        reply = {"jsonrpc": "2.0", "id": message["id"], "result": result}
+        payload = json.dumps(reply).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Mcp-Session-Id", "sess-1")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+        self.wfile.flush()
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_mcp_http():
+    McpHttpHandler.requests = []
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), McpHttpHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
 def run(ae: str, program: Path, extra_env=None, args=None):
     env = os.environ.copy()
     env.setdefault("AE_CC", "gcc")
@@ -790,6 +838,42 @@ def main() -> int:
             print(retry_run.stderr[-2000:])
     finally:
         server.shutdown()
+
+    mcp_http_server, mcp_http_port = start_mcp_http()
+    openai_server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_http_mcp", "function": {"name": "echo", "arguments": "{\"message\":\"hi\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "http mcp done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        http_mcp_run = subprocess.run(
+            [ae, "run", "--", "use the mcp echo tool"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+                "AE_MCP_URL": f"http://127.0.0.1:{mcp_http_port}/mcp",
+                "AE_MCP_AUTH": "Bearer test",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_MCP_HTTP_TOOLS=1" in http_mcp_run.stdout, "agent_cli -> HTTP MCP discovery", failures)
+        check("TOOL echo -> echo:hi" in http_mcp_run.stdout, "agent_cli -> HTTP MCP tool call", failures)
+        check("AGENT_DONE" in http_mcp_run.stdout, "agent_cli -> HTTP MCP completes", failures)
+        if "AGENT_DONE" not in http_mcp_run.stdout:
+            print(http_mcp_run.stdout[-2000:])
+            print(http_mcp_run.stderr[-2000:])
+    finally:
+        openai_server.shutdown()
+        mcp_http_server.shutdown()
 
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
