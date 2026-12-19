@@ -93,6 +93,7 @@ ae run tests/run/<name>.ae
 | `agent_markdown.ae` | 代码块提取 |
 | `agent_outline.ae` | 源码符号大纲 |
 | `agent_chunker.ae` | 大文件重叠切片 |
+| `agent_context_pack.ae` | 搜索命中扩展为有界上下文片段 |
 | `agent_diff_apply.ae` | 行范围替换与插入 |
 | `agent_diff_apply_unified.ae` | 多 hunk 统一 diff 应用与上下文校验 |
 | `agent_workspace.ae` | 文件指纹与并发一致性 |
