@@ -313,11 +313,11 @@ By combining `for name in names` with these functions, one can write file organi
 
 `sort(v)` and `reverse(v)` reorder mutable vectors **in-place**: `i64` vectors are sorted in ascending numerical order, and `vec[string]` in byte-order (consistent with `keys()` and directory listings, ensuring output is identical across platforms). `vec[f64]` sorts by the total order above (numbers ascending, NaN last, -0.0 before +0.0) and reverses like the other element kinds. Empty and single-element vectors are no-ops. `v` must be a `var` variable and cannot be called while it is being borrowed (e.g., inside a `for x in v` loop); to reverse, use `sort(v); reverse(v);`.
 
-`now_s()` / `now_ms()` return the seconds/milliseconds since the Unix epoch (`i64`). `now_s()` uses the same units as the mtime in `try_file_info`, allowing direct subtraction to calculate "how long ago."
+`now_s()` / `now_ms()` return the seconds/milliseconds since the Unix epoch (`i64`). `now_s()` uses the same units as the mtime in `try_file_info`, allowing direct subtraction to calculate "how long ago." `sleep_ms(ms)` blocks the current thread for `ms` milliseconds (a non-positive value returns immediately) and returns the slept duration as `i64`.
 
 `env(name) -> ReadResult`: Returns `Ok(value)` if it exists, `Err("variable not set")` if it does not, and `Ok("")` if it **exists but is empty**—"empty" and "non-existent" are two different things; conflating them would cause `PATH=""` to silently become "no PATH." Empty names return `Err("variable name is empty")`. Environment variables are read-only: there is no `set_env`, nor is there an iterator.
 
-`try_append_file(path, text) -> WriteResult` writes in append mode and returns the number of bytes; `try_write_file` still performs a full overwrite. Each call opens and closes the file; when writing many small lines, they should be concatenated into a single string and written at once. `sort`/`reverse`/`now_ms`/`now_s`/`env`/`try_append_file`/`set_cwd` are reserved names.
+`try_append_file(path, text) -> WriteResult` writes in append mode and returns the number of bytes; `try_write_file` still performs a full overwrite. Each call opens and closes the file; when writing many small lines, they should be concatenated into a single string and written at once. `sort`/`reverse`/`now_ms`/`now_s`/`sleep_ms`/`env`/`try_append_file`/`set_cwd` are reserved names.
 
 ## Standard Input and Working Directory
 
