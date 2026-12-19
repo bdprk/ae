@@ -1,0 +1,33 @@
+use "std/std/env_bool.ae";
+
+fn true_for(text: &string) -> bool {
+    match parse_bool(text) {
+        BoolResult::Ok(value) => { return value; }
+        BoolResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn false_for(text: &string) -> bool {
+    match parse_bool(text) {
+        BoolResult::Ok(value) => { return !value; }
+        BoolResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn main() {
+    print(true_for("TrUe"));
+    print(false_for("  FaLsE "));
+    print(true_for("YES"));
+    print(false_for("oFf"));
+    print(true_for("1"));
+    print(false_for("0"));
+    match parse_bool("maybe") {
+        BoolResult::Ok(_) => { print(false); }
+        BoolResult::Err(reason) => { print(reason == "invalid boolean"); }
+    }
+    print(parse_bool_or("maybe", true));
+    print(parse_bool_or("YES", false));
+    print("ENV_BOOL_PARSE_OK");
+}

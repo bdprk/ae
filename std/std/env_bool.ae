@@ -1,14 +1,30 @@
 // std/std/env_bool.ae
 // Pure boolean config parser supporting true/false, 1/0, yes/no, on/off.
 
-/// Parse common config boolean spellings.
+fn env_bool_lower(text: &string) -> string {
+    let raw = bytes(text);
+    var out = "";
+    var i = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += to_string((b + 32) as u32 as char);
+        } else {
+            out += to_string(slice(text, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Parse common config boolean spellings (case-insensitive, trimmed).
 #[stable]
 pub fn parse_bool(text: &string) -> BoolResult {
-    let s = to_string(trim(text));
-    if s == "true" || s == "TRUE" || s == "True" || s == "1" || s == "yes" || s == "YES" || s == "on" || s == "ON" {
+    let s = env_bool_lower(trim(text));
+    if s == "true" || s == "1" || s == "yes" || s == "on" {
         return BoolResult::Ok(true);
     }
-    if s == "false" || s == "FALSE" || s == "False" || s == "0" || s == "no" || s == "NO" || s == "off" || s == "OFF" {
+    if s == "false" || s == "0" || s == "no" || s == "off" {
         return BoolResult::Ok(false);
     }
     return BoolResult::Err("invalid boolean");
