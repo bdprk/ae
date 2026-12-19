@@ -111,6 +111,7 @@ ae run tests/run/<name>.ae
 | `agent_markdown.ae` | 代码块提取 |
 | `agent_outline.ae` | 源码符号大纲 |
 | `agent_outline_tool.ae` | `outline` AgentTool：声明列表与输出上限 |
+| `agent_tui_prompt.ae` | raw-mode 行编辑：submit/cancel/edit 与 `> ` 渲染 |
 | `agent_chunker.ae` | 大文件重叠切片 |
 | `agent_context_pack.ae` | 搜索命中扩展为有界上下文片段 |
 | `agent_diff_apply.ae` | 行范围替换与插入 |
