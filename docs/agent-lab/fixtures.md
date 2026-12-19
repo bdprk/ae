@@ -110,6 +110,7 @@ ae run tests/run/<name>.ae
 | `agent_output.ae` | 大工具输出落盘、预览与字节统计 |
 | `agent_markdown.ae` | 代码块提取 |
 | `agent_outline.ae` | 源码符号大纲 |
+| `agent_outline_tool.ae` | `outline` AgentTool：声明列表与输出上限 |
 | `agent_chunker.ae` | 大文件重叠切片 |
 | `agent_context_pack.ae` | 搜索命中扩展为有界上下文片段 |
 | `agent_diff_apply.ae` | 行范围替换与插入 |
@@ -122,7 +123,8 @@ ae run tests/run/<name>.ae
 | `agent_diagnostics.ae` | 编译器诊断解析 |
 | `agent_diagnostics_json.ae` | `ae check --json` 结构化诊断与错误码查询 |
 | `agent_git.ae` | `git status --porcelain` 解析 |
-| `agent_git_tool.ae` | git status/diff/log 只读工具 |
+| `agent_git_tool.ae` | git status/diff stat/完整 diff/log 只读工具 |
+| `agent_check_tool.ae` | `ae check --json` 作为 AgentTool，返回结构化诊断 |
 | `agent_todo.ae` | TODO/FIXME 扫描 |
 | `agent_todo_tool.ae` | 单文件/整树 TODO 扫描工具 |
 | `agent_env_check.ae` | 环境变量预检 |
