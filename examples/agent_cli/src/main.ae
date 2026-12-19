@@ -304,6 +304,10 @@ fn main() {
         let _tool_ms = trace_finish(&mut tool_span, round_ok, "");
         push(spans, tool_span);
         let _appended = agent_cli_append_round(protocol, &mut messages, &acc, &results);
+        if agent_messages_len(&messages) > agent_cli_int("AE_MAX_MESSAGES", 60) {
+            let kept = agent_messages_trim(&mut messages, agent_cli_int("AE_KEEP_MESSAGES", 40));
+            print("AGENT_CONTEXT_TRIMMED messages=" + to_string(kept));
+        }
         agent_record_turn(&mut state, "round", round_ok, text);
     }
 
