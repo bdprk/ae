@@ -551,6 +551,6 @@ fn main() {
             break;
         }
         if stop_chat || len(next_prompt) == 0 { break; }
-        prompt = slice(next_prompt, 0, len(next_prompt));
+        prompt = next_prompt;
     }
 }
