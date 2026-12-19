@@ -21,7 +21,7 @@ ae run -- "read note.txt and summarize it"
 AE_DRY_RUN=1 ae run
 ```
 
-输出包含 `AGENT_TOOLS=tools=13 ...` 与 `DRY_RUN_OK`。
+输出包含 `AGENT_TOOLS=tools=13 ...` 与 `DRY_RUN_OK`。`ae run -- --help` 在不需要密钥的情况下打印用法与可选工具开关。
 
 ## 环境变量
 
