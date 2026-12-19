@@ -1,0 +1,69 @@
+# ae Agent CLI
+
+一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；不依赖 Python、Node 或任何外部 Agent 框架，`ae build --release` 后是一个独立可执行文件。
+
+## 运行
+
+```sh
+cd examples/agent_cli
+export AE_STD=<repo>/std
+export AE_API_KEY=sk-...
+export AE_BASE_URL=https://api.deepseek.com
+export AE_MODEL=deepseek-chat
+export AE_WORKSPACE=.
+export AE_APPROVE=1
+ae run -- "read note.txt and summarize it"
+```
+
+不设置 `AE_API_KEY` 时不能运行模型；先用 dry run 检查工具与配置：
+
+```sh
+AE_DRY_RUN=1 ae run
+```
+
+输出包含 `AGENT_TOOLS=tools=13 ...` 与 `DRY_RUN_OK`。
+
+## 环境变量
+
+| 变量 | 默认值 | 作用 |
+|---|---|---|
+| `AE_API_KEY` | 空（必填） | Provider API key |
+| `AE_BASE_URL` | `https://api.openai.com` | 端点；可带路径前缀，例如 `https://gateway/v1` |
+| `AE_MODEL` | `gpt-4.1-mini` | 模型名 |
+| `AE_PROVIDER` | `openai-chat` | `openai-chat` / `openai-responses` / `anthropic` / `gemini` |
+| `AE_TARGET` | 空 | 覆盖请求路径（网关需要显式 `/v1/chat/completions` 时使用） |
+| `AE_WORKSPACE` | `.` | 工具的工作区根目录，相对路径按当前目录解析为绝对路径 |
+| `AE_APPROVE` | `0` | `1` 放开 write/edit/patch/bash/undo；`0` 时这些工具返回 `approval required` |
+| `AE_APPROVALS` | `.ae-agent/approvals.json` | 审批规则文件；存在时优先于 `AE_APPROVE` |
+| `AE_STATE_DIR` | `.ae-agent` | 会话、记忆、计划、技能、检查点与审批的默认目录 |
+| `AE_SESSION` | `.ae-agent/session.jsonl` | JSONL 会话文件 |
+| `AE_RESUME` | `0` | `1` 时把上次会话摘要注入新任务 |
+| `AE_MAX_TURNS` | `8` | 模型回合上限 |
+| `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
+| `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
+| `AE_TIMEOUT_MS` | `180000` | 单次流式读取超时 |
+| `AE_MAX_OUTPUT_BYTES` | 12288 | 工具输出截断 |
+| `AE_BASH_TIMEOUT_MS` | 60000 | bash 工具超时 |
+| `AE_CHECKPOINT` | `.ae-agent/checkpoint.jsonl` | write/edit/patch 的检查点；`undo` 工具据此恢复 |
+| `AE_MEMORY` / `AE_PLAN` / `AE_SKILLS` | `.ae-agent/...` | memory / plan / skills 工具的存储位置 |
+| `AE_INPUT_PER_1K_MICRO` | `0` | 输入价格，微 USD/1K tokens |
+| `AE_OUTPUT_PER_1K_MICRO` | `0` | 输出价格，微 USD/1K tokens |
+
+## 工具
+
+`read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。
+
+## 行为
+
+- **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
+- **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
+- **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则。
+- **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要。
+- **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
+- **退出码**：`0` 完成，`1` 运行失败，`2` 参数错误。
+
+## 已知边界
+
+- 没有交互式 TUI；输入来自命令行参数或 stdin。
+- 重试策略尚未接入 `provider_http_flow_*`（失败直接以 `AGENT_FAILED` 结束）。
+- `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；`ask` 在非交互 CLI 中按拒绝处理。
