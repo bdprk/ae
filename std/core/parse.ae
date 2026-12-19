@@ -94,3 +94,27 @@ pub fn parse_float_or(text: &string, fallback: f64) -> f64 {
         FloatResult::Err(_) => { return fallback; }
     }
 }
+
+/// Parse a boolean from canonical (`true`/`false`) or numeric/common textual
+/// forms: `1`/`0`, `yes`/`no`, `on`/`off`; surrounding whitespace is ignored.
+#[stable]
+pub fn parse_bool(text: &string) -> BoolResult {
+    let value = trim(text);
+    if value == "true" || value == "1" || value == "yes" || value == "on" {
+        return BoolResult::Ok(true);
+    }
+    if value == "false" || value == "0" || value == "no" || value == "off" {
+        return BoolResult::Ok(false);
+    }
+    return BoolResult::Err("expected true or false");
+}
+
+/// `parse_bool` with a caller-supplied fallback instead of an error.
+#[stable]
+pub fn parse_bool_or(text: &string, fallback: bool) -> bool {
+    match parse_bool(text) {
+        BoolResult::Ok(value) => { return value; }
+        BoolResult::Err(_) => { return fallback; }
+    }
+    return fallback;
+}

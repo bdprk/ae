@@ -1,0 +1,34 @@
+use "std/core/parse.ae";
+
+fn true_for(text: &string) -> bool {
+    match parse_bool(text) {
+        BoolResult::Ok(value) => { return value; }
+        BoolResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn false_for(text: &string) -> bool {
+    match parse_bool(text) {
+        BoolResult::Ok(value) => { return !value; }
+        BoolResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+fn main() {
+    print(true_for("true"));
+    print(false_for(" false "));
+    print(true_for("1"));
+    print(false_for("0"));
+    print(true_for("yes"));
+    print(false_for("off"));
+    match parse_bool("maybe") {
+        BoolResult::Ok(_) => { print(false); }
+        BoolResult::Err(reason) => { print(reason == "expected true or false"); }
+    }
+    print(parse_bool_or("maybe", true));
+    print(!parse_bool_or("maybe", false));
+    print(parse_bool_or("1", false));
+    print("PARSE_BOOL_OK");
+}
