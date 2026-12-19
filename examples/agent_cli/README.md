@@ -58,13 +58,14 @@ AE_DRY_RUN=1 ae run
 | `AE_MCP_TIMEOUT_MS` | `30000` | MCP 握手与工具调用超时 |
 | `AE_BIN` | 空 | 非空时注册 `check` 工具，用该 ae 可执行文件运行 `ae check --json` 并返回诊断 |
 | `AE_CHECK_TIMEOUT_MS` | `30000` | `check` 工具超时 |
+| `AE_OUTLINE` | `0` | `1` 时注册 `outline` 工具，按行列出 fn/struct/enum/trait/impl 声明 |
 | `AE_MEMORY` / `AE_PLAN` / `AE_SKILLS` | `.ae-agent/...` | memory / plan / skills 工具的存储位置 |
 | `AE_INPUT_PER_1K_MICRO` | `0` | 输入价格，微 USD/1K tokens |
 | `AE_OUTPUT_PER_1K_MICRO` | `0` | 输出价格，微 USD/1K tokens |
 
 ## 工具
 
-`read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个；设置 `AE_BIN` 后额外注册 `check`（第 14 个，运行 `ae check --json` 并返回结构化诊断）。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。
+`read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个；设置 `AE_BIN` 后额外注册 `check`（第 14 个，运行 `ae check --json` 并返回结构化诊断）；`AE_OUTLINE=1` 再注册 `outline`（第 15 个，列出源码声明）。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。
 
 ## 行为
 

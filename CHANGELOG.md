@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_outline_tool.ae` exposes the declaration outline extractor as
+  an `AgentTool` (`outline`): it resolves the path under the workspace policy
+  and returns `symbols=<n>` plus `L<n> [kind] signature` lines. The CLI
+  registers it when `AE_OUTLINE=1`.
 - `std/std/agent_check_tool.ae` wraps `ae check --json` as an `AgentTool`:
   it resolves the path under the workspace policy, runs the compiler with a
   timeout and returns `diagnostics=<n>` plus `path:line:col: code message`
