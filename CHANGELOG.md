@@ -7,7 +7,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ### Added
 - `std/std/agent_tui_prompt.ae` turns a `TuiEditor` into a raw-terminal
   prompt: `tui_prompt_apply`/`tui_prompt_event` classify Enter as submit,
-  Ctrl-C/Esc as cancel and feed every other key to the grapheme-aware editor;
+  Ctrl-C/Ctrl-D/Esc as cancel and feed every other key to the grapheme-aware editor;
   `tui_prompt_render` draws the `> ` row. `examples/agent_cli` uses it for
   `AE_TUI=1` task input.
 - `std/std/agent_outline_tool.ae` exposes the declaration outline extractor as
@@ -55,8 +55,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   message lists via
   `agent_messages_trim`, provider-neutral request building, streaming
   text through `write_stdout`, `Retry-After`-aware reopen/backoff through
-  `sleep_ms`, optional stdio and Streamable HTTP MCP tool discovery, trace/event JSONL logs and
-  token/cost accounting in one CLI.
+  `sleep_ms`, optional stdio and Streamable HTTP MCP tool discovery, trace/event JSONL logs,
+  `AE_CHAT` commands (`/clear`, `/status`, `/compact`, `/approve`) and
+  `AE_TUI` raw-mode input in one CLI.
 - `write_stdout(text)` and `write_stderr(text)` are new builtins: they write
   the text byte for byte without a trailing newline and return the byte count.
   The legacy and pure C backends and the interpreter implement the same
