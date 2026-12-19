@@ -18,7 +18,11 @@ agent_registry_count(registry: &AgentToolRegistry) -> i64
 agent_registry_find(registry: &AgentToolRegistry, name: &string) -> i64
 agent_registry_names(registry: &AgentToolRegistry) -> Vec[string]
 agent_registry_openai_json(registry: &AgentToolRegistry) -> string
+agent_registry_openai_responses_json(registry: &AgentToolRegistry) -> string
+agent_registry_anthropic_json(registry: &AgentToolRegistry) -> string
+agent_registry_gemini_tools_json(registry: &AgentToolRegistry) -> string
 agent_registry_mcp_json(registry: &AgentToolRegistry) -> string
+agent_tool_schemas_for(protocol: ProviderProtocol, registry: &AgentToolRegistry) -> string
 agent_registry_call(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput
 agent_registry_call_checked(registry: &AgentToolRegistry, name: &string, arg: &string) -> AgentToolOutput
 agent_registry_inventory(registry: &AgentToolRegistry) -> string
