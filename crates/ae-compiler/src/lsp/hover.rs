@@ -159,6 +159,7 @@ impl LspServer {
             "print" => Some("fn print(val: any)\nOutputs formatted representation to stdout.".to_owned()),
             "write_stdout" => Some("fn write_stdout(text: string) -> i64\nWrites text to stdout without a trailing newline; returns bytes written.".to_owned()),
             "write_stderr" => Some("fn write_stderr(text: string) -> i64\nWrites text to stderr without a trailing newline; returns bytes written.".to_owned()),
+            "read_stdin_line" => Some("fn read_stdin_line() -> ReadResult\nReads one line without its terminator; EOF is Err(\"end of input\").".to_owned()),
             "len" => Some("fn len(v: any) -> i64\nReturns number of elements in vector or bytes in string.".to_owned()),
             _ => {
                 for line in doc.text.lines() {

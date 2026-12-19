@@ -1213,7 +1213,7 @@ static inline ae_read_result ae_try_read_stdin_value(void) {
     out.text = ae_str_from_parts(buffer, (int64_t)length, true);
     return out;
 }
-static inline ae_read_result ae_try_read_line_value(void) {
+static inline ae_read_result ae_try_read_stdin_line_value(void) {
     ae_read_result out;
     out.status = 0;
     out.error = ae_str_from_parts("", 0, false);

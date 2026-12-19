@@ -16,7 +16,7 @@ pub fn read_all() -> ReadResult {
 /// One line of standard input without the terminator. An empty line is
 /// `Ok("")`; EOF before any byte is `Err("end of input")`.
 pub fn read_one_line() -> ReadResult {
-    return read_line();
+    return read_stdin_line();
 }
 
 /// Write one line: the text followed by a newline, through `print`.

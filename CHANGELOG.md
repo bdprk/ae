@@ -5,7 +5,7 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
-- `read_line() -> ReadResult` is a new builtin: it reads one line without the
+- `read_stdin_line() -> ReadResult` is a new builtin: it reads one line without the
   terminator (`\n` or `\r\n`), returns `Ok("")` for an empty line and
   `Err("end of input")` at EOF, so prompt loops can terminate cleanly. The
   interpreter's `read_stdin` now reads the whole stream like the compiled
