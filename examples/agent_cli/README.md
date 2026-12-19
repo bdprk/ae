@@ -1,6 +1,6 @@
 # ae Agent CLI
 
-一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；不依赖 Python、Node 或任何外部 Agent 框架，`ae build --release` 后是一个独立可执行文件。
+一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；可选通过 stdio MCP 服务器扩展工具。不依赖 Python、Node 或任何外部 Agent 框架，`ae build --release` 后是一个独立可执行文件。
 
 ## 运行
 
@@ -50,6 +50,8 @@ AE_DRY_RUN=1 ae run
 | `AE_CHECKPOINT` | `.ae-agent/checkpoint.jsonl` | write/edit/patch 的检查点；`undo` 工具据此恢复 |
 | `AE_TRACE` | 空 | 非空时把 `provider.turn`/`tools.batch` 时序 JSONL 写到该路径 |
 | `AE_EVENTS` | 空 | 非空时把 `agent.start`/`tool.call`/`agent.done` 事件 JSONL 写到该路径 |
+| `AE_MCP_COMMAND` | 空 | 非空时启动该 stdio 命令，完成 MCP 初始化后把 `tools/list` 工具注册进 registry |
+| `AE_MCP_TIMEOUT_MS` | `30000` | MCP 握手与工具调用超时 |
 | `AE_MEMORY` / `AE_PLAN` / `AE_SKILLS` | `.ae-agent/...` | memory / plan / skills 工具的存储位置 |
 | `AE_INPUT_PER_1K_MICRO` | `0` | 输入价格，微 USD/1K tokens |
 | `AE_OUTPUT_PER_1K_MICRO` | `0` | 输出价格，微 USD/1K tokens |
@@ -62,6 +64,7 @@ AE_DRY_RUN=1 ae run
 
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
+- **MCP 扩展**：设置 `AE_MCP_COMMAND` 后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
