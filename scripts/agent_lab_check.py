@@ -451,6 +451,40 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_ask", "function": {"name": "write", "arguments": "{\"path\":\"interactive.txt\",\"content\":\"approved\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "approved write done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        ask_run = subprocess.run(
+            [ae, "run", "--", "create interactive.txt"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_INTERACTIVE": "1",
+                "AE_MAX_TURNS": "3",
+            },
+            input="y\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("approve write? [y/N]" in ask_run.stdout, "agent_cli -> interactive approval prompt", failures)
+        check("TOOL write -> ok: wrote" in ask_run.stdout, "agent_cli -> interactive approval executes", failures)
+        check((cli / "interactive.txt").is_file() and (cli / "interactive.txt").read_text(encoding="utf-8") == "approved", "agent_cli -> interactive approval on disk", failures)
+        if "TOOL write -> ok: wrote" not in ask_run.stdout:
+            print(ask_run.stdout[-2000:])
+            print(ask_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
