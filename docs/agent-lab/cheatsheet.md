@@ -34,6 +34,16 @@ coding_tool_config_set_limits(config: &mut CodingToolConfig, max_output_bytes: i
 coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry
 ```
 
+## 配置
+
+```ae
+agent_config_default() -> AgentConfig
+agent_config_parse_kv(cfg: &mut AgentConfig, text: &string)
+agent_config_parse_json(cfg: &mut AgentConfig, text: &string)
+agent_config_apply_env(cfg: &mut AgentConfig)
+agent_config_load(cfg: &mut AgentConfig, path: &string) -> bool
+```
+
 ## 策略
 
 ```ae

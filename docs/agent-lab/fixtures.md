@@ -86,6 +86,7 @@ ae run tests/run/<name>.ae
 | `agent_skills.ae` | `SKILL.md` frontmatter 与正文解析 |
 | `agent_skill_registry.ae` | 技能目录扫描、去重、检索与 prompt 渲染 |
 | `agent_config.ae` | 分层配置加载 |
+| `agent_config_json.ae` | JSON/KV 配置加载与 provider/target 字段 |
 | `agent_hooks.ae` | 密钥脱敏与输出裁剪 |
 | `agent_markdown.ae` | 代码块提取 |
 | `agent_outline.ae` | 源码符号大纲 |
