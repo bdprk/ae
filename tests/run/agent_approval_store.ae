@@ -1,0 +1,31 @@
+use "std/std/agent_approval.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    let path = "ae_approval_test.json";
+    let _r0 = remove(path);
+    var eng = approval_new();
+    approval_add_rule(&mut eng, "read", "", "allow");
+    approval_add_rule(&mut eng, "bash", "rm ", "deny");
+    print(approval_evaluate(&eng, "read", "x") == "allow");
+    print(approval_evaluate(&eng, "bash", "rm -rf x") == "deny");
+    print(approval_evaluate(&eng, "write", "x") == "ask");
+
+    let json = approval_to_json(&eng);
+    let doc = json_parse(json);
+    print(doc.ok);
+    print(json_count(&doc, json_member(&doc, doc.root, "rules")) == 2);
+    print(approval_save(path, &eng));
+    let loaded = approval_load(path);
+    print(approval_evaluate(&loaded, "read", "x") == "allow");
+    print(approval_evaluate(&loaded, "bash", "rm x") == "deny");
+    print(approval_evaluate(&loaded, "bash", "cargo test") == "ask");
+
+    var invalid = approval_from_json("not approval");
+    print(approval_evaluate(&invalid, "read", "x") == "ask");
+    let missing = approval_load("ae_approval_missing.json");
+    print(approval_evaluate(&missing, "read", "x") == "ask");
+    let _r1 = remove(path);
+    print("AGENT_APPROVAL_STORE_OK");
+}
