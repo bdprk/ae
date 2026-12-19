@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_standard_tools.ae` provides a ready-made `read`/`write`/
+  `edit`/`grep`/`bash` registry: `coding_tool_registry` applies the hardened
+  workspace path policy, approval flags, output clipping and command timeouts.
 - `std/std/mcp_tool_adapter.ae` registers discovered MCP tools as
   `AgentTool` implementations for both Streamable HTTP and stdio transports;
   each call performs its own initialize handshake and maps `isError` results to
