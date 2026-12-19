@@ -88,6 +88,14 @@ fn agent_cli_append_round(protocol: ProviderProtocol, messages: &mut AgentMessag
     return -1;
 }
 
+fn agent_cli_help() {
+    print("usage: ae run -- \"your task\"");
+    print("  AE_DRY_RUN=1 prints the resolved toolbox and exits");
+    print("  AE_APPROVE=1 allows write/edit/patch/bash/undo; AE_INTERACTIVE=1 prompts per ask");
+    print("  AE_BIN=<ae> adds the check tool; AE_OUTLINE=1 adds the outline tool");
+    print("  AE_MCP_COMMAND=<stdio server> registers its MCP tools");
+}
+
 fn main() {
     var workspace = env_or("AE_WORKSPACE", ".");
     if !is_absolute(workspace) {
@@ -108,6 +116,14 @@ fn main() {
     let protocol = provider_protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
     let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
     let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
+    let early_argv = program_args();
+    if len(early_argv) >= 2 {
+        let early_flag = slice(early_argv[1], 0, len(early_argv[1]));
+        if early_flag == "--help" || early_flag == "-h" {
+            agent_cli_help();
+            return;
+        }
+    }
     var state_dir = env_or("AE_STATE_DIR", "");
     if len(state_dir) == 0 { state_dir = child(workspace, ".ae-agent"); }
     let session_path = env_or("AE_SESSION", child(state_dir, "session.jsonl"));
@@ -198,6 +214,10 @@ fn main() {
     if len(prompt) == 0 {
         print("usage: ae run -- \"your task\"");
         exit(2);
+    }
+    if prompt == "--help" || prompt == "-h" {
+        agent_cli_help();
+        return;
     }
 
     let resume = parse_bool_or(env_or("AE_RESUME", "0"), false);
