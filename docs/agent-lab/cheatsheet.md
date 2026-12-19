@@ -67,6 +67,10 @@ tool_spec_add_param(spec: &mut ToolSpec, name: &string, kind: &string, descripti
 tool_spec_to_schema_json(spec: &ToolSpec) -> string   // 给 AgentTool 用
 tool_spec_to_openai_json(spec: &ToolSpec) -> string
 tool_spec_to_mcp_json(spec: &ToolSpec) -> string
+
+tool_args_validate(schema_json: &string, arguments_json: &string) -> ToolArgsCheck
+tool_args_ok_flag(check: &ToolArgsCheck) -> bool
+tool_args_error(check: &ToolArgsCheck) -> string
 ```
 
 ## 技能

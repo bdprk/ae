@@ -14,6 +14,7 @@ ae run tests/run/<name>.ae
 |---|---|
 | `agent_tool_registry.ae` | 注册、重名拒绝、OpenAI/MCP schema 渲染、派发 |
 | `tool_args.ae` | 参数校验：required、类型、非法 JSON |
+| `tool_args_nested.ae` | 嵌套对象、数组元素与 enum 校验 |
 | `tool_schema.ae` | `ToolSpec` 到 MCP/OpenAI/裸 schema 的三种渲染 |
 | `tool_policy.ae` | 命令与写入路径的安全判定 |
 | `tool_policy_workspace.ae` | 工作区边界：前缀、`..` 段、相对路径与符号链接逃逸 |
