@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_git_tool.ae` exposes read-only git inspection as an
+  `AgentTool` (`status` porcelain, `diff --stat`, `log -n 5 --oneline`).
 - `std/std/provider.ae` adds `provider_protocol_from_name` accepting canonical
   protocol names and `responses`/`anthropic`/`gemini` aliases.
 - `std/std/agent_loop.ae` adds `agent_state_to_json`/`from_json` and atomic
