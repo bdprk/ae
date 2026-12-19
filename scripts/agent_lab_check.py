@@ -311,6 +311,44 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    shutil.copy(ROOT / "tests" / "run" / "mcp_stdio_mock.ps1", cli)
+    shutil.copy(ROOT / "tests" / "run" / "mcp_stdio_mock.sh", cli)
+    mcp_command = "sh mcp_stdio_mock.sh"
+    if os.name == "nt":
+        mcp_command = "powershell -NoProfile -ExecutionPolicy Bypass -File mcp_stdio_mock.ps1"
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_mcp", "function": {"name": "echo", "arguments": "{\"message\":\"hi\"}"}}]}, "finish_reason": "tool_calls"}], "usage": {"prompt_tokens": 10, "completion_tokens": 2}}],
+            [{"choices": [{"delta": {"content": "mcp done"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 20, "completion_tokens": 2}}],
+        ]
+    )
+    try:
+        mcp_run = subprocess.run(
+            [ae, "run", "--", "call the mcp echo tool"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "3",
+                "AE_MCP_COMMAND": mcp_command,
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_MCP_TOOLS=2" in mcp_run.stdout, "agent_cli -> MCP tools discovered", failures)
+        check("TOOL echo -> echo:hi" in mcp_run.stdout, "agent_cli -> MCP tool call", failures)
+        check("AGENT_DONE" in mcp_run.stdout, "agent_cli -> MCP run completes", failures)
+        if "AGENT_DONE" not in mcp_run.stdout or "TOOL echo -> echo:hi" not in mcp_run.stdout:
+            print(mcp_run.stdout[-2000:])
+            print(mcp_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
