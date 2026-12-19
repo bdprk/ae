@@ -1,31 +1,54 @@
 // std/std/agent_memory.ae
 // Persistent cross-session key-value memory store for Coding Agents, backed by
-// append-only JSONL records where the latest write for a key wins.
+// append-only JSONL records where the latest write for a key wins. Deletes are
+// tombstones; `memory_compact` rewrites the file with the active entries only.
 
 use "./jsonl.ae";
+use "./fs_atomic.ae";
 use "../core/json_value.ae";
 
+/// One active memory fact and its last write time in Unix milliseconds.
 pub struct MemoryEntry {
     key: string,
     value: string,
+    updated_ms: i64,
 }
 
-fn mem_escape(text: &string) -> string {
-    var out = "";
-    var i = 0;
-    let n = len(text);
-    while i < n {
-        let ch = slice(text, i, i + 1);
-        if ch == "\"" {
-            out += "\\\"";
-        } else if ch == "\\" {
-            out += "\\\\";
-        } else if ch == "\n" {
-            out += "\\n";
-        } else {
-            out += ch;
-        }
-        i = i + 1;
+fn memory_read_ts(doc: &JsonDoc) -> i64 {
+    let node = json_member(doc, doc.root, "ts");
+    if node < 0 { return 0; }
+    let text = json_number_text(doc, node);
+    if len(text) == 0 { return 0; }
+    match parse_int(text) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn memory_copy_entry(entry: &MemoryEntry) -> MemoryEntry {
+    return MemoryEntry {
+        key: slice(entry.key, 0, len(entry.key)),
+        value: slice(entry.value, 0, len(entry.value)),
+        updated_ms: entry.updated_ms,
+    };
+}
+
+fn memory_is_space(byte: i64) -> bool {
+    return byte == 32 || byte == 9 || byte == 10 || byte == 13;
+}
+
+fn memory_tokens(text: &string) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let raw = bytes(text);
+    var at = 0;
+    let total = len(text);
+    while at < total {
+        while at < total && memory_is_space(raw[at]) { at += 1; }
+        if at >= total { break; }
+        let start = at;
+        while at < total && !memory_is_space(raw[at]) { at += 1; }
+        push(out, slice(text, start, at));
     }
     return out;
 }
@@ -34,39 +57,95 @@ fn mem_escape(text: &string) -> string {
 #[stable]
 pub fn memory_set(path: &string, key: &string, value: &string) -> bool {
     if len(key) == 0 { return false; }
-    let line = "{\"k\":\"" + mem_escape(key) + "\",\"v\":\"" + mem_escape(value) + "\"}";
-    return jsonl_append(path, line);
+    let record = "{\"k\":" + json_quote(key) + ",\"v\":" + json_quote(value)
+    + ",\"ts\":" + to_string(now_ms()) + "}";
+    return jsonl_append(path, record);
 }
 
-/// Load all active memory entries from `path`, deduplicating so the latest write wins.
+/// Append a tombstone for `key`. Returns false when the key is empty or is not
+/// present in the active entry set.
+#[stable]
+pub fn memory_delete(path: &string, key: &string) -> bool {
+    if len(key) == 0 { return false; }
+    let entries = memory_load(path);
+    var found = false;
+    var i = 0;
+    while i < len(entries) {
+        if entries[i].key == key {
+            found = true;
+            break;
+        }
+        i = i + 1;
+    }
+    if !found { return false; }
+    let record = "{\"k\":" + json_quote(key) + ",\"d\":true,\"ts\":" + to_string(now_ms()) + "}";
+    return jsonl_append(path, record);
+}
+
+/// Load all active memory entries from `path`, deduplicating so the latest write
+/// wins and skipping tombstones.
 #[stable]
 pub fn memory_load(path: &string) -> Vec[MemoryEntry] {
     let lines_ok = jsonl_read_valid(path);
-    var out: Vec[MemoryEntry] = vec[];
+    var mem_keys: Vec[string] = vec[];
+    var mem_values: Vec[string] = vec[];
+    var mem_stamps: Vec[i64] = vec[];
+    var mem_alive: Vec[i64] = vec[];
     var i = 0;
     while i < len(lines_ok) {
         let doc = json_parse(lines_ok[i]);
         if doc.ok {
             let k = "" + json_text(&doc, json_member(&doc, doc.root, "k"));
             let v = "" + json_text(&doc, json_member(&doc, doc.root, "v"));
+            var deleted = false;
+            let deleted_node = json_member(&doc, doc.root, "d");
+            if deleted_node >= 0 { deleted = json_boolean(&doc, deleted_node); }
+            let ts = memory_read_ts(&doc);
             if len(k) > 0 {
                 var found = -1;
                 var j = 0;
-                while j < len(out) {
-                    if out[j].key == k {
+                while j < len(mem_keys) {
+                    if mem_keys[j] == k {
                         found = j;
                         break;
                     }
                     j = j + 1;
                 }
                 if found >= 0 {
-                    out[found] = MemoryEntry { key: k, value: v };
+                    mem_stamps[found] = ts;
+                    if deleted {
+                        mem_alive[found] = 0;
+                    } else {
+                        mem_values[found] = v;
+                        mem_alive[found] = 1;
+                    }
                 } else {
-                    push(out, MemoryEntry { key: k, value: v });
+                    push(mem_keys, slice(k, 0, len(k)));
+                    if deleted {
+                        push(mem_values, "");
+                        push(mem_stamps, ts);
+                        push(mem_alive, 0);
+                    } else {
+                        push(mem_values, v);
+                        push(mem_stamps, ts);
+                        push(mem_alive, 1);
+                    }
                 }
             }
         }
         i = i + 1;
+    }
+    var out: Vec[MemoryEntry] = vec[];
+    var n = 0;
+    while n < len(mem_keys) {
+        if mem_alive[n] == 1 {
+            push(out, MemoryEntry {
+                key: slice(mem_keys[n], 0, len(mem_keys[n])),
+                value: slice(mem_values[n], 0, len(mem_values[n])),
+                updated_ms: mem_stamps[n],
+            });
+        }
+        n = n + 1;
     }
     return out;
 }
@@ -85,7 +164,7 @@ pub fn memory_get(path: &string, key: &string) -> string {
     return "";
 }
 
-/// Recall all entries whose key or value contains `query`.
+/// Recall all active entries whose key or value contains `query`.
 #[stable]
 pub fn memory_recall(path: &string, query: &string) -> Vec[MemoryEntry] {
     let entries = memory_load(path);
@@ -93,12 +172,130 @@ pub fn memory_recall(path: &string, query: &string) -> Vec[MemoryEntry] {
     var i = 0;
     while i < len(entries) {
         if len(query) == 0 || contains(entries[i].key, query) || contains(entries[i].value, query) {
-            push(hits, MemoryEntry {
-                key: slice(entries[i].key, 0, len(entries[i].key)),
-                value: slice(entries[i].value, 0, len(entries[i].value)),
-            });
+            push(hits, memory_copy_entry(&entries[i]));
         }
         i = i + 1;
     }
     return hits;
+}
+
+fn memory_score(entry: &MemoryEntry, query: &string, tokens: &Vec[string]) -> i64 {
+    if len(query) == 0 { return 1; }
+    var score = 0;
+    if entry.key == query { score += 100; }
+    if contains(entry.key, query) { score += 10; }
+    if contains(entry.value, query) { score += 5; }
+    var i = 0;
+    while i < len(tokens) {
+        if contains(entry.key, tokens[i]) || contains(entry.value, tokens[i]) {
+            score += 1;
+        }
+        i = i + 1;
+    }
+    return score;
+}
+
+/// Recall up to `limit` entries ranked by relevance: exact key match, key
+/// substring, value substring and whitespace-separated query terms. Ties keep
+/// load order. A non-positive limit yields no entries.
+#[stable]
+pub fn memory_search(path: &string, query: &string, limit: i64) -> Vec[MemoryEntry] {
+    var picked: Vec[MemoryEntry] = vec[];
+    if limit <= 0 { return picked; }
+    let entries = memory_load(path);
+    let tokens = memory_tokens(query);
+    var cand_entries: Vec[MemoryEntry] = vec[];
+    var cand_scores: Vec[i64] = vec[];
+    var i = 0;
+    while i < len(entries) {
+        let score = memory_score(&entries[i], query, &tokens);
+        if score > 0 {
+            push(cand_entries, memory_copy_entry(&entries[i]));
+            push(cand_scores, score);
+        }
+        i = i + 1;
+    }
+    var used: Vec[i64] = vec[];
+    while len(picked) < limit {
+        var best = -1;
+        var best_score = -1;
+        var j = 0;
+        while j < len(cand_entries) {
+            var taken = false;
+            var u = 0;
+            while u < len(used) {
+                if used[u] == j {
+                    taken = true;
+                    break;
+                }
+                u = u + 1;
+            }
+            if !taken && cand_scores[j] > best_score {
+                best = j;
+                best_score = cand_scores[j];
+            }
+            j = j + 1;
+        }
+        if best < 0 { break; }
+        push(used, best);
+        push(picked, memory_copy_entry(&cand_entries[best]));
+    }
+    return picked;
+}
+
+/// Render entries as a prompt-ready `Memory:` block, keeping whole lines and
+/// staying within `max_chars` bytes. Returns `""` when nothing fits.
+#[stable]
+pub fn memory_render(entries: &Vec[MemoryEntry], max_chars: i64) -> string {
+    if max_chars <= 0 || len(entries) == 0 { return ""; }
+    var out = "Memory:\n";
+    var i = 0;
+    while i < len(entries) {
+        let key = slice(entries[i].key, 0, len(entries[i].key));
+        let value = slice(entries[i].value, 0, len(entries[i].value));
+        let line = "- " + key + ": " + value + "\n";
+        if len(out) + len(line) > max_chars { break; }
+        out += line;
+        i = i + 1;
+    }
+    if out == "Memory:\n" { return ""; }
+    return out;
+}
+
+/// Search the store and render the matching entries as a prompt block.
+#[stable]
+pub fn memory_prompt(path: &string, query: &string, limit: i64, max_chars: i64) -> string {
+    let hits = memory_search(path, query, limit);
+    return memory_render(&hits, max_chars);
+}
+
+/// Atomically rewrite `path` with the active entries only, dropping
+/// tombstones and superseded records. A second compaction is byte-identical.
+#[stable]
+pub fn memory_compact(path: &string) -> bool {
+    let entries = memory_load(path);
+    var body = "";
+    var i = 0;
+    while i < len(entries) {
+        let key = slice(entries[i].key, 0, len(entries[i].key));
+        let value = slice(entries[i].value, 0, len(entries[i].value));
+        body += "{\"k\":" + json_quote(key) + ",\"v\":" + json_quote(value)
+        + ",\"ts\":" + to_string(entries[i].updated_ms) + "}\n";
+        i = i + 1;
+    }
+    match write_atomic(path, body) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+/// Atomically replace the store at `path` with an empty file.
+#[stable]
+pub fn memory_clear(path: &string) -> bool {
+    match write_atomic(path, "") {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
 }
