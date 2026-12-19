@@ -250,4 +250,9 @@ mcp_stdio_agent_call(client, agent, name, arguments_json, token, timeout_ms) -> 
 mcp_stdio_agent_openai_tools(agent: &McpStdioAgent) -> string
 mcp_stdio_agent_tool_count(agent: &McpStdioAgent) -> i64
 mcp_stdio_agent_close(client, agent) -> i64
+
+mcp_stdio_tool_new(command: &string, tool: &McpTool, timeout_ms: i64) -> McpStdioTool
+mcp_stdio_tools_register(registry: &mut AgentToolRegistry, command, tools: &Vec[McpTool], timeout_ms) -> i64
+mcp_http_tool_new(host, port, tls, target, authorization, tool: &McpTool, timeout_ms) -> McpHttpTool
+mcp_http_tools_register(registry: &mut AgentToolRegistry, host, port, tls, target, authorization, tools: &Vec[McpTool], timeout_ms) -> i64
 ```

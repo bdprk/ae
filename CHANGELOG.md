@@ -5,6 +5,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/mcp_tool_adapter.ae` registers discovered MCP tools as
+  `AgentTool` implementations for both Streamable HTTP and stdio transports;
+  each call performs its own initialize handshake and maps `isError` results to
+  `error:` strings. `mcp_http_tools_register` and `mcp_stdio_tools_register`
+  populate an `AgentToolRegistry` in one step.
 - `std/std/agent_diagnostics.ae` adds `diag_parse_json` for the `ae check --json`
   array (`file`, `line`, `column`, `message`, `code`) and `diag_has_code`.
   `DiagnosticItem` now carries the stable error code.
