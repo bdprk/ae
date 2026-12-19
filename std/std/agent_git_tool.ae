@@ -1,0 +1,74 @@
+// std/std/agent_git_tool.ae
+// Read-only git inspection exposed as an AgentTool: porcelain status, diff
+// stat and recent one-line log entries rooted at a workspace directory.
+
+use "./agent_git.ae";
+use "./agent_tool_registry.ae";
+use "./proc.ae";
+use "./sync/cancel.ae";
+use "../core/json_value.ae";
+
+pub struct GitTool {
+    root: string,
+}
+
+/// Build a git inspection tool rooted at `root`.
+#[stable]
+pub fn git_tool_new(root: &string) -> GitTool {
+    return GitTool { root: slice(root, 0, len(root)) };
+}
+
+fn git_tool_run(root: &string, git_args: &string) -> ProcOutput {
+    let command = "git -C \"" + root + "\" " + git_args;
+    let token = cancel_new();
+    return proc_run_cancel(command, token, 15000);
+}
+
+fn git_tool_failure(result: &ProcOutput) -> string {
+    var detail = slice(result.stderr, 0, len(result.stderr));
+    if len(detail) == 0 { detail = slice(result.stdout, 0, len(result.stdout)); }
+    if len(detail) == 0 { detail = "git exited " + to_string(result.exit_code); }
+    return "error: " + detail;
+}
+
+impl AgentTool for GitTool {
+    fn agent_tool_name(&self) -> string { return "git"; }
+    fn agent_tool_description(&self) -> string { return "Inspects git status, diff stat and recent commits."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}},\"required\":[\"action\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let action = json_text(&doc, json_member(&doc, doc.root, "action"));
+        if action == "status" {
+            let result = git_tool_run(self.root, "status --porcelain");
+            if result.exit_code != 0 { return git_tool_failure(&result); }
+            let entries = git_parse_status_porcelain(result.stdout);
+            if len(entries) == 0 { return "clean"; }
+            var out = "";
+            var i = 0;
+            while i < len(entries) {
+                if i > 0 { out += "\n"; }
+                out += entries[i].code + " " + entries[i].path;
+                i = i + 1;
+            }
+            return out;
+        }
+        if action == "diff" {
+            let result = git_tool_run(self.root, "diff --stat");
+            if result.exit_code != 0 { return git_tool_failure(&result); }
+            let text = trim(result.stdout);
+            if len(text) == 0 { return "no diff"; }
+            return text;
+        }
+        if action == "log" {
+            let result = git_tool_run(self.root, "log -n 5 --oneline");
+            if result.exit_code != 0 { return git_tool_failure(&result); }
+            let text = trim(result.stdout);
+            if len(text) == 0 { return "no commits"; }
+            return text;
+        }
+        return "error: unknown action";
+    }
+}
