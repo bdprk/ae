@@ -90,6 +90,7 @@ ae run tests/run/<name>.ae
 | `agent_workspace.ae` | 文件指纹与并发一致性 |
 | `agent_checkpoint.ae` | 文件检查点：首次捕获、恢复与丢弃 |
 | `agent_diagnostics.ae` | 编译器诊断解析 |
+| `agent_diagnostics_json.ae` | `ae check --json` 结构化诊断与错误码查询 |
 | `agent_git.ae` | `git status --porcelain` 解析 |
 | `agent_todo.ae` | TODO/FIXME 扫描 |
 | `agent_env_check.ae` | 环境变量预检 |
