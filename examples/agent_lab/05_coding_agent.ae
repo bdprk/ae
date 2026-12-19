@@ -253,7 +253,7 @@ fn main() {
     let _r3 = agent_registry_add(&mut registry, EditTool { root: slice(workspace, 0, len(workspace)), approved: approved } as dyn AgentTool);
     let _r4 = agent_registry_add(&mut registry, GrepTool { root: slice(workspace, 0, len(workspace)) } as dyn AgentTool);
     let _r5 = agent_registry_add(&mut registry, BashTool { approved: approved, timeout_ms: 60000 } as dyn AgentTool);
-    let tools_json = agent_registry_openai_json(&registry);
+    let tools_json = agent_tool_schemas_for(protocol, &registry);
     print("AGENT_TOOLS=" + agent_registry_inventory(&registry));
 
     var session = agent_session_open(session_path, "coding-agent", model, 6000);

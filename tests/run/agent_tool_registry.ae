@@ -74,6 +74,31 @@ fn main() {
     let schema = json_member(&mcp_doc, mcp_first, "inputSchema");
     print(json_text(&mcp_doc, json_member(&mcp_doc, schema, "type")) == "object");
 
+    let anth = agent_registry_anthropic_json(&reg);
+    let anth_doc = json_parse(anth);
+    print(anth_doc.ok);
+    print(json_count(&anth_doc, anth_doc.root) == 2);
+    let anth_first = json_child(&anth_doc, anth_doc.root, 0);
+    print(json_text(&anth_doc, json_member(&anth_doc, anth_first, "name")) == "echo");
+    let anth_schema = json_member(&anth_doc, anth_first, "input_schema");
+    print(json_text(&anth_doc, json_member(&anth_doc, anth_schema, "type")) == "object");
+
+    let responses = agent_registry_openai_responses_json(&reg);
+    let resp_doc = json_parse(responses);
+    print(resp_doc.ok);
+    let resp_first = json_child(&resp_doc, resp_doc.root, 0);
+    print(json_text(&resp_doc, json_member(&resp_doc, resp_first, "type")) == "function");
+    print(json_text(&resp_doc, json_member(&resp_doc, resp_first, "name")) == "echo");
+    print(json_member(&resp_doc, resp_first, "parameters") >= 0);
+
+    let gemini = agent_registry_gemini_tools_json(&reg);
+    let gem_doc = json_parse(gemini);
+    print(gem_doc.ok);
+    print(json_count(&gem_doc, gem_doc.root) == 1);
+    let decls = json_member(&gem_doc, json_child(&gem_doc, gem_doc.root, 0), "functionDeclarations");
+    print(json_count(&gem_doc, decls) == 2);
+    print(json_text(&gem_doc, json_member(&gem_doc, json_child(&gem_doc, decls, 0), "name")) == "echo");
+
     let echoed = agent_registry_call(&reg, "echo", "hi");
     print(agent_tool_output_ok_flag(&echoed));
     print(agent_tool_output_text(&echoed) == "echo:hi");

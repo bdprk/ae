@@ -218,5 +218,14 @@ fn main() {
     let split_items = agent_messages_items(&split_round);
     print(contains(split_items[1], "third"));
 
+    let chat_tools = agent_tool_schemas_for(ProviderProtocol::OpenAiChat, &reg);
+    print(chat_tools == agent_registry_openai_json(&reg));
+    let anth_tools = agent_tool_schemas_for(ProviderProtocol::AnthropicMessages, &reg);
+    print(contains(anth_tools, "\"input_schema\""));
+    let resp_tools = agent_tool_schemas_for(ProviderProtocol::OpenAiResponses, &reg);
+    print(contains(resp_tools, "\"type\":\"function\""));
+    let gem_tools = agent_tool_schemas_for(ProviderProtocol::GeminiGenerateContent, &reg);
+    print(contains(gem_tools, "\"functionDeclarations\""));
+
     print("AGENT_RUNTIME_OK");
 }

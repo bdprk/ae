@@ -9,6 +9,7 @@
 // `provider_http_open_payload`.
 
 use "./provider.ae";
+use "./agent_tool_registry.ae";
 use "../core/json_value.ae";
 
 pub struct AgentToolCall {
@@ -362,6 +363,20 @@ results: &Vec[string]
         i = i + 1;
     }
     return len(acc.calls) + 1;
+}
+
+/// Render the registry's tools in the shape `protocol` expects: OpenAI Chat
+/// functions, OpenAI Responses flat functions, Anthropic `input_schema`
+/// entries or one Gemini `functionDeclarations` array.
+#[stable]
+pub fn agent_tool_schemas_for(protocol: ProviderProtocol, registry: &AgentToolRegistry) -> string {
+    match protocol {
+        ProviderProtocol::OpenAiChat => { return agent_registry_openai_json(registry); }
+        ProviderProtocol::OpenAiResponses => { return agent_registry_openai_responses_json(registry); }
+        ProviderProtocol::AnthropicMessages => { return agent_registry_anthropic_json(registry); }
+        ProviderProtocol::GeminiGenerateContent => { return agent_registry_gemini_tools_json(registry); }
+    }
+    return "[]";
 }
 
 /// Build a protocol-selected streaming request body from an `AgentMessageList`,

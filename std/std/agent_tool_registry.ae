@@ -2,8 +2,9 @@
 // Dynamic Coding Agent tool registry.
 //
 // Tools implement the `AgentTool` trait and are stored as `Vec[dyn AgentTool]`.
-// The registry validates duplicate names, renders OpenAI Function Calling or
-// MCP `tools/list` schema arrays, and dispatches calls to the matching tool.
+// The registry validates duplicate names, renders OpenAI Chat, OpenAI
+// Responses, Anthropic, Gemini and MCP `tools/list` schema arrays, and
+// dispatches calls to the matching tool.
 
 use "./tool_args.ae";
 use "../core/json_value.ae";
@@ -145,6 +146,61 @@ pub fn agent_registry_mcp_json(registry: &AgentToolRegistry) -> string {
         i = i + 1;
     }
     return out + "]";
+}
+
+/// Render every registered tool as an Anthropic Messages `tools[]` array.
+#[stable]
+pub fn agent_registry_anthropic_json(registry: &AgentToolRegistry) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(registry.tools) {
+        if i > 0 { out += ","; }
+        let name = registry.tools[i].agent_tool_name();
+        let description = registry.tools[i].agent_tool_description();
+        let schema = registry.tools[i].agent_tool_schema();
+        out += "{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"input_schema\":" + schema + "}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Render every registered tool as an OpenAI Responses flat `tools[]` array.
+#[stable]
+pub fn agent_registry_openai_responses_json(registry: &AgentToolRegistry) -> string {
+    var out = "[";
+    var i = 0;
+    while i < len(registry.tools) {
+        if i > 0 { out += ","; }
+        let name = registry.tools[i].agent_tool_name();
+        let description = registry.tools[i].agent_tool_description();
+        let schema = registry.tools[i].agent_tool_schema();
+        out += "{\"type\":\"function\",\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"parameters\":" + schema + "}";
+        i = i + 1;
+    }
+    return out + "]";
+}
+
+/// Render every registered tool as a Gemini `tools[]` array with one
+/// `functionDeclarations` entry.
+#[stable]
+pub fn agent_registry_gemini_tools_json(registry: &AgentToolRegistry) -> string {
+    var out = "[{\"functionDeclarations\":[";
+    var i = 0;
+    while i < len(registry.tools) {
+        if i > 0 { out += ","; }
+        let name = registry.tools[i].agent_tool_name();
+        let description = registry.tools[i].agent_tool_description();
+        let schema = registry.tools[i].agent_tool_schema();
+        out += "{\"name\":" + json_quote(name)
+        + ",\"description\":" + json_quote(description)
+        + ",\"parameters\":" + schema + "}";
+        i = i + 1;
+    }
+    return out + "]}]";
 }
 
 /// Dispatch `arg` to the tool named `name`. Unknown tools return a failed

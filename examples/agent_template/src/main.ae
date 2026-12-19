@@ -41,7 +41,7 @@ fn main() {
     if len(prompt) == 0 { print("usage: ae run -- \"your task\""); return; }
 
     var registry = build_registry(workspace, approved);
-    let tools_json = agent_registry_openai_json(&registry);
+    let tools_json = agent_tool_schemas_for(protocol, &registry);
     var session = agent_session_open(session_path, "template", model, 6000);
     let _user = agent_session_append_user(&mut session, prompt);
     var messages = agent_messages_new();
