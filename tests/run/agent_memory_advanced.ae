@@ -1,0 +1,78 @@
+use "std/std/agent_memory.ae";
+use "std/std/fs.ae";
+
+fn read_or_empty(path: &string) -> string {
+    match read_text(path) {
+        ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
+        ReadResult::Err(_) => { return ""; }
+    }
+    return "";
+}
+
+fn main() {
+    let p = "ae_agent_memory_adv_test.jsonl";
+    let _r0 = remove(p);
+
+    print(memory_set(p, "", "x") == false);
+    print(memory_set(p, "raw", "line1\nline2\t\"quoted\" \\ end"));
+    print(memory_set(p, "中文键", "值：你好"));
+    print(memory_get(p, "raw") == "line1\nline2\t\"quoted\" \\ end");
+    print(memory_get(p, "中文键") == "值：你好");
+    let loaded = memory_load(p);
+    print(len(loaded) == 2);
+    print(loaded[0].updated_ms > 0);
+
+    print(memory_set(p, "raw", "second"));
+    print(memory_get(p, "raw") == "second");
+    print(len(memory_load(p)) == 2);
+
+    print(memory_set(p, "temp", "gone"));
+    print(memory_delete(p, "temp"));
+    print(memory_get(p, "temp") == "");
+    print(memory_delete(p, "temp") == false);
+    print(len(memory_load(p)) == 2);
+    print(memory_set(p, "temp", "back"));
+    print(memory_get(p, "temp") == "back");
+
+    print(memory_set(p, "project.name", "agent lab"));
+    print(memory_set(p, "project.lang", "ae"));
+    print(memory_set(p, "note", "remember project"));
+    let top = memory_search(p, "project", 2);
+    print(len(top) == 2);
+    print(top[0].key == "project.name");
+    print(top[1].key == "project.lang");
+    let one = memory_search(p, "project", 1);
+    print(len(one) == 1 && one[0].key == "project.name");
+    let terms = memory_search(p, "agent lab", 5);
+    print(len(terms) == 1 && terms[0].key == "project.name");
+    let exact = memory_search(p, "note", 5);
+    print(len(exact) == 1 && exact[0].key == "note");
+    print(len(memory_search(p, "project", 0)) == 0);
+
+    let rendered = memory_render(&top, 200);
+    print(contains(rendered, "Memory:"));
+    print(contains(rendered, "- project.name: agent lab"));
+    print(memory_render(&top, 5) == "");
+    let prompt = memory_prompt(p, "project", 2, 200);
+    print(contains(prompt, "- project.lang: ae"));
+
+    print(memory_compact(p));
+    let text1 = read_or_empty(p);
+    let after = memory_load(p);
+    print(len(after) == 6);
+    print(len(lines(text1)) == len(after));
+    print(!contains(text1, "line1"));
+    print(!contains(text1, "gone"));
+    print(!contains(text1, "\"d\":true"));
+    print(memory_compact(p));
+    let text2 = read_or_empty(p);
+    print(text1 == text2);
+    print(memory_get(p, "raw") == "second");
+
+    print(memory_clear(p));
+    print(len(memory_load(p)) == 0);
+    print(memory_prompt(p, "", 10, 200) == "");
+
+    let _r1 = remove(p);
+    print("AGENT_MEMORY_ADV_OK");
+}
