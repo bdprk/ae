@@ -100,6 +100,36 @@ class RawSseHandler(BaseHTTPRequestHandler):
         pass
 
 
+class TokenHandler(BaseHTTPRequestHandler):
+    requests = []
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        body = self.rfile.read(length).decode("utf-8", "replace")
+        TokenHandler.requests.append(body)
+        payload = json.dumps(
+            {"access_token": "refreshed-token", "token_type": "Bearer", "expires_in": 3600}
+        ).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+        self.wfile.flush()
+
+    def log_message(self, *_args):
+        pass
+
+
+def start_token_server():
+    TokenHandler.requests = []
+    port = free_port()
+    server = ThreadingHTTPServer(("127.0.0.1", port), TokenHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, port
+
+
 def start_raw_sse(script):
     RawSseHandler.script = script
     RawSseHandler.turn = 0
@@ -472,6 +502,58 @@ def main() -> int:
             print(oauth_run.stderr[-2000:])
     finally:
         server.shutdown()
+
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "oauth refreshed"}}]}],
+        ]
+    )
+    token_server, token_port = start_token_server()
+    try:
+        expiring_store = cli / "oauth-expired.json"
+        expiring_store.write_text(
+            '{"access_token":"expired-token","refresh_token":"refresh-token",'
+            '"token_type":"Bearer","scope":"","expires_in":0,'
+            '"expires_at_ms":1,"error":""}\n',
+            encoding="utf-8",
+        )
+        refresh_run = subprocess.run(
+            [ae, "run", "--", "oauth refresh"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "",
+                "AE_OAUTH_STORE": str(expiring_store),
+                "AE_OAUTH_TOKEN_ENDPOINT": f"http://127.0.0.1:{token_port}/token",
+                "AE_OAUTH_CLIENT_ID": "client",
+                "AE_OAUTH_SCOPE": "",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_OAUTH status=2" in refresh_run.stdout, "agent_cli -> OAuth refresh status", failures)
+        check("oauth refreshed" in refresh_run.stdout, "agent_cli -> OAuth refresh request completed", failures)
+        check(
+            any(header == "Bearer refreshed-token" for header in OpenAIHandler.auth_headers),
+            "agent_cli -> OAuth refreshed bearer header",
+            failures,
+        )
+        check(
+            any("grant_type=refresh_token" in request and "refresh_token=refresh-token" in request for request in TokenHandler.requests),
+            "agent_cli -> OAuth token endpoint request",
+            failures,
+        )
+        if "oauth refreshed" not in refresh_run.stdout:
+            print(refresh_run.stdout[-2000:])
+            print(refresh_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+        token_server.shutdown()
 
     server, port = start_server(
         [
