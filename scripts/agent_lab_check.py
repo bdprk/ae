@@ -106,6 +106,7 @@ def main() -> int:
         ("06_mcp_tools", "LAB06_OK"),
         ("07_retry", "LAB07_OK"),
         ("08_subagents", "LAB08_OK"),
+        ("09_toolbox", "LAB09_OK"),
     ]:
         result = run(ae, ROOT / "examples" / "agent_lab" / f"{name}.ae")
         check(marker in result.stdout, f"{name} -> {marker}", failures)
