@@ -1,15 +1,17 @@
 // std/std/agent_standard_tools.ae
-// Ready-made Coding Agent tools: read, write, edit, grep and bash. Each tool
-// enforces the workspace path policy, approval flag and output budget through
-// `CodingToolConfig`, so an agent package can register a safe baseline in one
-// call.
+// Ready-made Coding Agent tools: read, write, edit, patch, grep, bash and
+// list. Each tool enforces the workspace path policy, approval flag and output
+// budget through `CodingToolConfig`, so an agent package can register a safe
+// baseline in one call.
 
 use "./agent_tool_registry.ae";
 use "./agent_hooks.ae";
 use "./agent_file_tree.ae";
+use "./agent_diff_apply.ae";
 use "./code_search.ae";
 use "./edit_patch.ae";
 use "./fs.ae";
+use "./fs_atomic.ae";
 use "./proc.ae";
 use "./sync/cancel.ae";
 use "./tool_policy.ae";
@@ -263,7 +265,42 @@ impl AgentTool for CodingBashTool {
     }
 }
 
-/// Add the six standard tools to an existing registry. Returns the number of
+struct CodingPatchTool {
+    root: string,
+    approved: bool,
+}
+
+impl AgentTool for CodingPatchTool {
+    fn agent_tool_name(&self) -> string { return "patch"; }
+    fn agent_tool_description(&self) -> string { return "Applies a unified diff to a workspace file after verifying every context line."; }
+    fn agent_tool_schema(&self) -> string {
+        return "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"patch\":{\"type\":\"string\"}},\"required\":[\"path\",\"patch\"]}";
+    }
+    fn agent_tool_call(&self, arg: string) -> string {
+        if !self.approved { return "error: patch requires approval"; }
+        let doc = json_parse(slice(arg, 0, len(arg)));
+        if !doc.ok { return "error: invalid json"; }
+        let raw = standard_tool_arg(&doc, "path");
+        let diff = standard_tool_arg(&doc, "patch");
+        if len(raw) == 0 || len(diff) == 0 { return "error: path and patch are required"; }
+        let resolved = standard_tool_path(self.root, raw);
+        if !resolved.allowed { return "error: " + resolved.reason; }
+        var source = "";
+        match read_text(resolved.path) {
+            ReadResult::Ok(text) => { source = "" + text; }
+            ReadResult::Err(err) => { return "error: " + err; }
+        }
+        let applied = patch_apply_unified(source, diff);
+        if !applied.ok { return "error: " + applied.error; }
+        match write_atomic(resolved.path, applied.content) {
+            StatusResult::Ok => { return "ok: patched " + resolved.path; }
+            StatusResult::Err(err) => { return "error: " + err; }
+        }
+        return "error: patch failed";
+    }
+}
+
+/// Add the seven standard tools to an existing registry. Returns the number of
 /// tools added; duplicate names are skipped by the registry.
 #[stable]
 pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolConfig) -> i64 {
@@ -294,10 +331,14 @@ pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolCon
         root: slice(config.root, 0, len(config.root)),
         max_output_bytes: config.max_output_bytes,
     } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingPatchTool {
+        root: slice(config.root, 0, len(config.root)),
+        approved: config.approved,
+    } as dyn AgentTool) { added = added + 1; }
     return added;
 }
 
-/// Build a registry with the six standard tools.
+/// Build a registry with the seven standard tools.
 #[stable]
 pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
     var registry = agent_registry_new();

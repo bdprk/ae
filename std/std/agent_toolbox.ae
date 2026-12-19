@@ -1,6 +1,6 @@
 // std/std/agent_toolbox.ae
-// One-call complete Coding Agent tool registry: six standard workspace tools
-// plus memory, plan, skills, TODO and read-only git inspection tools.
+// One-call complete Coding Agent tool registry: seven standard workspace
+// tools plus memory, plan, skills, TODO and read-only git inspection tools.
 
 use "./agent_standard_tools.ae";
 use "./agent_tool_registry.ae";

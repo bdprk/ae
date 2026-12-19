@@ -1,5 +1,6 @@
 use "std/std/agent_standard_tools.ae";
 use "std/std/agent_tool_registry.ae";
+use "std/std/tool_schema.ae";
 use "std/std/fs.ae";
 
 fn main() {
@@ -12,9 +13,9 @@ fn main() {
     var cfg = coding_tool_config_new(root, false);
     coding_tool_config_set_limits(&mut cfg, 5, 1000);
     let registry = coding_tool_registry(&cfg);
-    print(agent_registry_count(&registry) == 6);
+    print(agent_registry_count(&registry) == 7);
     let names = agent_registry_names(&registry);
-    print(names[0] == "read" && names[1] == "write" && names[4] == "bash" && names[5] == "list");
+    print(names[0] == "read" && names[1] == "write" && names[4] == "bash" && names[5] == "list" && names[6] == "patch");
 
     let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
     print(agent_tool_output_ok_flag(&read));
@@ -38,6 +39,19 @@ fn main() {
     print(contains(agent_tool_output_text(&after), "HELLO"));
     let range = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\",\"start\":2,\"end\":2}");
     print(agent_tool_output_text(&range) == "second line");
+
+    let diff_text = "--- a/note.txt\n+++ b/note.txt\n@@ -1,2 +1,2 @@\n HELLO\n-second line\n+patched line\n";
+    let patch_arg = "{\"path\":\"note.txt\",\"patch\":" + json_quote(diff_text) + "}";
+    let patched = agent_registry_call(&writing, "patch", patch_arg);
+    print(agent_tool_output_ok_flag(&patched));
+    let patched_read = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
+    print(contains(agent_tool_output_text(&patched_read), "patched line"));
+    let bad_patch = agent_registry_call(&writing, "patch", "{\"path\":\"note.txt\",\"patch\":\"--- a\\n+++ b\\n@@ -1,1 +1,1 @@\\n-MISSING\\n+new\"}");
+    print(!agent_tool_output_ok_flag(&bad_patch));
+    print(contains(agent_tool_output_text(&bad_patch), "mismatch"));
+    let denied_patch = agent_registry_call(&registry, "patch", patch_arg);
+    print(!agent_tool_output_ok_flag(&denied_patch));
+    print(contains(agent_tool_output_text(&denied_patch), "approval"));
 
     let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
     print(agent_tool_output_ok_flag(&grep));
