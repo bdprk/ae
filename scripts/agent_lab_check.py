@@ -875,6 +875,39 @@ def main() -> int:
         openai_server.shutdown()
         mcp_http_server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "tui path answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}],
+        ]
+    )
+    try:
+        tui_run = subprocess.run(
+            [ae, "run"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "1",
+                "AE_CHAT": "1",
+                "AE_TUI": "1",
+            },
+            input="hello\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("tui path answer" in tui_run.stdout, "agent_cli -> TUI prompt answer", failures)
+        check("AGENT_DONE" in tui_run.stdout, "agent_cli -> TUI prompt completes", failures)
+        if "AGENT_DONE" not in tui_run.stdout:
+            print(tui_run.stdout[-2000:])
+            print(tui_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
