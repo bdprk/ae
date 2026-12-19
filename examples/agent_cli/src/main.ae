@@ -101,6 +101,7 @@ fn agent_cli_help() {
     print("  AE_DRY_RUN=1 prints the resolved toolbox and exits");
     print("  AE_API_KEY=<key> sends the provider credential; AE_OAUTH_STORE=<token.json> uses a refreshable token instead");
     print("  AE_OAUTH_TOKEN_ENDPOINT/AE_OAUTH_CLIENT_ID/AE_OAUTH_SCOPE configure OAuth refresh");
+    print("  AE_SYSTEM=<text> overrides the default system prompt");
     print("  AE_APPROVE=1 allows write/edit/patch/bash/undo; AE_INTERACTIVE=1 prompts per ask");
     print("  AE_BIN=<ae> adds the check tool; AE_OUTLINE=1 adds the outline tool");
     print("  AE_MCP_COMMAND=<stdio server> registers its MCP tools");
