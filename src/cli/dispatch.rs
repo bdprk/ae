@@ -386,7 +386,16 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
             None
         }
         "run" if level.is_some() => None,
-        "build" if args.len() >= 4 && args[2] == "-o" => {
+        "build"
+            if args.len() >= 4
+                && args[2] == "-o"
+                && (args.len() == 4
+                    || (args.len() == 5
+                        && matches!(
+                            args[4].to_str(),
+                            Some("--debug" | "--release" | "--shared")
+                        ))) =>
+        {
             Some(PathBuf::from(&args[3]))
         }
         "check" | "emit-c" | "emit-pure-c" | "emit-pure-mir" | "emit-wat" | "emit-tree"
