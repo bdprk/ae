@@ -1,0 +1,62 @@
+use "std/std/mcp.ae";
+use "std/std/mcp_agent_client.ae";
+use "std/std/mcp_stdio_agent.ae";
+use "std/std/mcp_tools.ae";
+use "std/std/sync/cancel.ae";
+
+fn is_windows() -> bool {
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn main() {
+    var command = "sh tests/run/mcp_stdio_mock.sh";
+    if is_windows() {
+        command = "powershell -NoProfile -ExecutionPolicy Bypass -File tests/run/mcp_stdio_mock.ps1";
+    }
+    var client = mcp_start(command);
+    var agent = mcp_stdio_agent_new();
+    let tok = cancel_new();
+
+    print(mcp_stdio_agent_initialize(&mut client, &mut agent, "ae-agent-lab", "1.0", tok, 10000));
+    print(mcp_stdio_agent_initialized(&agent));
+    print(mcp_stdio_agent_protocol_version(&agent) == "2025-06-18");
+
+    print(mcp_stdio_agent_refresh_tools(&mut client, &mut agent, tok, 10000));
+    print(mcp_stdio_agent_tool_count(&agent) == 2);
+    print(mcp_stdio_agent_find_tool(&agent, "echo") == 0);
+    print(mcp_stdio_agent_find_tool(&agent, "missing") == -1);
+    let described = mcp_stdio_agent_tools(&agent);
+    print(described[1].name == "fail");
+
+    let openai = mcp_stdio_agent_openai_tools(&agent);
+    print(contains(openai, "\"name\":\"echo\""));
+    print(contains(openai, "\"required\":[\"message\"]"));
+    let mcp_json = mcp_stdio_agent_mcp_tools(&agent);
+    print(contains(mcp_json, "\"inputSchema\":{\"type\":\"object\""));
+
+    let call = mcp_stdio_agent_call(&mut client, &mut agent, "echo", "{\"message\":\"hi\"}", tok, 10000);
+    print(mcp_tool_call_ok(&call));
+    print(mcp_tool_call_text(&call) == "echo:hi");
+
+    let fail = mcp_stdio_agent_call(&mut client, &mut agent, "fail", "{}", tok, 10000);
+    print(!mcp_tool_call_ok(&fail));
+    print(mcp_tool_call_is_error(&fail));
+    print(mcp_tool_call_text(&fail) == "boom");
+
+    let missing = mcp_stdio_agent_call(&mut client, &mut agent, "missing", "{}", tok, 10000);
+    print(!mcp_tool_call_ok(&missing));
+    print(contains(mcp_tool_call_error(&missing), "unknown tool"));
+    print(mcp_stdio_agent_error(&agent) != "");
+
+    let slow = mcp_stdio_agent_call(&mut client, &mut agent, "slow", "{}", tok, 150);
+    print(!mcp_tool_call_ok(&slow));
+    print(contains(mcp_tool_call_error(&slow), "timed out"));
+
+    print(mcp_stdio_agent_close(&mut client, &mut agent) == 0);
+    print(!mcp_stdio_agent_initialized(&agent));
+    print("MCP_STDIO_AGENT_OK");
+}

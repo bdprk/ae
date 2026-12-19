@@ -1,0 +1,214 @@
+// std/std/mcp_stdio_agent.ae
+// Stateful MCP stdio agent state beside a caller-owned `McpClient` transport.
+//
+// The transport in `mcp.ae` moves newline-delimited JSON-RPC 2.0 messages over
+// a child process. This module tracks the `initialize` handshake, caches the
+// `tools/list` descriptors, renders OpenAI or MCP tool arrays and parses
+// `tools/call` results with cancellation and monotonic deadlines.
+
+use "./mcp.ae";
+use "./mcp_tools.ae";
+use "./json_rpc.ae";
+use "./sync/cancel.ae";
+use "../core/json_value.ae";
+
+pub struct McpStdioAgent {
+    tools: Vec[McpTool],
+    initialized: bool,
+    protocol_version: string,
+    error: string,
+}
+
+/// Create an empty stdio agent state paired with a caller-owned `McpClient`.
+#[stable]
+pub fn mcp_stdio_agent_new() -> McpStdioAgent {
+    return McpStdioAgent {
+        tools: vec[],
+        initialized: false,
+        protocol_version: "",
+        error: "",
+    };
+}
+
+fn mcp_stdio_send_error(client: &mut McpClient) -> string {
+    let message = slice(client.error, 0, len(client.error));
+    return message;
+}
+
+/// Perform the MCP `initialize` handshake and send `notifications/initialized`.
+#[stable]
+pub fn mcp_stdio_agent_initialize(
+client: &mut McpClient,
+agent: &mut McpStdioAgent,
+client_name: &string,
+client_version: &string,
+token: atomic,
+timeout_ms: i64
+) -> bool {
+    agent.error = "";
+    let params = "{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":"
+    + json_quote(client_name) + ",\"version\":" + json_quote(client_version) + "}}";
+    let id = mcp_send(client, "initialize", params);
+    let send_error = mcp_stdio_send_error(client);
+    if len(send_error) > 0 {
+        agent.error = send_error;
+        return false;
+    }
+    let doc = mcp_read_for_cancel(client, id, token, timeout_ms);
+    if !doc.ok {
+        var message = mcp_stdio_send_error(client);
+        if len(message) == 0 { message = "invalid initialize response"; }
+        agent.error = message;
+        return false;
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        let message = jsonrpc_error_message(&doc, doc.root);
+        agent.error = slice(message, 0, len(message));
+        return false;
+    }
+    let result = jsonrpc_result_node(&doc, doc.root);
+    if result < 0 || json_kind(&doc, result) != 5 {
+        agent.error = "initialize response has no result";
+        return false;
+    }
+    agent.protocol_version = json_text(&doc, json_member(&doc, result, "protocolVersion"));
+    let _ack = mcp_notify(client, "notifications/initialized", "");
+    agent.initialized = true;
+    return true;
+}
+
+/// Request and cache `tools/list`. Returns the tool count or `-1` on error.
+#[stable]
+pub fn mcp_stdio_agent_refresh_tools(
+client: &mut McpClient,
+agent: &mut McpStdioAgent,
+token: atomic,
+timeout_ms: i64
+) -> i64 {
+    agent.error = "";
+    let id = mcp_send(client, "tools/list", "{}");
+    let send_error = mcp_stdio_send_error(client);
+    if len(send_error) > 0 {
+        agent.error = send_error;
+        return -1;
+    }
+    let doc = mcp_read_for_cancel(client, id, token, timeout_ms);
+    if !doc.ok {
+        var message = mcp_stdio_send_error(client);
+        if len(message) == 0 { message = "invalid tools/list response"; }
+        agent.error = message;
+        return -1;
+    }
+    if jsonrpc_is_error(&doc, doc.root) {
+        let message = jsonrpc_error_message(&doc, doc.root);
+        agent.error = slice(message, 0, len(message));
+        return -1;
+    }
+    let result = jsonrpc_result_node(&doc, doc.root);
+    if result < 0 || json_member(&doc, result, "tools") < 0 {
+        agent.error = "tools/list response has no tools array";
+        return -1;
+    }
+    let text = json_write(&doc, doc.root);
+    agent.tools = mcp_tools_parse_list(text);
+    return len(agent.tools);
+}
+
+/// Call a remote MCP tool and parse its text content and error flag.
+#[stable]
+pub fn mcp_stdio_agent_call(
+client: &mut McpClient,
+agent: &mut McpStdioAgent,
+name: &string,
+arguments_json: &string,
+token: atomic,
+timeout_ms: i64
+) -> McpToolCallResult {
+    agent.error = "";
+    let params = mcp_tool_call_params(name, arguments_json);
+    let id = mcp_send(client, "tools/call", params);
+    let send_error = mcp_stdio_send_error(client);
+    if len(send_error) > 0 {
+        agent.error = slice(send_error, 0, len(send_error));
+        return mcp_tool_call_error_result(send_error);
+    }
+    let doc = mcp_read_for_cancel(client, id, token, timeout_ms);
+    if !doc.ok {
+        var message = mcp_stdio_send_error(client);
+        if len(message) == 0 { message = "invalid tools/call response"; }
+        agent.error = slice(message, 0, len(message));
+        return mcp_tool_call_error_result(message);
+    }
+    let text = json_write(&doc, doc.root);
+    let result = mcp_tool_call_result(text);
+    if len(result.error) > 0 {
+        agent.error = slice(result.error, 0, len(result.error));
+    }
+    return result;
+}
+
+/// Whether the initialize handshake completed.
+#[stable]
+pub fn mcp_stdio_agent_initialized(agent: &McpStdioAgent) -> bool {
+    return agent.initialized;
+}
+
+/// Protocol version negotiated by the last `initialize` handshake.
+#[stable]
+pub fn mcp_stdio_agent_protocol_version(agent: &McpStdioAgent) -> string {
+    return slice(agent.protocol_version, 0, len(agent.protocol_version));
+}
+
+/// Last client-side protocol or transport error, empty after success.
+#[stable]
+pub fn mcp_stdio_agent_error(agent: &McpStdioAgent) -> string {
+    return slice(agent.error, 0, len(agent.error));
+}
+
+/// Number of cached tools discovered by `mcp_stdio_agent_refresh_tools`.
+#[stable]
+pub fn mcp_stdio_agent_tool_count(agent: &McpStdioAgent) -> i64 {
+    return len(agent.tools);
+}
+
+/// Copy the cached tools in discovery order.
+#[stable]
+pub fn mcp_stdio_agent_tools(agent: &McpStdioAgent) -> Vec[McpTool] {
+    var out: Vec[McpTool] = vec[];
+    var i = 0;
+    while i < len(agent.tools) {
+        push(out, McpTool {
+            name: slice(agent.tools[i].name, 0, len(agent.tools[i].name)),
+            description: slice(agent.tools[i].description, 0, len(agent.tools[i].description)),
+            input_schema: slice(agent.tools[i].input_schema, 0, len(agent.tools[i].input_schema)),
+        });
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Index of a cached tool by name, or `-1`.
+#[stable]
+pub fn mcp_stdio_agent_find_tool(agent: &McpStdioAgent, name: &string) -> i64 {
+    return mcp_tools_find(&agent.tools, name);
+}
+
+/// Cache contents rendered as an OpenAI Chat `tools[]` array.
+#[stable]
+pub fn mcp_stdio_agent_openai_tools(agent: &McpStdioAgent) -> string {
+    return mcp_tools_to_openai(&agent.tools);
+}
+
+/// Cache contents rendered as an MCP `tools[]` array.
+#[stable]
+pub fn mcp_stdio_agent_mcp_tools(agent: &McpStdioAgent) -> string {
+    return mcp_tools_to_mcp(&agent.tools);
+}
+
+/// Terminate the server process group, release the transport and clear state.
+#[stable]
+pub fn mcp_stdio_agent_close(client: &mut McpClient, agent: &mut McpStdioAgent) -> i64 {
+    let status = mcp_terminate(client);
+    agent.initialized = false;
+    return status;
+}

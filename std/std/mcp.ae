@@ -270,8 +270,22 @@ pub fn mcp_client_error(client: &McpClient) -> string {
     return slice(client.error, 0, len(client.error));
 }
 
-/// Ask the server to exit and reap it.
+/// Ask the server to exit and reap it. The child must exit on its own; a
+/// long-lived server waiting for stdin EOF deadlocks here, so use
+/// `mcp_terminate` to release it immediately.
 #[stable]
 pub fn mcp_close(client: &mut McpClient) -> i64 {
     return client.child.finish();
+}
+
+/// Terminate the server process group and release the transport without
+/// waiting for the server to exit on its own.
+#[stable]
+pub fn mcp_terminate(client: &mut McpClient) -> i64 {
+    if client.child.handle != 0 {
+        let _closed = proc_close(client.child.handle);
+        client.child.handle = 0;
+    }
+    client.error = "";
+    return 0;
 }
