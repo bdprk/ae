@@ -37,7 +37,8 @@ AE_DRY_RUN=1 ae run
 | `AE_APPROVALS` | `.ae-agent/approvals.json` | 审批规则文件；存在时优先于 `AE_APPROVE` |
 | `AE_STATE_DIR` | `.ae-agent` | 会话、记忆、计划、技能、检查点与审批的默认目录 |
 | `AE_SESSION` | `.ae-agent/session.jsonl` | JSONL 会话文件 |
-| `AE_RESUME` | `0` | `1` 时把上次会话摘要注入新任务 |
+| `AE_RESUME` | `0` | `1` 时把上次摘要注入新任务，并把会话消息回放到上下文窗口 |
+| `AE_SESSION_KEEP` | `200` | 成功结束时把会话 JSONL 压缩到最近若干条 |
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
@@ -68,7 +69,7 @@ AE_DRY_RUN=1 ae run
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
 - **MCP 扩展**：设置 `AE_MCP_COMMAND` 后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则。
-- **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要。
+- **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **上下文**：`context_window_*` 跟踪预算；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
 - **退出码**：`0` 完成，`1` 运行失败，`2` 参数错误。
