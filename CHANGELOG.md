@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_plan_tool.ae` exposes the persisted plan as an `AgentTool`
+  (`new`/`add`/`status`/`show`/`next`/`progress`/`goal`).
 - `std/std/agent_standard_tools.ae` adds a `list` tool (gitignore-aware
   workspace listing with an entry cap) alongside read/write/edit/grep/bash.
 - `std/std/agent_memory_tool.ae` wraps the memory store as an `AgentTool`

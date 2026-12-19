@@ -269,6 +269,7 @@ plan_to_json(plan: &AgentPlan) -> string
 plan_from_json(text: &string) -> AgentPlan
 plan_save(path: &string, plan: &AgentPlan) -> bool
 plan_load(path: &string) -> AgentPlan
+plan_tool_new(path: &string, -> PlanTool
 
 approval_new() -> ApprovalEngine
 approval_add_rule(eng: &mut ApprovalEngine, tool, prefix, action)   // action: "allow" | "deny"
