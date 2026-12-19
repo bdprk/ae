@@ -241,6 +241,15 @@ def main() -> int:
     )
     check("DRY_RUN_OK" in dry.stdout, "agent_cli -> dry run", failures)
     check("tools=13" in dry.stdout, "agent_cli -> complete toolbox", failures)
+    legacy = subprocess.run(
+        [ae, "run", "--legacy"],
+        cwd=cli,
+        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    check("DRY_RUN_OK" in legacy.stdout, "agent_cli -> legacy dry run", failures)
     if "DRY_RUN_OK" not in dry.stdout:
         print(dry.stdout[-2000:])
         print(dry.stderr[-2000:])
