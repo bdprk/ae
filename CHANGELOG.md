@@ -538,6 +538,13 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- Reassigning an owned string whose declaration initializer is a call or
+  builtin (`var prompt = env_or(..); ...; prompt = next_prompt;`) stays on
+  the resolved body route: the assignment gate admits a bare owned-string
+  source for a target the literal-string marks do not name, and the
+  lowering's assignment type check remains authoritative.
+  `tests/run/string_reassign_from_call.ae` covers function- and
+  builtin-initialized targets.
 - The standard `write` tool writes through `write_atomic` instead of a plain
   truncating write, so a crash mid-write no longer leaves a truncated
   workspace file.

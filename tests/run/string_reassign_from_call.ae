@@ -1,0 +1,22 @@
+fn make_text() -> string {
+    return "from-call";
+}
+
+fn main() {
+    var prompt = make_text();
+    var next_prompt = "next";
+    prompt = next_prompt;
+    print(prompt);
+
+    var trimmed = trim(" padded ");
+    var replacement = "fresh";
+    trimmed = replacement;
+    print(trimmed);
+
+    var first = "first";
+    var second = make_text();
+    first = second;
+    print(first);
+
+    print("STRING_REASSIGN_FROM_CALL_OK");
+}

@@ -250,7 +250,18 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                             return false;
                         }
                         if !resolved.owned_text_bindings.contains(&id) {
-                            return scalar_body_expression(value, resolved, supports_call, supports_field);
+                            // A target the marks do not type as a literal
+                            // string may still be an owned string declared
+                            // from a call (`var prompt = env_or(..)`): a bare
+                            // owned-string value on the right is a move, and
+                            // the lowering's assignment type check answers a
+                            // target of any other type.
+                            return scalar_body_expression(value, resolved, supports_call, supports_field)
+                                || matches!(&value.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(other))
+                                    if other != "self" && resolved.scalar_reads.get(&value.range.start)
+                                        .is_some_and(|other_id| other_id != &id
+                                            && (resolved.owned_text_bindings.contains(other_id)
+                                                || resolved.owned_string_bindings.contains(other_id))));
                         }
                         // Reassigning an owned string: a fresh literal or
                         // another owned string moves in, and the lowering
