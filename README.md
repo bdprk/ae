@@ -90,6 +90,14 @@ contract and its verification commands.
   native TCP stack — request/response parsing with a lower-cased header map,
   Content-Length, chunked and connection-close framing, plus `get`/`post`/`request`
   and a server-side `read_request`/`respond` pair.
+- **Coding agents**: `examples/agent_cli` is a complete runnable coding-agent
+  package — 13-tool workspace toolbox (`read`/`write`/`edit`/`patch`/`grep`/
+  `bash`/`list`/`undo` plus memory/plan/skills/TODO/git), approval rules,
+  reversible edit checkpoints, resumable JSONL sessions, protocol-neutral
+  OpenAI/Anthropic/Gemini streaming, message trimming, retry with
+  `Retry-After`, stdio MCP tool discovery, trace/event logs and token/cost
+  accounting. The agent standard library (`std/std/agent_*.ae`) plus the
+  course in [docs/agent-sdk-guide.md](docs/agent-sdk-guide.md) build the rest.
 - **Other**: JSON path queries, math built-ins (`sqrt`, `abs`, `floor`, `ceil`,
   `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`; `abs`,
   `min`, `max` also take `i64` arguments and return `i64`).
