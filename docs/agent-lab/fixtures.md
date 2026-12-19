@@ -118,6 +118,7 @@ ae run tests/run/<name>.ae
 | `agent_diagnostics.ae` | 编译器诊断解析 |
 | `agent_diagnostics_json.ae` | `ae check --json` 结构化诊断与错误码查询 |
 | `agent_git.ae` | `git status --porcelain` 解析 |
+| `agent_git_tool.ae` | git status/diff/log 只读工具 |
 | `agent_todo.ae` | TODO/FIXME 扫描 |
 | `agent_todo_tool.ae` | 单文件/整树 TODO 扫描工具 |
 | `agent_env_check.ae` | 环境变量预检 |
