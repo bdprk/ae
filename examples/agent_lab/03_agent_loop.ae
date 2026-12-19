@@ -228,5 +228,8 @@ fn main() {
     agent_session_set_status(&mut session, "completed");
     print("SESSION=" + agent_session_summary(&session, 6, 80));
     print("MESSAGES=" + to_string(agent_messages_len(&messages)));
+    let _clean_note = remove(note);
+    let _clean_session = remove(session_path);
+    let _clean_root = rmdir(root);
     print("LAB03_OK");
 }
