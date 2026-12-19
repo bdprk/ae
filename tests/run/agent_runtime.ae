@@ -218,6 +218,23 @@ fn main() {
     let split_items = agent_messages_items(&split_round);
     print(contains(split_items[1], "third"));
 
+    var tool_only = agent_messages_new();
+    agent_messages_push(&mut tool_only, "{\"role\":\"user\",\"content\":\"first\"}");
+    agent_messages_push(&mut tool_only, "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\"}]}");
+    agent_messages_push(&mut tool_only, "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]}");
+    agent_messages_push(&mut tool_only, "{\"role\":\"assistant\",\"content\":\"done\"}");
+    print(agent_messages_trim(&mut tool_only, 2) == 4);
+
+    var tool_then_prompt = agent_messages_new();
+    agent_messages_push(&mut tool_then_prompt, "{\"role\":\"user\",\"content\":\"first\"}");
+    agent_messages_push(&mut tool_then_prompt, "{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\"}]}");
+    agent_messages_push(&mut tool_then_prompt, "{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\"}]}");
+    agent_messages_push(&mut tool_then_prompt, "{\"role\":\"user\",\"content\":\"second\"}");
+    agent_messages_push(&mut tool_then_prompt, "{\"role\":\"assistant\",\"content\":\"done\"}");
+    print(agent_messages_trim(&mut tool_then_prompt, 2) == 3);
+    let prompt_items = agent_messages_items(&tool_then_prompt);
+    print(contains(prompt_items[1], "second"));
+
     let chat_tools = agent_tool_schemas_for(ProviderProtocol::OpenAiChat, &reg);
     print(chat_tools == agent_registry_openai_json(&reg));
     let anth_tools = agent_tool_schemas_for(ProviderProtocol::AnthropicMessages, &reg);

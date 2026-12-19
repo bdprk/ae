@@ -23,8 +23,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   byte-oriented regex engine. The standard `grep` tool accepts
   `{"regex":true}` to select the regex path over literal matching.
 - `std/std/agent_runtime.ae` adds `agent_messages_trim`: keeps the first
-  message plus the most recent messages and moves the cut to the next `user`
-  message so a tool round is never split.
+  message plus the most recent messages and cuts at the last plain user prompt
+  (Anthropic/Gemini tool results are `user` messages and are skipped); when no
+  safe boundary exists the list is left unchanged.
 - `sleep_ms(ms)` is a new builtin: it blocks the current thread for `ms`
   milliseconds (non-positive values return immediately) and returns the slept
   duration as `i64`; the legacy and pure C backends and the interpreter share
