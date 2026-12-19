@@ -92,6 +92,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `code_search.ae` — `.gitignore`-aware repository code grep with `max_hits` cap.
 - `agent_outline.ae` — Source symbol outline extractor (`fn`, `struct`, `enum`, `trait`, `impl`).
 - `agent_chunker.ae` — Line-aware overlapping code chunker for large-file indexing and RAG.
+- `agent_context_pack.ae` — Workspace search hits expanded to bounded context snippets with file/byte limits for prompt assembly (`context_pack_build`).
 - `agent_workspace.ae` — File content fingerprinting for optimistic concurrency checks between `read` and `edit`.
 - `agent_file_tree.ae` — `.gitignore`-aware workspace file listing with depth/entry limits and workspace-relative paths (`file_tree_scan`/`file_tree_render`).
 - `agent_diagnostics.ae` — Compiler diagnostic parser for both the `ae: <path>:<line>:<col>: <message>` text form and the structured `ae check --json` array, with stable error codes.

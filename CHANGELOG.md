@@ -5,6 +5,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_context_pack.ae` adds `context_pack_build`: workspace search
+  hits expanded to bounded context snippets with file and byte limits.
 - `std/std/agent_standard_tools.ae` read tool now accepts optional 1-based
   `start`/`end` line bounds in addition to whole-file reads.
 - `std/std/agent_hooks.ae` expands secret redaction to GitHub `gho_`/`ghu_`/

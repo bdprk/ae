@@ -226,6 +226,12 @@ patch_insert_after_line(source: &string, after_line: i64, addition: &string) -> 
 patch_apply_unified(source: &string, patch: &string) -> PatchResult
 ```
 
+## 上下文包
+
+```ae
+context_pack_build(root: &string, query: &string, max_files: i64, max_chars: i64) -> ContextPack
+```
+
 ## 文件树
 
 ```ae
