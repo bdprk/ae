@@ -62,6 +62,7 @@ impl<'a> Parser<'a> {
                     let value = match actual {
                         Type::Int(_) | Type::Char => Expr::ToString(Box::new(value), line, column),
                         Type::Float(_) => Expr::FloatToString(Box::new(value), line, column),
+                        Type::Bool => Expr::BoolToString(Box::new(value), line, column),
                         // A string view copies into a fresh owned string:
                         // concatenation with an empty literal is the
                         // view-to-owned conversion.

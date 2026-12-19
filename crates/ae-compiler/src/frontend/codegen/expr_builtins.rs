@@ -403,6 +403,13 @@ pub(super) fn try_emit(expr: &Expr, out: &mut String, next: &mut usize, moving: 
             if t.owned { drop_owned_temp(out, &t, ctx); }
             Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
         }
+        Expr::BoolToString(value, line, col) => {
+            let t = emit_expr(value, out, next, false, ctx);
+            let id = *next; *next += 1;
+            out.push_str(&format!("    ae_string t{id} = ae_to_string_bool((int64_t)({}), {line}, {col});\n", t.text));
+            if t.owned { drop_owned_temp(out, &t, ctx); }
+            Emitted { text: format!("t{id}"), ty: Type::String, owned: true, moves: Vec::new(), materialized: true }
+        }
         Expr::StrEq(a, b, negated) => {
             let l = emit_expr(a, out, next, false, ctx);
             let r = emit_expr(b, out, next, false, ctx);

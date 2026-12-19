@@ -7,6 +7,7 @@ pub(in crate::frontend) enum Expr {
     ToF64(Box<Expr>, usize, usize),
     ToI64(Box<Expr>, Type, usize, usize),
     FloatToString(Box<Expr>, usize, usize),
+    BoolToString(Box<Expr>, usize, usize),
     BoolLit(bool),
     StrLit(String, usize, usize),
     Variable(usize, Type, usize, usize),

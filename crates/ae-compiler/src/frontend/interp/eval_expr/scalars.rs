@@ -139,7 +139,7 @@ pub(super) fn eval_scalar_expr(
             Val::Bool(b) => Ok(Val::Bool(!b)),
             _ => Err(Flow::Trap("internal: not operand".to_owned())),
         },
-        Expr::ToString(inner, _, _) | Expr::FloatToString(inner, _, _) => {
+        Expr::ToString(inner, _, _) | Expr::FloatToString(inner, _, _) | Expr::BoolToString(inner, _, _) => {
             let v = eval_expr(env, inner, locals, caller_locals, false)?;
             Ok(Val::Str(format_val(&v)))
         }

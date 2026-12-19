@@ -303,6 +303,7 @@ pub(in crate::frontend) fn walk_expr(expr: &Expr, moved: &mut dyn MoveTracker) -
         | Expr::Lines(a, ..)
         | Expr::Utf8Len(a, ..)
         | Expr::ToString(a, ..)
+        | Expr::BoolToString(a, ..)
         | Expr::FloatToString(a, ..)
         | Expr::ToF64(a, ..)
         | Expr::ParseInt(a, ..)

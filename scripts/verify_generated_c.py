@@ -339,6 +339,8 @@ def run():
         # A datagram receive deadline: the idle receive times out, then the
         # sent datagram arrives inside the next budget.
         ("tests/run/udp_timeout.ae", b"slow: timed out\nping", True),
+        # `to_string(false)` and friends allocate one owned string each.
+        ("tests/run/bool_to_string.ae", b"", True),
         # The string helpers build fresh owned results from borrowed views;
         # every intermediate concatenation, prefix/suffix slice, whitespace
         # split and line indent frees with its owning value.

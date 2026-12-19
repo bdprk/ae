@@ -367,7 +367,7 @@ impl PureMirBuilder<'_> {
                 ("slice", vec![b_op, s_op, e_op])
             }
             Expr::FloatToString(e, ..) => ("float_to_string", vec![self.lower_operand(e)]),
-            Expr::ToString(e, ..) => ("to_string", vec![self.lower_operand(e)]),
+            Expr::ToString(e, ..) | Expr::BoolToString(e, ..) => ("to_string", vec![self.lower_operand(e)]),
             Expr::StrEq(a, b, negated) => {
                 let a_op = self.lower_operand(a);
                 let b_op = self.lower_operand(b);

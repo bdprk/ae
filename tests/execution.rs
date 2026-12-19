@@ -3069,10 +3069,9 @@ fn invalid_prelude_usage_is_rejected() {
         "fn main() { let r = try_read_file(1); print(1); }",
         "fn main() { let r = try_write_file(\"a\", 1); print(1); }",
         "fn main() { let r = parse_int(1); print(1); }",
-        // `to_string` accepts strings and views (slice 113); a container is
-        // still invalid, and a bool stays rejected.
+        // `to_string` accepts strings, views and bools (slice 113); a
+        // container is still invalid.
         "fn main() { print(to_string(vec[])); }",
-        "fn main() { print(to_string(true)); }",
         "fn main() { let r = try_read_file(\"a\", \"b\"); print(1); }",
         "enum ReadResult { A } fn main() { print(1); }",
     ] {
@@ -6250,7 +6249,6 @@ fn float_rejections_keep_conversions_explicit() {
         ("fn main() { let v = vec[1, 2.0]; }", "does not convert implicitly"),
         ("fn main() { print(to_f64(1.0)); }", "expects an i64"),
         ("fn main() { print(to_i64(1)); }", "expects an f64"),
-        ("fn main() { print(to_string(true)); }", "expects an i64, f64"),
         ("fn main() { let x = vec[1]; print(x[0.5]); }", "index"),
         ("fn main() { let x = 1.0; x = 2; }", "cannot assign"),
     ] {

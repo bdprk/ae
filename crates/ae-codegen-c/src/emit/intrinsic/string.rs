@@ -91,6 +91,7 @@ pub(super) fn emit(
                 }
                 Some(TyKind::Int(_)) => format!("ae_str_from_i64((int64_t)({expr}))"),
                 Some(TyKind::Char) => format!("ae_str_from_char({expr})"),
+                Some(TyKind::Bool) => format!("ae_str_from_bool((int64_t)({expr}))"),
                 other => {
                     return Err(CodegenError::UnsupportedFeature {
                         body_name: body.name.clone(),

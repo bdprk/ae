@@ -435,6 +435,7 @@ fn walk_expr(
         | Expr::Lines(a, ..)
         | Expr::Utf8Len(a, ..)
         | Expr::ToString(a, ..)
+        | Expr::BoolToString(a, ..)
         | Expr::FloatToString(a, ..)
         | Expr::ToF64(a, ..)
         | Expr::PluginOpen(a, ..) => walk_expr(a, used, mutated),
