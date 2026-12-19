@@ -98,6 +98,6 @@ pub fn agent_toolbox_registry(config: &AgentToolboxConfig) -> AgentToolRegistry 
     let _plan = agent_registry_add(&mut registry, plan_tool_new(config.plan_path) as dyn AgentTool);
     let _skills = agent_registry_add(&mut registry, skill_tool_new(config.skills_root, config.max_output_bytes) as dyn AgentTool);
     let _todo = agent_registry_add(&mut registry, todo_tool_new(config.workspace, 50) as dyn AgentTool);
-    let _git = agent_registry_add(&mut registry, git_tool_new(config.workspace) as dyn AgentTool);
+    let _git = agent_registry_add(&mut registry, git_tool_new_limited(config.workspace, config.max_output_bytes) as dyn AgentTool);
     return registry;
 }
