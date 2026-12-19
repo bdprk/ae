@@ -1,5 +1,9 @@
 // std/std/agent_plan.ae
-// Structured task/checklist planner for Coding Agents.
+// Structured task/checklist planner for Coding Agents, with JSON persistence.
+
+use "./fs.ae";
+use "./fs_atomic.ae";
+use "../core/json_value.ae";
 
 pub struct PlanStep {
     title: string,
@@ -96,4 +100,68 @@ pub fn plan_render_markdown(plan: &AgentPlan) -> string {
         i = i + 1;
     }
     return out;
+}
+
+/// Serialize a plan as a compact JSON object.
+#[stable]
+pub fn plan_to_json(plan: &AgentPlan) -> string {
+    var out = "{\"goal\":" + json_quote(plan.goal) + ",\"steps\":[";
+    var i = 0;
+    while i < len(plan.steps) {
+        if i > 0 { out += ","; }
+        out += "{\"title\":" + json_quote(plan.steps[i].title)
+        + ",\"status\":" + json_quote(plan.steps[i].status) + "}";
+        i = i + 1;
+    }
+    return out + "]}";
+}
+
+/// Parse a plan from the JSON object produced by `plan_to_json`. Invalid input
+/// returns an empty plan.
+#[stable]
+pub fn plan_from_json(text: &string) -> AgentPlan {
+    var plan = plan_new("");
+    let doc = json_parse(text);
+    if !doc.ok || json_kind(&doc, doc.root) != 5 { return plan; }
+    plan.goal = json_text(&doc, json_member(&doc, doc.root, "goal"));
+    let steps = json_member(&doc, doc.root, "steps");
+    if steps >= 0 && json_kind(&doc, steps) == 4 {
+        var i = 0;
+        let count = json_count(&doc, steps);
+        while i < count {
+            let item = json_child(&doc, steps, i);
+            if item >= 0 && json_kind(&doc, item) == 5 {
+                let title = json_text(&doc, json_member(&doc, item, "title"));
+                let status = json_text(&doc, json_member(&doc, item, "status"));
+                if len(title) > 0 {
+                    push(plan.steps, PlanStep {
+                        title: title,
+                        status: status,
+                    });
+                }
+            }
+            i = i + 1;
+        }
+    }
+    return plan;
+}
+
+/// Atomically save `plan` as JSON at `path`.
+#[stable]
+pub fn plan_save(path: &string, plan: &AgentPlan) -> bool {
+    match write_atomic(path, plan_to_json(plan)) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+    return false;
+}
+
+/// Load a plan from `path`; a missing or invalid file returns an empty plan.
+#[stable]
+pub fn plan_load(path: &string) -> AgentPlan {
+    match read_text(path) {
+        ReadResult::Ok(text) => { return plan_from_json(text); }
+        ReadResult::Err(_) => { return plan_new(""); }
+    }
+    return plan_new("");
 }
