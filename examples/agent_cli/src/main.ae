@@ -391,6 +391,7 @@ fn main() {
         let _user_seq = agent_session_append_user(&mut session, prompt);
         agent_messages_add_user(&mut messages, prompt);
         let _prompt_ctx = context_window_push(&mut context, "user", prompt, false);
+        let _prompt_compact = context_window_compact(&mut context);
 
         var state = agent_state_new(max_turns, 3);
         var tools_run = 0;
@@ -454,6 +455,7 @@ fn main() {
         cost_record_usage(&mut cost, input_tokens, output_tokens);
         let _assistant = agent_session_append_assistant(&mut session, text, input_tokens, output_tokens);
         let _ctx_text = context_window_push(&mut context, "assistant", text, false);
+        let _assistant_compact = context_window_compact(&mut context);
 
         if !agent_accumulator_has_calls(&acc) {
             agent_mark_done(&mut state, "completed");
