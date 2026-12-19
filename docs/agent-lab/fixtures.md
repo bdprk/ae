@@ -16,6 +16,7 @@ ae run tests/run/<name>.ae
 | `tool_args.ae` | 参数校验：required、类型、非法 JSON |
 | `tool_schema.ae` | `ToolSpec` 到 MCP/OpenAI/裸 schema 的三种渲染 |
 | `tool_policy.ae` | 命令与写入路径的安全判定 |
+| `tool_policy_workspace.ae` | 工作区边界：前缀、`..` 段、相对路径与符号链接逃逸 |
 | `agent_approval.ae` | allow/deny/ask 规则与优先级 |
 | `agent_executor.ae` | 批量执行工具并写入会话 |
 | `agent_session.ae` | 会话打开、追加、恢复、摘要 |

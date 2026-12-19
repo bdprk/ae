@@ -26,6 +26,15 @@ agent_tool_output_ok_flag(output: &AgentToolOutput) -> bool
 agent_tool_output_text(output: &AgentToolOutput) -> string
 ```
 
+## 策略
+
+```ae
+policy_check_shell(command: &string) -> PolicyDecision
+policy_check_write_path(path: &string, workspace_root: &string) -> PolicyDecision
+policy_check_read_path(path: &string, workspace_root: &string) -> PolicyDecision
+policy_resolve_write_path(path: &string, workspace_root: &string) -> PolicyPath
+```
+
 ## Schema
 
 ```ae

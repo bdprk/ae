@@ -93,7 +93,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_git.ae` — `git status --porcelain` parser and dirty-state detector.
 
 ### Safety, Reliability & Observability
-- `tool_policy.ae` — Shell command and workspace-boundary safety guardrails.
+- `tool_policy.ae` — Shell command and workspace-boundary safety guardrails, including normalized workspace-relative path resolution and symlink-escape rejection (`policy_resolve_write_path`, `policy_check_read_path`).
 - `agent_approval.ae` — Session-scoped rule-based tool approval engine (`deny` > `allow` > `ask`).
 - `agent_hooks.ae` — Secret redaction (`sk-`, `ghp_`, `Bearer `) and output clipping hooks.
 - `agent_retry.ae` — HTTP/LLM rate-limit status detection, capped exponential backoff, and `Retry-After` parsing.
