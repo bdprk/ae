@@ -70,6 +70,15 @@ AE_DRY_RUN=1 ae run
 
 `read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个；设置 `AE_BIN` 后额外注册 `check`（第 14 个，运行 `ae check --json` 并返回结构化诊断）；`AE_OUTLINE=1` 再注册 `outline`（第 15 个，列出源码声明）。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。
 
+## 数据流
+
+1. 环境变量构造 `AgentToolboxConfig` 与 registry；`AE_BIN`、`AE_OUTLINE`、`AE_MCP_COMMAND`、`AE_MCP_URL` 依次追加可选工具。
+2. 审批引擎、`AgentSession`、`AgentMessageList` 与 `ContextWindow` 初始化；`AE_RESUME` 恢复摘要和上下文。
+3. `agent_request_from_list` 生成协议请求，`provider_http_open_at` 打开流；失败按 `provider_http_retry_delay_ms` 重开。
+4. 事件先经 `agent_events_text` 实时写出，再折叠进 `AgentAccumulator`。
+5. 最终工具调用由 `agent_executor_run_session_approval` 执行，结果追加到会话、上下文和协议消息；消息超限时由 `agent_messages_trim` 裁剪。
+6. 结束时 `agent_session_compact`、`trace_save`、`event_bus_save` 与成本汇总统一落盘/输出。
+
 ## 行为
 
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
