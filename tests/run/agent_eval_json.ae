@@ -1,0 +1,35 @@
+use "std/std/agent_eval.ae";
+use "std/std/fs.ae";
+use "std/core/json_value.ae";
+
+fn main() {
+    var report = eval_report_new("smoke");
+    eval_record(&mut report, "case-1", true, 12, "ok");
+    eval_record(&mut report, "case\"2", false, 30, "detail\tline\nnext");
+    let json = eval_report_to_json(&report);
+    let doc = json_parse(json);
+    print(doc.ok);
+    print(json_text(&doc, json_member(&doc, doc.root, "suite")) == "smoke");
+    print(json_number_text(&doc, json_member(&doc, doc.root, "passed")) == "1");
+    print(json_number_text(&doc, json_member(&doc, doc.root, "failed")) == "1");
+    let records = json_member(&doc, doc.root, "records");
+    print(json_count(&doc, records) == 2);
+    let second = json_child(&doc, records, 1);
+    print(json_text(&doc, json_member(&doc, second, "case")) == "case\"2");
+    print(!json_boolean(&doc, json_member(&doc, second, "passed")));
+    print(json_text(&doc, json_member(&doc, second, "note")) == "detail\tline\nnext");
+
+    let path = "ae_eval_report_test.json";
+    let _r0 = remove(path);
+    print(eval_report_save(path, &report));
+    match read_text(path) {
+        ReadResult::Ok(saved) => {
+            let saved_doc = json_parse(saved);
+            print(saved_doc.ok);
+            print(json_text(&saved_doc, json_member(&saved_doc, saved_doc.root, "suite")) == "smoke");
+        }
+        ReadResult::Err(_) => { print(false); }
+    }
+    let _r1 = remove(path);
+    print("AGENT_EVAL_JSON_OK");
+}
