@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `examples/agent_lab/09_toolbox.ae` and the updated lab check add a ninth
+  offline lab combining the standard tool registry, memory, checkpoint and
+  skill discovery.
 - `std/std/agent_file_tree.ae` adds `.gitignore`-aware workspace listings:
   `file_tree_scan`/`file_tree_render` return workspace-relative paths with
   depth/entry limits and a truncation footer.
