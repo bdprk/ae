@@ -33,7 +33,7 @@ fn git_tool_failure(result: &ProcOutput) -> string {
 
 impl AgentTool for GitTool {
     fn agent_tool_name(&self) -> string { return "git"; }
-    fn agent_tool_description(&self) -> string { return "Inspects git status, diff stat and recent commits."; }
+    fn agent_tool_description(&self) -> string { return "Inspects git status, diff stat, full diff and recent commits."; }
     fn agent_tool_schema(&self) -> string {
         return "{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}},\"required\":[\"action\"]}";
     }
@@ -57,6 +57,13 @@ impl AgentTool for GitTool {
         }
         if action == "diff" {
             let result = git_tool_run(self.root, "diff --stat");
+            if result.exit_code != 0 { return git_tool_failure(&result); }
+            let text = trim(result.stdout);
+            if len(text) == 0 { return "no diff"; }
+            return text;
+        }
+        if action == "patch" {
+            let result = git_tool_run(self.root, "diff");
             if result.exit_code != 0 { return git_tool_failure(&result); }
             let text = trim(result.stdout);
             if len(text) == 0 { return "no diff"; }

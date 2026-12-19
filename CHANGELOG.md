@@ -5,6 +5,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_git_tool.ae` adds a `patch` action returning the full
+  `git diff` text, alongside the existing `status`, `diff --stat` and `log`
+  inspections.
 - `read_stdin_line() -> ReadResult` is a new builtin: it reads one line without the
   terminator (`\n` or `\r\n`), returns `Ok("")` for an empty line and
   `Err("end of input")` at EOF, so prompt loops can terminate cleanly. The

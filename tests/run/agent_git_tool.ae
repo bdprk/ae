@@ -19,9 +19,23 @@ fn main() {
     let status = agent_registry_call(&registry, "git", "{\"action\":\"status\"}");
     print(agent_tool_output_ok_flag(&status));
     print(contains(agent_tool_output_text(&status), "?? a.txt"));
+    let add_root = slice(root, 0, len(root));
+    let add = proc_run_cancel("git -C \"" + add_root + "\" add a.txt", token, 15000);
+    print(add.exit_code == 0);
+    let commit_root = slice(root, 0, len(root));
+    let commit = proc_run_cancel(
+    "git -C \"" + commit_root + "\" -c user.email=test@example.com -c user.name=test commit -m init",
+    token,
+    15000
+    );
+    print(commit.exit_code == 0);
+    let _w2 = write_text(file, "hello2");
     let diff = agent_registry_call(&registry, "git", "{\"action\":\"diff\"}");
     print(agent_tool_output_ok_flag(&diff));
-    print(agent_tool_output_text(&diff) == "no diff");
+    print(contains(agent_tool_output_text(&diff), "a.txt"));
+    let patch = agent_registry_call(&registry, "git", "{\"action\":\"patch\"}");
+    print(agent_tool_output_ok_flag(&patch));
+    print(contains(agent_tool_output_text(&patch), "+hello2"));
     let bad = agent_registry_call(&registry, "git", "{\"action\":\"unknown\"}");
     print(!agent_tool_output_ok_flag(&bad));
 
