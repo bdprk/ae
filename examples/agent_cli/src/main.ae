@@ -103,6 +103,7 @@ fn main() {
     let model = env_or("AE_MODEL", "gpt-4.1-mini");
     let protocol = provider_protocol_from_name(env_or("AE_PROVIDER", "openai-chat"));
     let approved = parse_bool_or(env_or("AE_APPROVE", "0"), false);
+    let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
     var state_dir = env_or("AE_STATE_DIR", "");
     if len(state_dir) == 0 { state_dir = child(workspace, ".ae-agent"); }
     let session_path = env_or("AE_SESSION", child(state_dir, "session.jsonl"));
@@ -114,7 +115,8 @@ fn main() {
     env_or("AE_PLAN", child(state_dir, "plan.json")),
     env_or("AE_SKILLS", child(state_dir, "skills"))
     );
-    agent_toolbox_config_set(&mut toolbox, approved, agent_cli_int("AE_MAX_OUTPUT_BYTES", 0), agent_cli_int("AE_BASH_TIMEOUT_MS", 0));
+    let tool_approved = approved || interactive;
+    agent_toolbox_config_set(&mut toolbox, tool_approved, agent_cli_int("AE_MAX_OUTPUT_BYTES", 0), agent_cli_int("AE_BASH_TIMEOUT_MS", 0));
     agent_toolbox_config_set_checkpoint(&mut toolbox, env_or("AE_CHECKPOINT", child(state_dir, "checkpoint.jsonl")));
     var registry = agent_toolbox_registry(&toolbox);
 
@@ -290,6 +292,28 @@ fn main() {
         }
 
         let calls = agent_accumulator_calls(&acc);
+        if interactive {
+            var ask_index = 0;
+            while ask_index < len(calls) {
+                let ask_name = agent_tool_call_name(&calls[ask_index]);
+                let ask_arg = agent_tool_call_arguments(&calls[ask_index]);
+                if approval_evaluate(&approval, ask_name, ask_arg) == "ask" {
+                    let question = "approve " + slice(ask_name, 0, len(ask_name)) + "? [y/N] ";
+                    let _prompt_write = write_stdout(question);
+                    let answer = read_line();
+                    var approved_now = false;
+                    match answer {
+                        ReadResult::Ok(reply_text) => {
+                            let reply = trim("" + reply_text);
+                            if starts_with(reply, "y") || starts_with(reply, "Y") { approved_now = true; }
+                        }
+                        ReadResult::Err(_) => {}
+                    }
+                    if approved_now { approval_add_rule(&mut approval, ask_name, "", "allow"); }
+                }
+                ask_index = ask_index + 1;
+            }
+        }
         var tool_span = trace_start("tools.batch", "tool");
         let results = agent_executor_run_session_approval(&registry, &approval, false, &calls, &mut session);
         var i = 0;
