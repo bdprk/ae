@@ -12,7 +12,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - `examples/agent_cli` is a complete runnable coding-agent package: the
   13-tool toolbox, approval-gated dispatch, resumable JSONL sessions,
   context-window compaction, provider-neutral request building, streaming
-  text through `write_stdout`, and token/cost accounting in one CLI.
+  text through `write_stdout`, `Retry-After`-aware reopen/backoff through
+  `sleep_ms`, and token/cost accounting in one CLI.
 - `write_stdout(text)` and `write_stderr(text)` are new builtins: they write
   the text byte for byte without a trailing newline and return the byte count.
   The legacy and pure C backends and the interpreter implement the same
