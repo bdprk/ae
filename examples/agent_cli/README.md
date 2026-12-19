@@ -92,7 +92,7 @@ AE_DRY_RUN=1 ae run
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
 - **MCP 扩展**：设置 `AE_MCP_COMMAND`（stdio）或 `AE_MCP_URL`（Streamable HTTP）后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
-- **OAuth**：`AE_OAUTH_STORE` 指向 `oauth_store_save` 写出的 token 文件时，CLI 用 `agent_auth_load` 载入；有效 token 直接以 Bearer 发送，进入 `AE_OAUTH_SKEW_MS` 窗口时通过 `AE_OAUTH_TOKEN_ENDPOINT` 刷新并原子写回，每个模型回合前复查一次。
+- **OAuth**：`AE_OAUTH_STORE` 指向 `oauth_store_save` 写出的 token 文件时，CLI 用 `agent_auth_load` 载入；有效 token 直接以 Bearer 发送，进入 `AE_OAUTH_SKEW_MS` 窗口时通过 `AE_OAUTH_TOKEN_ENDPOINT` 刷新并原子写回，每个模型回合前复查一次；模型端点返回 401 时强制刷新并重开一次请求。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/compact`、`/approve <tool>` 与 `/exit`，其中 `/compact` 同时压缩会话 JSONL 与上下文窗口；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。

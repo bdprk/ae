@@ -21,7 +21,8 @@ Set `AE_API_KEY`, `AE_BASE_URL`, `AE_MODEL`, `AE_WORKSPACE` and `AE_APPROVE`,
 then run it inside the package. For a refreshable credential, set
 `AE_OAUTH_STORE` to an `oauth_store_save` token file and configure
 `AE_OAUTH_TOKEN_ENDPOINT`, `AE_OAUTH_CLIENT_ID` and `AE_OAUTH_SCOPE`; the CLI
-refreshes it before each model request when it enters the skew window.
+refreshes it before each model request when it enters the skew window and
+forces one refresh-and-reopen when the provider answers 401.
 
 ```sh
 cd examples/agent_cli

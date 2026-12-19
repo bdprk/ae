@@ -557,6 +557,59 @@ def main() -> int:
 
     server, port = start_server(
         [
+            [{"choices": [{"delta": {"content": "oauth recovered"}}]}],
+        ],
+        statuses=[401, 200],
+    )
+    token_server, token_port = start_token_server()
+    try:
+        recovery_store = cli / "oauth-recovery.json"
+        recovery_store.write_text(
+            '{"access_token":"stale-token","refresh_token":"recovery-token",'
+            '"token_type":"Bearer","scope":"","expires_in":3600,'
+            '"expires_at_ms":9999999999999,"error":""}\n',
+            encoding="utf-8",
+        )
+        recovery_run = subprocess.run(
+            [ae, "run", "--", "oauth recovery"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "",
+                "AE_OAUTH_STORE": str(recovery_store),
+                "AE_OAUTH_TOKEN_ENDPOINT": f"http://127.0.0.1:{token_port}/token",
+                "AE_OAUTH_CLIENT_ID": "client",
+                "AE_OAUTH_SCOPE": "",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+            },
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("AGENT_OAUTH_REFRESHED=1" in recovery_run.stdout, "agent_cli -> OAuth 401 refresh marker", failures)
+        check("oauth recovered" in recovery_run.stdout, "agent_cli -> OAuth 401 recovery completed", failures)
+        check(
+            any(header == "Bearer refreshed-token" for header in OpenAIHandler.auth_headers),
+            "agent_cli -> OAuth 401 refreshed header",
+            failures,
+        )
+        check(
+            any("refresh_token=recovery-token" in request for request in TokenHandler.requests),
+            "agent_cli -> OAuth 401 token request",
+            failures,
+        )
+        if "oauth recovered" not in recovery_run.stdout:
+            print(recovery_run.stdout[-2000:])
+            print(recovery_run.stderr[-2000:])
+    finally:
+        server.shutdown()
+        token_server.shutdown()
+
+    server, port = start_server(
+        [
             [{"choices": [{"delta": {"content": "resumed cli"}}]}],
         ]
     )
