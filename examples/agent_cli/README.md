@@ -48,6 +48,8 @@ AE_DRY_RUN=1 ae run
 | `AE_MAX_OUTPUT_BYTES` | 12288 | 工具输出截断 |
 | `AE_BASH_TIMEOUT_MS` | 60000 | bash 工具超时 |
 | `AE_CHECKPOINT` | `.ae-agent/checkpoint.jsonl` | write/edit/patch 的检查点；`undo` 工具据此恢复 |
+| `AE_TRACE` | 空 | 非空时把 `provider.turn`/`tools.batch` 时序 JSONL 写到该路径 |
+| `AE_EVENTS` | 空 | 非空时把 `agent.start`/`tool.call`/`agent.done` 事件 JSONL 写到该路径 |
 | `AE_MEMORY` / `AE_PLAN` / `AE_SKILLS` | `.ae-agent/...` | memory / plan / skills 工具的存储位置 |
 | `AE_INPUT_PER_1K_MICRO` | `0` | 输入价格，微 USD/1K tokens |
 | `AE_OUTPUT_PER_1K_MICRO` | `0` | 输出价格，微 USD/1K tokens |
