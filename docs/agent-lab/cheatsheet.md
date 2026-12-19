@@ -26,6 +26,14 @@ agent_tool_output_ok_flag(output: &AgentToolOutput) -> bool
 agent_tool_output_text(output: &AgentToolOutput) -> string
 ```
 
+## 标准工具
+
+```ae
+coding_tool_config_new(root: &string, approved: bool) -> CodingToolConfig
+coding_tool_config_set_limits(config: &mut CodingToolConfig, max_output_bytes: i64, bash_timeout_ms: i64)
+coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry
+```
+
 ## 策略
 
 ```ae
