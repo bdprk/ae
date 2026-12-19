@@ -435,7 +435,7 @@ fn main() {
                 if approval_evaluate(&approval, ask_name, ask_arg) == "ask" {
                     let question = "approve " + slice(ask_name, 0, len(ask_name)) + "? [y/N] ";
                     let _prompt_write = write_stdout(question);
-                    let answer = read_stdin_line();
+                    let answer = agent_cli_read_line(tui);
                     var approved_now = false;
                     match answer {
                         ReadResult::Ok(reply_text) => {
