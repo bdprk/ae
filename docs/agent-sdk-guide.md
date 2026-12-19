@@ -115,6 +115,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_diagnostics.ae` — Compiler diagnostic parser for both the `ae: <path>:<line>:<col>: <message>` text form and the structured `ae check --json` array, with stable error codes.
 - `agent_git.ae` — `git status --porcelain` parser and dirty-state detector.
 - `agent_git_tool.ae` — `AgentTool` wrapper for read-only git status, diff stat, full `git diff` and recent log inspection.
+- `agent_check_tool.ae` — `ae check --json` as an `AgentTool` with workspace path policy, a timeout and stable `path:line:col: code message` output (`check_tool_new`); the CLI registers it when `AE_BIN` is set.
 
 ### Safety, Reliability & Observability
 - `tool_policy.ae` — Shell command and workspace-boundary safety guardrails, including normalized workspace-relative path resolution and symlink-escape rejection (`policy_resolve_write_path`, `policy_check_read_path`), plus Windows destructive-command and reset/clean/pipe-to-shell screening.
