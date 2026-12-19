@@ -30,7 +30,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   duration as `i64`; the legacy and pure C backends and the interpreter share
   the contract. Retry/backoff loops no longer need to spin on `now_ms`.
 - `examples/agent_cli` is a complete runnable coding-agent package: the
-  13-tool toolbox, approval-gated dispatch, resumable JSONL sessions with
+  13-tool toolbox, approval-gated dispatch with interactive `ask` prompts on
+  stdin, resumable JSONL sessions with
   context-window restoration, context-window compaction, bounded protocol
   message lists via
   `agent_messages_trim`, provider-neutral request building, streaming
