@@ -101,7 +101,9 @@ fn agent_cli_help() {
     print("  AE_APPROVE=1 allows write/edit/patch/bash/undo; AE_INTERACTIVE=1 prompts per ask");
     print("  AE_BIN=<ae> adds the check tool; AE_OUTLINE=1 adds the outline tool");
     print("  AE_MCP_COMMAND=<stdio server> registers its MCP tools");
+    print("  AE_MCP_URL=<streamable HTTP endpoint> registers its MCP tools; AE_MCP_AUTH sets the header");
     print("  AE_CHAT=1 keeps reading one task per stdin line after each run");
+    print("  AE_TUI=1 reads task input through raw-mode line editing");
 }
 
 fn agent_cli_read_line(tui: bool) -> ReadResult {
