@@ -263,35 +263,44 @@ impl AgentTool for CodingBashTool {
     }
 }
 
-/// Build a registry with the five standard tools.
+/// Add the six standard tools to an existing registry. Returns the number of
+/// tools added; duplicate names are skipped by the registry.
 #[stable]
-pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
-    var registry = agent_registry_new();
-    let _read = agent_registry_add(&mut registry, CodingReadTool {
+pub fn coding_tools_add(registry: &mut AgentToolRegistry, config: &CodingToolConfig) -> i64 {
+    var added = 0;
+    if agent_registry_add(registry, CodingReadTool {
         root: slice(config.root, 0, len(config.root)),
         max_output_bytes: config.max_output_bytes,
-    } as dyn AgentTool);
-    let _write = agent_registry_add(&mut registry, CodingWriteTool {
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingWriteTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
-    } as dyn AgentTool);
-    let _edit = agent_registry_add(&mut registry, CodingEditTool {
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingEditTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
-    } as dyn AgentTool);
-    let _grep = agent_registry_add(&mut registry, CodingGrepTool {
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingGrepTool {
         root: slice(config.root, 0, len(config.root)),
         max_output_bytes: config.max_output_bytes,
-    } as dyn AgentTool);
-    let _bash = agent_registry_add(&mut registry, CodingBashTool {
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingBashTool {
         root: slice(config.root, 0, len(config.root)),
         approved: config.approved,
         timeout_ms: config.bash_timeout_ms,
         max_output_bytes: config.max_output_bytes,
-    } as dyn AgentTool);
-    let _list = agent_registry_add(&mut registry, CodingListTool {
+    } as dyn AgentTool) { added = added + 1; }
+    if agent_registry_add(registry, CodingListTool {
         root: slice(config.root, 0, len(config.root)),
         max_output_bytes: config.max_output_bytes,
-    } as dyn AgentTool);
+    } as dyn AgentTool) { added = added + 1; }
+    return added;
+}
+
+/// Build a registry with the six standard tools.
+#[stable]
+pub fn coding_tool_registry(config: &CodingToolConfig) -> AgentToolRegistry {
+    var registry = agent_registry_new();
+    let _added = coding_tools_add(&mut registry, config);
     return registry;
 }

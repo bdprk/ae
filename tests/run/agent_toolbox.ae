@@ -1,0 +1,53 @@
+use "std/std/agent_toolbox.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+
+fn main() {
+    let root = ".ae-toolbox-" + to_string(now_ms());
+    let skills_root = child(root, "skills");
+    let skill_dir = child(skills_root, "review");
+    let _m1 = mkdir(root);
+    let _m2 = mkdir(skills_root);
+    let _m3 = mkdir(skill_dir);
+    let note = child(root, "note.txt");
+    let _w1 = write_text(note, "hello toolbox\n// TODO: polish\n");
+    let skill_file = child(skill_dir, "SKILL.md");
+    let _w2 = write_text(skill_file, "---\nname: review\ndescription: Review code\n---\nCheck invariants.");
+    let memory_path = child(root, "memory.jsonl");
+    let plan_path = child(root, "plan.json");
+
+    var cfg = agent_toolbox_config_new(root, memory_path, plan_path, skills_root);
+    agent_toolbox_config_set(&mut cfg, true, 4000, 5000);
+    let registry = agent_toolbox_registry(&cfg);
+    print(agent_registry_count(&registry) == 11);
+    let names = agent_registry_names(&registry);
+    print(contains(agent_registry_inventory(&registry), "memory"));
+    print(contains(agent_registry_inventory(&registry), "plan"));
+    print(contains(agent_registry_inventory(&registry), "skills"));
+    print(contains(agent_registry_inventory(&registry), "todo"));
+    print(contains(agent_registry_inventory(&registry), "git"));
+
+    let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
+    print(contains(agent_tool_output_text(&read), "hello toolbox"));
+    let mem_set = agent_registry_call(&registry, "memory", "{\"action\":\"set\",\"key\":\"k\",\"value\":\"v\"}");
+    print(agent_tool_output_ok_flag(&mem_set));
+    let mem_get = agent_registry_call(&registry, "memory", "{\"action\":\"get\",\"key\":\"k\"}");
+    print(agent_tool_output_text(&mem_get) == "v");
+    let plan_new = agent_registry_call(&registry, "plan", "{\"action\":\"new\",\"goal\":\"ship\"}");
+    print(agent_tool_output_ok_flag(&plan_new));
+    let plan_add = agent_registry_call(&registry, "plan", "{\"action\":\"add\",\"title\":\"test\"}");
+    print(agent_tool_output_text(&plan_add) == "ok: step 0");
+    let skills = agent_registry_call(&registry, "skills", "{\"action\":\"list\"}");
+    print(contains(agent_tool_output_text(&skills), "review"));
+    let todo = agent_registry_call(&registry, "todo", "{\"path\":\"note.txt\"}");
+    print(contains(agent_tool_output_text(&todo), "TODO polish"));
+
+    let _r1 = remove(note);
+    let _r2 = remove(memory_path);
+    let _r3 = remove(plan_path);
+    let _r4 = remove(skill_file);
+    let _d1 = rmdir(skill_dir);
+    let _d2 = rmdir(skills_root);
+    let _d3 = rmdir(root);
+    print("AGENT_TOOLBOX_OK");
+}
