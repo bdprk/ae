@@ -1,0 +1,16 @@
+use "std/std/provider.ae";
+
+fn main() {
+    let names = vec["openai-chat", "openai-responses", "anthropic-messages", "gemini-generate-content"];
+    var i = 0;
+    while i < len(names) {
+        let protocol = provider_protocol_from_name(names[i]);
+        print(provider_protocol_name(protocol) == names[i]);
+        i = i + 1;
+    }
+    print(provider_protocol_name(provider_protocol_from_name("responses")) == "openai-responses");
+    print(provider_protocol_name(provider_protocol_from_name("anthropic")) == "anthropic-messages");
+    print(provider_protocol_name(provider_protocol_from_name("gemini")) == "gemini-generate-content");
+    print(provider_protocol_name(provider_protocol_from_name("unknown")) == "openai-chat");
+    print("PROVIDER_PROTOCOL_PARSE_OK");
+}
