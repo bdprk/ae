@@ -135,4 +135,5 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_tool_router.ae` — Canonical tool-name and alias router.
 - `agent_slash.ae` — Interactive slash-command parser (`/compact`, `/model ...`).
 - `agent_tui_status.ae` — Display-width-safe single-line TUI status bar renderer.
+- `agent_tui_prompt.ae` — Raw-terminal prompt logic over `TuiEditor`: Enter submits, Ctrl-C/Esc cancels, every other key edits; the caller owns raw mode and rendering.
 - `term_record.ae` — JSONL terminal input/frame recording with deterministic `KeyStream` + `TuiEditor` replay.

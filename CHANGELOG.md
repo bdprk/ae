@@ -5,6 +5,11 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_tui_prompt.ae` turns a `TuiEditor` into a raw-terminal
+  prompt: `tui_prompt_apply`/`tui_prompt_event` classify Enter as submit,
+  Ctrl-C/Esc as cancel and feed every other key to the grapheme-aware editor;
+  `tui_prompt_render` draws the `> ` row. `examples/agent_cli` uses it for
+  `AE_TUI=1` task input.
 - `std/std/agent_outline_tool.ae` exposes the declaration outline extractor as
   an `AgentTool` (`outline`): it resolves the path under the workspace policy
   and returns `symbols=<n>` plus `L<n> [kind] signature` lines. The CLI

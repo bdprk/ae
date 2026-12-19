@@ -42,6 +42,7 @@ AE_DRY_RUN=1 ae run
 | `AE_SESSION_KEEP` | `200` | 成功结束时把会话 JSONL 压缩到最近若干条 |
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_CHAT` | `0` | `1` 时每轮成功后从 stdin 读取下一行任务，空行或 EOF 结束（会话、消息与上下文跨任务保留） |
+| `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C 或 Esc 取消 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
 | `AE_MAX_MESSAGES` | `60` | 协议消息列表上限；超过时保留首条与最近 `AE_KEEP_MESSAGES` 条 |
@@ -86,7 +87,7 @@ AE_DRY_RUN=1 ae run
 - **MCP 扩展**：设置 `AE_MCP_COMMAND`（stdio）或 `AE_MCP_URL`（Streamable HTTP）后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
-- **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/compact`、`/approve <tool>` 与 `/exit`。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
+- **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/compact`、`/approve <tool>` 与 `/exit`；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
 - **上下文**：`context_window_*` 跟踪预算；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
 - **退出码**：`0` 完成，`1` 运行失败，`2` 参数错误。
