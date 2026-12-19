@@ -82,6 +82,7 @@ skill_registry_get(registry: &SkillRegistry, name: &string) -> SkillDoc
 skill_registry_select(registry: &SkillRegistry, query: &string) -> Vec[SkillDoc]
 skill_registry_prompt(registry: &SkillRegistry, max_chars: i64) -> string
 skill_tool_new(root: &string, max_chars: i64) -> SkillTool
+todo_tool_new(root: &string, max_items: i64) -> TodoTool
 ```
 
 ## Provider 事件

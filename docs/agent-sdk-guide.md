@@ -114,6 +114,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_events.ae` — Structured lifecycle event bus with JSONL export, event/last-sequence accessors, clear and atomic save.
 - `agent_eval.ae` — Lightweight benchmark and regression evaluation harness with JSON report export and atomic save.
 - `agent_todo.ae` — Source-code `TODO:` / `FIXME:` marker scanner.
+- `agent_todo_tool.ae` — `AgentTool` wrapper over TODO/FIXME scanning for one file or the gitignore-filtered workspace tree.
 - `agent_env_check.ae` — Preflight required environment-variable readiness checker.
 - `agent_tool_router.ae` — Canonical tool-name and alias router.
 - `agent_slash.ae` — Interactive slash-command parser (`/compact`, `/model ...`).
