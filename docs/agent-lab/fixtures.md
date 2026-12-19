@@ -38,6 +38,7 @@ ae run tests/run/<name>.ae
 | `provider_retry_policy.ae` | 重试决策状态机 |
 | `agent_runtime.ae` | 流累加器：文本、工具调用、usage |
 | `agent_runtime_protocols.ae` | 四协议的多轮消息构造 |
+| `agent_protocol_dispatch.ae` | 协议分派的用户消息与请求体 |
 | `agent_provider.ae` | OAuth 凭据刷新后重开请求 |
 | `agent_provider_flow.ae` | 刷新 + 重试的组合流程 |
 | `agent_auth.ae` | 凭据加载、刷新、持久化 |

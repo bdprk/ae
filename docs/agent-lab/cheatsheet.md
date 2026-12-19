@@ -137,6 +137,8 @@ agent_openai_request_from_list(model, system, list, max_tokens, tools_json) -> s
 agent_anthropic_request_from_list(model, system, list, max_tokens, tools_json) -> string
 agent_gemini_request_from_list(system, list, max_tokens, tools_json) -> string
 agent_responses_request_from_list(model, system, list, max_tokens, tools_json) -> string
+agent_request_from_list(protocol: ProviderProtocol, model, system, list, max_tokens, tools_json) -> string
+agent_user_message_for(protocol: ProviderProtocol, content: &string) -> string
 ```
 
 ## 执行器
