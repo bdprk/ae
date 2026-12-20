@@ -50,6 +50,7 @@ AE_DRY_RUN=1 ae run
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_CHAT` | `0` | `1` 时每轮成功后从 stdin 读取下一行任务，空行或 EOF 结束（会话、消息与上下文跨任务保留） |
 | `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C 或 Esc 取消；提示行上方显示模型状态条 |
+| `AE_TUI_SCREEN` | `0` | `1` 时在真实终端进入备用屏幕，在任务回合后和读取 prompt 前用 `TermScreen` 渲染 transcript 与状态条，终端宽度变化时重绘；管道输入退化为现有行编辑或普通输出 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
 | `AE_MAX_MESSAGES` | `60` | 协议消息列表上限；超过时保留首条与最近 `AE_KEEP_MESSAGES` 条 |
@@ -96,12 +97,13 @@ AE_DRY_RUN=1 ae run
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
 - **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/history`、`/compact`、`/model <name>`、`/approve <tool>` 与 `/exit`，其中 `/compact` 同时压缩会话 JSONL 与上下文窗口；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
+- **全屏 transcript**：`AE_TUI_SCREEN=1` 在输出为真实终端时进入备用屏幕并隐藏光标，把用户任务、模型最终文本与每次工具调用的摘要写入 `TuiTranscript`；每轮任务结束以及读取 prompt 前，用 `TermScreen` 按终端 rows/cols 裁剪重绘正文与模型状态条，流式文本仍在回合中直接输出。退出时恢复光标与主屏幕；管道输出不写任何备用屏幕转义序列。
 - **上下文**：`context_window_*` 跟踪预算，每次写入 user/assistant/tool 消息后调用 `context_window_compact`，按 `AE_CONTEXT_TOKENS` 丢弃最旧的非固定消息；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
 - **退出码**：`0` 完成，`1` 运行失败，`2` 参数错误。
 
 ## 已知边界
 
-- 没有全屏 transcript TUI；`AE_TUI` 只提供 raw-mode 行编辑，任务输出仍按行滚动。CI 用管道输入验证这套逻辑，真实控制台的 ANSI/VT 交互未纳入自动门禁。
+- `AE_TUI_SCREEN` 只在输出为真实终端时启用；CI 用管道输入验证退化路径，真实控制台的 ANSI/VT 交互未纳入自动门禁。备用屏幕内的进程被强杀时无法恢复主屏幕，正常退出、Ctrl-C 与运行失败路径会先恢复终端。
 - 重试覆盖 HTTP 失败重开与 `Retry-After` 退避；语义层重试未接入 CLI，OAuth 刷新在每次模型请求前按过期窗口执行，后台定时刷新未接入。
 - `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；非交互模式下 `ask` 按拒绝处理。
