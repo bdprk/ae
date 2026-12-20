@@ -97,7 +97,7 @@ contract and its verification commands.
   OpenAI/Anthropic/Gemini streaming, message trimming, retry with
   `Retry-After`, stdio and Streamable HTTP MCP tool discovery, trace/event logs,
   OAuth credential refresh with 401 recovery, a custom system prompt, `/model`
-  switching and token/cost accounting. The agent standard library (`std/std/agent_*.ae`) plus the
+  switching, `/history` session summaries and token/cost accounting. The agent standard library (`std/std/agent_*.ae`) plus the
   course in [docs/agent-sdk-guide.md](docs/agent-sdk-guide.md) build the rest.
 - **Other**: JSON path queries, math built-ins (`sqrt`, `abs`, `floor`, `ceil`,
   `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`; `abs`,
