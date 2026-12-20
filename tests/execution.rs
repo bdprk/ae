@@ -11567,6 +11567,130 @@ fn mutable_field_borrow_matches_across_backends() {
     );
 }
 
+/// P2.4: mutable place borrows keep their rejection paths. An immutable root
+/// cannot lend mutably, a fixed array stores Copy elements only, a place whose
+/// type differs from the parameter is reported, and `&mut` written for a
+/// read-only parameter is redirected to `&name`.
+#[test]
+fn mutable_place_borrow_rejections_are_diagnosed() {
+    for (label, source, needle) in [
+        (
+            "immutable struct-field root",
+            r#"struct T { n: i64 } struct H { item: T } fn mutate(t: &mut T) { t.n = 2; } fn main() { let h = H { item: T { n: 1 } }; mutate(&mut h.item); }"#,
+            "cannot borrow 'h' mutably: it was declared without 'var'",
+        ),
+        (
+            "immutable vector-element root",
+            r#"struct T { n: i64 } fn mutate(t: &mut T) { t.n = 2; } fn main() { let items = vec[T { n: 1 }]; mutate(&mut items[0]); }"#,
+            "cannot borrow 'items' mutably: it was declared without 'var'",
+        ),
+        (
+            "immutable fixed-array root",
+            r#"#[derive(Copy)] struct T { n: i64 } fn mutate(t: &mut T) { t.n = 2; } fn main() { let items = [T { n: 1 }]; mutate(&mut items[0]); }"#,
+            "cannot borrow 'items' mutably: it was declared without 'var'",
+        ),
+        (
+            "immutable slice-parameter root",
+            r#"struct T { n: i64 } fn mutate(t: &mut T) { t.n = 2; } fn first(values: &[T]) { mutate(&mut values[0]); } fn main() {}"#,
+            "cannot borrow 'values' mutably: it was declared without 'var'",
+        ),
+        (
+            "immutable read-only struct-parameter root",
+            r#"struct T { n: i64 } struct H { item: T } fn mutate(t: &mut T) { t.n = 2; } fn take(h: &H) { mutate(&mut h.item); } fn main() {}"#,
+            "cannot borrow 'h' mutably: it was declared without 'var'",
+        ),
+        (
+            "non-Copy fixed-array literal",
+            r#"struct Owned { n: i64, s: string } fn main() { var items = [Owned { n: 1, s: "a" }]; }"#,
+            "array elements must be a Copy non-borrow type",
+        ),
+        (
+            "non-Copy fixed-array parameter",
+            r#"struct Owned { n: i64, s: string } fn first(values: &[Owned; 2]) { print(values[0].n); } fn main() {}"#,
+            "array elements must be a Copy non-borrow type",
+        ),
+        (
+            "vector element type mismatch",
+            r#"struct T { n: i64 } struct U { m: i64 } fn mutate(t: &mut T) { t.n = 2; } fn main() { var items = vec[U { m: 1 }]; mutate(&mut items[0]); }"#,
+            "argument must be &mut struct #",
+        ),
+        (
+            "slice element type mismatch",
+            r#"struct T { n: i64 } struct U { m: i64 } fn mutate(t: &mut T) { t.n = 2; } fn first(values: &mut [U]) { mutate(&mut values[0]); } fn main() {}"#,
+            "argument must be &mut struct #",
+        ),
+        (
+            "fixed-array element type mismatch",
+            r#"#[derive(Copy)] struct T { n: i64 } #[derive(Copy)] struct U { m: i64 } fn mutate(t: &mut T) { t.n = 2; } fn main() { var items = [U { m: 1 }]; mutate(&mut items[0]); }"#,
+            "argument must be &mut struct #",
+        ),
+        (
+            "slice argument element type mismatch",
+            r#"struct T { n: i64 } struct U { m: i64 } fn first(values: &mut [T]) { print(len(values)); } fn main() { var others = vec[U { m: 1 }]; first(&mut others); }"#,
+            "argument must be &mut [struct #",
+        ),
+        (
+            "mutable field passed to a read-only parameter",
+            r#"struct T { n: i64 } struct H { item: T } fn show(t: &T) { print(t.n); } fn main() { var h = H { item: T { n: 1 } }; show(&mut h.item); }"#,
+            "this parameter borrows a field or element immutably",
+        ),
+        (
+            "mutable vector element passed to a read-only parameter",
+            r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { var items = vec[T { n: 1 }]; show(&mut items[0]); }"#,
+            "this parameter borrows a field or element immutably",
+        ),
+        (
+            "mutable slice element passed to a read-only parameter",
+            r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn first(values: &mut [T]) { show(&mut values[0]); } fn main() {}"#,
+            "this parameter borrows a field or element immutably",
+        ),
+        (
+            "mutable fixed-array element passed to a read-only parameter",
+            r#"#[derive(Copy)] struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { var items = [T { n: 1 }]; show(&mut items[0]); }"#,
+            "this parameter borrows a field or element immutably",
+        ),
+        (
+            "mutable whole struct passed to a read-only parameter",
+            r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { var t = T { n: 1 }; show(&mut t); }"#,
+            "this parameter borrows read-only; write the argument as '&name'",
+        ),
+        (
+            "mutable whole vector passed to a read-only parameter",
+            r#"fn show(v: &vec) { print(v[0]); } fn main() { var v = vec[1]; show(&mut v); }"#,
+            "this parameter borrows read-only; write the argument as '&name'",
+        ),
+        (
+            "mutable whole array passed to a read-only parameter",
+            r#"fn show(a: &[i64; 2]) { print(a[0]); } fn main() { var a = [1, 2]; show(&mut a); }"#,
+            "this parameter borrows read-only; write the argument as '&name'",
+        ),
+        (
+            "mutable index of a non-container place",
+            r#"struct T { n: i64 } fn mutate(t: &mut T) { t.n = 2; } fn main() { var s = "x"; mutate(&mut s[0]); }"#,
+            "'&s...' needs a vector, slice or array place to index",
+        ),
+    ] {
+        let path = std::env::temp_dir().join(format!(
+            "ae-mutable-place-bad-{}-{}.ae",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, source).unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("check")
+            .arg(&path)
+            .output()
+            .unwrap();
+        fs::remove_file(&path).unwrap();
+        assert!(!result.status.success(), "{label} must be rejected");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(needle),
+            "{label}: expected '{needle}', got {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
 /// P2.4: vector operations through a nested struct-field receiver
 /// (`a.b.c.cells`). The field path resolves step by step from the root
 /// binding; a `&mut` root writes through its pointer at every level.
