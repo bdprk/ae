@@ -386,12 +386,13 @@ impl<'a> Parser<'a> {
                     // The root may itself be a `&vec` parameter or a
                     // `&[T]` slice: indexing reads the storage the lender
                     // owns (ADR-0236 rung 2 borrows one slice element).
-                    let (element, is_slice) = match ty {
-                        Type::Vector(id) | Type::VectorRef(id) => (self.tables.ctx.vector_elem(id), false),
-                        Type::Slice(id) | Type::SliceMut(id) => (self.tables.ctx.slice_elem(id), true),
+                    let (element, place_kind, array_len) = match ty {
+                        Type::Vector(id) | Type::VectorRef(id) => (self.tables.ctx.vector_elem(id), 0, 0),
+                        Type::Slice(id) | Type::SliceMut(id) => (self.tables.ctx.slice_elem(id), 1, 0),
+                        Type::ArrayOf(id, len) => (self.tables.ctx.array_elem(id), 2, len),
                         other => {
                             return Err(self.error_at(name_range.start, &format!(
-                                "'&{borrowed}...' needs a vector place to index, found {}", other.name(self.tables.ctx),
+                                "'&{borrowed}...' needs a vector, slice or array place to index, found {}", other.name(self.tables.ctx),
                             )));
                         }
                     };
@@ -404,10 +405,10 @@ impl<'a> Parser<'a> {
                     if index_ty != Type::Int(IntTy::I64) {
                         return Err(self.fail("vector index must be an integer"));
                     }
-                    place = if is_slice {
-                        Expr::SliceIndex(slot, Box::new(index_value), line, column, element)
-                    } else {
-                        Expr::VecIndexOf(Box::new(place), Box::new(index_value), line, column, element)
+                    place = match place_kind {
+                        1 => Expr::SliceIndex(slot, Box::new(index_value), line, column, element),
+                        2 => Expr::Index(slot, array_len, Box::new(index_value), line, column, element),
+                        _ => Expr::VecIndexOf(Box::new(place), Box::new(index_value), line, column, element),
                     };
                     ty = element;
                 }

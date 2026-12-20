@@ -1,8 +1,14 @@
 struct Inner { n: i64 }
 struct Outer { inner: Inner, tag: i64 }
 struct Box { value: Inner, label: string }
+#[derive(Copy)]
+struct CopyInner { n: i64 }
 
 fn bump(value: &mut Inner) {
+    value.n += 1;
+}
+
+fn bump_copy(value: &mut CopyInner) {
     value.n += 1;
 }
 
@@ -36,6 +42,11 @@ fn main() {
     bump_first(&mut slice_items);
     print(slice_items[0].n);
     print(slice_items[1].n);
+
+    var copies = [CopyInner { n: 50 }, CopyInner { n: 51 }];
+    bump_copy(&mut copies[0]);
+    print(copies[0].n);
+    print(copies[1].n);
 
     print("MUTABLE_FIELD_BORROW_OK");
 }
