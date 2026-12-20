@@ -49,7 +49,7 @@ AE_DRY_RUN=1 ae run
 | `AE_SESSION_KEEP` | `200` | 成功结束时把会话 JSONL 压缩到最近若干条 |
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_CHAT` | `0` | `1` 时每轮成功后从 stdin 读取下一行任务，空行或 EOF 结束（会话、消息与上下文跨任务保留） |
-| `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C 或 Esc 取消；提示行上方显示模型状态条 |
+| `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C/Ctrl-D 或 Esc 取消；提示行上方显示模型状态条 |
 | `AE_TUI_SCREEN` | `0` | `1` 时在真实终端进入备用屏幕，在任务回合后和读取 prompt 前用 `TermScreen` 渲染 transcript 与状态条，终端宽度变化时重绘；管道输入退化为现有行编辑或普通输出 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
@@ -93,10 +93,10 @@ AE_DRY_RUN=1 ae run
 - **流式输出**：文本增量通过 `write_stdout` 直接写出，不额外插入换行。
 - **多协议**：同一套消息列表通过 `agent_request_from_list` 构造 OpenAI Chat/Responses、Anthropic 与 Gemini 请求。
 - **MCP 扩展**：设置 `AE_MCP_COMMAND`（stdio）或 `AE_MCP_URL`（Streamable HTTP）后，启动时完成 `initialize` 与 `tools/list`，把远程工具注册为 `AgentTool` 并自动加入 allow 规则。
-- **OAuth**：`AE_OAUTH_STORE` 指向 `oauth_store_save` 写出的 token 文件时，CLI 用 `agent_auth_load` 载入；有效 token 直接以 Bearer 发送，进入 `AE_OAUTH_SKEW_MS` 窗口时通过 `AE_OAUTH_TOKEN_ENDPOINT` 刷新并原子写回，每个模型回合前复查一次；模型端点返回 401 时强制刷新并重开一次请求。
+- **OAuth**：`AE_OAUTH_STORE` 指向 `oauth_store_save` 写出的 token 文件时，CLI 用 `agent_auth_load` 载入；有效 token 直接以 Bearer 发送，进入 `AE_OAUTH_SKEW_MS` 窗口时通过 `AE_OAUTH_TOKEN_ENDPOINT` 刷新并原子写回，每次模型请求前复查一次；模型端点返回 401 时强制刷新并重开一次请求。
 - **审批门控**：`agent_executor_run_session_approval` 在 schema 校验前执行 `deny`/`allow`/`ask` 规则；`AE_INTERACTIVE=1` 时 `ask` 在 stdin 上询问并即时写入 allow 规则。
 - **会话**：每次运行追加 JSONL；`AE_RESUME=1` 注入上次摘要并把消息回放到上下文窗口，成功结束时按 `AE_SESSION_KEEP` 压缩。
-- **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/history`、`/compact`、`/model <name>`、`/approve <tool>` 与 `/exit`，其中 `/compact` 同时压缩会话 JSONL 与上下文窗口；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
+- **多任务**：`AE_CHAT=1` 时输出 `> ` 提示并从 stdin 逐行读取下一个任务，会话、协议消息与上下文窗口持续累积；支持 `/clear`、`/status`、`/history`、`/compact`、`/model <name>`、`/approve <tool>` 与 `/exit`，其中 `/compact` 同时压缩会话 JSONL 与上下文窗口；`AE_TUI=1` 把任务输入换成 raw-mode 行编辑，并在提示行上方显示模型状态条。任务文件可以这样喂入：`AE_CHAT=1 ae run -- "first task" < tasks.txt`，省略首个任务参数时第一行 stdin 就是首个任务。
 - **全屏 transcript**：`AE_TUI_SCREEN=1` 在输出为真实终端时进入备用屏幕并隐藏光标，把用户任务、模型最终文本与每次工具调用的摘要写入 `TuiTranscript`；每轮任务结束以及读取 prompt 前，用 `TermScreen` 按终端 rows/cols 裁剪重绘正文与模型状态条，流式文本仍在回合中直接输出。退出时恢复光标与主屏幕；管道输出不写任何备用屏幕转义序列。
 - **上下文**：`context_window_*` 跟踪预算，每次写入 user/assistant/tool 消息后调用 `context_window_compact`，按 `AE_CONTEXT_TOKENS` 丢弃最旧的非固定消息；协议消息超过 `AE_MAX_MESSAGES` 时由 `agent_messages_trim` 保留首条和最近若干条，并避开工具回合的中间位置。
 - **成本**：输出 `AGENT_DONE turns=... tools=... tokens=... cost=...`。
