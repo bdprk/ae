@@ -193,7 +193,12 @@ fn shared_statement_grammar_splits_accepted_statements_where_the_compiler_does()
 fn execute(source: &str) -> std::process::Output {
     let path = std::env::temp_dir().join(format!("ae-integration-{}-{}.ae", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::write(&path, source).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&path).output().unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("run")
+        .arg(&path)
+        .env("AE_STD", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std"))
+        .output()
+        .unwrap();
     fs::remove_file(path).unwrap();
     output
 }
@@ -3813,7 +3818,10 @@ fn execute_with_env(source: &str, env: &[(&str, &str)]) -> std::process::Output 
     let path = std::env::temp_dir().join(format!("ae-integration-{}-{}.ae", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::write(&path, source).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_ae"));
-    command.arg("run").arg(&path);
+    command
+        .arg("run")
+        .arg(&path)
+        .env("AE_STD", std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std"));
     for (key, value) in env { command.env(key, value); }
     let output = command.output().unwrap();
     fs::remove_file(path).unwrap();
