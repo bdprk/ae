@@ -235,12 +235,17 @@ impl PureMirBuilder<'_> {
                 self.push_stmt(StatementKind::Drop(Place::from_local(temp)));
                 Rvalue::Use(Operand::Copy(Place::from_local(length)))
             }
-            Expr::BorrowAs(inner, mutable, ..) => {
+            Expr::BorrowAs(inner, mutable, line, column) => {
                 let place = if *mutable {
                     self.lower_mutable_place(inner)
                 } else {
                     self.lower_place(inner)
                 };
+                // A borrowed element keeps an indexed place, and the C
+                // runtime checks that index when the borrow is formed. The
+                // borrow's position rides the statement so an out-of-bounds
+                // element reports its source line:column instead of ae:0:0.
+                self.pending_span = Some(self.span_at(*line, *column));
                 // `&v as *const T` names an address, not a borrow (the
                 // expression's type is the raw pointer); a real `&T` keeps
                 // its loan (ADR-0237).

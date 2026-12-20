@@ -1,0 +1,8 @@
+struct Bucket { cells: vec }
+
+fn main() {
+    var bucket = Bucket { cells: vec[1, 2] };
+    let index = 2;
+    print("before");
+    bucket.cells[index] = 9;
+}
