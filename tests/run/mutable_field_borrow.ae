@@ -1,6 +1,7 @@
 struct Inner { n: i64 }
 struct Outer { inner: Inner, tag: i64 }
 struct Box { value: Inner, label: string }
+struct Wrapper { outer: Outer }
 #[derive(Copy)]
 struct CopyInner { n: i64 }
 
@@ -20,12 +21,20 @@ fn bump_first(values: &mut [Inner]) {
     bump(&mut values[0]);
 }
 
+fn bump_at(values: &mut [Inner], index: i64) {
+    bump(&mut values[index]);
+}
+
 fn main() {
     var outer = Outer { inner: Inner { n: 1 }, tag: 7 };
     bump(&mut outer.inner);
     print(outer.inner.n);
     bump_outer(&mut outer);
     print(outer.inner.n);
+
+    var wrapper = Wrapper { outer: Outer { inner: Inner { n: 5 }, tag: 0 } };
+    bump(&mut wrapper.outer.inner);
+    print(wrapper.outer.inner.n);
 
     var box = Box { value: Inner { n: 40 }, label: "b" };
     bump(&mut box.value);
@@ -35,16 +44,27 @@ fn main() {
 
     var items = vec[Inner { n: 10 }, Inner { n: 20 }];
     bump(&mut items[0]);
+    let last = len(items) - 1;
+    bump(&mut items[last]);
     print(items[0].n);
     print(items[1].n);
 
-    var slice_items = vec[Inner { n: 30 }, Inner { n: 31 }];
+    var slice_items = vec[Inner { n: 30 }, Inner { n: 31 }, Inner { n: 32 }];
     bump_first(&mut slice_items);
+    bump_at(&mut slice_items, 2);
     print(slice_items[0].n);
     print(slice_items[1].n);
+    print(slice_items[2].n);
+    bump_first(&mut slice_items[1..2]);
+    print(slice_items[0].n);
+    print(slice_items[1].n);
+    print(slice_items[2].n);
 
     var copies = [CopyInner { n: 50 }, CopyInner { n: 51 }];
     bump_copy(&mut copies[0]);
+    let second = 1;
+    bump_copy(&mut copies[second]);
+    bump_copy(&mut copies[second]);
     print(copies[0].n);
     print(copies[1].n);
 
