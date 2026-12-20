@@ -20,7 +20,7 @@ pub(super) use containers::{
     vector_operand,
 };
 pub(super) use operands::{emit_operand, emit_owned_operand};
-pub(super) use place::emit_place;
+pub(super) use place::{emit_place, emit_place_at};
 pub(super) use rvalue::emit_rvalue;
 
 /// Assign a value-producing intrinsic's result and continue at its target.
