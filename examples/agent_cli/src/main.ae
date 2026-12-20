@@ -22,6 +22,7 @@ use "std/std/agent_toolbox.ae";
 use "std/std/agent_check_tool.ae";
 use "std/std/agent_outline_tool.ae";
 use "std/std/agent_tui_prompt.ae";
+use "std/std/agent_tui_status.ae";
 use "std/std/term_editor.ae";
 use "std/std/term_input.ae";
 use "std/std/term_ansi.ae";
@@ -110,7 +111,7 @@ fn agent_cli_help() {
     print("  AE_TUI=1 reads task input through raw-mode line editing");
 }
 
-fn agent_cli_read_line(tui: bool) -> ReadResult {
+fn agent_cli_read_line(tui: bool, label: &string) -> ReadResult {
     if !tui {
         let _prompt_write = write_stdout("> ");
         return read_stdin_line();
@@ -120,6 +121,7 @@ fn agent_cli_read_line(tui: bool) -> ReadResult {
     var width = term_cols();
     let terminal = width > 0;
     if width < 20 { width = 80; }
+    let _status_row = write_stdout("\r" + ansi_clear_line() + status_bar_render("ae-agent", label, width) + "\n");
     var key_stream = term_key_stream_new();
     while true {
         let raw = term_key(200);
@@ -316,7 +318,7 @@ fn main() {
     if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
     if len(prompt) == 0 {
         if chat || tui {
-            match agent_cli_read_line(tui) {
+            match agent_cli_read_line(tui, model) {
                 ReadResult::Ok(text) => { prompt = trim("" + text); }
                 ReadResult::Err(_) => {}
             }
@@ -490,7 +492,7 @@ fn main() {
                 if approval_evaluate(&approval, ask_name, ask_arg) == "ask" {
                     let question = "approve " + slice(ask_name, 0, len(ask_name)) + "? [y/N] ";
                     let _prompt_write = write_stdout(question);
-                    let answer = agent_cli_read_line(tui);
+                    let answer = agent_cli_read_line(tui, "approval");
                     var approved_now = false;
                     match answer {
                         ReadResult::Ok(reply_text) => {
@@ -557,7 +559,7 @@ fn main() {
         var stop_chat = false;
         var next_prompt = "";
         while true {
-            let next_line = agent_cli_read_line(tui);
+            let next_line = agent_cli_read_line(tui, model);
             var line_text = "";
             match next_line {
                 ReadResult::Ok(line) => { line_text = trim("" + line); }

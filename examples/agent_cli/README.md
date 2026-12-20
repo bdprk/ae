@@ -49,7 +49,7 @@ AE_DRY_RUN=1 ae run
 | `AE_SESSION_KEEP` | `200` | 成功结束时把会话 JSONL 压缩到最近若干条 |
 | `AE_MAX_TURNS` | `8` | 模型回合上限 |
 | `AE_CHAT` | `0` | `1` 时每轮成功后从 stdin 读取下一行任务，空行或 EOF 结束（会话、消息与上下文跨任务保留） |
-| `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C 或 Esc 取消 |
+| `AE_TUI` | `0` | `1` 时用 raw mode 与 `TuiEditor` 读取任务行，支持方向键/退格/粘贴；Ctrl-C 或 Esc 取消；提示行上方显示模型状态条 |
 | `AE_MAX_TOKENS` | `2048` | 单次回复的 `max_tokens` |
 | `AE_CONTEXT_TOKENS` | `8000` | 上下文窗口预算 |
 | `AE_MAX_MESSAGES` | `60` | 协议消息列表上限；超过时保留首条与最近 `AE_KEEP_MESSAGES` 条 |
