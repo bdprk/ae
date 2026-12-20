@@ -310,7 +310,7 @@ ae run -- "read note.txt and summarize it"
 - HTTP/1.1 是唯一的 HTTP 版本；HTTP/2 与 HTTP/3 未实现。
 - 没有异步运行时；Provider 与工具调用都是阻塞式，取消通过 token 协作完成。
 - MCP 适配器每次调用建立一个短会话；长连接会话由调用方维护。
-- 交互式 TUI 需要真实终端；Lab 05 是非交互入口，界面示例见 `examples/pi_coding_agent.ae`。
+- 交互式 TUI 需要真实终端；`scripts/agent_tui_pty_check.py` 用伪终端覆盖 `AE_TUI_SCREEN` 的备用屏幕路径，Lab 05 是非交互入口，界面示例见 `examples/pi_coding_agent.ae`。
 - Windows 的证书校验依赖系统信任存储；企业自签 CA 需要预先安装。
 
 ## 项目结构
@@ -385,8 +385,8 @@ ae run -- "read note.txt and summarize it"
 
 ## 验证记录
 
-- Windows 本机：`cargo test --test execution` 424/424 通过；`cargo test --test snapshots` 6/6；`cargo test --test pure_e2e_corpus_gate` 566 项；`scripts/interp_parity.py` 662 agreed、0 diverged；`scripts/agent_lab_check.py` 全部通过（含 OpenAI/Responses/Anthropic/Gemini、stdio/HTTP MCP、交互审批、chat 命令含 `/model` 与 `/history`、自定义 system prompt、TUI 输入、OAuth 加载/刷新/401 恢复与独立二进制）；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
-- Linux `eva`：同一提交上 `execution` 424/424、`snapshots` 6/6、pure 语料 566 项、interp parity 662 agreed/0 diverged、Agent Lab 全通过，Clippy 与静态门禁通过。
+- Windows 本机：`cargo test --test execution` 425/425 通过；`cargo test --test snapshots` 6/6；`cargo test --test pure_e2e_corpus_gate` 567 项；`scripts/interp_parity.py` 662 agreed、0 diverged；`scripts/agent_lab_check.py` 全部通过（含 OpenAI/Responses/Anthropic/Gemini、stdio/HTTP MCP、交互审批、chat 命令含 `/model` 与 `/history`、自定义 system prompt、TUI 输入、OAuth 加载/刷新/401 恢复与独立二进制）；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
+- Linux `eva`：同一提交上 `execution` 425/425、`snapshots` 6/6、pure 语料 567 项、interp parity 662 agreed/0 diverged、Agent Lab 全通过，Clippy 与静态门禁通过。
 - CI：Ubuntu 与 Windows 在包含全部 Lab 与 SChannel 修复的提交上通过 `Test` 工作流（Agent lab 步骤在两端均为 success）。
 - `ae doc`、`docs_lint`、`arch_lint`、`std_layering`、`std_doc_check`、`api_diff` 均通过。
 
