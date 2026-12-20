@@ -27,6 +27,7 @@ use "std/std/term_editor.ae";
 use "std/std/term_input.ae";
 use "std/std/term_ansi.ae";
 use "std/std/term_event.ae";
+use "screen.ae";
 use "std/std/agent_approval.ae";
 use "std/std/agent_executor.ae";
 use "std/std/agent_session.ae";
@@ -87,6 +88,11 @@ fn agent_cli_approval(approved: bool) -> ApprovalEngine {
     return approval;
 }
 
+fn agent_cli_report(screen: &mut AgentCliScreen, text: &string) -> () {
+    print(slice(text, 0, len(text)));
+    agent_cli_screen_push_event(screen, text);
+}
+
 fn agent_cli_append_round(protocol: ProviderProtocol, messages: &mut AgentMessageList, acc: &AgentAccumulator, results: &Vec[string]) -> i64 {
     match protocol {
         ProviderProtocol::OpenAiChat => { return agent_openai_append_tool_round(messages, acc, results); }
@@ -109,9 +115,10 @@ fn agent_cli_help() {
     print("  AE_MCP_URL=<streamable HTTP endpoint> registers its MCP tools; AE_MCP_AUTH sets the header");
     print("  AE_CHAT=1 keeps reading one task per stdin line after each run");
     print("  AE_TUI=1 reads task input through raw-mode line editing");
+    print("  AE_TUI_SCREEN=1 adds a full-screen transcript view in a terminal");
 }
 
-fn agent_cli_read_line(tui: bool, label: &string) -> ReadResult {
+fn agent_cli_read_line(screen: &mut AgentCliScreen, tui: bool, label: &string) -> ReadResult {
     if !tui {
         let _prompt_write = write_stdout("> ");
         return read_stdin_line();
@@ -121,7 +128,12 @@ fn agent_cli_read_line(tui: bool, label: &string) -> ReadResult {
     var width = term_cols();
     let terminal = width > 0;
     if width < 20 { width = 80; }
-    let _status_row = write_stdout("\r" + ansi_clear_line() + status_bar_render("ae-agent", label, width) + "\n");
+    if agent_cli_screen_active(screen) {
+        agent_cli_screen_render(screen, "ae-agent", label);
+        let _cursor = write_stdout(ansi_move_to(term_rows(), 1));
+    } else {
+        let _status_row = write_stdout("\r" + ansi_clear_line() + status_bar_render("ae-agent", label, width) + "\n");
+    }
     var key_stream = term_key_stream_new();
     while true {
         let raw = term_key(200);
@@ -142,6 +154,10 @@ fn agent_cli_read_line(tui: bool, label: &string) -> ReadResult {
         }
         let current_width = term_cols();
         if current_width >= 20 { width = current_width; }
+        if agent_cli_screen_active(screen) && agent_cli_screen_needs_resize(screen) {
+            agent_cli_screen_render(screen, "ae-agent", label);
+            let _cursor = write_stdout(ansi_move_to(term_rows(), 1));
+        }
         let _frame = write_stdout("\r" + ansi_clear_line() + tui_prompt_render(&editor, width));
     }
     return ReadResult::Err("cancelled");
@@ -169,6 +185,10 @@ fn main() {
     let interactive = parse_bool_or(env_or("AE_INTERACTIVE", "0"), false);
     let chat = parse_bool_or(env_or("AE_CHAT", "0"), false);
     let tui = parse_bool_or(env_or("AE_TUI", "0"), false);
+    let screen_enabled = parse_bool_or(env_or("AE_TUI_SCREEN", "0"), false);
+    var screen = agent_cli_screen_new(screen_enabled);
+    let screen_live = screen_enabled && agent_cli_screen_supported();
+    let tui_input = tui || screen_live;
     let early_argv = program_args();
     if len(early_argv) >= 2 {
         let early_flag = slice(early_argv[1], 0, len(early_argv[1]));
@@ -312,13 +332,14 @@ fn main() {
         print("AGENT_FAILED missing AE_API_KEY or AE_OAUTH_STORE (set AE_DRY_RUN=1 to inspect the toolbox)");
         exit(1);
     }
+    let _screen_on = agent_cli_screen_enter(&mut screen);
 
     var prompt = env_or("AE_PROMPT", "");
     let argv = program_args();
     if len(argv) >= 2 && len(argv[1]) > 0 { prompt = slice(argv[1], 0, len(argv[1])); }
     if len(prompt) == 0 {
-        if chat || tui {
-            match agent_cli_read_line(tui, model) {
+        if chat || tui_input {
+            match agent_cli_read_line(&mut screen, tui_input, model) {
                 ReadResult::Ok(text) => { prompt = trim("" + text); }
                 ReadResult::Err(_) => {}
             }
@@ -331,10 +352,12 @@ fn main() {
     }
     if len(prompt) == 0 {
         print("usage: ae run -- \"your task\"");
+        agent_cli_screen_leave(&mut screen);
         exit(2);
     }
     if prompt == "--help" || prompt == "-h" {
         agent_cli_help();
+        agent_cli_screen_leave(&mut screen);
         return;
     }
 
@@ -393,6 +416,7 @@ fn main() {
     let _ev_start = event_bus_emit(&mut bus, "agent.start", "");
 
     while true {
+        agent_cli_screen_push_user(&mut screen, prompt);
         let _user_seq = agent_session_append_user(&mut session, prompt);
         agent_messages_add_user(&mut messages, prompt);
         let _prompt_ctx = context_window_push(&mut context, "user", prompt, false);
@@ -402,6 +426,7 @@ fn main() {
         var tools_run = 0;
         var failure = "";
         var done = false;
+        var task_final_text = "";
 
     while !agent_should_stop(&mut state, token) && !done {
         if len(oauth_store) > 0 {
@@ -470,6 +495,7 @@ fn main() {
         push(spans, llm_span);
 
         let text = agent_accumulator_text(&acc);
+        if len(text) > 0 { task_final_text = slice(text, 0, len(text)); }
         let input_tokens = agent_accumulator_input_tokens(&acc);
         let output_tokens = agent_accumulator_output_tokens(&acc);
         cost_record_usage(&mut cost, input_tokens, output_tokens);
@@ -490,9 +516,11 @@ fn main() {
                 let ask_name = agent_tool_call_name(&calls[ask_index]);
                 let ask_arg = agent_tool_call_arguments(&calls[ask_index]);
                 if approval_evaluate(&approval, ask_name, ask_arg) == "ask" {
-                    let question = "approve " + slice(ask_name, 0, len(ask_name)) + "? [y/N] ";
-                    let _prompt_write = write_stdout(question);
-                    let answer = agent_cli_read_line(tui, "approval");
+                    let question = "approve " + slice(ask_name, 0, len(ask_name)) + "? [y/N]";
+                    if !agent_cli_screen_active(&mut screen) {
+                        let _prompt_write = write_stdout(slice(question, 0, len(question)) + " ");
+                    }
+                    let answer = agent_cli_read_line(&mut screen, tui_input, question);
                     var approved_now = false;
                     match answer {
                         ReadResult::Ok(reply_text) => {
@@ -514,6 +542,8 @@ fn main() {
             let name = agent_tool_call_name(&calls[i]);
             let result = slice(results[i], 0, len(results[i]));
             print("TOOL " + slice(name, 0, len(name)) + " -> " + agent_cli_clip(result, 160));
+            let call_arguments = agent_tool_call_arguments(&calls[i]);
+            agent_cli_screen_push_tool(&mut screen, name, call_arguments, result);
             let _ev_tool = event_bus_emit(&mut bus, "tool.call", name);
             let _ctx_tool = context_window_push(&mut context, "tool", result, false);
             let _compact = context_window_compact(&mut context);
@@ -534,6 +564,7 @@ fn main() {
     if !done && len(failure) == 0 {
         failure = "stopped: " + state.stop_reason;
     }
+    agent_cli_screen_push_assistant(&mut screen, task_final_text);
     if len(failure) > 0 {
         agent_session_set_status(&mut session, "failed");
         let _ev_error = event_bus_emit(&mut bus, "agent.error", failure);
@@ -541,7 +572,10 @@ fn main() {
         if len(trace_path) > 0 { let _saved = trace_save(trace_path, &spans); }
         let events_path = env_or("AE_EVENTS", "");
         if len(events_path) > 0 { let _saved = event_bus_save(events_path, &bus); }
-        print("AGENT_FAILED " + failure);
+        print("AGENT_FAILED " + slice(failure, 0, len(failure)));
+        agent_cli_screen_push_event(&mut screen, "AGENT_FAILED " + slice(failure, 0, len(failure)));
+        agent_cli_screen_render(&mut screen, "ae-agent", model);
+        agent_cli_screen_leave(&mut screen);
         exit(1);
     }
     agent_session_set_status(&mut session, "completed");
@@ -551,15 +585,18 @@ fn main() {
     if len(trace_path_ok) > 0 { let _saved = trace_save(trace_path_ok, &spans); }
     let events_path_ok = env_or("AE_EVENTS", "");
     if len(events_path_ok) > 0 { let _saved = event_bus_save(events_path_ok, &bus); }
-    print("AGENT_DONE turns=" + to_string(state.turns_run) + " tools=" + to_string(tools_run)
+    let done_line = "AGENT_DONE turns=" + to_string(state.turns_run) + " tools=" + to_string(tools_run)
     + " tokens=" + to_string(cost_total_tokens(&cost))
-    + " cost=" + cost_format_usd(cost_total_micro_usd(&cost)));
+    + " cost=" + cost_format_usd(cost_total_micro_usd(&cost));
+    print(slice(done_line, 0, len(done_line)));
+    agent_cli_screen_push_event(&mut screen, done_line);
+    agent_cli_screen_render(&mut screen, "ae-agent", model);
 
         if !chat { break; }
         var stop_chat = false;
         var next_prompt = "";
         while true {
-            let next_line = agent_cli_read_line(tui, model);
+            let next_line = agent_cli_read_line(&mut screen, tui_input, model);
             var line_text = "";
             match next_line {
                 ReadResult::Ok(line) => { line_text = trim("" + line); }
@@ -569,56 +606,58 @@ fn main() {
             if line_text == "/exit" || line_text == "/quit" { stop_chat = true; break; }
             if line_text == "/help" {
                 agent_cli_help();
-                print("  chat: /clear, /status, /history, /compact, /model <name>, /approve <tool>, /exit");
+                agent_cli_report(&mut screen, "chat: /clear, /status, /history, /compact, /model <name>, /approve <tool>, /exit");
                 continue;
             }
             if line_text == "/clear" {
                 messages = agent_messages_new();
                 context = context_window_new(agent_cli_int("AE_CONTEXT_TOKENS", 8000));
                 let _system_again = context_window_push(&mut context, "system", system, true);
-                print("SESSION_CLEARED");
+                agent_cli_screen_reset(&mut screen);
+                agent_cli_report(&mut screen, "SESSION_CLEARED");
                 continue;
             }
             if starts_with(line_text, "/model ") {
                 let next_model = trim(slice(line_text, 7, len(line_text)));
                 if len(next_model) == 0 {
-                    print("error: /model expects a model name");
+                    agent_cli_report(&mut screen, "error: /model expects a model name");
                     continue;
                 }
                 model = next_model;
                 target = agent_cli_join_base(url_path(base_url), provider_request_target(protocol, model));
-                print("MODEL=" + slice(model, 0, len(model)));
+                agent_cli_report(&mut screen, "MODEL=" + slice(model, 0, len(model)));
                 continue;
             }
             if line_text == "/status" {
-                print("SESSION messages=" + to_string(agent_session_count(&session))
+                agent_cli_report(&mut screen, "SESSION messages=" + to_string(agent_session_count(&session))
                 + " turns=" + to_string(agent_session_turns(&session))
                 + " tokens=" + to_string(cost_total_tokens(&cost))
                 + " model=" + slice(model, 0, len(model)));
                 continue;
             }
             if line_text == "/history" {
-                print(agent_session_summary(&session, 20, 160));
+                let history_text = agent_session_summary(&session, 20, 160);
+                agent_cli_report(&mut screen, history_text);
                 continue;
             }
             if line_text == "/compact" {
                 let dropped = agent_session_compact(&mut session, agent_cli_int("AE_SESSION_KEEP", 200));
                 let context_dropped = context_window_compact(&mut context);
-                print("SESSION_COMPACTED dropped=" + to_string(dropped) + " context=" + to_string(context_dropped));
+                agent_cli_report(&mut screen, "SESSION_COMPACTED dropped=" + to_string(dropped) + " context=" + to_string(context_dropped));
                 continue;
             }
             if starts_with(line_text, "/approve ") {
                 let tool_name = trim(slice(line_text, 9, len(line_text)));
                 if len(tool_name) == 0 {
-                    print("error: /approve expects a tool name");
+                    agent_cli_report(&mut screen, "error: /approve expects a tool name");
                     continue;
                 }
                 approval_add_rule(&mut approval, tool_name, "", "allow");
-                print("APPROVED " + slice(tool_name, 0, len(tool_name)));
+                agent_cli_report(&mut screen, "APPROVED " + slice(tool_name, 0, len(tool_name)));
                 continue;
             }
             if starts_with(line_text, "/") {
-                print("error: unknown command");
+                agent_cli_report(&mut screen, "error: unknown command");
                 continue;
             }
             next_prompt = line_text;
@@ -627,4 +666,5 @@ fn main() {
         if stop_chat || len(next_prompt) == 0 { break; }
         prompt = next_prompt;
     }
+    agent_cli_screen_leave(&mut screen);
 }

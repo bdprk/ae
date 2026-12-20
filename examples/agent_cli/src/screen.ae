@@ -1,0 +1,123 @@
+// examples/agent_cli/src/screen.ae
+// Full-screen transcript view for the agent CLI. The single `AgentCliScreen`
+// value owned by `main` holds all terminal and transcript state; this module
+// declares no globals.
+
+use "std/std/agent_tui_status.ae";
+use "std/std/agent_tui_transcript.ae";
+use "std/std/term_ansi.ae";
+use "std/std/term_screen.ae";
+
+pub struct AgentCliScreen {
+    enabled: bool,
+    entered: bool,
+    width: i64,
+    height: i64,
+    screen: TermScreen,
+    transcript: TuiTranscript,
+}
+
+pub fn agent_cli_screen_new(enabled: bool) -> AgentCliScreen {
+    return AgentCliScreen {
+        enabled: enabled,
+        entered: false,
+        width: 0,
+        height: 0,
+        screen: term_screen_new(0, 0),
+        transcript: tui_transcript_new(2000),
+    };
+}
+
+pub fn agent_cli_screen_supported() -> bool {
+    return term_cols() > 0 && term_rows() > 0;
+}
+
+pub fn agent_cli_screen_active(screen: &mut AgentCliScreen) -> bool {
+    return screen.entered;
+}
+
+pub fn agent_cli_screen_enter(screen: &mut AgentCliScreen) -> bool {
+    if !screen.enabled || screen.entered { return screen.entered; }
+    if !agent_cli_screen_supported() { return false; }
+    let _out = write_stdout(ansi_alt_screen_enter() + ansi_clear_screen() + ansi_hide_cursor());
+    screen.entered = true;
+    screen.width = 0;
+    screen.height = 0;
+    return true;
+}
+
+pub fn agent_cli_screen_leave(screen: &mut AgentCliScreen) -> () {
+    if !screen.entered { return; }
+    let _out = write_stdout(ansi_show_cursor() + ansi_alt_screen_exit());
+    screen.entered = false;
+}
+
+pub fn agent_cli_screen_reset(screen: &mut AgentCliScreen) -> () {
+    if !screen.enabled { return; }
+    tui_transcript_clear(&mut screen.transcript);
+}
+
+fn agent_cli_screen_clip(text: &string, limit: i64) -> string {
+    if len(text) <= limit { return slice(text, 0, len(text)); }
+    return slice(text, 0, limit) + "...";
+}
+
+pub fn agent_cli_screen_push_user(screen: &mut AgentCliScreen, task: &string) -> () {
+    if !screen.enabled { return; }
+    if tui_transcript_len(&screen.transcript) > 0 {
+        let _blank = tui_transcript_push(&mut screen.transcript, "");
+    }
+    let _n = tui_transcript_push(&mut screen.transcript, "user: " + slice(task, 0, len(task)));
+}
+
+pub fn agent_cli_screen_push_assistant(screen: &mut AgentCliScreen, text: &string) -> () {
+    if !screen.enabled || len(text) == 0 { return; }
+    let _n = tui_transcript_push(&mut screen.transcript, "assistant: " + slice(text, 0, len(text)));
+}
+
+pub fn agent_cli_screen_push_tool(screen: &mut AgentCliScreen, name: &string, arguments: &string, result: &string) -> () {
+    if !screen.enabled { return; }
+    var line = "tool: " + slice(name, 0, len(name));
+    if len(arguments) > 0 { line += " " + agent_cli_screen_clip(arguments, 96); }
+    line += " -> " + agent_cli_screen_clip(result, 160);
+    let _n = tui_transcript_push(&mut screen.transcript, line);
+}
+
+pub fn agent_cli_screen_push_event(screen: &mut AgentCliScreen, text: &string) -> () {
+    if !screen.enabled || len(text) == 0 { return; }
+    let _n = tui_transcript_push(&mut screen.transcript, "* " + slice(text, 0, len(text)));
+}
+
+pub fn agent_cli_screen_needs_resize(screen: &mut AgentCliScreen) -> bool {
+    if !screen.entered { return false; }
+    return term_cols() != screen.width || term_rows() != screen.height;
+}
+
+pub fn agent_cli_screen_render(screen: &mut AgentCliScreen, left: &string, right: &string) -> () {
+    if !screen.entered { return; }
+    agent_cli_screen_render_size(screen, term_cols(), term_rows(), left, right);
+}
+
+pub fn agent_cli_screen_render_size(screen: &mut AgentCliScreen, cols: i64, rows: i64, left: &string, right: &string) -> () {
+    if cols < 20 || rows < 3 { return; }
+    let _clear = write_stdout(ansi_clear_screen());
+    term_screen_resize(&mut screen.screen, cols, rows);
+    screen.width = cols;
+    screen.height = rows;
+    let body_rows = rows - 2;
+    let body = tui_transcript_render(&screen.transcript, cols, body_rows);
+    let rendered_lines = split(body, "\n");
+    var i = 0;
+    while i < len(rendered_lines) && i < body_rows {
+        let line_text = to_string(rendered_lines[i]);
+        term_screen_set_line(&mut screen.screen, i, line_text);
+        i = i + 1;
+    }
+    let status = status_bar_render(left, right, cols);
+    term_screen_set_line_styled(&mut screen.screen, rows - 2, status, ansi_sgr("1"));
+    let frame = term_screen_diff_ansi(&mut screen.screen);
+    if len(frame) > 0 {
+        let _written = write_stdout(frame);
+    }
+    let _cursor = write_stdout(ansi_move_to(rows, 1));
+}

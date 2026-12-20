@@ -33,7 +33,10 @@ ae run -- "read note.txt and summarize it"
 `AE_DRY_RUN=1 ae run` prints the resolved toolbox and exits without a provider.
 `AE_CHAT=1` keeps one session across tasks read from stdin (`/clear`, `/status`,
 `/compact`, `/model <name>`, `/approve <tool>`, `/exit`); `AE_TUI=1` reads each
-task through raw-mode line editing. MCP tools come from `AE_MCP_COMMAND` (stdio)
+task through raw-mode line editing, and `AE_TUI_SCREEN=1` adds an opt-in
+full-screen transcript view in a real terminal (alternate screen, hidden
+cursor, `agent_tui_transcript` + `term_screen` frame with a model status bar).
+MCP tools come from `AE_MCP_COMMAND` (stdio)
 or `AE_MCP_URL` (Streamable HTTP).
 
 `examples/pi_coding_agent.ae` demonstrates:
