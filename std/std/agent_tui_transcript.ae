@@ -13,6 +13,8 @@ pub struct TuiTranscript {
 }
 
 /// Create a transcript that keeps at most `max_lines` logical lines.
+/// Non-positive limits clamp to one line, matching the other bounded std
+/// buffers.
 #[stable]
 pub fn tui_transcript_new(max_lines: i64) -> TuiTranscript {
     var limit = max_lines;
@@ -36,12 +38,18 @@ fn tui_transcript_trim(transcript: &mut TuiTranscript) -> () {
 }
 
 /// Append `text` as logical lines split on `\n` and return the retained count.
+/// A `\r` immediately before a `\n` is treated as part of the line ending, so
+/// CRLF text keeps the same logical lines as LF text.
 #[stable]
 pub fn tui_transcript_push(transcript: &mut TuiTranscript, text: &string) -> i64 {
     let parts = split(text, "\n");
     var i = 0;
     while i < len(parts) {
-        push(transcript.lines, to_string(parts[i]));
+        var line = to_string(parts[i]);
+        if ends_with(line, "\r") {
+            line = slice(line, 0, len(line) - 1);
+        }
+        push(transcript.lines, line);
         i = i + 1;
     }
     tui_transcript_trim(transcript);
@@ -76,7 +84,7 @@ pub fn tui_transcript_render(transcript: &TuiTranscript, width: i64, height: i64
     var out = "";
     var k = start;
     while k < len(rows) {
-        if len(out) > 0 { out += "\n"; }
+        if k > start { out += "\n"; }
         out += rows[k];
         k = k + 1;
     }
