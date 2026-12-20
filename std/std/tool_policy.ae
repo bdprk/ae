@@ -121,7 +121,7 @@ fn policy_under_root(path_norm: &string, root_norm: &string) -> bool {
     return starts_with(path_norm, prefix);
 }
 
-fn policy_canonical(path: &string) -> string {
+fn policy_canonical(path: &string) -> PolicyPath {
     var probe = slice(path, 0, len(path));
     var suffix = "";
     var guard = 0;
@@ -135,17 +135,18 @@ fn policy_canonical(path: &string) -> string {
         probe = parent;
         guard += 1;
     }
-    if len(probe) == 0 { return normalize(path); }
+    if len(probe) == 0 { return policy_path_allow(normalize(path)); }
     match real_path(probe) {
-        ReadResult::Ok(real) => { return normalize(real) + suffix; }
-        ReadResult::Err(_) => { return normalize(path); }
+        ReadResult::Ok(real) => { return policy_path_allow(normalize(real) + suffix); }
+        ReadResult::Err(_) => { return policy_path_deny("path cannot be resolved"); }
     }
-    return normalize(path);
+    return policy_path_deny("path cannot be resolved");
 }
 
 /// Resolve a workspace-relative or absolute target path to a normalized,
 /// symlink-resolved path inside `workspace_root`. Traversal segments and
-/// symlinks escaping the root are denied.
+/// symlinks escaping the root are denied. An existing path that cannot be
+/// canonicalized is denied rather than treated as a lexical in-root path.
 #[stable]
 pub fn policy_resolve_write_path(path: &string, workspace_root: &string) -> PolicyPath {
     let raw = trim(path);
@@ -170,11 +171,17 @@ pub fn policy_resolve_write_path(path: &string, workspace_root: &string) -> Poli
         }
     }
     let canonical = policy_canonical(candidate);
+    if !canonical.allowed {
+        return policy_path_deny(canonical.reason);
+    }
     if len(root) > 0 {
         let root_canonical = policy_canonical(normalize(root));
-        if !policy_under_root(canonical, root_canonical) {
+        if !root_canonical.allowed {
+            return policy_path_deny("workspace root cannot be resolved");
+        }
+        if !policy_under_root(canonical.path, root_canonical.path) {
             return policy_path_deny("path escapes workspace root");
         }
     }
-    return policy_path_allow(canonical);
+    return policy_path_allow(canonical.path);
 }
