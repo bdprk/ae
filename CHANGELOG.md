@@ -5,6 +5,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/mcp_agent_client.ae` adds `mcp_agent_call_reconnect`, which retries
+  a failed Streamable HTTP `tools/call` at most once through `McpHttpReconnect`.
+  A failed attempt consumes one policy attempt (`mcp_http_reconnect_reserve_delay_ms`),
+  the retry waits for the policy backoff and reuses the client session, and a
+  successful call clears `client.error` and resets the attempt counter;
+  `mcp_agent_call` keeps its existing behavior.
 - `std/std/agent_tui_transcript.ae` provides a bounded transcript buffer for
   full-screen agent TUIs: `tui_transcript_push` splits newline-delimited text,
   trims to the configured logical-line limit, and `tui_transcript_render`
