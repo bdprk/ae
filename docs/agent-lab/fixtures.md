@@ -137,6 +137,7 @@ ae run tests/run/<name>.ae
 | 夹具 | 主题 |
 |---|---|
 | `agent_tui_status.ae` | 显示宽度安全的单行状态栏 |
+| `agent_tui_transcript.ae` | 有界 transcript 缓冲：按行追加、保留上限与尾部窗口渲染 |
 | `term_event.ae` | 按键、鼠标、paste 解析 |
 | `term_editor.ae` | 字素感知的多行编辑器 |
 | `term_screen.ae` | 差分帧渲染 |
