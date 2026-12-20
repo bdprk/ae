@@ -851,7 +851,7 @@ def main() -> int:
                 "AE_MAX_TURNS": "4",
                 "AE_CHAT": "1",
             },
-            input="/clear\n/model mock-model-2\n/status\n/compact\ntell me more\n",
+            input="/clear\n/model mock-model-2\n/status\n/history\n/compact\ntell me more\n",
             capture_output=True,
             text=True,
             timeout=300,
@@ -861,6 +861,7 @@ def main() -> int:
         check(any("tell me more" in request for request in OpenAIHandler.requests), "agent_cli -> chat prompt in request", failures)
         check(any("custom system prompt" in request for request in OpenAIHandler.requests), "agent_cli -> custom system prompt", failures)
         check("SESSION messages=" in chat_run.stdout, "agent_cli -> chat status command", failures)
+        check("user:" in chat_run.stdout or "assistant:" in chat_run.stdout, "agent_cli -> chat history command", failures)
         check("SESSION_CLEARED" in chat_run.stdout, "agent_cli -> chat clear command", failures)
         check("SESSION_COMPACTED dropped=" in chat_run.stdout, "agent_cli -> chat compact command", failures)
         check(any("mock-model-2" in request for request in OpenAIHandler.requests), "agent_cli -> chat model command", failures)
