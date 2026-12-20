@@ -117,6 +117,14 @@ fn standard_tool_capture(checkpoint_path: &string, file: &string) -> string {
     return "";
 }
 
+fn standard_tool_patch_content(source: &string, patch: &string, content: &string) -> string {
+    if len(content) == 0 { return ""; }
+    if !ends_with(source, "\n") { return slice(content, 0, len(content)); }
+    if ends_with(content, "\n") { return slice(content, 0, len(content)); }
+    if contains(patch, "\\ No newline at end of file") { return slice(content, 0, len(content)); }
+    return content + "\n";
+}
+
 struct CodingReadTool {
     root: string,
     max_output_bytes: i64,
@@ -327,9 +335,10 @@ impl AgentTool for CodingPatchTool {
         }
         let applied = patch_apply_unified(source, diff);
         if !applied.ok { return "error: " + applied.error; }
+        let next_content = standard_tool_patch_content(source, diff, applied.content);
         let cap_err = standard_tool_capture(self.checkpoint_path, resolved.path);
         if len(cap_err) > 0 { return "error: " + cap_err; }
-        match write_atomic(resolved.path, applied.content) {
+        match write_atomic(resolved.path, next_content) {
             StatusResult::Ok => { return "ok: patched " + resolved.path; }
             StatusResult::Err(err) => { return "error: " + err; }
         }

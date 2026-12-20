@@ -117,6 +117,7 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
     let rows = lines(patch);
     var out: Vec[string] = vec[];
     var cursor = 0;
+    var hunks = 0;
     var i = 0;
     while i < len(rows) {
         let line = slice(rows[i], 0, len(rows[i]));
@@ -136,10 +137,14 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
         } else {
             return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "invalid hunk header" };
         }
+        hunks = hunks + 1;
         var hunk_pos = old_start - 1;
         if old_count == 0 { hunk_pos = old_start; }
         if hunk_pos < 0 || hunk_pos > len(src) {
             return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "hunk start out of bounds" };
+        }
+        if hunk_pos < cursor {
+            return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "hunk out of order at line " + to_string(old_start) };
         }
         while cursor < hunk_pos {
             let gap_line = slice(src[cursor], 0, len(src[cursor]));
@@ -153,8 +158,8 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
             let row = slice(rows[j], 0, len(rows[j]));
             if starts_with(row, "@@ ") { break; }
             if len(row) > 0 {
-                let tag = slice(row, 0, 1);
-                if tag == " " {
+                let tag = bytes(row)[0];
+                if tag == 32 {
                     let text = slice(row, 1, len(row));
                     if old_at >= len(src) {
                         return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "hunk context mismatch at line " + to_string(old_at + 1) };
@@ -167,7 +172,7 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
                     old_at = old_at + 1;
                     consumed = consumed + 1;
                     cursor = old_at;
-                } else if tag == "-" {
+                } else if tag == 45 {
                     let text = slice(row, 1, len(row));
                     if old_at >= len(src) {
                         return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "hunk context mismatch at line " + to_string(old_at + 1) };
@@ -179,7 +184,7 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
                     old_at = old_at + 1;
                     consumed = consumed + 1;
                     cursor = old_at;
-                } else if tag == "+" {
+                } else if tag == 43 {
                     push(out, slice(row, 1, len(row)));
                 }
             }
@@ -190,7 +195,7 @@ pub fn patch_apply_unified(source: &string, patch: &string) -> PatchResult {
         }
         i = j;
     }
-    if len(out) == 0 && len(src) > 0 {
+    if hunks == 0 {
         return PatchResult { ok: false, content: slice(source, 0, len(source)), error: "empty patch" };
     }
     while cursor < len(src) {
