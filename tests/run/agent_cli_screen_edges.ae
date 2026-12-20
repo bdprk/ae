@@ -1,0 +1,34 @@
+use "../../examples/agent_cli/src/screen.ae";
+
+fn main() {
+    var screen = agent_cli_screen_new(true);
+    print(screen.width == 0);
+    print(screen.height == 0);
+
+    // Frames smaller than one body row plus the status bar are dropped
+    // without touching the terminal or the backing screen buffer.
+    agent_cli_screen_render_size(&mut screen, 0, 0, "ae-agent", "model");
+    print(screen.width == 0);
+    print(screen.height == 0);
+    agent_cli_screen_render_size(&mut screen, 10, 2, "ae-agent", "model");
+    print(screen.width == 10);
+    print(screen.height == 2);
+    agent_cli_screen_render_size(&mut screen, 19, 3, "ae-agent", "model");
+    print(screen.width == 19);
+    print(screen.height == 3);
+    agent_cli_screen_render_size(&mut screen, 20, 2, "ae-agent", "model");
+    print(screen.width == 20);
+    print(screen.height == 2);
+    agent_cli_screen_render_size(&mut screen, -1, 12, "ae-agent", "model");
+    print(screen.width == 0);
+    print(screen.height == 12);
+    print(screen.screen.width == 0);
+    print(screen.screen.height == 0);
+
+    // Each skipped frame records its clamped size; a later growth changes the
+    // comparison in `agent_cli_screen_needs_resize` and triggers a repaint.
+    print(screen.width == 0);
+    print(screen.height == 12);
+
+    print("AGENT_CLI_SCREEN_EDGES_OK");
+}
