@@ -11,6 +11,12 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   the retry waits for the policy backoff and reuses the client session, and a
   successful call clears `client.error` and resets the attempt counter;
   `mcp_agent_call` keeps its existing behavior.
+- `examples/agent_cli` accepts `AE_TUI_SCREEN=1` for an opt-in full-screen
+  transcript: alternate-screen entry/exit, hidden cursor, a bounded
+  `agent_tui_transcript` view of user tasks, final model text and tool
+  call/result summaries, and a `term_screen` frame with a model status bar
+  rendered after each task turn and before the next prompt. Resizes repaint the
+  frame; pipe input falls back to the existing prompt/output paths.
 - `std/std/agent_tui_transcript.ae` provides a bounded transcript buffer for
   full-screen agent TUIs: `tui_transcript_push` splits newline-delimited text,
   trims to the configured logical-line limit, and `tui_transcript_render`
