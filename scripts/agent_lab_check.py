@@ -1158,6 +1158,41 @@ def main() -> int:
     finally:
         server.shutdown()
 
+    server, port = start_server(
+        [
+            [{"choices": [{"delta": {"content": "tui screen answer"}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 1, "completion_tokens": 1}}],
+        ]
+    )
+    try:
+        tui_screen = subprocess.run(
+            [ae, "run"],
+            cwd=cli,
+            env={
+                **os.environ,
+                "AE_STD": str(ROOT / "std"),
+                "AE_API_KEY": "test",
+                "AE_BASE_URL": f"http://127.0.0.1:{port}",
+                "AE_MODEL": "mock-model",
+                "AE_WORKSPACE": ".",
+                "AE_MAX_TURNS": "1",
+                "AE_CHAT": "1",
+                "AE_TUI_SCREEN": "1",
+            },
+            input="screen task\n\n",
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        check("tui screen answer" in tui_screen.stdout, "agent_cli -> TUI screen answer", failures)
+        check("AGENT_DONE" in tui_screen.stdout, "agent_cli -> TUI screen completes", failures)
+        check(tui_screen.returncode == 0, "agent_cli -> TUI screen exit", failures)
+        check("\x1b[?1049h" not in tui_screen.stdout, "agent_cli -> TUI screen pipe fallback", failures)
+        if "AGENT_DONE" not in tui_screen.stdout:
+            print(tui_screen.stdout[-2000:])
+            print(tui_screen.stderr[-2000:])
+    finally:
+        server.shutdown()
+
     if failures:
         print(f"\n{len(failures)} check(s) failed: " + ", ".join(failures))
         return 1
