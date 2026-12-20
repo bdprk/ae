@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use ae_mir::{AssertMessage, Body, ConstValue, Operand, Place, StatementKind, TerminatorKind};
 use ae_ty::{DefId, TyKind};
 
-use super::expr::{emit_operand, emit_place, emit_rvalue, map_family};
+use super::expr::{emit_operand, emit_place, emit_place_at, emit_rvalue, map_family};
 use super::intrinsic::{IntrinsicCall, emit_intrinsic};
 use crate::CodegenError;
 use crate::types::ModuleTypes;
@@ -31,7 +31,7 @@ pub(super) fn emit_statement(
             {
                 pointee_ty = lhs_ty;
             }
-            let place_expr = emit_place(body, place, types, pointee_ty)?;
+            let place_expr = emit_place_at(body, place, types, pointee_ty, stmt.span.as_ref())?;
             let rhs_expr = emit_rvalue(body, rvalue, lhs_ty, types, def_map, stmt.span.clone())?;
             let _ = writeln!(out, "    {place_expr} = {rhs_expr};");
         }

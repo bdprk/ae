@@ -371,11 +371,13 @@ impl PureMirBuilder<'_> {
             }
             // `swap(v, i, j)`: two element indices; the runtime bounds-checks
             // both and exchanges the element bytes in place.
-            Statement::VecSwap(id, elem_ty, first, second, ..) => {
+            Statement::VecSwap(id, elem_ty, first, second, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 let first_op = self.lower_operand(first);
                 let second_op = self.lower_operand(second);
+                // Both index checks report the swap call itself.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     if *elem_ty == Type::String {
                         "swap_strings"
@@ -388,21 +390,25 @@ impl PureMirBuilder<'_> {
             }
             // `insert(v, i, x)` / `remove_at(v, i)`: the pure runtime serves
             // every element kind from one implementation per operation.
-            Statement::VecInsert(id, index, value, elem_ty, ..) => {
+            Statement::VecInsert(id, index, value, elem_ty, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 let idx_op = self.lower_operand(index);
                 let val_op = self.lower_operand_moving(value);
+                // An out-of-range insert reports the call site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     "vec_insert",
                     vec![Operand::Copy(Place::from_local(local)), idx_op, val_op],
                     TyKind::Unit,
                 );
             }
-            Statement::VecRemoveAt(id, index, elem_ty, ..) => {
+            Statement::VecRemoveAt(id, index, elem_ty, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 let idx_op = self.lower_operand(index);
+                // An out-of-range removal reports the call site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     "vec_remove_at",
                     vec![Operand::Copy(Place::from_local(local)), idx_op],
@@ -418,10 +424,23 @@ impl PureMirBuilder<'_> {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 self.emit_intrinsic_call("vec_pop", vec![Operand::Copy(recv)], TyKind::Unit);
             }
-            Statement::VecStoreField(id, path, base_ty, index, value, elem_ty, ..) => {
+            Statement::VecStoreField(
+                id,
+                path,
+                base_ty,
+                index,
+                value,
+                elem_ty,
+                _str_view,
+                line,
+                column,
+            ) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 let idx_op = self.lower_operand(index);
                 let val_op = self.lower_operand_moving(value);
+                // The element access is the store's own index; report the
+                // store expression rather than the runtime's ae:0:0 fallback.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call(
                     "vec_store",
                     vec![Operand::Copy(recv), idx_op, val_op],

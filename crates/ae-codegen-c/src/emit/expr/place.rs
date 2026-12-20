@@ -1,6 +1,7 @@
 //! MIR `Place` emission into C lvalue/rvalue expressions.
 
 use ae_mir::{Body, Place, ProjectionElem};
+use ae_span::Span;
 use ae_ty::TyKind;
 
 use crate::CodegenError;
@@ -14,6 +15,21 @@ pub(in super::super) fn emit_place(
     types: &ModuleTypes,
     deref_pointee_ty: Option<TyKind>,
 ) -> Result<String, CodegenError> {
+    emit_place_at(body, place, types, deref_pointee_ty, None)
+}
+
+/// Like [`emit_place`], but names the source expression a bounds check inside
+/// the place belongs to. `ProjectionElem::Index` carries only the index local,
+/// so without a caller-supplied span the vector/slice access helpers fall back
+/// to the runtime's `ae:0:0` position.
+pub(in super::super) fn emit_place_at(
+    body: &Body,
+    place: &Place,
+    types: &ModuleTypes,
+    deref_pointee_ty: Option<TyKind>,
+    span: Option<&Span>,
+) -> Result<String, CodegenError> {
+    let (line, column) = span.map(|span| (span.line, span.column)).unwrap_or((0, 0));
     let base_decl = body
         .local_decl(place.local)
         .ok_or_else(|| CodegenError::UnsupportedFeature {
@@ -82,7 +98,7 @@ pub(in super::super) fn emit_place(
                             })?;
                     let c_ty = types.c_type(elem);
                     expr = format!(
-                        "(*(({c_ty} *)ae_slice_at_mut(&{expr}, (int64_t)_{}, (size_t)0, (size_t)0)))",
+                        "(*(({c_ty} *)ae_slice_at_mut(&{expr}, (int64_t)_{}, (size_t){line}, (size_t){column})))",
                         idx_local.0
                     );
                     cur_ty = Some(elem);
@@ -99,7 +115,7 @@ pub(in super::super) fn emit_place(
                             })?;
                     let c_ty = types.c_type(elem);
                     expr = format!(
-                        "(*(({c_ty} *)ae_vec_at(&{expr}, (int64_t)_{}, (size_t)0, (size_t)0)))",
+                        "(*(({c_ty} *)ae_vec_at(&{expr}, (int64_t)_{}, (size_t){line}, (size_t){column})))",
                         idx_local.0
                     );
                     cur_ty = Some(elem);

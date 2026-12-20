@@ -1312,6 +1312,90 @@ fn vector_bounds_failures_report_locations() {
     }
 }
 #[test]
+fn vector_index_bounds_traps_report_the_same_position_on_every_backend() {
+    fn trap_line(stderr: &[u8]) -> String {
+        String::from_utf8_lossy(stderr)
+            .replace("\r\n", "\n")
+            .lines()
+            .find(|line| line.starts_with("ae:"))
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    // A dynamic index proves the position comes from the expression site,
+    // not from a constant folded at compile time. The fixed-array case is the
+    // control: it already carried a position through `ae_array_index`.
+    let cases: &[(&str, &str, &str, &[&str])] = &[
+        (
+            "vector read",
+            "fn main() {\n    var v = vec[1, 2];\n    let i = 1 + 4;\n    print(v[i]);\n}\n",
+            "ae:4:12: array index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "slice read",
+            "fn at(s: &[i64], i: i64) -> i64 {\n    return s[i];\n}\nfn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    print(at(&v, i));\n}\n",
+            "ae:2:13: array index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "vector insert",
+            "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    insert(v, i, 9);\n}\n",
+            "ae:4:5: vector insert index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "vector remove_at",
+            "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    remove_at(v, i);\n}\n",
+            "ae:4:5: array index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "vector swap",
+            "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    swap(v, 0, i);\n}\n",
+            "ae:4:5: array index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "vector field store",
+            "struct Bucket { cells: vec }\n\nfn main() {\n    var bucket = Bucket { cells: vec[1, 2] };\n    let index = 2;\n    bucket.cells[index] = 9;\n}\n",
+            "ae:6:17: array index out of bounds",
+            &["--pure", "--legacy", "--interp"],
+        ),
+        (
+            "fixed-array element borrow",
+            "#[derive(Copy)] struct T { n: i64 }\nfn bump(t: &mut T) { t.n += 1; }\nfn main() {\n    var a = [T { n: 1 }];\n    let i = 5;\n    bump(&mut a[i]);\n}\n",
+            "ae:6:10: array index out of bounds",
+            &["--pure", "--legacy"],
+        ),
+    ];
+
+    for (label, source, expected, modes) in cases {
+        let path = std::env::temp_dir().join(format!(
+            "ae-index-location-{}-{}.ae",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, source).unwrap();
+        for mode in *modes {
+            let output = Command::new(env!("CARGO_BIN_EXE_ae"))
+                .arg("run")
+                .arg(&path)
+                .arg(mode)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{label} ({mode}) must trap");
+            assert_eq!(
+                trap_line(&output.stderr),
+                *expected,
+                "{label} ({mode}): {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+}
+#[test]
 fn vectors_move_through_functions_and_release() {
     // Passing moves; returning moves out; loop break releases body vectors.
     let source = "fn sum(v: vec) -> i64 { var total = 0; for i in 0..len(v) { total = total + v[i]; } return total; } fn make(n: i64) -> vec { var v = vec[]; for i in 1..n + 1 { push(v, i); } return v; } fn main() { var a = make(4); print(len(a)); print(sum(a)); a = vec[9]; print(sum(a)); var b = make(3); if true { let inner = make(2); print(len(inner)); } print(len(b)); }";

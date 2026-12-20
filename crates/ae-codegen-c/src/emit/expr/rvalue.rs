@@ -10,7 +10,7 @@ use crate::types::ModuleTypes;
 
 use super::containers::map_family;
 use super::operands::emit_operand;
-use super::place::emit_place;
+use super::place::{emit_place, emit_place_at};
 
 pub(in super::super) fn emit_rvalue(
     body: &Body,
@@ -23,7 +23,9 @@ pub(in super::super) fn emit_rvalue(
     match rvalue {
         Rvalue::Use(op) => emit_operand(body, op, types, def_map),
         Rvalue::Ref { place, .. } | Rvalue::AddressOf(place) => {
-            let place_expr = emit_place(body, place, types, None)?;
+            // A borrow of an indexed place traps inside the place expression:
+            // carry the borrow's own source position so the runtime names it.
+            let place_expr = emit_place_at(body, place, types, None, span.as_ref())?;
             Ok(format!("((void *)&({place_expr}))"))
         }
         Rvalue::UnaryOp(op, operand) => {
