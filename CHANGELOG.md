@@ -571,6 +571,20 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- Bounds traps for indexed places now report the source position on the pure
+  C backend: `&mut v[i]`, `&mut s[i]` and `&mut record.cells[i]` use the
+  expression's line and column instead of `ae:0:0`; `swap`, `insert`,
+  `remove_at` and field-vector stores keep their call-site positions too.
+- `tui_transcript_push` treats CRLF as one line ending, and
+  `tui_transcript_render` preserves leading blank rows. The full-screen agent
+  CLI also records tiny frame sizes so it repaints after shrinking below the
+  minimum and growing back to the previous size.
+- Agent workspace tools fail closed around symlinks and junctions:
+  `gitignore_walk_files` skips entries whose canonical target leaves the root,
+  `policy_resolve_write_path` denies paths whose existing prefix cannot be
+  canonicalized, and `grep`/`list` no longer expose files outside
+  `AE_WORKSPACE` through a symlinked directory. In-workspace symlinks remain
+  usable.
 - The standard `patch` tool now keeps the target file's trailing newline when
   the source had one and the diff does not declare `\ No newline at end of
   file`, so an ordinary patch no longer strips the final line terminator.
