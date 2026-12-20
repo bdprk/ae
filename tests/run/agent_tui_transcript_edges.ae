@@ -1,0 +1,184 @@
+use "../../std/std/agent_tui_transcript.ae";
+use "../../std/core/unicode_width.ae";
+use "../../std/core/utf8.ae";
+
+// Every rendered row must stay inside the requested display width, remain
+// valid UTF-8, and fit inside the row budget.
+fn rows_fit(text: &string, width: i64, height: i64) -> bool {
+    if width <= 0 || height <= 0 { return len(text) == 0; }
+    let rows = split(text, "\n");
+    if len(rows) > height { return false; }
+    var i = 0;
+    while i < len(rows) {
+        let row = to_string(rows[i]);
+        if !is_utf8(row) { return false; }
+        if unicode_text_width(row) > width { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+fn main() {
+    // Empty chunks and newline-only text keep their blank logical lines.
+    var t = tui_transcript_new(10);
+    print(tui_transcript_push(&mut t, "") == 1);
+    print(tui_transcript_len(&t) == 1);
+    print(tui_transcript_render(&t, 10, 1) == "");
+    print(tui_transcript_push(&mut t, "") == 2);
+    print(tui_transcript_render(&t, 10, 2) == "\n");
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "\n") == 2);
+    print(tui_transcript_render(&t, 10, 2) == "\n");
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "\n\n\n") == 4);
+    print(tui_transcript_render(&t, 10, 4) == "\n\n\n");
+
+    // A trailing newline ends the current line and starts one empty line.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "alpha\n") == 2);
+    let trailing = tui_transcript_render(&t, 10, 2);
+    print(trailing == "alpha\n");
+    print(len(trailing) == 6);
+    print(rows_fit(trailing, 10, 2));
+
+    // CRLF is a line ending, not a carriage-return character in the line.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "a\r\nb\r\n") == 3);
+    let crlf = tui_transcript_render(&t, 10, 3);
+    print(crlf == "a\nb\n");
+    print(!contains(crlf, "\r"));
+    print(rows_fit(crlf, 10, 3));
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "\r\n") == 2);
+    print(tui_transcript_render(&t, 10, 2) == "\n");
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "one\r\ntwo\nthree\r\n") == 4);
+    print(tui_transcript_render(&t, 10, 4) == "one\ntwo\nthree\n");
+
+    // Very long single lines clamp by display width, not by byte count.
+    tui_transcript_clear(&mut t);
+    let long_ascii = repeat("x", 10000);
+    print(tui_transcript_push(&mut t, long_ascii) == 1);
+    let long_out = tui_transcript_render(&t, 80, 1);
+    print(len(long_out) == 80);
+    print(unicode_text_width(long_out) == 80);
+    print(rows_fit(long_out, 80, 1));
+    tui_transcript_clear(&mut t);
+    let long_cjk = repeat("中", 1000);
+    print(tui_transcript_push(&mut t, long_cjk) == 1);
+    let long_cjk_out = tui_transcript_render(&t, 81, 1);
+    print(unicode_text_width(long_cjk_out) == 80);
+    print(rows_fit(long_cjk_out, 81, 1));
+
+    // Retention keeps the newest lines and never grows past the limit.
+    var bounded = tui_transcript_new(3);
+    print(tui_transcript_push(&mut bounded, "l1\nl2\nl3\nl4\nl5") == 3);
+    print(tui_transcript_render(&bounded, 10, 10) == "l3\nl4\nl5");
+    print(tui_transcript_push(&mut bounded, "l6") == 3);
+    print(tui_transcript_render(&bounded, 10, 3) == "l4\nl5\nl6");
+    var bounded_two = tui_transcript_new(2);
+    print(tui_transcript_push(&mut bounded_two, "a\nb\nc") == 2);
+    print(tui_transcript_render(&bounded_two, 10, 5) == "b\nc");
+
+    // Non-positive limits clamp to one line, so the buffer stays bounded but
+    // still shows the newest line.
+    var zero_limit = tui_transcript_new(0);
+    print(tui_transcript_push(&mut zero_limit, "a\nb\nc") == 1);
+    print(tui_transcript_len(&zero_limit) == 1);
+    print(tui_transcript_render(&zero_limit, 10, 10) == "c");
+    var negative_limit = tui_transcript_new(-7);
+    print(tui_transcript_push(&mut negative_limit, "x\ny") == 1);
+    print(tui_transcript_render(&negative_limit, 10, 10) == "y");
+
+    // Zero or negative frame dimensions produce no output.
+    tui_transcript_clear(&mut t);
+    let one = tui_transcript_push(&mut t, "visible");
+    print(one == 1);
+    print(tui_transcript_render(&t, 10, 0) == "");
+    print(tui_transcript_render(&t, 10, -2) == "");
+    print(tui_transcript_render(&t, 0, 10) == "");
+    print(tui_transcript_render(&t, -3, 10) == "");
+
+    // More height than content renders every retained line without padding;
+    // less height renders only the tail.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "one\ntwo") == 2);
+    print(tui_transcript_render(&t, 10, 100) == "one\ntwo");
+    print(tui_transcript_render(&t, 10, 2) == "one\ntwo");
+    print(tui_transcript_render(&t, 10, 1) == "two");
+    print(rows_fit(tui_transcript_render(&t, 10, 100), 10, 100));
+
+    // Lines exactly at the width boundary are kept whole.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "abc") == 1);
+    print(tui_transcript_render(&t, 3, 1) == "abc");
+    print(tui_transcript_render(&t, 2, 1) == "ab");
+    print(tui_transcript_render(&t, 1, 1) == "a");
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "中") == 1);
+    print(tui_transcript_render(&t, 2, 1) == "中");
+    print(tui_transcript_render(&t, 1, 1) == "");
+    print(rows_fit(tui_transcript_render(&t, 1, 1), 1, 1));
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "中a") == 1);
+    print(tui_transcript_render(&t, 3, 1) == "中a");
+    print(tui_transcript_render(&t, 2, 1) == "中");
+    print(tui_transcript_render(&t, 1, 1) == "");
+
+    // Narrow frames keep wide CJK lines empty but preserve their row slot.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "你好") == 1);
+    print(tui_transcript_push(&mut t, "abc") == 2);
+    let narrow_one = tui_transcript_render(&t, 1, 2);
+    print(narrow_one == "\na");
+    print(rows_fit(narrow_one, 1, 2));
+    let narrow_two = tui_transcript_render(&t, 2, 2);
+    print(narrow_two == "你\nab");
+    print(rows_fit(narrow_two, 2, 2));
+    print(tui_transcript_render(&t, 4, 2) == "你好\nabc");
+
+    // Combining marks stay attached to their base character.
+    tui_transcript_clear(&mut t);
+    let combining = "e" + to_string(769 as u32 as char);
+    print(tui_transcript_push(&mut t, to_string(combining) + "x") == 1);
+    print(unicode_text_width(combining) == 1);
+    let combining_one = tui_transcript_render(&t, 1, 1);
+    print(combining_one == combining);
+    print(rows_fit(combining_one, 1, 1));
+    print(tui_transcript_render(&t, 2, 1) == to_string(combining) + "x");
+    print(rows_fit(tui_transcript_render(&t, 2, 1), 2, 1));
+
+    // Emoji grapheme clusters (skin tone, ZWJ family, flag) count as one
+    // two-column unit and are never split.
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "👍🏽x") == 1);
+    print(unicode_text_width("👍🏽") == 2);
+    print(tui_transcript_render(&t, 1, 1) == "");
+    print(tui_transcript_render(&t, 2, 1) == "👍🏽");
+    print(tui_transcript_render(&t, 3, 1) == "👍🏽x");
+    print(rows_fit(tui_transcript_render(&t, 3, 1), 3, 1));
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "👨‍👩‍👧‍👦y") == 1);
+    print(unicode_text_width("👨‍👩‍👧‍👦") == 2);
+    print(tui_transcript_render(&t, 1, 1) == "");
+    print(tui_transcript_render(&t, 2, 1) == "👨‍👩‍👧‍👦");
+    print(tui_transcript_render(&t, 3, 1) == "👨‍👩‍👧‍👦y");
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_push(&mut t, "🇨🇳z") == 1);
+    print(unicode_text_width("🇨🇳") == 2);
+    print(tui_transcript_render(&t, 2, 1) == "🇨🇳");
+    print(rows_fit(tui_transcript_render(&t, 2, 1), 2, 1));
+
+    // A tall window of blank rows still emits one empty row per line.
+    var blanks = tui_transcript_new(100);
+    print(tui_transcript_push(&mut blanks, repeat("\n", 20)) == 21);
+    let blank_out = tui_transcript_render(&blanks, 10, 5);
+    print(blank_out == "\n\n\n\n");
+    print(rows_fit(blank_out, 10, 5));
+
+    tui_transcript_clear(&mut t);
+    print(tui_transcript_len(&t) == 0);
+    print(tui_transcript_render(&t, 10, 10) == "");
+
+    print("TUI_TRANSCRIPT_EDGES_OK");
+}
