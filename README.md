@@ -95,8 +95,9 @@ contract and its verification commands.
   `bash`/`list`/`undo` plus memory/plan/skills/TODO/git), approval rules,
   reversible edit checkpoints, resumable JSONL sessions, protocol-neutral
   OpenAI/Anthropic/Gemini streaming, message trimming, retry with
-  `Retry-After`, stdio and Streamable HTTP MCP tool discovery, trace/event logs and token/cost
-  accounting. The agent standard library (`std/std/agent_*.ae`) plus the
+  `Retry-After`, stdio and Streamable HTTP MCP tool discovery, trace/event logs,
+  OAuth credential refresh with 401 recovery, a custom system prompt, `/model`
+  switching and token/cost accounting. The agent standard library (`std/std/agent_*.ae`) plus the
   course in [docs/agent-sdk-guide.md](docs/agent-sdk-guide.md) build the rest.
 - **Other**: JSON path queries, math built-ins (`sqrt`, `abs`, `floor`, `ceil`,
   `round`, `exp`, `log`, `sin`, `cos`, `pow`, `atan2`, `min`, `max`; `abs`,
