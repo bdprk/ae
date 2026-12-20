@@ -7,6 +7,7 @@
 use "./mcp_http.ae";
 use "./mcp_tools.ae";
 use "./sync/cancel.ae";
+use "./time.ae";
 use "../core/json_value.ae";
 
 pub struct McpAgentClient {
@@ -131,6 +132,40 @@ timeout_ms: i64
     let result = mcp_tool_call_result(text);
     if len(result.error) > 0 { client.error = slice(result.error, 0, len(result.error)); }
     return result;
+}
+
+/// Call a remote MCP tool and retry `tools/call` once after a failed attempt
+/// when the reconnect policy still permits an attempt. The retry honors the
+/// policy backoff, preserves the client session and resets the policy counter
+/// plus `client.error` after a successful call.
+#[stable]
+pub fn mcp_agent_call_reconnect(
+http: &mut McpHttpClient,
+client: &mut McpAgentClient,
+name: &string,
+arguments_json: &string,
+token: atomic,
+timeout_ms: i64,
+reconnect: &mut McpHttpReconnect
+) -> McpToolCallResult {
+    let first = mcp_agent_call(http, client, name, arguments_json, token, timeout_ms);
+    if len(client.error) == 0 {
+        client.error = "";
+        mcp_http_reconnect_reset(reconnect);
+        return first;
+    }
+    if cancel_is_set(token) { return first; }
+    let delay = mcp_http_reconnect_reserve_delay_ms(reconnect);
+    if delay < 0 { return first; }
+    if delay > 0 {
+        let _slept = sleep_millis(delay);
+    }
+    let retried = mcp_agent_call(http, client, name, arguments_json, token, timeout_ms);
+    if len(client.error) == 0 {
+        client.error = "";
+        mcp_http_reconnect_reset(reconnect);
+    }
+    return retried;
 }
 
 /// Whether the initialize handshake completed.

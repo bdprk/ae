@@ -1,0 +1,133 @@
+use "std/net/tcp.ae";
+use "std/net/http.ae";
+use "std/std/mcp_agent_client.ae";
+use "std/std/sync/cancel.ae";
+
+fn send_json(conn: &mut TcpStream, extra_headers: &string, body: &string) -> () {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra_headers
+    + "Content-Length: " + to_string(len(body)) + "\r\nConnection: close\r\n\r\n";
+    let _sent = conn.send(head + body);
+    conn.close();
+}
+
+fn send_unavailable(conn: &mut TcpStream) -> () {
+    let _sent = conn.send("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    conn.close();
+}
+
+fn main() {
+    let listener = tcp_bind(0);
+    let port = listener.port();
+    let server = spawn(|| -> i64 {
+        var all_ok = true;
+
+        var init_conn = tcp_accept_one(&listener);
+        let init_req = read_request(&init_conn);
+        let init_ok = init_req.method == "POST"
+        && contains(init_req.body, "\"method\":\"initialize\"");
+        if !init_ok { all_ok = false; }
+        send_json(
+        &mut init_conn,
+        "Mcp-Session-Id: sess-reconnect\r\n",
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"mock\",\"version\":\"1\"}}}"
+        );
+
+        var notify_conn = tcp_accept_one(&listener);
+        let notify_req = read_request(&notify_conn);
+        let notify_ok = contains(notify_req.body, "notifications/initialized")
+        && request_header(&notify_req, "Mcp-Session-Id") == "sess-reconnect";
+        if !notify_ok { all_ok = false; }
+        let _accepted = notify_conn.send("HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        notify_conn.close();
+
+        var failed_conn = tcp_accept_one(&listener);
+        let failed_req = read_request(&failed_conn);
+        let failed_ok = contains(failed_req.body, "\"method\":\"tools/call\"")
+        && request_header(&failed_req, "Mcp-Session-Id") == "sess-reconnect";
+        if !failed_ok { all_ok = false; }
+        send_unavailable(&mut failed_conn);
+
+        var retry_conn = tcp_accept_one(&listener);
+        let retry_req = read_request(&retry_conn);
+        let retry_ok = contains(retry_req.body, "\"method\":\"tools/call\"")
+        && contains(retry_req.body, "\"name\":\"echo\"")
+        && contains(retry_req.body, "\"arguments\":{\"text\":\"hello\"}")
+        && request_header(&retry_req, "Mcp-Session-Id") == "sess-reconnect";
+        if !retry_ok { all_ok = false; }
+        send_json(
+        &mut retry_conn,
+        "",
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"recovered\"}],\"isError\":false}}"
+        );
+
+        var no_retry_conn = tcp_accept_one(&listener);
+        let no_retry_req = read_request(&no_retry_conn);
+        if !contains(no_retry_req.body, "\"method\":\"tools/call\"") { all_ok = false; }
+        send_unavailable(&mut no_retry_conn);
+
+        var capped_conn = tcp_accept_one(&listener);
+        let capped_req = read_request(&capped_conn);
+        if !contains(capped_req.body, "\"method\":\"tools/call\"") { all_ok = false; }
+        send_unavailable(&mut capped_conn);
+
+        var capped_retry_conn = tcp_accept_one(&listener);
+        let capped_retry_req = read_request(&capped_retry_conn);
+        if !contains(capped_retry_req.body, "\"method\":\"tools/call\"") { all_ok = false; }
+        send_unavailable(&mut capped_retry_conn);
+
+        if all_ok { return 1; }
+        return 0;
+    });
+
+    let token = cancel_new();
+    var http = mcp_http_new("127.0.0.1", port, false, "/mcp", "Bearer reconnect-token");
+    var client = mcp_agent_client_new();
+    print(mcp_agent_initialize(&mut http, &mut client, "ae-agent", "1.0", token, 3000));
+
+    var reconnect = mcp_http_reconnect_new(1, 0, 0);
+    let recovered = mcp_agent_call_reconnect(
+    &mut http,
+    &mut client,
+    "echo",
+    "{\"text\":\"hello\"}",
+    token,
+    3000,
+    &mut reconnect
+    );
+    print(mcp_tool_call_ok(&recovered));
+    print(mcp_tool_call_text(&recovered) == "recovered");
+    print(mcp_agent_error(&client) == "");
+    print(mcp_http_reconnect_attempts(&reconnect) == 0);
+
+    var disabled = mcp_http_reconnect_new(0, 0, 0);
+    let no_retry = mcp_agent_call_reconnect(
+    &mut http,
+    &mut client,
+    "echo",
+    "{\"text\":\"hello\"}",
+    token,
+    3000,
+    &mut disabled
+    );
+    print(!mcp_tool_call_ok(&no_retry));
+    print(mcp_tool_call_error(&no_retry) == "tools/call HTTP 503");
+    print(mcp_agent_error(&client) == "tools/call HTTP 503");
+    print(mcp_http_reconnect_attempts(&disabled) == 0);
+
+    var capped = mcp_http_reconnect_new(2, 0, 0);
+    let twice_failed = mcp_agent_call_reconnect(
+    &mut http,
+    &mut client,
+    "echo",
+    "{\"text\":\"hello\"}",
+    token,
+    3000,
+    &mut capped
+    );
+    print(!mcp_tool_call_ok(&twice_failed));
+    print(mcp_tool_call_error(&twice_failed) == "tools/call HTTP 503");
+    print(mcp_agent_error(&client) == "tools/call HTTP 503");
+    print(mcp_http_reconnect_attempts(&capped) == 1);
+    print(wait(server) == 1);
+    print("MCP_AGENT_CALL_RECONNECT_OK");
+}

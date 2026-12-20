@@ -536,11 +536,12 @@ pub fn mcp_http_stream_done(stream: &McpHttpStream) -> bool {
     return stream.done;
 }
 
-/// Reconnection state for a long-lived MCP SSE listener.
+/// Reconnection state for MCP SSE listeners and request-level call retries.
 ///
 /// `max_attempts` bounds how many times the listener reopens after a dropped
-/// stream. Session id and last event id live on `McpHttpClient`, so every
-/// reopen resumes the same logical stream.
+/// stream or a failed request consumes a reconnect attempt. Session id and
+/// last event id live on `McpHttpClient`, so every reopen resumes the same
+/// logical stream.
 #[derive(Copy)]
 pub struct McpHttpReconnect {
     max_attempts: i64,
@@ -596,6 +597,18 @@ timeout_ms: i64
         reconnect.attempts = reconnect.attempts + 1;
     }
     return "";
+}
+
+/// Reserve one reconnect attempt for a failed request-level call and return
+/// the backoff delay in milliseconds, or `-1` when the policy has no attempts
+/// left.
+#[stable]
+pub fn mcp_http_reconnect_reserve_delay_ms(reconnect: &mut McpHttpReconnect) -> i64 {
+    if reconnect.attempts >= reconnect.max_attempts {
+        return -1;
+    }
+    reconnect.attempts = reconnect.attempts + 1;
+    return backoff_ms(reconnect.attempts - 1, reconnect.base_delay_ms, reconnect.max_delay_ms);
 }
 
 /// Whether a dropped stream has a reconnect attempt available.
