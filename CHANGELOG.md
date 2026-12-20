@@ -558,6 +558,15 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- The standard `patch` tool now keeps the target file's trailing newline when
+  the source had one and the diff does not declare `\ No newline at end of
+  file`, so an ordinary patch no longer strips the final line terminator.
+- `patch_apply_unified` no longer aborts on a hunk body line whose first byte
+  starts a multi-byte UTF-8 character: tags are read as bytes and a malformed
+  line becomes a hunk line count mismatch. A hunk that deletes every source
+  line now succeeds with empty content, a patch with no `@@` hunk is rejected
+  as empty, and a hunk that moves backwards is rejected instead of silently
+  duplicating output.
 - Reassigning an owned string whose declaration initializer is a call or
   builtin (`var prompt = env_or(..); ...; prompt = next_prompt;`) stays on
   the resolved body route: the assignment gate admits a bare owned-string

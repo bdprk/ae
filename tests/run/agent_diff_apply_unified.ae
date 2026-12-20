@@ -25,5 +25,42 @@ fn main() {
     let malformed = patch_apply_unified(source, "@@ bad @@\n");
     print(!malformed.ok);
     print(contains(malformed.error, "hunk header"));
+
+    let emptied = patch_apply_unified("one\ntwo\n", "@@ -1,2 +0,0 @@\n-one\n-two\n");
+    print(emptied.ok);
+    print(emptied.content == "");
+
+    let no_hunks = patch_apply_unified("one\ntwo\n", "--- a/x\n+++ b/x\n");
+    print(!no_hunks.ok);
+    print(contains(no_hunks.error, "empty patch"));
+
+    let empty_source = patch_apply_unified("", "not a diff\n");
+    print(!empty_source.ok);
+    print(contains(empty_source.error, "empty patch"));
+
+    let no_newline = patch_apply_unified("one\ntwo", "@@ -2,1 +2,1 @@\n-two\n+TWO\n");
+    print(no_newline.ok);
+    print(no_newline.content == "one\nTWO");
+
+    let marker = patch_apply_unified("one\ntwo", "@@ -2,1 +2,1 @@\n-two\n\\ No newline at end of file\n+TWO\n\\ No newline at end of file\n");
+    print(marker.ok);
+    print(marker.content == "one\nTWO");
+
+    let single_count = patch_apply_unified("a\nb\nc\n", "@@ -2 +2 @@\n-b\n+B\n");
+    print(single_count.ok);
+    print(single_count.content == "a\nB\nc");
+
+    let eof_mismatch = patch_apply_unified("a\n", "@@ -2,1 +2,1 @@\n-b\n+B\n");
+    print(!eof_mismatch.ok);
+    print(contains(eof_mismatch.error, "mismatch"));
+
+    let multibyte = patch_apply_unified("alpha\nbeta\n", "@@ -1,1 +1,1 @@\n中文\n");
+    print(!multibyte.ok);
+    print(contains(multibyte.error, "count mismatch"));
+
+    let reordered = patch_apply_unified("a\nb\nc\n", "@@ -3,1 +3,1 @@\n-c\n+C\n@@ -1,1 +1,1 @@\n-a\n+A\n");
+    print(!reordered.ok);
+    print(contains(reordered.error, "out of order"));
+
     print("AGENT_DIFF_APPLY_UNIFIED_OK");
 }
