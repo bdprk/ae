@@ -442,6 +442,10 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(name_range.start);
                 return Err(self.fail("this parameter borrows mutably; write the argument as '&mut name'"));
             }
+            if *argument_mutability && !matches!(expected, Type::StructMut(_) | Type::MapRef(_)) {
+                self.seek_scalar_offset(name_range.start);
+                return Err(self.fail("this parameter borrows read-only; write the argument as '&name'"));
+            }
             self.seek_scalar_offset(argument.range.end);
             let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                 self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
