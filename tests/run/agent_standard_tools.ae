@@ -9,6 +9,11 @@ fn main() {
     let note = child(root, "note.txt");
     let new_file = child(root, "new.txt");
     let _w0 = write_text(note, "hello world\nsecond line\n");
+    var windows = false;
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
+        ReadResult::Err(_) => {}
+    }
 
     var cfg = coding_tool_config_new(root, false);
     coding_tool_config_set_limits(&mut cfg, 5, 1000);
@@ -23,6 +28,7 @@ fn main() {
     let read = agent_registry_call(&registry, "read", "{\"path\":\"note.txt\"}");
     print(agent_tool_output_ok_flag(&read));
     print(contains(agent_tool_output_text(&read), "hello"));
+    print(agent_tool_output_text(&read) == "hello\n...[truncated]");
     let escaped = agent_registry_call(&registry, "read", "{\"path\":\"../outside.txt\"}");
     print(!agent_tool_output_ok_flag(&escaped));
     print(contains(agent_tool_output_text(&escaped), "traversal"));
@@ -45,18 +51,59 @@ fn main() {
     let range = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\",\"start\":2,\"end\":2}");
     print(agent_tool_output_text(&range) == "second line");
 
+    let tiny_root = ".ae-standard-tools-tiny-" + to_string(now_ms());
+    let _tmk = mkdir(tiny_root);
+    let utf8_file = child(tiny_root, "中文.txt");
+    let _tw = write_text(utf8_file, "中文中文");
+    var tiny = coding_tool_config_new(tiny_root, true);
+    coding_tool_config_set_limits(&mut tiny, 4, 500);
+    let tiny_registry = coding_tool_registry(&tiny);
+    let tiny_read = agent_registry_call(&tiny_registry, "read", "{\"path\":\"中文.txt\"}");
+    print(agent_tool_output_text(&tiny_read) == "中\n...[truncated]");
+    let tiny_grep = agent_registry_call(&tiny_registry, "grep", "{\"needle\":\"中文\"}");
+    print(agent_tool_output_text(&tiny_grep) == "hits\n...[truncated]");
+    let tiny_list = agent_registry_call(&tiny_registry, "list", "{}");
+    print(agent_tool_output_text(&tiny_list) == "中\n...[truncated]");
+    let tiny_bash = agent_registry_call(&tiny_registry, "bash", "{\"command\":\"echo abcdef\"}");
+    print(agent_tool_output_ok_flag(&tiny_bash));
+    print(agent_tool_output_text(&tiny_bash) == "exit\n...[truncated]");
+    var slow_command = "sleep 3";
+    if windows { slow_command = "ping -n 4 127.0.0.1"; }
+    let timed = agent_registry_call(&tiny_registry, "bash", "{\"command\":\"" + slow_command + "\"}");
+    print(!agent_tool_output_ok_flag(&timed));
+    print(agent_tool_output_text(&timed) == "error: command timed out");
+
     let diff_text = "--- a/note.txt\n+++ b/note.txt\n@@ -1,2 +1,2 @@\n HELLO\n-second line\n+patched line\n";
     let patch_arg = "{\"path\":\"note.txt\",\"patch\":" + json_quote(diff_text) + "}";
     let patched = agent_registry_call(&writing, "patch", patch_arg);
     print(agent_tool_output_ok_flag(&patched));
     let patched_read = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
     print(contains(agent_tool_output_text(&patched_read), "patched line"));
+    print(agent_tool_output_text(&patched_read) == "HELLO\npatched line\n");
     let bad_patch = agent_registry_call(&writing, "patch", "{\"path\":\"note.txt\",\"patch\":\"--- a\\n+++ b\\n@@ -1,1 +1,1 @@\\n-MISSING\\n+new\"}");
     print(!agent_tool_output_ok_flag(&bad_patch));
     print(contains(agent_tool_output_text(&bad_patch), "mismatch"));
     let denied_patch = agent_registry_call(&registry, "patch", patch_arg);
     print(!agent_tool_output_ok_flag(&denied_patch));
     print(contains(agent_tool_output_text(&denied_patch), "approval"));
+
+    let edited_again = agent_registry_call(&writing, "edit", "{\"path\":\"note.txt\",\"old\":\"patched line\",\"new\":\"patched again\"}");
+    print(agent_tool_output_ok_flag(&edited_again));
+    let dedup_status = agent_registry_call(&writing, "undo", "{\"action\":\"status\"}");
+    print(agent_tool_output_text(&dedup_status) == "captured=2");
+    let ghost_patch = agent_registry_call(&writing, "patch", "{\"path\":\"ghost.txt\",\"patch\":\"@@ -1,1 +1,1 @@\\n-a\\n+b\\n\"}");
+    print(!agent_tool_output_ok_flag(&ghost_patch));
+    let ghost_status = agent_registry_call(&writing, "undo", "{\"action\":\"status\"}");
+    print(agent_tool_output_text(&ghost_status) == "captured=2");
+    print(!exists(child(root, "ghost.txt")));
+
+    var broken = coding_tool_config_new(root, true);
+    coding_tool_config_set_checkpoint(&mut broken, child(root, "missing/ck.jsonl"));
+    let broken_registry = coding_tool_registry(&broken);
+    let broken_write = agent_registry_call(&broken_registry, "write", "{\"path\":\"blocked.txt\",\"content\":\"x\"}");
+    print(!agent_tool_output_ok_flag(&broken_write));
+    print(contains(agent_tool_output_text(&broken_write), "checkpoint capture failed"));
+    print(!exists(child(root, "blocked.txt")));
 
     let grep = agent_registry_call(&writing, "grep", "{\"needle\":\"HELLO\"}");
     print(agent_tool_output_ok_flag(&grep));
@@ -72,11 +119,6 @@ fn main() {
     print(agent_tool_output_ok_flag(&bash));
     print(contains(agent_tool_output_text(&bash), "standard-tool"));
     var pwd_command = "pwd";
-    var windows = false;
-    match env("OS") {
-        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
-        ReadResult::Err(_) => {}
-    }
     if windows { pwd_command = "cd"; }
     let cwd_out = agent_registry_call(&writing, "bash", "{\"command\":\"" + pwd_command + "\"}");
     print(agent_tool_output_ok_flag(&cwd_out));
@@ -96,17 +138,38 @@ fn main() {
     print(contains(agent_tool_output_text(&undo_restore), "restored=1 removed=1"));
     let restored_read = agent_registry_call(&writing, "read", "{\"path\":\"note.txt\"}");
     print(contains(agent_tool_output_text(&restored_read), "hello world"));
+    print(agent_tool_output_text(&restored_read) == "hello world\nsecond line\n");
     let undo_discard = agent_registry_call(&writing, "undo", "{\"action\":\"discard\"}");
     print(agent_tool_output_ok_flag(&undo_discard));
     let undo_after = agent_registry_call(&writing, "undo", "{\"action\":\"status\"}");
     print(agent_tool_output_text(&undo_after) == "captured=0");
+    let restore_after_discard = agent_registry_call(&writing, "undo", "{\"action\":\"restore\"}");
+    print(agent_tool_output_ok_flag(&restore_after_discard));
+    print(agent_tool_output_text(&restore_after_discard) == "ok: restored=0 removed=0");
     let undo_unknown = agent_registry_call(&writing, "undo", "{\"action\":\"bogus\"}");
     print(!agent_tool_output_ok_flag(&undo_unknown));
     print(contains(agent_tool_output_text(&undo_unknown), "unknown action"));
 
+    let nonl = child(root, "nonl.txt");
+    let _nw = write_text(nonl, "first\nsecond");
+    let nonl_patch = agent_registry_call(&writing, "patch", "{\"path\":\"nonl.txt\",\"patch\":\"@@ -2,1 +2,1 @@\\n-second\\n+SECOND\\n\"}");
+    print(agent_tool_output_ok_flag(&nonl_patch));
+    let nonl_read = agent_registry_call(&writing, "read", "{\"path\":\"nonl.txt\"}");
+    print(agent_tool_output_text(&nonl_read) == "first\nSECOND");
+    let empty_file = child(root, "empty.txt");
+    let _ew = write_text(empty_file, "only\n");
+    let empty_patch = agent_registry_call(&writing, "patch", "{\"path\":\"empty.txt\",\"patch\":\"@@ -1,1 +0,0 @@\\n-only\\n\"}");
+    print(agent_tool_output_ok_flag(&empty_patch));
+    let empty_read = agent_registry_call(&writing, "read", "{\"path\":\"empty.txt\"}");
+    print(agent_tool_output_text(&empty_read) == "");
+
     let _c1 = remove(note);
     let _c2 = remove(new_file);
     let _c3 = remove(checkpoint);
+    let _c4 = remove(nonl);
+    let _c5 = remove(empty_file);
+    let _c6 = remove(utf8_file);
+    let _c7 = rmdir(tiny_root);
     let _rd = rmdir(root);
     print("AGENT_STANDARD_TOOLS_OK");
 }
