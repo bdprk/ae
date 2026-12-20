@@ -567,7 +567,7 @@ fn main() {
             if line_text == "/exit" || line_text == "/quit" { stop_chat = true; break; }
             if line_text == "/help" {
                 agent_cli_help();
-                print("  chat: /clear, /status, /compact, /model <name>, /approve <tool>, /exit");
+                print("  chat: /clear, /status, /history, /compact, /model <name>, /approve <tool>, /exit");
                 continue;
             }
             if line_text == "/clear" {
@@ -593,6 +593,10 @@ fn main() {
                 + " turns=" + to_string(agent_session_turns(&session))
                 + " tokens=" + to_string(cost_total_tokens(&cost))
                 + " model=" + slice(model, 0, len(model)));
+                continue;
+            }
+            if line_text == "/history" {
+                print(agent_session_summary(&session, 20, 160));
                 continue;
             }
             if line_text == "/compact" {
