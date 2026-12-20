@@ -574,7 +574,8 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 - Bounds traps for indexed places now report the source position on the pure
   C backend: `&mut v[i]`, `&mut s[i]` and `&mut record.cells[i]` use the
   expression's line and column instead of `ae:0:0`; `swap`, `insert`,
-  `remove_at` and field-vector stores keep their call-site positions too.
+  `remove_at`, field-vector stores and empty field-vector `pop` keep their
+  call-site positions too.
 - `tui_transcript_push` treats CRLF as one line ending, and
   `tui_transcript_render` preserves leading blank rows. The full-screen agent
   CLI also records tiny frame sizes so it repaints after shrinking below the

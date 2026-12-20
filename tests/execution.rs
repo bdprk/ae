@@ -1373,6 +1373,12 @@ fn vector_index_bounds_traps_report_the_same_position_on_every_backend() {
             "ae:6:10: array index out of bounds",
             &["--pure", "--legacy"],
         ),
+        (
+            "field vector pop",
+            "struct Bag { cells: vec }\n\nfn main() {\n    var bag = Bag { cells: vec[] };\n    pop(bag.cells);\n}\n",
+            "ae:5:5: pop from empty vector",
+            &["--pure", "--legacy", "--interp"],
+        ),
     ];
 
     for (label, source, expected, modes) in cases {
