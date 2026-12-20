@@ -32,12 +32,12 @@ ae run -- "read note.txt and summarize it"
 
 `AE_DRY_RUN=1 ae run` prints the resolved toolbox and exits without a provider.
 `AE_CHAT=1` keeps one session across tasks read from stdin (`/clear`, `/status`,
-`/compact`, `/model <name>`, `/approve <tool>`, `/exit`); `AE_TUI=1` reads each
-task through raw-mode line editing, and `AE_TUI_SCREEN=1` adds an opt-in
-full-screen transcript view in a real terminal (alternate screen, hidden
-cursor, `agent_tui_transcript` + `term_screen` frame with a model status bar).
-MCP tools come from `AE_MCP_COMMAND` (stdio)
-or `AE_MCP_URL` (Streamable HTTP).
+`/history`, `/compact`, `/model <name>`, `/approve <tool>`, `/exit`); `AE_TUI=1`
+reads each task through raw-mode line editing with a model status row above the
+prompt, and `AE_TUI_SCREEN=1` adds an opt-in full-screen transcript view in a
+real terminal (alternate screen, hidden cursor, `agent_tui_transcript` +
+`term_screen` frame with a model status bar). MCP tools come from
+`AE_MCP_COMMAND` (stdio) or `AE_MCP_URL` (Streamable HTTP).
 
 `examples/pi_coding_agent.ae` demonstrates:
 - Dynamic tool dispatch via `Vec[dyn Tool]` (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`)
@@ -146,7 +146,7 @@ A provider-neutral loop can be assembled from the modules in this document:
 - `agent_env_check.ae` — Preflight required environment-variable readiness checker.
 - `agent_tool_router.ae` — Canonical tool-name and alias router.
 - `agent_slash.ae` — Interactive slash-command parser (`/compact`, `/model ...`).
-- `agent_tui_status.ae` — Display-width-safe single-line TUI status bar renderer.
-- `agent_tui_transcript.ae` — Bounded transcript buffer with newline splitting, retention limits and a display-width-safe tail renderer.
-- `agent_tui_prompt.ae` — Raw-terminal prompt logic over `TuiEditor`: Enter submits, Ctrl-C/Esc cancels, every other key edits; the caller owns raw mode and rendering.
+- `agent_tui_status.ae` — `status_bar_render` draws a display-width-safe single-line TUI status bar with left and right labels.
+- `agent_tui_transcript.ae` — Bounded `TuiTranscript` buffer: `tui_transcript_push` splits newline-delimited text, retention limits trim logical lines, and `tui_transcript_render` returns the newest display-width-safe rows.
+- `agent_tui_prompt.ae` — Raw-terminal prompt logic over `TuiEditor`: `tui_prompt_apply`/`tui_prompt_event` classify Enter as submit, Ctrl-C/Ctrl-D/Esc as cancel and feed every other key to the editor; `tui_prompt_render` draws the `> ` row. The caller owns raw mode and rendering.
 - `term_record.ae` — JSONL terminal input/frame recording with deterministic `KeyStream` + `TuiEditor` replay.

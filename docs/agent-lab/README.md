@@ -279,7 +279,7 @@ MCP 的 `inputSchema` 就是 `AgentTool::agent_tool_schema` 需要的参数对�
 
 `examples/agent_template/` 是一个可复制的最小 Agent 包：`ae.toml`、`src/main.ae`、`src/tools.ae` 三个文件，覆盖端点配置、流式请求、工具注册与多轮回填。复制到仓库外后设置 `AE_STD` 即可运行。新增工具的步骤写在模板的 `README.md` 里。
 
-`examples/agent_cli/` 是完整版起点：13 个标准/记忆/计划/技能/TODO/git 工具、审批门控（含 stdin 交互询问）、检查点与 `undo`、会话恢复与上下文回放、消息裁剪、重试、stdio/HTTP MCP 工具发现、`AE_BIN` 的 `check` 工具、`AE_OUTLINE` 的 `outline` 工具、`AE_CHAT` 多任务模式（`/clear`、`/status`、`/compact`、`/approve`）与 `AE_TUI` raw-mode 行编辑、trace/event JSONL 与成本统计。它在 `scripts/agent_lab_check.py` 中被逐项验证，并证明可以用 `ae build -o <name> --release` 构建成独立可执行文件。
+`examples/agent_cli/` 是完整版起点：13 个标准/记忆/计划/技能/TODO/git 工具、审批门控（含 stdin 交互询问）、检查点与 `undo`、会话恢复与上下文回放、消息裁剪、重试、stdio/HTTP MCP 工具发现、`AE_BIN` 的 `check` 工具、`AE_OUTLINE` 的 `outline` 工具、`AE_CHAT` 多任务模式（`/clear`、`/status`、`/history`、`/compact`、`/model <name>`、`/approve`、`/exit`）与 `AE_TUI` raw-mode 行编辑（提示行上方显示模型状态条）、trace/event JSONL 与成本统计。它在 `scripts/agent_lab_check.py` 中被逐项验证，并证明可以用 `ae build -o <name> --release` 构建成独立可执行文件。
 
 运行完整 CLI：
 
@@ -369,12 +369,12 @@ ae run -- "read note.txt and summarize it"
 | 重试 | `std/std/agent_retry.ae`、`provider_retry_*` | | 进阶 |
 | 子代理 | `std/std/agent_subagent_pool.ae` | `agent_subagent_pool_*` | 进阶 |
 | MCP | `std/std/mcp_agent_client.ae` | `mcp_agent_*` | 进阶 |
-| TUI | `std/std/term_event.ae`、`term_editor.ae`、`term_screen.ae` | | 进阶 |
+| TUI | `std/std/term_event.ae`、`term_editor.ae`、`term_screen.ae`、`agent_tui_prompt.ae`、`agent_tui_status.ae`、`agent_tui_transcript.ae` | `tui_prompt_*`、`status_bar_render`、`tui_transcript_*` | 进阶 |
 | 插件 | `std/std/plugin.ae` | `Plugin` | 进阶 |
 
 ## 从 Lab 到产品
 
-- 交互界面：用 `term_event.ae` 的 `KeyStream` 读键，用 `term_editor.ae` 维护输入，用 `term_screen.ae` 差分渲染。`examples/pi_coding_agent.ae` 演示了这些模块的组合方式。
+- 交互界面：用 `term_event.ae` 的 `KeyStream` 读键，用 `agent_tui_prompt.ae` + `term_editor.ae` 维护输入，用 `agent_tui_status.ae` 渲染状态条，用 `agent_tui_transcript.ae` 保留有界滚动窗口，用 `term_screen.ae` 差分渲染。`examples/pi_coding_agent.ae` 演示了这些模块的组合方式。
 - MCP：`mcp_agent_client.ae` 提供 `initialize`、`tools/list`、`tools/call` 的会话状态，工具描述可以直接并入 `agent_registry_openai_json` 的输出。
 - 子代理：`agent_subagent_pool.ae` 提供有界并发、claim/complete/cancel 与 JSON 结果聚合，适合把检索、测试、审查拆成并行任务。
 - 评估：`agent_eval.ae` 提供最小基准框架；`agent_trace.ae` 输出 JSONL 时序，`agent_events.ae` 输出生命周期事件。

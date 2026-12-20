@@ -82,9 +82,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   `agent_messages_trim`, provider-neutral request building, streaming
   text through `write_stdout`, `Retry-After`-aware reopen/backoff through
   `sleep_ms`, optional stdio and Streamable HTTP MCP tool discovery, trace/event JSONL logs,
-  `AE_CHAT` commands (`/clear`, `/status`, `/compact` for both the session file
-  and the context window, `/model <name>`, `/approve`) and
-  `AE_TUI` raw-mode input in one CLI. `AE_OAUTH_STORE` selects a refreshable
+  `AE_CHAT` commands (`/clear`, `/status`, `/history`, `/compact` for both the
+  session file and the context window, `/model <name>`, `/approve`, `/exit`) and
+  `AE_TUI` raw-mode input with a model status row above the prompt in one CLI.
+  `AE_OAUTH_STORE` selects a refreshable
   OAuth credential loaded through `agent_auth_load`; the CLI refreshes it
   before each model request when it enters the configured skew window, sends
   it with the provider's Bearer header shape, and forces one refresh-and-reopen
