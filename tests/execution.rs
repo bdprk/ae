@@ -11347,7 +11347,7 @@ fn indexed_borrow_arguments_match_across_backends() {
         (
             "element borrow of a non-vector binding",
             r#"struct T { n: i64 } fn show(t: &T) { print(t.n); } fn main() { let s = "x"; show(&s[0]); }"#,
-            "'&s...' needs a vector place to index",
+            "'&s...' needs a vector, slice or array place to index",
         ),
     ] {
         let path = std::env::temp_dir().join(format!(
