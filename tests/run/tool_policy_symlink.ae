@@ -1,0 +1,138 @@
+use "std/std/agent_standard_tools.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/fs.ae";
+use "std/std/fs_link.ae";
+use "std/std/tool_policy.ae";
+
+fn main() {
+    let stamp = to_string(now_ms());
+    let stamp2 = to_string(now_ms());
+    let ws = ".ae-policy-symlink-ws-" + stamp;
+    let out = ".ae-policy-symlink-out-" + stamp2;
+    let _m1 = mkdir(ws);
+    let _m2 = mkdir(out);
+    let _m3 = mkdir(child(ws, "sub"));
+    let inside = child(ws, "inside.txt");
+    let inside_sub = child(ws, "sub/nested.txt");
+    let secret = child(out, "secret.txt");
+    let _w1 = write_text(inside, "INSIDE_ONLY\n");
+    let _w2 = write_text(inside_sub, "NESTED_ONLY\n");
+    let _w3 = write_text(secret, "OUTSIDE_SECRET\n");
+
+    var outside_abs = slice(out, 0, len(out));
+    match real_path(out) {
+        ReadResult::Ok(real) => { outside_abs = "" + real; }
+        ReadResult::Err(_) => {}
+    }
+    var secret_abs = slice(secret, 0, len(secret));
+    match real_path(secret) {
+        ReadResult::Ok(real) => { secret_abs = "" + real; }
+        ReadResult::Err(_) => {}
+    }
+
+    var cfg = coding_tool_config_new(ws, true);
+    let registry = coding_tool_registry(&cfg);
+
+    // A relative in-workspace path is allowed through the real tool API.
+    let relative = agent_registry_call(&registry, "read", "{\"path\":\"inside.txt\"}");
+    print(agent_tool_output_ok_flag(&relative) && contains(agent_tool_output_text(&relative), "INSIDE_ONLY"));
+
+    // Parent traversal is rejected before filesystem access.
+    let parent = agent_registry_call(&registry, "read", "{\"path\":\"../secret.txt\"}");
+    print(!agent_tool_output_ok_flag(&parent) && contains(agent_tool_output_text(&parent), "traversal"));
+
+    // An absolute path outside the workspace is rejected.
+    let abs_arg = "{\"path\":" + json_quote(slice(outside_abs, 0, len(outside_abs)) + "/secret.txt") + "}";
+    let absolute = agent_registry_call(&registry, "read", abs_arg);
+    print(!agent_tool_output_ok_flag(&absolute) && contains(agent_tool_output_text(&absolute), "escapes"));
+
+    // A symlink to an outside file must be rejected for read and write, and
+    // edit/patch must not mutate the outside target either.
+    let link_file = child(ws, "link-file.txt");
+    var linked_file = false;
+    match make_symlink(secret_abs, link_file) {
+        StatusResult::Ok => { linked_file = true; }
+        StatusResult::Err(_) => {}
+    }
+    if linked_file {
+        let p1 = policy_resolve_write_path("link-file.txt", ws);
+        print(!p1.allowed);
+        let r1 = agent_registry_call(&registry, "read", "{\"path\":\"link-file.txt\"}");
+        print(!agent_tool_output_ok_flag(&r1));
+        let w1 = agent_registry_call(&registry, "write", "{\"path\":\"link-file.txt\",\"content\":\"PWNED\\n\"}");
+        print(!agent_tool_output_ok_flag(&w1));
+        let e1 = agent_registry_call(&registry, "edit", "{\"path\":\"link-file.txt\",\"old\":\"OUTSIDE_SECRET\",\"new\":\"PWNED\"}");
+        print(!agent_tool_output_ok_flag(&e1));
+        let pa1 = agent_registry_call(&registry, "patch", "{\"path\":\"link-file.txt\",\"patch\":\"@@ -1,1 +1,1 @@\\n-OUTSIDE_SECRET\\n+PWNED\\n\"}");
+        print(!agent_tool_output_ok_flag(&pa1));
+        match read_text(secret) {
+            ReadResult::Ok(text) => { print(text == "OUTSIDE_SECRET\n"); }
+            ReadResult::Err(_) => { print(false); }
+        }
+    } else {
+        var skip1 = 0;
+        while skip1 < 6 {
+            print(true);
+            skip1 = skip1 + 1;
+        }
+    }
+
+    // A symlink to an outside directory must not expose its files to read,
+    // grep or list, and writes through it must be rejected.
+    let link_dir = child(ws, "link-dir");
+    var linked_dir = false;
+    match make_symlink(outside_abs, link_dir) {
+        StatusResult::Ok => { linked_dir = true; }
+        StatusResult::Err(_) => {}
+    }
+    if linked_dir {
+        let p2 = policy_resolve_write_path("link-dir/secret.txt", ws);
+        print(!p2.allowed);
+        let r2 = agent_registry_call(&registry, "read", "{\"path\":\"link-dir/secret.txt\"}");
+        print(!agent_tool_output_ok_flag(&r2));
+        let w2 = agent_registry_call(&registry, "write", "{\"path\":\"link-dir/pwned.txt\",\"content\":\"PWNED\\n\"}");
+        print(!agent_tool_output_ok_flag(&w2));
+        let g2 = agent_registry_call(&registry, "grep", "{\"needle\":\"OUTSIDE_SECRET\"}");
+        print(!contains(agent_tool_output_text(&g2), "link-dir"));
+        let l2 = agent_registry_call(&registry, "list", "{}");
+        print(!contains(agent_tool_output_text(&l2), "link-dir/secret.txt"));
+    } else {
+        var skip2 = 0;
+        while skip2 < 5 {
+            print(true);
+            skip2 = skip2 + 1;
+        }
+    }
+
+    // A symlink that stays inside the workspace is legitimate: the policy
+    // follows it and the read tool returns the linked file's content.
+    let link_inside = child(ws, "link-inside.txt");
+    var linked_inside = false;
+    match make_symlink("inside.txt", link_inside) {
+        StatusResult::Ok => { linked_inside = true; }
+        StatusResult::Err(_) => {}
+    }
+    if linked_inside {
+        let p3 = policy_resolve_write_path("link-inside.txt", ws);
+        print(p3.allowed);
+        let r3 = agent_registry_call(&registry, "read", "{\"path\":\"link-inside.txt\"}");
+        print(agent_tool_output_ok_flag(&r3) && contains(agent_tool_output_text(&r3), "INSIDE_ONLY"));
+    } else {
+        print(true);
+        print(true);
+    }
+
+    if linked_file { let _rlf = remove(link_file); }
+    if linked_dir {
+        let _rld0 = remove(link_dir);
+        let _rld1 = rmdir(link_dir);
+    }
+    if linked_inside { let _rli = remove(link_inside); }
+    let _r1 = remove(inside);
+    let _r2 = remove(inside_sub);
+    let _r3 = remove(secret);
+    let _d1 = rmdir(child(ws, "sub"));
+    let _d2 = rmdir(ws);
+    let _d3 = rmdir(out);
+    print("TOOL_POLICY_SYMLINK_OK");
+}

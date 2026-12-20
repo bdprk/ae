@@ -10,6 +10,8 @@
 
 use "../core/glob.ae";
 use "./fs.ae";
+use "./fs_link.ae";
+use "./path.ae";
 
 pub struct GitignoreRule {
     pattern: string,
@@ -29,16 +31,39 @@ pub fn gitignore_from_file(path: &string) -> Vec[GitignoreRule] {
 }
 
 /// Walk files under `root` up to `max_depth`, pruning ignored directories and
-/// files using their actual kind. Returned paths are sorted.
+/// files using their actual kind. Returned paths are sorted. Entries whose
+/// canonical path leaves `root` (a symlink or junction to the outside) are
+/// skipped; symlinks that resolve inside the root remain included.
 #[stable]
 pub fn gitignore_walk_files(root: &string, rules: &Vec[GitignoreRule], max_depth: i64) -> Vec[string] {
     if max_depth <= 0 { return vec[]; }
-    var files = gi_walk(root, "", rules, max_depth);
+    let root_canonical = gi_root_canonical(root);
+    var files = gi_walk(root, "", rules, max_depth, root_canonical);
     sort(files);
     return files;
 }
 
-fn gi_walk(dir: &string, rel_prefix: &string, rules: &Vec[GitignoreRule], remaining: i64) -> Vec[string] {
+fn gi_root_canonical(root: &string) -> string {
+    match real_path(root) {
+        ReadResult::Ok(real) => { return normalize(real); }
+        ReadResult::Err(_) => { return normalize(root); }
+    }
+}
+
+fn gi_stays_under_root(path: &string, root_canonical: &string) -> bool {
+    match real_path(path) {
+        ReadResult::Ok(real) => {
+            let canonical = normalize(real);
+            if canonical == root_canonical { return true; }
+            if ends_with(root_canonical, "/") { return starts_with(canonical, root_canonical); }
+            let prefix = root_canonical + "/";
+            return starts_with(canonical, prefix);
+        }
+        ReadResult::Err(_) => { return false; }
+    }
+}
+
+fn gi_walk(dir: &string, rel_prefix: &string, rules: &Vec[GitignoreRule], remaining: i64, root_canonical: &string) -> Vec[string] {
     var files: Vec[string] = vec[];
     match try_list_dir(dir) {
         DirResult::Ok(names) => {
@@ -46,13 +71,17 @@ fn gi_walk(dir: &string, rel_prefix: &string, rules: &Vec[GitignoreRule], remain
             while i < len(names) {
                 let name = names[i];
                 let full = path_join(dir, name);
+                if !gi_stays_under_root(full, root_canonical) {
+                    i = i + 1;
+                    continue;
+                }
                 var rel = slice(name, 0, len(name));
                 if len(rel_prefix) > 0 {
                     rel = rel_prefix + "/" + name;
                 }
                 if path_is_dir(full) {
                     if remaining > 1 && !gitignore_match_kind(rules, rel, true) {
-                        let nested = gi_walk(full, rel, rules, remaining - 1);
+                        let nested = gi_walk(full, rel, rules, remaining - 1, root_canonical);
                         var n = 0;
                         while n < len(nested) {
                             push(files, nested[n]);
