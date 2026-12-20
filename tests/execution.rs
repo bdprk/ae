@@ -13820,6 +13820,98 @@ fn vendor_copies_registry_archives() {
     assert!(vendor.join("lib-0.1.0.aepkg").is_file());
 }
 
+/// Standard `grep`/`list` walk the workspace through `gitignore_walk_files`.
+/// A symlinked directory component must not let that walk read entries
+/// outside the root, and a symlinked file must not be readable or writable
+/// through the tool API.
+#[test]
+fn standard_tools_do_not_follow_symlinks_outside_the_workspace() {
+    let dir = unique_temp_dir("policy-symlink");
+    let ws = dir.join("ws");
+    let out = dir.join("out");
+    fs::create_dir_all(&ws).unwrap();
+    fs::create_dir_all(&out).unwrap();
+    fs::write(out.join("secret.txt"), "OUTSIDE_SECRET\n").unwrap();
+
+    let linkdir = ws.join("linkdir");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&out, &linkdir).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let status = Command::new("cmd")
+            .args(["/C", "mklink", "/J", linkdir.to_str().unwrap(), out.to_str().unwrap()])
+            .status()
+            .unwrap();
+        assert!(status.success(), "mklink /J failed");
+    }
+
+    let linkfile = ws.join("linkfile.txt");
+    let file_linked = {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(out.join("secret.txt"), &linkfile).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(out.join("secret.txt"), &linkfile).is_ok()
+        }
+    };
+
+    let source = r#"use "std/std/agent_standard_tools.ae";
+use "std/std/agent_tool_registry.ae";
+use "std/std/env.ae";
+use "std/std/fs.ae";
+fn main() {
+    let ws = env_or("AE_POLICY_WS", ".");
+    let out = env_or("AE_POLICY_OUT", ".");
+    var cfg = coding_tool_config_new(ws, true);
+    let registry = coding_tool_registry(&cfg);
+    let dir_read = agent_registry_call(&registry, "read", "{\"path\":\"linkdir/secret.txt\"}");
+    print(!agent_tool_output_ok_flag(&dir_read));
+    let dir_write = agent_registry_call(&registry, "write", "{\"path\":\"linkdir/pwned.txt\",\"content\":\"PWNED\\n\"}");
+    print(!agent_tool_output_ok_flag(&dir_write));
+    let grep = agent_registry_call(&registry, "grep", "{\"needle\":\"OUTSIDE_SECRET\"}");
+    print(!contains(agent_tool_output_text(&grep), "linkdir"));
+    let list = agent_registry_call(&registry, "list", "{}");
+    print(!contains(agent_tool_output_text(&list), "linkdir/secret.txt"));
+    print(!exists(child(out, "pwned.txt")));
+    if env_or("AE_POLICY_FILE_LINK", "0") == "1" {
+        let file_read = agent_registry_call(&registry, "read", "{\"path\":\"linkfile.txt\"}");
+        print(!agent_tool_output_ok_flag(&file_read));
+        let file_write = agent_registry_call(&registry, "write", "{\"path\":\"linkfile.txt\",\"content\":\"PWNED\\n\"}");
+        print(!agent_tool_output_ok_flag(&file_write));
+        match read_text(env_or("AE_POLICY_OUT", ".") + "/secret.txt") {
+            ReadResult::Ok(text) => { print(text == "OUTSIDE_SECRET\n"); }
+            ReadResult::Err(_) => { print(false); }
+        }
+    } else {
+        print(true);
+        print(true);
+        print(true);
+    }
+}
+"#;
+    let output = execute_with_env(
+        source,
+        &[
+            ("AE_POLICY_WS", ws.to_str().unwrap()),
+            ("AE_POLICY_OUT", out.to_str().unwrap()),
+            (
+                "AE_POLICY_FILE_LINK",
+                if file_linked { "1" } else { "0" },
+            ),
+        ],
+    );
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"),
+        "true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\n"
+    );
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[test]
 fn check_tool_returns_structured_compiler_diagnostics() {
     let dir = unique_temp_dir("check-tool");
