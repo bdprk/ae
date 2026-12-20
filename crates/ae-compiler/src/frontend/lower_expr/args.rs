@@ -353,7 +353,7 @@ impl<'a> Parser<'a> {
                 let &(slot, binding_mutable, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
-                if wants_mut && !binding_mutable {
+                if wants_mut && !binding_mutable && !matches!(actual, Type::SliceMut(_)) {
                     return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                 }
                 if self.legacy_borrow.moved.contains(&slot) {

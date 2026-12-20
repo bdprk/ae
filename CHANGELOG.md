@@ -10,9 +10,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   the root must be a `var` binding or a `&mut` parameter and stay live for the
   call, and the callee writes through the owner's storage. `&mut` on an owned
   struct vector element (`bump(&mut items[0])`) writes through the vector's
-  element storage as well. `tests/run/mutable_field_borrow.ae` covers direct,
-  nested, parameter and vector-element roots; the interpreter reports the
-  shape as unsupported.
+  element storage as well; a mutable slice parameter accepts the same element
+  form (`bump(&mut values[0])`). `tests/run/mutable_field_borrow.ae` covers
+  direct, nested, parameter, vector-element and slice-element roots; the
+  interpreter reports the shape as unsupported.
 - `std/std/agent_tui_prompt.ae` turns a `TuiEditor` into a raw-terminal
   prompt: `tui_prompt_apply`/`tui_prompt_event` classify Enter as submit,
   Ctrl-C/Ctrl-D/Esc as cancel and feed every other key to the grapheme-aware editor;
