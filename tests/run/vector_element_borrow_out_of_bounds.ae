@@ -1,0 +1,12 @@
+struct Cell { n: i64 }
+
+fn bump(cell: &mut Cell) {
+    cell.n += 1;
+}
+
+fn main() {
+    var cells = vec[Cell { n: 1 }];
+    let index = 2;
+    print("before");
+    bump(&mut cells[index]);
+}
