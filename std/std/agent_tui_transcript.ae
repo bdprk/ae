@@ -1,0 +1,84 @@
+// std/std/agent_tui_transcript.ae
+// Bounded transcript buffer for a full-screen Coding Agent TUI.
+//
+// The buffer keeps the newest logical lines and renders a display-width-safe
+// tail window; the caller owns the terminal and can feed the result through
+// `term_screen` or a raw stdout frame.
+
+use "../core/unicode_width.ae";
+
+pub struct TuiTranscript {
+    lines: Vec[string],
+    max_lines: i64,
+}
+
+/// Create a transcript that keeps at most `max_lines` logical lines.
+#[stable]
+pub fn tui_transcript_new(max_lines: i64) -> TuiTranscript {
+    var limit = max_lines;
+    if limit < 1 { limit = 1; }
+    return TuiTranscript {
+        lines: vec[],
+        max_lines: limit,
+    };
+}
+
+fn tui_transcript_trim(transcript: &mut TuiTranscript) -> () {
+    if len(transcript.lines) <= transcript.max_lines { return; }
+    var keep_from = len(transcript.lines) - transcript.max_lines;
+    var kept: Vec[string] = vec[];
+    var i = keep_from;
+    while i < len(transcript.lines) {
+        push(kept, to_string(transcript.lines[i]));
+        i = i + 1;
+    }
+    transcript.lines = kept;
+}
+
+/// Append `text` as logical lines split on `\n` and return the retained count.
+#[stable]
+pub fn tui_transcript_push(transcript: &mut TuiTranscript, text: &string) -> i64 {
+    let parts = split(text, "\n");
+    var i = 0;
+    while i < len(parts) {
+        push(transcript.lines, to_string(parts[i]));
+        i = i + 1;
+    }
+    tui_transcript_trim(transcript);
+    return len(transcript.lines);
+}
+
+/// Remove every retained line.
+#[stable]
+pub fn tui_transcript_clear(transcript: &mut TuiTranscript) -> () {
+    var empty: Vec[string] = vec[];
+    transcript.lines = empty;
+}
+
+/// Number of retained logical lines.
+#[stable]
+pub fn tui_transcript_len(transcript: &TuiTranscript) -> i64 {
+    return len(transcript.lines);
+}
+
+/// Render the newest `height` display rows clamped to `width` columns.
+#[stable]
+pub fn tui_transcript_render(transcript: &TuiTranscript, width: i64, height: i64) -> string {
+    if width <= 0 || height <= 0 { return ""; }
+    var rows: Vec[string] = vec[];
+    var i = 0;
+    while i < len(transcript.lines) {
+        push(rows, unicode_truncate_cols(to_string(transcript.lines[i]), width));
+        i = i + 1;
+    }
+    var start = 0;
+    if len(rows) > height { start = len(rows) - height; }
+    var out = "";
+    var k = start;
+    while k < len(rows) {
+        if len(out) > 0 { out += "\n"; }
+        out += rows[k];
+        k = k + 1;
+    }
+    return out;
+}

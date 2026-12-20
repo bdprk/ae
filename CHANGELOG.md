@@ -5,6 +5,10 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 ## [Unreleased]
 
 ### Added
+- `std/std/agent_tui_transcript.ae` provides a bounded transcript buffer for
+  full-screen agent TUIs: `tui_transcript_push` splits newline-delimited text,
+  trims to the configured logical-line limit, and `tui_transcript_render`
+  returns the newest display-width-safe rows for a `term_screen` frame.
 - A `&mut` place borrow of a struct field (`bump(&mut outer.inner)`) now
   reaches a `&mut T` parameter: the address is taken through the field chain,
   the root must be a `var` binding or a `&mut` parameter and stay live for the

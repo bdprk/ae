@@ -1,0 +1,13 @@
+use "std/std/agent_tui_transcript.ae";
+
+fn main() {
+    var transcript = tui_transcript_new(2);
+    print(tui_transcript_push(&mut transcript, "alpha\nbeta") == 2);
+    print(tui_transcript_push(&mut transcript, "gamma") == 2);
+    print(tui_transcript_len(&transcript) == 2);
+    print(tui_transcript_render(&transcript, 10, 1) == "gamma");
+    print(tui_transcript_render(&transcript, 10, 2) == "beta\ngamma");
+    tui_transcript_clear(&mut transcript);
+    print(tui_transcript_len(&transcript) == 0);
+    print("TUI_TRANSCRIPT_OK");
+}
