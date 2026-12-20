@@ -37,6 +37,12 @@ impl PureMirBuilder<'_> {
                 place.projection.push(ProjectionElem::Index(idx_local));
                 place
             }
+            Expr::Index(id, len, index, line, column, elem) => {
+                let arr_id = self.ctx.find_array_elem(*elem).unwrap_or(0);
+                let (local, _) = self.ensure_var(*id, TyKind::ArrayOf(arr_id, *len));
+                let idx_local = self.lower_array_index(index, *len, *line, *column);
+                Place::from_local(local).project(ProjectionElem::Index(idx_local))
+            }
             Expr::SliceIndex(slot, index, .., elem) => {
                 let elem_id = self.ctx.find_slice_elem(*elem).unwrap_or(0);
                 let (local, _) = self.ensure_var(*slot, TyKind::SliceMut(elem_id));
