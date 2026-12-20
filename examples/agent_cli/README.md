@@ -104,6 +104,6 @@ AE_DRY_RUN=1 ae run
 
 ## 已知边界
 
-- `AE_TUI_SCREEN` 只在输出为真实终端时启用；CI 用管道输入验证退化路径，真实控制台的 ANSI/VT 交互未纳入自动门禁。备用屏幕内的进程被强杀时无法恢复主屏幕，正常退出、Ctrl-C 与运行失败路径会先恢复终端。
+- `AE_TUI_SCREEN` 只在输出为真实终端时启用；管道输入验证退化路径，`scripts/agent_tui_pty_check.py` 在 Linux/macOS 的伪终端下验证备用屏幕进入/退出、状态条与正常退出。备用屏幕内的进程被强杀时无法恢复主屏幕，正常退出、Ctrl-C 与运行失败路径会先恢复终端。
 - 重试覆盖 HTTP 失败重开与 `Retry-After` 退避；语义层重试未接入 CLI，OAuth 刷新在每次模型请求前按过期窗口执行，后台定时刷新未接入。
 - `AE_APPROVALS` 只支持 `approval_to_json` 的文件格式；非交互模式下 `ask` 按拒绝处理。
