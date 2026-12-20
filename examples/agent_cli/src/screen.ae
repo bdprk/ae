@@ -99,7 +99,18 @@ pub fn agent_cli_screen_render(screen: &mut AgentCliScreen, left: &string, right
 }
 
 pub fn agent_cli_screen_render_size(screen: &mut AgentCliScreen, cols: i64, rows: i64, left: &string, right: &string) -> () {
-    if cols < 20 || rows < 3 { return; }
+    if cols < 20 || rows < 3 {
+        // Too small for a body row plus the status bar. Record the observed
+        // size anyway: otherwise shrinking below the minimum and growing back
+        // to the previous size leaves `needs_resize` quiet and the frame stale.
+        var w = cols;
+        var h = rows;
+        if w < 0 { w = 0; }
+        if h < 0 { h = 0; }
+        screen.width = w;
+        screen.height = h;
+        return;
+    }
     let _clear = write_stdout(ansi_clear_screen());
     term_screen_resize(&mut screen.screen, cols, rows);
     screen.width = cols;
