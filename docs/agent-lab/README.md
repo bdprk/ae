@@ -385,8 +385,8 @@ ae run -- "read note.txt and summarize it"
 
 ## 验证记录
 
-- Windows 本机：`cargo test --test execution` 425/425 通过；`cargo test --test snapshots` 6/6；`cargo test --test pure_e2e_corpus_gate` 567 项；`scripts/interp_parity.py` 662 agreed、0 diverged；`scripts/agent_lab_check.py` 全部通过（含 OpenAI/Responses/Anthropic/Gemini、stdio/HTTP MCP、交互审批、chat 命令含 `/model` 与 `/history`、自定义 system prompt、TUI 输入、OAuth 加载/刷新/401 恢复与独立二进制）；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
-- Linux `eva`：同一提交上 `execution` 425/425、`snapshots` 6/6、pure 语料 567 项、interp parity 662 agreed/0 diverged、Agent Lab 全通过，Clippy 与静态门禁通过。
+- Linux `eva`（2026-12-20）：`cargo test --test execution` 427/427 通过；`cargo test --test snapshots` 6/6；`cargo test --test pure_e2e_corpus_gate` 573 项；`scripts/interp_parity.py` 664 agreed、0 diverged；`scripts/agent_lab_check.py` 全部通过（含 OpenAI/Responses/Anthropic/Gemini、stdio/HTTP MCP、交互审批、chat 命令含 `/model` 与 `/history`、自定义 system prompt、TUI 输入、OAuth 加载/刷新/401 恢复与独立二进制）；`https_get` 对 example.com、Microsoft、百度、httpbin（gzip）与 `api.github.com` 返回 200/301/403 等预期状态。
+- Linux `eva`：同一提交上 `execution` 427/427、`snapshots` 6/6、pure 语料 573 项、interp parity 664 agreed/0 diverged、Agent Lab 全通过，Clippy 与静态门禁通过。
 - CI：Ubuntu 与 Windows 在包含全部 Lab 与 SChannel 修复的提交上通过 `Test` 工作流（Agent lab 步骤在两端均为 success）。
 - `ae doc`、`docs_lint`、`arch_lint`、`std_layering`、`std_doc_check`、`api_diff` 均通过。
 
