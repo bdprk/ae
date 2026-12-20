@@ -415,13 +415,17 @@ impl PureMirBuilder<'_> {
                     TyKind::Unit,
                 );
             }
-            Statement::VecPushField(id, path, base_ty, value, elem_ty, ..) => {
+            Statement::VecPushField(id, path, base_ty, value, elem_ty, _str_view, line, column) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 let val_op = self.lower_operand_moving(value);
+                // Allocation failures during a field push report the push site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call("vec_push", vec![Operand::Copy(recv), val_op], TyKind::Unit);
             }
-            Statement::VecPopField(id, path, base_ty, elem_ty, ..) => {
+            Statement::VecPopField(id, path, base_ty, elem_ty, line, column) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
+                // An empty field-vector pop reports the call site.
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.emit_intrinsic_call("vec_pop", vec![Operand::Copy(recv)], TyKind::Unit);
             }
             Statement::VecStoreField(
