@@ -49,6 +49,7 @@ fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission
     for (end, effect) in &emission.effects {
         emit_statements(&block.statements[start..*end], out, next, ctx);
         match effect {
+            MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
             MirStmt::Releases(slots) => {
                 for &(id, ty) in slots {
                     codegen::release_var(out, id, ty, ctx);
