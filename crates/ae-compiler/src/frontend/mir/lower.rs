@@ -678,3 +678,54 @@ fn string_base_operand(id: usize, field: &Option<String>) -> MirOperand {
         None => MirOperand::Place(MirPlace::Local(id, Type::String)),
     }
 }
+
+#[cfg(test)]
+mod release_tests {
+    use super::*;
+    use crate::frontend::cfg::CfgTerminator;
+    use crate::frontend::mir::BlockEmission;
+
+    fn lowered(terminator: CfgTerminator) -> MirBlock {
+        let ctx = CompileContext::new();
+        let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+        let statements = vec![
+            Statement::Frees(vec![(3, Type::String)]),
+            Statement::Declare(5, Expr::Number(0)),
+            Statement::Frees(vec![(7, Type::String), (6, Type::String)]),
+        ];
+        let mut bindings = vec![];
+        for stmt in &statements {
+            lower_statement(stmt, &mut bindings, &mut lowering);
+        }
+        MirBlock { id: 0, statements, bindings, terminator }
+    }
+
+    #[test]
+    fn cleanup_keeps_order_around_fallback_statements() {
+        let mut block = lowered(CfgTerminator::Goto(0));
+        let plan = BlockEmission::prepare(&mut block).unwrap();
+        assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
+        assert_eq!(plan.releases, vec![
+            (0, vec![(3, Type::String)]),
+            (1, vec![(7, Type::String), (6, Type::String)]),
+        ]);
+        assert!(plan.deferred.is_empty());
+    }
+
+    #[test]
+    fn only_return_and_exit_defer_the_last_cleanup() {
+        for end in [CfgTerminator::Return(Expr::Number(0)), CfgTerminator::Exit(Expr::Number(0))] {
+            let mut block = lowered(end);
+            let plan = BlockEmission::prepare(&mut block).unwrap();
+            assert_eq!(plan.releases, vec![(0, vec![(3, Type::String)])]);
+            assert_eq!(plan.deferred, vec![(7, Type::String), (6, Type::String)]);
+        }
+    }
+
+    #[test]
+    fn missing_release_binding_is_rejected() {
+        let mut block = lowered(CfgTerminator::Goto(0));
+        block.bindings.pop();
+        assert!(BlockEmission::prepare(&mut block).is_err());
+    }
+}
