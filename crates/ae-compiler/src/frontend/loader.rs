@@ -454,10 +454,6 @@ fn load_program_full(entry: &Path, recover: bool, imports: &PackageImports) -> R
     Ok(Loaded { program, shared, generics, modules })
 }
 
-pub(super) fn load_program(entry: &Path) -> Result<Program, String> {
-    load_program_full(entry, false, &PackageImports::new()).map(|loaded| loaded.program).map_err(Into::into)
-}
-
 pub(super) fn load_program_with_imports(entry: &Path, imports: &PackageImports) -> Result<Program, String> {
     load_program_full(entry, false, imports).map(|loaded| loaded.program).map_err(Into::into)
 }
