@@ -7,6 +7,7 @@ type Slots = Vec<(usize, Type)>;
 pub(in crate::frontend) enum MirStmt {
     Releases(Slots),
     ResetTokens { cursor: usize, iteration: usize },
+    AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
 
 #[derive(Default)]
@@ -20,7 +21,7 @@ pub(in crate::frontend) struct BlockEmission {
 impl BlockEmission {
     pub(super) fn prepare(block: &mut MirBlock) -> Result<Self, String> {
         let mut effects = block.bindings.iter().filter_map(|binding| match &binding.rvalue {
-            MirRvalue::Intrinsic("releases" | "reset_tokens", ..) => Some(&binding.rvalue),
+            MirRvalue::Intrinsic("releases" | "reset_tokens" | "advance_tokens", ..) => Some(&binding.rvalue),
             _ => None,
         });
         let mismatch = || format!("internal: inconsistent MIR releases in block {}", block.id);
@@ -61,6 +62,30 @@ impl BlockEmission {
                     }
                     MirStmt::ResetTokens { cursor: *cursor, iteration: *iteration }
                 }
+                // The outer source is used by move analysis only.
+                Statement::AdvanceTokens(_, source, elem, flag) => {
+                    let mismatch = || format!("internal: inconsistent MIR advance_tokens in block {}", block.id);
+                    let Some(MirRvalue::Intrinsic("advance_tokens", operands, _)) = effects.next() else {
+                        return Err(mismatch());
+                    };
+                    use MirOperand::Place;
+                    use MirPlace::Local;
+                    let [
+                        Place(Local(cursor, Type::Tokens)),
+                        Place(Local(element, Type::StrView)),
+                        Place(Local(advanced, Type::Bool)),
+                    ] = operands.as_slice() else {
+                        return Err(mismatch());
+                    };
+                    if (cursor, element, advanced) != (source, elem, flag) {
+                        return Err(mismatch());
+                    }
+                    MirStmt::AdvanceTokens {
+                        cursor: *cursor,
+                        element: *element,
+                        advanced: *advanced,
+                    }
+                }
                 _ => {
                     offset += 1;
                     continue;
@@ -80,7 +105,7 @@ impl BlockEmission {
             }
         }
         block.statements.retain(|stmt| !matches!(
-            stmt, Statement::Frees(_) | Statement::ResetTokens(..)
+            stmt, Statement::Frees(_) | Statement::ResetTokens(..) | Statement::AdvanceTokens(..)
         ));
         Ok(plan)
     }

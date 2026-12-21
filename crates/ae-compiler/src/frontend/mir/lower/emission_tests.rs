@@ -84,3 +84,45 @@ fn reversed_reset_operands_are_rejected_before_extraction() {
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 4);
 }
+
+fn advance_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Return(Expr::Number(0)), vec![
+        Statement::ResetTokens(1, 2),
+        Statement::Declare(3, Expr::Number(0)),
+        Statement::Frees(vec![(4, Type::String)]),
+        Statement::AdvanceTokens(1, 2, 5, 6),
+        Statement::Frees(vec![(7, Type::String)]),
+    ], &mut lowering)
+}
+
+#[test]
+fn advance_uses_iteration_cursor_and_keeps_preceding_cleanup_in_place() {
+    let mut block = advance_block();
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(matches!(block.statements.as_slice(), [Statement::Declare(3, _)]));
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::ResetTokens { cursor: 1, iteration: 2 }),
+        (1, MirStmt::Releases(vec![(4, Type::String)])),
+        (1, MirStmt::AdvanceTokens { cursor: 2, element: 5, advanced: 6 }),
+    ]);
+    assert_eq!(plan.deferred, vec![(7, Type::String)]);
+}
+
+#[test]
+fn malformed_advance_operands_leave_fallback_intact() {
+    for (index, replacement) in [(0, Some((1, Type::Tokens))), (1, Some((5, Type::Bool))), (2, None)] {
+        let mut block = advance_block();
+        let MirRvalue::Intrinsic("advance_tokens", args, _) = &mut block.bindings[3].rvalue else {
+            panic!("expected advance intrinsic");
+        };
+        if let Some((id, ty)) = replacement {
+            args[index] = MirOperand::Place(MirPlace::Local(id, ty));
+        } else {
+            args.remove(index);
+        }
+        assert!(BlockEmission::prepare(&mut block).is_err());
+        assert_eq!(block.statements.len(), 5);
+    }
+}
