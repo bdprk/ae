@@ -94,11 +94,31 @@ verify. Module presence alone establishes no release guarantee.
 
 ## Delivery sequence
 
-**Phase A delivered.** Remove six unused direct dependency permissions,
-reject duplicate package identities and missing internal nodes, and check
+**Phase A delivered.** We removed six unused direct dependency permissions.
+The gates reject duplicate package identities and missing internal nodes and check
 std file targets and cycles even within a layer. The manifest scanner still
 recognizes only conventional dependency declarations and the std scanner
 reads quoted line imports. Neither substitutes for full language resolution.
+
+**Wave 1 (through `9b82454a`).** Check and compile share in-memory program
+construction. The driver shares C generation and splits the runtime on demand.
+MIR printing and C emission share validated preparation through `PreparedMir`.
+The isolated statement fallback and deferred terminator cleanup still require
+parity evidence before F4 can close.
+
+**Wave 2 (`b3010c62`).** C generation passes runtime preamble roots explicitly
+and pairs each runtime unit with its dependencies. Independent verification
+on InstaBox eva passed both new pruning tests, 68/68 compiler tests, 427/427
+execution tests and the Python gates. These results leave F5 open.
+
+**Wave 3 (B3 structural check).** Run `py scripts/check_v1_readiness.py`
+or add `--json` for CI. All nine rows have nonempty source files and
+representative fixtures. Missing or empty files fail the command. The report
+lists open P0/P1 findings separately from the structural exit code.
+The check does not execute fixtures or certify the required evidence above.
+F1, F4 and F5 remain P0. F6, F7 and F8 remain P1.
+
+### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
 collections, branching moves and early returns. Compare old and new lowering
