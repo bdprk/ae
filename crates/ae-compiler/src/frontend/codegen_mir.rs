@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{MirBlock, MirFunction, PreparedMir};
+use super::mir::{BlockEmission, MirBlock, MirFunction, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -29,9 +29,9 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
     let mir = prepared.body();
     let mut next = 0usize;
     let mut needs_tail = false;
-    for block in &mir.blocks {
+    for (block, emission) in prepared.blocks() {
         out.push_str(&format!("  block_{}: ;\n", block.id));
-        emit_block(mir, block, out, &mut next, &mut needs_tail, ctx);
+        emit_block(mir, block, emission, out, &mut next, &mut needs_tail, ctx);
     }
     // `main`'s pending tail is not necessarily the last block created — a
     // loop's exit block is created while the loop lowers, but any arm or join
@@ -44,10 +44,17 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
     }
 }
 
-fn emit_block(function: &MirFunction, block: &MirBlock, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
-    let fallback = block.statement_fallback();
-    emit_statements(fallback.statements, out, next, ctx);
-    let frees = fallback.deferred_frees;
+fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
+    let mut start = 0;
+    for (end, slots) in &emission.releases {
+        emit_statements(&block.statements[start..*end], out, next, ctx);
+        for &(id, ty) in slots {
+            codegen::release_var(out, id, ty, ctx);
+        }
+        start = *end;
+    }
+    emit_statements(&block.statements[start..], out, next, ctx);
+    let frees = &emission.deferred;
     match &block.terminator {
         CfgTerminator::Goto(target) => out.push_str(&format!("    goto block_{target};\n")),
         CfgTerminator::Branch(condition, yes, no) => {

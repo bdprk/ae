@@ -90,8 +90,7 @@ fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> Drop
         // Each release list decomposed into a `releases(...)` binding keeps
         // its place in the block's binding list; the two views must show the
         // same releases after the pass, or emit-mir would print releases the
-        // shipped C does not run (bindings are the printer's view, statements
-        // the C backend's).
+        // shipped C does not run (both consumers use the binding).
         let mut consumed = 0usize;
         for statement in statements {
             match statement {
@@ -135,7 +134,8 @@ fn sync_releases_binding(bindings: &mut Vec<MirBinding>, original: &[usize], kep
                         let new_ops: Vec<MirOperand> = kept.iter().map(|&(id, ty)| MirOperand::Place(MirPlace::Local(id, ty))).collect();
                         bindings[index].rvalue = MirRvalue::Intrinsic("releases", new_ops, Type::Int(IntTy::I64));
                     }
-                    *consumed = index;
+                    // A retained list must never match a later identical release.
+                    *consumed = index + usize::from(!kept.is_empty());
                     return;
                 }
             }
@@ -384,6 +384,22 @@ mod tests {
         let states = entry_states(&function, 20).expect("dataflow must converge");
         assert_eq!(states[&1].get(&7), Some(&DropState::Live));
         assert_eq!(states[&2].get(&7), Some(&DropState::Live));
+    }
+
+    #[test]
+    fn identical_release_lists_consume_distinct_bindings() {
+        let ty = Type::Int(IntTy::I64);
+        let mut bindings: Vec<_> = (0..2).map(|id| MirBinding {
+            target: MirPlace::Temp(id, ty),
+            rvalue: MirRvalue::Intrinsic("releases", vec![
+                MirOperand::Place(MirPlace::Local(7, Type::String)),
+            ], ty),
+        }).collect();
+        let mut cursor = 0;
+        sync_releases_binding(&mut bindings, &[7], &[(7, Type::String)], &mut cursor);
+        sync_releases_binding(&mut bindings, &[7], &[], &mut cursor);
+        assert_eq!(bindings.len(), 1);
+        assert!(matches!(bindings[0].target, MirPlace::Temp(0, _)));
     }
 
     #[test]
