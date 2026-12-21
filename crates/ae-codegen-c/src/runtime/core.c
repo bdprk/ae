@@ -7714,12 +7714,12 @@ static _Noreturn void ae_fail_at(const char *msg, size_t line, size_t column) {
 #define AE_SHARED_UNUSED AE_LOCK_UNUSED
 typedef struct { void *box; } ae_shared;
 static void **ae_shared_registry AE_SHARED_UNUSED = NULL;
-static int ae_shared_registry_len AE_SHARED_UNUSED = 0;
-static int ae_shared_registry_cap AE_SHARED_UNUSED = 0;
+static size_t ae_shared_registry_len AE_SHARED_UNUSED = 0;
+static size_t ae_shared_registry_cap AE_SHARED_UNUSED = 0;
 static int ae_shared_cleanup_installed AE_SHARED_UNUSED = 0;
 static atomic_flag ae_shared_registry_lock AE_SHARED_UNUSED = ATOMIC_FLAG_INIT;
 static void ae_shared_cleanup(void) {
-    for (int i = 0; i < ae_shared_registry_len; i++) free(ae_shared_registry[i]);
+    for (size_t i = 0; i < ae_shared_registry_len; i++) free(ae_shared_registry[i]);
     free(ae_shared_registry);
     ae_shared_registry = NULL;
     ae_shared_registry_len = 0;
@@ -7728,8 +7728,12 @@ static void ae_shared_cleanup(void) {
 static void ae_shared_register(void *box) {
     while (atomic_flag_test_and_set_explicit(&ae_shared_registry_lock, memory_order_acquire)) {}
     if (ae_shared_registry_len == ae_shared_registry_cap) {
-        const int capacity = ae_shared_registry_cap == 0 ? 64 : ae_shared_registry_cap * 2;
-        void **grown = (void **)realloc(ae_shared_registry, (size_t)capacity * sizeof(void *));
+        if (ae_shared_registry_cap > SIZE_MAX / sizeof(void *) / 2) {
+            atomic_flag_clear_explicit(&ae_shared_registry_lock, memory_order_release);
+            ae_trap("out of memory");
+        }
+        const size_t capacity = ae_shared_registry_cap == 0 ? 64 : ae_shared_registry_cap * 2;
+        void **grown = (void **)realloc(ae_shared_registry, capacity * sizeof(void *));
         if (!grown) {
             atomic_flag_clear_explicit(&ae_shared_registry_lock, memory_order_release);
             ae_trap("out of memory");
@@ -7756,12 +7760,12 @@ static inline ae_shared ae_shared_new(const void *value, size_t size) {
 // Mutexes and guards: one process-lifetime OS mutex behind a copy-semantics
 // handle; mutex_lock returns an owned guard whose release unlocks it.
 static void **ae_mutex_registry AE_LOCK_UNUSED = NULL;
-static int ae_mutex_registry_len AE_LOCK_UNUSED = 0;
-static int ae_mutex_registry_cap AE_LOCK_UNUSED = 0;
+static size_t ae_mutex_registry_len AE_LOCK_UNUSED = 0;
+static size_t ae_mutex_registry_cap AE_LOCK_UNUSED = 0;
 static int ae_mutex_cleanup_installed AE_LOCK_UNUSED = 0;
 static atomic_flag ae_mutex_registry_lock AE_LOCK_UNUSED = ATOMIC_FLAG_INIT;
 static void ae_mutex_cleanup(void) {
-    for (int i = 0; i < ae_mutex_registry_len; i++) {
+    for (size_t i = 0; i < ae_mutex_registry_len; i++) {
 #ifdef _WIN32
         extern int CloseHandle(void *handle);
         (void)CloseHandle(ae_mutex_registry[i]);
@@ -7778,8 +7782,12 @@ static void ae_mutex_cleanup(void) {
 static void ae_mutex_register(void *lock) {
     while (atomic_flag_test_and_set_explicit(&ae_mutex_registry_lock, memory_order_acquire)) {}
     if (ae_mutex_registry_len == ae_mutex_registry_cap) {
-        const int capacity = ae_mutex_registry_cap == 0 ? 32 : ae_mutex_registry_cap * 2;
-        void **grown = (void **)realloc(ae_mutex_registry, (size_t)capacity * sizeof(void *));
+        if (ae_mutex_registry_cap > SIZE_MAX / sizeof(void *) / 2) {
+            atomic_flag_clear_explicit(&ae_mutex_registry_lock, memory_order_release);
+            ae_trap("out of memory");
+        }
+        const size_t capacity = ae_mutex_registry_cap == 0 ? 32 : ae_mutex_registry_cap * 2;
+        void **grown = (void **)realloc(ae_mutex_registry, capacity * sizeof(void *));
         if (!grown) {
             atomic_flag_clear_explicit(&ae_mutex_registry_lock, memory_order_release);
             ae_trap("out of memory");
