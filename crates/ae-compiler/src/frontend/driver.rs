@@ -103,34 +103,27 @@ pub fn explain(code: &str) -> Option<&'static str> {
 }
 
 pub fn compile_path(path: &Path) -> Result<String, String> {
-    compile_path_parts(path).map(|(runtime, user)| runtime + &user)
+    compile_path_with_imports(path, &PackageImports::new())
 }
 
 pub fn compile_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
-    compile_path_parts_with_imports(path, imports).map(|(runtime, user)| runtime + &user)
+    generate_path(path, imports).map(|generated| generated.full)
+}
+
+fn generate_path(path: &Path, imports: &PackageImports) -> Result<GeneratedC, String> {
+    let mut program = load_program_with_imports(path, imports)?;
+    emit_program(&mut program)
 }
 
 /// The build driver's incremental view: `(runtime_prefix, program_suffix)`.
 /// Concatenating the two reproduces `compile_path` exactly, so `emit-c` stays
 /// the authority for what a program means.
 pub fn compile_path_parts(path: &Path) -> Result<(String, String), String> {
-    let mut program = load_program(path)?;
-    let generated = emit_program(&mut program)?;
-    let GeneratedC { full, runtime_len } = generated;
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
-    Ok((runtime, user))
+    compile_path_parts_with_imports(path, &PackageImports::new())
 }
 
 pub fn compile_path_parts_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, String), String> {
-    let mut program = load_program_with_imports(path, imports)?;
-    let generated = emit_program(&mut program)?;
-    let GeneratedC { full, runtime_len } = generated;
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
-    Ok((runtime, user))
+    generate_path(path, imports).map(GeneratedC::into_parts)
 }
 
 /// A compilation result together with the exact source units behind it.
@@ -200,13 +193,11 @@ pub fn compile_path_tracked_with_imports(path: &Path, imports: &PackageImports) 
     let t0 = std::time::Instant::now();
     let (mut program, units) = loader::load_with_units_and_imports(path, imports).map_err(String::from)?;
     let t1 = std::time::Instant::now();
-    let GeneratedC { full, runtime_len } = emit_program(&mut program)?;
+    let generated = emit_program(&mut program)?;
     let t2 = std::time::Instant::now();
     if std::env::var_os("AE_PHASE_SPLIT").is_some() {
         eprintln!("ae phase: load_ms={:.3} emit_ms={:.3}", (t1-t0).as_secs_f64()*1000.0, (t2-t1).as_secs_f64()*1000.0);
     }
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
+    let (runtime, user) = generated.into_parts();
     Ok(TrackedC { runtime, user, units })
 }

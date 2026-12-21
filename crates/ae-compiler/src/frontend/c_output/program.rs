@@ -14,7 +14,14 @@ use super::prune::{ae_symbols, prelude_macro_prefixes, prune_runtime, runtime_re
 /// disagree about what the program means.
 pub(in crate::frontend) struct GeneratedC {
     pub(in crate::frontend) full: String,
-    pub(in crate::frontend) runtime_len: usize,
+    runtime_len: usize,
+}
+
+impl GeneratedC {
+    pub(in crate::frontend) fn into_parts(mut self) -> (String, String) {
+        let user = self.full.split_off(self.runtime_len);
+        (self.full, user)
+    }
 }
 
 fn emit_body(function: &Function, out: &mut String, ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef]) -> Result<(), String> {
