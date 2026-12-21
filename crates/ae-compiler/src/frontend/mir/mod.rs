@@ -19,18 +19,40 @@ use std::rc::Rc;
 use super::cfg::CfgTerminator;
 use super::{CompileContext, Expr, Function, Kind, PackageImports, Statement, Type, loader};
 
-pub(super) use self::lower::lower_function;
-pub(super) use self::opt::{elaborate_drops, optimize_function};
 pub(super) use self::types::expr_type;
-pub(super) use self::validate::validate;
 
-/// Keep the printed graph and emitted C in sync, including surviving drops.
-pub(super) fn prepare_function(function: &Function, ctx: &CompileContext) -> Result<MirFunction, String> {
-    let mut body = lower_function(function, ctx);
-    optimize_function(&mut body);
-    elaborate_drops(&mut body);
-    validate(&body, ctx)?;
-    Ok(body)
+enum Graph {
+    Original,
+    Optimized,
+}
+
+fn lower_with_drops(function: &Function, ctx: &CompileContext, graph: Graph) -> MirFunction {
+    let mut body = lower::lower_function(function, ctx);
+    if matches!(graph, Graph::Optimized) {
+        opt::optimize_function(&mut body);
+    }
+    opt::elaborate_drops(&mut body);
+    body
+}
+
+/// Pure MIR translates the original CFG and validates its own representation.
+pub(super) fn lower_for_pure(function: &Function, ctx: &CompileContext) -> MirFunction {
+    lower_with_drops(function, ctx, Graph::Original)
+}
+
+/// Only the validated graph can enter the legacy MIR printer and C pipeline.
+pub(super) struct PreparedMir(MirFunction);
+
+impl PreparedMir {
+    pub(super) fn body(&self) -> &MirFunction {
+        &self.0
+    }
+}
+
+pub(super) fn prepare_function(function: &Function, ctx: &CompileContext) -> Result<PreparedMir, String> {
+    let body = lower_with_drops(function, ctx, Graph::Optimized);
+    validate::validate(&body, ctx)?;
+    Ok(PreparedMir(body))
 }
 
 pub(super) fn mir_path(path: &Path) -> Result<String, String> {
@@ -43,7 +65,7 @@ pub(super) fn mir_path_with_imports(path: &Path, imports: &PackageImports) -> Re
     for file in &program.files {
         for function in file {
             let mir = prepare_function(function, &program.ctx)?;
-            print::print_function(&mir, &mut out, &program.ctx);
+            print::print_function(mir.body(), &mut out, &program.ctx);
         }
     }
     Ok(out)

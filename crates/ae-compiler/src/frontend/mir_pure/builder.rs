@@ -11,7 +11,7 @@ use ae_span::Span;
 use ae_ty::{DefId, IntTy, TyKind};
 
 use super::expr::classify_cast;
-use crate::frontend::mir::{elaborate_drops, lower_function, MirFunction};
+use crate::frontend::mir::{lower_for_pure, MirFunction};
 use crate::frontend::{CompileContext, Function, Program, StructDef};
 
 pub(in crate::frontend) fn lower_program_to_pure_mir(
@@ -107,8 +107,7 @@ pub(in crate::frontend) fn lower_function_to_pure_mir(
     // idempotent, so an unelaborated release would call the user drop on a
     // zeroed value. The pure builder consumes the same elaborated blocks the
     // legacy C backend emits from.
-    let mut mir = lower_function(function, ctx);
-    elaborate_drops(&mut mir);
+    let mir = lower_for_pure(function, ctx);
     let mut builder = PureMirBuilder::new(
         function,
         &mir,
