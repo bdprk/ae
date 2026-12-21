@@ -150,10 +150,7 @@ fn compilation_registries_do_not_leak_between_programs() {
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
         for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
+            mir::prepare_function(function, &ctx)?;
         }
         Ok(())
     };
@@ -207,10 +204,7 @@ fn compilation_registries_do_not_leak_between_programs() {
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
         for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
+            mir::prepare_function(function, &ctx)?;
         }
         Ok(())
     };
@@ -276,10 +270,7 @@ fn compilation_registries_do_not_leak_between_programs() {
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
         for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
+            mir::prepare_function(function, &ctx)?;
         }
         Ok(())
     };
@@ -345,10 +336,7 @@ fn compilation_registries_do_not_leak_between_programs() {
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
         for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
+            mir::prepare_function(function, &ctx)?;
         }
         Ok(())
     };
@@ -399,10 +387,7 @@ fn compilation_registries_do_not_leak_between_programs() {
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
         for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
+            mir::prepare_function(function, &ctx)?;
         }
         Ok(())
     };
