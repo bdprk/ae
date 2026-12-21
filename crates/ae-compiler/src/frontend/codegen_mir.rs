@@ -26,16 +26,7 @@ pub(super) fn enabled() -> bool {
 // Emit one function body as labelled blocks. The caller owns the signature and
 // the trailing backstops; this writes everything between them.
 pub(super) fn emit_function_body(function: &Function, out: &mut String, ctx: &codegen::CodegenCtx<'_>) -> Result<(), String> {
-    let mut mir = mir::lower_function(function, ctx);
-    // The same optimization pipeline the printer uses: constant folding and
-    // CFG simplification decide which blocks are live. A pruned block is
-    // unreachable, so not emitting it changes nothing.
-    mir::optimize_function(&mut mir);
-    // Drop elaboration (M2.4) removes the releases the graph proves
-    // unnecessary and keeps every release it cannot prove redundant, where
-    // the idempotent release itself decides at runtime.
-    mir::elaborate_drops(&mut mir);
-    mir::validate(&mir, ctx)?;
+    let mir = mir::prepare_function(function, ctx)?;
     let mut next = 0usize;
     let mut needs_tail = false;
     for block in &mir.blocks {
