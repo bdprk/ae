@@ -7,6 +7,16 @@ fn main() {
     print(!format.allowed && contains(format.reason, "destructive"));
     let del = policy_check_shell("del /f /s /q C:\\temp");
     print(!del.allowed && contains(del.reason, "destructive"));
+    let spaced = policy_check_shell("rm   -rf   /");
+    print(!spaced.allowed && contains(spaced.reason, "destructive"));
+    let reversed = policy_check_shell("rm -fr /");
+    print(!reversed.allowed && contains(reversed.reason, "destructive"));
+    let split_flags = policy_check_shell("rm -r -f /");
+    print(!split_flags.allowed && contains(split_flags.reason, "destructive"));
+    let home = policy_check_shell("rm -rf $HOME");
+    print(!home.allowed && contains(home.reason, "destructive"));
+    let root_flag = policy_check_shell("rm -rf --no-preserve-root /");
+    print(!root_flag.allowed && contains(root_flag.reason, "destructive"));
     let clean = policy_check_shell("git clean -fdx");
     print(clean.allowed && clean.requires_confirm);
     let reset = policy_check_shell("git reset --hard HEAD");

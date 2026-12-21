@@ -1,4 +1,4 @@
-typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;
+typedef struct { const char *ptr; int64_t len; int64_t cap; bool owned; } ae_str;
 
 // Integer math builtins (min/max/abs) on i64, distinct from the f64
 // MathCall surface: `abs` reports overflow on INT64_MIN, `min`/`max` are
@@ -60,14 +60,19 @@ static inline char *ae_str_alloc(int64_t len) {
     if (!out) ae_trap("out of memory");
     return out;
 }
+static inline ae_str ae_str_from_parts_cap(const char *ptr, int64_t len, int64_t cap, bool owned) {
+    ae_str value = { ptr, len, cap, owned };
+    return value;
+}
 static inline ae_str ae_str_from_parts(const char *ptr, int64_t len, bool owned) {
-    ae_str value = { ptr, len, owned };
+    ae_str value = { ptr, len, owned ? len : 0, owned };
     return value;
 }
 static inline void ae_str_release(ae_str *slot) {
     if (slot->owned && slot->ptr) free((void *)slot->ptr);
     slot->ptr = NULL;
     slot->len = 0;
+    slot->cap = 0;
     slot->owned = false;
 }
 // Move a value out of a slot without releasing it: the destination owns the
@@ -76,12 +81,14 @@ static inline ae_str ae_str_take(ae_str *slot) {
     ae_str value = *slot;
     slot->ptr = NULL;
     slot->len = 0;
+    slot->cap = 0;
     slot->owned = false;
     return value;
 }
 // Borrowed face of a string: shares the bytes, never releases them. Used for
 // field/element reads and `slice_view`, where the owner stays responsible.
 static inline ae_str ae_str_view(ae_str value) {
+    value.cap = 0;
     value.owned = false;
     return value;
 }
@@ -112,7 +119,40 @@ static inline ae_str ae_str_clone(ae_str value) {
 // AE_ALLOC_LIMIT reports the expression instead of ae:0:0 (ADR-0240).
 static inline ae_str ae_str_concat_at(ae_str a, ae_str b, size_t line, size_t column) {
     if (a.len < 0 || b.len < 0 || a.len > INT64_MAX - b.len) ae_fail_at("string too long", line, column);
+    if (b.len == 0) {
+        ae_str_release(&b);
+        return a;
+    }
     const int64_t total = a.len + b.len;
+    // Fast path: `a` is an owned buffer with spare capacity — append in place in O(b.len).
+    if (a.owned && a.ptr && total <= a.cap) {
+        memmove((char *)a.ptr + a.len, b.ptr, (size_t)b.len);
+        ((char *)a.ptr)[total] = 0;
+        a.len = total;
+        ae_str_release(&b);
+        return a;
+    }
+    // Amortized O(1) growth when AE_ALLOC_LIMIT is not active.
+    const bool ready = atomic_load_explicit(&ae_alloc_ready_g, memory_order_acquire) == 2;
+    const bool unlimited = ready && atomic_load_explicit(&ae_alloc_budget_g, memory_order_relaxed) == UINT64_MAX;
+    if (unlimited && a.owned && a.ptr) {
+        const bool overlaps = b.ptr
+            && (uintptr_t)b.ptr >= (uintptr_t)a.ptr
+            && (uintptr_t)b.ptr < (uintptr_t)a.ptr + (size_t)a.len;
+        int64_t new_cap = a.cap > 16 ? a.cap : 16;
+        while (new_cap < total) {
+            if (new_cap > INT64_MAX / 2) { new_cap = total; break; }
+            new_cap *= 2;
+        }
+        if (!overlaps) {
+            char *out = (char *)realloc((void *)a.ptr, (size_t)new_cap + 1u);
+            if (!out) ae_fail_at("out of memory", line, column);
+            memcpy(out + a.len, b.ptr, (size_t)b.len);
+            out[total] = 0;
+            ae_str_release(&b);
+            return ae_str_from_parts_cap(out, total, new_cap, true);
+        }
+    }
     char *out = (char *)ae_alloc_try((size_t)total + 1u);
     if (!out) ae_fail_at("out of memory", line, column);
     if (a.len > 0) memcpy(out, a.ptr, (size_t)a.len);
@@ -120,7 +160,7 @@ static inline ae_str ae_str_concat_at(ae_str a, ae_str b, size_t line, size_t co
     out[total] = 0;
     ae_str_release(&a);
     ae_str_release(&b);
-    return ae_str_from_parts(out, total, true);
+    return ae_str_from_parts_cap(out, total, total, true);
 }
 static inline ae_str ae_str_concat(ae_str a, ae_str b) {
     return ae_str_concat_at(a, b, 0, 0);
@@ -1964,6 +2004,8 @@ typedef struct {
 #define AE_MAP_EMPTY 0
 #define AE_MAP_FULL 1
 #define AE_MAP_DELETED 2
+#define AE_MAP_TAG(h) ((unsigned char)(0x80u | ((uint64_t)(h) >> 57)))
+#define AE_MAP_IS_FULL(s) (((s) & 0x80u) != 0)
 static inline ae_map ae_map_new(void) {
     ae_map m;
     m.slots = NULL;
@@ -1986,16 +2028,19 @@ static inline int64_t ae_map_slot_of(ae_str key, int64_t cap) {
 }
 static inline int64_t ae_map_find(const ae_map *m, ae_str key) {
     if (m->cap == 0) return -1;
-    int64_t at = ae_map_slot_of(key, m->cap);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     for (int64_t probes = 0; probes < m->cap; probes++) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) return -1;
-        if (state == AE_MAP_FULL && ae_str_eq(m->slots[at].key, key)) return at;
-        at = (at + 1) & (m->cap - 1);
+        if (state == tag && ae_str_eq(m->slots[at].key, key)) return at;
+        at = (at + 1) & mask;
     }
     return -1;
 }
-static inline void ae_map_grow(ae_map *m) {
+static void ae_map_grow(ae_map *m) {
     int64_t cap = m->cap == 0 ? 8 : m->cap;
     while ((m->len + 1) * 2 >= cap) {
         if (cap > INT64_MAX / 4) ae_trap("map too large");
@@ -2006,12 +2051,14 @@ static inline void ae_map_grow(ae_map *m) {
     unsigned char *states = (unsigned char *)malloc((size_t)cap);
     if (!slots || !states) ae_trap("out of memory");
     memset(states, AE_MAP_EMPTY, (size_t)cap);
+    const int64_t mask = cap - 1;
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] != AE_MAP_FULL) continue;
-        int64_t at = ae_map_slot_of(m->slots[i].key, cap);
-        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        const unsigned char st = m->states[i];
+        if (!AE_MAP_IS_FULL(st)) continue;
+        int64_t at = (int64_t)(ae_map_hash(m->slots[i].key) & (uint64_t)mask);
+        while (AE_MAP_IS_FULL(states[at])) at = (at + 1) & mask;
         slots[at] = m->slots[i];
-        states[at] = AE_MAP_FULL;
+        states[at] = st;
     }
     free(m->slots);
     free(m->states);
@@ -2021,73 +2068,82 @@ static inline void ae_map_grow(ae_map *m) {
     m->used = m->len;
 }
 static inline void ae_map_put(ae_map *m, ae_str key, int64_t value) {
-    ae_map_grow(m);
-    int64_t at = ae_map_slot_of(key, m->cap);
+    if ((m->used + 1) * 2 >= m->cap) ae_map_grow(m);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     int64_t reuse = -1;
     for (;;) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) break;
         if (state == AE_MAP_DELETED) {
             if (reuse < 0) reuse = at;
-        } else if (ae_str_eq(m->slots[at].key, key)) {
+        } else if (state == tag && ae_str_eq(m->slots[at].key, key)) {
             m->slots[at].value = value;
             return;
         }
-        at = (at + 1) & (m->cap - 1);
+        at = (at + 1) & mask;
     }
     if (reuse >= 0) at = reuse;
     else m->used += 1;
     m->slots[at].key = ae_str_alloc_copy(key.ptr, key.len);
     m->slots[at].value = value;
-    m->states[at] = AE_MAP_FULL;
+    m->states[at] = tag;
     m->len += 1;
 }
 static inline int64_t ae_map_inc(ae_map *m, ae_str key, int64_t delta) {
-    ae_map_grow(m);
-    int64_t at = ae_map_slot_of(key, m->cap);
+    if ((m->used + 1) * 2 >= m->cap) ae_map_grow(m);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     int64_t reuse = -1;
     for (;;) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) break;
         if (state == AE_MAP_DELETED) {
             if (reuse < 0) reuse = at;
-        } else if (ae_str_eq(m->slots[at].key, key)) {
+        } else if (state == tag && ae_str_eq(m->slots[at].key, key)) {
             m->slots[at].value += delta;
             return m->slots[at].value;
         }
-        at = (at + 1) & (m->cap - 1);
+        at = (at + 1) & mask;
     }
     if (reuse >= 0) at = reuse;
     else m->used += 1;
     m->slots[at].key = ae_str_alloc_copy(key.ptr, key.len);
     m->slots[at].value = delta;
-    m->states[at] = AE_MAP_FULL;
+    m->states[at] = tag;
     m->len += 1;
     return delta;
 }
 static inline double ae_map_inc_f64(ae_map *m, ae_str key, double delta) {
-    ae_map_grow(m);
-    int64_t at = ae_map_slot_of(key, m->cap);
+    if ((m->used + 1) * 2 >= m->cap) ae_map_grow(m);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     int64_t reuse = -1;
     for (;;) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) break;
         if (state == AE_MAP_DELETED) {
             if (reuse < 0) reuse = at;
-        } else if (ae_str_eq(m->slots[at].key, key)) {
+        } else if (state == tag && ae_str_eq(m->slots[at].key, key)) {
             double current;
             memcpy(&current, &m->slots[at].value, sizeof current);
             current += delta;
             memcpy(&m->slots[at].value, &current, sizeof current);
             return current;
         }
-        at = (at + 1) & (m->cap - 1);
+        at = (at + 1) & mask;
     }
     if (reuse >= 0) at = reuse;
     else m->used += 1;
     m->slots[at].key = ae_str_alloc_copy(key.ptr, key.len);
     memcpy(&m->slots[at].value, &delta, sizeof delta);
-    m->states[at] = AE_MAP_FULL;
+    m->states[at] = tag;
     m->len += 1;
     return delta;
 }
@@ -2121,7 +2177,7 @@ static inline int ae_map_cmp_key(const void *a, const void *b) {
 static inline ae_vec ae_map_keys(const ae_map *m) {
     ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] != AE_MAP_FULL) continue;
+        if (!AE_MAP_IS_FULL(m->states[i])) continue;
         ae_str key = ae_str_alloc_copy(m->slots[i].key.ptr, m->slots[i].key.len);
         ae_vec_push(&out, &key);
     }
@@ -2131,7 +2187,7 @@ static inline ae_vec ae_map_keys(const ae_map *m) {
 }
 static inline void ae_map_release(ae_map *m) {
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] == AE_MAP_FULL) ae_str_release(&m->slots[i].key);
+        if (AE_MAP_IS_FULL(m->states[i])) ae_str_release(&m->slots[i].key);
     }
     free(m->slots);
     free(m->states);
@@ -2177,16 +2233,19 @@ static inline ae_maps ae_maps_new(void) {
 }
 static inline int64_t ae_maps_find(const ae_maps *m, ae_str key) {
     if (m->cap == 0) return -1;
-    int64_t at = ae_map_slot_of(key, m->cap);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     for (int64_t probes = 0; probes < m->cap; probes++) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) return -1;
-        if (state == AE_MAP_FULL && ae_str_eq(m->slots[at].key, key)) return at;
-        at = (at + 1) & (m->cap - 1);
+        if (state == tag && ae_str_eq(m->slots[at].key, key)) return at;
+        at = (at + 1) & mask;
     }
     return -1;
 }
-static inline void ae_maps_grow(ae_maps *m) {
+static void ae_maps_grow(ae_maps *m) {
     int64_t cap = m->cap == 0 ? 8 : m->cap;
     while ((m->len + 1) * 2 >= cap) {
         if (cap > INT64_MAX / 4) ae_trap("map too large");
@@ -2197,12 +2256,14 @@ static inline void ae_maps_grow(ae_maps *m) {
     unsigned char *states = (unsigned char *)malloc((size_t)cap);
     if (!slots || !states) ae_trap("out of memory");
     memset(states, AE_MAP_EMPTY, (size_t)cap);
+    const int64_t mask = cap - 1;
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] != AE_MAP_FULL) continue;
-        int64_t at = ae_map_slot_of(m->slots[i].key, cap);
-        while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+        const unsigned char st = m->states[i];
+        if (!AE_MAP_IS_FULL(st)) continue;
+        int64_t at = (int64_t)(ae_map_hash(m->slots[i].key) & (uint64_t)mask);
+        while (AE_MAP_IS_FULL(states[at])) at = (at + 1) & mask;
         slots[at] = m->slots[i];
-        states[at] = AE_MAP_FULL;
+        states[at] = st;
     }
     free(m->slots);
     free(m->states);
@@ -2212,27 +2273,30 @@ static inline void ae_maps_grow(ae_maps *m) {
     m->used = m->len;
 }
 static inline void ae_maps_put(ae_maps *m, ae_str key, ae_str value) {
-    ae_maps_grow(m);
-    int64_t at = ae_map_slot_of(key, m->cap);
+    if ((m->used + 1) * 2 >= m->cap) ae_maps_grow(m);
+    const uint64_t h = ae_map_hash(key);
+    const unsigned char tag = AE_MAP_TAG(h);
+    const int64_t mask = m->cap - 1;
+    int64_t at = (int64_t)(h & (uint64_t)mask);
     int64_t reuse = -1;
     for (;;) {
         const unsigned char state = m->states[at];
         if (state == AE_MAP_EMPTY) break;
         if (state == AE_MAP_DELETED) {
             if (reuse < 0) reuse = at;
-        } else if (ae_str_eq(m->slots[at].key, key)) {
+        } else if (state == tag && ae_str_eq(m->slots[at].key, key)) {
             ae_str fresh = ae_str_alloc_copy(value.ptr, value.len);
             ae_str_release(&m->slots[at].value);
             m->slots[at].value = fresh;
             return;
         }
-        at = (at + 1) & (m->cap - 1);
+        at = (at + 1) & mask;
     }
     if (reuse >= 0) at = reuse;
     else m->used += 1;
     m->slots[at].key = ae_str_alloc_copy(key.ptr, key.len);
     m->slots[at].value = ae_str_alloc_copy(value.ptr, value.len);
-    m->states[at] = AE_MAP_FULL;
+    m->states[at] = tag;
     m->len += 1;
 }
 static inline bool ae_maps_get_copy(const ae_maps *m, ae_str key, ae_str *out) {
@@ -2257,7 +2321,7 @@ static inline int64_t ae_maps_len(const ae_maps *m) { return m->len; }
 static inline ae_vec ae_maps_keys(const ae_maps *m) {
     ae_vec out = ae_vec_new((int64_t)sizeof(ae_str), ae_str_release_elem);
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] != AE_MAP_FULL) continue;
+        if (!AE_MAP_IS_FULL(m->states[i])) continue;
         ae_str key = ae_str_alloc_copy(m->slots[i].key.ptr, m->slots[i].key.len);
         ae_vec_push(&out, &key);
     }
@@ -2266,7 +2330,7 @@ static inline ae_vec ae_maps_keys(const ae_maps *m) {
 }
 static inline void ae_maps_release(ae_maps *m) {
     for (int64_t i = 0; i < m->cap; i++) {
-        if (m->states[i] == AE_MAP_FULL) {
+        if (AE_MAP_IS_FULL(m->states[i])) {
             ae_str_release(&m->slots[i].key);
             ae_str_release(&m->slots[i].value);
         }

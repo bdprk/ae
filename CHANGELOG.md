@@ -571,6 +571,9 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
   instead of copying each token/line.
 
 ### Fixed
+- `policy_check_shell` now collapses whitespace before matching and blocks
+  `rm -rf` variants against `/`, `~`, `$HOME`, `%USERPROFILE%` and
+  `--no-preserve-root`, closing simple spacing and flag-order bypasses.
 - Bounds traps for indexed places now report the source position on the pure
   C backend: `&mut v[i]`, `&mut s[i]` and `&mut record.cells[i]` use the
   expression's line and column instead of `ae:0:0`; `swap`, `insert`,
