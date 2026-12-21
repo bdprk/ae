@@ -128,6 +128,15 @@ fn lower_statement(
                 rvalue,
             });
         }
+        Statement::Print(Printed::Expr(e @ (Expr::Number(_) | Expr::BoolLit(_) | Expr::CharLit(_)))) => {
+            // Distinguish a literal print from an ordinary temporary assignment.
+            let ty = expr_type(e, lowering.ctx);
+            let operand = lower_operand(e, bindings, lowering);
+            bindings.push(MirBinding {
+                target: lowering.fresh(ty),
+                rvalue: MirRvalue::Intrinsic("print_scalar", vec![operand], ty),
+            });
+        }
         Statement::Print(Printed::Expr(e)) => {
             let rvalue = lower_expr(e, bindings, lowering);
             let temp = lowering.fresh(expr_type(e, lowering.ctx));
