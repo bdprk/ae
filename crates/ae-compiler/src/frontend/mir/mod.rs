@@ -7,6 +7,8 @@
 //! operation on a place, and every branch keeps the CFG's terminators. This
 //! is also the graph shared by the MIR printer and the default C emitter.
 
+mod emission;
+pub(super) use emission::BlockEmission;
 mod lower;
 mod opt;
 mod print;
@@ -41,18 +43,23 @@ pub(super) fn lower_for_pure(function: &Function, ctx: &CompileContext) -> MirFu
 }
 
 /// Only the validated graph can enter the legacy MIR printer and C pipeline.
-pub(super) struct PreparedMir(MirFunction);
+pub(super) struct PreparedMir(MirFunction, Vec<BlockEmission>);
 
 impl PreparedMir {
+    pub(super) fn blocks(&self) -> impl Iterator<Item = (&MirBlock, &BlockEmission)> {
+        self.0.blocks.iter().zip(&self.1)
+    }
+
     pub(super) fn body(&self) -> &MirFunction {
         &self.0
     }
 }
 
 pub(super) fn prepare_function(function: &Function, ctx: &CompileContext) -> Result<PreparedMir, String> {
-    let body = lower_with_drops(function, ctx, Graph::Optimized);
+    let mut body = lower_with_drops(function, ctx, Graph::Optimized);
     validate::validate(&body, ctx)?;
-    Ok(PreparedMir(body))
+    let emission = body.blocks.iter_mut().map(BlockEmission::prepare).collect::<Result<_, _>>()?;
+    Ok(PreparedMir(body, emission))
 }
 
 pub(super) fn mir_path(path: &Path) -> Result<String, String> {
@@ -83,7 +90,7 @@ pub(super) struct MirFunction {
 #[derive(Debug)]
 pub(super) struct MirBlock {
     pub(super) id: usize,
-    // The block's statements, verbatim from the CFG. The bindings above are
+    // Preparation removes standalone releases after drop elaboration. Bindings are
     // the decomposed view optimizers and the printer consume; a statement
     // form whose decomposition is not complete yet keeps its whole shape
     // here, so the C backend can emit from this block graph without losing
@@ -91,48 +98,6 @@ pub(super) struct MirBlock {
     pub(super) statements: Vec<Statement>,
     pub(super) bindings: Vec<MirBinding>,
     pub(super) terminator: CfgTerminator,
-}
-
-/// Temporary bridge until MIR bindings represent every statement effect (F4).
-pub(super) struct StatementFallback<'a> {
-    pub(super) statements: &'a [Statement],
-    pub(super) deferred_frees: &'a [(usize, Type)],
-}
-
-impl MirBlock {
-    pub(super) fn statement_fallback(&self) -> StatementFallback<'_> {
-        // A return can move out of a slot scheduled for release. Evaluate
-        // the terminator operand before running only the final cleanup.
-        if matches!(self.terminator, CfgTerminator::Return(_) | CfgTerminator::Exit(_))
-            && let Some((Statement::Frees(ids), statements)) = self.statements.split_last()
-        {
-            return StatementFallback { statements, deferred_frees: ids };
-        }
-        StatementFallback { statements: &self.statements, deferred_frees: &[] }
-    }
-}
-
-#[cfg(test)]
-mod fallback_tests {
-    use super::*;
-
-    #[test]
-    fn only_return_and_exit_defer_the_last_cleanup() {
-        let mut block = MirBlock {
-            id: 0,
-            statements: vec![Statement::Frees(vec![]), Statement::Frees(vec![(7, Type::Bool)])],
-            bindings: vec![],
-            terminator: CfgTerminator::Goto(0),
-        };
-        assert_eq!(block.statement_fallback().statements.len(), 2);
-        assert!(block.statement_fallback().deferred_frees.is_empty());
-        for end in [CfgTerminator::Return(Expr::Number(0)), CfgTerminator::Exit(Expr::Number(0))] {
-            block.terminator = end;
-            let fallback = block.statement_fallback();
-            assert_eq!(fallback.statements.len(), 1);
-            assert_eq!(fallback.deferred_frees, &[(7, Type::Bool)]);
-        }
-    }
 }
 
 // One decomposition step: a temporary (or a user variable) binds an rvalue.
