@@ -1,53 +1,87 @@
-//! Extract standalone cleanup effects after CFG fusion and drop elaboration.
+//! Extract ordered statement effects after CFG fusion and drop elaboration.
 use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, Statement, Type};
 
 type Slots = Vec<(usize, Type)>;
 
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum MirStmt {
+    Releases(Slots),
+    ResetTokens { cursor: usize, iteration: usize },
+}
+
 #[derive(Default)]
 pub(in crate::frontend) struct BlockEmission {
     // Each offset counts preceding fallback statements. Equal offsets preserve
-    // the order of consecutive cleanup lists.
-    pub(in crate::frontend) releases: Vec<(usize, Slots)>,
+    // the order of consecutive effects.
+    pub(in crate::frontend) effects: Vec<(usize, MirStmt)>,
     pub(in crate::frontend) deferred: Slots,
 }
 
 impl BlockEmission {
     pub(super) fn prepare(block: &mut MirBlock) -> Result<Self, String> {
-        let mut releases = block.bindings.iter().filter_map(|binding| match &binding.rvalue {
-            MirRvalue::Intrinsic("releases", operands, _) => Some(operands),
+        let mut effects = block.bindings.iter().filter_map(|binding| match &binding.rvalue {
+            MirRvalue::Intrinsic("releases" | "reset_tokens", ..) => Some(&binding.rvalue),
             _ => None,
         });
         let mismatch = || format!("internal: inconsistent MIR releases in block {}", block.id);
         let mut plan = Self::default();
         let mut offset = 0;
         for stmt in &block.statements {
-            let Statement::Frees(expected) = stmt else {
-                offset += 1;
-                continue;
+            let effect = match stmt {
+                Statement::Frees(expected) => {
+                    let Some(MirRvalue::Intrinsic("releases", operands, _)) = effects.next() else {
+                        return Err(mismatch());
+                    };
+                    let mut slots = Vec::with_capacity(operands.len());
+                    for operand in operands {
+                        let MirOperand::Place(MirPlace::Local(id, ty)) = operand else {
+                            return Err(mismatch());
+                        };
+                        slots.push((*id, *ty));
+                    }
+                    if &slots != expected {
+                        return Err(mismatch());
+                    }
+                    MirStmt::Releases(slots)
+                }
+                Statement::ResetTokens(source, dest) => {
+                    let mismatch = || format!("internal: inconsistent MIR reset_tokens in block {}", block.id);
+                    let Some(MirRvalue::Intrinsic("reset_tokens", operands, _)) = effects.next() else {
+                        return Err(mismatch());
+                    };
+                    // Lowering puts the destination first.
+                    use MirOperand::Place;
+                    use MirPlace::Local;
+                    let [Place(Local(iteration, Type::Tokens)), Place(Local(cursor, Type::Tokens))]
+                        = operands.as_slice() else {
+                        return Err(mismatch());
+                    };
+                    if (cursor, iteration) != (source, dest) {
+                        return Err(mismatch());
+                    }
+                    MirStmt::ResetTokens { cursor: *cursor, iteration: *iteration }
+                }
+                _ => {
+                    offset += 1;
+                    continue;
+                }
             };
-            let operands = releases.next().ok_or_else(mismatch)?;
-            let mut slots = Vec::with_capacity(operands.len());
-            for operand in operands {
-                let MirOperand::Place(MirPlace::Local(id, ty)) = operand else {
-                    return Err(mismatch());
-                };
-                slots.push((*id, *ty));
-            }
-            if &slots != expected {
-                return Err(mismatch());
-            }
-            plan.releases.push((offset, slots));
+            plan.effects.push((offset, effect));
         }
-        if releases.next().is_some() {
+        if effects.next().is_some() {
             return Err(mismatch());
         }
-        // The terminator may move out of a slot in the final list.
+        // Only a final cleanup can move past evaluation of the terminator.
         if matches!(block.terminator, CfgTerminator::Return(_) | CfgTerminator::Exit(_))
-            && plan.releases.last().is_some_and(|(end, _)| *end == offset)
+            && matches!(plan.effects.last(), Some((end, MirStmt::Releases(_))) if *end == offset)
         {
-            plan.deferred = plan.releases.pop().unwrap().1;
+            if let Some((_, MirStmt::Releases(slots))) = plan.effects.pop() {
+                plan.deferred = slots;
+            }
         }
-        block.statements.retain(|stmt| !matches!(stmt, Statement::Frees(_)));
+        block.statements.retain(|stmt| !matches!(
+            stmt, Statement::Frees(_) | Statement::ResetTokens(..)
+        ));
         Ok(plan)
     }
 }
