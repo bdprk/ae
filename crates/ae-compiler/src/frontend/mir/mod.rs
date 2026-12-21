@@ -93,6 +93,48 @@ pub(super) struct MirBlock {
     pub(super) terminator: CfgTerminator,
 }
 
+/// Temporary bridge until MIR bindings represent every statement effect (F4).
+pub(super) struct StatementFallback<'a> {
+    pub(super) statements: &'a [Statement],
+    pub(super) deferred_frees: &'a [(usize, Type)],
+}
+
+impl MirBlock {
+    pub(super) fn statement_fallback(&self) -> StatementFallback<'_> {
+        // A return can move out of a slot scheduled for release. Evaluate
+        // the terminator operand before running only the final cleanup.
+        if matches!(self.terminator, CfgTerminator::Return(_) | CfgTerminator::Exit(_))
+            && let Some((Statement::Frees(ids), statements)) = self.statements.split_last()
+        {
+            return StatementFallback { statements, deferred_frees: ids };
+        }
+        StatementFallback { statements: &self.statements, deferred_frees: &[] }
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn only_return_and_exit_defer_the_last_cleanup() {
+        let mut block = MirBlock {
+            id: 0,
+            statements: vec![Statement::Frees(vec![]), Statement::Frees(vec![(7, Type::Bool)])],
+            bindings: vec![],
+            terminator: CfgTerminator::Goto(0),
+        };
+        assert_eq!(block.statement_fallback().statements.len(), 2);
+        assert!(block.statement_fallback().deferred_frees.is_empty());
+        for end in [CfgTerminator::Return(Expr::Number(0)), CfgTerminator::Exit(Expr::Number(0))] {
+            block.terminator = end;
+            let fallback = block.statement_fallback();
+            assert_eq!(fallback.statements.len(), 1);
+            assert_eq!(fallback.deferred_frees, &[(7, Type::Bool)]);
+        }
+    }
+}
+
 // One decomposition step: a temporary (or a user variable) binds an rvalue.
 // The result of the last binding of a statement feeds the statement's own
 // effect (a call's result released at the statement's end, a print's
