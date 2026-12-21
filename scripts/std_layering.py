@@ -1,6 +1,7 @@
 """Check that standard-library imports resolve and only point down the layer stack."""
 
 import re
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -9,7 +10,7 @@ STD = ROOT / "std"
 USE = re.compile(r'^\s*use\s+"([^"]+)"\s*;')
 
 # Compiler models may use allocation helpers. Hosted modules sit above them.
-LAYERS = {"core": 0, "alloc": 1, "compiler": 2, "std": 3}
+LAYERS = {"core": 0, "alloc": 1, "compiler": 2, "std": 3, "net": 3}
 DEFAULT_RANK = LAYERS["std"]
 
 
@@ -29,27 +30,33 @@ def header_uses(source: str):
 
 
 def check(std_root: Path = STD):
-    """Return every layering violation as a human-readable line."""
+    """Report invalid imports and a witness for cyclic dependencies."""
     std_root = std_root.resolve()
     violations = []
+    imports = TopologicalSorter()
     files = sorted(std_root.rglob("*.ae"))
     for file in files:
         relative = file.relative_to(std_root)
         source = file.read_text(encoding="utf-8")
         for use_path in header_uses(source):
             target = (file.parent / use_path).resolve()
-            if not target.exists():
+            if not target.is_file():
                 violations.append(f"{relative}: use \"{use_path}\" does not resolve")
                 continue
             if not target.is_relative_to(std_root):
                 violations.append(f'{relative}: use "{use_path}" escapes the std tree')
                 continue
             imported_relative = target.relative_to(std_root)
+            imports.add(relative.as_posix(), imported_relative.as_posix())
             if layer_of(relative) < layer_of(imported_relative):
                 violations.append(
                     f"{relative}: {relative.parts[0]} imports higher layer "
                     f"{imported_relative.as_posix()}"
                 )
+    try:
+        imports.prepare()
+    except CycleError as error:
+        violations.append("std import cycle: " + " -> ".join(reversed(error.args[1])))
     return violations
 
 
