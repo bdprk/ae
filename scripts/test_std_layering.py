@@ -9,6 +9,17 @@ import std_layering
 
 
 class LayeringTests(unittest.TestCase):
+    def test_allocator_externs_belong_to_bridge(self):
+        declaration = 'pub extern "C" fn ae_std_free_aligned(p: *mut i64) -> *mut i64;'
+        root = self.build({
+            "alloc/bridge.ae": declaration,
+            "alloc/client.ae": 'use "./bridge.ae";\n// ' + declaration,
+            "alloc/duplicate.ae": declaration.removeprefix("pub "),
+        })
+        self.assertEqual(std_layering.check(root), [
+            f"{Path('alloc/duplicate.ae')}: import ae_std_free_aligned from alloc/bridge.ae"
+        ])
+
     def build(self, files: dict[str, str]) -> Path:
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
