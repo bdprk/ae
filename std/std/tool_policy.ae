@@ -4,6 +4,7 @@
 use "./fs.ae";
 use "./fs_link.ae";
 use "./path.ae";
+use "../core/string_utils.ae";
 
 pub struct PolicyDecision {
     allowed: bool,
@@ -42,11 +43,16 @@ fn decision_deny(reason: &string) -> PolicyDecision {
 /// confirmation, and allows ordinary build/test/inspect commands.
 #[stable]
 pub fn policy_check_shell(command: &string) -> PolicyDecision {
-    let cmd = trim(command);
+    let cmd = collapse_whitespace(command);
     if len(cmd) == 0 {
         return decision_deny("empty command");
     }
-    if contains(cmd, "rm -rf /") || contains(cmd, "mkfs") || contains(cmd, ":(){") || contains(cmd, "dd if=")
+    if contains(cmd, "rm -rf /") || contains(cmd, "rm -fr /") || contains(cmd, "rm -r -f /")
+        || contains(cmd, "rm -f -r /")
+        || contains(cmd, "rm -rf ~") || contains(cmd, "rm -rf $HOME") || contains(cmd, "rm -rf ${HOME}")
+        || contains(cmd, "rm -rf %USERPROFILE%") || contains(cmd, "rm -rf %userprofile%")
+        || contains(cmd, "--no-preserve-root")
+        || contains(cmd, "mkfs") || contains(cmd, ":(){") || contains(cmd, "dd if=")
         || contains(cmd, "format ")
         || contains(cmd, "del /f /s")
         || contains(cmd, "rd /s /q c:\\")
