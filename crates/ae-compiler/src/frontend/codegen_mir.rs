@@ -44,11 +44,20 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
     }
 }
 
-fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
+pub(super) fn emit_block_statements(
+    block: &MirBlock,
+    emission: &BlockEmission,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+) {
     let mut start = 0;
     for (end, effect) in &emission.effects {
         emit_statements(&block.statements[start..*end], out, next, ctx);
         match effect {
+            MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
+            MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
+            MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
             MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
             MirStmt::Releases(slots) => {
                 for &(id, ty) in slots {
@@ -65,6 +74,10 @@ fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission
         start = *end;
     }
     emit_statements(&block.statements[start..], out, next, ctx);
+}
+
+fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
+    emit_block_statements(block, emission, out, next, ctx);
     let frees = &emission.deferred;
     match &block.terminator {
         CfgTerminator::Goto(target) => out.push_str(&format!("    goto block_{target};\n")),
