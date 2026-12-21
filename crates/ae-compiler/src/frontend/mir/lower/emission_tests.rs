@@ -132,7 +132,7 @@ fn print_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Print(Printed::Text(String::new())),
-        Statement::Print(Printed::Expr(Expr::Number(4))),
+        Statement::Print(Printed::Expr(Expr::FloatLit(4.0))),
         Statement::Frees(vec![(3, Type::String)]),
         Statement::Print(Printed::Text(r#"100%\"ok\"\n"#.into())),
     ], &mut lowering)
@@ -173,6 +173,66 @@ fn malformed_literal_print_is_rejected_before_removing_statements() {
         assert_eq!(block.statements.len(), 4);
     }
     let mut block = print_block();
+    block.bindings.pop();
+    assert!(BlockEmission::prepare(&mut block).is_err());
+}
+
+fn scalar_print_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Print(Printed::Expr(Expr::Number(-42))),
+        Statement::Print(Printed::Expr(Expr::FloatLit(1.5))),
+        Statement::Print(Printed::Expr(Expr::BoolLit(false))),
+        Statement::Frees(vec![]),
+        Statement::Print(Printed::Expr(Expr::CharLit('🙂'))),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_prints_match_tree_c_across_fallback_and_cleanup() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = scalar_print_block();
+    let mut tree = String::new();
+    let mut next = 7;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PrintInt(-42)),
+        (1, MirStmt::PrintBool(false)),
+        (1, MirStmt::Releases(vec![])),
+        (1, MirStmt::PrintChar('🙂')),
+    ]);
+    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(Expr::FloatLit(_)))]));
+    let mut out = String::new();
+    let mut mir_next = 7;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn malformed_scalar_prints_leave_all_statements_intact() {
+    for (index, args) in [
+        (0, vec![MirOperand::Int(42)]),
+        (2, vec![MirOperand::Int(0)]),
+        (2, vec![MirOperand::Bool(true)]),
+        (4, vec![]),
+        (4, vec![MirOperand::Char('x')]),
+        (4, vec![MirOperand::Char('🙂'), MirOperand::Char('x')]),
+    ] {
+        let mut block = scalar_print_block();
+        let MirRvalue::Intrinsic("print_scalar", operands, _) = &mut block.bindings[index].rvalue else {
+            panic!("missing scalar print");
+        };
+        *operands = args;
+        assert!(BlockEmission::prepare(&mut block).is_err());
+        assert_eq!(block.statements.len(), 5);
+    }
+    let mut block = scalar_print_block();
+    block.bindings[4].target = MirPlace::Temp(4, Type::Bool);
+    assert!(BlockEmission::prepare(&mut block).is_err());
     block.bindings.pop();
     assert!(BlockEmission::prepare(&mut block).is_err());
 }

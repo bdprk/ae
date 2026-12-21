@@ -104,6 +104,10 @@ fn print_rvalue(rvalue: &MirRvalue, out: &mut String, ctx: &CompileContext) {
         MirRvalue::ClosureLit(id) => {
             out.push_str(&format!("closure#{}", id));
         }
+        // Keep the literal temporary's existing textual MIR representation.
+        MirRvalue::Intrinsic("print_scalar", args, _) if args.len() == 1 => {
+            print_operand(&args[0], out, ctx);
+        }
         MirRvalue::Intrinsic(name, args, ret) => {
             out.push_str(&format!("{}(", name));
             print_operands(args, out, ctx);
