@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{self, MirBlock, MirFunction};
+use super::mir::{MirBlock, MirFunction, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -25,13 +25,13 @@ pub(super) fn enabled() -> bool {
 
 // Emit one function body as labelled blocks. The caller owns the signature and
 // the trailing backstops; this writes everything between them.
-pub(super) fn emit_function_body(function: &Function, out: &mut String, ctx: &codegen::CodegenCtx<'_>) -> Result<(), String> {
-    let mir = mir::prepare_function(function, ctx)?;
+pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: &codegen::CodegenCtx<'_>) {
+    let mir = prepared.body();
     let mut next = 0usize;
     let mut needs_tail = false;
     for block in &mir.blocks {
         out.push_str(&format!("  block_{}: ;\n", block.id));
-        emit_block(&mir, block, out, &mut next, &mut needs_tail, ctx);
+        emit_block(mir, block, out, &mut next, &mut needs_tail, ctx);
     }
     // `main`'s pending tail is not necessarily the last block created — a
     // loop's exit block is created while the loop lowers, but any arm or join
@@ -42,7 +42,6 @@ pub(super) fn emit_function_body(function: &Function, out: &mut String, ctx: &co
     if needs_tail {
         out.push_str("  block_tail: ;\n");
     }
-    Ok(())
 }
 
 fn emit_block(function: &MirFunction, block: &MirBlock, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {

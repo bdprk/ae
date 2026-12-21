@@ -27,7 +27,8 @@ impl GeneratedC {
 fn emit_body(function: &Function, out: &mut String, ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef]) -> Result<(), String> {
     let cg = codegen::CodegenCtx { ctx, structs, enums };
     if codegen_mir::enabled() {
-        codegen_mir::emit_function_body(function, out, &cg)?;
+        let prepared = mir::prepare_function(function, ctx)?;
+        codegen_mir::emit_function_body(&prepared, out, &cg);
     } else {
         emit_statements(&function.body, out, &mut 0, &cg);
     }
