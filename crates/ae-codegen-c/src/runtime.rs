@@ -109,7 +109,9 @@ pub(crate) fn emit_preamble(out: &mut String, program: &str) {
         prune::RuntimeIndex::build(&runtime_src)
     });
 
-    out.push_str(&index.prune(program));
+    // The fixed preamble defines ae_trap and calls the runtime failure sink.
+    const PREAMBLE_ROOTS: &[&str] = &["ae_trap", "ae_fail_at"];
+    out.push_str(&index.prune(program, PREAMBLE_ROOTS));
 }
 
 /// A float-to-integer cast truncates toward zero; non-finite and out-of-range
