@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{BlockEmission, MirBlock, MirFunction, PreparedMir};
+use super::mir::{BlockEmission, MirBlock, MirFunction, MirStmt, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -46,10 +46,17 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
 
 fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
     let mut start = 0;
-    for (end, slots) in &emission.releases {
+    for (end, effect) in &emission.effects {
         emit_statements(&block.statements[start..*end], out, next, ctx);
-        for &(id, ty) in slots {
-            codegen::release_var(out, id, ty, ctx);
+        match effect {
+            MirStmt::Releases(slots) => {
+                for &(id, ty) in slots {
+                    codegen::release_var(out, id, ty, ctx);
+                }
+            }
+            MirStmt::ResetTokens { cursor, iteration } => out.push_str(&format!(
+                "    ae_tokens v{iteration} = v{cursor};\n    ae_tokens_reset(&v{iteration});\n"
+            )),
         }
         start = *end;
     }
