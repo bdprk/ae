@@ -118,6 +118,11 @@ lists open P0/P1 findings separately from the structural exit code.
 The check does not execute fixtures or certify the required evidence above.
 F1, F4 and F5 remain P0. F6, F7 and F8 remain P1.
 
+**Waves 4?7 (F4).** The default C backend now emits `Frees`, `ResetTokens`,
+`AdvanceTokens` and literal `Print(Printed::Text)` from validated `MirStmt`
+effects in source order. Only final releases can be deferred across return
+or exit evaluation. Expression prints still use the statement fallback.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

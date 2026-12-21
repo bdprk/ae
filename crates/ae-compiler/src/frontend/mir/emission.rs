@@ -1,11 +1,15 @@
 //! Extract ordered statement effects after CFG fusion and drop elaboration.
 use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, Statement, Type};
 
+use crate::frontend::{IntTy, Printed};
+use std::rc::Rc;
+
 type Slots = Vec<(usize, Type)>;
 
 #[derive(Debug, PartialEq)]
 pub(in crate::frontend) enum MirStmt {
     Releases(Slots),
+    PrintText(Rc<str>),
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -21,7 +25,7 @@ pub(in crate::frontend) struct BlockEmission {
 impl BlockEmission {
     pub(super) fn prepare(block: &mut MirBlock) -> Result<Self, String> {
         let mut effects = block.bindings.iter().filter_map(|binding| match &binding.rvalue {
-            MirRvalue::Intrinsic("releases" | "reset_tokens" | "advance_tokens", ..) => Some(&binding.rvalue),
+            MirRvalue::Intrinsic("print" | "releases" | "reset_tokens" | "advance_tokens", ..) => Some(&binding.rvalue),
             _ => None,
         });
         let mismatch = || format!("internal: inconsistent MIR releases in block {}", block.id);
@@ -29,6 +33,19 @@ impl BlockEmission {
         let mut offset = 0;
         for stmt in &block.statements {
             let effect = match stmt {
+                Statement::Print(Printed::Text(expected)) => {
+                    let mismatch = || format!("internal: inconsistent MIR print in block {}", block.id);
+                    let Some(MirRvalue::Intrinsic("print", operands, Type::Int(IntTy::I64))) = effects.next() else {
+                        return Err(mismatch());
+                    };
+                    let [MirOperand::Str(text, 0, 0)] = operands.as_slice() else {
+                        return Err(mismatch());
+                    };
+                    if text.as_ref() != expected.as_str() {
+                        return Err(mismatch());
+                    }
+                    MirStmt::PrintText(Rc::clone(text))
+                }
                 Statement::Frees(expected) => {
                     let Some(MirRvalue::Intrinsic("releases", operands, _)) = effects.next() else {
                         return Err(mismatch());
@@ -105,7 +122,7 @@ impl BlockEmission {
             }
         }
         block.statements.retain(|stmt| !matches!(
-            stmt, Statement::Frees(_) | Statement::ResetTokens(..) | Statement::AdvanceTokens(..)
+            stmt, Statement::Print(Printed::Text(_)) | Statement::Frees(_) | Statement::ResetTokens(..) | Statement::AdvanceTokens(..)
         ));
         Ok(plan)
     }

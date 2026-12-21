@@ -11,7 +11,7 @@ use super::*;
 
 pub(super) use expr::emit_expr;
 pub(super) use release::{drop_owned_temp, forfeit_member, null_moves, release_member, release_var};
-pub(super) use stmt::{emit_statements, emit_value_before_cleanup};
+pub(super) use stmt::{emit_print_text, emit_statements, emit_value_before_cleanup};
 
 // Expression emission tracks ownership of string values so every buffer is
 // released exactly once: moved variables are nulled after hand-off, owned
