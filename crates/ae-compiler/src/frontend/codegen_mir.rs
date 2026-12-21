@@ -57,6 +57,9 @@ fn emit_block(function: &MirFunction, block: &MirBlock, emission: &BlockEmission
             MirStmt::ResetTokens { cursor, iteration } => out.push_str(&format!(
                 "    ae_tokens v{iteration} = v{cursor};\n    ae_tokens_reset(&v{iteration});\n"
             )),
+            MirStmt::AdvanceTokens { cursor, element, advanced } => out.push_str(&format!(
+                "    ae_strview v{element};\n    bool v{advanced} = ae_tokens_next(&v{cursor}, &v{element});\n"
+            )),
         }
         start = *end;
     }
