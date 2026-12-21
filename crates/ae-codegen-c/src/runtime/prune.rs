@@ -211,12 +211,18 @@ pub(crate) fn ae_symbols(text: &str) -> Vec<String> {
     found
 }
 
+struct IndexedUnit {
+    body: String,
+    dependencies: Vec<String>,
+}
+
 /// Pre-indexed C11 runtime units for O(reachable) pruning without re-parsing
 /// the static 200+ KB runtime on every compilation.
 pub(crate) struct RuntimeIndex {
-    bodies: Vec<String>,
+    // Source order is emission order. Several units can provide the same
+    // symbol, and a named region can be reached through any of its aliases.
+    units: Vec<IndexedUnit>,
     definitions: HashMap<String, Vec<usize>>,
-    unit_deps: Vec<Vec<String>>,
     always_kept: Vec<usize>,
 }
 
@@ -224,8 +230,7 @@ impl RuntimeIndex {
     pub(crate) fn build(runtime_src: &str) -> Self {
         let units = runtime_units(runtime_src);
         let mut definitions: HashMap<String, Vec<usize>> = HashMap::new();
-        let mut bodies = Vec::with_capacity(units.len());
-        let mut unit_deps = Vec::with_capacity(units.len());
+        let mut indexed = Vec::with_capacity(units.len());
         let mut always_kept = Vec::new();
 
         for (idx, (names, body)) in units.into_iter().enumerate() {
@@ -236,33 +241,33 @@ impl RuntimeIndex {
                     definitions.entry(name).or_default().push(idx);
                 }
             }
-            unit_deps.push(ae_symbols(&body));
-            bodies.push(body);
+            indexed.push(IndexedUnit {
+                dependencies: ae_symbols(&body),
+                body,
+            });
         }
 
         Self {
-            bodies,
+            units: indexed,
             definitions,
-            unit_deps,
             always_kept,
         }
     }
 
-    /// Retain only runtime units transitively reachable from `program`.
-    pub(crate) fn prune(&self, program: &str) -> String {
-        let mut kept_units = vec![false; self.bodies.len()];
+    /// Retain only runtime units transitively reachable from the program or preamble roots.
+    pub(crate) fn prune(&self, program: &str, roots: &[&str]) -> String {
+        let mut kept_units = vec![false; self.units.len()];
         let mut visited: HashSet<&str> = HashSet::new();
         let program_syms = ae_symbols(program);
         let mut queue: Vec<&str> = Vec::with_capacity(program_syms.len() + 16);
         for sym in &program_syms {
             queue.push(sym.as_str());
         }
-        queue.push("ae_trap");
-        queue.push("ae_fail_at");
+        queue.extend(roots.iter().copied());
 
         for &idx in &self.always_kept {
             kept_units[idx] = true;
-            for dep in &self.unit_deps[idx] {
+            for dep in &self.units[idx].dependencies {
                 queue.push(dep.as_str());
             }
         }
@@ -277,7 +282,7 @@ impl RuntimeIndex {
                         continue;
                     }
                     kept_units[idx] = true;
-                    for next in &self.unit_deps[idx] {
+                    for next in &self.units[idx].dependencies {
                         if !visited.contains(next.as_str()) {
                             queue.push(next.as_str());
                         }
@@ -287,18 +292,53 @@ impl RuntimeIndex {
         }
 
         let total_len: usize = self
-            .bodies
+            .units
             .iter()
             .enumerate()
             .filter(|(i, _)| kept_units[*i])
-            .map(|(_, body)| body.len())
+            .map(|(_, unit)| unit.body.len())
             .sum();
         let mut out = String::with_capacity(total_len);
-        for (idx, body) in self.bodies.iter().enumerate() {
+        for (idx, unit) in self.units.iter().enumerate() {
             if kept_units[idx] {
-                out.push_str(body);
+                out.push_str(&unit.body);
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RuntimeIndex;
+
+    #[test]
+    fn aliases_retain_all_providers_once_in_source_order() {
+        let index = RuntimeIndex::build(concat!(
+            "// unit: ae_pair ae_alias\n",
+            "typedef int ae_pair;\n",
+            "// unit: ae_unused\n",
+            "typedef int ae_unused;\n",
+            "// unit: ae_pair\n",
+            "static ae_pair value;\n",
+        ));
+        let expected = "typedef int ae_pair;\nstatic ae_pair value;\n";
+        assert_eq!(index.prune("ae_alias", &[]), expected);
+        assert_eq!(index.prune("ae_pair ae_alias", &[]), expected);
+        assert_eq!(index.prune("ae_pair_extra", &[]), "");
+    }
+
+    #[test]
+    fn fixed_text_and_preamble_roots_seed_reachability() {
+        let fixed = "#define START ae_start\n";
+        let start = "static void ae_start(void) { ae_leaf(); }\n";
+        let leaf = "static void ae_leaf(void) {}\n";
+        let sink = "static void ae_fail_at(void) {}\n";
+        let index = RuntimeIndex::build(&[fixed, start, leaf, sink].concat());
+        assert_eq!(index.prune("", &[]), [fixed, start, leaf].concat());
+        assert_eq!(
+            index.prune("", &["ae_fail_at"]),
+            [fixed, start, leaf, sink].concat()
+        );
     }
 }
