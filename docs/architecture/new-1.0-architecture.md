@@ -118,10 +118,23 @@ lists open P0/P1 findings separately from the structural exit code.
 The check does not execute fixtures or certify the required evidence above.
 F1, F4 and F5 remain P0. F6, F7 and F8 remain P1.
 
-**Waves 4?7 (F4).** The default C backend now emits `Frees`, `ResetTokens`,
+**Waves 4–7 (F4).** The default C backend now emits `Frees`, `ResetTokens`,
 `AdvanceTokens` and literal `Print(Printed::Text)` from validated `MirStmt`
 effects in source order. Only final releases can be deferred across return
-or exit evaluation. Expression prints still use the statement fallback.
+or exit evaluation.
+
+**Wave 8 (`8a236f8c`, F4).** Integer, boolean and character literal prints
+now use validated MIR. Other expressions still need the statement fallback.
+InstaBox eva passed 79 compiler tests, 2 C backend tests, 427 execution
+tests and all Python gates.
+
+**Wave 9 (F5, F6).** Shared and mutex registries use size_t counters and
+check capacity before doubling and allocating pointer storage (`a6b8e8a8`).
+The Windows C smoke test grew both registries to 256 slots using placeholder
+mutex entries. Native handle lifetime and long-session growth remain open.
+The layering gate checks that the four allocator C declarations stay in
+`std/alloc/bridge.ae` (`9d73efa5`). All seven layering tests passed locally.
+`Vector[T]` still wraps built-in `Vec[T]`. Wave 9 awaits eva verification.
 
 ### Remaining work
 
