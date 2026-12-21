@@ -1,0 +1,115 @@
+# New 1.0 architecture
+
+New 1.0 is a proposed readiness bar for the existing 1.0.2 package line. Keep
+published versions monotonic. A release qualifies when an ae application can
+inspect a workspace, stream a model response, authorize and run a tool, apply a
+bounded edit, run tests and resume after interruption on Windows and Linux.
+
+## Baseline and diagnosis
+
+At f6a97be1 the 13 packages have 37 direct internal edges. The dependency
+table in the [constitution](constitution.md) now records that exact baseline.
+Reading from consumers to providers, with the ae- prefix omitted below:
+
+- CLI uses compiler, codegen-wasm, hir, query, resolve and syntax. Compiler
+  uses codegen-c, layout, mir, query, resolve, span, syntax and ty. HIR is
+  therefore outside the compiler's direct dependency chain.
+- Both backends use layout, mir, span and ty. Layout uses ty. MIR uses span
+  and ty. HIR uses resolve and syntax. Resolve uses span, syntax and ty.
+- LSP uses query, span and syntax. Query uses span and syntax. Types use
+  syntax, syntax uses span, and span is the leaf.
+
+File budgets pass even though semantic ownership remains split. Under
+ae-compiler/src/frontend, typed_tree, mir and mir_pure coexist with movewalk,
+borrowscope and codegen_mir. F4 (P0) tracks AST statements surviving into
+emission and competing move checks. F1 (P0) tracks specialized Vec, StrVec,
+VecF, Map and MapF paths behind generic signatures. F6 (P1) connects this to
+missing alloc implementations and disconnected library records. Adding more
+type-specific helpers would multiply the lowering and parity work.
+
+The C preamble assembles base.c and core.c with runtime/prune.rs. Compiler
+runtime.c and runtime_ex.c also need an ownership inventory before moving
+symbols. F5 (P0) remains partial. Exit cleanup for shared objects does not
+bound memory during a long session. Measure mutex handle release and polling
+under cancellation. F7 and F8 (P1) require reconciling release claims with
+runnable evidence and recording the revision of tested binaries.
+
+## Target pipeline and ownership
+
+1. ae-syntax lexes and parses once per source revision. ae-resolve binds
+   imports and visibility under a package edition. ae-hir normalizes syntax
+   while retaining source spans. Introduce the compiler to HIR edge only
+   with its first consumer and a reviewed policy change.
+2. The checker uses ae-ty identities and writes one typed body per definition.
+   Use typed_tree as the migration point for typed IR. Resolve overloads,
+   generic substitutions and effects here. Keep target layout in ae-layout.
+3. Lower once to ae-mir blocks with explicit places, moves, drops and exits.
+   Validate control flow, then run borrow checking. Only validated, checked
+   bodies enter emission. Unsupported instructions produce a span diagnostic.
+4. C and Wasm consume those bodies through the same driver boundary. Keep
+   the interpreter as a differential oracle during migration. CLI and LSP
+   request the same diagnostics keyed by source, dependencies, edition,
+   target and options through ae-query. Keep transport outside semantics.
+
+Group C helpers by ownership and lifetime (memory, text, IO, tasks). Give
+each exported symbol one owner, declared dependencies and a cleanup test.
+Generate preamble selection and pruning from the same inventory. Keep
+core allocation-free where feasible, alloc independent of hosted services,
+and net and std as peers. Publish small facades over existing modules and
+keep old import paths forwarding during migration.
+
+## Forward-compatibility contract
+
+- Patch releases preserve defined behavior. Minor releases add opt-in
+  capabilities. Test previous source fixtures, including exhaustive matches,
+  inference and import collisions, before calling a change additive.
+- Warn for at least two minor releases with a replacement and migration
+  fixture. Gate breaking syntax or semantics behind explicit package editions.
+  Preserve old editions in the major line. Require a major release for removal.
+- Stabilize documented std paths, signatures, error categories and ownership.
+  Freeze only documented C entry points and explicit layouts per target ABI
+  version. Test size, alignment, calling convention and allocator pairing.
+  Negotiate new symbols by capability. Internal MIR and Rust layouts are private.
+- Version persistent schemas separately. Ignore unknown optional fields, reject
+  unsupported required features before writing, and invalidate incompatible
+  caches. Preserve CLI exit codes and machine diagnostic codes. Negotiate LSP
+  extensions and retain fixtures for older clients.
+
+## Coding-Agent-Ready 1.0 capability matrix
+
+Paths below are relative to std/. These are acceptance tests to build or
+verify. Module presence alone establishes no release guarantee.
+
+| Capability | Existing implementation points | Required evidence |
+|---|---|---|
+| Types and packages | ae-resolve, ae-hir, ae-ty, ae-mir | Mixed-edition package builds with generic results and identical move diagnostics |
+| Workspace edits | std/fs.ae, std/fs_atomic.ae, std/fs_link.ae | Reject symlink escapes and preserve original bytes on failed replacement |
+| Commands | std/process.ae | Preserve argv, drain both streams with limits, time out and reap children |
+| Model transport | net/http.ae, net/http_stream.ae, net/tls.ae | Local fixture streams fragmented events, handles disconnect and cancellation |
+| Structured data | std/json_read.ae, std/json_builder.ae, std/jsonl.ae | Round-trip Unicode and reject malformed tool input before dispatch |
+| Policy | std/tool_policy.ae, std/tool_schema.ae, std/agent_approval.ae | Denial has zero side effects and changed arguments require fresh approval |
+| Concurrency | std/task/pool.ae, std/sync/chan.ae, std/sync/cancel.ae | Bounded queue under load and stable handles after repeated cancellation |
+| Errors and recovery | core/error_chain.ae, std/agent_checkpoint.ae | Preserve cause and resume without repeating completed writes |
+| Developer tools | ae CLI, ae-query, ae-lsp | Check and editor agree on locations after dependency edits and cache reload |
+
+## Delivery sequence
+
+**Phase A delivered.** Remove six unused direct dependency permissions,
+reject duplicate package identities and missing internal nodes, and check
+std file targets and cycles even within a layer. The manifest scanner still
+recognizes only conventional dependency declarations and the std scanner
+reads quoted line imports. Neither substitutes for full language resolution.
+
+**B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
+collections, branching moves and early returns. Compare old and new lowering
+one construct at a time. Remove each AST fallback only after output, trap
+location and diagnostic parity. Track F4 by remaining fallback count.
+
+**B2.** Move collection behavior into alloc over minimal allocation intrinsics.
+Keep specialized entry points as adapters until old programs pass unchanged
+(F1, F6). Split runtime helpers by symbol inventory and compare pruned and
+full builds. Gate F5 on repeated long-running task and handle measurements.
+
+**B3.** Run the matrix as one offline mock-provider agent scenario plus
+negative fixtures. Record commit, binary digest, target, edition and results
+in CI. Reconcile F7/F8 against that evidence before declaring readiness.

@@ -46,17 +46,17 @@ Layer 0 (Primitives)                  ae-span
 |---|---|---|---|
 | 0 | `ae-span` | *(none)* | Source file IDs, byte ranges, span diagnostics |
 | 1 | `ae-syntax` | `ae-span` | Lexer, tokens, grammar, AST, canonical syntax |
-| 2 | `ae-ty` | `ae-span`, `ae-syntax` | Type identities, interning, unification, ownership predicates |
+| 2 | `ae-ty` | `ae-syntax` | Type identities, interning, unification, ownership predicates |
 | 2 | `ae-query` | `ae-span`, `ae-syntax` | Incremental query engine, fingerprint cache, dependency graph |
 | 3 | `ae-resolve` | `ae-span`, `ae-syntax`, `ae-ty` | Name resolution, imports, module visibility, package editions |
-| 3 | `ae-layout` | `ae-span`, `ae-ty` | Target ABI sizes, alignments, struct/enum layout facts |
+| 3 | `ae-layout` | `ae-ty` | Target ABI sizes, alignments, struct/enum layout facts |
 | 3 | `ae-mir` | `ae-span`, `ae-ty` | Pure MIR representation, validator, NLL borrow checker |
-| 4 | `ae-hir` | `ae-span`, `ae-syntax`, `ae-resolve` | Edition-normalized, name-resolved HIR |
+| 4 | `ae-hir` | `ae-syntax`, `ae-resolve` | Edition-normalized, name-resolved HIR |
 | 4 | `ae-codegen-c` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | C11 emission and embedded C runtime (`runtime/*.c`) |
 | 4 | `ae-codegen-wasm` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | Pure-MIR WebAssembly 1.0 binary & WAT emission |
 | 4 | `ae-lsp` | `ae-span`, `ae-syntax`, `ae-query` | Language Server Protocol transport, JSON-RPC, editor adapters |
-| 5 | `ae-compiler` | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-layout`, `ae-mir`, `ae-codegen-c`, `ae-hir` | Frontend lowering, interpreter, compiler driver |
-| 6 | `ae` (`src/`) | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-hir`, `ae-compiler`, `ae-codegen-wasm` | CLI verbs, package manager, lockfile, release tooling |
+| 5 | `ae-compiler` | `ae-span`, `ae-syntax`, `ae-ty`, `ae-query`, `ae-resolve`, `ae-layout`, `ae-mir`, `ae-codegen-c` | Frontend lowering, interpreter, compiler driver |
+| 6 | `ae` (`src/`) | `ae-syntax`, `ae-query`, `ae-resolve`, `ae-hir`, `ae-compiler`, `ae-codegen-wasm` | CLI verbs, package manager, lockfile, release tooling |
 
 Rules:
 - Adding a new workspace crate requires assigning it a layer and registering
