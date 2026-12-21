@@ -45,19 +45,9 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
 }
 
 fn emit_block(function: &MirFunction, block: &MirBlock, out: &mut String, next: &mut usize, needs_tail: &mut bool, ctx: &codegen::CodegenCtx<'_>) {
-    let mut statements: &[Statement] = &block.statements;
-    // A `return`/`exit` carries the scope's releases as a trailing `Frees`
-    // statement (the CFG lowering puts them in the block, before the
-    // terminator). They must run after the returned expression is evaluated —
-    // the return may move a value out of one of those slots — so the terminator
-    // emits them exactly where the tree backend does.
-    let mut frees: &[(usize, Type)] = &[];
-    if matches!(block.terminator, CfgTerminator::Return(_) | CfgTerminator::Exit(_))
-        && let Some(Statement::Frees(ids)) = statements.last() {
-            frees = ids;
-            statements = &statements[..statements.len() - 1];
-        }
-    emit_statements(statements, out, next, ctx);
+    let fallback = block.statement_fallback();
+    emit_statements(fallback.statements, out, next, ctx);
+    let frees = fallback.deferred_frees;
     match &block.terminator {
         CfgTerminator::Goto(target) => out.push_str(&format!("    goto block_{target};\n")),
         CfgTerminator::Branch(condition, yes, no) => {
