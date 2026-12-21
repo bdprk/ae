@@ -18,14 +18,14 @@ pub(crate) fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagno
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .stack_size(FRONTEND_STACK)
-            .spawn_scoped(scope, || check_source_here(source))
+            .spawn_scoped(scope, || parse_in_memory(source).map(|_| ()))
             .expect("spawn the front-end worker")
             .join()
             .expect("the front-end worker returns a diagnostic, never a panic")
     })
 }
 
-fn check_source_here(source: &str) -> Result<(), FrontendDiagnostic> {
+fn parse_in_memory(source: &str) -> Result<Program, FrontendDiagnostic> {
     let mut shared: SharedFunctions = HashMap::new();
     let mut structs: Vec<StructDef> = prelude_payload_structs();
     let mut struct_names: HashMap<String, usize> = HashMap::new();
@@ -35,25 +35,20 @@ fn check_source_here(source: &str) -> Result<(), FrontendDiagnostic> {
     let mut ctx = CompileContext::new();
     types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
     let mut next_id = 0usize;
-    parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map(|_| ())
+    let functions = parse_source(
+        "", source, &mut shared, &mut structs, &mut struct_names, &mut enums,
+        &mut enum_names, &mut generics, &mut ctx, &mut next_id,
+    )?;
+    Ok(Program { files: vec![functions], structs, enums, ctx })
 }
+
 #[allow(dead_code)] // exercised by in-memory unit tests
 pub fn compile(source: &str) -> Result<String, String> {
     compile_with_context(source).map(|(c, _)| c)
 }
 
 pub fn compile_with_context(source: &str) -> Result<(String, CompileContext), String> {
-    let mut shared: SharedFunctions = HashMap::new();
-    let mut structs: Vec<StructDef> = prelude_payload_structs();
-    let mut struct_names: HashMap<String, usize> = HashMap::new();
-    // Prelude result types are registered first, so their ids are stable.
-    let (mut enums, mut enum_names) = prelude_enums();
-    let mut generics = prelude_generics();
-    let mut ctx = CompileContext::new();
-    types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
-    let mut next_id = 0usize;
-    let functions = parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map_err(|diagnostic| diagnostic.to_string())?;
-    let mut program = Program { files: vec![functions], structs, enums, ctx };
+    let mut program = parse_in_memory(source).map_err(|diagnostic| diagnostic.to_string())?;
     let generated = emit_program(&mut program)?;
     Ok((generated.full, program.ctx))
 }
