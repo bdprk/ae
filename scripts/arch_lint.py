@@ -30,12 +30,12 @@ MAX_MAIN_RS_LINES = 100
 ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
     "ae-span": set(),
     "ae-syntax": {"ae-span"},
-    "ae-ty": {"ae-span", "ae-syntax"},
+    "ae-ty": {"ae-syntax"},
     "ae-query": {"ae-span", "ae-syntax"},
     "ae-resolve": {"ae-span", "ae-syntax", "ae-ty"},
-    "ae-layout": {"ae-span", "ae-ty"},
+    "ae-layout": {"ae-ty"},
     "ae-mir": {"ae-span", "ae-ty"},
-    "ae-hir": {"ae-span", "ae-syntax", "ae-resolve"},
+    "ae-hir": {"ae-syntax", "ae-resolve"},
     "ae-codegen-c": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-codegen-wasm": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-lsp": {"ae-span", "ae-syntax", "ae-query"},
@@ -48,12 +48,9 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
         "ae-layout",
         "ae-mir",
         "ae-codegen-c",
-        "ae-hir",
     },
     "ae": {
-        "ae-span",
         "ae-syntax",
-        "ae-ty",
         "ae-query",
         "ae-resolve",
         "ae-hir",
@@ -150,6 +147,9 @@ def check_crate_dag(root: pathlib.Path) -> Tuple[Dict[str, object], List[str]]:
         if not pkg:
             violations.append(f"DAG: {rel} is missing [package].name")
             continue
+        if pkg in graph:
+            violations.append(f"DAG: duplicate package {pkg} in {rel}")
+            continue
         graph[pkg] = deps
         if pkg not in ALLOWED_CRATE_DEPS:
             violations.append(
@@ -162,6 +162,11 @@ def check_crate_dag(root: pathlib.Path) -> Tuple[Dict[str, object], List[str]]:
                 violations.append(
                     f"DAG: forbidden dependency {pkg} -> {dep} in {rel}"
                 )
+
+    for pkg, deps in graph.items():
+        for dep in deps:
+            if dep not in graph:
+                violations.append(f"DAG: missing internal dependency {pkg} -> {dep}")
 
     for cycle in find_cycles(graph):
         violations.append(f"DAG: dependency cycle detected: {' -> '.join(cycle)}")
