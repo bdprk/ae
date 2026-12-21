@@ -5,6 +5,10 @@ from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+ALLOC_EXTERN = re.compile(
+    r'^\s*(?:pub\s+)?extern\s+"C"\s+fn\s+(ae_std_(?:alloc|free)(?:_aligned)?)\b',
+    re.MULTILINE,
+)
 STD = ROOT / "std"
 
 USE = re.compile(r'^\s*use\s+"([^"]+)"\s*;')
@@ -38,6 +42,9 @@ def check(std_root: Path = STD):
     for file in files:
         relative = file.relative_to(std_root)
         source = file.read_text(encoding="utf-8")
+        if relative.parts[0] == "alloc" and relative != Path("alloc/bridge.ae"):
+            for symbol in ALLOC_EXTERN.findall(source):
+                violations.append(f"{relative}: import {symbol} from alloc/bridge.ae")
         for use_path in header_uses(source):
             target = (file.parent / use_path).resolve()
             if not target.is_file():
