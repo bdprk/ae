@@ -126,3 +126,53 @@ fn malformed_advance_operands_leave_fallback_intact() {
         assert_eq!(block.statements.len(), 5);
     }
 }
+
+fn print_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Print(Printed::Text(String::new())),
+        Statement::Print(Printed::Expr(Expr::Number(4))),
+        Statement::Frees(vec![(3, Type::String)]),
+        Statement::Print(Printed::Text(r#"100%\"ok\"\n"#.into())),
+    ], &mut lowering)
+}
+
+#[test]
+fn literal_print_preserves_escapes_and_prevents_cleanup_deferral() {
+    let mut block = print_block();
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(_))]));
+    assert!(plan.deferred.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PrintText(Rc::from(""))),
+        (1, MirStmt::Releases(vec![(3, Type::String)])),
+        (1, MirStmt::PrintText(Rc::from(r#"100%\"ok\"\n"#))),
+    ]);
+    let MirStmt::PrintText(text) = &plan.effects[2].1 else { unreachable!() };
+    let mut out = String::new();
+    crate::frontend::codegen::emit_print_text(text, &mut out);
+    assert_eq!(out, "    ae_print_cstr(\"100%\\\"ok\\\"\\n\");\n");
+}
+
+#[test]
+fn malformed_literal_print_is_rejected_before_removing_statements() {
+    for args in [
+        vec![],
+        vec![MirOperand::Int(0)],
+        vec![MirOperand::Str(Rc::from("changed"), 0, 0)],
+        vec![MirOperand::Str(Rc::from(""), 1, 0)],
+        vec![MirOperand::Str(Rc::from(""), 0, 0), MirOperand::Int(0)],
+    ] {
+        let mut block = print_block();
+        let MirRvalue::Intrinsic("print", operands, _) = &mut block.bindings[0].rvalue else {
+            panic!("missing literal print");
+        };
+        *operands = args;
+        assert!(BlockEmission::prepare(&mut block).is_err());
+        assert_eq!(block.statements.len(), 4);
+    }
+    let mut block = print_block();
+    block.bindings.pop();
+    assert!(BlockEmission::prepare(&mut block).is_err());
+}
