@@ -38,14 +38,15 @@ pub(in crate::frontend) fn emit_print(
                 _ => out.push_str(&format!("    ae_print_i64({});\n", t.text)),
             }
         }
-        Printed::Text(text) => {
-            // The literal body is already a valid C string body (the lexer
-            // checked the escapes), so it is passed as a plain C string: one copy
-            // in the generated C, no format string to misinterpret.
-            out.push_str(&format!("    ae_print_cstr(\"{text}\");\n"));
-        }
+        Printed::Text(text) => emit_print_text(text, out),
     }
 }
+
+// The lexer has validated the C escapes. Keep the literal out of format strings.
+pub(in crate::frontend) fn emit_print_text(text: &str, out: &mut String) {
+    out.push_str(&format!("    ae_print_cstr(\"{text}\");\n"));
+}
+
 fn emit_propagation_payload(
     out: &mut String,
     subject: &str,

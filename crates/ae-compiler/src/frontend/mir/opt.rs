@@ -85,10 +85,7 @@ fn resolve_target(target: usize, trampolines: &HashMap<usize, usize>) -> usize {
 }
 
 fn thread_edges(blocks: &mut [MirBlock]) -> bool {
-    // A trampoline is empty in BOTH views: a block can carry statements but
-    // no bindings (a literal `print` binds nothing), and threading an edge
-    // around it would delete the print. Only a block with neither
-    // statements nor bindings may vanish under an edge.
+    // Only bypass a trampoline when both views agree that it is empty.
     let trampolines: HashMap<usize, usize> = blocks
         .iter()
         .filter(|block| block.bindings.is_empty() && block.statements.is_empty())

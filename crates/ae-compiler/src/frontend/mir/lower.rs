@@ -128,15 +128,10 @@ fn lower_statement(
                 rvalue,
             });
         }
-        Statement::Print(printed) => {
-            if let Printed::Expr(e) = printed {
-                let rvalue = lower_expr(e, bindings, lowering);
-                let temp = lowering.fresh(expr_type(e, lowering.ctx));
-                bindings.push(MirBinding {
-                    target: temp,
-                    rvalue,
-                });
-            }
+        Statement::Print(Printed::Expr(e)) => {
+            let rvalue = lower_expr(e, bindings, lowering);
+            let temp = lowering.fresh(expr_type(e, lowering.ctx));
+            bindings.push(MirBinding { target: temp, rvalue });
         }
         Statement::Frees(list) => {
             // A release list renders as an intrinsic with one operand per
