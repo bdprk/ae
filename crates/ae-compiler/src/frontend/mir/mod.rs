@@ -5,11 +5,7 @@
 //! expression becomes a sequence of `Let`-shaped bindings of temporaries
 //! ending in one rvalue, every container update becomes an explicit
 //! operation on a place, and every branch keeps the CFG's terminators. This
-//! is the shape the optimizers (constant propagation, inlining, bounds-check
-//! elimination) and the UB-interpreting interpreter operate on; the C
-//! backend continues to consume the statement tree until the MIR backend
-//! lands, so this module's contract is "every accepted program lowers, and
-//! the printer shows it".
+//! is also the graph shared by the MIR printer and the default C emitter.
 
 mod lower;
 mod opt;
@@ -21,12 +17,21 @@ use std::path::Path;
 use std::rc::Rc;
 
 use super::cfg::CfgTerminator;
-use super::{CompileContext, Expr, Kind, PackageImports, Statement, Type, loader};
+use super::{CompileContext, Expr, Function, Kind, PackageImports, Statement, Type, loader};
 
 pub(super) use self::lower::lower_function;
 pub(super) use self::opt::{elaborate_drops, optimize_function};
 pub(super) use self::types::expr_type;
 pub(super) use self::validate::validate;
+
+/// Keep the printed graph and emitted C in sync, including surviving drops.
+pub(super) fn prepare_function(function: &Function, ctx: &CompileContext) -> Result<MirFunction, String> {
+    let mut body = lower_function(function, ctx);
+    optimize_function(&mut body);
+    elaborate_drops(&mut body);
+    validate(&body, ctx)?;
+    Ok(body)
+}
 
 pub(super) fn mir_path(path: &Path) -> Result<String, String> {
     mir_path_with_imports(path, &PackageImports::new())
@@ -37,13 +42,7 @@ pub(super) fn mir_path_with_imports(path: &Path, imports: &PackageImports) -> Re
     let mut out = String::new();
     for file in &program.files {
         for function in file {
-            let mut mir = lower_function(function, &program.ctx);
-            optimize_function(&mut mir);
-            // The printed graph is the one the C backend ships, releases
-            // included (M2.4), so `emit-mir` shows exactly which drops
-            // survived elaboration.
-            elaborate_drops(&mut mir);
-            validate(&mir, &program.ctx)?;
+            let mir = prepare_function(function, &program.ctx)?;
             print::print_function(&mir, &mut out, &program.ctx);
         }
     }
