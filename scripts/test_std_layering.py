@@ -10,7 +10,9 @@ import std_layering
 
 class LayeringTests(unittest.TestCase):
     def build(self, files: dict[str, str]) -> Path:
-        root = Path(tempfile.mkdtemp())
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
         for name, source in files.items():
             target = root / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -44,6 +46,21 @@ class LayeringTests(unittest.TestCase):
             "std/io/hosted.ae": 'use "../../core/lower.ae";\n',
         })
         self.assertEqual(std_layering.check(root), [])
+
+    def test_same_layer_cycle_reports_both_modules(self):
+        root = self.build({
+            "net/a.ae": 'use "../std/b.ae";',
+            "std/b.ae": 'use "../net/a.ae";',
+        })
+        violation, = std_layering.check(root)
+        self.assertIn("std import cycle", violation)
+        self.assertIn("net/a.ae", violation)
+        self.assertIn("std/b.ae", violation)
+
+    def test_directory_is_not_a_module(self):
+        root = self.build({"core/a.ae": 'use ".";'})
+        violation, = std_layering.check(root)
+        self.assertIn("does not resolve", violation)
 
     def test_real_std_tree_holds(self):
         violations = std_layering.check()
