@@ -77,6 +77,21 @@ pub(super) fn emit_block_statements(
             MirStmt::Assign { id, value } => {
                 out.push_str(&format!("    v{id} = {};\n", mir_value_text(value)));
             }
+            MirStmt::DeclareStr { id, text, line, col } => {
+                let t = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
+                out.push_str(&format!("    ae_string v{id} = t{t};\n"));
+            }
+            MirStmt::AssignStr { id, text, line, col, release_old } => {
+                let t = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
+                if *release_old {
+                    codegen::release_var(out, *id, Type::String, ctx);
+                }
+                out.push_str(&format!("    v{id} = t{t};\n"));
+            }
             MirStmt::Releases(slots) => {
                 for &(id, ty) in slots {
                     codegen::release_var(out, id, ty, ctx);

@@ -146,6 +146,13 @@ the fallback count fell from 162,834 to 143,463 statements (Declare 103,993 ->
 90,630; Assign 29,303 -> 23,295). The default MIR C output and
 `AE_CODEGEN=tree` agree on all 807 programs, and the 81 compiler unit tests pass.
 
+**Wave 11 (F4, B1).** String-literal `Declare` and `Assign` effects
+(`let s = "..."`, `s = "..."`) now emit from the validated MIR binding with the
+same `ae_str_from` + temp shape as the tree emitter; `Assign` keeps the
+`release_old` release before the store. The fallback count over the same 807
+programs fell from 143,463 to 133,718 statements (Declare:StrLit 9,194 and
+Assign:StrLit 551 converted); the 83 compiler unit tests pass.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
