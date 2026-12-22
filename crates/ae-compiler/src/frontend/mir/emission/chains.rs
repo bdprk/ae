@@ -6,6 +6,11 @@ use super::values::*;
 use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::IntTy;
 
+// A sentinel temp id under which a concatenation's result C name is reserved
+// when an owned operand is produced by an earlier step. `usize::MAX` cannot
+// collide with a real MIR temp id (those are small counters).
+const RESERVED_CONCAT_RESULT: usize = usize::MAX;
+
 // Convert every binding into a `Step` in source order; `None` when any
 // binding is not a scalar computation the chain emitter owns.
 pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[SourceSpan]) -> Option<Vec<MirStmt>> {
@@ -384,9 +389,12 @@ pub(super) fn chain_effect(
                 }
             }
         }
-        // A string concatenation whose operands are a field-view alias (an
-        // earlier chain step) and/or a literal: the tree emitter copies the
-        // field inline and fuses the literal with `ae_str_cat_lit_*`.
+        // A string concatenation whose operands are a literal, a field-view
+        // alias, a borrowed view, or an owned temporary an earlier step made
+        // (a call result or a slice). The tree emitter reserves the result
+        // temporary *before* the operand steps, so when an operand is such an
+        // owned temporary a `ReserveTemp` step is prepended and the result name
+        // is drawn from it.
         MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) if *result_ty == Type::String => {
             let (Some(lhs), Some(rhs)) = (
                 chain_str_operand(own, lhs_op),
@@ -397,12 +405,21 @@ pub(super) fn chain_effect(
             if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
                 return Ok(None);
             }
+            let owned = matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_));
+            let result_id = if owned {
+                let reserved = RESERVED_CONCAT_RESULT;
+                steps.insert(0, MirStmt::ReserveTemp { temp: reserved });
+                Some(reserved)
+            } else {
+                None
+            };
             MirStmt::StrConcat {
                 id,
                 declare,
                 release_old,
                 lhs,
                 rhs,
+                result_id,
                 line: *line,
                 col: *col,
             }
@@ -461,16 +478,21 @@ fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOperand) -> O
         // numbers the result temporary *before* its operands while a chain
         // numbers its steps in order, so that shape keeps the tree emitter.
         MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
-            let field_alias = own.iter().any(|(target, rvalue)| {
-                matches!(
-                    (target, rvalue),
-                    (
-                        MirPlace::Temp(alias, Type::String),
-                        MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))),
-                    ) if alias == id
-                )
-            });
-            if field_alias { Some(StrOperand::TempView(*id)) } else { None }
+            let defining = own.iter().find_map(|(target, rvalue)| {
+                matches!(target, MirPlace::Temp(alias, Type::String) if alias == id).then_some(*rvalue)
+            })?;
+            match defining {
+                // A field-view alias writes no C statement; the concatenation
+                // copies the member lvalue in place.
+                MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
+                    Some(StrOperand::TempView(*id))
+                }
+                // An owned temporary (a call result or a slice) is consumed by
+                // `ae_str_cat` as-is; its C number is reserved ahead of it.
+                MirRvalue::Call(..) | MirRvalue::FnCall(..) => Some(StrOperand::TempOwned(*id)),
+                MirRvalue::Intrinsic("slice", ..) => Some(StrOperand::TempOwned(*id)),
+                _ => None,
+            }
         }
         MirOperand::Place(place @ MirPlace::Field(..)) => {
             let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;

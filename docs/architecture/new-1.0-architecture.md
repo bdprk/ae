@@ -520,6 +520,15 @@ fallback 53,872 -> 50,790 (Declare:Slice 4,570 -> 1,488). The 118 compiler unit
 tests pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 53 (F4, B1).** String concatenation over owned temporaries emits from
+validated MIR: when an operand is a call result or a slice an earlier step
+produced, a `ReserveTemp` step numbers the concatenation's result before those
+steps, matching the tree emitter's allocation order, and the operand is handed
+to `ae_str_cat` as an owned temporary (no copy, no forfeit). Total fallback
+50,790 -> 50,146 (Declare:Binary 4,397 -> 3,754, Assign:Binary 4,113 ->
+4,112). The 118 compiler unit tests pass, the 807-program MIR/tree parity run
+has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

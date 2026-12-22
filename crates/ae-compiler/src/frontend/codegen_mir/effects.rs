@@ -25,6 +25,13 @@ pub(super) fn emit_effect(
             let text = emit_temp_expr(expr, out, next, ctx, temps);
             temps.insert(*temp, text);
         }
+        // Reserve the next C temporary number under a temp id, writing no
+        // statement; a following effect reads the name back from `temps`.
+        MirStmt::ReserveTemp { temp } => {
+            let id = *next;
+            *next += 1;
+            temps.insert(*temp, format!("t{id}"));
+        }
         MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
         MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
         MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
@@ -171,11 +178,21 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
-        MirStmt::StrConcat { id, declare, release_old, lhs, rhs, line, col } => {
+        MirStmt::StrConcat { id, declare, release_old, lhs, rhs, result_id, line, col } => {
             // The result temporary is allocated before the operands, matching
-            // the tree emitter's numbering.
-            let result = *next;
-            *next += 1;
+            // the tree emitter's numbering. When an owned operand required a
+            // `ReserveTemp` step, its name is already in `temps`.
+            let result = match result_id {
+                Some(rid) => temps
+                    .get(rid)
+                    .cloned()
+                    .expect("a reserved concatenation result must precede the concatenation"),
+                None => {
+                    let id = *next;
+                    *next += 1;
+                    format!("t{id}")
+                }
+            };
             let mut owned_moved: Vec<usize> = Vec::new();
             let mut operand_text = |operand: &StrOperand,
                                    out: &mut String,
@@ -202,6 +219,12 @@ pub(super) fn emit_effect(
                             .expect("a field-view alias step must be emitted before the concatenation");
                         format!("ae_str_copy_view(AE_VIEW({alias}), {line}, {col})")
                     }
+                    // An owned temporary (a call result or a slice) is consumed
+                    // by `ae_str_cat` as-is, like the tree emitter.
+                    StrOperand::TempOwned(id) => temps
+                        .get(id)
+                        .cloned()
+                        .expect("an owned operand step must be emitted before the concatenation"),
                     StrOperand::Owned { id: slot, probe_line, probe_col } => {
                         out.push_str(&format!(
                             "    if (!v{slot}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"
@@ -229,7 +252,7 @@ pub(super) fn emit_effect(
                     format!("ae_str_cat({left_text}, {right_text}, {line}, {col})")
                 }
             };
-            out.push_str(&format!("    ae_string t{result} = {cat};\n"));
+            out.push_str(&format!("    ae_string {result} = {cat};\n"));
             for slot in owned_moved {
                 out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
             }
@@ -237,9 +260,9 @@ pub(super) fn emit_effect(
                 codegen::release_var(out, *id, Type::String, ctx);
             }
             if *declare {
-                out.push_str(&format!("    ae_string v{id} = t{result};\n"));
+                out.push_str(&format!("    ae_string v{id} = {result};\n"));
             } else {
-                out.push_str(&format!("    v{id} = t{result};\n"));
+                out.push_str(&format!("    v{id} = {result};\n"));
             }
         }
         MirStmt::VecLit { id, declare, release_old, ty, elem_ty, line, col, elements } => {

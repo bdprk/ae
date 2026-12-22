@@ -114,6 +114,10 @@ pub(in crate::frontend) enum StrOperand {
     // borrowed string (a field view). The alias text lives in the emitter's
     // temporary map; the concatenation copies it.
     TempView(usize),
+    // An owned temporary an earlier step produced (a call result or a slice):
+    // `ae_str_cat` consumes it, so the operand is handed over as-is with no
+    // copy and no forfeit, like the tree emitter's `owned_part`.
+    TempOwned(usize),
 }
 
 /// One vector literal element: a scalar literal/local or a string literal
@@ -196,6 +200,10 @@ pub(in crate::frontend) enum MirStmt {
         release_old: bool,
         lhs: StrOperand,
         rhs: StrOperand,
+        // When an operand is an owned temporary produced by an earlier step,
+        // a preceding `ReserveTemp` step holds the result's C name so the
+        // result is numbered before those steps, matching the tree emitter.
+        result_id: Option<usize>,
         line: usize,
         col: usize,
     },
@@ -236,6 +244,9 @@ pub(in crate::frontend) enum MirStmt {
     },
     // A temporary computation feeding the statement's final effect.
     Step { temp: usize, ty: Type, expr: TempExpr },
+    // Reserves the next C temporary number under a MIR temp id without
+    // emitting a statement; a following effect reads the name from `temps`.
+    ReserveTemp { temp: usize },
     // A chain of `Step`s followed by the statement's final effect.
     Seq(Vec<MirStmt>),
     ResetTokens { cursor: usize, iteration: usize },
