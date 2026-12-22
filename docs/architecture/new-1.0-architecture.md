@@ -160,6 +160,15 @@ later effects stay aligned. 198 of 2,770 asserts in the corpus are now emitted
 from MIR (2,572 remain, all on runtime conditions); the 86 compiler unit tests
 pass and the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 13 (F4, B1).** Scalar `push`/`pop` on generic and string vectors emit
+from the validated MIR `push`/`pop` intrinsics: a scalar literal or scalar
+local element pushes through the same element temporary as the tree emitter,
+`pop` emits the moved-vector check and the family call, and a non-scalar push
+or string push consumes its binding and keeps the tree emitter. 1,523 more
+statements emit from MIR (GVecPush 3,345 -> 1,850; total fallback 133,520 ->
+131,997). The 89 compiler unit tests pass and the 807-program MIR/tree parity
+run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

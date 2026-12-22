@@ -439,3 +439,68 @@ fn missing_assert_binding_is_rejected() {
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 4);
 }
+
+fn vec_push_pop_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::GVecPush(1, Expr::Number(7), Type::Int(IntTy::I64), 4, 5),
+        Statement::GVecPush(1, Expr::Variable(3, Type::Int(IntTy::I64), 5, 9), Type::Int(IntTy::I64), 5, 5),
+        Statement::GVecPush(1, Expr::Call(9, vec![], Type::Int(IntTy::I64)), Type::Int(IntTy::I64), 6, 5),
+        Statement::GVecPop(1, Type::Int(IntTy::I64), 7, 5),
+        Statement::StrVecPush(2, Expr::StrLit("a".into(), 8, 9), 8, 5, false),
+        Statement::StrVecPop(2, 9, 5),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_vector_push_and_pop_emit_from_validated_mir() {
+    let mut block = vec_push_pop_block();
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PushScalar {
+            id: 1, elem_ty: Type::Int(IntTy::I64),
+            value: MirValue::Int(7), line: 4, col: 5,
+        }),
+        (0, MirStmt::PushScalar {
+            id: 1, elem_ty: Type::Int(IntTy::I64),
+            value: MirValue::Local(3, Type::Int(IntTy::I64)), line: 5, col: 5,
+        }),
+        (1, MirStmt::VecPop { id: 1, elem_ty: Type::Int(IntTy::I64), line: 7, col: 5 }),
+        (2, MirStmt::VecPop { id: 2, elem_ty: Type::String, line: 9, col: 5 }),
+    ]);
+    assert_eq!(block.statements.len(), 2);
+    assert!(matches!(block.statements[0], Statement::GVecPush(1, Expr::Call(..), _, 6, 5)));
+    assert!(matches!(block.statements[1], Statement::StrVecPush(2, _, 8, 5, _)));
+}
+
+#[test]
+fn scalar_vector_push_matches_tree_c_and_temp_numbering() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::GVecPush(1, Expr::Number(7), Type::Int(IntTy::I64), 4, 5),
+        Statement::GVecPop(1, Type::Int(IntTy::I64), 5, 5),
+        Statement::StrVecPop(2, 6, 5),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 5;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 5;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn mismatched_vector_push_slot_is_rejected() {
+    let mut block = vec_push_pop_block();
+    let MirRvalue::Intrinsic("push", args, _) = &mut block.bindings[0].rvalue else { panic!() };
+    args[0] = MirOperand::Place(MirPlace::Local(9, Type::Vector(0)));
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 6);
+}
