@@ -8,8 +8,16 @@ use "./agent_runtime.ae";
 use "./agent_tool_registry.ae";
 use "./agent_session.ae";
 use "./agent_approval.ae";
+use "./agent_hooks.ae";
 use "./provider.ae";
 use "../core/json_value.ae";
+
+// Tool output crosses into the model context and the session transcript here,
+// so credential patterns and secret-looking env assignments are masked once.
+fn agent_executor_output_text(output: &AgentToolOutput) -> string {
+    let raw = agent_tool_output_text(output);
+    return agent_redact_env_assignments(agent_redact_secrets(raw));
+}
 
 fn agent_executor_approval_error(approval: &ApprovalEngine, name: &string, arg_text: &string, allow_ask: bool) -> string {
     let decision = approval_evaluate(approval, name, arg_text);
@@ -30,7 +38,7 @@ calls: &Vec[AgentToolCall]
         let name = agent_tool_call_name(&calls[i]);
         let arg_text = agent_tool_call_arguments(&calls[i]);
         let output = agent_registry_call(registry, name, arg_text);
-        push(results, agent_tool_output_text(&output));
+        push(results, agent_executor_output_text(&output));
         i = i + 1;
     }
     return results;
@@ -51,7 +59,7 @@ session: &mut AgentSession
         let arg_text = agent_tool_call_arguments(&calls[i]);
         let output = agent_registry_call(registry, name, arg_text);
         let ok = agent_tool_output_ok_flag(&output);
-        let text = agent_tool_output_text(&output);
+        let text = agent_executor_output_text(&output);
         let name_copy = slice(name, 0, len(name));
         let text_copy = slice(text, 0, len(text));
         let _seq = agent_session_append_tool(session, name_copy, ok, text_copy);
@@ -70,7 +78,7 @@ pub fn agent_executor_run_checked(registry: &AgentToolRegistry, calls: &Vec[Agen
         let name = agent_tool_call_name(&calls[i]);
         let arg_text = agent_tool_call_arguments(&calls[i]);
         let output = agent_registry_call_checked(registry, name, arg_text);
-        push(results, agent_tool_output_text(&output));
+        push(results, agent_executor_output_text(&output));
         i = i + 1;
     }
     return results;
@@ -90,7 +98,7 @@ session: &mut AgentSession
         let arg_text = agent_tool_call_arguments(&calls[i]);
         let output = agent_registry_call_checked(registry, name, arg_text);
         let ok = agent_tool_output_ok_flag(&output);
-        let text = agent_tool_output_text(&output);
+        let text = agent_executor_output_text(&output);
         let name_copy = slice(name, 0, len(name));
         let text_copy = slice(text, 0, len(text));
         let _seq = agent_session_append_tool(session, name_copy, ok, text_copy);
@@ -120,7 +128,7 @@ calls: &Vec[AgentToolCall]
             push(results, gate);
         } else {
             let output = agent_registry_call_checked(registry, name, arg_text);
-            push(results, agent_tool_output_text(&output));
+            push(results, agent_executor_output_text(&output));
         }
         i = i + 1;
     }
@@ -148,7 +156,7 @@ session: &mut AgentSession
             text = gate;
         } else {
             let output = agent_registry_call_checked(registry, name, arg_text);
-            text = agent_tool_output_text(&output);
+            text = agent_executor_output_text(&output);
             ok = agent_tool_output_ok_flag(&output);
         }
         let name_copy = slice(name, 0, len(name));

@@ -1,0 +1,14 @@
+use "std/std/url.ae";
+
+fn main() {
+    print(url_join_path("/", "/v1/chat/completions"));
+    print(url_join_path("", "/v1/chat/completions"));
+    print(url_join_path("/v1", "/v1/chat/completions"));
+    print(url_join_path("/v1/", "/v1/chat/completions"));
+    print(url_join_path("/gateway/v1", "/v1/chat/completions"));
+    print(url_join_path("/gateway", "/v1/chat/completions"));
+    print(url_join_path("/gateway/v1", "/v1beta/models/m:streamGenerateContent"));
+    print(url_join_path("/v1beta", "/v1beta/models/m:streamGenerateContent"));
+    print(url_join_path("/api/v1", "/v1/messages"));
+    print(url_join_path("/v1", "chat/completions"));
+}

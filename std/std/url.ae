@@ -191,6 +191,32 @@ pub fn url_is_https(url: &string) -> bool {
     return url_scheme(url) == "https";
 }
 
+/// Join a base URL path with a request target without duplicating a shared
+/// version segment (`/v1`, `/v1beta`, ...): `/v1` + `/v1/chat/completions`
+/// and `/gateway/v1` + `/v1/chat/completions` both keep a single prefix.
+#[stable]
+pub fn url_join_path(base_path: &string, target: &string) -> string {
+    var base = slice(base_path, 0, len(base_path));
+    let tail = slice(target, 0, len(target));
+    if len(base) == 0 || base == "/" { return tail; }
+    while len(base) > 1 && ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
+    if len(tail) > 1 && starts_with(tail, "/") {
+        var seg_end = len(tail);
+        let rest = slice(tail, 1, len(tail));
+        match find(rest, "/") {
+            IntResult::Ok(p) => { seg_end = p + 1; }
+            IntResult::Err(_) => {}
+        }
+        let segment = slice(tail, 0, seg_end);
+        if len(base) >= len(segment) && ends_with(base, segment) {
+            base = slice(base, 0, len(base) - len(segment));
+        }
+    }
+    if len(base) == 0 || base == "/" { return tail; }
+    if !starts_with(tail, "/") { return base + "/" + tail; }
+    return base + tail;
+}
+
 /// URL with the query and fragment removed.
 #[stable]
 pub fn url_without_query(url: &string) -> string {
