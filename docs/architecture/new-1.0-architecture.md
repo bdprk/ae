@@ -443,6 +443,15 @@ helpers for float-to-int, and `ae_u32_to_char` for `u32 as char`. Total
 fallback 60,467 -> 60,099. The 118 compiler unit tests pass, the 807-program
 MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 45 (F4, B1).** A call argument that is a temporary produced by an
+earlier chain step (`take(mk_string())`, `f(g())` for structs, vectors and
+maps) emits from validated MIR. `call_arg` now accepts a `MirPlace::Temp`
+operand and passes the temporary by value, matching the tree emitter, which
+writes no moved probe and no forfeit for that shape. Total fallback
+60,099 -> 59,645 (Declare:Call 17,389 -> 17,164, Assert 1,610 -> 1,382).
+The 118 compiler unit tests pass, the 807-program MIR/tree parity run has
+zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

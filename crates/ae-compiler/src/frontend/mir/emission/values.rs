@@ -242,6 +242,10 @@ pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
         // A by-value string literal arrives as a string operand; the tree
         // emitter materialises `ae_str_from` and hands the buffer over.
         MirOperand::Str(text, line, col) => Some(CallArg::Str(Rc::clone(text), *line, *col)),
+        // A temporary an earlier chain step produced (a call result fed
+        // straight into another call, `f(g())`): the tree emitter passes the
+        // temporary by value with no moved probe and no forfeit.
+        MirOperand::Place(MirPlace::Temp(id, ty)) => Some(CallArg::Value(MirValue::Temp(*id, *ty))),
         other => operand_scalar_value(other).map(CallArg::Value),
     }
 }
