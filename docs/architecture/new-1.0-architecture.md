@@ -210,6 +210,17 @@ Total fallback 124,252 -> 121,837 (Declare:Field 2,729 and Assign:Field 221
 converted); 99 compiler unit tests pass and the 807-program MIR/tree parity run
 has zero mismatches.
 
+**Wave 19 (F4, B1).** `MirRvalue::Binary` now carries its source line and
+column, and the C spelling of a scalar binary operation lives in one shared
+helper (`codegen::binary_op_text`) used by both the tree emitter and the MIR
+effect emitter. Scalar `Declare`/`Assign` with a binary rvalue over literal or
+scalar-local operands emit from validated MIR (checked helpers, float
+operators and trap positions identical to the tree emitter); a binary over a
+temporary operand consumes its binding and keeps the tree emitter. Assign:Binary
+fallbacks 19,788 -> 8,341 and Declare:Binary 10,030 -> 8,301; total fallback
+121,837 -> 108,661. The 101 compiler unit tests pass and the 807-program
+MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

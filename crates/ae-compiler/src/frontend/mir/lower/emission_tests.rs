@@ -289,7 +289,7 @@ fn non_scalar_declare_and_release_assign_stay_on_the_fallback() {
         Statement::Declare(2, Expr::Variable(1, Type::String, 1, 1)),
         Statement::Assign(2, Expr::Variable(1, Type::String, 1, 1), true),
         Statement::Declare(3, Expr::Binary(
-            Box::new(Expr::Number(1)),
+            Box::new(Expr::Call(9, vec![], Type::Int(IntTy::I64))),
             Kind::Plus,
             Box::new(Expr::Number(2)),
             1, 1, Type::Int(IntTy::I64),
@@ -770,4 +770,77 @@ fn mismatched_field_read_type_is_rejected() {
     block.bindings[0].target = MirPlace::Local(1, Type::Bool);
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 2);
+}
+
+fn binary_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Binary(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 2, 13)),
+            Kind::Plus,
+            Box::new(Expr::Number(3)),
+            2, 15, Type::Int(IntTy::I64),
+        )),
+        Statement::Assign(2, Expr::Binary(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 3, 9)),
+            Kind::Greater,
+            Box::new(Expr::Variable(1, Type::Int(IntTy::I64), 3, 13)),
+            3, 11, Type::Bool,
+        ), false),
+        Statement::Declare(3, Expr::Binary(
+            Box::new(Expr::Call(9, vec![], Type::Int(IntTy::I64))),
+            Kind::Plus,
+            Box::new(Expr::Number(1)),
+            4, 15, Type::Int(IntTy::I64),
+        )),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_binary_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = binary_block();
+    let mut tree = String::new();
+    let mut next = 7;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Binary {
+            id: 1,
+            declare: true,
+            ty: Type::Int(IntTy::I64),
+            lhs: MirValue::Local(0, Type::Int(IntTy::I64)),
+            op: Kind::Plus,
+            rhs: MirValue::Int(3),
+            line: 2,
+            col: 15,
+        }),
+        (0, MirStmt::Binary {
+            id: 2,
+            declare: false,
+            ty: Type::Bool,
+            lhs: MirValue::Local(0, Type::Int(IntTy::I64)),
+            op: Kind::Greater,
+            rhs: MirValue::Local(1, Type::Int(IntTy::I64)),
+            line: 3,
+            col: 11,
+        }),
+    ]);
+    assert_eq!(block.statements.len(), 1);
+    assert!(matches!(block.statements[0], Statement::Declare(3, Expr::Binary(..))));
+    let mut out = String::new();
+    let mut mir_next = 7;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn mismatched_binary_result_type_is_rejected() {
+    let mut block = binary_block();
+    block.bindings[0].target = MirPlace::Local(1, Type::Bool);
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 3);
 }

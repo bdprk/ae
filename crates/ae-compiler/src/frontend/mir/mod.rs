@@ -120,7 +120,7 @@ pub(super) enum MirPlace {
 #[derive(Debug, Clone)]
 pub(super) enum MirRvalue {
     Use(MirOperand),
-    Binary(MirOperand, Kind, MirOperand, Type),
+    Binary(MirOperand, Kind, MirOperand, Type, usize, usize),
     ShortCircuit(MirOperand, Kind, Expr),
     Call(usize, Vec<MirOperand>, Type),
     FnCall(usize, Vec<MirOperand>, Type),

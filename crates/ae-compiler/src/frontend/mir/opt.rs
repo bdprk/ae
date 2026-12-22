@@ -342,13 +342,13 @@ fn fold_rvalue(rvalue: &MirRvalue, locals: &HashMap<usize, MirOperand>, temps: &
         MirRvalue::ShortCircuit(lhs, op, rhs) => {
             MirRvalue::ShortCircuit(subst_operand(lhs, locals, temps), op.clone(), rhs.clone())
         }
-        MirRvalue::Binary(lhs, op, rhs, ty) => {
+        MirRvalue::Binary(lhs, op, rhs, ty, line, column) => {
             let l = subst_operand(lhs, locals, temps);
             let r = subst_operand(rhs, locals, temps);
             if let Some(folded) = eval_binary(&l, op, &r) {
                 MirRvalue::Use(folded)
             } else {
-                MirRvalue::Binary(l, op.clone(), r, *ty)
+                MirRvalue::Binary(l, op.clone(), r, *ty, *line, *column)
             }
         }
         MirRvalue::Call(id, args, ret) => MirRvalue::Call(*id, args.iter().map(|a| subst_operand(a, locals, temps)).collect(), *ret),
@@ -400,7 +400,7 @@ pub(super) fn collect_rvalue_temps(rvalue: &MirRvalue, used: &mut HashSet<usize>
     match rvalue {
         MirRvalue::Use(op) => collect_operand_temps(op, used),
         MirRvalue::ShortCircuit(lhs, ..) => collect_operand_temps(lhs, used),
-        MirRvalue::Binary(a, _, b, _) => { collect_operand_temps(a, used); collect_operand_temps(b, used); }
+        MirRvalue::Binary(a, _, b, ..) => { collect_operand_temps(a, used); collect_operand_temps(b, used); }
         MirRvalue::Call(_, args, _) | MirRvalue::FnCall(_, args, _) | MirRvalue::Intrinsic(_, args, _) => {
             for a in args { collect_operand_temps(a, used); }
         }
