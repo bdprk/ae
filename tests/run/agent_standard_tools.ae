@@ -3,6 +3,35 @@ use "std/std/agent_tool_registry.ae";
 use "std/std/tool_schema.ae";
 use "std/std/fs.ae";
 
+fn test_posix_shell() -> bool {
+    match env("AE_SHELL") {
+        ReadResult::Ok(value) => { if len(trim(value)) > 0 { return true; } }
+        ReadResult::Err(_) => {}
+    }
+    var windows = false;
+    match env("OS") {
+        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
+        ReadResult::Err(_) => {}
+    }
+    if !windows { return true; }
+    match env("PATH") {
+        ReadResult::Ok(path_value) => {
+            let dirs = split(path_value, ";");
+            var i = 0;
+            while i < len(dirs) {
+                var dir = trim(dirs[i]);
+                if len(dir) > 0 && (ends_with(dir, "\\") || ends_with(dir, "/")) { dir = slice(dir, 0, len(dir) - 1); }
+                if len(dir) > 0 && (contains(dir, "Git") || contains(dir, "git") || contains(dir, "msys") || contains(dir, "cygwin")) {
+                    if exists(dir + "/bash.exe") { return true; }
+                }
+                i = i + 1;
+            }
+        }
+        ReadResult::Err(_) => {}
+    }
+    return false;
+}
+
 fn main() {
     let root = ".ae-standard-tools-" + to_string(now_ms());
     let _mk = mkdir(root);
@@ -119,10 +148,18 @@ fn main() {
     print(agent_tool_output_ok_flag(&bash));
     print(contains(agent_tool_output_text(&bash), "standard-tool"));
     var pwd_command = "pwd";
-    if windows { pwd_command = "cd"; }
+    if windows && !test_posix_shell() { pwd_command = "cd"; }
     let cwd_out = agent_registry_call(&writing, "bash", "{\"command\":\"" + pwd_command + "\"}");
     print(agent_tool_output_ok_flag(&cwd_out));
     print(contains(agent_tool_output_text(&cwd_out), ".ae-standard-tools-"));
+    if test_posix_shell() {
+        let posix = agent_registry_call(&writing, "bash", "{\"command\":\"x=$((1+2)); echo posix-$x\"}");
+        print(agent_tool_output_ok_flag(&posix));
+        print(contains(agent_tool_output_text(&posix), "posix-3"));
+    } else {
+        print(true);
+        print(true);
+    }
     let blocked = agent_registry_call(&writing, "bash", "{\"command\":\"rm -rf /\"}");
     print(!agent_tool_output_ok_flag(&blocked));
     print(contains(agent_tool_output_text(&blocked), "destructive"));
