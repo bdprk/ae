@@ -297,6 +297,39 @@ fn extract_effect(
                     args,
                 }));
             }
+            if let MirRvalue::Aggregate(sid, fields) = rvalue {
+                if *ty != Type::Struct(*sid) {
+                    return Err(format!("internal: inconsistent MIR struct literal in block {block}"));
+                }
+                let Some(fields) = aggregate_fields(fields) else {
+                    return Ok(None);
+                };
+                return Ok(Some(MirStmt::StructLit {
+                    id: *id,
+                    declare,
+                    release_old,
+                    ty: *ty,
+                    sid: *sid,
+                    fields,
+                }));
+            }
+            if let MirRvalue::AdtAggregate(_, eid, vidx, fields) = rvalue {
+                if !matches!(*ty, Type::Enum(_, e) if e == *eid) {
+                    return Err(format!("internal: inconsistent MIR enum literal in block {block}"));
+                }
+                let Some(fields) = aggregate_fields(fields) else {
+                    return Ok(None);
+                };
+                return Ok(Some(MirStmt::EnumLit {
+                    id: *id,
+                    declare,
+                    release_old,
+                    ty: *ty,
+                    eid: *eid,
+                    vidx: *vidx,
+                    fields,
+                }));
+            }
             if let Expr::StrLit(expected, line, col) = expr {
                 let Some((text, tline, tcol)) = string_literal_value(*id, expected, *line, *col, &place, rvalue)
                 else {

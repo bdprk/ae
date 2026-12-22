@@ -679,3 +679,33 @@ fn length_in_a_value_chain_emits_from_validated_mir_and_matches_tree_c() {
     assert_eq!((out, mir_next), (tree, next));
 }
 
+
+fn aggregate_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::StructLit(2, vec![
+            Expr::Number(3),
+            Expr::StrLit("abc".into(), 4, 29),
+        ])),
+        Statement::Declare(5, Expr::EnumLit("E", 9, 0, vec![Expr::Number(7)])),
+        Statement::Declare(6, Expr::EnumLit("E", 9, 1, vec![])),
+        Statement::Assign(6, Expr::EnumLit("E", 9, 0, vec![Expr::Number(8)]), false),
+    ], &mut lowering)
+}
+
+#[test]
+fn struct_and_enum_literals_emit_from_validated_mir() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = aggregate_block();
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects.len(), 4);
+    let mut out = String::new();
+    let mut mir_next = 8;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    let expected = "    ae_string t8 = ae_str_from(\"abc\", 4, 29);\n    ae_t2 t9 = { INT64_C(3), t8 };\n    AE_T2_ACTIVATE(t9);\n    ae_t2 v1 = t9;\n    ae_e9 t10 = { AE_E9_0, { .v0 = { INT64_C(7) } } };\n    ae_e9 v5 = t10;\n    ae_e9 t11 = { AE_E9_1, { 0 } };\n    ae_e9 v6 = t11;\n    ae_e9 t12 = { AE_E9_0, { .v0 = { INT64_C(8) } } };\n    v6 = t12;\n";
+    assert_eq!(out, expected);
+}
