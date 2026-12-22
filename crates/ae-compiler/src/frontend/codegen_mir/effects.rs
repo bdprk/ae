@@ -397,6 +397,22 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
+        MirStmt::FieldLength { id, declare, leaf_ty, root, base_ty, path, line, col } => {
+            let member = field_read_member(*root, path, *base_ty);
+            let call = match leaf_ty {
+                Type::Vector(elem) => format!("{}_len({member}, {line}, {col})", c_output::vector_family(ctx, *elem)),
+                Type::MapOf(map) => format!("{}_len(&{member}, {line}, {col})", c_output::map_family(ctx, *map)),
+                _ => unreachable!("FieldLength only covers vector/map fields"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+            if *declare {
+                out.push_str(&format!("    int64_t v{id} = t{temp};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
         MirStmt::StringSlice { id, declare, release_old, src, base_view, probe_line, probe_col, start, end, line, col } => {
             if !*base_view {
                 out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
