@@ -1,6 +1,6 @@
 use super::*;
 use crate::frontend::cfg::CfgTerminator;
-use crate::frontend::mir::{AssertCond, BlockEmission, CallCallee, MirStmt, MirValue};
+use crate::frontend::mir::{AssertCond, BlockEmission, CallCallee, MirStmt, MirValue, TempExpr};
 use crate::frontend::FloatTy;
 
 fn lowered(terminator: CfgTerminator) -> MirBlock {
@@ -296,16 +296,12 @@ fn non_scalar_declare_and_release_assign_stay_on_the_fallback() {
         )),
         Statement::Declare(2, Expr::Variable(1, Type::String, 1, 1)),
         Statement::Assign(2, Expr::Variable(1, Type::String, 1, 1), true),
-        Statement::Declare(3, Expr::Binary(
-            Box::new(Expr::Call(9, vec![], Type::Int(IntTy::I64))),
-            Kind::Plus,
-            Box::new(Expr::Number(2)),
-            1, 1, Type::Int(IntTy::I64),
-        )),
     ], &mut lowering);
     let plan = BlockEmission::prepare(&mut block).unwrap();
+    // The string-variable moves and the string-argument call stay on the tree
+    // emitter; nothing here converts to a scalar effect.
     assert!(plan.effects.is_empty());
-    assert_eq!(block.statements.len(), 4);
+    assert_eq!(block.statements.len(), 3);
 }
 
 #[test]
@@ -540,10 +536,27 @@ fn non_literal_scalar_prints_emit_from_validated_mir() {
         (0, MirStmt::PrintScalar { ty: Type::Int(IntTy::I64), value: MirValue::Local(1, Type::Int(IntTy::I64)) }),
         (0, MirStmt::PrintScalar { ty: Type::Bool, value: MirValue::Local(2, Type::Bool) }),
         (0, MirStmt::PrintScalar { ty: Type::Char, value: MirValue::Local(3, Type::Char) }),
-        (1, MirStmt::PrintInt(4)),
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 3,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Binary {
+                    ty: Type::Int(IntTy::I64),
+                    lhs: MirValue::Int(1),
+                    op: Kind::Plus,
+                    rhs: MirValue::Int(2),
+                    line: 6,
+                    col: 13,
+                },
+            },
+            MirStmt::PrintScalar {
+                ty: Type::Int(IntTy::I64),
+                value: MirValue::Temp(3, Type::Int(IntTy::I64)),
+            },
+        ])),
+        (0, MirStmt::PrintInt(4)),
     ]);
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::Print(Printed::Expr(Expr::Binary(..)))));
+    assert!(block.statements.is_empty());
 }
 
 #[test]
@@ -836,9 +849,29 @@ fn scalar_binary_emits_from_validated_mir_and_matches_tree_c() {
             line: 3,
             col: 11,
         }),
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 0,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Call {
+                    ty: Type::Int(IntTy::I64),
+                    callee: CallCallee::Function(9),
+                    args: vec![],
+                },
+            },
+            MirStmt::Binary {
+                id: 3,
+                declare: true,
+                ty: Type::Int(IntTy::I64),
+                lhs: MirValue::Temp(0, Type::Int(IntTy::I64)),
+                op: Kind::Plus,
+                rhs: MirValue::Int(1),
+                line: 4,
+                col: 15,
+            },
+        ])),
     ]);
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::Declare(3, Expr::Binary(..))));
+    assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 7;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
@@ -1108,6 +1141,103 @@ fn bytes_emits_from_validated_mir_and_matches_tree_c() {
     assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+fn chain_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Binary(
+            Box::new(Expr::Call(9, vec![Argument::Value(Expr::Variable(0, Type::Int(IntTy::I64), 2, 13))], Type::Int(IntTy::I64))),
+            Kind::Plus,
+            Box::new(Expr::Number(1)),
+            2, 21, Type::Int(IntTy::I64),
+        )),
+        Statement::Print(Printed::Expr(Expr::Binary(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 3, 15)),
+            Kind::Star,
+            Box::new(Expr::Number(2)),
+            3, 13, Type::Int(IntTy::I64),
+        ))),
+        Statement::Print(Printed::Expr(Expr::Call(
+            9,
+            vec![Argument::Value(Expr::Number(4))],
+            Type::Int(IntTy::I64),
+        ))),
+    ], &mut lowering)
+}
+
+#[test]
+fn value_chains_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = chain_block();
+    let mut tree = String::new();
+    let mut next = 6;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 0,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Call {
+                    ty: Type::Int(IntTy::I64),
+                    callee: CallCallee::Function(9),
+                    args: vec![MirValue::Local(0, Type::Int(IntTy::I64))],
+                },
+            },
+            MirStmt::Binary {
+                id: 1,
+                declare: true,
+                ty: Type::Int(IntTy::I64),
+                lhs: MirValue::Temp(0, Type::Int(IntTy::I64)),
+                op: Kind::Plus,
+                rhs: MirValue::Int(1),
+                line: 2,
+                col: 21,
+            },
+        ])),
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 1,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Binary {
+                    ty: Type::Int(IntTy::I64),
+                    lhs: MirValue::Local(0, Type::Int(IntTy::I64)),
+                    op: Kind::Star,
+                    rhs: MirValue::Int(2),
+                    line: 3,
+                    col: 13,
+                },
+            },
+            MirStmt::PrintScalar {
+                ty: Type::Int(IntTy::I64),
+                value: MirValue::Temp(1, Type::Int(IntTy::I64)),
+            },
+        ])),
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 3,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Call {
+                    ty: Type::Int(IntTy::I64),
+                    callee: CallCallee::Function(9),
+                    args: vec![MirValue::Int(4)],
+                },
+            },
+            MirStmt::PrintScalar {
+                ty: Type::Int(IntTy::I64),
+                value: MirValue::Temp(3, Type::Int(IntTy::I64)),
+            },
+        ])),
+    ]);
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 6;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
