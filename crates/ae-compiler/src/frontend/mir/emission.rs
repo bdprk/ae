@@ -281,6 +281,59 @@ fn operand_scalar_value(operand: &MirOperand) -> Option<MirValue> {
     }
 }
 
+// `slice(src, start, end)` over an owned string local lowers to a `slice`
+// intrinsic temporary followed by the destination local. The probe message
+// and its position come from the source variable occurrence, the slice trap
+// position from the slice expression itself.
+fn slice_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    expr: &Expr,
+    block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("slice", args, slice_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *slice_ty != ty || ty != Type::String {
+        return Ok(None);
+    }
+    let (Expr::Slice(base, _, _, line, col), [base_op, start_op, end_op]) = (expr, args.as_slice()) else {
+        return Ok(None);
+    };
+    let Expr::Variable(src, Type::String, probe_line, probe_col) = base.as_ref() else {
+        return Ok(None);
+    };
+    if !matches!(base_op, MirOperand::Place(MirPlace::Local(slot, Type::String)) if slot == src) {
+        return Ok(None);
+    }
+    let (Some(start), Some(end)) = (
+        operand_scalar_value(start_op),
+        operand_scalar_value(end_op),
+    ) else {
+        return Ok(None);
+    };
+    if matches!(start, MirValue::Float(_)) || matches!(end, MirValue::Float(_)) {
+        return Err(format!("internal: inconsistent MIR slice in block {block}"));
+    }
+    Ok(Some(MirStmt::StringSlice {
+        id,
+        declare,
+        release_old,
+        src: *src,
+        probe_line: *probe_line,
+        probe_col: *probe_col,
+        start,
+        end,
+        line: *line,
+        col: *col,
+    }))
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -329,6 +382,18 @@ pub(in crate::frontend) enum MirStmt {
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    StringSlice {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        src: usize,
+        probe_line: usize,
+        probe_col: usize,
+        start: MirValue,
+        end: MirValue,
+        line: usize,
+        col: usize,
+    },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -416,7 +481,7 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
             if own.len() > 1 {
-                return Ok(None);
+                return slice_reading(own, *id, *ty, declare, release_old, expr, block);
             }
             let place = MirPlace::Local(*target, *ty);
             if scalar_local_binding(&place, rvalue) {

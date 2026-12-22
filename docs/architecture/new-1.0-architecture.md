@@ -242,6 +242,15 @@ the 807-program MIR/tree parity run has zero mismatches and the fallback count
 stays at 103,207. This unlocks converting statements that lower intermediate
 temporaries first (slices, `len`, `neg`, `bytes`, ...).
 
+**Wave 23 (F4, B1).** `let x = slice(s, a, b)` / `x = slice(s, a, b)` over an
+owned string local (with scalar literal/local bounds) emits from the statement's
+own `slice` intrinsic temporary and destination binding: the moved-string probe
+uses the source variable's span, the slice trap uses the slice expression's
+span, and an owned `Assign` releases the old value before the store (byte-equal
+to the tree emitter). 196 slices converted (Declare:Slice 5,093 -> 4,940;
+total fallback 103,207 -> 103,011); 104 compiler unit tests pass and the
+807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
