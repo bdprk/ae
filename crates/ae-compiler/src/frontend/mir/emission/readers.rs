@@ -70,6 +70,58 @@ pub(super) fn slice_reading(
 // intrinsic temporary followed by the destination local. The C emitter
 // reproduces the moved-container probe (at the variable's span) and the
 // length call (at the `len(...)` span).
+// `let n = len(obj.field)` over a vector/map field: the tree emitter inlines
+// the owner member into the family `_len` call, with no moved probe and no
+// temporary for the field read. The lowering pre-reads the field into a step
+// temp, so this shape has three bindings: field read, `len` of that temp, and
+// the destination local.
+pub(super) fn field_len_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [
+        (MirPlace::Temp(field_src, _), MirRvalue::Use(MirOperand::Place(field_place @ MirPlace::Field(..)))),
+        (MirPlace::Temp(_, _), MirRvalue::Intrinsic("len", args, len_ty)),
+        (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty)))),
+    ] = own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *len_ty != ty || *temp_ty != ty || ty != Type::Int(IntTy::I64) {
+        return Ok(None);
+    }
+    let [MirOperand::Place(MirPlace::Temp(arg, _))] = args.as_slice() else {
+        return Ok(None);
+    };
+    if arg != field_src {
+        return Ok(None);
+    }
+    let Some((root, base_ty, path, leaf_ty)) = field_place_chain(field_place) else {
+        return Ok(None);
+    };
+    if !matches!(leaf_ty, Type::Vector(_) | Type::MapOf(_)) {
+        return Ok(None);
+    }
+    let span = spans.get(1).copied().unwrap_or_default();
+    if span.line == 0 {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::FieldLength {
+        id,
+        declare,
+        leaf_ty,
+        root,
+        base_ty,
+        path,
+        line: span.line,
+        col: span.col,
+    }))
+}
+
 pub(super) fn len_reading(
     own: &[(&MirPlace, &MirRvalue)],
     spans: &[SourceSpan],

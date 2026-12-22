@@ -97,6 +97,9 @@ fn extract_effect(
                 if let Some(effect) = negate_reading(own, spans, *id, *ty, declare, block)? {
                     return Ok(Some(effect));
                 }
+                if let Some(effect) = field_len_reading(own, spans, *id, *ty, declare, block)? {
+                    return Ok(Some(effect));
+                }
                 if let Some(effect) = len_reading(own, spans, *id, *ty, declare, block)? {
                     return Ok(Some(effect));
                 }

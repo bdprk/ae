@@ -553,6 +553,15 @@ lvalue, and an owned `string` local is probed at the variable occurrence.
 The 118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 57 (F4, B1).** `len(obj.field)` over a vector or map field emits from
+validated MIR through a `FieldLength` effect: the tree emitter inlines the owner
+member into the family `_len` helper with no moved probe and no temporary for the
+field read. The lowering pre-reads the field into a step temporary, so the reader
+matches the three-binding shape (field read, `len` of it, destination local).
+Total fallback 48,134 -> 47,478. The 118 compiler unit tests pass, the
+807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
+PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -272,6 +272,9 @@ pub(in crate::frontend) enum MirStmt {
     },
     Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
     Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // `len(obj.field)` over a vector/map field: the tree emitter inlines the
+    // owner member into the family `_len` call with no probe and no temporary.
+    FieldLength { id: usize, declare: bool, leaf_ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)>, line: usize, col: usize },
     Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, base_view: bool, probe_line: usize, probe_col: usize, line: usize, col: usize },
     StringSlice {
         id: usize,
