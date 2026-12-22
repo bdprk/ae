@@ -5,6 +5,7 @@
 
 use "std/std/agent_tui_status.ae";
 use "std/std/agent_tui_transcript.ae";
+use "std/std/str_bytes.ae";
 use "std/std/term_ansi.ae";
 use "std/std/term_screen.ae";
 
@@ -59,7 +60,7 @@ pub fn agent_cli_screen_reset(screen: &mut AgentCliScreen) -> () {
 
 fn agent_cli_screen_clip(text: &string, limit: i64) -> string {
     if len(text) <= limit { return slice(text, 0, len(text)); }
-    return slice(text, 0, limit) + "...";
+    return truncate_utf8(text, limit) + "...";
 }
 
 pub fn agent_cli_screen_push_user(screen: &mut AgentCliScreen, task: &string) -> () {

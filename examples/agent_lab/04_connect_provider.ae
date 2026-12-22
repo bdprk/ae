@@ -21,10 +21,7 @@ use "std/std/agent_runtime.ae";
 use "std/std/sync/cancel.ae";
 
 fn join_base(base_path: &string, target: &string) -> string {
-    var base = slice(base_path, 0, len(base_path));
-    if len(base) == 0 || base == "/" { return slice(target, 0, len(target)); }
-    if ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
-    return base + target;
+    return url_join_path(base_path, target);
 }
 
 fn protocol_from_name(name: &string) -> ProviderProtocol {

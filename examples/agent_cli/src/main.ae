@@ -11,6 +11,7 @@
 
 use "std/std/env.ae";
 use "std/std/env_bool.ae";
+use "std/std/str_bytes.ae";
 use "std/std/url.ae";
 use "std/std/path.ae";
 use "std/std/fs.ae";
@@ -56,14 +57,11 @@ fn agent_cli_int(name: &string, fallback: i64) -> i64 {
 
 fn agent_cli_clip(text: &string, limit: i64) -> string {
     if len(text) <= limit { return slice(text, 0, len(text)); }
-    return slice(text, 0, limit) + "...[clipped]";
+    return truncate_utf8(text, limit) + "...";
 }
 
 fn agent_cli_join_base(base_path: &string, target: &string) -> string {
-    var base = slice(base_path, 0, len(base_path));
-    if len(base) == 0 || base == "/" { return slice(target, 0, len(target)); }
-    if ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
-    return base + target;
+    return url_join_path(base_path, target);
 }
 
 fn agent_cli_approval(approved: bool) -> ApprovalEngine {

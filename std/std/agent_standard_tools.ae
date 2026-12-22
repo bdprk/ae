@@ -5,6 +5,7 @@
 // baseline in one call.
 
 use "./agent_tool_registry.ae";
+use "./env.ae";
 use "./agent_hooks.ae";
 use "./agent_file_tree.ae";
 use "./agent_checkpoint.ae";
@@ -98,14 +99,60 @@ fn standard_tool_path(config_root: &string, raw: &string) -> PolicyPath {
     return policy_resolve_write_path(raw, config_root);
 }
 
+fn standard_tool_env_or(name: &string, fallback: &string) -> string {
+    return env_or(name, fallback);
+}
+
+fn standard_tool_windows() -> bool {
+    return standard_tool_env_or("OS", "") == "Windows_NT";
+}
+
+fn standard_tool_dir_has_bash(dir: &string) -> bool {
+    var base = trim(dir);
+    if len(base) == 0 { return false; }
+    if ends_with(base, "\\") || ends_with(base, "/") { base = slice(base, 0, len(base) - 1); }
+    if len(base) == 0 { return false; }
+    return exists(base + "/bash.exe");
+}
+
+// On Windows the runtime shell is cmd.exe, which rejects the POSIX syntax a
+// coding model writes. Prefer a POSIX bash when one is on PATH (Git Bash,
+// MSYS, Cygwin); AE_SHELL overrides the choice.
+fn standard_tool_posix_shell() -> string {
+    let override = trim(standard_tool_env_or("AE_SHELL", ""));
+    if len(override) > 0 { return override; }
+    if !standard_tool_windows() { return ""; }
+    let entries = split(standard_tool_env_or("PATH", ""), ";");
+    var i = 0;
+    while i < len(entries) {
+        let dir = trim(entries[i]);
+        if standard_tool_dir_has_bash(dir) {
+            if contains(dir, "Git") || contains(dir, "git") || contains(dir, "msys") || contains(dir, "cygwin") {
+                return dir + "/bash.exe";
+            }
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn standard_tool_temp_script() -> string {
+    var base = standard_tool_env_or("TEMP", "");
+    if len(base) == 0 { base = standard_tool_env_or("TMP", ""); }
+    if len(base) == 0 { base = "/tmp"; }
+    var dir = replace(trim(base), "\\", "/");
+    if len(dir) > 1 && ends_with(dir, "/") { dir = slice(dir, 0, len(dir) - 1); }
+    return dir + "/ae-agent-cmd-" + to_string(now_ms()) + ".sh";
+}
+
+fn standard_tool_bash_body(root: &string, command: &string) -> string {
+    let posix_root = replace(slice(root, 0, len(root)), "\\", "/");
+    return "cd \"" + posix_root + "\" || exit 1\n" + slice(command, 0, len(command)) + "\n";
+}
+
 fn standard_tool_shell(root: &string, command: &string) -> string {
     if len(root) == 0 { return slice(command, 0, len(command)); }
-    var windows = false;
-    match env("OS") {
-        ReadResult::Ok(value) => { if value == "Windows_NT" { windows = true; } }
-        ReadResult::Err(_) => {}
-    }
-    if windows {
+    if standard_tool_windows() {
         return "cd /d \"" + root + "\" && " + command;
     }
     return "cd \"" + root + "\" && " + command;
@@ -285,7 +332,12 @@ impl AgentTool for CodingListTool {
 
 impl AgentTool for CodingBashTool {
     fn agent_tool_name(&self) -> string { return "bash"; }
-    fn agent_tool_description(&self) -> string { return "Runs a shell command with a timeout."; }
+    fn agent_tool_description(&self) -> string {
+        if standard_tool_windows() && len(standard_tool_posix_shell()) == 0 {
+            return "Runs a Windows cmd.exe command inside the workspace directory with a timeout.";
+        }
+        return "Runs a POSIX bash command inside the workspace directory with a timeout.";
+    }
     fn agent_tool_schema(&self) -> string {
         return "{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"}},\"required\":[\"command\"]}";
     }
@@ -298,7 +350,21 @@ impl AgentTool for CodingBashTool {
         let decision = policy_check_shell(command);
         if !decision.allowed { return "error: " + decision.reason; }
         let token = cancel_new();
-        let result = proc_run_cancel(standard_tool_shell(self.root, command), token, self.timeout_ms);
+        var shell_command = standard_tool_shell(self.root, command);
+        var script = "";
+        let posix_shell = standard_tool_posix_shell();
+        if len(posix_shell) > 0 {
+            script = standard_tool_temp_script();
+            match write_text(script, standard_tool_bash_body(self.root, command)) {
+                WriteResult::Ok(_) => {
+                    let script_arg = slice(script, 0, len(script));
+                    shell_command = "\"" + posix_shell + "\" \"" + script_arg + "\"";
+                }
+                WriteResult::Err(_) => { script = ""; }
+            }
+        }
+        let result = proc_run_cancel(shell_command, token, self.timeout_ms);
+        if len(script) > 0 { let _removed = remove(script); }
         if result.timed_out { return "error: command timed out"; }
         if result.cancelled { return "error: command cancelled"; }
         var out = "exit=" + to_string(result.exit_code) + "\n" + result.stdout;

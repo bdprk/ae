@@ -4,7 +4,37 @@ All notable, user-visible changes to the `ae` toolchain and the language it comp
 
 ## [Unreleased]
 
+### Fixed
+- The pure-MIR runtime no longer lets `to_string(s)` / `slice(s, 0, len(s))` on
+  a borrowed string (a vector element, `slice_view`, a literal) return the view:
+  `ae_str_concat_at` copies a non-owned operand when the appended text is empty,
+  so a copy pushed into another vector survives the source vector's release
+  instead of dangling (this crashed `agent_tui_transcript` and the coding-agent
+  CLI on non-ASCII tool output with `string index splits a UTF-8 character`).
+- `examples/agent_cli` clips tool output and transcript lines with
+  `truncate_utf8`, so non-ASCII tool results no longer trap while printing.
+- `examples/agent_cli`, `examples/agent_lab/04_connect_provider.ae` and
+  `examples/agent_lab/05_coding_agent.ae` join `AE_BASE_URL` paths through the
+  new `url_join_path`: a base with a version prefix (`https://gateway/v1`) no
+  longer produces `/v1/v1/chat/completions`.
+- The standard `bash` tool runs POSIX commands through a POSIX bash on Windows
+  (Git Bash / MSYS / Cygwin found on PATH, or `AE_SHELL`) instead of `cmd.exe`,
+  and its description names the shell; without a POSIX shell it still uses
+  `cmd.exe`.
+- Tool results crossing the executor boundary pass through
+  `agent_redact_secrets` and the new `agent_redact_env_assignments`, so an
+  environment dump cannot leak `AE_API_KEY`-style values into the model context
+  or the session transcript.
+
 ### Added
+- `url_join_path(base_path, target)` in `std/std/url.ae`: joins a base URL path
+  with a request target and keeps a shared leading version segment (`/v1`,
+  `/v1beta`, ...) only once.
+- `agent_redact_env_assignments(text)` in `std/std/agent_hooks.ae`: masks the
+  value of every `NAME=value` line whose name looks like a secret (`KEY`,
+  `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `AUTHORIZATION`).
+- `tests/run/string_copy_from_vec.ae` pins the string-copy lifetime fix;
+  `tests/run/url_join_path.ae` pins the URL join rules.
 - `std/std/mcp_agent_client.ae` adds `mcp_agent_call_reconnect`, which retries
   a failed Streamable HTTP `tools/call` at most once through `McpHttpReconnect`.
   A failed attempt consumes one policy attempt (`mcp_http_reconnect_reserve_delay_ms`),

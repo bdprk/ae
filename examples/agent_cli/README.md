@@ -34,7 +34,7 @@ AE_DRY_RUN=1 ae run
 | `AE_OAUTH_SCOPE` | 空 | 刷新请求的 scope |
 | `AE_OAUTH_SKEW_MS` | `60000` | 提前刷新的时间窗口 |
 | `AE_OAUTH_TIMEOUT_MS` | `30000` | 刷新请求超时 |
-| `AE_BASE_URL` | `https://api.openai.com` | 端点；可带路径前缀，例如 `https://gateway/v1` |
+| `AE_BASE_URL` | `https://api.openai.com` | 端点；可带路径前缀，例如 `https://gateway/v1`（与协议默认路径共有的版本段只保留一次：`/v1` + `/v1/chat/completions` 仍是 `/v1/chat/completions`） |
 | `AE_MODEL` | `gpt-4.1-mini` | 模型名 |
 | `AE_SYSTEM` | 空 | 覆盖默认 system prompt；空值使用内置编码代理提示 |
 | `AE_PROVIDER` | `openai-chat` | `openai-chat` / `openai-responses` / `anthropic` / `gemini` |
@@ -61,6 +61,7 @@ AE_DRY_RUN=1 ae run
 | `AE_RETRY_MAX_DELAY_MS` | `8000` | 退避上限；`Retry-After` 同样受此上限约束 |
 | `AE_MAX_OUTPUT_BYTES` | 12288 | 工具输出截断 |
 | `AE_BASH_TIMEOUT_MS` | 60000 | bash 工具超时 |
+| `AE_SHELL` | 空 | bash 工具使用的 shell 可执行文件；Windows 默认在 PATH 中查找 Git Bash / MSYS / Cygwin 的 `bash.exe`，找不到时退回 `cmd.exe` |
 | `AE_CHECKPOINT` | `.ae-agent/checkpoint.jsonl` | write/edit/patch 的检查点；`undo` 工具据此恢复 |
 | `AE_TRACE` | 空 | 非空时把 `provider.turn`/`tools.batch` 时序 JSONL 写到该路径 |
 | `AE_EVENTS` | 空 | 非空时把 `agent.start`/`tool.call`/`agent.done` 事件 JSONL 写到该路径 |
@@ -77,7 +78,7 @@ AE_DRY_RUN=1 ae run
 
 ## 工具
 
-`read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个；设置 `AE_BIN` 后额外注册 `check`（第 14 个，运行 `ae check --json` 并返回结构化诊断）；`AE_OUTLINE=1` 再注册 `outline`（第 15 个，列出源码声明）。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。
+`read`、`write`、`edit`、`patch`、`grep`、`bash`、`list`、`undo`、`memory`、`plan`、`skills`、`todo`、`git`，共 13 个；设置 `AE_BIN` 后额外注册 `check`（第 14 个，运行 `ae check --json` 并返回结构化诊断）；`AE_OUTLINE=1` 再注册 `outline`（第 15 个，列出源码声明）。全部经过 `tool_policy` 的工作区边界与破坏性命令筛查；写类工具在未批准时返回错误，模型可据此调整。工具输出进入模型上下文前会遮蔽 `sk-`/`Bearer` 等凭据前缀，以及 `NAME=value` 中名字含 `KEY`/`TOKEN`/`SECRET`/`PASSWORD` 的环境变量值。`bash` 工具在 POSIX 平台走 `/bin/sh -c`，在 Windows 上优先用 PATH 里的 POSIX bash（命令写入临时脚本后执行），因此 `$VAR`、`&&`、管道等写法在两端都成立。
 
 ## 数据流
 
