@@ -371,8 +371,18 @@ fn lower_args(
                     return value;
                 }
                 let target = lowering.fresh(Type::StrView);
+                // The view's moved-string probe reports the variable occurrence.
+                let span = match e {
+                    Expr::Variable(_, _, line, col) => SourceSpan {
+                        line: *line,
+                        col: *col,
+                        base_line: *line,
+                        base_col: *col,
+                    },
+                    _ => SourceSpan::default(),
+                };
                 bindings.push(MirBinding {
-                    span: SourceSpan::default(),
+                    span,
                     owner: 0,
                     target: target.clone(),
                     rvalue: MirRvalue::Intrinsic("string_view", vec![value], Type::StrView),

@@ -220,3 +220,25 @@ pub(super) fn aggregate_field(rvalue: &MirRvalue) -> Option<FieldValue> {
 pub(super) fn aggregate_fields(fields: &[MirRvalue]) -> Option<Vec<FieldValue>> {
     fields.iter().map(aggregate_field).collect()
 }
+
+// One call argument from a MIR operand: a scalar literal/local/temporary, a
+// forwarded borrow of a `&T`/`&mut T`/`&Vec[T]` local, a borrow slot, a
+// function pointer, or a `string_view` temporary produced by a Step.
+pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
+    match operand {
+        MirOperand::Borrow { slot, take_address } => Some(CallArg::Borrow {
+            slot: *slot,
+            take_address: *take_address,
+        }),
+        MirOperand::FnPtr(id) => Some(CallArg::FnPtr(*id)),
+        MirOperand::Place(MirPlace::Local(id, ty))
+            if matches!(ty, Type::StructRef(_) | Type::StructMut(_) | Type::VectorRef(_)) =>
+        {
+            Some(CallArg::Value(MirValue::Local(*id, *ty)))
+        }
+        MirOperand::Place(MirPlace::Temp(id, Type::StrView)) => {
+            Some(CallArg::Value(MirValue::Temp(*id, Type::StrView)))
+        }
+        other => operand_scalar_value(other).map(CallArg::Value),
+    }
+}

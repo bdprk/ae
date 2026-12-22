@@ -14,7 +14,7 @@
 use super::*;
 use std::collections::HashMap;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
+use super::mir::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -162,6 +162,23 @@ fn aggregate_fields_text(
     parts
 }
 
+fn call_arguments_text(
+    args: &[CallArg],
+    temps: &HashMap<usize, String>,
+    ctx: &codegen::CodegenCtx<'_>,
+) -> String {
+    args.iter()
+        .map(|arg| match arg {
+            CallArg::Value(value) => mir_value_text(value, temps),
+            CallArg::Borrow { slot, take_address } => {
+                if *take_address { format!("&v{slot}") } else { format!("v{slot}") }
+            }
+            CallArg::FnPtr(id) => ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}")),
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 // Emit one temporary computation and return its C spelling. `Copy` aliases an
 // existing value and writes no statement; every other expression writes a C
 // temporary and returns its name.
@@ -190,11 +207,15 @@ fn emit_temp_expr(
         }
         TempExpr::Call { ty, callee, args } => {
             let name = mir_call_name(callee, ctx);
-            let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
+            let arguments = call_arguments_text(args, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
             format!("t{temp}")
+        }
+        TempExpr::StringView { src, probe_line, probe_col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            format!("AE_VIEW(v{src})")
         }
         TempExpr::Negate { ty, value, line, col } => {
             let text = mir_value_text(value, temps);
@@ -251,7 +272,7 @@ fn emit_effect(
                 emit_effect(item, out, next, ctx, temps);
             }
         }
-        MirStmt::Step { temp, ty, expr } => {
+        MirStmt::Step { temp, expr, .. } => {
             let text = emit_temp_expr(expr, out, next, ctx, temps);
             temps.insert(*temp, text);
         }
@@ -368,7 +389,7 @@ fn emit_effect(
         }
         MirStmt::Call { id, declare, ty, callee, args } => {
             let name = mir_call_name(callee, ctx);
-            let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
+            let arguments = call_arguments_text(args, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));

@@ -264,14 +264,14 @@ fn scalar_call_with_simple_args_emits_from_validated_mir_and_matches_tree_c() {
             declare: true,
             ty: Type::Int(IntTy::I64),
             callee: CallCallee::Function(0),
-            args: vec![MirValue::Int(2), MirValue::Local(2, Type::Int(IntTy::I64))],
+            args: vec![CallArg::Value(MirValue::Int(2)), CallArg::Value(MirValue::Local(2, Type::Int(IntTy::I64)))],
         }),
         (0, MirStmt::Call {
             id: 3,
             declare: false,
             ty: Type::Int(IntTy::I64),
             callee: CallCallee::Closure(4),
-            args: vec![MirValue::Int(1)],
+            args: vec![CallArg::Value(MirValue::Int(1))],
         }),
     ]);
     assert_eq!(block.statements.len(), 1);
@@ -522,7 +522,7 @@ fn value_chains_emit_from_validated_mir_and_match_tree_c() {
                 expr: TempExpr::Call {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
-                    args: vec![MirValue::Local(0, Type::Int(IntTy::I64))],
+                    args: vec![CallArg::Value(MirValue::Local(0, Type::Int(IntTy::I64)))],
                 },
             },
             MirStmt::Binary {
@@ -561,7 +561,7 @@ fn value_chains_emit_from_validated_mir_and_match_tree_c() {
                 expr: TempExpr::Call {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
-                    args: vec![MirValue::Int(4)],
+                    args: vec![CallArg::Value(MirValue::Int(4))],
                 },
             },
             MirStmt::PrintScalar {

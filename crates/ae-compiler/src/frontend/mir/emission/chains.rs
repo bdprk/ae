@@ -66,15 +66,27 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             if *ret != ty || ty == Type::Unit {
                 return None;
             }
-            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            let args = args.iter().map(call_arg).collect::<Option<Vec<_>>>()?;
             Some(TempExpr::Call { ty, callee: CallCallee::Function(*fn_id), args })
         }
         MirRvalue::FnCall(fn_id, args, ret) => {
             if *ret != ty || ty == Type::Unit {
                 return None;
             }
-            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            let args = args.iter().map(call_arg).collect::<Option<Vec<_>>>()?;
             Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
+        }
+        // `string_view(s)` from a `&string` argument: the tree emitter probes
+        // the moved string at the variable occurrence and passes `AE_VIEW(v)`
+        // inline (no C temporary).
+        MirRvalue::Intrinsic("string_view", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::StrView || span.line == 0 {
+                return None;
+            }
+            Some(TempExpr::StringView { src: *src, probe_line: span.line, probe_col: span.col })
         }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
@@ -243,7 +255,7 @@ pub(super) fn chain_effect(
             } else {
                 CallCallee::Closure(*fn_id)
             };
-            let Some(args) = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>() else {
+            let Some(args) = args.iter().map(call_arg).collect::<Option<Vec<_>>>() else {
                 return Ok(None);
             };
             MirStmt::Call { id, declare, ty, callee, args }

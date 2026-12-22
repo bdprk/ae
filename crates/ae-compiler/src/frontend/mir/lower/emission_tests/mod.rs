@@ -1,6 +1,6 @@
 use super::*;
 use crate::frontend::cfg::CfgTerminator;
-use crate::frontend::mir::{AssertCond, BlockEmission, CallCallee, MirStmt, MirValue, TempExpr};
+use crate::frontend::mir::{AssertCond, BlockEmission, CallArg, CallCallee, MirStmt, MirValue, TempExpr};
 use crate::frontend::FloatTy;
 
 mod chains;

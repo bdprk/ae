@@ -284,7 +284,7 @@ fn extract_effect(
                 }
                 let mut args = Vec::with_capacity(call_args.len());
                 for operand in call_args {
-                    let Some(value) = operand_scalar_value(operand) else {
+                    let Some(value) = call_arg(operand) else {
                         return Ok(None);
                     };
                     args.push(value);
