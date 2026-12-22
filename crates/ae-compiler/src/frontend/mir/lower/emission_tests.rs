@@ -973,3 +973,97 @@ fn string_slice_emits_from_validated_mir_and_matches_tree_c() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+fn negate_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Neg(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 2, 13)),
+            2, 13,
+        )),
+        Statement::Declare(2, Expr::Neg(
+            Box::new(Expr::Variable(3, Type::Float(FloatTy::F64), 3, 13)),
+            3, 13,
+        )),
+        Statement::Assign(1, Expr::Neg(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 4, 9)),
+            4, 9,
+        ), false),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_negation_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = negate_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Negate {
+            id: 1, declare: true, ty: Type::Int(IntTy::I64),
+            value: MirValue::Local(0, Type::Int(IntTy::I64)), line: 2, col: 13,
+        }),
+        (0, MirStmt::Negate {
+            id: 2, declare: true, ty: Type::Float(FloatTy::F64),
+            value: MirValue::Local(3, Type::Float(FloatTy::F64)), line: 3, col: 13,
+        }),
+        (0, MirStmt::Negate {
+            id: 1, declare: false, ty: Type::Int(IntTy::I64),
+            value: MirValue::Local(0, Type::Int(IntTy::I64)), line: 4, col: 9,
+        }),
+    ]);
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+fn len_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Len(
+            Box::new(Expr::Variable(0, Type::String, 4, 13)),
+            4, 13,
+        )),
+        Statement::Declare(2, Expr::Len(
+            Box::new(Expr::Variable(3, Type::Vector(elem), 5, 13)),
+            5, 13,
+        )),
+    ], &mut lowering)
+}
+
+#[test]
+fn container_len_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = len_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Length {
+            id: 1, declare: true, src: 0, base_ty: Type::String,
+            probe_line: 4, probe_col: 13, line: 4, col: 13,
+        }),
+        (0, MirStmt::Length {
+            id: 2, declare: true, src: 3, base_ty: Type::Vector(elem),
+            probe_line: 5, probe_col: 13, line: 5, col: 13,
+        }),
+    ]);
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

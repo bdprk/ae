@@ -334,6 +334,95 @@ fn slice_reading(
     }))
 }
 
+// `let x = -a` / `x = -a` lowers to a `neg` intrinsic temporary followed by
+// the destination local. Literal and scalar-local operands emit the checked
+// negation (or float sign flip) with the negation expression's span.
+fn negate_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    expr: &Expr,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("neg", args, neg_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *neg_ty != ty {
+        return Ok(None);
+    }
+    let (Expr::Neg(_, line, col), [operand]) = (expr, args.as_slice()) else {
+        return Ok(None);
+    };
+    if !matches!(ty, Type::Int(_) | Type::Float(_)) {
+        return Ok(None);
+    }
+    let Some(value) = operand_scalar_value(operand) else {
+        return Ok(None);
+    };
+    if operand_scalar_type(operand) != Some(ty) {
+        return Err("internal: inconsistent MIR negation".to_owned());
+    }
+    Ok(Some(MirStmt::Negate { id, declare, ty, value, line: *line, col: *col }))
+}
+
+// `let n = len(s)` / `n = len(s)` over a container local lowers to a `len`
+// intrinsic temporary followed by the destination local. The C emitter reproduces
+// the moved-container probe (at the variable's span) and the length call (at
+// the `len(...)` span).
+fn len_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    expr: &Expr,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("len", args, len_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *len_ty != ty || ty != Type::Int(IntTy::I64) {
+        return Ok(None);
+    }
+    let (Expr::Len(inner, line, col), [operand]) = (expr, args.as_slice()) else {
+        return Ok(None);
+    };
+    let Expr::Variable(src, base_ty, probe_line, probe_col) = inner.as_ref() else {
+        return Ok(None);
+    };
+    let supported = matches!(
+        base_ty,
+        Type::String
+            | Type::StrView
+            | Type::Vector(_)
+            | Type::VectorRef(_)
+            | Type::Slice(_)
+            | Type::SliceMut(_)
+            | Type::MapOf(_)
+            | Type::MapRef(_)
+    );
+    if !supported {
+        return Ok(None);
+    }
+    if !matches!(operand, MirOperand::Place(MirPlace::Local(slot, op_ty)) if slot == src && op_ty == base_ty) {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::Length {
+        id,
+        declare,
+        src: *src,
+        base_ty: *base_ty,
+        probe_line: *probe_line,
+        probe_col: *probe_col,
+        line: *line,
+        col: *col,
+    }))
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -382,6 +471,8 @@ pub(in crate::frontend) enum MirStmt {
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
+    Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     StringSlice {
         id: usize,
         declare: bool,
@@ -481,6 +572,12 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
             if own.len() > 1 {
+                if let Some(effect) = negate_reading(own, *id, *ty, declare, expr, block)? {
+                    return Ok(Some(effect));
+                }
+                if let Some(effect) = len_reading(own, *id, *ty, declare, expr, block)? {
+                    return Ok(Some(effect));
+                }
                 return slice_reading(own, *id, *ty, declare, release_old, expr, block);
             }
             let place = MirPlace::Local(*target, *ty);

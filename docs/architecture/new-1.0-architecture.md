@@ -251,6 +251,20 @@ to the tree emitter). 196 slices converted (Declare:Slice 5,093 -> 4,940;
 total fallback 103,207 -> 103,011); 104 compiler unit tests pass and the
 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 24 (F4, B1).** `let x = -a` / `x = -a` (i64, narrower signed widths,
+f64/f32) emits from the statement's `neg` intrinsic temporary and destination
+binding with the negation expression's span: `ae_neg`/`ae_neg_{width}` checked
+negation or `-(x)` for floats. Neg fallbacks 4,080 -> 0; total fallback
+103,011 -> 98,931.
+
+**Wave 25 (F4, B1).** `let n = len(c)` / `n = len(c)` over a container local
+(std::string, strview, `Vec[T]`, `&Vec[T]`, slice, `Map[K,V]`, `&Map[K,V]`)
+emits from the statement's `len` intrinsic temporary: the moved-container probe
+uses the variable's span and message (`use of moved string/vector/map`), the
+length call uses the `len(...)` span and the family helper. Len fallbacks
+2,847 -> 767; total fallback 98,931 -> 96,851. 106 compiler unit tests pass and
+the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
