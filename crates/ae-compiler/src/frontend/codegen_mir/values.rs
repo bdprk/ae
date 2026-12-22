@@ -221,6 +221,30 @@ pub(super) fn emit_temp_expr(
             codegen::null_moves(out, &forfeits, ctx);
             format!("t{temp}")
         }
+        TempExpr::VecIndex { src, recv_ty, index, line, col } => {
+            let (by_ref, elem_id) = match recv_ty {
+                Type::Vector(id) => (false, *id),
+                Type::VectorRef(id) => (true, *id),
+                other => unreachable!("vector element read from {other:?}"),
+            };
+            let probe = if by_ref { format!("!v{src}->data") } else { format!("!v{src}.data") };
+            out.push_str(&format!("    if ({probe}) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let ptr_recv = if by_ref { format!("v{src}") } else { format!("&v{src}") };
+            let c_elem = c_output::c_type_field(ctx.vector_elem(elem_id), ctx);
+            let storage = if c_elem.trim_end().ends_with('*') {
+                format!("{c_elem} const *")
+            } else {
+                format!("const {c_elem} *")
+            };
+            // The element read stays an inline expression (the tree emitter
+            // does not materialise it either): only the moved-vector probe is
+            // a statement, so the destination declaration keeps the same shape
+            // and temporary numbering as the structured emitter.
+            format!(
+                "(*(({storage})ae_gvec_at({ptr_recv}, {}, {line}, {col})))",
+                mir_value_text(index, temps)
+            )
+        }
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")
