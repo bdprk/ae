@@ -176,6 +176,36 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             }
             Some(TempExpr::ToString { from, value, line: span.line, col: span.col })
         }
+        // `trim(s)`: an owned string temporary; a `&string` view needs no probe.
+        MirRvalue::Intrinsic("trim", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::String || span.line == 0 {
+                return None;
+            }
+            let MirOperand::Place(MirPlace::Local(src, base_ty)) = operand else {
+                return None;
+            };
+            let base_view = match base_ty {
+                Type::String => {
+                    if span.base_line == 0 {
+                        return None;
+                    }
+                    false
+                }
+                Type::StrView => true,
+                _ => return None,
+            };
+            Some(TempExpr::Trim {
+                src: *src,
+                base_view,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                line: span.line,
+                col: span.col,
+            })
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;
