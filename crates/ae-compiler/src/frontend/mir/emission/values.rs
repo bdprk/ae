@@ -261,3 +261,28 @@ pub(super) fn vec_lit_item(rvalue: &MirRvalue, elem_ty: Type) -> Option<VecElem>
         _ => None,
     }
 }
+
+// One string-concatenation operand: the AST operand supplies the source
+// position and the MIR operand supplies the identity the emitter needs; both
+// must agree on the shape.
+pub(super) fn str_concat_operand(expr: &Expr, operand: &MirOperand) -> Option<StrOperand> {
+    match (expr, operand) {
+        (Expr::StrLit(text, ..), MirOperand::Str(mir_text, ..)) if text == mir_text.as_ref() => {
+            Some(StrOperand::Lit(Rc::clone(mir_text)))
+        }
+        (Expr::Variable(slot, Type::StrView, ..), MirOperand::Place(MirPlace::Local(operand_slot, Type::StrView)))
+            if slot == operand_slot =>
+        {
+            Some(StrOperand::View(*slot))
+        }
+        (
+            Expr::Variable(slot, Type::String, probe_line, probe_col),
+            MirOperand::Place(MirPlace::Local(operand_slot, Type::String)),
+        ) if slot == operand_slot => Some(StrOperand::Owned {
+            id: *slot,
+            probe_line: *probe_line,
+            probe_col: *probe_col,
+        }),
+        _ => None,
+    }
+}

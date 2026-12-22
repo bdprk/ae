@@ -65,6 +65,16 @@ pub(in crate::frontend) enum CallArg {
     FnPtr(usize),
 }
 
+/// One string-concatenation operand: a literal, a borrowed string view
+/// (copied through `ae_str_copy_view`), or an owned string local that is
+/// probed, snapshotted and forfeited after the concatenation.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum StrOperand {
+    Lit(Rc<str>),
+    View(usize),
+    Owned { id: usize, probe_line: usize, probe_col: usize },
+}
+
 /// One vector literal element: a scalar literal/local or a string literal
 /// (which materialises its own `ae_string` temporary before the push).
 #[derive(Debug, PartialEq)]
@@ -128,6 +138,15 @@ pub(in crate::frontend) enum MirStmt {
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg> },
     StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
+    StrConcat {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        lhs: StrOperand,
+        rhs: StrOperand,
+        line: usize,
+        col: usize,
+    },
     VecLit {
         id: usize,
         declare: bool,

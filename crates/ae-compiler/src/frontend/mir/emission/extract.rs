@@ -297,6 +297,30 @@ fn extract_effect(
                     args,
                 }));
             }
+            if *ty == Type::String
+                && let MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) = rvalue
+                && *result_ty == Type::String
+                && let Expr::Binary(lhs_expr, Kind::Plus, rhs_expr, _, _, _) = expr
+                && let (Some(lhs), Some(rhs)) = (
+                    str_concat_operand(lhs_expr, lhs_op),
+                    str_concat_operand(rhs_expr, rhs_op),
+                )
+            {
+                // Two literals materialise an `ae_string` temporary for the
+                // right side in the tree emitter; keep that shape there.
+                if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
+                    return Ok(None);
+                }
+                return Ok(Some(MirStmt::StrConcat {
+                    id: *id,
+                    declare,
+                    release_old,
+                    lhs,
+                    rhs,
+                    line: *line,
+                    col: *col,
+                }));
+            }
             if let MirRvalue::VecNew(elements, vec_ty, elem_ty, line, col) = rvalue {
                 if vec_ty != ty || !(scalar_copy_type(*elem_ty) || *elem_ty == Type::String) {
                     return Ok(None);

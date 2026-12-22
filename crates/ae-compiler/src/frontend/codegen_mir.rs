@@ -14,7 +14,7 @@
 use super::*;
 use std::collections::HashMap;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr, VecElem};
+use super::mir::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, StrOperand, TempExpr, VecElem};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -412,6 +412,58 @@ fn emit_effect(
                 out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
             } else {
                 out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::StrConcat { id, declare, release_old, lhs, rhs, line, col } => {
+            // The result temporary is allocated before the operands, matching
+            // the tree emitter's numbering.
+            let result = *next;
+            *next += 1;
+            let mut owned_moved: Vec<usize> = Vec::new();
+            let mut operand_text = |operand: &StrOperand, out: &mut String, next: &mut usize| -> String {
+                match operand {
+                    StrOperand::Lit(text) => format!("\"{text}\""),
+                    StrOperand::View(slot) => {
+                        format!("ae_str_copy_view(AE_VIEW(v{slot}), {line}, {col})")
+                    }
+                    StrOperand::Owned { id: slot, probe_line, probe_col } => {
+                        out.push_str(&format!(
+                            "    if (!v{slot}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"
+                        ));
+                        let temp = *next;
+                        *next += 1;
+                        out.push_str(&format!("    ae_string t{temp} = v{slot};\n"));
+                        owned_moved.push(*slot);
+                        format!("t{temp}")
+                    }
+                }
+            };
+            let cat = match (lhs, rhs) {
+                (StrOperand::Lit(left), right) => {
+                    let right_text = operand_text(right, out, next);
+                    format!("ae_str_cat_lit_left(\"{left}\", {right_text}, {line}, {col})")
+                }
+                (left, StrOperand::Lit(right)) => {
+                    let left_text = operand_text(left, out, next);
+                    format!("ae_str_cat_lit_right({left_text}, \"{right}\", {line}, {col})")
+                }
+                (left, right) => {
+                    let left_text = operand_text(left, out, next);
+                    let right_text = operand_text(right, out, next);
+                    format!("ae_str_cat({left_text}, {right_text}, {line}, {col})")
+                }
+            };
+            out.push_str(&format!("    ae_string t{result} = {cat};\n"));
+            for slot in owned_moved {
+                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+            }
+            if !declare && *release_old {
+                codegen::release_var(out, *id, Type::String, ctx);
+            }
+            if *declare {
+                out.push_str(&format!("    ae_string v{id} = t{result};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{result};\n"));
             }
         }
         MirStmt::VecLit { id, declare, release_old, ty, elem_ty, line, col, elements } => {
