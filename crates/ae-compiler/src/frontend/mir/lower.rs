@@ -536,8 +536,11 @@ fn statement_intrinsic(
         ),
         // The match subject rides the switch terminator, so the payload
         // binding's operands are the binding itself and the variant indices.
-        Statement::BindPayload(bid, _, path, ty) => {
-            let mut ops = vec![MirOperand::Place(MirPlace::Local(*bid, *ty))];
+        Statement::BindPayload(bid, subject, path, ty) => {
+            let mut ops = vec![
+                MirOperand::Place(MirPlace::Local(*bid, *ty)),
+                MirOperand::Int(*subject as i64),
+            ];
             for (variant, index) in path {
                 ops.push(MirOperand::Int(*variant as i64));
                 ops.push(MirOperand::Int(*index as i64));

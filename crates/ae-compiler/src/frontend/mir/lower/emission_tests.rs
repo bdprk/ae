@@ -467,11 +467,13 @@ fn scalar_vector_push_and_pop_emit_from_validated_mir() {
             value: MirValue::Local(3, Type::Int(IntTy::I64)), line: 5, col: 5,
         }),
         (1, MirStmt::VecPop { id: 1, elem_ty: Type::Int(IntTy::I64), line: 7, col: 5 }),
-        (2, MirStmt::VecPop { id: 2, elem_ty: Type::String, line: 9, col: 5 }),
+        (1, MirStmt::PushStr {
+            id: 2, text: Rc::from("a"), text_line: 8, text_col: 9, line: 8, col: 5,
+        }),
+        (1, MirStmt::VecPop { id: 2, elem_ty: Type::String, line: 9, col: 5 }),
     ]);
-    assert_eq!(block.statements.len(), 2);
+    assert_eq!(block.statements.len(), 1);
     assert!(matches!(block.statements[0], Statement::GVecPush(1, Expr::Call(..), _, 6, 5)));
-    assert!(matches!(block.statements[1], Statement::StrVecPush(2, _, 8, 5, _)));
 }
 
 #[test]
@@ -574,4 +576,77 @@ fn string_print_consumes_its_effect_and_keeps_the_tree_statement() {
     assert_eq!(block.statements.len(), 1);
     assert!(matches!(block.statements[0], Statement::Print(Printed::Expr(Expr::Variable(1, Type::String, ..)))));
     assert_eq!(plan.effects, vec![(1, MirStmt::PrintInt(7))]);
+}
+
+fn bind_payload_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::BindPayload(1, 0, vec![(0, 0)], Type::Int(IntTy::I64)),
+        Statement::BindPayload(2, 0, vec![(1, 0), (0, 1)], Type::String),
+        Statement::BindPayload(3, 0, vec![(1, 1)], Type::Bool),
+    ], &mut lowering)
+}
+
+#[test]
+fn bind_payload_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = bind_payload_block();
+    let mut tree = String::new();
+    let mut next = 3;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::BindPayload { id: 1, subject: 0, path: vec![(0, 0)], ty: Type::Int(IntTy::I64) }),
+        (0, MirStmt::BindPayload { id: 2, subject: 0, path: vec![(1, 0), (0, 1)], ty: Type::String }),
+        (0, MirStmt::BindPayload { id: 3, subject: 0, path: vec![(1, 1)], ty: Type::Bool }),
+    ]);
+    let mut out = String::new();
+    let mut mir_next = 3;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn mismatched_bind_payload_subject_is_rejected() {
+    let mut block = bind_payload_block();
+    let MirRvalue::Intrinsic("bind_payload", args, _) = &mut block.bindings[0].rvalue else { panic!() };
+    args[1] = MirOperand::Int(9);
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 3);
+    let mut block = bind_payload_block();
+    let MirRvalue::Intrinsic("bind_payload", args, _) = &mut block.bindings[0].rvalue else { panic!() };
+    args.pop();
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 3);
+}
+
+#[test]
+fn string_literal_vector_push_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::StrVecPush(1, Expr::StrLit("a".into(), 8, 9), 8, 5, false),
+        Statement::StrVecPush(1, Expr::StrLit("b".into(), 9, 9), 9, 5, true),
+        Statement::StrVecPush(1, Expr::Variable(3, Type::String, 10, 9), 10, 5, false),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PushStr {
+            id: 1, text: Rc::from("a"), text_line: 8, text_col: 9, line: 8, col: 5,
+        }),
+    ]);
+    assert_eq!(block.statements.len(), 2);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
 }

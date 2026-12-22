@@ -117,10 +117,20 @@ pub(super) fn emit_block_statements(
                 out.push_str(&format!("    {c_elem} t{tmp} = {};\n", mir_value_text(value)));
                 out.push_str(&format!("    ae_gvec_push(&v{id}, &t{tmp}, {line}, {col});\n"));
             }
+            MirStmt::PushStr { id, text, text_line, text_col, line, col } => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let t = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
+                out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
+            }
             MirStmt::VecPop { id, elem_ty, line, col } => {
                 out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
                 let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };
                 out.push_str(&format!("    {callee}(&v{id}, {line}, {col});\n"));
+            }
+            MirStmt::BindPayload { id, subject, path, ty } => {
+                codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);
             }
             MirStmt::Assert { value, line, col } => {
                 let cond = match value {

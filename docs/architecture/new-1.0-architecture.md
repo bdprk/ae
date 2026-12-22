@@ -178,6 +178,20 @@ keeps the tree emitter. Print fallbacks fell from 4,971 to 4,632 (string and
 runtime-value prints remain); the 92 compiler unit tests pass and the
 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 15 (F4, B1).** `BindPayload` (match arm payload binding) emits from the
+validated MIR `bind_payload` intrinsic; lowering now records the match subject
+slot after the destination place so the emitter reproduces the same member path
+(`v{subject}.u.v{variant}.p{index}`) through the shared
+`codegen::emit_payload_binding` helper. BindPayload fallbacks 3,854 -> 0; total
+fallback 131,658 -> 127,804.
+
+**Wave 16 (F4, B1).** A string-literal `push` on a string vector emits from the
+MIR `push` intrinsic (moved-vector check, `ae_str_from` temp, `ae_strvec_push`)
+when the statement is not a borrowed view; view and owned-string pushes consume
+their binding and keep the tree emitter. StrVecPush fallbacks 1,943 -> 1,603;
+total fallback 127,804 -> 127,464. The 95 compiler unit tests pass and the
+807-program MIR/tree parity run has zero mismatches after both waves.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
