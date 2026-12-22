@@ -67,6 +67,18 @@ fn field_read_member(root: usize, path: &[(String, Type)], base_ty: Type) -> Str
     }
 }
 
+// The scalar type a rendered MirValue carries, for operand-type-dependent
+// binary spellings (checked helpers, float operators, width suffixes).
+fn mir_value_type(value: &MirValue) -> Type {
+    match value {
+        MirValue::Int(_) => Type::Int(IntTy::I64),
+        MirValue::Bool(_) => Type::Bool,
+        MirValue::Char(_) => Type::Char,
+        MirValue::Float(_) => Type::Float(FloatTy::F64),
+        MirValue::Local(_, ty) => *ty,
+    }
+}
+
 pub(super) fn emit_block_statements(
     block: &MirBlock,
     emission: &BlockEmission,
@@ -152,6 +164,18 @@ pub(super) fn emit_block_statements(
                 let temp = *next;
                 *next += 1;
                 out.push_str(&format!("    {}t{temp} = {member};\n", ty.c_temp(ctx)));
+                if *declare {
+                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
+            }
+            MirStmt::Binary { id, declare, ty, lhs, op, rhs, line, col } => {
+                let operand_ty = mir_value_type(lhs);
+                let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs), &mir_value_text(rhs), *line, *col);
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
                 if *declare {
                     out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
                 } else {

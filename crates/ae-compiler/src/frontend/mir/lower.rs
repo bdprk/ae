@@ -207,10 +207,10 @@ fn lower_expr(
             let lhs = lower_operand(a, bindings, lowering);
             MirRvalue::ShortCircuit(lhs, op.clone(), (**b).clone())
         }
-        Expr::Binary(a, op, b, ..) => {
+        Expr::Binary(a, op, b, line, column, _) => {
             let lhs = lower_operand(a, bindings, lowering);
             let rhs = lower_operand(b, bindings, lowering);
-            MirRvalue::Binary(lhs, op.clone(), rhs, expr_type(expr, lowering.ctx))
+            MirRvalue::Binary(lhs, op.clone(), rhs, expr_type(expr, lowering.ctx), *line, *column)
         }
         Expr::Call(id, args, ret) => {
             MirRvalue::Call(*id, lower_args(args, bindings, lowering), *ret)

@@ -77,7 +77,7 @@ fn print_rvalue(rvalue: &MirRvalue, out: &mut String, ctx: &CompileContext) {
             print_operand(lhs, out, ctx);
             out.push_str(&format!(" {} lazy {{ {} }} -> bool", tree::operator_text(op), mir_text(rhs, ctx)));
         }
-        MirRvalue::Binary(a, op, b, ty) => {
+        MirRvalue::Binary(a, op, b, ty, ..) => {
             print_operand(a, out, ctx);
             out.push(' ');
             out.push_str(tree::operator_text(op));

@@ -1,7 +1,7 @@
 //! Extract ordered statement effects after CFG fusion and drop elaboration.
 use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, Statement, Type};
 
-use crate::frontend::{Expr, FloatTy, IntTy, Printed};
+use crate::frontend::{Expr, FloatTy, IntTy, Kind, Printed};
 use std::rc::Rc;
 
 type Slots = Vec<(usize, Type)>;
@@ -252,6 +252,41 @@ fn field_place_chain(place: &MirPlace) -> Option<(usize, Type, Vec<(String, Type
     }
 }
 
+// A scalar binary binding: `let x = a <op> b` / `x = a <op> b` whose binding
+// target is the scalar local itself (the optimizer folded the temporary into
+// the local). Result type and operand type are checked when the effect is
+// built.
+fn binary_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
+    matches!(
+        (target, rvalue),
+        (MirPlace::Local(_, ty), MirRvalue::Binary(..)) if scalar_copy_type(*ty)
+    )
+}
+
+// The scalar type an operand renders as, when it is a literal or a scalar
+// local (the operand forms the MIR effect emitter can write directly).
+fn operand_scalar_type(operand: &MirOperand) -> Option<Type> {
+    match operand {
+        MirOperand::Int(_) => Some(Type::Int(IntTy::I64)),
+        MirOperand::Float(_) => Some(Type::Float(FloatTy::F64)),
+        MirOperand::Bool(_) => Some(Type::Bool),
+        MirOperand::Char(_) => Some(Type::Char),
+        MirOperand::Place(MirPlace::Local(_, ty)) if scalar_copy_type(*ty) => Some(*ty),
+        _ => None,
+    }
+}
+
+fn operand_scalar_value(operand: &MirOperand) -> Option<MirValue> {
+    match operand {
+        MirOperand::Int(n) => Some(MirValue::Int(*n)),
+        MirOperand::Float(x) => Some(MirValue::Float(*x)),
+        MirOperand::Bool(b) => Some(MirValue::Bool(*b)),
+        MirOperand::Char(c) => Some(MirValue::Char(*c)),
+        MirOperand::Place(MirPlace::Local(id, ty)) if scalar_copy_type(*ty) => Some(MirValue::Local(*id, *ty)),
+        _ => None,
+    }
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -290,6 +325,7 @@ pub(in crate::frontend) enum MirStmt {
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -408,6 +444,37 @@ fn extract_effect(
                     };
                     *next_effect += 1;
                     return Ok(Some(effect));
+                }
+                if target == id && binary_binding(&MirPlace::Local(*target, *ty), rvalue) {
+                    let MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) = rvalue else {
+                        return Err(format!("internal: inconsistent MIR binary in block {block}"));
+                    };
+                    if result_ty != ty {
+                        return Err(format!("internal: inconsistent MIR binary in block {block}"));
+                    }
+                    *next_effect += 1;
+                    let (Some(operand_ty), Some(lhs), Some(rhs)) = (
+                        operand_scalar_type(lhs_op),
+                        operand_scalar_value(lhs_op),
+                        operand_scalar_value(rhs_op),
+                    ) else {
+                        // A temporary or non-scalar operand stays on the tree
+                        // emitter; the binding is still consumed.
+                        return Ok(None);
+                    };
+                    if operand_scalar_type(rhs_op) != Some(operand_ty) {
+                        return Err(format!("internal: inconsistent MIR binary in block {block}"));
+                    }
+                    return Ok(Some(MirStmt::Binary {
+                        id: *id,
+                        declare: matches!(stmt, Statement::Declare(..)),
+                        ty: *ty,
+                        lhs,
+                        op: op.clone(),
+                        rhs,
+                        line: *line,
+                        col: *col,
+                    }));
                 }
                 if let Expr::StrLit(expected, line, col) = expr {
                     let place = MirPlace::Local(*target, *ty);
@@ -668,7 +735,8 @@ impl BlockEmission {
                 }
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
                     || string_literal_binding(&binding.target, &binding.rvalue)
-                    || field_read_binding(&binding.target, &binding.rvalue) =>
+                    || field_read_binding(&binding.target, &binding.rvalue)
+                    || binary_binding(&binding.target, &binding.rvalue) =>
                 {
                     Some((&binding.target, &binding.rvalue))
                 }

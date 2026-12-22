@@ -10,6 +10,7 @@ mod stmt;
 use super::*;
 
 pub(super) use expr::emit_expr;
+pub(super) use expr_ops::binary_op_text;
 pub(super) use release::{drop_owned_temp, forfeit_member, null_moves, release_member, release_var};
 pub(super) use stmt::{emit_payload_binding, emit_print_text, emit_statements, emit_value_before_cleanup};
 

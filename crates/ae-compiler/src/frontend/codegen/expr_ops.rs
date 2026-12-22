@@ -145,67 +145,85 @@ pub(super) fn emit_binary_expr(
     let Expr::Binary(a, op, b, line, column, _) = expr else {
         unreachable!("emit_binary_expr is only called for its own expression variant")
     };
-        let l = emit_expr(a, out, next, false, ctx); let r = emit_expr(b, out, next, false, ctx);
-        // f64 arithmetic maps to the C operators: no overflow trapping, no
-        // fast-math, and division goes through a checked helper so `x / 0.0`
-        // is a reported failure instead of a silent infinity (ADR-37).
-        let floating_f64 = l.ty == Type::Float(FloatTy::F64);
-        let floating_f32 = l.ty == Type::Float(FloatTy::F32);
-        let floating = floating_f64 || floating_f32;
-        let suffix = match l.ty {
-            Type::Int(IntTy::I64) => String::new(),
-            Type::Int(width) => format!("_{}", width.name()),
-            _ => String::new(),
-        };
-        let text = match op {
-            Kind::EqEq => format!("{} == {}", l.text, r.text),
-            Kind::NotEq => format!("{} != {}", l.text, r.text),
-            Kind::Less => format!("{} < {}", l.text, r.text),
-            Kind::LessEq => format!("{} <= {}", l.text, r.text),
-            Kind::Greater => format!("{} > {}", l.text, r.text),
-            Kind::GreaterEq => format!("{} >= {}", l.text, r.text),
-            Kind::Plus if floating => format!("{} + {}", l.text, r.text),
-            Kind::Minus if floating => format!("{} - {}", l.text, r.text),
-            Kind::Star if floating => format!("{} * {}", l.text, r.text),
-            Kind::Slash if floating_f32 => format!("ae_f32_div({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Slash if floating_f64 => format!("ae_f64_div({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Plus => format!("ae_add{suffix}({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Minus => format!("ae_sub{suffix}({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Star => format!("ae_mul{suffix}({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Slash => format!("ae_div{suffix}({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Percent => format!("ae_mod{suffix}({}, {}, {line}, {column})", l.text, r.text),
-            Kind::Pipe => match l.ty {
-                Type::Int(width) if width != IntTy::I64 => format!("({})({} | {})", width.c_name(), l.text, r.text),
-                _ => format!("({} | {})", l.text, r.text),
-            },
-            Kind::Caret => match l.ty {
-                Type::Int(width) if width != IntTy::I64 => format!("({})({} ^ {})", width.c_name(), l.text, r.text),
-                _ => format!("({} ^ {})", l.text, r.text),
-            },
-            Kind::Amp => match l.ty {
-                Type::Int(width) if width != IntTy::I64 => format!("({})({} & {})", width.c_name(), l.text, r.text),
-                _ => format!("({} & {})", l.text, r.text),
-            },
-            Kind::Shl => match l.ty {
-                // A shift count at or past the width traps (spec/types.md);
-                // the masked inline form was x86-only wrapping semantics.
-                Type::Int(IntTy::I64) => format!("ae_shl({}, {}, {line}, {column})", l.text, r.text),
-                Type::Int(_) => format!("ae_shl{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                _ => unreachable!(),
-            },
-            Kind::Shr => match l.ty {
-                Type::Int(IntTy::I64) => format!("ae_shr({}, {}, {line}, {column})", l.text, r.text),
-                Type::Int(_) => format!("ae_shr{suffix}({}, {}, {line}, {column})", l.text, r.text),
-                _ => unreachable!(),
-            },
+    let l = emit_expr(a, out, next, false, ctx);
+    let r = emit_expr(b, out, next, false, ctx);
+    let text = binary_op_text(op, l.ty, &l.text, &r.text, *line, *column);
+    let ty = if is_comparison(op) { Type::Bool } else { l.ty };
+    Emitted { text, ty, owned: false, moves: Vec::new(), materialized: false }
+}
+
+fn is_comparison(op: &Kind) -> bool {
+    matches!(
+        op,
+        Kind::EqEq | Kind::NotEq | Kind::Less | Kind::LessEq | Kind::Greater | Kind::GreaterEq
+    )
+}
+
+// The C spelling of a scalar binary operation over already-rendered operand
+// text. Shared by the structured tree emitter and the MIR effect emitter so
+// checked-arithmetic helpers and trap positions stay identical.
+pub(in crate::frontend) fn binary_op_text(
+    op: &Kind,
+    l_ty: Type,
+    l_text: &str,
+    r_text: &str,
+    line: usize,
+    column: usize,
+) -> String {
+    // f64 arithmetic maps to the C operators: no overflow trapping, no
+    // fast-math, and division goes through a checked helper so `x / 0.0`
+    // is a reported failure instead of a silent infinity (ADR-37).
+    let floating_f64 = l_ty == Type::Float(FloatTy::F64);
+    let floating_f32 = l_ty == Type::Float(FloatTy::F32);
+    let floating = floating_f64 || floating_f32;
+    let suffix = match l_ty {
+        Type::Int(IntTy::I64) => String::new(),
+        Type::Int(width) => format!("_{}", width.name()),
+        _ => String::new(),
+    };
+    match op {
+        Kind::EqEq => format!("{l_text} == {r_text}"),
+        Kind::NotEq => format!("{l_text} != {r_text}"),
+        Kind::Less => format!("{l_text} < {r_text}"),
+        Kind::LessEq => format!("{l_text} <= {r_text}"),
+        Kind::Greater => format!("{l_text} > {r_text}"),
+        Kind::GreaterEq => format!("{l_text} >= {r_text}"),
+        Kind::Plus if floating => format!("{l_text} + {r_text}"),
+        Kind::Minus if floating => format!("{l_text} - {r_text}"),
+        Kind::Star if floating => format!("{l_text} * {r_text}"),
+        Kind::Slash if floating_f32 => format!("ae_f32_div({l_text}, {r_text}, {line}, {column})"),
+        Kind::Slash if floating_f64 => format!("ae_f64_div({l_text}, {r_text}, {line}, {column})"),
+        Kind::Plus => format!("ae_add{suffix}({l_text}, {r_text}, {line}, {column})"),
+        Kind::Minus => format!("ae_sub{suffix}({l_text}, {r_text}, {line}, {column})"),
+        Kind::Star => format!("ae_mul{suffix}({l_text}, {r_text}, {line}, {column})"),
+        Kind::Slash => format!("ae_div{suffix}({l_text}, {r_text}, {line}, {column})"),
+        Kind::Percent => format!("ae_mod{suffix}({l_text}, {r_text}, {line}, {column})"),
+        Kind::Pipe => match l_ty {
+            Type::Int(width) if width != IntTy::I64 => format!("({})({l_text} | {r_text})", width.c_name()),
+            _ => format!("({l_text} | {r_text})"),
+        },
+        Kind::Caret => match l_ty {
+            Type::Int(width) if width != IntTy::I64 => format!("({})({l_text} ^ {r_text})", width.c_name()),
+            _ => format!("({l_text} ^ {r_text})"),
+        },
+        Kind::Amp => match l_ty {
+            Type::Int(width) if width != IntTy::I64 => format!("({})({l_text} & {r_text})", width.c_name()),
+            _ => format!("({l_text} & {r_text})"),
+        },
+        Kind::Shl => match l_ty {
+            // A shift count at or past the width traps (spec/types.md);
+            // the masked inline form was x86-only wrapping semantics.
+            Type::Int(IntTy::I64) => format!("ae_shl({l_text}, {r_text}, {line}, {column})"),
+            Type::Int(_) => format!("ae_shl{suffix}({l_text}, {r_text}, {line}, {column})"),
             _ => unreachable!(),
-        };
-        let ty = if matches!(op, Kind::EqEq | Kind::NotEq | Kind::Less | Kind::LessEq | Kind::Greater | Kind::GreaterEq) {
-            Type::Bool
-        } else {
-            l.ty
-        };
-        Emitted { text, ty, owned: false, moves: Vec::new(), materialized: false }
+        },
+        Kind::Shr => match l_ty {
+            Type::Int(IntTy::I64) => format!("ae_shr({l_text}, {r_text}, {line}, {column})"),
+            Type::Int(_) => format!("ae_shr{suffix}({l_text}, {r_text}, {line}, {column})"),
+            _ => unreachable!(),
+        },
+        _ => unreachable!(),
+    }
 }
 
 pub(super) fn emit_string_concat_expr(
