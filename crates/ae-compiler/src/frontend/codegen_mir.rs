@@ -97,6 +97,19 @@ pub(super) fn emit_block_statements(
                     codegen::release_var(out, id, ty, ctx);
                 }
             }
+            MirStmt::PushScalar { id, elem_ty, value, line, col } => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let tmp = *next;
+                *next += 1;
+                let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                out.push_str(&format!("    {c_elem} t{tmp} = {};\n", mir_value_text(value)));
+                out.push_str(&format!("    ae_gvec_push(&v{id}, &t{tmp}, {line}, {col});\n"));
+            }
+            MirStmt::VecPop { id, elem_ty, line, col } => {
+                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+                let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };
+                out.push_str(&format!("    {callee}(&v{id}, {line}, {col});\n"));
+            }
             MirStmt::Assert { value, line, col } => {
                 let cond = match value {
                     AssertCond::Bool(b) => if *b { "true" } else { "false" }.to_owned(),

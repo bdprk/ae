@@ -179,6 +179,35 @@ fn string_literal_value(
     Some((Rc::clone(text), *tline, *tcol))
 }
 
+// A scalar operand of a vector push: the same literal/local forms as a
+// scalar binding, checked against the vector's element type.
+fn scalar_operand_value(operand: &MirOperand, elem_ty: Type) -> Option<MirValue> {
+    match (operand, elem_ty) {
+        (MirOperand::Int(n), Type::Int(IntTy::I64)) => Some(MirValue::Int(*n)),
+        (MirOperand::Bool(b), Type::Bool) => Some(MirValue::Bool(*b)),
+        (MirOperand::Char(c), Type::Char) => Some(MirValue::Char(*c)),
+        (MirOperand::Float(x), Type::Float(FloatTy::F64)) => Some(MirValue::Float(*x)),
+        (MirOperand::Place(MirPlace::Local(id, ty)), target)
+            if *ty == target && scalar_copy_type(target) => Some(MirValue::Local(*id, *ty)),
+        _ => None,
+    }
+}
+
+// The operand list of a vector `push`/`pop` intrinsic whose receiver is a
+// vector local. Both string and generic vectors lower to these two names.
+fn vector_intrinsic<'a>(rvalue: &'a MirRvalue, name: &str) -> Option<&'a [MirOperand]> {
+    let MirRvalue::Intrinsic(intrinsic, args, _) = rvalue else {
+        return None;
+    };
+    if *intrinsic != name {
+        return None;
+    }
+    match args.first() {
+        Some(MirOperand::Place(MirPlace::Local(_, Type::Vector(_)))) => Some(args.as_slice()),
+        _ => None,
+    }
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -210,6 +239,8 @@ pub(in crate::frontend) enum MirStmt {
     DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },
     AssignStr { id: usize, text: Rc<str>, line: usize, col: usize, release_old: bool },
     Assert { value: AssertCond, line: usize, col: usize },
+    PushScalar { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
+    VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -306,6 +337,64 @@ fn extract_effect(
             }
             return Ok(None);
         }
+        // Every string/generic vector push and pop has one `push`/`pop`
+        // binding in order. A scalar push emits from MIR; the string push and
+        // non-scalar pushes keep the tree emitter and only consume the binding.
+        Statement::StrVecPush(..) => {
+            let Some((_, rvalue)) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            if vector_intrinsic(rvalue, "push").is_none() {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            }
+            *next_effect += 1;
+            return Ok(None);
+        }
+        Statement::GVecPush(id, _, elem_ty, line, col) => {
+            let Some((_, rvalue)) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            let Some(args) = vector_intrinsic(rvalue, "push") else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            let [MirOperand::Place(MirPlace::Local(vid, _)), value] = args else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            if vid != id {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            }
+            *next_effect += 1;
+            let Some(value) = scalar_operand_value(value, *elem_ty) else {
+                return Ok(None);
+            };
+            return Ok(Some(MirStmt::PushScalar { id: *id, elem_ty: *elem_ty, value, line: *line, col: *col }));
+        }
+        Statement::StrVecPop(id, line, col) => {
+            let Some((_, rvalue)) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            };
+            let Some([MirOperand::Place(MirPlace::Local(vid, _))]) = vector_intrinsic(rvalue, "pop") else {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            };
+            if vid != id {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            }
+            *next_effect += 1;
+            return Ok(Some(MirStmt::VecPop { id: *id, elem_ty: Type::String, line: *line, col: *col }));
+        }
+        Statement::GVecPop(id, elem_ty, line, col) => {
+            let Some((_, rvalue)) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            };
+            let Some([MirOperand::Place(MirPlace::Local(vid, _))]) = vector_intrinsic(rvalue, "pop") else {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            };
+            if vid != id {
+                return Err(format!("internal: inconsistent MIR pop in block {block}"));
+            }
+            *next_effect += 1;
+            return Ok(Some(MirStmt::VecPop { id: *id, elem_ty: *elem_ty, line: *line, col: *col }));
+        }
         // Every `Assert` has exactly one `assert` binding in order. A folded
         // literal or a bool local emits the check from MIR; an unfolded
         // expression keeps the tree emitter (the binding is still consumed so
@@ -396,6 +485,11 @@ impl BlockEmission {
             .iter()
             .filter_map(|binding| match &binding.rvalue {
                 MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens" | "assert", ..) => {
+                    Some((&binding.target, &binding.rvalue))
+                }
+                _ if vector_intrinsic(&binding.rvalue, "push").is_some()
+                    || vector_intrinsic(&binding.rvalue, "pop").is_some() =>
+                {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
