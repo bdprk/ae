@@ -21,5 +21,12 @@ fn main() {
     print(!contains(clean, "sk_live_zzz"));
     print(!contains(clean, "Bearer tok"));
     print(contains(clean, "[REDACTED]"));
+    let env_dump = "PATH=/usr/bin\nAE_API_KEY=keyvalue1\nGITHUB_TOKEN=tokvalue2\ndb_password=pwvalue3\nAE_MODEL=group/ds\n";
+    let masked = agent_redact_env_assignments(env_dump);
+    print(!contains(masked, "keyvalue1"));
+    print(contains(masked, "GITHUB_TOKEN=[REDACTED]"));
+    print(!contains(masked, "tokvalue2"));
+    print(!contains(masked, "pwvalue3"));
+    print(contains(masked, "AE_MODEL=group/ds") && contains(masked, "PATH=/usr/bin"));
     print("AGENT_HOOKS_UTF8_OK");
 }

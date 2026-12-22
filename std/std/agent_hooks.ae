@@ -3,6 +3,7 @@
 // before tool outputs enter LLM context or session transcripts.
 
 use "../core/utf8.ae";
+use "./str_case.ae";
 
 fn is_token_char(b: i64) -> bool {
     if b >= 48 && b <= 57 { return true; }
@@ -76,4 +77,48 @@ pub fn agent_clip_output(text: &string, max_bytes: i64) -> string {
         cut = cut - 1;
     }
     return slice(text, 0, cut) + "\n...[truncated]";
+}
+
+fn env_name_is_sensitive(name: &string) -> bool {
+    let upper = to_ascii_upper(name);
+    if contains(upper, "KEY") { return true; }
+    if contains(upper, "TOKEN") { return true; }
+    if contains(upper, "SECRET") { return true; }
+    if contains(upper, "PASSWORD") { return true; }
+    if contains(upper, "PASSWD") { return true; }
+    if contains(upper, "CREDENTIAL") { return true; }
+    if contains(upper, "AUTHORIZATION") { return true; }
+    return false;
+}
+
+/// Mask the value of every `NAME=value` line whose name looks like a secret
+/// (`KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, ...) so an environment
+/// dump in tool output cannot leak credentials into an LLM context or the
+/// session transcript.
+#[stable]
+pub fn agent_redact_env_assignments(text: &string) -> string {
+    let rows = split(text, "\n");
+    var out = "";
+    var i = 0;
+    while i < len(rows) {
+        if i > 0 { out += "\n"; }
+        let line = to_string(rows[i]);
+        var eq: i64 = -1;
+        match find(line, "=") {
+            IntResult::Ok(pos) => { eq = pos; }
+            IntResult::Err(_) => {}
+        }
+        var masked = false;
+        if eq > 0 && eq + 1 < len(line) {
+            let name = slice(line, 0, eq);
+            masked = env_name_is_sensitive(name);
+        }
+        if masked {
+            out += slice(line, 0, eq + 1) + "[REDACTED]";
+        } else {
+            out += line;
+        }
+        i = i + 1;
+    }
+    return out;
 }
