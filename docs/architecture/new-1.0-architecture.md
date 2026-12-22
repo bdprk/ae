@@ -329,6 +329,12 @@ snapshot and the store through `FieldStoreExpr`. FieldStore fallbacks 6,785 ->
 2,932; total fallback 87,644 -> 83,791. The 111 compiler unit tests pass and
 the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 32b (structure).** `lower/emission_tests/chains.rs` crossed 750 lines
+with the new field-store tests; the field/aggregate store tests moved to
+`lower/emission_tests/stores.rs` (693 lines) so the test tree stays under the
+ceiling. Behavior unchanged; 111 unit tests pass and `arch_lint --check` is
+PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
