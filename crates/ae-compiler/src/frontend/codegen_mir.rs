@@ -14,7 +14,7 @@
 use super::*;
 use std::collections::HashMap;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, CallCallee, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
+use super::mir::{AssertCond, BlockEmission, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -135,6 +135,31 @@ fn emit_length(
     let temp = *next;
     *next += 1;
     out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+}
+
+// Render aggregate initializer fields in source order. A string literal field
+// materialises its own `ae_string` temporary, matching the tree emitter;
+// a unit slot writes `0`.
+fn aggregate_fields_text(
+    fields: &[FieldValue],
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+) -> Vec<String> {
+    let mut parts = Vec::with_capacity(fields.len());
+    for field in fields {
+        match field {
+            FieldValue::Unit => parts.push("0".to_owned()),
+            FieldValue::Value(value) => parts.push(mir_value_text(value, temps)),
+            FieldValue::Str(text, line, col) => {
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = ae_str_from(\"{text}\", {line}, {col});\n"));
+                parts.push(format!("t{temp}"));
+            }
+        }
+    }
+    parts
 }
 
 // Emit one effect. Chain steps register their C temporary under the MIR temp
@@ -318,6 +343,41 @@ fn emit_effect(
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::StructLit { id, declare, release_old, ty, sid, fields } => {
+            let parts = aggregate_fields_text(fields, out, next, temps);
+            let init = if parts.is_empty() { "0".to_owned() } else { parts.join(", ") };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {{ {init} }};\n", ty.c_temp(ctx)));
+            out.push_str(&format!("    AE_T{sid}_ACTIVATE(t{temp});\n"));
+            if !declare && *release_old {
+                codegen::release_var(out, *id, *ty, ctx);
+            }
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::EnumLit { id, declare, release_old, ty, eid, vidx, fields } => {
+            let parts = aggregate_fields_text(fields, out, next, temps);
+            let payload = if parts.is_empty() {
+                "{ 0 }".to_owned()
+            } else {
+                format!("{{ .v{vidx} = {{ {} }} }}", parts.join(", "))
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {{ AE_E{eid}_{vidx}, {payload} }};\n", ty.c_temp(ctx)));
+            if !declare && *release_old {
+                codegen::release_var(out, *id, *ty, ctx);
+            }
             if *declare {
                 out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
             } else {

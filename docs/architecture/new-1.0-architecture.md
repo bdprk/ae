@@ -311,6 +311,16 @@ ceiling, so `mir/emission.rs` became `mir/emission/{mod,values,readers,chains,ex
 to 732 lines. Behavior is unchanged (same fallback counts), the 109 compiler
 unit tests pass and `arch_lint --check` is PASS again with zero ratcheted files.
 
+**Wave 31 (F4, B1).** Struct and enum literals (`S { x: 1, name: "..." }`,
+`E::A(7)`, unit variants) emit from the validated MIR `Aggregate` /
+`AdtAggregate` rvalues when every field is a unit slot, a scalar literal or
+local, or a string literal (which materialises its own `ae_string` temp in
+source order). Declares emit the `AE_T*_ACTIVATE` step, overwrites release the
+old value first. StructLit fallbacks 4,063 -> 3,204 and EnumLit 4,200 -> 0
+visible in the top list; total fallback 91,619 -> 87,644. The 110 compiler
+unit tests, the 427-test execution suite and the 807-program MIR/tree parity
+run are green, and `arch_lint --check` passes.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

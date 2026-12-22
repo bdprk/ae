@@ -52,6 +52,15 @@ pub(in crate::frontend) enum TempExpr {
 
 /// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an
 /// extern C name) or a closure value held in a local.
+/// One aggregate initializer field: a unit slot (written as `0`), a scalar
+/// literal/local, or a string literal that materialises its own temp.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum FieldValue {
+    Unit,
+    Value(MirValue),
+    Str(Rc<str>, usize, usize),
+}
+
 #[derive(Debug, PartialEq)]
 pub(in crate::frontend) enum CallCallee {
     Function(usize),
@@ -87,6 +96,16 @@ pub(in crate::frontend) enum MirStmt {
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
+    EnumLit {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        ty: Type,
+        eid: usize,
+        vidx: usize,
+        fields: Vec<FieldValue>,
+    },
     Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
     Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },

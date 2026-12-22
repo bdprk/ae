@@ -204,3 +204,19 @@ pub(super) fn len_base_supported(ty: Type) -> bool {
 pub(super) fn len_base_probes(ty: Type) -> bool {
     matches!(ty, Type::String | Type::Vector(_) | Type::MapOf(_) | Type::VectorRef(_))
 }
+
+// One initializer field of a struct or enum literal whose value can be
+// written without moving an owned local: a unit slot, a scalar literal or
+// local, or a string literal (materialised into its own temporary).
+pub(super) fn aggregate_field(rvalue: &MirRvalue) -> Option<FieldValue> {
+    match rvalue {
+        MirRvalue::Use(MirOperand::Unit) => Some(FieldValue::Unit),
+        MirRvalue::Use(MirOperand::Str(text, line, col)) => Some(FieldValue::Str(Rc::clone(text), *line, *col)),
+        MirRvalue::Use(operand) => operand_scalar_value(operand).map(FieldValue::Value),
+        _ => None,
+    }
+}
+
+pub(super) fn aggregate_fields(fields: &[MirRvalue]) -> Option<Vec<FieldValue>> {
+    fields.iter().map(aggregate_field).collect()
+}
