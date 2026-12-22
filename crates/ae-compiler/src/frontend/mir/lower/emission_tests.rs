@@ -286,8 +286,8 @@ fn non_scalar_declare_and_release_assign_stay_on_the_fallback() {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Declare(1, Expr::Call(9, vec![], Type::Int(IntTy::I64))),
-        Statement::Declare(2, Expr::StrLit("s".into(), 1, 1)),
-        Statement::Assign(2, Expr::StrLit("t".into(), 1, 1), true),
+        Statement::Declare(2, Expr::Variable(1, Type::String, 1, 1)),
+        Statement::Assign(2, Expr::Variable(1, Type::String, 1, 1), true),
         Statement::Declare(3, Expr::Binary(
             Box::new(Expr::Number(1)),
             Kind::Plus,
@@ -314,4 +314,65 @@ fn mismatched_scalar_binding_target_is_rejected_before_removal() {
     block.bindings.pop();
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 8);
+}
+
+fn string_literal_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::StrLit("a\\nb".into(), 2, 13)),
+        Statement::Declare(2, Expr::StrLit("x".into(), 3, 9)),
+        Statement::Assign(2, Expr::StrLit("y".into(), 4, 9), true),
+        Statement::Frees(vec![]),
+        Statement::Assign(1, Expr::StrLit("z".into(), 5, 9), false),
+    ], &mut lowering)
+}
+
+#[test]
+fn string_literal_declare_and_assign_emit_from_validated_mir() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = string_literal_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::DeclareStr { id: 1, text: Rc::from("a\\nb"), line: 2, col: 13 }),
+        (0, MirStmt::DeclareStr { id: 2, text: Rc::from("x"), line: 3, col: 9 }),
+        (0, MirStmt::AssignStr { id: 2, text: Rc::from("y"), line: 4, col: 9, release_old: true }),
+        (0, MirStmt::Releases(vec![])),
+        (0, MirStmt::AssignStr { id: 1, text: Rc::from("z"), line: 5, col: 9, release_old: false }),
+    ]);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn malformed_string_literal_binding_is_rejected_before_removal() {
+    for mutate in 0..4 {
+        let mut block = string_literal_block();
+        match mutate {
+            0 => {
+                let MirRvalue::Use(MirOperand::Str(text, _, _)) = &mut block.bindings[0].rvalue else { panic!() };
+                *text = Rc::from("changed");
+            }
+            1 => {
+                let MirRvalue::Use(MirOperand::Str(_, line, _)) = &mut block.bindings[0].rvalue else { panic!() };
+                *line = 9;
+            }
+            2 => block.bindings[0].target = MirPlace::Local(9, Type::String),
+            _ => block.bindings[0].target = MirPlace::Local(1, Type::StrView),
+        }
+        assert!(BlockEmission::prepare(&mut block).is_err());
+        assert_eq!(block.statements.len(), 5);
+    }
+    let mut block = string_literal_block();
+    block.bindings.remove(1);
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 5);
 }

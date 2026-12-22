@@ -66,9 +66,42 @@ fn statement_kind(stmt: &Statement) -> &'static str {
     }
 }
 
+// Coarse source shape of a value-producing statement, so the fallback report
+// says which construct still needs a MIR effect.
+fn expr_kind(expr: &Expr) -> &'static str {
+    match expr {
+        Expr::Number(_) => "Number",
+        Expr::FloatLit(_) => "FloatLit",
+        Expr::BoolLit(_) => "BoolLit",
+        Expr::CharLit(_) => "CharLit",
+        Expr::StrLit(..) => "StrLit",
+        Expr::Variable(..) => "Variable",
+        Expr::Binary(..) => "Binary",
+        Expr::Call(..) => "Call",
+        Expr::FnCall(..) => "FnCall",
+        Expr::Field(..) => "Field",
+        Expr::StructLit(..) => "StructLit",
+        Expr::EnumLit(..) => "EnumLit",
+        Expr::VecLit(..) => "VecLit",
+        Expr::Index(..) => "Index",
+        Expr::VecIndex(..) => "VecIndex",
+        _ => "Other",
+    }
+}
+
 fn report_fallback(stmt: &Statement) {
-    if std::env::var_os("AE_MIR_FALLBACK_REPORT").is_some() {
+    if std::env::var_os("AE_MIR_FALLBACK_REPORT").is_none() {
+        return;
+    }
+    let detail = match stmt {
+        Statement::Declare(_, expr) | Statement::Assign(_, expr, _) => expr_kind(expr),
+        Statement::Print(Printed::Expr(expr)) => expr_kind(expr),
+        _ => "",
+    };
+    if detail.is_empty() {
         eprintln!("MIR_FALLBACK {}", statement_kind(stmt));
+    } else {
+        eprintln!("MIR_FALLBACK {}:{}", statement_kind(stmt), detail);
     }
 }
 
@@ -117,6 +150,35 @@ fn scalar_shaped_expr(expr: &Expr) -> bool {
     }
 }
 
+// A string literal binding is the MIR face of `let s = "..."` and
+// `s = "..."`: the target is a string local and the rvalue is the same
+// literal with its source location.
+fn string_literal_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
+    matches!(
+        (target, rvalue),
+        (MirPlace::Local(_, Type::String), MirRvalue::Use(MirOperand::Str(..)))
+    )
+}
+
+fn string_literal_value(
+    id: usize,
+    expected: &str,
+    line: usize,
+    col: usize,
+    target: &MirPlace,
+    rvalue: &MirRvalue,
+) -> Option<(Rc<str>, usize, usize)> {
+    let (MirPlace::Local(place_id, Type::String), MirRvalue::Use(MirOperand::Str(text, tline, tcol))) =
+        (target, rvalue)
+    else {
+        return None;
+    };
+    if *place_id != id || text.as_ref() != expected || *tline != line || *tcol != col {
+        return None;
+    }
+    Some((Rc::clone(text), *tline, *tcol))
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -138,6 +200,8 @@ pub(in crate::frontend) enum MirStmt {
     PrintText(Rc<str>),
     Declare { id: usize, ty: Type, value: MirValue },
     Assign { id: usize, value: MirValue },
+    DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },
+    AssignStr { id: usize, text: Rc<str>, line: usize, col: usize, release_old: bool },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -192,31 +256,47 @@ fn extract_effect(
                 _ => return Err(mismatch()),
             }
         }
-        // `let x = <scalar>` / `x = <scalar>`: the binding carries the value
-        // the validated MIR holds, including a constant the optimizer
-        // propagated past the source expression. A source-shaped scalar
-        // statement with no matching binding is an internal inconsistency.
-        Statement::Declare(id, expr) | Statement::Assign(id, expr, false) => {
-            let mut converted = None;
-            if let Some((MirPlace::Local(target, ty), rvalue)) = effects.get(*next_effect) {
+        // `let x = <scalar or string literal>` / `x = <...>`: the binding
+        // carries the value the validated MIR holds, including a constant the
+        // optimizer propagated past the source expression. A literal-shaped
+        // source statement with no matching binding is an internal
+        // inconsistency, not a fallback.
+        Statement::Declare(id, expr) | Statement::Assign(id, expr, _) => {
+            let release_old = matches!(stmt, Statement::Assign(_, _, true));
+            let next = effects.get(*next_effect).copied();
+            if let Some((MirPlace::Local(target, ty), rvalue)) = next {
                 if target == id && scalar_local_binding(&MirPlace::Local(*target, *ty), rvalue) {
                     let Some(value) = scalar_local_value(*ty, rvalue) else {
                         return Err(format!("internal: inconsistent MIR scalar binding in block {block}"));
                     };
-                    converted = Some(if matches!(stmt, Statement::Declare(..)) {
+                    let effect = if matches!(stmt, Statement::Declare(..)) {
                         MirStmt::Declare { id: *id, ty: *ty, value }
                     } else {
                         MirStmt::Assign { id: *id, value }
-                    });
+                    };
+                    *next_effect += 1;
+                    return Ok(Some(effect));
+                }
+                if let Expr::StrLit(expected, line, col) = expr {
+                    let place = MirPlace::Local(*target, *ty);
+                    let Some((text, tline, tcol)) =
+                        string_literal_value(*id, expected, *line, *col, &place, rvalue)
+                    else {
+                        return Err(format!("internal: inconsistent MIR string binding in block {block}"));
+                    };
+                    let effect = if matches!(stmt, Statement::Declare(..)) {
+                        MirStmt::DeclareStr { id: *id, text, line: tline, col: tcol }
+                    } else {
+                        MirStmt::AssignStr { id: *id, text, line: tline, col: tcol, release_old }
+                    };
+                    *next_effect += 1;
+                    return Ok(Some(effect));
                 }
             }
-            match converted {
-                Some(effect) => effect,
-                None if scalar_shaped_expr(expr) => {
-                    return Err(format!("internal: inconsistent MIR scalar binding in block {block}"));
-                }
-                None => return Ok(None),
+            if scalar_shaped_expr(expr) || matches!(expr, Expr::StrLit(..)) {
+                return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
+            return Ok(None);
         }
         Statement::Frees(expected) => {
             let mismatch = || format!("internal: inconsistent MIR releases in block {block}");
@@ -291,7 +371,9 @@ impl BlockEmission {
                 MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens", ..) => {
                     Some((&binding.target, &binding.rvalue))
                 }
-                _ if scalar_local_binding(&binding.target, &binding.rvalue) => {
+                _ if scalar_local_binding(&binding.target, &binding.rvalue)
+                    || string_literal_binding(&binding.target, &binding.rvalue) =>
+                {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ => None,
