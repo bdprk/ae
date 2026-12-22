@@ -423,6 +423,17 @@ emitter byte for byte. Declare:Call fallbacks 17,447 -> 17,394; total fallback
 61,163 -> 61,099. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 43 (F4, B1).** String concatenation over a borrowed string field
+(`p.name + "!"`, `"@" + p.name`, `q.name = q.name + "z"`) emits from validated
+MIR. A string field read lowers to a chain step that aliases the owner's
+lvalue (no C statement), and the concatenation copies it through
+`ae_str_copy_view(AE_VIEW(member))`; `StrOperand::TempView` lets a
+concatenation consume that alias, and the chain's final effect can now be a
+`StrConcat`. Assign:Binary fallbacks 4,122 -> 4,121 and Declare:Binary
+4,624 -> 3,993; total fallback 61,099 -> 60,467. The 118 compiler unit tests
+pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

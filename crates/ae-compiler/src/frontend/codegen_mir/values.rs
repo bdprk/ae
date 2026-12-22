@@ -251,6 +251,12 @@ pub(super) fn emit_temp_expr(
                 mir_value_text(index, temps)
             )
         }
+        // A string field read used as a concatenation operand: the alias is
+        // the owner's field lvalue and writes no C statement, so the
+        // concatenation copies it inline with the tree emitter's shape.
+        TempExpr::FieldViewAlias { root, base_ty, path } => {
+            return field_read_member(*root, path, *base_ty);
+        }
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")

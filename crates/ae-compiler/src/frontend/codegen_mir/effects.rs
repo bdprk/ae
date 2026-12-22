@@ -177,11 +177,30 @@ pub(super) fn emit_effect(
             let result = *next;
             *next += 1;
             let mut owned_moved: Vec<usize> = Vec::new();
-            let mut operand_text = |operand: &StrOperand, out: &mut String, next: &mut usize| -> String {
+            let mut operand_text = |operand: &StrOperand,
+                                   out: &mut String,
+                                   next: &mut usize,
+                                   temps: &HashMap<usize, String>|
+             -> String {
                 match operand {
                     StrOperand::Lit(text) => format!("\"{text}\""),
                     StrOperand::View(slot) => {
                         format!("ae_str_copy_view(AE_VIEW(v{slot}), {line}, {col})")
+                    }
+                    // A string field is borrowed: copy the owner's bytes into
+                    // the concatenation instead of moving them.
+                    StrOperand::FieldView { root, base_ty, path } => {
+                        let member = field_read_member(*root, path, *base_ty);
+                        format!("ae_str_copy_view(AE_VIEW({member}), {line}, {col})")
+                    }
+                    // An operand read from an earlier chain step that aliased a
+                    // borrowed string (a field view): copy the alias inline.
+                    StrOperand::TempView(id) => {
+                        let alias = temps
+                            .get(id)
+                            .cloned()
+                            .expect("a field-view alias step must be emitted before the concatenation");
+                        format!("ae_str_copy_view(AE_VIEW({alias}), {line}, {col})")
                     }
                     StrOperand::Owned { id: slot, probe_line, probe_col } => {
                         out.push_str(&format!(
@@ -197,16 +216,16 @@ pub(super) fn emit_effect(
             };
             let cat = match (lhs, rhs) {
                 (StrOperand::Lit(left), right) => {
-                    let right_text = operand_text(right, out, next);
+                    let right_text = operand_text(right, out, next, temps);
                     format!("ae_str_cat_lit_left(\"{left}\", {right_text}, {line}, {col})")
                 }
                 (left, StrOperand::Lit(right)) => {
-                    let left_text = operand_text(left, out, next);
+                    let left_text = operand_text(left, out, next, temps);
                     format!("ae_str_cat_lit_right({left_text}, \"{right}\", {line}, {col})")
                 }
                 (left, right) => {
-                    let left_text = operand_text(left, out, next);
-                    let right_text = operand_text(right, out, next);
+                    let left_text = operand_text(left, out, next, temps);
+                    let right_text = operand_text(right, out, next, temps);
                     format!("ae_str_cat({left_text}, {right_text}, {line}, {col})")
                 }
             };

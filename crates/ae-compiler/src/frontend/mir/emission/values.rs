@@ -286,6 +286,13 @@ pub(super) fn str_concat_operand(expr: &Expr, operand: &MirOperand) -> Option<St
             probe_line: *probe_line,
             probe_col: *probe_col,
         }),
+        (Expr::Field(..), MirOperand::Place(place @ MirPlace::Field(..))) => {
+            let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+            if leaf_ty != Type::String {
+                return None;
+            }
+            Some(StrOperand::FieldView { root, base_ty, path })
+        }
         _ => None,
     }
 }
