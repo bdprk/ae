@@ -257,6 +257,35 @@ pub(super) fn emit_temp_expr(
         TempExpr::FieldViewAlias { root, base_ty, path } => {
             return field_read_member(*root, path, *base_ty);
         }
+        // A struct literal built as a value (`take(O { n: 1 })`): each string
+        // literal field materialises its own temporary, then the aggregate is
+        // written and activated, exactly like the tree emitter's inline form.
+        TempExpr::Aggregate { ty, sid, fields } => {
+            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let init = if parts.is_empty() { "0".to_owned() } else { parts.join(", ") };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {{ {init} }};\n", ty.c_temp(ctx)));
+            out.push_str(&format!("    AE_T{sid}_ACTIVATE(t{temp});\n"));
+            format!("t{temp}")
+        }
+        // An enum literal built as a value (`take(E::A)`): the tag and payload
+        // go straight into a temporary; an enum has no activation preamble.
+        TempExpr::Variant { ty, eid, vidx, fields } => {
+            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let payload = if parts.is_empty() {
+                "{ 0 }".to_owned()
+            } else {
+                format!("{{ .v{vidx} = {{ {} }} }}", parts.join(", "))
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    {}t{temp} = {{ AE_E{eid}_{vidx}, {payload} }};\n",
+                ty.c_temp(ctx)
+            ));
+            format!("t{temp}")
+        }
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")

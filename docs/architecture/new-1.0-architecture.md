@@ -460,6 +460,15 @@ is exactly the tree emitter's shape for that operand. Total fallback
 59,645 -> 59,364. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 47 (F4, B1).** A struct or enum literal built as a value and handed
+straight to a call (`take(O { s: "hi" })`, `take(E::A)`, `take(E::B(9))`)
+emits from validated MIR. The chain gained `Aggregate` and `Variant` steps
+that write the initializer into a C temporary and (structs only) run the
+layout activation, matching the tree emitter's inline aggregate form. Total
+fallback 59,364 -> 58,990 (Declare:Call 17,156 -> 16,951, Assert 1,382 ->
+1,233). The 118 compiler unit tests pass, the 807-program MIR/tree parity run
+has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -248,6 +248,20 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
                 col: span.col,
             })
         }
+        // A struct literal built as a value (`take(O { n: 1 })`): the tree
+        // emitter writes the aggregate into a temporary after materialising
+        // each string literal field, then activates the layout. Fields that
+        // would move an owned local carry forfeits whose position differs, so
+        // those shapes keep the tree emitter (`aggregate_fields` never returns
+        // a moved field).
+        MirRvalue::Aggregate(sid, fields) if ty == Type::Struct(*sid) => {
+            let fields = aggregate_fields(fields)?;
+            Some(TempExpr::Aggregate { ty, sid: *sid, fields })
+        }
+        MirRvalue::AdtAggregate(_, eid, vidx, fields) if matches!(ty, Type::Enum(_, e) if e == *eid) => {
+            let fields = aggregate_fields(fields)?;
+            Some(TempExpr::Variant { ty, eid: *eid, vidx: *vidx, fields })
+        }
         _ => None,
     }
 }
