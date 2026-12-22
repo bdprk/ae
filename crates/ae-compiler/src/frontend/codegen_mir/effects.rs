@@ -171,12 +171,16 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
-        MirStmt::Call { id, declare, ty, callee, args } => {
+        MirStmt::Call { id, declare, ty, callee, args, view_releases } => {
             let name = mir_call_name(callee, ctx);
             let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            for src in view_releases {
+                let buffer = temps.get(src).cloned().expect("an owned view temporary must be emitted before its release");
+                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+            }
             codegen::null_moves(out, &forfeits, ctx);
             if *declare {
                 out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));

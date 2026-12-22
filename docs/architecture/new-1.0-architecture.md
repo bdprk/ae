@@ -571,6 +571,16 @@ step temporaries is a no-op now. Total fallback 47,478 -> 47,283 (`StrVecPush`
 1,126 -> 932). The 118 compiler unit tests pass, the 807-program MIR/tree parity
 run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 59 (F4, B1).** A call argument that is a `&string` view of a computed
+value now emits from validated MIR. A `string_view` step over a field alias is a
+`StringViewAlias` (borrowed member lvalue, no probe); over an owned temporary (a
+call result, a slice) it is a `StringViewOwned` whose buffer the call releases
+after the call (`view_releases`, mirroring the tree emitter's `view_temps`). The
+argument classifier and the call builders compute the release list from the
+statement's own bindings. `Declare:Call` 14,152 -> 13,439; total fallback
+47,283 -> 46,530. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
