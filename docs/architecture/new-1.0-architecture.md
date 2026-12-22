@@ -416,6 +416,13 @@ second snapshot for the store, `ae_str_release(&member)`, the store, then
 pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 42 (F4, B1).** A by-value string literal argument (`take("lit")`,
+`pair("a", "b")`) now emits from validated MIR: `CallArg::Str` materialises the
+`ae_string` buffer in argument order and the callee owns it, matching the tree
+emitter byte for byte. Declare:Call fallbacks 17,447 -> 17,394; total fallback
+61,163 -> 61,099. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

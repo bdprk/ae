@@ -273,9 +273,15 @@ fn scalar_call_with_simple_args_emits_from_validated_mir_and_matches_tree_c() {
             callee: CallCallee::Closure(4),
             args: vec![CallArg::Value(MirValue::Int(1))],
         }),
+        (0, MirStmt::Call {
+            id: 5,
+            declare: true,
+            ty: Type::Int(IntTy::I64),
+            callee: CallCallee::Function(0),
+            args: vec![CallArg::Str(Rc::from("a"), 4, 9)],
+        }),
     ]);
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::Declare(5, Expr::Call(..))));
+    assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 6;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
@@ -283,11 +289,11 @@ fn scalar_call_with_simple_args_emits_from_validated_mir_and_matches_tree_c() {
 }
 
 #[test]
-fn call_with_string_argument_stays_on_the_fallback() {
+fn string_literal_call_argument_emits_from_validated_mir() {
     let mut block = call_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert_eq!(plan.effects.len(), 2);
-    assert_eq!(block.statements.len(), 1);
+    assert_eq!(plan.effects.len(), 3);
+    assert!(block.statements.is_empty());
 }
 
 fn slice_block() -> MirBlock {

@@ -272,10 +272,10 @@ fn non_scalar_declare_and_release_assign_stay_on_the_fallback() {
         Statement::Assign(2, Expr::Variable(1, Type::String, 1, 1), true),
     ], &mut lowering);
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    // The string-variable moves and the string-argument call stay on the tree
-    // emitter; nothing here converts to a scalar effect.
-    assert!(plan.effects.is_empty());
-    assert_eq!(block.statements.len(), 3);
+    // The string-literal call converts; the two string-variable moves stay on
+    // the tree emitter.
+    assert_eq!(plan.effects.len(), 1);
+    assert_eq!(block.statements.len(), 2);
 }
 
 #[test]

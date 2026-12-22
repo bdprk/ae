@@ -76,6 +76,9 @@ pub(in crate::frontend) enum CallArg {
     // probe their moved sentinel at the variable occurrence, then the
     // snapshot temporary becomes the argument and the slot is forfeited.
     MovedOwned { id: usize, ty: Type, probe_line: usize, probe_col: usize },
+    // A string literal argument: materialise its owned buffer as the
+    // argument (the callee owns and releases it).
+    Str(Rc<str>, usize, usize),
 }
 
 /// One string-concatenation operand: a literal, a borrowed string view
