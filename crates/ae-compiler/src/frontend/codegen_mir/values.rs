@@ -151,6 +151,12 @@ pub(super) fn call_arguments_text(
                 if *take_address { format!("&v{slot}") } else { format!("v{slot}") }
             }
             CallArg::FnPtr(id) => ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}")),
+            CallArg::Str(text, line, col) => {
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = ae_str_from(\"{text}\", {line}, {col});\n"));
+                format!("t{temp}")
+            }
             CallArg::MovedString { id, probe_line, probe_col } => {
                 out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
                 let temp = *next;
