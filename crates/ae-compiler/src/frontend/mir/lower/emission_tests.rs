@@ -15,9 +15,13 @@ fn lowered(terminator: CfgTerminator) -> MirBlock {
 }
 
 fn lower(terminator: CfgTerminator, statements: Vec<Statement>, lowering: &mut MirLowering<'_>) -> MirBlock {
-    let mut bindings = vec![];
-    for stmt in &statements {
+    let mut bindings: Vec<MirBinding> = vec![];
+    for (index, stmt) in statements.iter().enumerate() {
+        let start = bindings.len();
         lower_statement(stmt, &mut bindings, lowering);
+        for binding in &mut bindings[start..] {
+            binding.owner = index;
+        }
     }
     MirBlock { id: 0, statements, bindings, terminator }
 }

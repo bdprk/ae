@@ -210,8 +210,15 @@ fn merge_linear_blocks(blocks: &mut Vec<MirBlock>) -> bool {
         let tail = blocks.remove(tail_index);
         let head_index = blocks.iter().position(|block| block.id == head_id).expect("fusing block present");
         let head = &mut blocks[head_index];
+        let statement_offset = head.statements.len();
         head.statements.extend(tail.statements);
-        head.bindings.extend(tail.bindings);
+        // The tail's bindings keep pointing at their own statements after the
+        // statement list is concatenated.
+        let mut tail_bindings = tail.bindings;
+        for binding in &mut tail_bindings {
+            binding.owner += statement_offset;
+        }
+        head.bindings.extend(tail_bindings);
         head.terminator = tail.terminator;
         merged_any = true;
     }

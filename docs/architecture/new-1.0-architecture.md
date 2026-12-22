@@ -231,6 +231,17 @@ binding and keep the tree emitter. Declare:Call fallbacks 32,771 -> 27,578;
 total fallback 108,661 -> 103,207. The 103 compiler unit tests pass and the
 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 21 (F4, B1).** Every `MirBinding` records the index of the statement
+that lowered it (`owner`). Lowering assigns it per statement, linear-block
+fusion offsets the fused tail's owners, and drop elaboration remaps them when
+an emptied `Frees` statement disappears. `BlockEmission::prepare` now groups
+bindings per owner instead of matching statements against one filtered effect
+stream, so a statement only ever sees its own bindings (no consumption hacks,
+no silent misalignment). Behavior is unchanged: 103 compiler unit tests pass,
+the 807-program MIR/tree parity run has zero mismatches and the fallback count
+stays at 103,207. This unlocks converting statements that lower intermediate
+temporaries first (slices, `len`, `neg`, `bytes`, ...).
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
