@@ -332,7 +332,10 @@ pub(super) fn chain_effect(
         // earlier chain step) and/or a literal: the tree emitter copies the
         // field inline and fuses the literal with `ae_str_cat_lit_*`.
         MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) if *result_ty == Type::String => {
-            let (Some(lhs), Some(rhs)) = (chain_str_operand(lhs_op), chain_str_operand(rhs_op)) else {
+            let (Some(lhs), Some(rhs)) = (
+                chain_str_operand(own, lhs_op),
+                chain_str_operand(own, rhs_op),
+            ) else {
                 return Ok(None);
             };
             if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
@@ -388,14 +391,31 @@ pub(super) fn chain_effect(
 }
 
 // A concatenation operand from MIR alone: a literal, a borrowed view local, a
-// string field place, or a temporary an earlier chain step produced. An owned
-// string local needs the AST variable position for its moved probe, so that
-// shape keeps the tree emitter.
-fn chain_str_operand(operand: &MirOperand) -> Option<StrOperand> {
+// string field place, or the alias of a field-view step. An owned string local
+// needs the AST variable position for its moved probe, so that shape keeps the
+// tree emitter.
+fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOperand) -> Option<StrOperand> {
     match operand {
         MirOperand::Str(text, _, _) => Some(StrOperand::Lit(Rc::clone(text))),
         MirOperand::Place(MirPlace::Local(slot, Type::StrView)) => Some(StrOperand::View(*slot)),
-        MirOperand::Place(MirPlace::Temp(id, Type::String)) => Some(StrOperand::TempView(*id)),
+        // A temporary an earlier chain step produced. Only a field-view alias
+        // reproduces the tree emitter's shape: it writes no C statement, so the
+        // concatenation copies the member lvalue in place. An owned temporary
+        // (a call result) is consumed by `ae_str_cat`, but the tree emitter
+        // numbers the result temporary *before* its operands while a chain
+        // numbers its steps in order, so that shape keeps the tree emitter.
+        MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
+            let field_alias = own.iter().any(|(target, rvalue)| {
+                matches!(
+                    (target, rvalue),
+                    (
+                        MirPlace::Temp(alias, Type::String),
+                        MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))),
+                    ) if alias == id
+                )
+            });
+            if field_alias { Some(StrOperand::TempView(*id)) } else { None }
+        }
         MirOperand::Place(place @ MirPlace::Field(..)) => {
             let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
             if leaf_ty != Type::String {
