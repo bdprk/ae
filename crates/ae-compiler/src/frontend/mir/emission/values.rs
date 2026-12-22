@@ -268,6 +268,18 @@ pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
         {
             Some(CallArg::Value(MirValue::Local(*id, *ty)))
         }
+        // An owned struct local moved into the call (a nested call in a chain
+        // has no AST to carry the probe): a struct has no runtime sentinel, so
+        // the move is a snapshot temporary plus a forfeit.
+        MirOperand::Place(MirPlace::Local(id, Type::Struct(_))) => Some(CallArg::MovedOwned {
+            id: *id,
+            ty: Type::Struct(match operand {
+                MirOperand::Place(MirPlace::Local(_, Type::Struct(sid))) => *sid,
+                _ => unreachable!(),
+            }),
+            probe_line: 0,
+            probe_col: 0,
+        }),
         MirOperand::Place(MirPlace::Temp(id, Type::StrView)) => {
             Some(CallArg::Value(MirValue::Temp(*id, Type::StrView)))
         }
