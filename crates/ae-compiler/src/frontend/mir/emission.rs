@@ -276,6 +276,17 @@ fn operand_scalar_type(operand: &MirOperand) -> Option<Type> {
     }
 }
 
+// A scalar-returning call binding: `let x = f(...)` / `x = f(...)`. The
+// operands must all be literal or scalar-local values so the emitter can
+// write the call without materialising temporary arguments.
+fn call_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
+    matches!(
+        (target, rvalue),
+        (MirPlace::Local(_, ty), MirRvalue::Call(..) | MirRvalue::FnCall(..))
+            if scalar_copy_type(*ty)
+    )
+}
+
 fn operand_scalar_value(operand: &MirOperand) -> Option<MirValue> {
     match operand {
         MirOperand::Int(n) => Some(MirValue::Int(*n)),
@@ -297,6 +308,14 @@ fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
             if *src_ty == ty && scalar_copy_type(ty) => Some(MirValue::Local(*src, *src_ty)),
         _ => None,
     }
+}
+
+/// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an
+/// extern C name) or a closure value held in a local.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum CallCallee {
+    Function(usize),
+    Closure(usize),
 }
 
 /// Condition of an `assert` effect: a folded literal or a bool local.
@@ -326,6 +345,7 @@ pub(in crate::frontend) enum MirStmt {
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
+    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -474,6 +494,33 @@ fn extract_effect(
                         rhs,
                         line: *line,
                         col: *col,
+                    }));
+                }
+                if target == id && call_binding(&MirPlace::Local(*target, *ty), rvalue) {
+                    let (callee, call_args, ret_ty) = match rvalue {
+                        MirRvalue::Call(fn_id, args, ret) => (CallCallee::Function(*fn_id), args, ret),
+                        MirRvalue::FnCall(fn_id, args, ret) => (CallCallee::Closure(*fn_id), args, ret),
+                        _ => unreachable!("call_binding only admits call rvalues"),
+                    };
+                    if ret_ty != ty {
+                        return Err(format!("internal: inconsistent MIR call in block {block}"));
+                    }
+                    *next_effect += 1;
+                    let mut args = Vec::with_capacity(call_args.len());
+                    for operand in call_args {
+                        let Some(value) = operand_scalar_value(operand) else {
+                            // A temporary, owned or borrowed argument keeps
+                            // the tree emitter; the binding is consumed.
+                            return Ok(None);
+                        };
+                        args.push(value);
+                    }
+                    return Ok(Some(MirStmt::Call {
+                        id: *id,
+                        declare: matches!(stmt, Statement::Declare(..)),
+                        ty: *ty,
+                        callee,
+                        args,
                     }));
                 }
                 if let Expr::StrLit(expected, line, col) = expr {
@@ -736,7 +783,8 @@ impl BlockEmission {
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
                     || string_literal_binding(&binding.target, &binding.rvalue)
                     || field_read_binding(&binding.target, &binding.rvalue)
-                    || binary_binding(&binding.target, &binding.rvalue) =>
+                    || binary_binding(&binding.target, &binding.rvalue)
+                    || call_binding(&binding.target, &binding.rvalue) =>
                 {
                     Some((&binding.target, &binding.rvalue))
                 }
