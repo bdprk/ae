@@ -370,6 +370,18 @@ chains (`TempExpr::Not` writes `bool t = !value;`), so `assert(!(a > 5))` and
 1,613; total fallback 74,002 -> 73,645. The 114 compiler unit tests pass and
 the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 37 (F4, B1).** String concatenation over string literals, borrowed
+string views and owned string locals emits from the validated MIR `Binary`
+`+` rvalue (`StrConcat`): the result temporary is allocated before the
+operands, owned operands probe at the variable occurrence, snapshot and
+`ae_str_forfeit` after the call, views go through `ae_str_copy_view(AE_VIEW)`,
+and `ae_str_cat_lit_left`/`ae_str_cat_lit_right` handle a literal side; an
+owned overwrite releases the old value first. Two-literal concatenation keeps
+the tree emitter (its right side materialises an `ae_string` temp).
+Assign:Binary fallbacks 6,683 -> 4,846 and Declare:Binary 6,159 -> 4,759;
+total fallback 73,645 -> 70,408. The 115 compiler unit tests pass and the
+807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
