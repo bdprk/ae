@@ -114,8 +114,16 @@ fn scalar_field_store_emits_from_validated_mir_and_matches_tree_c() {
             fty: Type::Int(IntTy::I64),
             value: MirValue::Int(5),
         }),
+        (0, MirStmt::FieldStoreStr {
+            id: 1,
+            path: vec![("name".to_string(), Type::String)],
+            base_ty: Type::Struct(0),
+            text: std::rc::Rc::from("b"),
+            line: 7,
+            col: 14,
+        }),
     ]);
-    assert_eq!(block.statements.len(), 1);
+    assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 6;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
@@ -708,4 +716,50 @@ fn struct_and_enum_literals_emit_from_validated_mir() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     let expected = "    ae_string t8 = ae_str_from(\"abc\", 4, 29);\n    ae_t2 t9 = { INT64_C(3), t8 };\n    AE_T2_ACTIVATE(t9);\n    ae_t2 v1 = t9;\n    ae_e9 t10 = { AE_E9_0, { .v0 = { INT64_C(7) } } };\n    ae_e9 v5 = t10;\n    ae_e9 t11 = { AE_E9_1, { 0 } };\n    ae_e9 v6 = t11;\n    ae_e9 t12 = { AE_E9_0, { .v0 = { INT64_C(8) } } };\n    v6 = t12;\n";
     assert_eq!(out, expected);
+}
+
+fn field_store_string_and_chain_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::FieldStore(
+            1,
+            vec![("name".to_string(), Type::String)],
+            Type::String,
+            Expr::StrLit("b".into(), 5, 14),
+            Type::Struct(0),
+            None,
+        ),
+        Statement::FieldStore(
+            1,
+            vec![("x".to_string(), Type::Int(IntTy::I64))],
+            Type::Int(IntTy::I64),
+            Expr::Binary(
+                Box::new(Expr::Call(9, vec![Argument::Value(Expr::Number(3))], Type::Int(IntTy::I64))),
+                Kind::Plus,
+                Box::new(Expr::Number(1)),
+                7, 16, Type::Int(IntTy::I64),
+            ),
+            Type::Struct(0),
+            None,
+        ),
+    ], &mut lowering)
+}
+
+#[test]
+fn field_store_string_and_computed_scalar_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = field_store_string_and_chain_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects.len(), 2);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
 }

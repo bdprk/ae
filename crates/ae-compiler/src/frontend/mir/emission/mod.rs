@@ -93,6 +93,13 @@ pub(in crate::frontend) enum MirStmt {
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
+    // `s.name = "text"`: the literal materialises its own temporary, the old
+    // field value is released, then the snapshot is stored.
+    FieldStoreStr { id: usize, path: Vec<(String, Type)>, base_ty: Type, text: Rc<str>, line: usize, col: usize },
+    // A scalar field written with a computed scalar expression (call, binary,
+    // negation, ...): the expression materialises a temporary before the
+    // snapshot store.
+    FieldStoreExpr { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, expr: TempExpr },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
