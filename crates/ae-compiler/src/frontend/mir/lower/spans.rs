@@ -45,3 +45,17 @@ pub(super) fn statement_source_span(statement: &Statement) -> SourceSpan {
         _ => SourceSpan::default(),
     }
 }
+
+// The value occurrence of a field store: an owned string local moved into a
+// field probes that position before the store.
+pub(super) fn field_store_value_span(value: &Expr) -> SourceSpan {
+    match value {
+        Expr::Variable(_, _, line, col) => SourceSpan {
+            line: *line,
+            col: *col,
+            base_line: *line,
+            base_col: *col,
+        },
+        _ => SourceSpan::default(),
+    }
+}

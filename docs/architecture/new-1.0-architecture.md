@@ -403,6 +403,19 @@ fallbacks 3,204 -> 3,109; total fallback 70,408 -> 70,288. The 117 compiler
 unit tests and the 427-test execution suite pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 41 (F4, B1).** Two more MIR effect conversions. A generic vector element
+read (`let a = xs[i]`, constant or computed index) emits from the validated MIR
+`index` intrinsic: the moved-vector probe is a statement and the element read
+stays the inline `(*((const T *)ae_gvec_at(...)))` expression, so the
+destination declaration keeps the tree emitter's temporary numbering. A field
+store that moves an owned string local (`p.name = s`) emits
+`FieldStoreMovedString`: probe at the value occurrence, the moved snapshot, the
+second snapshot for the store, `ae_str_release(&member)`, the store, then
+`ae_str_forfeit(&v{src})`. VecIndex fallbacks 1,236 -> 0 visible and FieldStore
+2,813 -> 1,523; total fallback 62,431 -> 61,163. The 118 compiler unit tests
+pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -103,6 +103,19 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value, temps)));
             out.push_str(&format!("    {member} = t{temp};\n"));
         }
+        MirStmt::FieldStoreMovedString { id, path, base_ty, src, probe_line, probe_col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let moved = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{moved} = v{src};\n"));
+            let snapshot = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{snapshot} = t{moved};\n"));
+            out.push_str(&format!("    ae_str_release(&{member});\n"));
+            out.push_str(&format!("    {member} = t{snapshot};\n"));
+            out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
+        }
         MirStmt::FieldStoreStr { id, path, base_ty, text, line, col } => {
             let member = codegen::field_member(*id, path, *base_ty);
             let literal = *next;
