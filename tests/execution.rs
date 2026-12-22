@@ -6045,7 +6045,7 @@ fn mir_linear_block_merging_fuses_single_predecessor_successors() {
     let mir = String::from_utf8_lossy(&output.stdout);
     assert!(mir.contains("fn #0(v0: bool) -> i64 (3 blocks)"), "the returning else arm, the then arm, and the fused continuation survive: {mir}");
     assert!(!mir.contains("goto block 3"), "the continuation fuses into the then arm instead of being jumped to: {mir}");
-    assert!(mir.contains("  block 1:\n    v1 (i64) = 1\n    t0 (i64) = v1 (i64)\n    return v1 (i64) @ 5:10"), "the fused block keeps binding order and takes the successor's terminator: {mir}");
+    assert!(mir.contains("  block 1:\n    v1 (i64) = 1\n    t0 (i64) = print_value(v1 (i64)) -> i64\n    return v1 (i64) @ 5:10"), "the fused block keeps binding order and takes the successor's terminator: {mir}");
     // The while's head is a dedicated block holding only the condition, so a
     // `continue` and the back edge re-check it without re-running the
     // declarations that precede the loop (M2.3).
@@ -12767,7 +12767,7 @@ fn main() {
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let text = String::from_utf8_lossy(&emitted.stdout);
     assert!(
-        text.contains("typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;"),
+        text.contains("typedef struct { const char *ptr; int64_t len; int64_t cap; bool owned; } ae_str;"),
         "{text}"
     );
     assert!(text.contains("ae_str_take(&"), "a move must leave the source slot empty: {text}");
