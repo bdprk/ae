@@ -14,11 +14,15 @@ pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[Source
         let MirPlace::Temp(temp, ty) = target else {
             return None;
         };
-        // A string slice probes its base variable before evaluating its
-        // bounds; when an earlier step computed a bound, emitting the probe
-        // with the slice would report in the wrong order, so keep the tree
-        // emitter for that shape.
-        if index > 0 && matches!(rvalue, MirRvalue::Intrinsic("slice", ..)) {
+        // A string slice over an owned `string` local probes that variable
+        // before evaluating its bounds; when an earlier step already computed
+        // a bound, emitting the probe with the slice would report in the wrong
+        // order, so keep the tree emitter for that shape. A `&string` view or a
+        // field alias needs no probe before the bounds, so it is always safe.
+        if index > 0
+            && let MirRvalue::Intrinsic("slice", args, _) = rvalue
+            && matches!(args.first(), Some(MirOperand::Place(MirPlace::Local(_, Type::String))))
+        {
             return None;
         }
         let span = spans.get(index).copied().unwrap_or_default();
@@ -245,12 +249,35 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             })
         }
         MirRvalue::Intrinsic("slice", args, ret) => {
-            let [MirOperand::Place(MirPlace::Local(src, base_ty)), start_op, end_op] = args.as_slice() else {
-                return None;
-            };
             if *ret != ty || ty != Type::String || span.line == 0 {
                 return None;
             }
+            let [base_op, start_op, end_op] = args.as_slice() else {
+                return None;
+            };
+            // `slice(field, ...)` where the base is a string a step aliased:
+            // slice the alias with no moved probe.
+            if let MirOperand::Place(MirPlace::Temp(src, Type::String)) = base_op {
+                let alias = own.iter().any(|(target, rvalue)| {
+                    matches!(
+                        (target, rvalue),
+                        (MirPlace::Temp(alias, Type::String),
+                         MirRvalue::Use(MirOperand::Place(MirPlace::Field(..)))) if *alias == *src
+                    )
+                });
+                if !alias {
+                    return None;
+                }
+                let start = operand_scalar_value(start_op)?;
+                let end = operand_scalar_value(end_op)?;
+                if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
+                    return None;
+                }
+                return Some(TempExpr::StringSliceAlias { src: *src, start, end, line: span.line, col: span.col });
+            }
+            let MirOperand::Place(MirPlace::Local(src, base_ty)) = base_op else {
+                return None;
+            };
             let base_view = match base_ty {
                 Type::String => {
                     if span.base_line == 0 {
