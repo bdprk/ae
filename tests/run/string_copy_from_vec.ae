@@ -1,0 +1,30 @@
+// tests/run/string_copy_from_vec.ae
+// Regression: copying a vector element string with `to_string` or a full
+// `slice` must own its bytes, so the copy survives the source vector's
+// release on every backend.
+fn keep_tail(rows: &Vec[string], keep: i64) -> Vec[string] {
+    var kept: Vec[string] = vec[];
+    var start = len(rows) - keep;
+    if start < 0 { start = 0; }
+    var i = start;
+    while i < len(rows) {
+        push(kept, to_string(rows[i]));
+        i = i + 1;
+    }
+    return kept;
+}
+
+fn main() {
+    let parts = split("alpha\nbeta\ngamma", "\n");
+    let tail = keep_tail(&parts, 2);
+    print(tail[0]);
+    print(tail[1]);
+    let copy = to_string(parts[0]);
+    let full = slice(parts[1], 0, len(parts[1]));
+    var other: Vec[string] = vec[];
+    push(other, "delta");
+    print(copy);
+    print(full);
+    print(len(copy) + len(full));
+    print("STRING_COPY_FROM_VEC_OK");
+}

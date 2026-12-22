@@ -121,6 +121,11 @@ static inline ae_str ae_str_concat_at(ae_str a, ae_str b, size_t line, size_t co
     if (a.len < 0 || b.len < 0 || a.len > INT64_MAX - b.len) ae_fail_at("string too long", line, column);
     if (b.len == 0) {
         ae_str_release(&b);
+        // Appending an empty string is the view-to-owned conversion used by
+        // `to_string`/`slice(s, 0, len(s))`. A borrowed `a` (a literal, a
+        // field/element view, `slice_view`) must become an owned copy, or the
+        // result would dangle once its owner is released.
+        if (!a.owned && a.len > 0) return ae_str_clone(a);
         return a;
     }
     const int64_t total = a.len + b.len;
