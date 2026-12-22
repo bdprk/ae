@@ -208,6 +208,19 @@ fn vector_intrinsic<'a>(rvalue: &'a MirRvalue, name: &str) -> Option<&'a [MirOpe
     }
 }
 
+// A field-store binding target is the root local plus one Field step per
+// path entry. Only `FieldStore` statements produce a Field-target binding, so
+// the effect sequence stays aligned with the statement sequence.
+fn field_target_matches(target: &MirPlace, id: usize, path: &[(String, Type)]) -> bool {
+    match (target, path.split_last()) {
+        (MirPlace::Local(root, _), None) => *root == id,
+        (MirPlace::Field(base, name, _), Some(((want, _), rest))) => {
+            *name == *want && field_target_matches(base, id, rest)
+        }
+        _ => false,
+    }
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -244,6 +257,7 @@ pub(in crate::frontend) enum MirStmt {
     PushStr { id: usize, text: Rc<str>, text_line: usize, text_col: usize, line: usize, col: usize },
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
+    FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -359,6 +373,32 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
             return Ok(None);
+        }
+        // Every `FieldStore` has one Field-target binding in order. A scalar
+        // field written with a scalar literal or scalar local emits from MIR;
+        // every other field store consumes the binding and keeps the tree
+        // emitter.
+        Statement::FieldStore(id, path, fty, _, base_ty, _) => {
+            let Some((target, rvalue)) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR field store in block {block}"));
+            };
+            if !field_target_matches(target, *id, path) {
+                return Err(format!("internal: inconsistent MIR field store in block {block}"));
+            }
+            *next_effect += 1;
+            if !scalar_copy_type(*fty) {
+                return Ok(None);
+            }
+            let Some(value) = scalar_local_value(*fty, rvalue) else {
+                return Ok(None);
+            };
+            return Ok(Some(MirStmt::FieldStoreScalar {
+                id: *id,
+                path: path.clone(),
+                base_ty: *base_ty,
+                fty: *fty,
+                value,
+            }));
         }
         // Every `BindPayload` has one `bind_payload` binding in order: the
         // destination slot, the match subject, then (variant, index) pairs.
@@ -573,6 +613,9 @@ impl BlockEmission {
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
                     || string_literal_binding(&binding.target, &binding.rvalue) =>
                 {
+                    Some((&binding.target, &binding.rvalue))
+                }
+                _ if matches!(&binding.target, MirPlace::Field(..)) => {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ => None,

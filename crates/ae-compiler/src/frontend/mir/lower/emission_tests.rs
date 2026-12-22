@@ -650,3 +650,64 @@ fn string_literal_vector_push_emits_from_validated_mir_and_matches_tree_c() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+fn field_store_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::FieldStore(
+            1,
+            vec![("x".to_string(), Type::Int(IntTy::I64))],
+            Type::Int(IntTy::I64),
+            Expr::Number(5),
+            Type::Struct(0),
+            None,
+        ),
+        Statement::FieldStore(
+            1,
+            vec![("name".to_string(), Type::String)],
+            Type::String,
+            Expr::StrLit("b".into(), 7, 14),
+            Type::Struct(0),
+            None,
+        ),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_field_store_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = field_store_block();
+    let mut tree = String::new();
+    let mut next = 6;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::FieldStoreScalar {
+            id: 1,
+            path: vec![("x".to_string(), Type::Int(IntTy::I64))],
+            base_ty: Type::Struct(0),
+            fty: Type::Int(IntTy::I64),
+            value: MirValue::Int(5),
+        }),
+    ]);
+    assert_eq!(block.statements.len(), 1);
+    let mut out = String::new();
+    let mut mir_next = 6;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn mismatched_field_store_path_is_rejected() {
+    let mut block = field_store_block();
+    block.bindings[0].target = MirPlace::Field(
+        Box::new(MirPlace::Local(1, Type::Struct(0))),
+        "other".to_string(),
+        Type::Int(IntTy::I64),
+    );
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 2);
+}

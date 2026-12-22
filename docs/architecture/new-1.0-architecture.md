@@ -192,6 +192,15 @@ their binding and keep the tree emitter. StrVecPush fallbacks 1,943 -> 1,603;
 total fallback 127,804 -> 127,464. The 95 compiler unit tests pass and the
 807-program MIR/tree parity run has zero mismatches after both waves.
 
+**Wave 17 (F4, B1).** Scalar `FieldStore` (`s.x = <scalar literal or scalar
+local>`) emits from the validated MIR Field-target binding through
+`codegen::field_member`; non-scalar field stores and owned field moves consume
+their binding and keep the tree emitter. FieldStore fallbacks 9,997 -> 6,785;
+total fallback 127,464 -> 124,252. `tests/execution.rs` had two stale
+expectations (the pure `ae_str` typedef with its `cap` field, and the MIR print
+binding now named `print_value`); both are refreshed and the full 427-test
+execution suite passes.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
