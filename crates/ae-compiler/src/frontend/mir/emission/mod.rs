@@ -43,6 +43,9 @@ pub(in crate::frontend) enum TempExpr {
     ScalarCast { from: Type, to: Type, value: MirValue, line: usize, col: usize },
     Not { value: MirValue },
     Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // `len` of a string an earlier step already aliased (`len(p.s)`, or a
+    // call temporary): measure the alias text inline, with no moved probe.
+    AliasLength { src: usize, line: usize, col: usize },
     Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
     // `AE_VIEW(v{src})` with the moved-string probe; no C temporary.
     StringView { src: usize, probe_line: usize, probe_col: usize },
