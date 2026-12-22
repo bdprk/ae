@@ -303,6 +303,14 @@ fallback 92,384 -> 91,619. 109 compiler unit tests pass and the 807-program
 MIR/tree parity run has zero mismatches (the chain output is byte-equal to the
 tree emitter for `assert(n > 1)` and `assert(1 > 0)`).
 
+**Wave 30 (structure).** The effect extractor and its tests crossed the 750-line
+ceiling, so `mir/emission.rs` became `mir/emission/{mod,values,readers,chains,extract}.rs`
+(118/207/178/256/589 lines, `mod.rs` under the 250 ceiling) and
+`lower/emission_tests.rs` became `lower/emission_tests/{mod,core,chains}.rs`
+(37/599/682); `expr_source_span` moved to `lower/spans.rs` so `lower.rs` is back
+to 732 lines. Behavior is unchanged (same fallback counts), the 109 compiler
+unit tests pass and `arch_lint --check` is PASS again with zero ratcheted files.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

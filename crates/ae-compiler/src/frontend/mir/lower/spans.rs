@@ -1,0 +1,31 @@
+//! Source positions recorded on lowered intrinsic bindings.
+
+use super::super::SourceSpan;
+use crate::frontend::Expr;
+
+// The source position of a builtin expression that materialises a temporary,
+// plus the base variable's position for the container readers whose moved
+// probe reports the variable occurrence.
+pub(super) fn expr_source_span(expr: &Expr) -> SourceSpan {
+    let variable = |e: &Expr| match e {
+        Expr::Variable(_, _, line, col) => (*line, *col),
+        _ => (0, 0),
+    };
+    match expr {
+        Expr::Len(inner, line, col) => {
+            let (base_line, base_col) = variable(inner);
+            SourceSpan { line: *line, col: *col, base_line, base_col }
+        }
+        Expr::Bytes(inner, line, col) => {
+            let (base_line, base_col) = variable(inner);
+            SourceSpan { line: *line, col: *col, base_line, base_col }
+        }
+        Expr::Slice(base, _, _, line, col) => {
+            let (base_line, base_col) = variable(base);
+            SourceSpan { line: *line, col: *col, base_line, base_col }
+        }
+        Expr::Neg(_, line, col) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
+        _ => SourceSpan::default(),
+    }
+}
+

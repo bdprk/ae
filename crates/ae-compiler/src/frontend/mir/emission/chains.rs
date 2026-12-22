@@ -1,0 +1,255 @@
+//! Temporary value chains: `Step`s (copy, field read, binary, call, and the
+//! span-carrying `len`/negation/`bytes`/slice builtins) followed by a final
+//! effect over computed temporaries.
+use super::*;
+use super::values::*;
+use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
+use crate::frontend::IntTy;
+
+// Convert every binding into a `Step` in source order; `None` when any
+// binding is not a scalar computation the chain emitter owns.
+pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[SourceSpan]) -> Option<Vec<MirStmt>> {
+    let mut steps = Vec::with_capacity(bindings.len());
+    for (index, (target, rvalue)) in bindings.iter().enumerate() {
+        let MirPlace::Temp(temp, ty) = target else {
+            return None;
+        };
+        // A string slice probes its base variable before evaluating its
+        // bounds; when an earlier step computed a bound, emitting the probe
+        // with the slice would report in the wrong order, so keep the tree
+        // emitter for that shape.
+        if index > 0 && matches!(rvalue, MirRvalue::Intrinsic("slice", ..)) {
+            return None;
+        }
+        let span = spans.get(index).copied().unwrap_or_default();
+        let expr = temp_step(*ty, rvalue, span)?;
+        steps.push(MirStmt::Step { temp: *temp, ty: *ty, expr });
+    }
+    Some(steps)
+}
+
+pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Option<TempExpr> {
+    match rvalue {
+        MirRvalue::Use(operand) => {
+            if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
+                let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+                if leaf_ty != ty {
+                    return None;
+                }
+                return Some(TempExpr::FieldRead { ty, root, base_ty, path });
+            }
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != ty {
+                return None;
+            }
+            Some(TempExpr::Copy(value))
+        }
+        MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
+            if *result_ty != ty {
+                return None;
+            }
+            let (Some(operand_ty), Some(lhs), Some(rhs)) = (
+                operand_scalar_type(lhs_op),
+                operand_scalar_value(lhs_op),
+                operand_scalar_value(rhs_op),
+            ) else {
+                return None;
+            };
+            if operand_scalar_type(rhs_op) != Some(operand_ty) {
+                return None;
+            }
+            Some(TempExpr::Binary { ty, lhs, op: op.clone(), rhs, line: *line, col: *col })
+        }
+        // A unit-returning call produces no C value; the tree emitter writes
+        // it as a bare statement, so it stays on the fallback.
+        MirRvalue::Call(fn_id, args, ret) => {
+            if *ret != ty || ty == Type::Unit {
+                return None;
+            }
+            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            Some(TempExpr::Call { ty, callee: CallCallee::Function(*fn_id), args })
+        }
+        MirRvalue::FnCall(fn_id, args, ret) => {
+            if *ret != ty || ty == Type::Unit {
+                return None;
+            }
+            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
+        }
+        MirRvalue::Intrinsic("neg", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || !matches!(ty, Type::Int(_) | Type::Float(_)) || span.line == 0 {
+                return None;
+            }
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != ty {
+                return None;
+            }
+            Some(TempExpr::Negate { ty, value, line: span.line, col: span.col })
+        }
+        MirRvalue::Intrinsic("len", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::Int(IntTy::I64) || !len_base_supported(*base_ty) || span.line == 0 {
+                return None;
+            }
+            if len_base_probes(*base_ty) && span.base_line == 0 {
+                return None;
+            }
+            Some(TempExpr::Length {
+                src: *src,
+                base_ty: *base_ty,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                line: span.line,
+                col: span.col,
+            })
+        }
+        MirRvalue::Intrinsic("bytes", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+                return None;
+            };
+            let Type::Vector(elem) = ty else {
+                return None;
+            };
+            if *ret != ty || span.line == 0 || span.base_line == 0 {
+                return None;
+            }
+            Some(TempExpr::Bytes {
+                src: *src,
+                elem,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                line: span.line,
+                col: span.col,
+            })
+        }
+        MirRvalue::Intrinsic("slice", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::String || span.line == 0 || span.base_line == 0 {
+                return None;
+            }
+            let start = operand_scalar_value(start_op)?;
+            let end = operand_scalar_value(end_op)?;
+            if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
+                return None;
+            }
+            Some(TempExpr::StringSlice {
+                src: *src,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                start,
+                end,
+                line: span.line,
+                col: span.col,
+            })
+        }
+        _ => None,
+    }
+}
+
+// A statement with several bindings: emit each temporary in source order and
+// then the destination's final effect over locals and computed temporaries.
+// Span-carrying forms (`len`, negation, slices, bytes) are handled by their
+// own readers before this runs.
+pub(super) fn chain_effect(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let Some((MirPlace::Local(dest, dest_ty), last)) = own.last() else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty {
+        return Err(format!("internal: inconsistent MIR chain destination in block {block}"));
+    }
+    let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+        return Ok(None);
+    };
+    let final_effect = match last {
+        MirRvalue::Use(operand) => {
+            if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
+                let Some((root, base_ty, path, leaf_ty)) = field_place_chain(place) else {
+                    return Ok(None);
+                };
+                if leaf_ty != ty {
+                    return Err(format!("internal: inconsistent MIR field read in block {block}"));
+                }
+                MirStmt::FieldRead { id, declare, ty, root, base_ty, path }
+            } else {
+                // A computed temporary of the destination's type (e.g. a
+                // string slice or bytes buffer) stores directly; an owned
+                // overwrite must release the old value first, which this
+                // effect does not carry, so that shape stays on the fallback.
+                let value = match operand {
+                    MirOperand::Place(MirPlace::Temp(k, k_ty)) if *k_ty == ty => MirValue::Temp(*k, *k_ty),
+                    _ => {
+                        let Some(value) = operand_scalar_value(operand) else {
+                            return Ok(None);
+                        };
+                        if !scalar_copy_type(ty) {
+                            return Ok(None);
+                        }
+                        value
+                    }
+                };
+                if mir_value_type(&value) != ty {
+                    return Err(format!("internal: inconsistent MIR value in block {block}"));
+                }
+                if !declare && release_old && !scalar_copy_type(ty) {
+                    return Ok(None);
+                }
+                if declare {
+                    MirStmt::Declare { id, ty, value }
+                } else {
+                    MirStmt::Assign { id, value }
+                }
+            }
+        }
+        MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
+            if *result_ty != ty {
+                return Err(format!("internal: inconsistent MIR binary in block {block}"));
+            }
+            let (Some(operand_ty), Some(lhs), Some(rhs)) = (
+                operand_scalar_type(lhs_op),
+                operand_scalar_value(lhs_op),
+                operand_scalar_value(rhs_op),
+            ) else {
+                return Ok(None);
+            };
+            if operand_scalar_type(rhs_op) != Some(operand_ty) {
+                return Err(format!("internal: inconsistent MIR binary in block {block}"));
+            }
+            MirStmt::Binary { id, declare, ty, lhs, op: op.clone(), rhs, line: *line, col: *col }
+        }
+        MirRvalue::Call(fn_id, args, ret) | MirRvalue::FnCall(fn_id, args, ret) => {
+            if *ret != ty {
+                return Err(format!("internal: inconsistent MIR call in block {block}"));
+            }
+            if ty == Type::Unit {
+                return Ok(None);
+            }
+            let callee = if matches!(last, MirRvalue::Call(..)) {
+                CallCallee::Function(*fn_id)
+            } else {
+                CallCallee::Closure(*fn_id)
+            };
+            let Some(args) = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>() else {
+                return Ok(None);
+            };
+            MirStmt::Call { id, declare, ty, callee, args }
+        }
+        _ => return Ok(None),
+    };
+    steps.push(final_effect);
+    Ok(Some(MirStmt::Seq(steps)))
+}

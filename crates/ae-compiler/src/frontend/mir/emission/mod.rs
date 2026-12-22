@@ -1,0 +1,119 @@
+//! Extract ordered statement effects after CFG fusion and drop elaboration.
+//!
+//! `prepare` groups a block's bindings by the statement that lowered them and
+//! each statement becomes either a validated MIR effect or stays on the
+//! structured-tree fallback. Value temporaries inside a statement form a
+//! `Seq` of `Step`s followed by the final effect.
+
+use crate::frontend::{Kind, Type};
+use std::rc::Rc;
+
+type Slots = Vec<(usize, Type)>;
+
+mod chains;
+mod extract;
+mod readers;
+mod values;
+
+/// A scalar value carried by a `Declare`/`Assign` effect. Every variant is
+/// self-contained: the C emitter writes it without consulting the statement.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum MirValue {
+    Int(i64),
+    Bool(bool),
+    Char(char),
+    Float(f64),
+    Local(usize, Type),
+    // A value computed by an earlier `Step` in the same statement.
+    Temp(usize, Type),
+}
+
+// One temporary computation inside a statement's effect chain. `Copy` needs
+// no C temporary; the others write one in source evaluation order.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum TempExpr {
+    Copy(MirValue),
+    FieldRead { ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
+    Call { ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Negate { ty: Type, value: MirValue, line: usize, col: usize },
+    Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    StringSlice {
+        src: usize,
+        probe_line: usize,
+        probe_col: usize,
+        start: MirValue,
+        end: MirValue,
+        line: usize,
+        col: usize,
+    },
+}
+
+/// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an
+/// extern C name) or a closure value held in a local.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum CallCallee {
+    Function(usize),
+    Closure(usize),
+}
+
+/// Condition of an `assert` effect: a folded literal or a bool local.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum AssertCond {
+    Bool(bool),
+    Local(usize),
+    Temp(usize),
+}
+
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum MirStmt {
+    Releases(Slots),
+    PrintInt(i64),
+    PrintBool(bool),
+    PrintChar(char),
+    PrintText(Rc<str>),
+    PrintScalar { ty: Type, value: MirValue },
+    Declare { id: usize, ty: Type, value: MirValue },
+    Assign { id: usize, value: MirValue },
+    DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },
+    AssignStr { id: usize, text: Rc<str>, line: usize, col: usize, release_old: bool },
+    Assert { value: AssertCond, line: usize, col: usize },
+    PushScalar { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
+    PushStr { id: usize, text: Rc<str>, text_line: usize, text_col: usize, line: usize, col: usize },
+    VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
+    BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
+    FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
+    FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
+    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
+    Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    StringSlice {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        src: usize,
+        probe_line: usize,
+        probe_col: usize,
+        start: MirValue,
+        end: MirValue,
+        line: usize,
+        col: usize,
+    },
+    // A temporary computation feeding the statement's final effect.
+    Step { temp: usize, ty: Type, expr: TempExpr },
+    // A chain of `Step`s followed by the statement's final effect.
+    Seq(Vec<MirStmt>),
+    ResetTokens { cursor: usize, iteration: usize },
+    AdvanceTokens { cursor: usize, element: usize, advanced: usize },
+}
+
+#[derive(Default)]
+pub(in crate::frontend) struct BlockEmission {
+    // Each offset counts preceding fallback statements. Equal offsets preserve
+    // the order of consecutive effects.
+    pub(in crate::frontend) effects: Vec<(usize, MirStmt)>,
+    pub(in crate::frontend) deferred: Slots,
+}
