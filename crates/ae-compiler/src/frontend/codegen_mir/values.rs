@@ -155,6 +155,8 @@ pub(super) fn call_arguments_text(
                 if *take_address { format!("&v{slot}") } else { format!("v{slot}") }
             }
             CallArg::FnPtr(id) => ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}")),
+            // A borrowed string view handed to a `&string` parameter.
+            CallArg::View(slot) => format!("AE_VIEW(v{slot})"),
             CallArg::Str(text, line, col) => {
                 let temp = *next;
                 *next += 1;
