@@ -382,6 +382,18 @@ Assign:Binary fallbacks 6,683 -> 4,846 and Declare:Binary 6,159 -> 4,759;
 total fallback 73,645 -> 70,408. The 115 compiler unit tests pass and the
 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 38 (F4, B1 + structure).** A by-value `string` argument whose source is
+an owned local now emits from validated MIR (`CallArg::MovedString`): the
+generator writes the moved-string probe at the variable occurrence, the
+`ae_string` snapshot as the argument, and `ae_str_forfeit` after the call, so
+`let n = takes(a)` is byte-equal to the tree emitter. `lower.rs` crossed the
+750-line ceiling, so statement-level intrinsic lowering moved to
+`mir/lower/statements.rs` (350 lines; `lower.rs` back to 413), the fallback
+report moved to `mir/emission/report.rs` (114; `extract.rs` back to 646), and
+the new value tests split into `lower/emission_tests/values.rs` (323). The 116
+compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

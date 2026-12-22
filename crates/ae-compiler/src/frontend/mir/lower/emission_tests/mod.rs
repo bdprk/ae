@@ -6,6 +6,7 @@ use crate::frontend::FloatTy;
 mod chains;
 mod core;
 mod stores;
+mod values;
 
 
 pub(super) fn lowered(terminator: CfgTerminator) -> MirBlock {

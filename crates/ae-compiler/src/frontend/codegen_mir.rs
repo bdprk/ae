@@ -162,21 +162,37 @@ fn aggregate_fields_text(
     parts
 }
 
+// Render the argument list in source order, emitting each moved-string
+// probe and snapshot temporary as it is reached. Returns the argument text
+// and the string slots to forfeit after the call.
 fn call_arguments_text(
     args: &[CallArg],
+    out: &mut String,
+    next: &mut usize,
     temps: &HashMap<usize, String>,
     ctx: &codegen::CodegenCtx<'_>,
-) -> String {
-    args.iter()
-        .map(|arg| match arg {
+) -> (String, Vec<usize>) {
+    let mut forfeits = Vec::new();
+    let mut parts = Vec::with_capacity(args.len());
+    for arg in args {
+        let text = match arg {
             CallArg::Value(value) => mir_value_text(value, temps),
             CallArg::Borrow { slot, take_address } => {
                 if *take_address { format!("&v{slot}") } else { format!("v{slot}") }
             }
             CallArg::FnPtr(id) => ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}")),
-        })
-        .collect::<Vec<_>>()
-        .join(", ")
+            CallArg::MovedString { id, probe_line, probe_col } => {
+                out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = v{id};\n"));
+                forfeits.push(*id);
+                format!("t{temp}")
+            }
+        };
+        parts.push(text);
+    }
+    (parts.join(", "), forfeits)
 }
 
 // Emit one temporary computation and return its C spelling. `Copy` aliases an
@@ -207,10 +223,13 @@ fn emit_temp_expr(
         }
         TempExpr::Call { ty, callee, args } => {
             let name = mir_call_name(callee, ctx);
-            let arguments = call_arguments_text(args, temps, ctx);
+            let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            for slot in forfeits {
+                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+            }
             format!("t{temp}")
         }
         TempExpr::StringView { src, probe_line, probe_col } => {
@@ -404,10 +423,13 @@ fn emit_effect(
         }
         MirStmt::Call { id, declare, ty, callee, args } => {
             let name = mir_call_name(callee, ctx);
-            let arguments = call_arguments_text(args, temps, ctx);
+            let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            for slot in forfeits {
+                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+            }
             if *declare {
                 out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
             } else {

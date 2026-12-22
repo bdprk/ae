@@ -1,7 +1,7 @@
 //! Binding and operand classifiers shared by the effect extractors.
 use super::*;
 use super::super::{MirOperand, MirPlace, MirRvalue};
-use crate::frontend::{Expr, FloatTy, IntTy};
+use crate::frontend::{Argument, Expr, FloatTy, IntTy};
 
 pub(super) fn scalar_copy_type(ty: Type) -> bool {
     matches!(ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char)
@@ -285,4 +285,23 @@ pub(super) fn str_concat_operand(expr: &Expr, operand: &MirOperand) -> Option<St
         }),
         _ => None,
     }
+}
+
+// One call argument with the AST argument available for source positions: a
+// by-value string local move carries the probe position of the variable
+// occurrence; every other shape falls back to the MIR-only classifier.
+pub(super) fn call_arg_with_ast(ast: &Argument, operand: &MirOperand) -> Option<CallArg> {
+    if let (
+        Argument::Value(Expr::Variable(slot, Type::String, probe_line, probe_col)),
+        MirOperand::Place(MirPlace::Local(id, Type::String)),
+    ) = (ast, operand)
+        && slot == id
+    {
+        return Some(CallArg::MovedString {
+            id: *id,
+            probe_line: *probe_line,
+            probe_col: *probe_col,
+        });
+    }
+    call_arg(operand)
 }
