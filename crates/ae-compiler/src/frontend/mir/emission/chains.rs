@@ -206,6 +206,25 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
                 col: span.col,
             })
         }
+        // The two-operand string builtins share the tree emitter's shape: a
+        // literal operand materialises an owned `ae_str_from` temporary (and is
+        // released after the call), a `&string` view is borrowed, a field is a
+        // borrowed lvalue, and an owned `string` local is probed first.
+        MirRvalue::Intrinsic("find", args, ret) => {
+            str_builtin(own, args, ret, ty, span, StrBuiltinKind::Find)
+        }
+        MirRvalue::Intrinsic("split", args, ret) => {
+            str_builtin(own, args, ret, ty, span, StrBuiltinKind::Split)
+        }
+        MirRvalue::Intrinsic("contains", args, ret) => {
+            str_builtin(own, args, ret, ty, span, StrBuiltinKind::Contains)
+        }
+        MirRvalue::Intrinsic("starts_with", args, ret) => {
+            str_builtin(own, args, ret, ty, span, StrBuiltinKind::StartsWith)
+        }
+        MirRvalue::Intrinsic("ends_with", args, ret) => {
+            str_builtin(own, args, ret, ty, span, StrBuiltinKind::EndsWith)
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;
@@ -507,6 +526,88 @@ pub(super) fn chain_effect(
     };
     steps.push(final_effect);
     Ok(Some(MirStmt::Seq(steps)))
+}
+
+// Build a two-operand string builtin step. The needle operand must be one of
+// a literal, a `&string` view, a field view, or an earlier field-alias
+// temporary (an owned needle local needs a probe position this span does not
+// carry, so it stays on the fallback).
+fn str_builtin(
+    own: &[(&MirPlace, &MirRvalue)],
+    args: &[MirOperand],
+    ret: &Type,
+    ty: Type,
+    span: SourceSpan,
+    kind: StrBuiltinKind,
+) -> Option<TempExpr> {
+    if *ret != ty {
+        return None;
+    }
+    let ok = match kind {
+        StrBuiltinKind::Find => matches!(ty, Type::Enum(..)),
+        StrBuiltinKind::Split => matches!(ty, Type::Vector(_)),
+        StrBuiltinKind::Contains | StrBuiltinKind::StartsWith | StrBuiltinKind::EndsWith => {
+            ty == Type::Bool
+        }
+    };
+    if !ok {
+        return None;
+    }
+    let [hay_operand, needle_operand] = args else {
+        return None;
+    };
+    if span.line == 0 {
+        return None;
+    }
+    let hay = str_read_operand(own, hay_operand, span.base_line, span.base_col)?;
+    // The needle carries no source position of its own, so an owned local is
+    // left to the tree emitter.
+    let needle = str_read_operand(own, needle_operand, 0, 0)?;
+    if matches!(needle, StrReadOperand::Owned { .. }) {
+        return None;
+    }
+    Some(TempExpr::StrBuiltin { kind, ty, hay, needle, line: span.line, col: span.col })
+}
+
+// One read-only string operand of a builtin. `probe_line`/`probe_col` are the
+// variable occurrence for the owned-local shape; a literal ignores them.
+fn str_read_operand(
+    own: &[(&MirPlace, &MirRvalue)],
+    operand: &MirOperand,
+    probe_line: usize,
+    probe_col: usize,
+) -> Option<StrReadOperand> {
+    match operand {
+        MirOperand::Str(text, line, col) => Some(StrReadOperand::Lit(Rc::clone(text), *line, *col)),
+        MirOperand::Place(MirPlace::Local(slot, Type::StrView)) => Some(StrReadOperand::View(*slot)),
+        MirOperand::Place(MirPlace::Local(slot, Type::String)) => {
+            if probe_line == 0 {
+                return None;
+            }
+            Some(StrReadOperand::Owned { id: *slot, probe_line, probe_col })
+        }
+        MirOperand::Place(place @ MirPlace::Field(..)) => {
+            let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+            if leaf_ty != Type::String {
+                return None;
+            }
+            Some(StrReadOperand::FieldView { root, base_ty, path })
+        }
+        // A field-alias temporary an earlier step produced: it writes no C
+        // statement, so the builtin borrows the owner's member lvalue.
+        MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
+            let defining = own.iter().find_map(|(target, rvalue)| {
+                matches!(target, MirPlace::Temp(alias, Type::String) if alias == id).then_some(*rvalue)
+            })?;
+            match defining {
+                MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
+                    Some(StrReadOperand::TempView(*id))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
 }
 
 // A concatenation operand from MIR alone: a literal, a borrowed view local, a
