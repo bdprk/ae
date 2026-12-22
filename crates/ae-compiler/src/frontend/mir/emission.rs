@@ -1,5 +1,5 @@
 //! Extract ordered statement effects after CFG fusion and drop elaboration.
-use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, Statement, Type};
+use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, SourceSpan, Statement, Type};
 
 use crate::frontend::{Expr, FloatTy, IntTy, Kind, Printed};
 use std::rc::Rc;
@@ -304,20 +304,32 @@ pub(in crate::frontend) enum TempExpr {
     FieldRead { ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Negate { ty: Type, value: MirValue, line: usize, col: usize },
+    Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    StringSlice {
+        src: usize,
+        probe_line: usize,
+        probe_col: usize,
+        start: MirValue,
+        end: MirValue,
+        line: usize,
+        col: usize,
+    },
 }
 
 // `slice(src, start, end)` over an owned string local lowers to a `slice`
-// intrinsic temporary followed by the destination local. The probe message
-// and its position come from the source variable occurrence, the slice trap
-// position from the slice expression itself.
+// intrinsic temporary followed by the destination local. The probe position
+// comes from the source variable occurrence, the slice trap position from the
+// slice expression itself (both recorded on the binding at lowering).
 fn slice_reading(
     own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
     id: usize,
     ty: Type,
     declare: bool,
     release_old: bool,
-    expr: &Expr,
-    block: usize,
+    _block: usize,
 ) -> Result<Option<MirStmt>, String> {
     let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("slice", args, slice_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
         own
@@ -327,82 +339,43 @@ fn slice_reading(
     if *dest != id || *dest_ty != ty || *temp_ty != ty || *slice_ty != ty || ty != Type::String {
         return Ok(None);
     }
-    let (Expr::Slice(base, _, _, line, col), [base_op, start_op, end_op]) = (expr, args.as_slice()) else {
-        return Ok(None);
-    };
-    let Expr::Variable(src, Type::String, probe_line, probe_col) = base.as_ref() else {
-        return Ok(None);
-    };
-    if !matches!(base_op, MirOperand::Place(MirPlace::Local(slot, Type::String)) if slot == src) {
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 || span.base_line == 0 {
         return Ok(None);
     }
-    let (Some(start), Some(end)) = (
-        operand_scalar_value(start_op),
-        operand_scalar_value(end_op),
-    ) else {
+    let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
         return Ok(None);
     };
-    if matches!(start, MirValue::Float(_)) || matches!(end, MirValue::Float(_)) {
-        return Err(format!("internal: inconsistent MIR slice in block {block}"));
+    let (Some(start), Some(end)) = (operand_scalar_value(start_op), operand_scalar_value(end_op)) else {
+        return Ok(None);
+    };
+    if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
+        return Ok(None);
     }
     Ok(Some(MirStmt::StringSlice {
         id,
         declare,
         release_old,
         src: *src,
-        probe_line: *probe_line,
-        probe_col: *probe_col,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
         start,
         end,
-        line: *line,
-        col: *col,
+        line: span.line,
+        col: span.col,
     }))
 }
 
-// `let x = -a` / `x = -a` lowers to a `neg` intrinsic temporary followed by
-// the destination local. Literal and scalar-local operands emit the checked
-// negation (or float sign flip) with the negation expression's span.
-fn negate_reading(
-    own: &[(&MirPlace, &MirRvalue)],
-    id: usize,
-    ty: Type,
-    declare: bool,
-    expr: &Expr,
-    _block: usize,
-) -> Result<Option<MirStmt>, String> {
-    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("neg", args, neg_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
-        own
-    else {
-        return Ok(None);
-    };
-    if *dest != id || *dest_ty != ty || *temp_ty != ty || *neg_ty != ty {
-        return Ok(None);
-    }
-    let (Expr::Neg(_, line, col), [operand]) = (expr, args.as_slice()) else {
-        return Ok(None);
-    };
-    if !matches!(ty, Type::Int(_) | Type::Float(_)) {
-        return Ok(None);
-    }
-    let Some(value) = operand_scalar_value(operand) else {
-        return Ok(None);
-    };
-    if operand_scalar_type(operand) != Some(ty) {
-        return Err("internal: inconsistent MIR negation".to_owned());
-    }
-    Ok(Some(MirStmt::Negate { id, declare, ty, value, line: *line, col: *col }))
-}
-
 // `let n = len(s)` / `n = len(s)` over a container local lowers to a `len`
-// intrinsic temporary followed by the destination local. The C emitter reproduces
-// the moved-container probe (at the variable's span) and the length call (at
-// the `len(...)` span).
+// intrinsic temporary followed by the destination local. The C emitter
+// reproduces the moved-container probe (at the variable's span) and the
+// length call (at the `len(...)` span).
 fn len_reading(
     own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
     id: usize,
     ty: Type,
     declare: bool,
-    expr: &Expr,
     _block: usize,
 ) -> Result<Option<MirStmt>, String> {
     let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("len", args, len_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
@@ -413,27 +386,14 @@ fn len_reading(
     if *dest != id || *dest_ty != ty || *temp_ty != ty || *len_ty != ty || ty != Type::Int(IntTy::I64) {
         return Ok(None);
     }
-    let (Expr::Len(inner, line, col), [operand]) = (expr, args.as_slice()) else {
-        return Ok(None);
-    };
-    let Expr::Variable(src, base_ty, probe_line, probe_col) = inner.as_ref() else {
-        return Ok(None);
-    };
-    let supported = matches!(
-        base_ty,
-        Type::String
-            | Type::StrView
-            | Type::Vector(_)
-            | Type::VectorRef(_)
-            | Type::Slice(_)
-            | Type::SliceMut(_)
-            | Type::MapOf(_)
-            | Type::MapRef(_)
-    );
-    if !supported {
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 {
         return Ok(None);
     }
-    if !matches!(operand, MirOperand::Place(MirPlace::Local(slot, op_ty)) if slot == src && op_ty == base_ty) {
+    let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
+        return Ok(None);
+    };
+    if !len_base_supported(*base_ty) || (len_base_probes(*base_ty) && span.base_line == 0) {
         return Ok(None);
     }
     Ok(Some(MirStmt::Length {
@@ -441,10 +401,10 @@ fn len_reading(
         declare,
         src: *src,
         base_ty: *base_ty,
-        probe_line: *probe_line,
-        probe_col: *probe_col,
-        line: *line,
-        col: *col,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
+        line: span.line,
+        col: span.col,
     }))
 }
 
@@ -453,11 +413,11 @@ fn len_reading(
 // destination local. The probe uses the source variable's span.
 fn bytes_reading(
     own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
     id: usize,
     ty: Type,
     declare: bool,
     release_old: bool,
-    expr: &Expr,
     _block: usize,
 ) -> Result<Option<MirStmt>, String> {
     let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("bytes", args, bytes_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
@@ -471,43 +431,107 @@ fn bytes_reading(
     let Type::Vector(elem) = ty else {
         return Ok(None);
     };
-    let (Expr::Bytes(inner, line, col), [operand]) = (expr, args.as_slice()) else {
-        return Ok(None);
-    };
-    let Expr::Variable(src, Type::String, probe_line, probe_col) = inner.as_ref() else {
-        return Ok(None);
-    };
-    if !matches!(operand, MirOperand::Place(MirPlace::Local(slot, Type::String)) if slot == src) {
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 || span.base_line == 0 {
         return Ok(None);
     }
+    let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+        return Ok(None);
+    };
     Ok(Some(MirStmt::Bytes {
         id,
         declare,
         release_old,
         src: *src,
         elem,
-        probe_line: *probe_line,
-        probe_col: *probe_col,
-        line: *line,
-        col: *col,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
+        line: span.line,
+        col: span.col,
     }))
 }
 
+// `let x = -a` / `x = -a` lowers to a `neg` intrinsic temporary followed by
+// the destination local. Scalar literal or local operands emit the checked
+// negation (or float sign flip) with the negation expression's span.
+fn negate_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("neg", args, neg_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *neg_ty != ty {
+        return Ok(None);
+    }
+    if !matches!(ty, Type::Int(_) | Type::Float(_)) {
+        return Ok(None);
+    }
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 {
+        return Ok(None);
+    }
+    let [operand] = args.as_slice() else {
+        return Ok(None);
+    };
+    let Some(value) = operand_scalar_value(operand) else {
+        return Ok(None);
+    };
+    if mir_value_type(&value) != ty {
+        return Err("internal: inconsistent MIR negation".to_owned());
+    }
+    Ok(Some(MirStmt::Negate { id, declare, ty, value, line: span.line, col: span.col }))
+}
+
+// Element type of a container whose `len` the emitter supports, or `None`.
+fn len_base_supported(ty: Type) -> bool {
+    matches!(
+        ty,
+        Type::String
+            | Type::StrView
+            | Type::Vector(_)
+            | Type::VectorRef(_)
+            | Type::Slice(_)
+            | Type::SliceMut(_)
+            | Type::MapOf(_)
+            | Type::MapRef(_)
+    )
+}
+
+// Whether a `len` base type probes its moved sentinel before the call.
+fn len_base_probes(ty: Type) -> bool {
+    matches!(ty, Type::String | Type::Vector(_) | Type::MapOf(_) | Type::VectorRef(_))
+}
+
 // Convert every binding into a `Step` in source order; `None` when any
-// binding is not a span-free scalar computation the chain emitter owns.
-fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)]) -> Option<Vec<MirStmt>> {
+// binding is not a scalar computation the chain emitter owns.
+fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[SourceSpan]) -> Option<Vec<MirStmt>> {
     let mut steps = Vec::with_capacity(bindings.len());
-    for (target, rvalue) in bindings {
+    for (index, (target, rvalue)) in bindings.iter().enumerate() {
         let MirPlace::Temp(temp, ty) = target else {
             return None;
         };
-        let expr = temp_step(*temp, *ty, rvalue)?;
+        // A string slice probes its base variable before evaluating its
+        // bounds; when an earlier step computed a bound, emitting the probe
+        // with the slice would report in the wrong order, so keep the tree
+        // emitter for that shape.
+        if index > 0 && matches!(rvalue, MirRvalue::Intrinsic("slice", ..)) {
+            return None;
+        }
+        let span = spans.get(index).copied().unwrap_or_default();
+        let expr = temp_step(*ty, rvalue, span)?;
         steps.push(MirStmt::Step { temp: *temp, ty: *ty, expr });
     }
     Some(steps)
 }
 
-fn temp_step(_temp: usize, ty: Type, rvalue: &MirRvalue) -> Option<TempExpr> {
+fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Option<TempExpr> {
     match rvalue {
         MirRvalue::Use(operand) => {
             if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
@@ -555,6 +579,79 @@ fn temp_step(_temp: usize, ty: Type, rvalue: &MirRvalue) -> Option<TempExpr> {
             let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
             Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
         }
+        MirRvalue::Intrinsic("neg", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || !matches!(ty, Type::Int(_) | Type::Float(_)) || span.line == 0 {
+                return None;
+            }
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != ty {
+                return None;
+            }
+            Some(TempExpr::Negate { ty, value, line: span.line, col: span.col })
+        }
+        MirRvalue::Intrinsic("len", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::Int(IntTy::I64) || !len_base_supported(*base_ty) || span.line == 0 {
+                return None;
+            }
+            if len_base_probes(*base_ty) && span.base_line == 0 {
+                return None;
+            }
+            Some(TempExpr::Length {
+                src: *src,
+                base_ty: *base_ty,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                line: span.line,
+                col: span.col,
+            })
+        }
+        MirRvalue::Intrinsic("bytes", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+                return None;
+            };
+            let Type::Vector(elem) = ty else {
+                return None;
+            };
+            if *ret != ty || span.line == 0 || span.base_line == 0 {
+                return None;
+            }
+            Some(TempExpr::Bytes {
+                src: *src,
+                elem,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                line: span.line,
+                col: span.col,
+            })
+        }
+        MirRvalue::Intrinsic("slice", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::String || span.line == 0 || span.base_line == 0 {
+                return None;
+            }
+            let start = operand_scalar_value(start_op)?;
+            let end = operand_scalar_value(end_op)?;
+            if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
+                return None;
+            }
+            Some(TempExpr::StringSlice {
+                src: *src,
+                probe_line: span.base_line,
+                probe_col: span.base_col,
+                start,
+                end,
+                line: span.line,
+                col: span.col,
+            })
+        }
         _ => None,
     }
 }
@@ -565,9 +662,11 @@ fn temp_step(_temp: usize, ty: Type, rvalue: &MirRvalue) -> Option<TempExpr> {
 // own readers before this runs.
 fn chain_effect(
     own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
     id: usize,
     ty: Type,
     declare: bool,
+    release_old: bool,
     block: usize,
 ) -> Result<Option<MirStmt>, String> {
     let Some((MirPlace::Local(dest, dest_ty), last)) = own.last() else {
@@ -576,7 +675,7 @@ fn chain_effect(
     if *dest != id || *dest_ty != ty {
         return Err(format!("internal: inconsistent MIR chain destination in block {block}"));
     }
-    let Some(mut steps) = steps_prefix(&own[..own.len() - 1]) else {
+    let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
         return Ok(None);
     };
     let final_effect = match last {
@@ -590,11 +689,27 @@ fn chain_effect(
                 }
                 MirStmt::FieldRead { id, declare, ty, root, base_ty, path }
             } else {
-                let Some(value) = operand_scalar_value(operand) else {
-                    return Ok(None);
+                // A computed temporary of the destination's type (e.g. a
+                // string slice or bytes buffer) stores directly; an owned
+                // overwrite must release the old value first, which this
+                // effect does not carry, so that shape stays on the fallback.
+                let value = match operand {
+                    MirOperand::Place(MirPlace::Temp(k, k_ty)) if *k_ty == ty => MirValue::Temp(*k, *k_ty),
+                    _ => {
+                        let Some(value) = operand_scalar_value(operand) else {
+                            return Ok(None);
+                        };
+                        if !scalar_copy_type(ty) {
+                            return Ok(None);
+                        }
+                        value
+                    }
                 };
                 if mir_value_type(&value) != ty {
                     return Err(format!("internal: inconsistent MIR value in block {block}"));
+                }
+                if !declare && release_old && !scalar_copy_type(ty) {
+                    return Ok(None);
                 }
                 if declare {
                     MirStmt::Declare { id, ty, value }
@@ -727,6 +842,7 @@ pub(in crate::frontend) struct BlockEmission {
 fn extract_effect(
     stmt: &Statement,
     own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
     block: usize,
 ) -> Result<Option<MirStmt>, String> {
     match stmt {
@@ -781,7 +897,7 @@ fn extract_effect(
                 if mir_value_type(&value) != *ty {
                     return Err(format!("internal: inconsistent MIR print_value in block {block}"));
                 }
-                let Some(mut steps) = steps_prefix(&own[..own.len() - 1]) else {
+                let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
                     return Ok(None);
                 };
                 steps.push(MirStmt::PrintScalar { ty: *ty, value });
@@ -806,19 +922,19 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
             if own.len() > 1 {
-                if let Some(effect) = negate_reading(own, *id, *ty, declare, expr, block)? {
+                if let Some(effect) = negate_reading(own, spans, *id, *ty, declare, block)? {
                     return Ok(Some(effect));
                 }
-                if let Some(effect) = len_reading(own, *id, *ty, declare, expr, block)? {
+                if let Some(effect) = len_reading(own, spans, *id, *ty, declare, block)? {
                     return Ok(Some(effect));
                 }
-                if let Some(effect) = bytes_reading(own, *id, *ty, declare, release_old, expr, block)? {
+                if let Some(effect) = bytes_reading(own, spans, *id, *ty, declare, release_old, block)? {
                     return Ok(Some(effect));
                 }
-                if let Some(effect) = slice_reading(own, *id, *ty, declare, release_old, expr, block)? {
+                if let Some(effect) = slice_reading(own, spans, *id, *ty, declare, release_old, block)? {
                     return Ok(Some(effect));
                 }
-                return chain_effect(own, *id, *ty, declare, block);
+                return chain_effect(own, spans, *id, *ty, declare, release_old, block);
             }
             let place = MirPlace::Local(*target, *ty);
             if scalar_local_binding(&place, rvalue) {
@@ -1139,17 +1255,19 @@ impl BlockEmission {
         // is maintained by lowering, linear-block fusion and drop elaboration,
         // so each statement sees exactly its own bindings and nothing else's.
         let mut owned: Vec<Vec<(&MirPlace, &MirRvalue)>> = vec![Vec::new(); block.statements.len()];
+        let mut spans: Vec<Vec<SourceSpan>> = vec![Vec::new(); block.statements.len()];
         for binding in &block.bindings {
             if binding.owner >= owned.len() {
                 return Err(format!("internal: orphan MIR binding in block {}", block.id));
             }
             owned[binding.owner].push((&binding.target, &binding.rvalue));
+            spans[binding.owner].push(binding.span);
         }
         let mut plan = Self::default();
         let mut offset = 0;
         let mut removed = vec![false; block.statements.len()];
         for (index, stmt) in block.statements.iter().enumerate() {
-            match extract_effect(stmt, &owned[index], block.id)? {
+            match extract_effect(stmt, &owned[index], &spans[index], block.id)? {
                 Some(effect) => {
                     removed[index] = true;
                     plan.effects.push((offset, effect));

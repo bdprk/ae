@@ -1103,7 +1103,6 @@ fn container_len_emits_from_validated_mir_and_matches_tree_c() {
 
 fn bytes_block() -> MirBlock {
     let ctx = CompileContext::new();
-    let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Declare(1, Expr::Bytes(
@@ -1238,6 +1237,43 @@ fn value_chains_emit_from_validated_mir_and_match_tree_c() {
     assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 6;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+fn len_chain_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Binary(
+            Box::new(Expr::Len(
+                Box::new(Expr::Variable(0, Type::String, 3, 19)),
+                3, 13,
+            )),
+            Kind::Plus,
+            Box::new(Expr::Number(1)),
+            3, 21, Type::Int(IntTy::I64),
+        )),
+    ], &mut lowering)
+}
+
+#[test]
+fn length_in_a_value_chain_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = len_chain_block();
+    let mut tree = String::new();
+    let mut next = 5;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(matches!(
+        plan.effects.as_slice(),
+        [(0, MirStmt::Seq(steps))] if steps.len() == 3
+    ));
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 5;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }

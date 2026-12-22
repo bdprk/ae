@@ -112,6 +112,7 @@ mod validation_tests {
                 id: 0,
                 statements: vec![],
                 bindings: vec![MirBinding {
+                    span: crate::frontend::mir::SourceSpan::default(),
                     owner: 0,
                     target: MirPlace::Temp(0, Type::Int(IntTy::I64)),
                     rvalue: MirRvalue::Call(1, vec![], Type::Bool),
@@ -137,11 +138,13 @@ mod validation_tests {
                 statements: vec![],
                 bindings: vec![
                     MirBinding {
+                        span: crate::frontend::mir::SourceSpan::default(),
                         owner: 0,
                         target: MirPlace::Temp(1, Type::Int(IntTy::I64)),
                         rvalue: MirRvalue::Use(MirOperand::Place(MirPlace::Temp(0, Type::Int(IntTy::I64)))),
                     },
                     MirBinding {
+                        span: crate::frontend::mir::SourceSpan::default(),
                         owner: 0,
                         target: MirPlace::Temp(0, Type::Int(IntTy::I64)),
                         rvalue: MirRvalue::Use(MirOperand::Int(42)),

@@ -284,6 +284,18 @@ unit-returning calls stay on the tree emitter. Total fallback 96,664 -> 93,008
 converted too). The 108 compiler unit tests and the 427-test execution suite
 pass, and the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 28 (F4, B1).** Bindings now carry the source span the lowered
+expression had (`SourceSpan`: expression position plus the base variable
+position for the container readers' moved probes). Chain `Step`s therefore
+emit `len`, negation, `bytes` and string-slice temporaries with the tree
+emitter's probe and trap positions, and a chain may finish by storing a
+computed string/vector temporary. A string slice after an earlier step keeps
+the tree emitter because its base probe must precede evaluation of its bounds.
+Total fallback 93,008 -> 92,384 (Assign:Binary 6,803 -> 6,707; Declare:Binary
+6,717 -> 6,438; `print(len(...))`, `len(s) + 1`, `-g(x)` chains converted). 109
+compiler unit tests pass and the 807-program MIR/tree parity run has zero
+mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

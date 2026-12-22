@@ -104,10 +104,22 @@ pub(super) struct MirBlock {
 // The result of the last binding of a statement feeds the statement's own
 // effect (a call's result released at the statement's end, a print's
 // operand, a store's value).
+// The source span a lowered expression carried: the expression itself and,
+// for the container-reading builtins, the base variable occurrence whose
+// moved-value probe reports that position.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct SourceSpan {
+    pub(super) line: usize,
+    pub(super) col: usize,
+    pub(super) base_line: usize,
+    pub(super) base_col: usize,
+}
+
 #[derive(Debug)]
 pub(super) struct MirBinding {
     pub(super) target: MirPlace,
     pub(super) rvalue: MirRvalue,
+    pub(super) span: SourceSpan,
     // Index of the statement in the block that lowered this binding. Effects
     // read only their own statement's bindings, so an unconvertible statement
     // never consumes or shadows another statement's binding.
