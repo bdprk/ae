@@ -1,13 +1,14 @@
 use super::*;
 use crate::frontend::cfg::CfgTerminator;
-use crate::frontend::mir::{BlockEmission, MirStmt};
+use crate::frontend::mir::{BlockEmission, MirStmt, MirValue};
+use crate::frontend::FloatTy;
 
 fn lowered(terminator: CfgTerminator) -> MirBlock {
     let ctx = CompileContext::new();
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     let statements = vec![
         Statement::Frees(vec![(3, Type::String)]),
-        Statement::Declare(5, Expr::Number(0)),
+        Statement::Assert(Expr::BoolLit(true), 1, 1),
         Statement::Frees(vec![(7, Type::String), (6, Type::String)]),
     ];
     lower(terminator, statements, &mut lowering)
@@ -25,7 +26,7 @@ fn lower(terminator: CfgTerminator, statements: Vec<Statement>, lowering: &mut M
 fn cleanup_keeps_order_around_fallback_statements() {
     let mut block = lowered(CfgTerminator::Goto(0));
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::Releases(vec![(3, Type::String)])),
         (1, MirStmt::Releases(vec![(7, Type::String), (6, Type::String)])),
@@ -55,7 +56,7 @@ fn reset_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::ResetTokens(2, 4),
-        Statement::Declare(5, Expr::Number(0)),
+        Statement::Assert(Expr::BoolLit(true), 1, 1),
         Statement::Frees(vec![(3, Type::String)]),
         Statement::ResetTokens(6, 7),
     ], &mut lowering)
@@ -65,7 +66,7 @@ fn reset_block() -> MirBlock {
 fn reset_after_cleanup_prevents_deferral() {
     let mut block = reset_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::ResetTokens { cursor: 2, iteration: 4 }),
         (1, MirStmt::Releases(vec![(3, Type::String)])),
@@ -90,7 +91,7 @@ fn advance_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Return(Expr::Number(0)), vec![
         Statement::ResetTokens(1, 2),
-        Statement::Declare(3, Expr::Number(0)),
+        Statement::Assert(Expr::BoolLit(true), 1, 1),
         Statement::Frees(vec![(4, Type::String)]),
         Statement::AdvanceTokens(1, 2, 5, 6),
         Statement::Frees(vec![(7, Type::String)]),
@@ -101,7 +102,7 @@ fn advance_block() -> MirBlock {
 fn advance_uses_iteration_cursor_and_keeps_preceding_cleanup_in_place() {
     let mut block = advance_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Declare(3, _)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::ResetTokens { cursor: 1, iteration: 2 }),
         (1, MirStmt::Releases(vec![(4, Type::String)])),
@@ -235,4 +236,82 @@ fn malformed_scalar_prints_leave_all_statements_intact() {
     assert!(BlockEmission::prepare(&mut block).is_err());
     block.bindings.pop();
     assert!(BlockEmission::prepare(&mut block).is_err());
+}
+
+fn scalar_binding_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Number(7)),
+        Statement::Declare(2, Expr::BoolLit(true)),
+        Statement::Declare(3, Expr::CharLit('x')),
+        Statement::Declare(4, Expr::FloatLit(1.5)),
+        Statement::Declare(5, Expr::Variable(1, Type::Int(IntTy::I64), 1, 1)),
+        Statement::Assign(5, Expr::Number(9), false),
+        Statement::Frees(vec![]),
+        Statement::Declare(6, Expr::Variable(2, Type::Bool, 2, 1)),
+    ], &mut lowering)
+}
+
+#[test]
+fn scalar_bindings_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = scalar_binding_block();
+    let mut tree = String::new();
+    let mut next = 3;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Declare { id: 1, ty: Type::Int(IntTy::I64), value: MirValue::Int(7) }),
+        (0, MirStmt::Declare { id: 2, ty: Type::Bool, value: MirValue::Bool(true) }),
+        (0, MirStmt::Declare { id: 3, ty: Type::Char, value: MirValue::Char('x') }),
+        (0, MirStmt::Declare { id: 4, ty: Type::Float(FloatTy::F64), value: MirValue::Float(1.5) }),
+        (0, MirStmt::Declare { id: 5, ty: Type::Int(IntTy::I64), value: MirValue::Local(1, Type::Int(IntTy::I64)) }),
+        (0, MirStmt::Assign { id: 5, value: MirValue::Int(9) }),
+        (0, MirStmt::Releases(vec![])),
+        (0, MirStmt::Declare { id: 6, ty: Type::Bool, value: MirValue::Local(2, Type::Bool) }),
+    ]);
+    let mut out = String::new();
+    let mut mir_next = 3;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn non_scalar_declare_and_release_assign_stay_on_the_fallback() {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Call(9, vec![], Type::Int(IntTy::I64))),
+        Statement::Declare(2, Expr::StrLit("s".into(), 1, 1)),
+        Statement::Assign(2, Expr::StrLit("t".into(), 1, 1), true),
+        Statement::Declare(3, Expr::Binary(
+            Box::new(Expr::Number(1)),
+            Kind::Plus,
+            Box::new(Expr::Number(2)),
+            1, 1, Type::Int(IntTy::I64),
+        )),
+    ], &mut lowering);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(plan.effects.is_empty());
+    assert_eq!(block.statements.len(), 4);
+}
+
+#[test]
+fn mismatched_scalar_binding_target_is_rejected_before_removal() {
+    let mut block = scalar_binding_block();
+    block.bindings[0].target = MirPlace::Local(9, Type::Int(IntTy::I64));
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 8);
+    let mut block = scalar_binding_block();
+    block.bindings[0].rvalue = MirRvalue::Use(MirOperand::Bool(true));
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 8);
+    let mut block = scalar_binding_block();
+    block.bindings.pop();
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 8);
 }

@@ -1,10 +1,133 @@
 //! Extract ordered statement effects after CFG fusion and drop elaboration.
 use super::{CfgTerminator, MirBlock, MirOperand, MirPlace, MirRvalue, Statement, Type};
 
-use crate::frontend::{Expr, IntTy, Printed};
+use crate::frontend::{Expr, FloatTy, IntTy, Printed};
 use std::rc::Rc;
 
 type Slots = Vec<(usize, Type)>;
+
+// Statement shapes that still reach the C backend through the structured
+// tree fallback. `AE_MIR_FALLBACK_REPORT=1` prints one line per occurrence so
+// the pure-MIR convergence (constitution section 4) can be tracked by count.
+fn statement_kind(stmt: &Statement) -> &'static str {
+    match stmt {
+        Statement::Return(..) => "Return",
+        Statement::ReturnField { .. } => "ReturnField",
+        Statement::Declare(..) => "Declare",
+        Statement::DeclareFromField { .. } => "DeclareFromField",
+        Statement::DeclareFromElement { .. } => "DeclareFromElement",
+        Statement::Array(..) => "Array",
+        Statement::Assign(..) => "Assign",
+        Statement::AssignFromField { .. } => "AssignFromField",
+        Statement::Store(..) => "Store",
+        Statement::Sort(..) => "Sort",
+        Statement::Reverse(..) => "Reverse",
+        Statement::VecSwap(..) => "VecSwap",
+        Statement::VecInsert(..) => "VecInsert",
+        Statement::VecRemoveAt(..) => "VecRemoveAt",
+        Statement::StrVecPush(..) => "StrVecPush",
+        Statement::StrVecPop(..) => "StrVecPop",
+        Statement::StrVecStore(..) => "StrVecStore",
+        Statement::GVecPush(..) => "GVecPush",
+        Statement::GVecPop(..) => "GVecPop",
+        Statement::GVecStore(..) => "GVecStore",
+        Statement::SliceStore(..) => "SliceStore",
+        Statement::FieldStore(..) => "FieldStore",
+        Statement::Print(..) => "Print",
+        Statement::Assert(..) => "Assert",
+        Statement::If(..) => "If",
+        Statement::While(..) => "While",
+        Statement::For(..) => "For",
+        Statement::ForTokens(..) => "ForTokens",
+        Statement::ResetTokens(..) => "ResetTokens",
+        Statement::AdvanceTokens(..) => "AdvanceTokens",
+        Statement::Match(..) => "Match",
+        Statement::BindPayload(..) => "BindPayload",
+        Statement::TakePropagationPayload(..) => "TakePropagationPayload",
+        Statement::MapPut(..) => "MapPut",
+        Statement::Propagate(..) => "Propagate",
+        Statement::Break => "Break",
+        Statement::Continue(..) => "Continue",
+        Statement::Exit(..) => "Exit",
+        Statement::Frees(..) => "Frees",
+        Statement::Unsafe(..) => "Unsafe",
+        Statement::PtrStore(..) => "PtrStore",
+        Statement::AtomicStore(..) => "AtomicStore",
+        Statement::SharedSet(..) => "SharedSet",
+        Statement::ChanClose(..) => "ChanClose",
+        Statement::TaskSpawn(..) => "TaskSpawn",
+        Statement::TaskYield => "TaskYield",
+        Statement::ScopeSpawn(..) => "ScopeSpawn",
+        Statement::PoolSpawn(..) => "PoolSpawn",
+        Statement::VecPushField(..) => "VecPushField",
+        Statement::VecPopField(..) => "VecPopField",
+        Statement::VecStoreField(..) => "VecStoreField",
+        Statement::VecSortField(..) => "VecSortField",
+    }
+}
+
+fn report_fallback(stmt: &Statement) {
+    if std::env::var_os("AE_MIR_FALLBACK_REPORT").is_some() {
+        eprintln!("MIR_FALLBACK {}", statement_kind(stmt));
+    }
+}
+
+/// A scalar value carried by a `Declare`/`Assign` effect. Every variant is
+/// self-contained: the C emitter writes it without consulting the statement.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum MirValue {
+    Int(i64),
+    Bool(bool),
+    Char(char),
+    Float(f64),
+    Local(usize, Type),
+}
+
+fn scalar_copy_type(ty: Type) -> bool {
+    matches!(ty, Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char)
+}
+
+// A scalar local binding is the MIR face of `let x = <scalar>` and
+// `x = <scalar>`: the target is a scalar local and the rvalue is a literal or
+// a scalar local copy. Type agreement is checked when the effect is built, so
+// a malformed binding is an internal error rather than a silent fallback.
+fn scalar_local_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
+    let MirPlace::Local(_, ty) = target else {
+        return false;
+    };
+    if !scalar_copy_type(*ty) {
+        return false;
+    }
+    matches!(
+        rvalue,
+        MirRvalue::Use(
+            MirOperand::Int(_) | MirOperand::Bool(_) | MirOperand::Char(_) | MirOperand::Float(_)
+        ) | MirRvalue::Use(MirOperand::Place(MirPlace::Local(..)))
+    )
+}
+
+// The source shapes that must lower to a scalar local binding. A statement
+// carrying one of these with no matching MIR effect is an internal error, not
+// a fallback.
+fn scalar_shaped_expr(expr: &Expr) -> bool {
+    match expr {
+        Expr::Number(_) | Expr::BoolLit(_) | Expr::CharLit(_) | Expr::FloatLit(_) => true,
+        Expr::Variable(_, ty, ..) => scalar_copy_type(*ty),
+        _ => false,
+    }
+}
+
+fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
+    match (ty, rvalue) {
+        (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
+        (Type::Bool, MirRvalue::Use(MirOperand::Bool(b))) => Some(MirValue::Bool(*b)),
+        (Type::Char, MirRvalue::Use(MirOperand::Char(c))) => Some(MirValue::Char(*c)),
+        (Type::Float(FloatTy::F64), MirRvalue::Use(MirOperand::Float(x))) => Some(MirValue::Float(*x)),
+        (ty, MirRvalue::Use(MirOperand::Place(MirPlace::Local(src, src_ty))))
+            if *src_ty == ty && scalar_copy_type(ty) => Some(MirValue::Local(*src, *src_ty)),
+        _ => None,
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub(in crate::frontend) enum MirStmt {
@@ -13,6 +136,8 @@ pub(in crate::frontend) enum MirStmt {
     PrintBool(bool),
     PrintChar(char),
     PrintText(Rc<str>),
+    Declare { id: usize, ty: Type, value: MirValue },
+    Assign { id: usize, value: MirValue },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -25,115 +150,171 @@ pub(in crate::frontend) struct BlockEmission {
     pub(in crate::frontend) deferred: Slots,
 }
 
+// Match one statement against the next MIR effect. `Ok(None)` keeps the
+// statement on the structured-tree fallback; a statement that should have an
+// effect but does not match the binding exactly is an internal inconsistency.
+fn extract_effect(
+    stmt: &Statement,
+    effects: &[(&MirPlace, &MirRvalue)],
+    next_effect: &mut usize,
+    block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let effect = match stmt {
+        Statement::Print(Printed::Text(expected)) => {
+            let mismatch = || format!("internal: inconsistent MIR print in block {block}");
+            let Some((_, MirRvalue::Intrinsic("print", operands, Type::Int(IntTy::I64)))) = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            let [MirOperand::Str(text, 0, 0)] = operands.as_slice() else {
+                return Err(mismatch());
+            };
+            if text.as_ref() != expected.as_str() {
+                return Err(mismatch());
+            }
+            MirStmt::PrintText(Rc::clone(text))
+        }
+        Statement::Print(Printed::Expr(expr @ (Expr::Number(_) | Expr::BoolLit(_) | Expr::CharLit(_)))) => {
+            let mismatch = || format!("internal: inconsistent MIR print_scalar in block {block}");
+            let Some((MirPlace::Temp(_, target), MirRvalue::Intrinsic("print_scalar", args, ty)))
+                = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            if target != ty {
+                return Err(mismatch());
+            }
+            match (expr, args.as_slice(), ty) {
+                (Expr::Number(n), [MirOperand::Int(v)], Type::Int(IntTy::I64))
+                    if n == v => MirStmt::PrintInt(*v),
+                (Expr::BoolLit(b), [MirOperand::Bool(v)], Type::Bool)
+                    if b == v => MirStmt::PrintBool(*v),
+                (Expr::CharLit(c), [MirOperand::Char(v)], Type::Char)
+                    if c == v => MirStmt::PrintChar(*v),
+                _ => return Err(mismatch()),
+            }
+        }
+        // `let x = <scalar>` / `x = <scalar>`: the binding carries the value
+        // the validated MIR holds, including a constant the optimizer
+        // propagated past the source expression. A source-shaped scalar
+        // statement with no matching binding is an internal inconsistency.
+        Statement::Declare(id, expr) | Statement::Assign(id, expr, false) => {
+            let mut converted = None;
+            if let Some((MirPlace::Local(target, ty), rvalue)) = effects.get(*next_effect) {
+                if target == id && scalar_local_binding(&MirPlace::Local(*target, *ty), rvalue) {
+                    let Some(value) = scalar_local_value(*ty, rvalue) else {
+                        return Err(format!("internal: inconsistent MIR scalar binding in block {block}"));
+                    };
+                    converted = Some(if matches!(stmt, Statement::Declare(..)) {
+                        MirStmt::Declare { id: *id, ty: *ty, value }
+                    } else {
+                        MirStmt::Assign { id: *id, value }
+                    });
+                }
+            }
+            match converted {
+                Some(effect) => effect,
+                None if scalar_shaped_expr(expr) => {
+                    return Err(format!("internal: inconsistent MIR scalar binding in block {block}"));
+                }
+                None => return Ok(None),
+            }
+        }
+        Statement::Frees(expected) => {
+            let mismatch = || format!("internal: inconsistent MIR releases in block {block}");
+            let Some((_, MirRvalue::Intrinsic("releases", operands, _))) = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            let mut slots = Vec::with_capacity(operands.len());
+            for operand in operands {
+                let MirOperand::Place(MirPlace::Local(id, ty)) = operand else {
+                    return Err(mismatch());
+                };
+                slots.push((*id, *ty));
+            }
+            if &slots != expected {
+                return Err(mismatch());
+            }
+            MirStmt::Releases(slots)
+        }
+        Statement::ResetTokens(source, dest) => {
+            let mismatch = || format!("internal: inconsistent MIR reset_tokens in block {block}");
+            let Some((_, MirRvalue::Intrinsic("reset_tokens", operands, _))) = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            // Lowering puts the destination first.
+            use MirOperand::Place;
+            use MirPlace::Local;
+            let [Place(Local(iteration, Type::Tokens)), Place(Local(cursor, Type::Tokens))]
+                = operands.as_slice() else {
+                return Err(mismatch());
+            };
+            if (cursor, iteration) != (source, dest) {
+                return Err(mismatch());
+            }
+            MirStmt::ResetTokens { cursor: *cursor, iteration: *iteration }
+        }
+        // The outer source is used by move analysis only.
+        Statement::AdvanceTokens(_, source, elem, flag) => {
+            let mismatch = || format!("internal: inconsistent MIR advance_tokens in block {block}");
+            let Some((_, MirRvalue::Intrinsic("advance_tokens", operands, _))) = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            use MirOperand::Place;
+            use MirPlace::Local;
+            let [
+                Place(Local(cursor, Type::Tokens)),
+                Place(Local(element, Type::StrView)),
+                Place(Local(advanced, Type::Bool)),
+            ] = operands.as_slice() else {
+                return Err(mismatch());
+            };
+            if (cursor, element, advanced) != (source, elem, flag) {
+                return Err(mismatch());
+            }
+            MirStmt::AdvanceTokens {
+                cursor: *cursor,
+                element: *element,
+                advanced: *advanced,
+            }
+        }
+        _ => return Ok(None),
+    };
+    *next_effect += 1;
+    Ok(Some(effect))
+}
+
 impl BlockEmission {
     pub(super) fn prepare(block: &mut MirBlock) -> Result<Self, String> {
-        let mut effects = block.bindings.iter().filter_map(|binding| match &binding.rvalue {
-            MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens", ..) => Some((&binding.target, &binding.rvalue)),
-            _ => None,
-        });
-        let mismatch = || format!("internal: inconsistent MIR releases in block {}", block.id);
+        let effects: Vec<(&MirPlace, &MirRvalue)> = block
+            .bindings
+            .iter()
+            .filter_map(|binding| match &binding.rvalue {
+                MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens", ..) => {
+                    Some((&binding.target, &binding.rvalue))
+                }
+                _ if scalar_local_binding(&binding.target, &binding.rvalue) => {
+                    Some((&binding.target, &binding.rvalue))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut next_effect = 0usize;
         let mut plan = Self::default();
         let mut offset = 0;
-        for stmt in &block.statements {
-            let effect = match stmt {
-                Statement::Print(Printed::Text(expected)) => {
-                    let mismatch = || format!("internal: inconsistent MIR print in block {}", block.id);
-                    let Some((_, MirRvalue::Intrinsic("print", operands, Type::Int(IntTy::I64)))) = effects.next() else {
-                        return Err(mismatch());
-                    };
-                    let [MirOperand::Str(text, 0, 0)] = operands.as_slice() else {
-                        return Err(mismatch());
-                    };
-                    if text.as_ref() != expected.as_str() {
-                        return Err(mismatch());
-                    }
-                    MirStmt::PrintText(Rc::clone(text))
+        let mut removed = vec![false; block.statements.len()];
+        for (index, stmt) in block.statements.iter().enumerate() {
+            match extract_effect(stmt, &effects, &mut next_effect, block.id)? {
+                Some(effect) => {
+                    removed[index] = true;
+                    plan.effects.push((offset, effect));
                 }
-                Statement::Print(Printed::Expr(expr @ (Expr::Number(_) | Expr::BoolLit(_) | Expr::CharLit(_)))) => {
-                    let mismatch = || format!("internal: inconsistent MIR print_scalar in block {}", block.id);
-                    let Some((MirPlace::Temp(_, target), MirRvalue::Intrinsic("print_scalar", args, ty)))
-                        = effects.next() else {
-                        return Err(mismatch());
-                    };
-                    if target != ty {
-                        return Err(mismatch());
-                    }
-                    match (expr, args.as_slice(), ty) {
-                        (Expr::Number(n), [MirOperand::Int(v)], Type::Int(IntTy::I64))
-                            if n == v => MirStmt::PrintInt(*v),
-                        (Expr::BoolLit(b), [MirOperand::Bool(v)], Type::Bool)
-                            if b == v => MirStmt::PrintBool(*v),
-                        (Expr::CharLit(c), [MirOperand::Char(v)], Type::Char)
-                            if c == v => MirStmt::PrintChar(*v),
-                        _ => return Err(mismatch()),
-                    }
-                }
-                Statement::Frees(expected) => {
-                    let Some((_, MirRvalue::Intrinsic("releases", operands, _))) = effects.next() else {
-                        return Err(mismatch());
-                    };
-                    let mut slots = Vec::with_capacity(operands.len());
-                    for operand in operands {
-                        let MirOperand::Place(MirPlace::Local(id, ty)) = operand else {
-                            return Err(mismatch());
-                        };
-                        slots.push((*id, *ty));
-                    }
-                    if &slots != expected {
-                        return Err(mismatch());
-                    }
-                    MirStmt::Releases(slots)
-                }
-                Statement::ResetTokens(source, dest) => {
-                    let mismatch = || format!("internal: inconsistent MIR reset_tokens in block {}", block.id);
-                    let Some((_, MirRvalue::Intrinsic("reset_tokens", operands, _))) = effects.next() else {
-                        return Err(mismatch());
-                    };
-                    // Lowering puts the destination first.
-                    use MirOperand::Place;
-                    use MirPlace::Local;
-                    let [Place(Local(iteration, Type::Tokens)), Place(Local(cursor, Type::Tokens))]
-                        = operands.as_slice() else {
-                        return Err(mismatch());
-                    };
-                    if (cursor, iteration) != (source, dest) {
-                        return Err(mismatch());
-                    }
-                    MirStmt::ResetTokens { cursor: *cursor, iteration: *iteration }
-                }
-                // The outer source is used by move analysis only.
-                Statement::AdvanceTokens(_, source, elem, flag) => {
-                    let mismatch = || format!("internal: inconsistent MIR advance_tokens in block {}", block.id);
-                    let Some((_, MirRvalue::Intrinsic("advance_tokens", operands, _))) = effects.next() else {
-                        return Err(mismatch());
-                    };
-                    use MirOperand::Place;
-                    use MirPlace::Local;
-                    let [
-                        Place(Local(cursor, Type::Tokens)),
-                        Place(Local(element, Type::StrView)),
-                        Place(Local(advanced, Type::Bool)),
-                    ] = operands.as_slice() else {
-                        return Err(mismatch());
-                    };
-                    if (cursor, element, advanced) != (source, elem, flag) {
-                        return Err(mismatch());
-                    }
-                    MirStmt::AdvanceTokens {
-                        cursor: *cursor,
-                        element: *element,
-                        advanced: *advanced,
-                    }
-                }
-                _ => {
+                None => {
+                    report_fallback(stmt);
                     offset += 1;
-                    continue;
                 }
-            };
-            plan.effects.push((offset, effect));
+            }
         }
-        if effects.next().is_some() {
-            return Err(mismatch());
+        if next_effect != effects.len() {
+            return Err(format!("internal: inconsistent MIR releases in block {}", block.id));
         }
         // Only a final cleanup can move past evaluation of the terminator.
         if matches!(block.terminator, CfgTerminator::Return(_) | CfgTerminator::Exit(_))
@@ -143,10 +324,12 @@ impl BlockEmission {
                 plan.deferred = slots;
             }
         }
-        block.statements.retain(|stmt| !matches!(
-            stmt, Statement::Print(Printed::Expr(Expr::Number(_) | Expr::BoolLit(_) | Expr::CharLit(_)))
-                | Statement::Print(Printed::Text(_)) | Statement::Frees(_) | Statement::ResetTokens(..) | Statement::AdvanceTokens(..)
-        ));
+        let mut index = 0;
+        block.statements.retain(|_| {
+            let keep = !removed[index];
+            index += 1;
+            keep
+        });
         Ok(plan)
     }
 }

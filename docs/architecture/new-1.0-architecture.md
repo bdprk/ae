@@ -136,6 +136,16 @@ The layering gate checks that the four allocator C declarations stay in
 `std/alloc/bridge.ae` (`9d73efa5`). All seven layering tests passed locally.
 `Vector[T]` still wraps built-in `Vec[T]`. Wave 9 awaits eva verification.
 
+**Wave 10 (F4, B1).** Scalar `Declare` and `Assign` effects — `let x = <int,
+bool, char or float literal / scalar local copy>` and `x = <...>` — now emit
+from the validated MIR binding instead of the structured-tree statement, so a
+constant the optimizer propagated reaches the C output. `AE_MIR_FALLBACK_REPORT=1`
+with `ae emit-mir` prints one `MIR_FALLBACK <Statement>` line per statement that
+still uses the fallback. Across the 807 programs in `tests/run` and `examples`
+the fallback count fell from 162,834 to 143,463 statements (Declare 103,993 ->
+90,630; Assign 29,303 -> 23,295). The default MIR C output and
+`AE_CODEGEN=tree` agree on all 807 programs, and the 81 compiler unit tests pass.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

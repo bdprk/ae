@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{BlockEmission, MirBlock, MirFunction, MirStmt, PreparedMir};
+use super::mir::{BlockEmission, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -44,6 +44,18 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
     }
 }
 
+// The C spelling of a scalar value extracted into a MIR effect. It matches
+// the structured-tree expression emitter for the same literal or local copy.
+fn mir_value_text(value: &MirValue) -> String {
+    match value {
+        MirValue::Int(n) => format!("INT64_C({n})"),
+        MirValue::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+        MirValue::Char(c) => format!("UINT32_C({})", *c as u32),
+        MirValue::Float(x) => codegen::c_float_literal(*x),
+        MirValue::Local(id, _) => format!("v{id}"),
+    }
+}
+
 pub(super) fn emit_block_statements(
     block: &MirBlock,
     emission: &BlockEmission,
@@ -59,6 +71,12 @@ pub(super) fn emit_block_statements(
             MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
             MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
             MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
+            MirStmt::Declare { id, ty, value } => {
+                out.push_str(&format!("    {}v{id} = {};\n", ty.c_temp(ctx), mir_value_text(value)));
+            }
+            MirStmt::Assign { id, value } => {
+                out.push_str(&format!("    v{id} = {};\n", mir_value_text(value)));
+            }
             MirStmt::Releases(slots) => {
                 for &(id, ty) in slots {
                     codegen::release_var(out, id, ty, ctx);
