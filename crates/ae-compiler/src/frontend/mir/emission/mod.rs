@@ -64,6 +64,14 @@ pub(in crate::frontend) enum CallArg {
     FnPtr(usize),
 }
 
+/// One vector literal element: a scalar literal/local or a string literal
+/// (which materialises its own `ae_string` temporary before the push).
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum VecElem {
+    Value(MirValue),
+    Str(Rc<str>, usize, usize),
+}
+
 /// One aggregate initializer field: a unit slot (written as `0`), a scalar
 /// literal/local, or a string literal that materialises its own temp.
 #[derive(Debug, PartialEq)]
@@ -116,6 +124,16 @@ pub(in crate::frontend) enum MirStmt {
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg> },
     StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
+    VecLit {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        ty: Type,
+        elem_ty: Type,
+        line: usize,
+        col: usize,
+        elements: Vec<VecElem>,
+    },
     EnumLit {
         id: usize,
         declare: bool,

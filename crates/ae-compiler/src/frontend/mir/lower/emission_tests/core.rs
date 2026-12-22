@@ -467,14 +467,31 @@ fn scalar_vector_push_and_pop_emit_from_validated_mir() {
             id: 1, elem_ty: Type::Int(IntTy::I64),
             value: MirValue::Local(3, Type::Int(IntTy::I64)), line: 5, col: 5,
         }),
-        (1, MirStmt::VecPop { id: 1, elem_ty: Type::Int(IntTy::I64), line: 7, col: 5 }),
-        (1, MirStmt::PushStr {
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 2,
+                ty: Type::Int(IntTy::I64),
+                expr: TempExpr::Call {
+                    ty: Type::Int(IntTy::I64),
+                    callee: CallCallee::Function(9),
+                    args: vec![],
+                },
+            },
+            MirStmt::PushScalar {
+                id: 1,
+                elem_ty: Type::Int(IntTy::I64),
+                value: MirValue::Temp(2, Type::Int(IntTy::I64)),
+                line: 6,
+                col: 5,
+            },
+        ])),
+        (0, MirStmt::VecPop { id: 1, elem_ty: Type::Int(IntTy::I64), line: 7, col: 5 }),
+        (0, MirStmt::PushStr {
             id: 2, text: Rc::from("a"), text_line: 8, text_col: 9, line: 8, col: 5,
         }),
-        (1, MirStmt::VecPop { id: 2, elem_ty: Type::String, line: 9, col: 5 }),
+        (0, MirStmt::VecPop { id: 2, elem_ty: Type::String, line: 9, col: 5 }),
     ]);
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::GVecPush(1, Expr::Call(..), _, 6, 5)));
+    assert!(block.statements.is_empty());
 }
 
 #[test]

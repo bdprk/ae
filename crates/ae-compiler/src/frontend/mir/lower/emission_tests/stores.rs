@@ -690,3 +690,46 @@ fn field_store_string_and_computed_scalar_emit_from_validated_mir_and_match_tree
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+fn vec_lit_block(ctx: &CompileContext) -> MirBlock {
+    let int_vec = ctx.find_vector_elem(Type::Int(IntTy::I64)).expect("interned i64 vector");
+    let str_vec = ctx.find_vector_elem(Type::String).expect("interned string vector");
+    let mut lowering = MirLowering { next_temp: 0, ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::VecLit(
+            vec![Expr::Number(1), Expr::Number(2)],
+            Type::Vector(int_vec),
+            3, 13,
+        )),
+        Statement::Declare(2, Expr::VecLit(
+            vec![Expr::StrLit("a".into(), 5, 9)],
+            Type::Vector(str_vec),
+            5, 7,
+        )),
+        Statement::Assign(1, Expr::VecLit(
+            vec![Expr::Number(6)],
+            Type::Vector(int_vec),
+            6, 10,
+        ), true),
+    ], &mut lowering)
+}
+
+#[test]
+fn vector_literals_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let mut ctx = CompileContext::new();
+    ctx.intern_vector_elem(Type::Int(IntTy::I64));
+    ctx.intern_vector_elem(Type::String);
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = vec_lit_block(&ctx);
+    let mut tree = String::new();
+    let mut next = 7;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects.len(), 3);
+    let mut out = String::new();
+    let mut mir_next = 7;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

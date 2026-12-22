@@ -346,6 +346,16 @@ value chains. Declare:Call fallbacks 27,385 -> 22,319; total fallback 83,791 ->
 77,197. The 112 compiler unit tests pass and the 807-program MIR/tree parity
 run has zero mismatches.
 
+**Wave 34 (F4, B1).** Vector literals and chained scalar pushes: `MirRvalue::VecNew`
+now carries the element type and source position, and `vec[1, 2, 3]` /
+`vec["a", "b"]` over scalar or string-literal elements emit from validated MIR
+(`ae_gvec_new`/`ae_strvec_new` plus per-element snapshot/push, old vector
+released on overwrite). A generic push whose value is a computed scalar
+(`push(v, g(2))`) emits as a value chain before the push. Declare:VecLit
+2,023 -> 0 visible and GVecPush 1,850 -> under 1,312; total fallback 77,197 ->
+74,479. The 113 compiler unit tests pass and the 807-program MIR/tree parity
+run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
