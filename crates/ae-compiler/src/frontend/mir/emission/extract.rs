@@ -478,22 +478,43 @@ fn extract_effect(
             if own.len() > 1 {
                 return Ok(None);
             }
-            let (Expr::StrLit(expected, text_line, text_col), MirOperand::Str(text, tline, tcol), false) =
-                (value, operand, borrowed)
-            else {
-                return Ok(None);
-            };
-            if text.as_ref() != expected.as_str() || tline != text_line || tcol != text_col {
-                return Ok(None);
+            match (value, operand, borrowed) {
+                // A string literal push copies the literal into an owned element.
+                (Expr::StrLit(expected, text_line, text_col), MirOperand::Str(text, tline, tcol), false) => {
+                    if text.as_ref() != expected.as_str() || tline != text_line || tcol != text_col {
+                        return Ok(None);
+                    }
+                    Ok(Some(MirStmt::PushStr {
+                        id: *id,
+                        text: Rc::clone(text),
+                        text_line: *tline,
+                        text_col: *tcol,
+                        line: *line,
+                        col: *col,
+                    }))
+                }
+                // `push(sv, s)` moves an owned string local into the vector:
+                // probe the source occurrence, push its snapshot, forfeit it.
+                (
+                    Expr::Variable(src, Type::String, ..),
+                    MirOperand::Place(MirPlace::Local(slot, Type::String)),
+                    false,
+                ) if src == slot => {
+                    let span = spans.last().copied().unwrap_or_default();
+                    if span.base_line == 0 {
+                        return Ok(None);
+                    }
+                    Ok(Some(MirStmt::PushStrMove {
+                        id: *id,
+                        src: *src,
+                        probe_line: span.base_line,
+                        probe_col: span.base_col,
+                        line: *line,
+                        col: *col,
+                    }))
+                }
+                _ => Ok(None),
             }
-            Ok(Some(MirStmt::PushStr {
-                id: *id,
-                text: Rc::clone(text),
-                text_line: *tline,
-                text_col: *tcol,
-                line: *line,
-                col: *col,
-            }))
         }
         Statement::GVecPush(id, _, elem_ty, line, col) => {
             let mismatch = || format!("internal: inconsistent MIR push in block {block}");
