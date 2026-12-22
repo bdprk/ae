@@ -273,6 +273,17 @@ vector first. 187 bytes statements converted (total fallback 96,851 ->
 96,664); 107 compiler unit tests pass and the 807-program MIR/tree parity run
 has zero mismatches.
 
+**Wave 27 (F4, B1).** Temporary value chains: a statement with several
+bindings lowers to `MirStmt::Seq` of `Step`s (Copy alias, field read, scalar
+binary, scalar call) in source order followed by the final effect, with
+`MirValue::Temp` referring to computed temporaries. The C emitter registers
+each step's C temporary and reuses it, so `x = g(a) + 1`, `print(x * 2)`,
+`print(g(4))`, `x = a.f + g(b)` and similar chains emit from validated MIR;
+unit-returning calls stay on the tree emitter. Total fallback 96,664 -> 93,008
+(Assign:Binary 8,341 -> 6,803; Declare:Binary 8,301 -> 6,717; print chains
+converted too). The 108 compiler unit tests and the 427-test execution suite
+pass, and the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

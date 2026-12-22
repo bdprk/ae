@@ -122,6 +122,8 @@ pub(in crate::frontend) enum MirValue {
     Char(char),
     Float(f64),
     Local(usize, Type),
+    // A value computed by an earlier `Step` in the same statement.
+    Temp(usize, Type),
 }
 
 fn scalar_copy_type(ty: Type) -> bool {
@@ -255,6 +257,7 @@ fn operand_scalar_type(operand: &MirOperand) -> Option<Type> {
         MirOperand::Bool(_) => Some(Type::Bool),
         MirOperand::Char(_) => Some(Type::Char),
         MirOperand::Place(MirPlace::Local(_, ty)) if scalar_copy_type(*ty) => Some(*ty),
+        MirOperand::Place(MirPlace::Temp(_, ty)) if scalar_copy_type(*ty) => Some(*ty),
         _ => None,
     }
 }
@@ -277,8 +280,30 @@ fn operand_scalar_value(operand: &MirOperand) -> Option<MirValue> {
         MirOperand::Bool(b) => Some(MirValue::Bool(*b)),
         MirOperand::Char(c) => Some(MirValue::Char(*c)),
         MirOperand::Place(MirPlace::Local(id, ty)) if scalar_copy_type(*ty) => Some(MirValue::Local(*id, *ty)),
+        MirOperand::Place(MirPlace::Temp(id, ty)) if scalar_copy_type(*ty) => Some(MirValue::Temp(*id, *ty)),
         _ => None,
     }
+}
+
+// The scalar type of a rendered value, including a value a `Step` computed.
+fn mir_value_type(value: &MirValue) -> Type {
+    match value {
+        MirValue::Int(_) => Type::Int(IntTy::I64),
+        MirValue::Bool(_) => Type::Bool,
+        MirValue::Char(_) => Type::Char,
+        MirValue::Float(_) => Type::Float(FloatTy::F64),
+        MirValue::Local(_, ty) | MirValue::Temp(_, ty) => *ty,
+    }
+}
+
+// One temporary computation inside a statement's effect chain. `Copy` needs
+// no C temporary; the others write one in source evaluation order.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum TempExpr {
+    Copy(MirValue),
+    FieldRead { ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
+    Call { ty: Type, callee: CallCallee, args: Vec<MirValue> },
 }
 
 // `slice(src, start, end)` over an owned string local lowers to a `slice`
@@ -468,6 +493,155 @@ fn bytes_reading(
     }))
 }
 
+// Convert every binding into a `Step` in source order; `None` when any
+// binding is not a span-free scalar computation the chain emitter owns.
+fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)]) -> Option<Vec<MirStmt>> {
+    let mut steps = Vec::with_capacity(bindings.len());
+    for (target, rvalue) in bindings {
+        let MirPlace::Temp(temp, ty) = target else {
+            return None;
+        };
+        let expr = temp_step(*temp, *ty, rvalue)?;
+        steps.push(MirStmt::Step { temp: *temp, ty: *ty, expr });
+    }
+    Some(steps)
+}
+
+fn temp_step(_temp: usize, ty: Type, rvalue: &MirRvalue) -> Option<TempExpr> {
+    match rvalue {
+        MirRvalue::Use(operand) => {
+            if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
+                let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+                if leaf_ty != ty {
+                    return None;
+                }
+                return Some(TempExpr::FieldRead { ty, root, base_ty, path });
+            }
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != ty {
+                return None;
+            }
+            Some(TempExpr::Copy(value))
+        }
+        MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
+            if *result_ty != ty {
+                return None;
+            }
+            let (Some(operand_ty), Some(lhs), Some(rhs)) = (
+                operand_scalar_type(lhs_op),
+                operand_scalar_value(lhs_op),
+                operand_scalar_value(rhs_op),
+            ) else {
+                return None;
+            };
+            if operand_scalar_type(rhs_op) != Some(operand_ty) {
+                return None;
+            }
+            Some(TempExpr::Binary { ty, lhs, op: op.clone(), rhs, line: *line, col: *col })
+        }
+        // A unit-returning call produces no C value; the tree emitter writes
+        // it as a bare statement, so it stays on the fallback.
+        MirRvalue::Call(fn_id, args, ret) => {
+            if *ret != ty || ty == Type::Unit {
+                return None;
+            }
+            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            Some(TempExpr::Call { ty, callee: CallCallee::Function(*fn_id), args })
+        }
+        MirRvalue::FnCall(fn_id, args, ret) => {
+            if *ret != ty || ty == Type::Unit {
+                return None;
+            }
+            let args = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>()?;
+            Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
+        }
+        _ => None,
+    }
+}
+
+// A statement with several bindings: emit each temporary in source order and
+// then the destination's final effect over locals and computed temporaries.
+// Span-carrying forms (`len`, negation, slices, bytes) are handled by their
+// own readers before this runs.
+fn chain_effect(
+    own: &[(&MirPlace, &MirRvalue)],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let Some((MirPlace::Local(dest, dest_ty), last)) = own.last() else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty {
+        return Err(format!("internal: inconsistent MIR chain destination in block {block}"));
+    }
+    let Some(mut steps) = steps_prefix(&own[..own.len() - 1]) else {
+        return Ok(None);
+    };
+    let final_effect = match last {
+        MirRvalue::Use(operand) => {
+            if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
+                let Some((root, base_ty, path, leaf_ty)) = field_place_chain(place) else {
+                    return Ok(None);
+                };
+                if leaf_ty != ty {
+                    return Err(format!("internal: inconsistent MIR field read in block {block}"));
+                }
+                MirStmt::FieldRead { id, declare, ty, root, base_ty, path }
+            } else {
+                let Some(value) = operand_scalar_value(operand) else {
+                    return Ok(None);
+                };
+                if mir_value_type(&value) != ty {
+                    return Err(format!("internal: inconsistent MIR value in block {block}"));
+                }
+                if declare {
+                    MirStmt::Declare { id, ty, value }
+                } else {
+                    MirStmt::Assign { id, value }
+                }
+            }
+        }
+        MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
+            if *result_ty != ty {
+                return Err(format!("internal: inconsistent MIR binary in block {block}"));
+            }
+            let (Some(operand_ty), Some(lhs), Some(rhs)) = (
+                operand_scalar_type(lhs_op),
+                operand_scalar_value(lhs_op),
+                operand_scalar_value(rhs_op),
+            ) else {
+                return Ok(None);
+            };
+            if operand_scalar_type(rhs_op) != Some(operand_ty) {
+                return Err(format!("internal: inconsistent MIR binary in block {block}"));
+            }
+            MirStmt::Binary { id, declare, ty, lhs, op: op.clone(), rhs, line: *line, col: *col }
+        }
+        MirRvalue::Call(fn_id, args, ret) | MirRvalue::FnCall(fn_id, args, ret) => {
+            if *ret != ty {
+                return Err(format!("internal: inconsistent MIR call in block {block}"));
+            }
+            if ty == Type::Unit {
+                return Ok(None);
+            }
+            let callee = if matches!(last, MirRvalue::Call(..)) {
+                CallCallee::Function(*fn_id)
+            } else {
+                CallCallee::Closure(*fn_id)
+            };
+            let Some(args) = args.iter().map(operand_scalar_value).collect::<Option<Vec<_>>>() else {
+                return Ok(None);
+            };
+            MirStmt::Call { id, declare, ty, callee, args }
+        }
+        _ => return Ok(None),
+    };
+    steps.push(final_effect);
+    Ok(Some(MirStmt::Seq(steps)))
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -531,6 +705,10 @@ pub(in crate::frontend) enum MirStmt {
         line: usize,
         col: usize,
     },
+    // A temporary computation feeding the statement's final effect.
+    Step { temp: usize, ty: Type, expr: TempExpr },
+    // A chain of `Step`s followed by the statement's final effect.
+    Seq(Vec<MirStmt>),
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -597,7 +775,17 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR print_value in block {block}"));
             }
             if own.len() > 1 {
-                return Ok(None);
+                let Some(value) = operand_scalar_value(operand) else {
+                    return Ok(None);
+                };
+                if mir_value_type(&value) != *ty {
+                    return Err(format!("internal: inconsistent MIR print_value in block {block}"));
+                }
+                let Some(mut steps) = steps_prefix(&own[..own.len() - 1]) else {
+                    return Ok(None);
+                };
+                steps.push(MirStmt::PrintScalar { ty: *ty, value });
+                return Ok(Some(MirStmt::Seq(steps)));
             }
             Ok(scalar_operand_value(operand, *ty).map(|value| MirStmt::PrintScalar { ty: *ty, value }))
         }
@@ -627,7 +815,10 @@ fn extract_effect(
                 if let Some(effect) = bytes_reading(own, *id, *ty, declare, release_old, expr, block)? {
                     return Ok(Some(effect));
                 }
-                return slice_reading(own, *id, *ty, declare, release_old, expr, block);
+                if let Some(effect) = slice_reading(own, *id, *ty, declare, release_old, expr, block)? {
+                    return Ok(Some(effect));
+                }
+                return chain_effect(own, *id, *ty, declare, block);
             }
             let place = MirPlace::Local(*target, *ty);
             if scalar_local_binding(&place, rvalue) {

@@ -12,8 +12,9 @@
 //! advances the cursor and binds the next view before selecting an edge.
 
 use super::*;
+use std::collections::HashMap;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, CallCallee, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
+use super::mir::{AssertCond, BlockEmission, CallCallee, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -45,14 +46,19 @@ pub(super) fn emit_function_body(prepared: &PreparedMir, out: &mut String, ctx: 
 }
 
 // The C spelling of a scalar value extracted into a MIR effect. It matches
-// the structured-tree expression emitter for the same literal or local copy.
-fn mir_value_text(value: &MirValue) -> String {
+// the structured-tree expression emitter for the same literal, local copy or
+// previously computed temporary.
+fn mir_value_text(value: &MirValue, temps: &HashMap<usize, String>) -> String {
     match value {
         MirValue::Int(n) => format!("INT64_C({n})"),
         MirValue::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
         MirValue::Char(c) => format!("UINT32_C({})", *c as u32),
         MirValue::Float(x) => codegen::c_float_literal(*x),
         MirValue::Local(id, _) => format!("v{id}"),
+        MirValue::Temp(id, _) => temps
+            .get(id)
+            .cloned()
+            .expect("a chain step must be emitted before its temporary is read"),
     }
 }
 
@@ -75,7 +81,273 @@ fn mir_value_type(value: &MirValue) -> Type {
         MirValue::Bool(_) => Type::Bool,
         MirValue::Char(_) => Type::Char,
         MirValue::Float(_) => Type::Float(FloatTy::F64),
-        MirValue::Local(_, ty) => *ty,
+        MirValue::Local(_, ty) | MirValue::Temp(_, ty) => *ty,
+    }
+}
+
+fn mir_call_name(callee: &CallCallee, ctx: &codegen::CodegenCtx<'_>) -> String {
+    match callee {
+        CallCallee::Function(fn_id) => ctx.extern_name(*fn_id).unwrap_or_else(|| format!("ae_fn_{fn_id}")),
+        CallCallee::Closure(slot) => format!("v{slot}"),
+    }
+}
+
+// Emit one effect. Chain steps register their C temporary under the MIR temp
+// id they compute; the statement's final effect reads those names.
+fn emit_effect(
+    effect: &MirStmt,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+    temps: &mut HashMap<usize, String>,
+) {
+    match effect {
+        MirStmt::Seq(items) => {
+            for item in items {
+                emit_effect(item, out, next, ctx, temps);
+            }
+        }
+        MirStmt::Step { temp, ty, expr } => {
+            let text = match expr {
+                TempExpr::Copy(value) => {
+                    temps.insert(*temp, mir_value_text(value, temps));
+                    return;
+                }
+                TempExpr::FieldRead { ty, root, base_ty, path } => {
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {}t{temp} = {};\n", ty.c_temp(ctx), field_read_member(*root, path, *base_ty)));
+                    format!("t{temp}")
+                }
+                TempExpr::Binary { ty, lhs, op, rhs, line, col } => {
+                    let operand_ty = mir_value_type(lhs);
+                    let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs, temps), &mir_value_text(rhs, temps), *line, *col);
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+                    format!("t{temp}")
+                }
+                TempExpr::Call { ty, callee, args } => {
+                    let name = mir_call_name(callee, ctx);
+                    let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+                    format!("t{temp}")
+                }
+            };
+            let _ = ty;
+            temps.insert(*temp, text);
+        }
+        MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
+        MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
+        MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
+        MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
+        MirStmt::PrintScalar { ty, value } => {
+            let text = mir_value_text(value, temps);
+            let call = match ty {
+                Type::Bool => format!("ae_print_bool({text})"),
+                Type::Float(FloatTy::F64) => format!("ae_f64_print({text})"),
+                Type::Float(FloatTy::F32) => format!("ae_f64_print((double)({text}))"),
+                Type::Char => format!("ae_print_char({text})"),
+                Type::Int(IntTy::U64 | IntTy::Usize) => format!("ae_print_u64((uint64_t)({text}))"),
+                _ => format!("ae_print_i64({text})"),
+            };
+            out.push_str(&format!("    {call};\n"));
+        }
+        MirStmt::Declare { id, ty, value } => {
+            out.push_str(&format!("    {}v{id} = {};\n", ty.c_temp(ctx), mir_value_text(value, temps)));
+        }
+        MirStmt::Assign { id, value } => {
+            out.push_str(&format!("    v{id} = {};\n", mir_value_text(value, temps)));
+        }
+        MirStmt::DeclareStr { id, text, line, col } => {
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
+            out.push_str(&format!("    ae_string v{id} = t{t};\n"));
+        }
+        MirStmt::AssignStr { id, text, line, col, release_old } => {
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
+            if *release_old {
+                codegen::release_var(out, *id, Type::String, ctx);
+            }
+            out.push_str(&format!("    v{id} = t{t};\n"));
+        }
+        MirStmt::Releases(slots) => {
+            for &(id, ty) in slots {
+                codegen::release_var(out, id, ty, ctx);
+            }
+        }
+        MirStmt::PushScalar { id, elem_ty, value, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let tmp = *next;
+            *next += 1;
+            let c_elem = c_output::c_type_field(*elem_ty, ctx);
+            out.push_str(&format!("    {c_elem} t{tmp} = {};\n", mir_value_text(value, temps)));
+            out.push_str(&format!("    ae_gvec_push(&v{id}, &t{tmp}, {line}, {col});\n"));
+        }
+        MirStmt::PushStr { id, text, text_line, text_col, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
+            out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
+        }
+        MirStmt::VecPop { id, elem_ty, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };
+            out.push_str(&format!("    {callee}(&v{id}, {line}, {col});\n"));
+        }
+        MirStmt::FieldStoreScalar { id, path, base_ty, fty, value } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value, temps)));
+            out.push_str(&format!("    {member} = t{temp};\n"));
+        }
+        MirStmt::FieldRead { id, declare, ty, root, base_ty, path } => {
+            let member = field_read_member(*root, path, *base_ty);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {member};\n", ty.c_temp(ctx)));
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::Binary { id, declare, ty, lhs, op, rhs, line, col } => {
+            let operand_ty = mir_value_type(lhs);
+            let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs, temps), &mir_value_text(rhs, temps), *line, *col);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::Call { id, declare, ty, callee, args } => {
+            let name = mir_call_name(callee, ctx);
+            let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::Negate { id, declare, ty, value, line, col } => {
+            let text = mir_value_text(value, temps);
+            let expr = match ty {
+                Type::Float(_) => format!("-({text})"),
+                Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
+                Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
+                other => unreachable!("negation of unsupported type {other:?}"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            if *declare {
+                out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::Bytes { id, declare, release_old, src, elem, probe_line, probe_col, line, col } => {
+            let family = c_output::vector_family(ctx, *elem);
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+            if *release_old {
+                out.push_str(&format!("    {family}_release(&v{id});\n"));
+            }
+            if *declare {
+                out.push_str(&format!("    {family} v{id} = t{temp};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::Length { id, declare, src, base_ty, probe_line, probe_col, line, col } => {
+            // The moved-container probe matches the tree emitter's variable
+            // read: owned strings/vectors/maps check their sentinel, a vector
+            // borrow checks through the pointer.
+            let probe = match base_ty {
+                Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
+                Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
+                Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
+                Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
+                _ => None,
+            };
+            if let Some((probe, message)) = probe {
+                out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
+            }
+            let text = match base_ty {
+                Type::VectorRef(_) => format!("(*v{src})"),
+                _ => format!("v{src}"),
+            };
+            let effective = match base_ty {
+                Type::VectorRef(elem) => Type::Vector(*elem),
+                _ => *base_ty,
+            };
+            let call = match effective {
+                Type::String | Type::StrView => format!("ae_str_len(AE_VIEW({text}), {line}, {col})"),
+                Type::Vector(elem_id) => format!("{}_len({text}, {line}, {col})", c_output::vector_family(ctx, elem_id)),
+                Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({text}, {line}, {col})"),
+                Type::MapOf(map_id) => format!("{}_len(&{text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+                Type::MapRef(map_id) => format!("{}_len({text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+                other => unreachable!("len of unsupported type {other:?}"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+            if *declare {
+                out.push_str(&format!("    int64_t v{id} = t{temp};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::StringSlice { id, declare, release_old, src, probe_line, probe_col, start, end, line, col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
+                mir_value_text(start, temps),
+                mir_value_text(end, temps)
+            ));
+            if *release_old {
+                out.push_str(&format!("    ae_str_release(&v{id});\n"));
+            }
+            if *declare {
+                out.push_str(&format!("    ae_string v{id} = t{temp};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::BindPayload { id, subject, path, ty } => {
+            codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);
+        }
+        MirStmt::Assert { value, line, col } => {
+            let cond = match value {
+                AssertCond::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+                AssertCond::Local(id) => format!("v{id}"),
+            };
+            out.push_str(&format!("    if (!({cond})) ae_fail(\"assertion failed\", {line}, {col});\n"));
+        }
+        MirStmt::ResetTokens { cursor, iteration } => out.push_str(&format!(
+            "    ae_tokens v{iteration} = v{cursor};\n    ae_tokens_reset(&v{iteration});\n"
+        )),
+        MirStmt::AdvanceTokens { cursor, element, advanced } => out.push_str(&format!(
+            "    ae_strview v{element};\n    bool v{advanced} = ae_tokens_next(&v{cursor}, &v{element});\n"
+        )),
     }
 }
 
@@ -86,223 +358,11 @@ pub(super) fn emit_block_statements(
     next: &mut usize,
     ctx: &codegen::CodegenCtx<'_>,
 ) {
+    let mut temps: HashMap<usize, String> = HashMap::new();
     let mut start = 0;
     for (end, effect) in &emission.effects {
         emit_statements(&block.statements[start..*end], out, next, ctx);
-        match effect {
-            MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
-            MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
-            MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
-            MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
-            MirStmt::PrintScalar { ty, value } => {
-                let text = mir_value_text(value);
-                let call = match ty {
-                    Type::Bool => format!("ae_print_bool({text})"),
-                    Type::Float(FloatTy::F64) => format!("ae_f64_print({text})"),
-                    Type::Float(FloatTy::F32) => format!("ae_f64_print((double)({text}))"),
-                    Type::Char => format!("ae_print_char({text})"),
-                    Type::Int(IntTy::U64 | IntTy::Usize) => format!("ae_print_u64((uint64_t)({text}))"),
-                    _ => format!("ae_print_i64({text})"),
-                };
-                out.push_str(&format!("    {call};\n"));
-            }
-            MirStmt::Declare { id, ty, value } => {
-                out.push_str(&format!("    {}v{id} = {};\n", ty.c_temp(ctx), mir_value_text(value)));
-            }
-            MirStmt::Assign { id, value } => {
-                out.push_str(&format!("    v{id} = {};\n", mir_value_text(value)));
-            }
-            MirStmt::DeclareStr { id, text, line, col } => {
-                let t = *next;
-                *next += 1;
-                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
-                out.push_str(&format!("    ae_string v{id} = t{t};\n"));
-            }
-            MirStmt::AssignStr { id, text, line, col, release_old } => {
-                let t = *next;
-                *next += 1;
-                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
-                if *release_old {
-                    codegen::release_var(out, *id, Type::String, ctx);
-                }
-                out.push_str(&format!("    v{id} = t{t};\n"));
-            }
-            MirStmt::Releases(slots) => {
-                for &(id, ty) in slots {
-                    codegen::release_var(out, id, ty, ctx);
-                }
-            }
-            MirStmt::PushScalar { id, elem_ty, value, line, col } => {
-                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
-                let tmp = *next;
-                *next += 1;
-                let c_elem = c_output::c_type_field(*elem_ty, ctx);
-                out.push_str(&format!("    {c_elem} t{tmp} = {};\n", mir_value_text(value)));
-                out.push_str(&format!("    ae_gvec_push(&v{id}, &t{tmp}, {line}, {col});\n"));
-            }
-            MirStmt::PushStr { id, text, text_line, text_col, line, col } => {
-                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
-                let t = *next;
-                *next += 1;
-                out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
-                out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
-            }
-            MirStmt::VecPop { id, elem_ty, line, col } => {
-                out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
-                let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };
-                out.push_str(&format!("    {callee}(&v{id}, {line}, {col});\n"));
-            }
-            MirStmt::FieldStoreScalar { id, path, base_ty, fty, value } => {
-                let member = codegen::field_member(*id, path, *base_ty);
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value)));
-                out.push_str(&format!("    {member} = t{temp};\n"));
-            }
-            MirStmt::FieldRead { id, declare, ty, root, base_ty, path } => {
-                let member = field_read_member(*root, path, *base_ty);
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {}t{temp} = {member};\n", ty.c_temp(ctx)));
-                if *declare {
-                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::Binary { id, declare, ty, lhs, op, rhs, line, col } => {
-                let operand_ty = mir_value_type(lhs);
-                let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs), &mir_value_text(rhs), *line, *col);
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
-                if *declare {
-                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::Call { id, declare, ty, callee, args } => {
-                let name = match callee {
-                    CallCallee::Function(fn_id) => ctx.extern_name(*fn_id).unwrap_or_else(|| format!("ae_fn_{fn_id}")),
-                    CallCallee::Closure(slot) => format!("v{slot}"),
-                };
-                let arguments = args.iter().map(mir_value_text).collect::<Vec<_>>().join(", ");
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
-                if *declare {
-                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::Negate { id, declare, ty, value, line, col } => {
-                let text = mir_value_text(value);
-                let expr = match ty {
-                    Type::Float(_) => format!("-({text})"),
-                    Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
-                    Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
-                    other => unreachable!("negation of unsupported type {other:?}"),
-                };
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
-                if *declare {
-                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::Bytes { id, declare, release_old, src, elem, probe_line, probe_col, line, col } => {
-                let family = c_output::vector_family(ctx, *elem);
-                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
-                if *release_old {
-                    out.push_str(&format!("    {family}_release(&v{id});\n"));
-                }
-                if *declare {
-                    out.push_str(&format!("    {family} v{id} = t{temp};\n"));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::Length { id, declare, src, base_ty, probe_line, probe_col, line, col } => {
-                // The moved-container probe matches the tree emitter's
-                // variable read: owned strings/vectors/maps check their
-                // sentinel, a vector borrow checks through the pointer.
-                let probe = match base_ty {
-                    Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
-                    Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
-                    Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
-                    Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
-                    _ => None,
-                };
-                if let Some((probe, message)) = probe {
-                    out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
-                }
-                let text = match base_ty {
-                    Type::VectorRef(_) => format!("(*v{src})"),
-                    _ => format!("v{src}"),
-                };
-                let effective = match base_ty {
-                    Type::VectorRef(elem) => Type::Vector(*elem),
-                    _ => *base_ty,
-                };
-                let call = match effective {
-                    Type::String | Type::StrView => format!("ae_str_len(AE_VIEW({text}), {line}, {col})"),
-                    Type::Vector(elem_id) => format!("{}_len({text}, {line}, {col})", c_output::vector_family(ctx, elem_id)),
-                    Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({text}, {line}, {col})"),
-                    Type::MapOf(map_id) => format!("{}_len(&{text}, {line}, {col})", c_output::map_family(ctx, map_id)),
-                    Type::MapRef(map_id) => format!("{}_len({text}, {line}, {col})", c_output::map_family(ctx, map_id)),
-                    other => unreachable!("len of unsupported type {other:?}"),
-                };
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!("    int64_t t{temp} = {call};\n"));
-                if *declare {
-                    out.push_str(&format!("    int64_t v{id} = t{temp};\n"));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::StringSlice { id, declare, release_old, src, probe_line, probe_col, start, end, line, col } => {
-                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
-                let temp = *next;
-                *next += 1;
-                out.push_str(&format!(
-                    "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
-                    mir_value_text(start),
-                    mir_value_text(end)
-                ));
-                if *release_old {
-                    out.push_str(&format!("    ae_str_release(&v{id});\n"));
-                }
-                if *declare {
-                    out.push_str(&format!("    ae_string v{id} = t{temp};\n"));
-                } else {
-                    out.push_str(&format!("    v{id} = t{temp};\n"));
-                }
-            }
-            MirStmt::BindPayload { id, subject, path, ty } => {
-                codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);
-            }
-            MirStmt::Assert { value, line, col } => {
-                let cond = match value {
-                    AssertCond::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-                    AssertCond::Local(id) => format!("v{id}"),
-                };
-                out.push_str(&format!("    if (!({cond})) ae_fail(\"assertion failed\", {line}, {col});\n"));
-            }
-            MirStmt::ResetTokens { cursor, iteration } => out.push_str(&format!(
-                "    ae_tokens v{iteration} = v{cursor};\n    ae_tokens_reset(&v{iteration});\n"
-            )),
-            MirStmt::AdvanceTokens { cursor, element, advanced } => out.push_str(&format!(
-                "    ae_strview v{element};\n    bool v{advanced} = ae_tokens_next(&v{cursor}, &v{element});\n"
-            )),
-        }
+        emit_effect(effect, out, next, ctx, &mut temps);
         start = *end;
     }
     emit_statements(&block.statements[start..], out, next, ctx);
