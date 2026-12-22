@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{BlockEmission, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
+use super::mir::{AssertCond, BlockEmission, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -96,6 +96,13 @@ pub(super) fn emit_block_statements(
                 for &(id, ty) in slots {
                     codegen::release_var(out, id, ty, ctx);
                 }
+            }
+            MirStmt::Assert { value, line, col } => {
+                let cond = match value {
+                    AssertCond::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+                    AssertCond::Local(id) => format!("v{id}"),
+                };
+                out.push_str(&format!("    if (!({cond})) ae_fail(\"assertion failed\", {line}, {col});\n"));
             }
             MirStmt::ResetTokens { cursor, iteration } => out.push_str(&format!(
                 "    ae_tokens v{iteration} = v{cursor};\n    ae_tokens_reset(&v{iteration});\n"
