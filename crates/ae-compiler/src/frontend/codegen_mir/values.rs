@@ -345,6 +345,27 @@ pub(super) fn emit_temp_expr(
             out.push_str(&stmt);
             format!("t{temp}")
         }
+        // `to_string` / bool-to-string / float-to-string: an owned string
+        // temporary rendered exactly like the tree emitter's per-type helper.
+        TempExpr::ToString { from, value, line, col } => {
+            let text = mir_value_text(value, temps);
+            let call = match from {
+                Type::Bool => format!("ae_to_string_bool((int64_t)({text}), {line}, {col})"),
+                Type::Float(FloatTy::F32) => {
+                    format!("ae_f64_to_string((double)({text}), {line}, {col})")
+                }
+                Type::Float(FloatTy::F64) => format!("ae_f64_to_string({text}, {line}, {col})"),
+                Type::Int(IntTy::U64 | IntTy::Usize) => {
+                    format!("ae_to_string_u64((uint64_t)({text}), {line}, {col})")
+                }
+                Type::Char => format!("ae_to_string_char({text}, {line}, {col})"),
+                _ => format!("ae_to_string({text}, {line}, {col})"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{temp} = {call};\n"));
+            format!("t{temp}")
+        }
         TempExpr::Negate { ty, value, line, col } => {
             let text = mir_value_text(value, temps);
             let expr = match ty {

@@ -160,6 +160,22 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             }
             Some(TempExpr::ScalarCast { from, to: *ret, value, line: span.line, col: span.col })
         }
+        // `to_string(x)` (int, char, bool) or `float_to_string(x)`: an owned
+        // string temporary rendered with the tree emitter's helper.
+        MirRvalue::Intrinsic("to_string" | "float_to_string", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::String || span.line == 0 {
+                return None;
+            }
+            let from = operand_scalar_type(operand)?;
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != from {
+                return None;
+            }
+            Some(TempExpr::ToString { from, value, line: span.line, col: span.col })
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;

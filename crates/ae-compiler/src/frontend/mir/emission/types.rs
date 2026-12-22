@@ -29,6 +29,9 @@ pub(in crate::frontend) enum TempExpr {
     Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { ty: Type, callee: CallCallee, args: Vec<CallArg> },
     Negate { ty: Type, value: MirValue, line: usize, col: usize },
+    // `to_string(x)` / `to_string(bool)` / float-to-string: an owned string
+    // temporary rendered with the tree emitter's per-type helper.
+    ToString { from: Type, value: MirValue, line: usize, col: usize },
     // A scalar conversion (`i as f64`, `x as i64`, ...): the checked helpers
     // trap at the cast expression's span, like the tree emitter.
     ScalarCast { from: Type, to: Type, value: MirValue, line: usize, col: usize },

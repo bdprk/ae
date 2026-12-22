@@ -529,6 +529,14 @@ to `ae_str_cat` as an owned temporary (no copy, no forfeit). Total fallback
 4,112). The 118 compiler unit tests pass, the 807-program MIR/tree parity run
 has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 54 (F4, B1).** `to_string(x)` (int, char, bool), float-to-string, and
+bool-to-string emit from validated MIR: a `ToString` chain step renders the
+tree emitter's per-type helper (`ae_to_string`, `ae_to_string_u64`,
+`ae_to_string_char`, `ae_to_string_bool`, `ae_f64_to_string`) from the operand
+type. Total fallback 50,146 -> 49,732 (Declare:ToString 395 -> 0). The 118
+compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
