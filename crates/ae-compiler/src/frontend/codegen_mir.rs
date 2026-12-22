@@ -56,6 +56,17 @@ fn mir_value_text(value: &MirValue) -> String {
     }
 }
 
+// The C spelling of a scalar field read: a borrowed struct root dereferences
+// through its pointer, an owned root is addressed directly.
+fn field_read_member(root: usize, path: &[(String, Type)], base_ty: Type) -> String {
+    let path_text = path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".");
+    if matches!(base_ty, Type::StructRef(_) | Type::StructMut(_)) {
+        format!("(*v{root}).{path_text}")
+    } else {
+        format!("v{root}.{path_text}")
+    }
+}
+
 pub(super) fn emit_block_statements(
     block: &MirBlock,
     emission: &BlockEmission,
@@ -135,6 +146,17 @@ pub(super) fn emit_block_statements(
                 *next += 1;
                 out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value)));
                 out.push_str(&format!("    {member} = t{temp};\n"));
+            }
+            MirStmt::FieldRead { id, declare, ty, root, base_ty, path } => {
+                let member = field_read_member(*root, path, *base_ty);
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {}t{temp} = {member};\n", ty.c_temp(ctx)));
+                if *declare {
+                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
             }
             MirStmt::BindPayload { id, subject, path, ty } => {
                 codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);

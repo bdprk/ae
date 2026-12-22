@@ -221,6 +221,37 @@ fn field_target_matches(target: &MirPlace, id: usize, path: &[(String, Type)]) -
     }
 }
 
+// A scalar field read (`let x = s.f` / `x = s.f`): the binding target is a
+// scalar local and the rvalue is a field place rooted at a local.
+fn field_read_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
+    matches!(
+        (target, rvalue),
+        (MirPlace::Local(_, ty), MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))))
+            if scalar_copy_type(*ty)
+    )
+}
+
+// Split a field place into its root local, the root's type, the (name, type)
+// steps in source order, and the leaf field type.
+fn field_place_chain(place: &MirPlace) -> Option<(usize, Type, Vec<(String, Type)>, Type)> {
+    let mut steps = Vec::new();
+    let mut cursor = place;
+    loop {
+        match cursor {
+            MirPlace::Field(base, name, ty) => {
+                steps.push((name.clone(), *ty));
+                cursor = base;
+            }
+            MirPlace::Local(root, base_ty) => {
+                steps.reverse();
+                let leaf_ty = steps.last().map(|(_, ty)| *ty)?;
+                return Some((*root, *base_ty, steps, leaf_ty));
+            }
+            _ => return None,
+        }
+    }
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -258,6 +289,7 @@ pub(in crate::frontend) enum MirStmt {
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
+    FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -349,6 +381,30 @@ fn extract_effect(
                         MirStmt::Declare { id: *id, ty: *ty, value }
                     } else {
                         MirStmt::Assign { id: *id, value }
+                    };
+                    *next_effect += 1;
+                    return Ok(Some(effect));
+                }
+                if target == id && field_read_binding(&MirPlace::Local(*target, *ty), rvalue) {
+                    let MirRvalue::Use(MirOperand::Place(place)) = rvalue else {
+                        return Err(format!("internal: inconsistent MIR field read in block {block}"));
+                    };
+                    let Some((root, base_ty, path, leaf_ty)) = field_place_chain(place) else {
+                        // A field read through a temporary root stays on the
+                        // tree emitter; the binding is still consumed.
+                        *next_effect += 1;
+                        return Ok(None);
+                    };
+                    if leaf_ty != *ty {
+                        return Err(format!("internal: inconsistent MIR field read in block {block}"));
+                    }
+                    let effect = MirStmt::FieldRead {
+                        id: *id,
+                        declare: matches!(stmt, Statement::Declare(..)),
+                        ty: *ty,
+                        root,
+                        base_ty,
+                        path,
                     };
                     *next_effect += 1;
                     return Ok(Some(effect));
@@ -611,7 +667,8 @@ impl BlockEmission {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
-                    || string_literal_binding(&binding.target, &binding.rvalue) =>
+                    || string_literal_binding(&binding.target, &binding.rvalue)
+                    || field_read_binding(&binding.target, &binding.rvalue) =>
                 {
                     Some((&binding.target, &binding.rvalue))
                 }

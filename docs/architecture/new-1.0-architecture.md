@@ -201,6 +201,15 @@ expectations (the pure `ae_str` typedef with its `cap` field, and the MIR print
 binding now named `print_value`); both are refreshed and the full 427-test
 execution suite passes.
 
+**Wave 18 (F4, B1).** Scalar field reads (`let x = s.f` / `x = s.f`, owned
+or borrowed root) emit from the validated MIR field place: the emitter writes
+the snapshot temporary and the local from `codegen_mir::field_read_member`,
+using `(*v{root}).path` for borrowed roots like the tree emitter. A field read
+through a temporary root consumes its binding and keeps the tree emitter.
+Total fallback 124,252 -> 121,837 (Declare:Field 2,729 and Assign:Field 221
+converted); 99 compiler unit tests pass and the 807-program MIR/tree parity run
+has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
