@@ -129,6 +129,13 @@ pub(super) fn emit_block_statements(
                 let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };
                 out.push_str(&format!("    {callee}(&v{id}, {line}, {col});\n"));
             }
+            MirStmt::FieldStoreScalar { id, path, base_ty, fty, value } => {
+                let member = codegen::field_member(*id, path, *base_ty);
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value)));
+                out.push_str(&format!("    {member} = t{temp};\n"));
+            }
             MirStmt::BindPayload { id, subject, path, ty } => {
                 codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);
             }
