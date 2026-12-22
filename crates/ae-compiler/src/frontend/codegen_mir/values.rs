@@ -1,0 +1,269 @@
+//! Value, argument and temporary rendering shared by the MIR effect emitters.
+use super::*;
+use super::super::mir::{CallArg, CallCallee, FieldValue, MirValue, TempExpr};
+use super::super::{codegen, c_output, Type, IntTy, FloatTy};
+use std::collections::HashMap;
+
+// The C spelling of a scalar value extracted into a MIR effect. It matches
+// the structured-tree expression emitter for the same literal, local copy or
+// previously computed temporary.
+pub(super) fn mir_value_text(value: &MirValue, temps: &HashMap<usize, String>) -> String {
+    match value {
+        MirValue::Int(n) => format!("INT64_C({n})"),
+        MirValue::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
+        MirValue::Char(c) => format!("UINT32_C({})", *c as u32),
+        MirValue::Float(x) => codegen::c_float_literal(*x),
+        MirValue::Local(id, _) => format!("v{id}"),
+        MirValue::Temp(id, _) => temps
+            .get(id)
+            .cloned()
+            .expect("a chain step must be emitted before its temporary is read"),
+    }
+}
+
+// The C spelling of a scalar field read: a borrowed struct root dereferences
+// through its pointer, an owned root is addressed directly.
+pub(super) fn field_read_member(root: usize, path: &[(String, Type)], base_ty: Type) -> String {
+    let path_text = path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".");
+    if matches!(base_ty, Type::StructRef(_) | Type::StructMut(_)) {
+        format!("(*v{root}).{path_text}")
+    } else {
+        format!("v{root}.{path_text}")
+    }
+}
+
+// The scalar type a rendered MirValue carries, for operand-type-dependent
+// binary spellings (checked helpers, float operators, width suffixes).
+pub(super) fn mir_value_type(value: &MirValue) -> Type {
+    match value {
+        MirValue::Int(_) => Type::Int(IntTy::I64),
+        MirValue::Bool(_) => Type::Bool,
+        MirValue::Char(_) => Type::Char,
+        MirValue::Float(_) => Type::Float(FloatTy::F64),
+        MirValue::Local(_, ty) | MirValue::Temp(_, ty) => *ty,
+    }
+}
+
+pub(super) fn mir_call_name(callee: &CallCallee, ctx: &codegen::CodegenCtx<'_>) -> String {
+    match callee {
+        CallCallee::Function(fn_id) => ctx.extern_name(*fn_id).unwrap_or_else(|| format!("ae_fn_{fn_id}")),
+        CallCallee::Closure(slot) => format!("v{slot}"),
+    }
+}
+
+// The moved-container probe matches the tree emitter's variable read: owned
+// strings/vectors/maps check their sentinel, a vector borrow checks through
+// the pointer. The call writes `int64_t t{next}` and advances `next`.
+pub(super) fn emit_length(
+    src: usize,
+    base_ty: Type,
+    probe_line: usize,
+    probe_col: usize,
+    line: usize,
+    col: usize,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+) {
+    let probe = match base_ty {
+        Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
+        Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
+        Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
+        Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
+        _ => None,
+    };
+    if let Some((probe, message)) = probe {
+        out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
+    }
+    let text = match base_ty {
+        Type::VectorRef(_) => format!("(*v{src})"),
+        _ => format!("v{src}"),
+    };
+    let effective = match base_ty {
+        Type::VectorRef(elem) => Type::Vector(elem),
+        _ => base_ty,
+    };
+    let call = match effective {
+        Type::String | Type::StrView => format!("ae_str_len(AE_VIEW({text}), {line}, {col})"),
+        Type::Vector(elem_id) => format!("{}_len({text}, {line}, {col})", c_output::vector_family(ctx, elem_id)),
+        Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({text}, {line}, {col})"),
+        Type::MapOf(map_id) => format!("{}_len(&{text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+        Type::MapRef(map_id) => format!("{}_len({text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+        other => unreachable!("len of unsupported type {other:?}"),
+    };
+    let temp = *next;
+    *next += 1;
+    out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+}
+
+// Render aggregate initializer fields in source order. A string literal field
+// materialises its own `ae_string` temporary, matching the tree emitter;
+// a unit slot writes `0`.
+pub(super) fn aggregate_fields_text(
+    fields: &[FieldValue],
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+) -> (Vec<String>, Vec<usize>) {
+    let mut parts = Vec::with_capacity(fields.len());
+    let mut forfeits = Vec::new();
+    for field in fields {
+        match field {
+            FieldValue::Unit => parts.push("0".to_owned()),
+            FieldValue::Value(value) => parts.push(mir_value_text(value, temps)),
+            FieldValue::Str(text, line, col) => {
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = ae_str_from(\"{text}\", {line}, {col});\n"));
+                parts.push(format!("t{temp}"));
+            }
+            FieldValue::MovedString { id, probe_line, probe_col } => {
+                out.push_str(&format!(
+                    "    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"
+                ));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = v{id};\n"));
+                forfeits.push(*id);
+                parts.push(format!("t{temp}"));
+            }
+        }
+    }
+    (parts, forfeits)
+}
+
+// Render the argument list in source order, emitting each moved-string
+// probe and snapshot temporary as it is reached. Returns the argument text
+// and the string slots to forfeit after the call.
+pub(super) fn call_arguments_text(
+    args: &[CallArg],
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+    ctx: &codegen::CodegenCtx<'_>,
+) -> (String, Vec<(usize, Type)>) {
+    let mut forfeits = Vec::new();
+    let mut parts = Vec::with_capacity(args.len());
+    for arg in args {
+        let text = match arg {
+            CallArg::Value(value) => mir_value_text(value, temps),
+            CallArg::Borrow { slot, take_address } => {
+                if *take_address { format!("&v{slot}") } else { format!("v{slot}") }
+            }
+            CallArg::FnPtr(id) => ctx.exposure_name(*id).unwrap_or_else(|| format!("ae_fn_{id}")),
+            CallArg::MovedString { id, probe_line, probe_col } => {
+                out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = v{id};\n"));
+                forfeits.push((*id, Type::String));
+                format!("t{temp}")
+            }
+            // An owned struct/enum/vector/map local moved into the call: the
+            // container shapes probe their moved sentinel at the variable
+            // occurrence, then a snapshot temporary becomes the argument.
+            CallArg::MovedOwned { id, ty, probe_line, probe_col } => {
+                let probe = match ty {
+                    Type::Vector(_) => Some((format!("!v{id}.data"), "use of moved vector")),
+                    Type::MapOf(_) => Some((format!("!v{id}.slots"), "use of moved map")),
+                    _ => None,
+                };
+                if let Some((probe, message)) = probe {
+                    out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
+                }
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {}t{temp} = v{id};\n", ty.c_temp(ctx)));
+                forfeits.push((*id, *ty));
+                format!("t{temp}")
+            }
+        };
+        parts.push(text);
+    }
+    (parts.join(", "), forfeits)
+}
+
+// Emit one temporary computation and return its C spelling. `Copy` aliases an
+// existing value and writes no statement; every other expression writes a C
+// temporary and returns its name.
+pub(super) fn emit_temp_expr(
+    expr: &TempExpr,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+    temps: &HashMap<usize, String>,
+) -> String {
+    match expr {
+        TempExpr::Copy(value) => mir_value_text(value, temps),
+        TempExpr::FieldRead { ty, root, base_ty, path } => {
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {};\n", ty.c_temp(ctx), field_read_member(*root, path, *base_ty)));
+            format!("t{temp}")
+        }
+        TempExpr::Binary { ty, lhs, op, rhs, line, col } => {
+            let operand_ty = mir_value_type(lhs);
+            let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs, temps), &mir_value_text(rhs, temps), *line, *col);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
+        TempExpr::Call { ty, callee, args } => {
+            let name = mir_call_name(callee, ctx);
+            let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            codegen::null_moves(out, &forfeits, ctx);
+            format!("t{temp}")
+        }
+        TempExpr::StringView { src, probe_line, probe_col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            format!("AE_VIEW(v{src})")
+        }
+        TempExpr::Not { value } => {
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    bool t{temp} = !{};\n", mir_value_text(value, temps)));
+            format!("t{temp}")
+        }
+        TempExpr::Negate { ty, value, line, col } => {
+            let text = mir_value_text(value, temps);
+            let expr = match ty {
+                Type::Float(_) => format!("-({text})"),
+                Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
+                Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
+                other => unreachable!("negation of unsupported type {other:?}"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
+        TempExpr::Length { src, base_ty, probe_line, probe_col, line, col } => {
+            emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
+            format!("t{}", *next - 1)
+        }
+        TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let family = c_output::vector_family(ctx, *elem);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+            format!("t{temp}")
+        }
+        TempExpr::StringSlice { src, probe_line, probe_col, start, end, line, col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
+                mir_value_text(start, temps),
+                mir_value_text(end, temps)
+            ));
+            format!("t{temp}")
+        }
+    }
+    .to_owned()
+}
