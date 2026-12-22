@@ -133,6 +133,10 @@ pub(in crate::frontend) enum FieldValue {
     // occurrence, snapshot it as the field value, forfeit it after the
     // aggregate is built.
     MovedString { id: usize, probe_line: usize, probe_col: usize },
+    // A computed field: a call result, a scalar field read, or a nested
+    // aggregate literal. The chain writes its temporary before the aggregate,
+    // in source order, exactly like the tree emitter's inline form.
+    Temp(TempExpr),
 }
 
 #[derive(Debug, PartialEq)]

@@ -480,6 +480,18 @@ both call-result buffers. Total fallback 58,990 -> 59,577 (Declare:Binary
 is unchanged. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 49 (F4, B1).** An aggregate literal whose initializer field is a
+computed value (a call result, a scalar field read, a nested struct/enum
+literal, or a scalar binary) emits from validated MIR. `aggregate_fields`
+now records a `FieldValue::Temp(TempExpr)` for such a field, and the C backend
+renders it through the same `emit_temp_expr` the chain uses, so the field's
+temporary is written in source order before the aggregate, exactly like the
+tree emitter's inline form. A borrowed string (a field or local read) and a
+negation still keep the tree emitter. Total fallback 59,577 -> 58,787
+(Declare:StructLit 3,109 -> 2,629). The 118 compiler unit tests pass, the
+807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
+PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
