@@ -27,7 +27,7 @@ pub(in crate::frontend) enum TempExpr {
     Copy(MirValue),
     FieldRead { ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
-    Call { ty: Type, callee: CallCallee, args: Vec<CallArg> },
+    Call { ty: Type, callee: CallCallee, args: Vec<CallArg>, view_releases: Vec<usize> },
     Negate { ty: Type, value: MirValue, line: usize, col: usize },
     // `to_string(x)` / `to_string(bool)` / float-to-string: an owned string
     // temporary rendered with the tree emitter's per-type helper.
@@ -62,6 +62,12 @@ pub(in crate::frontend) enum TempExpr {
     BytesAlias { src: usize, elem: usize, line: usize, col: usize },
     // `AE_VIEW(v{src})` with the moved-string probe; no C temporary.
     StringView { src: usize, probe_line: usize, probe_col: usize },
+    // A `&string` view of a string field the source already aliased into a
+    // temporary: `AE_VIEW(<member>)`, no probe and no release.
+    StringViewAlias { src: usize },
+    // A `&string` view of an owned temporary (a call result, a slice): the
+    // call borrows it and releases it after the call (`view_releases`).
+    StringViewOwned { src: usize },
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
@@ -242,7 +248,7 @@ pub(in crate::frontend) enum MirStmt {
     FieldStoreExpr { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, expr: TempExpr },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
-    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg> },
+    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg>, view_releases: Vec<usize> },
     StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
     StrConcat {
         id: usize,

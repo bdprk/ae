@@ -89,15 +89,17 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             if *ret != ty || ty == Type::Unit {
                 return None;
             }
+            let view_releases = call_view_releases(own, args);
             let args = args.iter().map(call_arg).collect::<Option<Vec<_>>>()?;
-            Some(TempExpr::Call { ty, callee: CallCallee::Function(*fn_id), args })
+            Some(TempExpr::Call { ty, callee: CallCallee::Function(*fn_id), args, view_releases })
         }
         MirRvalue::FnCall(fn_id, args, ret) => {
             if *ret != ty || ty == Type::Unit {
                 return None;
             }
+            let view_releases = call_view_releases(own, args);
             let args = args.iter().map(call_arg).collect::<Option<Vec<_>>>()?;
-            Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
+            Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args, view_releases })
         }
         // A generic vector element read (`xs[i]`): the receiver's moved
         // sentinel is probed at the read's span and the element is fetched
@@ -128,13 +130,39 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
         // the moved string at the variable occurrence and passes `AE_VIEW(v)`
         // inline (no C temporary).
         MirRvalue::Intrinsic("string_view", args, ret) => {
-            let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
-                return None;
-            };
-            if *ret != ty || ty != Type::StrView || span.line == 0 {
+            if *ret != ty || ty != Type::StrView {
                 return None;
             }
-            Some(TempExpr::StringView { src: *src, probe_line: span.line, probe_col: span.col })
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            match operand {
+                // A `&string` view of an owned `string` local: probe at the
+                // variable occurrence.
+                MirOperand::Place(MirPlace::Local(src, Type::String)) => {
+                    if span.line == 0 {
+                        return None;
+                    }
+                    Some(TempExpr::StringView { src: *src, probe_line: span.line, probe_col: span.col })
+                }
+                // A view of a string an earlier step produced: a field read is a
+                // borrowed lvalue (no probe, no release); an owned temporary (a
+                // call result, a slice) is borrowed and released after the call.
+                MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
+                    let defining = own.iter().find_map(|(target, rvalue)| {
+                        matches!(target, MirPlace::Temp(alias, Type::String) if alias == id).then_some(*rvalue)
+                    })?;
+                    match defining {
+                        MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
+                            Some(TempExpr::StringViewAlias { src: *id })
+                        }
+                        _ => Some(TempExpr::StringViewOwned { src: *id }),
+                    }
+                }
+                // A string literal view materialises its own buffer; the
+                // release-after-call shape stays on the tree emitter for now.
+                _ => None,
+            }
         }
         MirRvalue::Intrinsic("not", args, ret) => {
             let [operand] = args.as_slice() else {
@@ -525,15 +553,53 @@ pub(super) fn chain_effect(
             } else {
                 CallCallee::Closure(*fn_id)
             };
-            let Some(args) = args.iter().map(call_arg).collect::<Option<Vec<_>>>() else {
+            let operands = args;
+            let view_releases = call_view_releases(own, operands);
+            let Some(args) = operands.iter().map(call_arg).collect::<Option<Vec<_>>>() else {
                 return Ok(None);
             };
-            MirStmt::Call { id, declare, ty, callee, args }
+            MirStmt::Call { id, declare, ty, callee, args, view_releases }
         }
         _ => return Ok(None),
     };
     steps.push(final_effect);
     Ok(Some(MirStmt::Seq(steps)))
+}
+
+// Which owned temporaries a call borrows as `&string` views and must release
+// after the call. For each call argument that is a `string_view` temporary, the
+// view's source is looked up in the statement's own bindings; a source that is
+// itself a field read is a borrowed lvalue (no release), anything else (a call
+// result, a slice) is an owned temporary released after the call.
+pub(super) fn call_view_releases(own: &[(&MirPlace, &MirRvalue)], operands: &[MirOperand]) -> Vec<usize> {
+    let mut releases = Vec::new();
+    for operand in operands {
+        let MirOperand::Place(MirPlace::Temp(view_id, Type::StrView)) = operand else {
+            continue;
+        };
+        let Some(view_rvalue) = own.iter().find_map(|(target, rvalue)| {
+            matches!(target, MirPlace::Temp(alias, Type::StrView) if alias == view_id).then_some(*rvalue)
+        }) else {
+            continue;
+        };
+        let MirRvalue::Intrinsic("string_view", view_args, _) = view_rvalue else {
+            continue;
+        };
+        let [MirOperand::Place(MirPlace::Temp(src, Type::String))] = view_args.as_slice() else {
+            continue;
+        };
+        let Some(defining) = own.iter().find_map(|(target, rvalue)| {
+            matches!(target, MirPlace::Temp(alias, Type::String) if alias == src).then_some(*rvalue)
+        }) else {
+            continue;
+        };
+        // A field read is a borrowed lvalue; skip it. Everything else is owned.
+        if matches!(defining, MirRvalue::Use(MirOperand::Place(MirPlace::Field(..)))) {
+            continue;
+        }
+        releases.push(*src);
+    }
+    releases
 }
 
 // Build a two-operand string builtin step. The needle operand must be one of

@@ -193,7 +193,7 @@ fn scalar_binary_emits_from_validated_mir_and_matches_tree_c() {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
                     args: vec![],
-                },
+                view_releases: vec![]},
             },
             MirStmt::Binary {
                 id: 3,
@@ -265,21 +265,21 @@ fn scalar_call_with_simple_args_emits_from_validated_mir_and_matches_tree_c() {
             ty: Type::Int(IntTy::I64),
             callee: CallCallee::Function(0),
             args: vec![CallArg::Value(MirValue::Int(2)), CallArg::Value(MirValue::Local(2, Type::Int(IntTy::I64)))],
-        }),
+        view_releases: vec![]}),
         (0, MirStmt::Call {
             id: 3,
             declare: false,
             ty: Type::Int(IntTy::I64),
             callee: CallCallee::Closure(4),
             args: vec![CallArg::Value(MirValue::Int(1))],
-        }),
+        view_releases: vec![]}),
         (0, MirStmt::Call {
             id: 5,
             declare: true,
             ty: Type::Int(IntTy::I64),
             callee: CallCallee::Function(0),
             args: vec![CallArg::Str(Rc::from("a"), 4, 9)],
-        }),
+        view_releases: vec![]}),
     ]);
     assert!(block.statements.is_empty());
     let mut out = String::new();

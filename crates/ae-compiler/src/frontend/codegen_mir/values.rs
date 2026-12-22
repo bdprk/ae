@@ -224,12 +224,16 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
             format!("t{temp}")
         }
-        TempExpr::Call { ty, callee, args } => {
+        TempExpr::Call { ty, callee, args, view_releases } => {
             let name = mir_call_name(callee, ctx);
             let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            for src in view_releases {
+                let buffer = temps.get(src).cloned().expect("an owned view temporary must be emitted before its release");
+                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+            }
             codegen::null_moves(out, &forfeits, ctx);
             format!("t{temp}")
         }
@@ -295,6 +299,18 @@ pub(super) fn emit_temp_expr(
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")
+        }
+        // A view of a string field the source aliased into an earlier step: the
+        // member lvalue is borrowed directly.
+        TempExpr::StringViewAlias { src } => {
+            let alias = temps.get(src).cloned().expect("a field-view alias must precede the view");
+            format!("AE_VIEW({alias})")
+        }
+        // A view of an owned temporary (a call result, a slice): borrow its
+        // buffer; the enclosing call releases it (`view_releases`).
+        TempExpr::StringViewOwned { src } => {
+            let buffer = temps.get(src).cloned().expect("an owned temporary must precede the view");
+            format!("AE_VIEW({buffer})")
         }
         // The two-operand string builtins: render the borrow/literal operands
         // in source order, call the tree emitter's helper, then release an

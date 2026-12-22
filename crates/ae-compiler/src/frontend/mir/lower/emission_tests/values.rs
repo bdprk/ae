@@ -87,7 +87,7 @@ fn value_chains_emit_from_validated_mir_and_match_tree_c() {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
                     args: vec![CallArg::Value(MirValue::Local(0, Type::Int(IntTy::I64)))],
-                },
+                view_releases: vec![]},
             },
             MirStmt::Binary {
                 id: 1,
@@ -126,7 +126,7 @@ fn value_chains_emit_from_validated_mir_and_match_tree_c() {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
                     args: vec![CallArg::Value(MirValue::Int(4))],
-                },
+                view_releases: vec![]},
             },
             MirStmt::PrintScalar {
                 ty: Type::Int(IntTy::I64),

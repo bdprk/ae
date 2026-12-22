@@ -475,7 +475,7 @@ fn scalar_vector_push_and_pop_emit_from_validated_mir() {
                     ty: Type::Int(IntTy::I64),
                     callee: CallCallee::Function(9),
                     args: vec![],
-                },
+                view_releases: vec![]},
             },
             MirStmt::PushScalar {
                 id: 1,
