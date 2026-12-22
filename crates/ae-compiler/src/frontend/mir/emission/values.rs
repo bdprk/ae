@@ -245,6 +245,7 @@ fn field_rvalue_type(rvalue: &MirRvalue) -> Option<Type> {
         MirRvalue::Binary(_, _, _, ty, _, _) => Some(*ty),
         MirRvalue::Aggregate(sid, _) => Some(Type::Struct(*sid)),
         MirRvalue::AdtAggregate(name, eid, _, _) => Some(Type::Enum(name, *eid)),
+        MirRvalue::VecNew(_, vec_ty, _, _, _) => Some(*vec_ty),
         _ => None,
     }
 }

@@ -83,6 +83,17 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             }
             Some(TempExpr::Binary { ty, lhs, op: op.clone(), rhs, line: *line, col: *col })
         }
+        // An empty vector literal (`vec[]`) as an aggregate field or a value:
+        // the tree emitter writes a fresh family `_new` temporary.
+        MirRvalue::VecNew(elements, vec_ty, elem_ty, line, col) => {
+            if !elements.is_empty() || *vec_ty != ty {
+                return None;
+            }
+            if !matches!(ty, Type::Vector(_)) {
+                return None;
+            }
+            Some(TempExpr::EmptyVec { ty: *vec_ty, elem_ty: *elem_ty, line: *line, col: *col })
+        }
         // A unit-returning call produces no C value; the tree emitter writes
         // it as a bare statement, so it stays on the fallback.
         MirRvalue::Call(fn_id, args, ret) => {
