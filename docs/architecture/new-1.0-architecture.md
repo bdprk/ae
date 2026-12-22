@@ -394,6 +394,15 @@ the new value tests split into `lower/emission_tests/values.rs` (323). The 116
 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 39 (F4, B1).** A struct/enum literal field that moves an owned string
+local (`P { name: s }`, `E::A(s)`) now emits from the validated MIR aggregate:
+the generator writes the moved-string probe at the variable occurrence, the
+`ae_string` snapshot as the field value, then `ae_str_forfeit(&v{src})` after
+the aggregate is built (matching the tree emitter's order). StructLit
+fallbacks 3,204 -> 3,109; total fallback 70,408 -> 70,288. The 117 compiler
+unit tests and the 427-test execution suite pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
