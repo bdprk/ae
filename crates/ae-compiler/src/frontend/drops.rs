@@ -398,6 +398,7 @@ mod tests {
     fn identical_release_lists_consume_distinct_bindings() {
         let ty = Type::Int(IntTy::I64);
         let mut bindings: Vec<_> = (0..2).map(|id| MirBinding {
+            span: super::mir::SourceSpan::default(),
             owner: 0,
             target: MirPlace::Temp(id, ty),
             rvalue: MirRvalue::Intrinsic("releases", vec![

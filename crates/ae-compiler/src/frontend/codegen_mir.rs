@@ -92,6 +92,51 @@ fn mir_call_name(callee: &CallCallee, ctx: &codegen::CodegenCtx<'_>) -> String {
     }
 }
 
+// The moved-container probe matches the tree emitter's variable read: owned
+// strings/vectors/maps check their sentinel, a vector borrow checks through
+// the pointer. The call writes `int64_t t{next}` and advances `next`.
+fn emit_length(
+    src: usize,
+    base_ty: Type,
+    probe_line: usize,
+    probe_col: usize,
+    line: usize,
+    col: usize,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+) {
+    let probe = match base_ty {
+        Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
+        Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
+        Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
+        Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
+        _ => None,
+    };
+    if let Some((probe, message)) = probe {
+        out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
+    }
+    let text = match base_ty {
+        Type::VectorRef(_) => format!("(*v{src})"),
+        _ => format!("v{src}"),
+    };
+    let effective = match base_ty {
+        Type::VectorRef(elem) => Type::Vector(elem),
+        _ => base_ty,
+    };
+    let call = match effective {
+        Type::String | Type::StrView => format!("ae_str_len(AE_VIEW({text}), {line}, {col})"),
+        Type::Vector(elem_id) => format!("{}_len({text}, {line}, {col})", c_output::vector_family(ctx, elem_id)),
+        Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({text}, {line}, {col})"),
+        Type::MapOf(map_id) => format!("{}_len(&{text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+        Type::MapRef(map_id) => format!("{}_len({text}, {line}, {col})", c_output::map_family(ctx, map_id)),
+        other => unreachable!("len of unsupported type {other:?}"),
+    };
+    let temp = *next;
+    *next += 1;
+    out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+}
+
 // Emit one effect. Chain steps register their C temporary under the MIR temp
 // id they compute; the statement's final effect reads those names.
 fn emit_effect(
@@ -133,6 +178,42 @@ fn emit_effect(
                     let temp = *next;
                     *next += 1;
                     out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+                    format!("t{temp}")
+                }
+                TempExpr::Negate { ty, value, line, col } => {
+                    let text = mir_value_text(value, temps);
+                    let expr = match ty {
+                        Type::Float(_) => format!("-({text})"),
+                        Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
+                        Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
+                        other => unreachable!("negation of unsupported type {other:?}"),
+                    };
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+                    format!("t{temp}")
+                }
+                TempExpr::Length { src, base_ty, probe_line, probe_col, line, col } => {
+                    emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
+                    format!("t{}", *next - 1)
+                }
+                TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
+                    out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                    let family = c_output::vector_family(ctx, *elem);
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+                    format!("t{temp}")
+                }
+                TempExpr::StringSlice { src, probe_line, probe_col, start, end, line, col } => {
+                    out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                    let temp = *next;
+                    *next += 1;
+                    out.push_str(&format!(
+                        "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
+                        mir_value_text(start, temps),
+                        mir_value_text(end, temps)
+                    ));
                     format!("t{temp}")
                 }
             };
@@ -276,38 +357,8 @@ fn emit_effect(
             }
         }
         MirStmt::Length { id, declare, src, base_ty, probe_line, probe_col, line, col } => {
-            // The moved-container probe matches the tree emitter's variable
-            // read: owned strings/vectors/maps check their sentinel, a vector
-            // borrow checks through the pointer.
-            let probe = match base_ty {
-                Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
-                Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
-                Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
-                Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
-                _ => None,
-            };
-            if let Some((probe, message)) = probe {
-                out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {probe_line}, {probe_col});\n"));
-            }
-            let text = match base_ty {
-                Type::VectorRef(_) => format!("(*v{src})"),
-                _ => format!("v{src}"),
-            };
-            let effective = match base_ty {
-                Type::VectorRef(elem) => Type::Vector(*elem),
-                _ => *base_ty,
-            };
-            let call = match effective {
-                Type::String | Type::StrView => format!("ae_str_len(AE_VIEW({text}), {line}, {col})"),
-                Type::Vector(elem_id) => format!("{}_len({text}, {line}, {col})", c_output::vector_family(ctx, elem_id)),
-                Type::Slice(_) | Type::SliceMut(_) => format!("ae_slice_len({text}, {line}, {col})"),
-                Type::MapOf(map_id) => format!("{}_len(&{text}, {line}, {col})", c_output::map_family(ctx, map_id)),
-                Type::MapRef(map_id) => format!("{}_len({text}, {line}, {col})", c_output::map_family(ctx, map_id)),
-                other => unreachable!("len of unsupported type {other:?}"),
-            };
-            let temp = *next;
-            *next += 1;
-            out.push_str(&format!("    int64_t t{temp} = {call};\n"));
+            emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
+            let temp = *next - 1;
             if *declare {
                 out.push_str(&format!("    int64_t v{id} = t{temp};\n"));
             } else {
