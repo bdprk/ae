@@ -36,8 +36,12 @@ pub(in crate::frontend) fn lower_function(
 
 fn lower_block(block: &CfgBlock, lowering: &mut MirLowering) -> MirBlock {
     let mut bindings = Vec::new();
-    for statement in &block.statements {
+    for (index, statement) in block.statements.iter().enumerate() {
+        let start = bindings.len();
         lower_statement(statement, &mut bindings, lowering);
+        for binding in &mut bindings[start..] {
+            binding.owner = index;
+        }
     }
     MirBlock {
         id: block.id,
@@ -56,6 +60,7 @@ fn lower_statement(
         Statement::Declare(id, expr) => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)),
                 rvalue,
             });
@@ -71,6 +76,7 @@ fn lower_statement(
         } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)),
                 rvalue,
             });
@@ -86,6 +92,7 @@ fn lower_statement(
         } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: MirPlace::Local(*id, element_move.elem_ty),
                 rvalue,
             });
@@ -93,6 +100,7 @@ fn lower_statement(
         Statement::Assign(id, expr, _) => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)),
                 rvalue,
             });
@@ -104,6 +112,7 @@ fn lower_statement(
         } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: MirPlace::Local(*id, expr_type(expr, lowering.ctx)),
                 rvalue,
             });
@@ -118,12 +127,13 @@ fn lower_statement(
                 MirPlace::Field(..) => place,
                 local => MirPlace::Field(Box::new(local), String::new(), *fty),
             };
-            bindings.push(MirBinding { target, rvalue });
+            bindings.push(MirBinding { owner: 0, target, rvalue });
         }
         Statement::Return(expr, _) | Statement::ReturnField { value: expr, .. } => {
             let rvalue = lower_expr(expr, bindings, lowering);
             let temp = lowering.fresh(expr_type(expr, lowering.ctx));
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp,
                 rvalue,
             });
@@ -133,6 +143,7 @@ fn lower_statement(
             let ty = expr_type(e, lowering.ctx);
             let operand = lower_operand(e, bindings, lowering);
             bindings.push(MirBinding {
+                owner: 0,
                 target: lowering.fresh(ty),
                 rvalue: MirRvalue::Intrinsic("print_scalar", vec![operand], ty),
             });
@@ -145,6 +156,7 @@ fn lower_statement(
             let operand = lower_operand(e, bindings, lowering);
             let temp = lowering.fresh(ty);
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp,
                 rvalue: MirRvalue::Intrinsic("print_value", vec![operand], ty),
             });
@@ -160,6 +172,7 @@ fn lower_statement(
                 .collect();
             let temp = lowering.fresh(Type::Int(IntTy::I64));
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp,
                 rvalue: MirRvalue::Intrinsic("releases", operands, Type::Int(IntTy::I64)),
             });
@@ -174,6 +187,7 @@ fn lower_statement(
             let (name, operands) = statement_intrinsic(other, bindings, lowering);
             let temp = lowering.fresh(Type::Int(IntTy::I64));
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp,
                 rvalue: MirRvalue::Intrinsic(name, operands, Type::Int(IntTy::I64)),
             });
@@ -272,6 +286,7 @@ fn lower_expr(
             let ty = expr_type(other, lowering.ctx);
             let temp = lowering.fresh(ty);
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp.clone(),
                 rvalue: MirRvalue::Intrinsic(name, operands, ty),
             });
@@ -297,6 +312,7 @@ fn lower_operand(
             let rvalue = lower_expr(other, bindings, lowering);
             let temp = lowering.fresh(expr_type(other, lowering.ctx));
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp.clone(),
                 rvalue,
             });
@@ -317,6 +333,7 @@ fn base_place(base: &Expr, bindings: &mut Vec<MirBinding>, lowering: &mut MirLow
             let rvalue = lower_expr(other, bindings, lowering);
             let temp = lowering.fresh(expr_type(other, lowering.ctx));
             bindings.push(MirBinding {
+                owner: 0,
                 target: temp.clone(),
                 rvalue,
             });
@@ -340,6 +357,7 @@ fn lower_args(
                 }
                 let target = lowering.fresh(Type::StrView);
                 bindings.push(MirBinding {
+                    owner: 0,
                     target: target.clone(),
                     rvalue: MirRvalue::Intrinsic("string_view", vec![value], Type::StrView),
                 });

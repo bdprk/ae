@@ -92,7 +92,11 @@ fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> Drop
         // same releases after the pass, or emit-mir would print releases the
         // shipped C does not run (both consumers use the binding).
         let mut consumed = 0usize;
+        // Statement indices move when an emptied release list drops its
+        // statement; bindings follow their owner's new index.
+        let mut remap: Vec<Option<usize>> = Vec::with_capacity(statements.len());
         for statement in statements {
+            let before = kept.len();
             match statement {
                 Statement::Frees(list) => {
                     let original: Vec<usize> = list.iter().map(|(id, _)| *id).collect();
@@ -106,8 +110,12 @@ fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> Drop
                     }
                 }
             }
+            remap.push((kept.len() > before).then_some(before));
         }
         block.statements = kept;
+        for binding in &mut block.bindings {
+            binding.owner = remap.get(binding.owner).copied().flatten().unwrap_or(usize::MAX);
+        }
     }
     stats
 }
@@ -390,6 +398,7 @@ mod tests {
     fn identical_release_lists_consume_distinct_bindings() {
         let ty = Type::Int(IntTy::I64);
         let mut bindings: Vec<_> = (0..2).map(|id| MirBinding {
+            owner: 0,
             target: MirPlace::Temp(id, ty),
             rvalue: MirRvalue::Intrinsic("releases", vec![
                 MirOperand::Place(MirPlace::Local(7, Type::String)),

@@ -108,6 +108,10 @@ pub(super) struct MirBlock {
 pub(super) struct MirBinding {
     pub(super) target: MirPlace,
     pub(super) rvalue: MirRvalue,
+    // Index of the statement in the block that lowered this binding. Effects
+    // read only their own statement's bindings, so an unconvertible statement
+    // never consumes or shadows another statement's binding.
+    pub(super) owner: usize,
 }
 
 #[derive(Debug, Clone)]
