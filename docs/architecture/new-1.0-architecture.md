@@ -221,6 +221,16 @@ fallbacks 19,788 -> 8,341 and Declare:Binary 10,030 -> 8,301; total fallback
 121,837 -> 108,661. The 101 compiler unit tests pass and the 807-program
 MIR/tree parity run has zero mismatches.
 
+**Wave 20 (F4, B1).** Scalar-returning calls (`let x = f(a, b)` /
+`x = f(a, b)`, incl. closure `FnCall`) whose arguments are all literal or
+scalar-local operands emit from the validated MIR `Call`/`FnCall` rvalue: the
+emitter writes `{ret} t = callee(args)` then the declaration/assignment, using
+`ctx.extern_name` for named functions and `v{slot}` for closures. Calls with
+owned, borrowed, view, function-pointer or temporary arguments consume their
+binding and keep the tree emitter. Declare:Call fallbacks 32,771 -> 27,578;
+total fallback 108,661 -> 103,207. The 103 compiler unit tests pass and the
+807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

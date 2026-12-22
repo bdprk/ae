@@ -13,7 +13,7 @@
 
 use super::*;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
+use super::mir::{AssertCond, BlockEmission, CallCallee, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -176,6 +176,21 @@ pub(super) fn emit_block_statements(
                 let temp = *next;
                 *next += 1;
                 out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+                if *declare {
+                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
+            }
+            MirStmt::Call { id, declare, ty, callee, args } => {
+                let name = match callee {
+                    CallCallee::Function(fn_id) => ctx.extern_name(*fn_id).unwrap_or_else(|| format!("ae_fn_{fn_id}")),
+                    CallCallee::Closure(slot) => format!("v{slot}"),
+                };
+                let arguments = args.iter().map(mir_value_text).collect::<Vec<_>>().join(", ");
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
                 if *declare {
                     out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
                 } else {
