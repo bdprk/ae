@@ -162,6 +162,80 @@ fn aggregate_fields_text(
     parts
 }
 
+// Emit one temporary computation and return its C spelling. `Copy` aliases an
+// existing value and writes no statement; every other expression writes a C
+// temporary and returns its name.
+fn emit_temp_expr(
+    expr: &TempExpr,
+    out: &mut String,
+    next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
+    temps: &HashMap<usize, String>,
+) -> String {
+    match expr {
+        TempExpr::Copy(value) => mir_value_text(value, temps),
+        TempExpr::FieldRead { ty, root, base_ty, path } => {
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {};\n", ty.c_temp(ctx), field_read_member(*root, path, *base_ty)));
+            format!("t{temp}")
+        }
+        TempExpr::Binary { ty, lhs, op, rhs, line, col } => {
+            let operand_ty = mir_value_type(lhs);
+            let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs, temps), &mir_value_text(rhs, temps), *line, *col);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
+        TempExpr::Call { ty, callee, args } => {
+            let name = mir_call_name(callee, ctx);
+            let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
+        TempExpr::Negate { ty, value, line, col } => {
+            let text = mir_value_text(value, temps);
+            let expr = match ty {
+                Type::Float(_) => format!("-({text})"),
+                Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
+                Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
+                other => unreachable!("negation of unsupported type {other:?}"),
+            };
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
+        TempExpr::Length { src, base_ty, probe_line, probe_col, line, col } => {
+            emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
+            format!("t{}", *next - 1)
+        }
+        TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let family = c_output::vector_family(ctx, *elem);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+            format!("t{temp}")
+        }
+        TempExpr::StringSlice { src, probe_line, probe_col, start, end, line, col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
+                mir_value_text(start, temps),
+                mir_value_text(end, temps)
+            ));
+            format!("t{temp}")
+        }
+    }
+    .to_owned()
+}
+
 // Emit one effect. Chain steps register their C temporary under the MIR temp
 // id they compute; the statement's final effect reads those names.
 fn emit_effect(
@@ -178,71 +252,7 @@ fn emit_effect(
             }
         }
         MirStmt::Step { temp, ty, expr } => {
-            let text = match expr {
-                TempExpr::Copy(value) => {
-                    temps.insert(*temp, mir_value_text(value, temps));
-                    return;
-                }
-                TempExpr::FieldRead { ty, root, base_ty, path } => {
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {}t{temp} = {};\n", ty.c_temp(ctx), field_read_member(*root, path, *base_ty)));
-                    format!("t{temp}")
-                }
-                TempExpr::Binary { ty, lhs, op, rhs, line, col } => {
-                    let operand_ty = mir_value_type(lhs);
-                    let expr = codegen::binary_op_text(op, operand_ty, &mir_value_text(lhs, temps), &mir_value_text(rhs, temps), *line, *col);
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
-                    format!("t{temp}")
-                }
-                TempExpr::Call { ty, callee, args } => {
-                    let name = mir_call_name(callee, ctx);
-                    let arguments = args.iter().map(|a| mir_value_text(a, temps)).collect::<Vec<_>>().join(", ");
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
-                    format!("t{temp}")
-                }
-                TempExpr::Negate { ty, value, line, col } => {
-                    let text = mir_value_text(value, temps);
-                    let expr = match ty {
-                        Type::Float(_) => format!("-({text})"),
-                        Type::Int(IntTy::I64) => format!("ae_neg({text}, {line}, {col})"),
-                        Type::Int(width) if width.signed() => format!("ae_neg_{}({text}, {line}, {col})", width.name()),
-                        other => unreachable!("negation of unsupported type {other:?}"),
-                    };
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {}t{temp} = {expr};\n", ty.c_temp(ctx)));
-                    format!("t{temp}")
-                }
-                TempExpr::Length { src, base_ty, probe_line, probe_col, line, col } => {
-                    emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
-                    format!("t{}", *next - 1)
-                }
-                TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
-                    out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
-                    let family = c_output::vector_family(ctx, *elem);
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
-                    format!("t{temp}")
-                }
-                TempExpr::StringSlice { src, probe_line, probe_col, start, end, line, col } => {
-                    out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
-                    let temp = *next;
-                    *next += 1;
-                    out.push_str(&format!(
-                        "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
-                        mir_value_text(start, temps),
-                        mir_value_text(end, temps)
-                    ));
-                    format!("t{temp}")
-                }
-            };
-            let _ = ty;
+            let text = emit_temp_expr(expr, out, next, ctx, temps);
             temps.insert(*temp, text);
         }
         MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
@@ -313,6 +323,25 @@ fn emit_effect(
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {};\n", fty.c_temp(ctx), mir_value_text(value, temps)));
             out.push_str(&format!("    {member} = t{temp};\n"));
+        }
+        MirStmt::FieldStoreStr { id, path, base_ty, text, line, col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            let literal = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{literal} = ae_str_from(\"{text}\", {line}, {col});\n"));
+            let snapshot = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{snapshot} = t{literal};\n"));
+            out.push_str(&format!("    ae_str_release(&{member});\n"));
+            out.push_str(&format!("    {member} = t{snapshot};\n"));
+        }
+        MirStmt::FieldStoreExpr { id, path, base_ty, fty, expr } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            let value = emit_temp_expr(expr, out, next, ctx, temps);
+            let snapshot = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{snapshot} = {value};\n", fty.c_temp(ctx)));
+            out.push_str(&format!("    {member} = t{snapshot};\n"));
         }
         MirStmt::FieldRead { id, declare, ty, root, base_ty, path } => {
             let member = field_read_member(*root, path, *base_ty);

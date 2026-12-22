@@ -321,6 +321,14 @@ visible in the top list; total fallback 91,619 -> 87,644. The 110 compiler
 unit tests, the 427-test execution suite and the 807-program MIR/tree parity
 run are green, and `arch_lint --check` passes.
 
+**Wave 32 (F4, B1).** Field stores broaden to string literals and computed
+scalar values: `s.name = "text"` emits the literal temporary, snapshot and
+`ae_str_release(&member)` before the store; a scalar field written with a
+binary/call/negation chain (`s.x = g(3) + 1`) emits the value temporaries, a
+snapshot and the store through `FieldStoreExpr`. FieldStore fallbacks 6,785 ->
+2,932; total fallback 87,644 -> 83,791. The 111 compiler unit tests pass and
+the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

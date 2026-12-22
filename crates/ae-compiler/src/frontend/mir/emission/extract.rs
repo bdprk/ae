@@ -347,8 +347,10 @@ fn extract_effect(
             }
             Ok(None)
         }
-        // A scalar field written with a scalar literal or scalar local emits
-        // from MIR; every other field store keeps the tree emitter.
+        // A field store emits from MIR when its value is a scalar literal,
+        // scalar local or computed scalar temporary, or a string literal. Any
+        // value temporaries form a chain before the store; owned moves and
+        // aggregates keep the tree emitter.
         Statement::FieldStore(id, path, fty, _, base_ty, _) => {
             let Some((target, rvalue)) = own.last() else {
                 return Err(format!("internal: inconsistent MIR field store in block {block}"));
@@ -356,19 +358,58 @@ fn extract_effect(
             if !field_target_matches(target, *id, path) {
                 return Err(format!("internal: inconsistent MIR field store in block {block}"));
             }
-            if own.len() > 1 || !scalar_copy_type(*fty) {
-                return Ok(None);
-            }
-            let Some(value) = scalar_local_value(*fty, rvalue) else {
-                return Ok(None);
+            let mut steps = if own.len() > 1 {
+                let Some(steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+                    return Ok(None);
+                };
+                steps
+            } else {
+                Vec::new()
             };
-            Ok(Some(MirStmt::FieldStoreScalar {
-                id: *id,
-                path: path.clone(),
-                base_ty: *base_ty,
-                fty: *fty,
-                value,
-            }))
+            let effect = match rvalue {
+                MirRvalue::Use(MirOperand::Str(text, line, col)) if *fty == Type::String => MirStmt::FieldStoreStr {
+                    id: *id,
+                    path: path.clone(),
+                    base_ty: *base_ty,
+                    text: Rc::clone(text),
+                    line: *line,
+                    col: *col,
+                },
+                MirRvalue::Use(operand) if scalar_copy_type(*fty) => {
+                    let Some(value) = operand_scalar_value(operand) else {
+                        return Ok(None);
+                    };
+                    if mir_value_type(&value) != *fty {
+                        return Err(format!("internal: inconsistent MIR field store in block {block}"));
+                    }
+                    MirStmt::FieldStoreScalar {
+                        id: *id,
+                        path: path.clone(),
+                        base_ty: *base_ty,
+                        fty: *fty,
+                        value,
+                    }
+                }
+                other if scalar_copy_type(*fty) => {
+                    let span = spans.last().copied().unwrap_or_default();
+                    let Some(expr) = temp_step(*fty, other, span) else {
+                        return Ok(None);
+                    };
+                    MirStmt::FieldStoreExpr {
+                        id: *id,
+                        path: path.clone(),
+                        base_ty: *base_ty,
+                        fty: *fty,
+                        expr,
+                    }
+                }
+                _ => return Ok(None),
+            };
+            if steps.is_empty() {
+                return Ok(Some(effect));
+            }
+            steps.push(effect);
+            Ok(Some(MirStmt::Seq(steps)))
         }
         // `BindPayload` lowers to exactly one `bind_payload` binding: the
         // destination slot, the match subject, then (variant, index) pairs.
