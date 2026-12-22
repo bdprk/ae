@@ -29,11 +29,11 @@ fn bytes_emits_from_validated_mir_and_matches_tree_c() {
     let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
     assert_eq!(plan.effects, vec![
         (0, MirStmt::Bytes {
-            id: 1, declare: true, release_old: false, src: 0, elem,
+            id: 1, declare: true, release_old: false, src: 0, elem, base_view: false,
             probe_line: 3, probe_col: 19, line: 3, col: 21,
         }),
         (0, MirStmt::Bytes {
-            id: 1, declare: false, release_old: true, src: 0, elem,
+            id: 1, declare: false, release_old: true, src: 0, elem, base_view: false,
             probe_line: 4, probe_col: 15, line: 4, col: 17,
         }),
     ]);

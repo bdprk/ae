@@ -37,9 +37,15 @@ pub(in crate::frontend) enum TempExpr {
     // `len` of a string an earlier step already aliased (`len(p.s)`, or a
     // call temporary): measure the alias text inline, with no moved probe.
     AliasLength { src: usize, line: usize, col: usize },
-    Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // `bytes(s)` with `base_view` set when the base is a `&string` view (no
+    // moved-string probe) rather than an owned `string` local.
+    Bytes { src: usize, elem: usize, base_view: bool, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // `bytes(x)` where `x` is a field view (or a call result) an earlier
+    // step aliased: measure the alias text inline, no probe.
+    BytesAlias { src: usize, elem: usize, line: usize, col: usize },
     // `AE_VIEW(v{src})` with the moved-string probe; no C temporary.
-    StringView { src: usize, probe_line: usize, probe_col: usize },    // A generic vector element read: probe the moved vector at the read's
+    StringView { src: usize, probe_line: usize, probe_col: usize },
+    // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
     // A string field read used as a concatenation operand: no C statement is
@@ -211,7 +217,7 @@ pub(in crate::frontend) enum MirStmt {
     },
     Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
     Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
-    Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, base_view: bool, probe_line: usize, probe_col: usize, line: usize, col: usize },
     StringSlice {
         id: usize,
         declare: bool,

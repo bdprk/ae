@@ -22,13 +22,13 @@ pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[Source
             return None;
         }
         let span = spans.get(index).copied().unwrap_or_default();
-        let expr = temp_step(*ty, rvalue, span)?;
+        let expr = temp_step(bindings, *ty, rvalue, span)?;
         steps.push(MirStmt::Step { temp: *temp, ty: *ty, expr });
     }
     Some(steps)
 }
 
-pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Option<TempExpr> {
+pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Option<TempExpr> {
     match rvalue {
         MirRvalue::Use(operand) => {
             if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
@@ -197,18 +197,47 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             })
         }
         MirRvalue::Intrinsic("bytes", args, ret) => {
-            let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
-                return None;
-            };
             let Type::Vector(elem) = ty else {
                 return None;
             };
-            if *ret != ty || span.line == 0 || span.base_line == 0 {
+            if *ret != ty || span.line == 0 {
                 return None;
             }
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            // `bytes(x)` where `x` is a field view (or similar) an earlier step
+            // aliased: copy the alias inline with no moved probe.
+            if let MirOperand::Place(MirPlace::Temp(src, Type::String)) = operand {
+                let alias = own.iter().any(|(target, rvalue)| {
+                    matches!(
+                        (target, rvalue),
+                        (MirPlace::Temp(alias, Type::String),
+                         MirRvalue::Use(MirOperand::Place(MirPlace::Field(..)))) if *alias == *src
+                    )
+                });
+                if !alias {
+                    return None;
+                }
+                return Some(TempExpr::BytesAlias { src: *src, elem, line: span.line, col: span.col });
+            }
+            let MirOperand::Place(MirPlace::Local(src, base_ty)) = operand else {
+                return None;
+            };
+            let base_view = match base_ty {
+                Type::String => {
+                    if span.base_line == 0 {
+                        return None;
+                    }
+                    false
+                }
+                Type::StrView => true,
+                _ => return None,
+            };
             Some(TempExpr::Bytes {
                 src: *src,
                 elem,
+                base_view,
                 probe_line: span.base_line,
                 probe_col: span.base_col,
                 line: span.line,
