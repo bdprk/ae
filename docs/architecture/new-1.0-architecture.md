@@ -169,6 +169,15 @@ statements emit from MIR (GVecPush 3,345 -> 1,850; total fallback 133,520 ->
 131,997). The 89 compiler unit tests pass and the 807-program MIR/tree parity
 run has zero mismatches.
 
+**Wave 14 (F4, B1).** Non-literal `print(expr)` lowers to an explicit
+`print_value` MIR intrinsic over its operand instead of an anonymous binding,
+so the MIR printer and the C emitter see the print even after constant folding.
+Scalar literal/local operands (i64, u64/usize, bool, f64, f32, char) emit
+`ae_print_*` from MIR; a string or temporary operand consumes the binding and
+keeps the tree emitter. Print fallbacks fell from 4,971 to 4,632 (string and
+runtime-value prints remain); the 92 compiler unit tests pass and the
+807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

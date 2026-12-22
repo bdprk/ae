@@ -138,9 +138,16 @@ fn lower_statement(
             });
         }
         Statement::Print(Printed::Expr(e)) => {
-            let rvalue = lower_expr(e, bindings, lowering);
-            let temp = lowering.fresh(expr_type(e, lowering.ctx));
-            bindings.push(MirBinding { target: temp, rvalue });
+            // Every non-literal print is an explicit MIR effect over its
+            // operand, so the MIR printer and the C emitter see the print even
+            // when the optimizer folded the value to a constant.
+            let ty = expr_type(e, lowering.ctx);
+            let operand = lower_operand(e, bindings, lowering);
+            let temp = lowering.fresh(ty);
+            bindings.push(MirBinding {
+                target: temp,
+                rvalue: MirRvalue::Intrinsic("print_value", vec![operand], ty),
+            });
         }
         Statement::Frees(list) => {
             // A release list renders as an intrinsic with one operand per
