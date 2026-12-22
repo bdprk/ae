@@ -145,8 +145,9 @@ fn aggregate_fields_text(
     out: &mut String,
     next: &mut usize,
     temps: &HashMap<usize, String>,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<usize>) {
     let mut parts = Vec::with_capacity(fields.len());
+    let mut forfeits = Vec::new();
     for field in fields {
         match field {
             FieldValue::Unit => parts.push("0".to_owned()),
@@ -157,9 +158,19 @@ fn aggregate_fields_text(
                 out.push_str(&format!("    ae_string t{temp} = ae_str_from(\"{text}\", {line}, {col});\n"));
                 parts.push(format!("t{temp}"));
             }
+            FieldValue::MovedString { id, probe_line, probe_col } => {
+                out.push_str(&format!(
+                    "    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"
+                ));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = v{id};\n"));
+                forfeits.push(*id);
+                parts.push(format!("t{temp}"));
+            }
         }
     }
-    parts
+    (parts, forfeits)
 }
 
 // Render the argument list in source order, emitting each moved-string
@@ -537,12 +548,15 @@ fn emit_effect(
             }
         }
         MirStmt::StructLit { id, declare, release_old, ty, sid, fields } => {
-            let parts = aggregate_fields_text(fields, out, next, temps);
+            let (parts, forfeits) = aggregate_fields_text(fields, out, next, temps);
             let init = if parts.is_empty() { "0".to_owned() } else { parts.join(", ") };
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {{ {init} }};\n", ty.c_temp(ctx)));
             out.push_str(&format!("    AE_T{sid}_ACTIVATE(t{temp});\n"));
+            for slot in forfeits {
+                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+            }
             if !declare && *release_old {
                 codegen::release_var(out, *id, *ty, ctx);
             }
@@ -553,7 +567,7 @@ fn emit_effect(
             }
         }
         MirStmt::EnumLit { id, declare, release_old, ty, eid, vidx, fields } => {
-            let parts = aggregate_fields_text(fields, out, next, temps);
+            let (parts, forfeits) = aggregate_fields_text(fields, out, next, temps);
             let payload = if parts.is_empty() {
                 "{ 0 }".to_owned()
             } else {
@@ -562,6 +576,9 @@ fn emit_effect(
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {}t{temp} = {{ AE_E{eid}_{vidx}, {payload} }};\n", ty.c_temp(ctx)));
+            for slot in forfeits {
+                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+            }
             if !declare && *release_old {
                 codegen::release_var(out, *id, *ty, ctx);
             }

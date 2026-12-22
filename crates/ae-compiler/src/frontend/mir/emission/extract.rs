@@ -249,7 +249,11 @@ fn extract_effect(
                 if *ty != Type::Struct(*sid) {
                     return Err(format!("internal: inconsistent MIR struct literal in block {block}"));
                 }
-                let Some(fields) = aggregate_fields(fields) else {
+                let converted = match expr {
+                    Expr::StructLit(_, values) => aggregate_fields_with_ast(values, fields),
+                    _ => aggregate_fields(fields),
+                };
+                let Some(fields) = converted else {
                     return Ok(None);
                 };
                 return Ok(Some(MirStmt::StructLit {
@@ -265,7 +269,11 @@ fn extract_effect(
                 if !matches!(*ty, Type::Enum(_, e) if e == *eid) {
                     return Err(format!("internal: inconsistent MIR enum literal in block {block}"));
                 }
-                let Some(fields) = aggregate_fields(fields) else {
+                let converted = match expr {
+                    Expr::EnumLit(_, _, _, values) => aggregate_fields_with_ast(values, fields),
+                    _ => aggregate_fields(fields),
+                };
+                let Some(fields) = converted else {
                     return Ok(None);
                 };
                 return Ok(Some(MirStmt::EnumLit {

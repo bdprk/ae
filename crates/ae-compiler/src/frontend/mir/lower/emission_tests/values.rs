@@ -1,4 +1,5 @@
 use super::*;
+use crate::frontend::mir::FieldValue;
 
 fn bytes_block() -> MirBlock {
     let ctx = CompileContext::new();
@@ -319,4 +320,36 @@ fn moved_string_call_argument_emits_from_validated_mir_and_matches_tree_c() {
     let mut mir_next = 3;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn struct_literal_moving_an_owned_string_emits_from_validated_mir() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::StructLit(2, vec![
+            Expr::Variable(0, Type::String, 4, 23),
+            Expr::Number(3),
+        ])),
+    ], &mut lowering);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![(0, MirStmt::StructLit {
+        id: 1,
+        declare: true,
+        release_old: false,
+        ty: Type::Struct(2),
+        sid: 2,
+        fields: vec![
+            FieldValue::MovedString { id: 0, probe_line: 4, probe_col: 23 },
+            FieldValue::Value(MirValue::Int(3)),
+        ],
+    })]);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    let expected = "    if (!v0.ptr) ae_fail(\"use of moved string\", 4, 23);\n    ae_string t4 = v0;\n    ae_t2 t5 = { t4, INT64_C(3) };\n    AE_T2_ACTIVATE(t5);\n    ae_str_forfeit(&v0);\n    ae_t2 v1 = t5;\n";
+    assert_eq!((out, mir_next), (expected.to_owned(), 6));
 }

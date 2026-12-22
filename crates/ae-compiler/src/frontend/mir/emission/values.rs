@@ -305,3 +305,32 @@ pub(super) fn call_arg_with_ast(ast: &Argument, operand: &MirOperand) -> Option<
     }
     call_arg(operand)
 }
+
+// One aggregate field with the AST field expression available: a by-value
+// owned string local carries the probe position of its occurrence.
+pub(super) fn aggregate_field_with_ast(value: &Expr, rvalue: &MirRvalue) -> Option<FieldValue> {
+    if let (
+        Expr::Variable(slot, Type::String, probe_line, probe_col),
+        MirRvalue::Use(MirOperand::Place(MirPlace::Local(id, Type::String))),
+    ) = (value, rvalue)
+        && slot == id
+    {
+        return Some(FieldValue::MovedString {
+            id: *id,
+            probe_line: *probe_line,
+            probe_col: *probe_col,
+        });
+    }
+    aggregate_field(rvalue)
+}
+
+pub(super) fn aggregate_fields_with_ast(values: &[Expr], fields: &[MirRvalue]) -> Option<Vec<FieldValue>> {
+    if values.len() != fields.len() {
+        return None;
+    }
+    values
+        .iter()
+        .zip(fields)
+        .map(|(value, rvalue)| aggregate_field_with_ast(value, rvalue))
+        .collect()
+}

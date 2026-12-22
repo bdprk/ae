@@ -94,6 +94,10 @@ pub(in crate::frontend) enum FieldValue {
     Unit,
     Value(MirValue),
     Str(Rc<str>, usize, usize),
+    // An owned string local moved into the aggregate: probe the variable
+    // occurrence, snapshot it as the field value, forfeit it after the
+    // aggregate is built.
+    MovedString { id: usize, probe_line: usize, probe_col: usize },
 }
 
 #[derive(Debug, PartialEq)]
