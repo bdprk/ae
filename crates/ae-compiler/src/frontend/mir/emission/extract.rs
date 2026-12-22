@@ -307,7 +307,7 @@ fn extract_effect(
         // scalar local or computed scalar temporary, or a string literal. Any
         // value temporaries form a chain before the store; owned moves and
         // aggregates keep the tree emitter.
-        Statement::FieldStore(id, path, fty, _, base_ty, _) => {
+        Statement::FieldStore(id, path, fty, value_expr, base_ty, _) => {
             let Some((target, rvalue)) = own.last() else {
                 return Err(format!("internal: inconsistent MIR field store in block {block}"));
             };
@@ -344,6 +344,23 @@ fn extract_effect(
                         base_ty: *base_ty,
                         fty: *fty,
                         value,
+                    }
+                }
+                MirRvalue::Use(MirOperand::Place(MirPlace::Local(src, Type::String)))
+                    if *fty == Type::String
+                        && matches!(value_expr, Expr::Variable(slot, Type::String, ..) if slot == src) =>
+                {
+                    let span = spans.last().copied().unwrap_or_default();
+                    if span.base_line == 0 {
+                        return Ok(None);
+                    }
+                    MirStmt::FieldStoreMovedString {
+                        id: *id,
+                        path: path.clone(),
+                        base_ty: *base_ty,
+                        src: *src,
+                        probe_line: span.base_line,
+                        probe_col: span.base_col,
                     }
                 }
                 other if scalar_copy_type(*fty) => {

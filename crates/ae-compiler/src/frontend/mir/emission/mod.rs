@@ -147,6 +147,10 @@ pub(in crate::frontend) enum MirStmt {
     // `s.name = "text"`: the literal materialises its own temporary, the old
     // field value is released, then the snapshot is stored.
     FieldStoreStr { id: usize, path: Vec<(String, Type)>, base_ty: Type, text: Rc<str>, line: usize, col: usize },
+    // `s.name = local` moving an owned string local into the field: probe the
+    // source occurrence, take the moved snapshot, snapshot again for the store,
+    // release the old field value, store, then forfeit the source slot.
+    FieldStoreMovedString { id: usize, path: Vec<(String, Type)>, base_ty: Type, src: usize, probe_line: usize, probe_col: usize },
     // A scalar field written with a computed scalar expression (call, binary,
     // negation, ...): the expression materialises a temporary before the
     // snapshot store.

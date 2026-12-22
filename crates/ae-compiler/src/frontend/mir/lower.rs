@@ -136,7 +136,7 @@ fn lower_statement(
                 MirPlace::Field(..) => place,
                 local => MirPlace::Field(Box::new(local), String::new(), *fty),
             };
-            bindings.push(MirBinding { owner: 0, target, rvalue, span: SourceSpan::default() });
+            bindings.push(MirBinding { owner: 0, target, rvalue, span: spans::field_store_value_span(value) });
         }
         Statement::Return(expr, _) | Statement::ReturnField { value: expr, .. } => {
             let rvalue = lower_expr(expr, bindings, lowering);
