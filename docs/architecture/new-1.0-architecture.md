@@ -537,6 +537,12 @@ type. Total fallback 50,146 -> 49,732 (Declare:ToString 395 -> 0). The 118
 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 55 (F4, B1).** `trim(s)` emits from validated MIR: a `Trim` chain step
+renders `ae_trim(AE_VIEW(v))`, probing an owned string local and skipping the
+probe for a `&string` view, exactly like the tree emitter. Total fallback
+49,732 -> 49,494. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

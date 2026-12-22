@@ -36,6 +36,9 @@ pub(in crate::frontend) enum TempExpr {
     // trap at the cast expression's span, like the tree emitter.
     ScalarCast { from: Type, to: Type, value: MirValue, line: usize, col: usize },
     Not { value: MirValue },
+    // `trim(s)`: an owned string temporary. `src` is a local or an earlier
+    // step's alias; `probe_line`/`base_view` decide the moved-string probe.
+    Trim { src: usize, base_view: bool, probe_line: usize, probe_col: usize, line: usize, col: usize },
     Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     // `len` of a string an earlier step already aliased (`len(p.s)`, or a
     // call temporary): measure the alias text inline, with no moved probe.

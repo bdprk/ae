@@ -366,6 +366,17 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    ae_string t{temp} = {call};\n"));
             format!("t{temp}")
         }
+        // `trim(s)`: probe the owned string (or skip for a view), then the
+        // tree emitter's `ae_trim` helper.
+        TempExpr::Trim { src, base_view, probe_line, probe_col, line, col } => {
+            if !*base_view {
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            }
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{temp} = ae_trim(AE_VIEW(v{src}), {line}, {col});\n"));
+            format!("t{temp}")
+        }
         TempExpr::Negate { ty, value, line, col } => {
             let text = mir_value_text(value, temps);
             let expr = match ty {
