@@ -416,8 +416,10 @@ fn bool_asserts_emit_from_validated_mir_and_match_tree_c() {
 }
 
 #[test]
-fn unfolded_assert_condition_keeps_the_tree_statement_and_consumes_its_effect() {
+fn computed_assert_condition_emits_as_a_value_chain() {
+    use crate::frontend::{codegen, codegen_mir};
     let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Assert(Expr::Binary(
@@ -428,12 +430,33 @@ fn unfolded_assert_condition_keeps_the_tree_statement_and_consumes_its_effect() 
         ), 6, 5),
         Statement::Assert(Expr::BoolLit(true), 7, 5),
     ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 3;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::Assert(_, 6, 5)));
+    assert!(block.statements.is_empty());
     assert_eq!(plan.effects, vec![
-        (1, MirStmt::Assert { value: AssertCond::Bool(true), line: 7, col: 5 }),
+        (0, MirStmt::Seq(vec![
+            MirStmt::Step {
+                temp: 0,
+                ty: Type::Bool,
+                expr: TempExpr::Binary {
+                    ty: Type::Bool,
+                    lhs: MirValue::Int(1),
+                    op: Kind::Greater,
+                    rhs: MirValue::Int(0),
+                    line: 5,
+                    col: 9,
+                },
+            },
+            MirStmt::Assert { value: AssertCond::Temp(0), line: 6, col: 5 },
+        ])),
+        (0, MirStmt::Assert { value: AssertCond::Bool(true), line: 7, col: 5 }),
     ]);
+    let mut out = String::new();
+    let mut mir_next = 3;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
 }
 
 #[test]

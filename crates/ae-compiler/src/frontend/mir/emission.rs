@@ -782,6 +782,7 @@ pub(in crate::frontend) enum CallCallee {
 pub(in crate::frontend) enum AssertCond {
     Bool(bool),
     Local(usize),
+    Temp(usize),
 }
 
 #[derive(Debug, PartialEq)]
@@ -1167,17 +1168,30 @@ fn extract_effect(
             Ok(Some(MirStmt::VecPop { id: *id, elem_ty: *elem_ty, line: *line, col: *col }))
         }
         // A bool `assert` over a folded literal or bool local emits from MIR;
-        // an unfolded condition lowered a temporary first and keeps the tree
-        // emitter.
+        // an unfolded condition lowers a temporary chain first, whose computed
+        // bool the assertion tests.
         Statement::Assert(condition, line, col) => {
             let mismatch = || format!("internal: inconsistent MIR assert in block {block}");
             let Some((_, MirRvalue::Intrinsic("assert", args, _))) = own.last() else {
                 return Err(mismatch());
             };
+            let [operand] = args.as_slice() else {
+                return Err(mismatch());
+            };
             if own.len() > 1 {
-                return Ok(None);
+                let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+                    return Ok(None);
+                };
+                let value = match operand {
+                    MirOperand::Place(MirPlace::Temp(id, Type::Bool)) => AssertCond::Temp(*id),
+                    MirOperand::Bool(v) => AssertCond::Bool(*v),
+                    MirOperand::Place(MirPlace::Local(id, Type::Bool)) => AssertCond::Local(*id),
+                    _ => return Ok(None),
+                };
+                steps.push(MirStmt::Assert { value, line: *line, col: *col });
+                return Ok(Some(MirStmt::Seq(steps)));
             }
-            let value = match (condition, args.as_slice()) {
+            let value = match (condition, [operand].as_slice()) {
                 (Expr::BoolLit(b), [MirOperand::Bool(v)]) if b == v => AssertCond::Bool(*v),
                 (Expr::Variable(id, Type::Bool, ..), [MirOperand::Place(MirPlace::Local(v, Type::Bool))])
                     if id == v => AssertCond::Local(*v),

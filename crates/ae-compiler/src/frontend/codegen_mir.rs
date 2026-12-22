@@ -390,6 +390,10 @@ fn emit_effect(
             let cond = match value {
                 AssertCond::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
                 AssertCond::Local(id) => format!("v{id}"),
+                AssertCond::Temp(id) => temps
+                    .get(id)
+                    .cloned()
+                    .expect("an assert step must be emitted before the assertion"),
             };
             out.push_str(&format!("    if (!({cond})) ae_fail(\"assertion failed\", {line}, {col});\n"));
         }

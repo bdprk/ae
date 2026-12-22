@@ -296,6 +296,13 @@ Total fallback 93,008 -> 92,384 (Assign:Binary 6,803 -> 6,707; Declare:Binary
 compiler unit tests pass and the 807-program MIR/tree parity run has zero
 mismatches.
 
+**Wave 29 (F4, B1).** `assert` over a computed bool condition emits as a
+value chain (`Step`s for the condition temporaries + `AssertCond::Temp` read
+from the registered temporary). Assert fallbacks 2,572 -> 1,807; total
+fallback 92,384 -> 91,619. 109 compiler unit tests pass and the 807-program
+MIR/tree parity run has zero mismatches (the chain output is byte-equal to the
+tree emitter for `assert(n > 1)` and `assert(1 > 0)`).
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
