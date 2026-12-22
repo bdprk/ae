@@ -469,6 +469,17 @@ fallback 59,364 -> 58,990 (Declare:Call 17,156 -> 16,951, Assert 1,382 ->
 1,233). The 118 compiler unit tests pass, the 807-program MIR/tree parity run
 has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 48 (F4, B1).** A correctness fix in the concatenation chain: an owned
+temporary (a call result) must not be copied as if it were a borrowed field
+view. `chain_str_operand` now accepts a `MirPlace::Temp` only when an earlier
+step aliased it from a field place; every owned temporary keeps the tree
+emitter, which consumes it with `ae_str_cat` and lets the concatenation take
+the buffer. The buggy shape emitted `ae_str_copy_view(AE_VIEW(t0))` and leaked
+both call-result buffers. Total fallback 58,990 -> 59,577 (Declare:Binary
+3,858 -> 4,444) because the leaked shapes are back on the tree path; behavior
+is unchanged. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
