@@ -502,6 +502,24 @@ fallback 58,787 -> 55,696 (Declare:Call 16,940 -> 14,152). The 118 compiler
 unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 51 (F4, B1).** `bytes(s)` emits from validated MIR over each base shape:
+an owned `string` local (moved-string probe), a `&string` view (no probe), and
+a string field or call-result alias an earlier chain step produced
+(`BytesAlias`, measured inline). The tree emitter's `ae_bytes(AE_VIEW(...))`
+shape is reproduced byte for byte. Total fallback 55,696 -> 53,872, with
+`Declare:Bytes` cleared (1,827 -> 0). The 118 compiler unit tests pass, the
+807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
+PASS.
+
+**Wave 52 (F4, B1).** String slices emit from validated MIR when the base is a
+`&string` view (no moved probe) or a string field an earlier step aliased
+(`StringSliceAlias`), including when the bound is a computed `len(...)`: the
+`steps_prefix` guard that kept a slice on the tree emitter now applies only to
+an owned `string` local, whose moved probe must precede the bounds. Total
+fallback 53,872 -> 50,790 (Declare:Slice 4,570 -> 1,488). The 118 compiler unit
+tests pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
