@@ -283,13 +283,22 @@ fn lower_expr(
                 .map(|v| lower_expr(v, bindings, lowering))
                 .collect(),
         ),
-        Expr::VecLit(values, ty, ..) => MirRvalue::VecNew(
-            values
-                .iter()
-                .map(|v| lower_expr(v, bindings, lowering))
-                .collect(),
-            *ty,
-        ),
+        Expr::VecLit(values, ty, line, column) => {
+            let elem_ty = match *ty {
+                Type::Vector(id) => lowering.ctx.vector_elem(id),
+                _ => Type::Int(IntTy::I64),
+            };
+            MirRvalue::VecNew(
+                values
+                    .iter()
+                    .map(|v| lower_expr(v, bindings, lowering))
+                    .collect(),
+                *ty,
+                elem_ty,
+                *line,
+                *column,
+            )
+        }
         other => {
             // Built-in reads and conversions render as named intrinsics
             // with their operands; an unhandled shape keeps the bare

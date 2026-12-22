@@ -297,6 +297,28 @@ fn extract_effect(
                     args,
                 }));
             }
+            if let MirRvalue::VecNew(elements, vec_ty, elem_ty, line, col) = rvalue {
+                if vec_ty != ty || !(scalar_copy_type(*elem_ty) || *elem_ty == Type::String) {
+                    return Ok(None);
+                }
+                let Some(elements) = elements
+                    .iter()
+                    .map(|element| vec_lit_item(element, *elem_ty))
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    return Ok(None);
+                };
+                return Ok(Some(MirStmt::VecLit {
+                    id: *id,
+                    declare,
+                    release_old,
+                    ty: *ty,
+                    elem_ty: *elem_ty,
+                    line: *line,
+                    col: *col,
+                    elements,
+                }));
+            }
             if let MirRvalue::Aggregate(sid, fields) = rvalue {
                 if *ty != Type::Struct(*sid) {
                     return Err(format!("internal: inconsistent MIR struct literal in block {block}"));
@@ -484,13 +506,28 @@ fn extract_effect(
             if vid != id {
                 return Err(mismatch());
             }
-            if own.len() > 1 {
+            let mut steps = if own.len() > 1 {
+                let Some(steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+                    return Ok(None);
+                };
+                steps
+            } else {
+                Vec::new()
+            };
+            if !scalar_copy_type(*elem_ty) {
                 return Ok(None);
             }
-            let Some(value) = scalar_operand_value(value, *elem_ty) else {
+            let Some(value) = operand_scalar_value(value) else {
                 return Ok(None);
             };
-            Ok(Some(MirStmt::PushScalar { id: *id, elem_ty: *elem_ty, value, line: *line, col: *col }))
+            if mir_value_type(&value) != *elem_ty {
+                return Err(mismatch());
+            }
+            steps.push(MirStmt::PushScalar { id: *id, elem_ty: *elem_ty, value, line: *line, col: *col });
+            if steps.len() == 1 {
+                return Ok(Some(steps.pop().expect("one step")));
+            }
+            Ok(Some(MirStmt::Seq(steps)))
         }
         Statement::StrVecPop(id, line, col) => {
             let mismatch = || format!("internal: inconsistent MIR pop in block {block}");

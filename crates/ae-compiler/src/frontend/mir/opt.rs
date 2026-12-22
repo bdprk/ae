@@ -365,7 +365,7 @@ fn fold_rvalue(rvalue: &MirRvalue, locals: &HashMap<usize, MirOperand>, temps: &
         MirRvalue::Intrinsic(name, args, ret) => MirRvalue::Intrinsic(name, args.iter().map(|a| subst_operand(a, locals, temps)).collect(), *ret),
         MirRvalue::Aggregate(sid, vals) => MirRvalue::Aggregate(*sid, vals.iter().map(|v| fold_rvalue(v, locals, temps)).collect()),
         MirRvalue::AdtAggregate(name, eid, vidx, vals) => MirRvalue::AdtAggregate(name, *eid, *vidx, vals.iter().map(|v| fold_rvalue(v, locals, temps)).collect()),
-        MirRvalue::VecNew(vals, ty) => MirRvalue::VecNew(vals.iter().map(|v| fold_rvalue(v, locals, temps)).collect(), *ty),
+        MirRvalue::VecNew(vals, ty, elem, line, col) => MirRvalue::VecNew(vals.iter().map(|v| fold_rvalue(v, locals, temps)).collect(), *ty, *elem, *line, *col),
     }
 }
 
@@ -415,7 +415,7 @@ pub(super) fn collect_rvalue_temps(rvalue: &MirRvalue, used: &mut HashSet<usize>
             collect_operand_temps(callee, used);
             for a in args { collect_operand_temps(a, used); }
         }
-        MirRvalue::Aggregate(_, vals) | MirRvalue::AdtAggregate(_, _, _, vals) | MirRvalue::VecNew(vals, _) => {
+        MirRvalue::Aggregate(_, vals) | MirRvalue::AdtAggregate(_, _, _, vals) | MirRvalue::VecNew(vals, ..) => {
             for v in vals { collect_rvalue_temps(v, used); }
         }
         MirRvalue::ClosureLit(_) => {}

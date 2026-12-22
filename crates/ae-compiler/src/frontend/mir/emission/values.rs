@@ -242,3 +242,22 @@ pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
         other => operand_scalar_value(other).map(CallArg::Value),
     }
 }
+
+// One vector literal element from a lowered element rvalue: a scalar
+// literal/local for a generic vector, or a string literal for a string
+// vector. Every other element shape keeps the tree emitter for the literal.
+pub(super) fn vec_lit_item(rvalue: &MirRvalue, elem_ty: Type) -> Option<VecElem> {
+    match rvalue {
+        MirRvalue::Use(MirOperand::Str(text, line, col)) if elem_ty == Type::String => {
+            Some(VecElem::Str(Rc::clone(text), *line, *col))
+        }
+        MirRvalue::Use(operand) if scalar_copy_type(elem_ty) => {
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != elem_ty {
+                return None;
+            }
+            Some(VecElem::Value(value))
+        }
+        _ => None,
+    }
+}

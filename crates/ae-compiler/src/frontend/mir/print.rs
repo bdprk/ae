@@ -129,7 +129,7 @@ fn print_rvalue(rvalue: &MirRvalue, out: &mut String, ctx: &CompileContext) {
             }
             out.push(')');
         }
-        MirRvalue::VecNew(values, ty) => {
+        MirRvalue::VecNew(values, ty, ..) => {
             out.push('[');
             for (index, value) in values.iter().enumerate() {
                 if index > 0 { out.push_str(", "); }

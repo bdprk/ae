@@ -8,7 +8,7 @@
 //! is also the graph shared by the MIR printer and the default C emitter.
 
 mod emission;
-pub(super) use emission::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirStmt, MirValue, TempExpr};
+pub(super) use emission::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirStmt, MirValue, TempExpr, VecElem};
 mod lower;
 mod opt;
 mod print;
@@ -145,7 +145,7 @@ pub(super) enum MirRvalue {
     Intrinsic(&'static str, Vec<MirOperand>, Type),
     Aggregate(usize, Vec<MirRvalue>),
     AdtAggregate(&'static str, usize, usize, Vec<MirRvalue>),
-    VecNew(Vec<MirRvalue>, Type),
+    VecNew(Vec<MirRvalue>, Type, Type, usize, usize),
 }
 
 #[derive(Debug, Clone)]

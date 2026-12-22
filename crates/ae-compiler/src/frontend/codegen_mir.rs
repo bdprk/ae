@@ -14,7 +14,7 @@
 use super::*;
 use std::collections::HashMap;
 use super::cfg::CfgTerminator;
-use super::mir::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr};
+use super::mir::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirBlock, MirFunction, MirStmt, MirValue, PreparedMir, TempExpr, VecElem};
 
 // The MIR path is the default; `AE_CODEGEN=tree` forces the structured
 // tree emitter for the whole program, which is how the differential tests
@@ -397,6 +397,54 @@ fn emit_effect(
                 out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
             } else {
                 out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
+        MirStmt::VecLit { id, declare, release_old, ty, elem_ty, line, col, elements } => {
+            if *elem_ty == Type::String {
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_strvec t{temp} = ae_strvec_new({line}, {col});\n"));
+                for element in elements {
+                    let VecElem::Str(text, text_line, text_col) = element else {
+                        unreachable!("a string vector literal holds string literals only");
+                    };
+                    let e = *next;
+                    *next += 1;
+                    out.push_str(&format!("    ae_string t{e} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
+                    out.push_str(&format!("    ae_strvec_push(&t{temp}, t{e}, {line}, {col});\n"));
+                }
+                if !declare && *release_old {
+                    codegen::release_var(out, *id, *ty, ctx);
+                }
+                if *declare {
+                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
+            } else {
+                let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!(
+                    "    ae_gvec t{temp} = ae_gvec_new((int64_t)sizeof({c_elem}), NULL, {line}, {col});\n"
+                ));
+                for element in elements {
+                    let VecElem::Value(value) = element else {
+                        unreachable!("a scalar vector literal holds scalar values only");
+                    };
+                    let e = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {c_elem} t{e} = {};\n", mir_value_text(value, temps)));
+                    out.push_str(&format!("    ae_gvec_push(&t{temp}, &t{e}, {line}, {col});\n"));
+                }
+                if !declare && *release_old {
+                    codegen::release_var(out, *id, *ty, ctx);
+                }
+                if *declare {
+                    out.push_str(&format!("    {}v{id} = t{temp};\n", ty.c_temp(ctx)));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
             }
         }
         MirStmt::StructLit { id, declare, release_old, ty, sid, fields } => {
