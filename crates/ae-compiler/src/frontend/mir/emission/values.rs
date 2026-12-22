@@ -232,7 +232,7 @@ pub(super) fn aggregate_field(rvalue: &MirRvalue) -> Option<FieldValue> {
     if (!owned && ty == Type::String) || (field_read && !scalar_copy_type(ty)) {
         return None;
     }
-    temp_step(ty, rvalue, SourceSpan::default()).map(FieldValue::Temp)
+    temp_step(&[], ty, rvalue, SourceSpan::default()).map(FieldValue::Temp)
 }
 
 // The declared type of an aggregate initializer rvalue the chain can own.

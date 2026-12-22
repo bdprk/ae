@@ -376,12 +376,26 @@ pub(super) fn emit_temp_expr(
             ));
             format!("t{temp}")
         }
-        TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
-            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+        TempExpr::Bytes { src, elem, base_view, probe_line, probe_col, line, col } => {
+            if !*base_view {
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            }
             let family = c_output::vector_family(ctx, *elem);
             let temp = *next;
             *next += 1;
             out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+            format!("t{temp}")
+        }
+        // `bytes` over an alias an earlier step produced: measure inline.
+        TempExpr::BytesAlias { src, elem, line, col } => {
+            let alias = temps
+                .get(src)
+                .cloned()
+                .expect("an alias step must be emitted before its bytes read");
+            let family = c_output::vector_family(ctx, *elem);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW({alias}), {line}, {col});\n"));
             format!("t{temp}")
         }
         TempExpr::StringSlice { src, base_view, probe_line, probe_col, start, end, line, col } => {

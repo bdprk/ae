@@ -132,11 +132,21 @@ pub(super) fn bytes_reading(
         return Ok(None);
     };
     let span = spans.first().copied().unwrap_or_default();
-    if span.line == 0 || span.base_line == 0 {
+    if span.line == 0 {
         return Ok(None);
     }
-    let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+    let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
         return Ok(None);
+    };
+    let base_view = match base_ty {
+        Type::String => {
+            if span.base_line == 0 {
+                return Ok(None);
+            }
+            false
+        }
+        Type::StrView => true,
+        _ => return Ok(None),
     };
     Ok(Some(MirStmt::Bytes {
         id,
@@ -144,6 +154,7 @@ pub(super) fn bytes_reading(
         release_old,
         src: *src,
         elem,
+        base_view,
         probe_line: span.base_line,
         probe_col: span.base_col,
         line: span.line,

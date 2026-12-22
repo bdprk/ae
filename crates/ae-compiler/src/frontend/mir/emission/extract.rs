@@ -365,7 +365,7 @@ fn extract_effect(
                 }
                 other if scalar_copy_type(*fty) => {
                     let span = spans.last().copied().unwrap_or_default();
-                    let Some(expr) = temp_step(*fty, other, span) else {
+                    let Some(expr) = temp_step(own, *fty, other, span) else {
                         return Ok(None);
                     };
                     MirStmt::FieldStoreExpr {
