@@ -132,6 +132,25 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             }
             Some(TempExpr::Not { value })
         }
+        // A scalar conversion: `from` is the operand's type and `to` is the
+        // intrinsic's result type, so the checked helper and its trap span
+        // come out identical to the tree emitter.
+        MirRvalue::Intrinsic("scalar_cast", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || span.line == 0 {
+                return None;
+            }
+            let from = operand_scalar_type(operand)?;
+            let value = operand_scalar_value(operand)?;
+            if !matches!(*ret, Type::Int(_) | Type::Float(_) | Type::Char)
+                || !matches!(from, Type::Int(_) | Type::Float(_) | Type::Char)
+            {
+                return None;
+            }
+            Some(TempExpr::ScalarCast { from, to: *ret, value, line: span.line, col: span.col })
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;

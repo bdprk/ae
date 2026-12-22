@@ -38,6 +38,9 @@ pub(in crate::frontend) enum TempExpr {
     Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { ty: Type, callee: CallCallee, args: Vec<CallArg> },
     Negate { ty: Type, value: MirValue, line: usize, col: usize },
+    // A scalar conversion (`i as f64`, `x as i64`, ...): the checked helpers
+    // trap at the cast expression's span, like the tree emitter.
+    ScalarCast { from: Type, to: Type, value: MirValue, line: usize, col: usize },
     Not { value: MirValue },
     Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
