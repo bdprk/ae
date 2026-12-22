@@ -146,7 +146,7 @@ pub(super) fn call_binding(target: &MirPlace, rvalue: &MirRvalue) -> bool {
     matches!(
         (target, rvalue),
         (MirPlace::Local(_, ty), MirRvalue::Call(..) | MirRvalue::FnCall(..))
-            if scalar_copy_type(*ty)
+            if *ty != Type::Unit
     )
 }
 
@@ -292,16 +292,42 @@ pub(super) fn str_concat_operand(expr: &Expr, operand: &MirOperand) -> Option<St
 // occurrence; every other shape falls back to the MIR-only classifier.
 pub(super) fn call_arg_with_ast(ast: &Argument, operand: &MirOperand) -> Option<CallArg> {
     if let (
-        Argument::Value(Expr::Variable(slot, Type::String, probe_line, probe_col)),
-        MirOperand::Place(MirPlace::Local(id, Type::String)),
+        Argument::Value(Expr::Variable(slot, ty, probe_line, probe_col)),
+        MirOperand::Place(MirPlace::Local(id, operand_ty)),
     ) = (ast, operand)
         && slot == id
+        && ty == operand_ty
     {
-        return Some(CallArg::MovedString {
-            id: *id,
-            probe_line: *probe_line,
-            probe_col: *probe_col,
-        });
+        match ty {
+            Type::String => {
+                return Some(CallArg::MovedString {
+                    id: *id,
+                    probe_line: *probe_line,
+                    probe_col: *probe_col,
+                });
+            }
+            // A struct has no runtime sentinel; its move only hands over the
+            // bytes. An enum keeps the tree emitter: its forfeit helper is
+            // only emitted when the enum's layout is retained, so a generated
+            // call here can name a pruned static function.
+            Type::Struct(_) => {
+                return Some(CallArg::MovedOwned {
+                    id: *id,
+                    ty: *ty,
+                    probe_line: 0,
+                    probe_col: 0,
+                });
+            }
+            Type::Vector(_) | Type::MapOf(_) => {
+                return Some(CallArg::MovedOwned {
+                    id: *id,
+                    ty: *ty,
+                    probe_line: *probe_line,
+                    probe_col: *probe_col,
+                });
+            }
+            _ => {}
+        }
     }
     call_arg(operand)
 }

@@ -67,6 +67,10 @@ pub(in crate::frontend) enum CallArg {
     // An owned string local moved into the call: probe the variable
     // occurrence, snapshot it as the argument, forfeit it after the call.
     MovedString { id: usize, probe_line: usize, probe_col: usize },
+    // An owned struct/enum/vector/map local moved into the call: containers
+    // probe their moved sentinel at the variable occurrence, then the
+    // snapshot temporary becomes the argument and the slot is forfeited.
+    MovedOwned { id: usize, ty: Type, probe_line: usize, probe_col: usize },
 }
 
 /// One string-concatenation operand: a literal, a borrowed string view
