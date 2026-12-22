@@ -46,6 +46,10 @@ pub(in crate::frontend) enum TempExpr {
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
+    // A string field read used as a concatenation operand: no C statement is
+    // written; the alias text is the owner's field lvalue, and the
+    // concatenation copies it through `ae_str_copy_view`.
+    FieldViewAlias { root: usize, base_ty: Type, path: Vec<(String, Type)> },
     StringSlice {
         src: usize,
         // A `&string` base slices through its view with no moved probe.
@@ -89,6 +93,13 @@ pub(in crate::frontend) enum StrOperand {
     Lit(Rc<str>),
     View(usize),
     Owned { id: usize, probe_line: usize, probe_col: usize },
+    // A string field read (`p.name + "x"`): the field is borrowed, so the
+    // operand is a view of the owner's bytes (copied, never moved).
+    FieldView { root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    // A concatenation operand read from an earlier chain step that aliased a
+    // borrowed string (a field view). The alias text lives in the emitter's
+    // temporary map; the concatenation copies it.
+    TempView(usize),
 }
 
 /// One vector literal element: a scalar literal/local or a string literal

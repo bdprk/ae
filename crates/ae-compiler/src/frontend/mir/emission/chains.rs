@@ -36,6 +36,12 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
                 if leaf_ty != ty {
                     return None;
                 }
+                // An owned field read copies into a temporary; a string field
+                // is borrowed, so the step only aliases the owner's lvalue and
+                // the consumer copies it inline (like the tree emitter).
+                if ty == Type::String {
+                    return Some(TempExpr::FieldViewAlias { root, base_ty, path });
+                }
                 return Some(TempExpr::FieldRead { ty, root, base_ty, path });
             }
             let value = operand_scalar_value(operand)?;
@@ -276,6 +282,26 @@ pub(super) fn chain_effect(
                 }
             }
         }
+        // A string concatenation whose operands are a field-view alias (an
+        // earlier chain step) and/or a literal: the tree emitter copies the
+        // field inline and fuses the literal with `ae_str_cat_lit_*`.
+        MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) if *result_ty == Type::String => {
+            let (Some(lhs), Some(rhs)) = (chain_str_operand(lhs_op), chain_str_operand(rhs_op)) else {
+                return Ok(None);
+            };
+            if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
+                return Ok(None);
+            }
+            MirStmt::StrConcat {
+                id,
+                declare,
+                release_old,
+                lhs,
+                rhs,
+                line: *line,
+                col: *col,
+            }
+        }
         MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
             if *result_ty != ty {
                 return Err(format!("internal: inconsistent MIR binary in block {block}"));
@@ -313,4 +339,24 @@ pub(super) fn chain_effect(
     };
     steps.push(final_effect);
     Ok(Some(MirStmt::Seq(steps)))
+}
+
+// A concatenation operand from MIR alone: a literal, a borrowed view local, a
+// string field place, or a temporary an earlier chain step produced. An owned
+// string local needs the AST variable position for its moved probe, so that
+// shape keeps the tree emitter.
+fn chain_str_operand(operand: &MirOperand) -> Option<StrOperand> {
+    match operand {
+        MirOperand::Str(text, _, _) => Some(StrOperand::Lit(Rc::clone(text))),
+        MirOperand::Place(MirPlace::Local(slot, Type::StrView)) => Some(StrOperand::View(*slot)),
+        MirOperand::Place(MirPlace::Temp(id, Type::String)) => Some(StrOperand::TempView(*id)),
+        MirOperand::Place(place @ MirPlace::Field(..)) => {
+            let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+            if leaf_ty != Type::String {
+                return None;
+            }
+            Some(StrOperand::FieldView { root, base_ty, path })
+        }
+        _ => None,
+    }
 }
