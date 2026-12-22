@@ -220,6 +220,12 @@ pub(in crate::frontend) enum MirStmt {
     // `push(sv, s)` moving an owned string local: probe the source, snapshot
     // it, push, then forfeit the source slot.
     PushStrMove { id: usize, src: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // The moved-vector guard a string-vector push emits before it evaluates
+    // its value (the tree emitter writes the guard first, then the value).
+    PushStrGuard { id: usize, line: usize, col: usize },
+    // A fully-computed owned string temporary pushed into a string vector:
+    // the tree emitter hands the temporary straight to `ae_strvec_push`.
+    PushStrTemp { id: usize, value: MirValue, line: usize, col: usize },
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },
