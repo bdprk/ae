@@ -68,6 +68,9 @@ pub(in crate::frontend) enum TempExpr {
     // A `&string` view of an owned temporary (a call result, a slice): the
     // call borrows it and releases it after the call (`view_releases`).
     StringViewOwned { src: usize },
+    // An empty vector literal (`vec[]`): the tree emitter writes a fresh
+    // family `_new` temporary before the aggregate that holds it.
+    EmptyVec { ty: Type, elem_ty: Type, line: usize, col: usize },
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },

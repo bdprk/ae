@@ -296,6 +296,23 @@ pub(super) fn emit_temp_expr(
             ));
             format!("t{temp}")
         }
+        TempExpr::EmptyVec { ty, elem_ty, line, col } => {
+            let t = *next;
+            *next += 1;
+            if *elem_ty == Type::String {
+                out.push_str(&format!("    ae_strvec t{t} = ae_strvec_new({line}, {col});\n"));
+            } else {
+                let Type::Vector(id) = ty else {
+                    unreachable!("an empty generic vector literal must carry a vector type");
+                };
+                let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                let drop_fn = c_output::gvec_drop_expr(ctx, *id, ctx.structs, ctx.enums);
+                out.push_str(&format!(
+                    "    ae_gvec t{t} = ae_gvec_new((int64_t)sizeof({c_elem}), {drop_fn}, {line}, {col});\n"
+                ));
+            }
+            format!("t{t}")
+        }
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")

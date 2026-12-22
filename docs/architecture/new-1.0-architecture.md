@@ -588,6 +588,14 @@ has no runtime sentinel). `Declare:Call` 13,439 -> 13,369; total fallback
 46,530 -> 45,875. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 61 (F4, B1).** An empty vector literal (`vec[]`) as an aggregate field or
+standalone value emits from validated MIR through an `EmptyVec` step: the tree
+emitter writes a fresh family `_new` temporary (a `ae_gvec_new` with the element
+drop function, or an `ae_strvec_new`) before the aggregate that holds it.
+`Declare:StructLit` 2,625 -> 1,923; total fallback 45,875 -> 45,151. The 118
+compiler unit tests pass, the 807-program MIR/tree parity run has zero mismatches
+and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
