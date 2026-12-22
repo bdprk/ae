@@ -492,6 +492,16 @@ negation still keep the tree emitter. Total fallback 59,577 -> 58,787
 807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
 PASS.
 
+**Wave 50 (F4, B1).** Two changes reduce `Declare:Call` fallbacks: (1) a
+borrowed string view forwarded straight to another `&string` parameter
+(`fn f(y: &string) { g(y) }`) now classifies as `CallArg::View` and renders
+`AE_VIEW(v{slot})` like the tree emitter; (2) the effect vocabulary (`MirValue`,
+`TempExpr`, `CallArg`, `StrOperand`, `FieldValue`, `MirStmt`, ...) moved into
+`mir/emission/types.rs` so `mod.rs` stays inside its 250-line budget. Total
+fallback 58,787 -> 55,696 (Declare:Call 16,940 -> 14,152). The 118 compiler
+unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -271,6 +271,10 @@ pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
         MirOperand::Place(MirPlace::Temp(id, Type::StrView)) => {
             Some(CallArg::Value(MirValue::Temp(*id, Type::StrView)))
         }
+        // A borrowed string-view local forwarded straight to a `&string`
+        // parameter (`f(y)` inside `fn f(y: &string)`): the tree emitter hands
+        // the callee `AE_VIEW(v{slot})`.
+        MirOperand::Place(MirPlace::Local(id, Type::StrView)) => Some(CallArg::View(*id)),
         // A by-value string literal arrives as a string operand; the tree
         // emitter materialises `ae_str_from` and hands the buffer over.
         MirOperand::Str(text, line, col) => Some(CallArg::Str(Rc::clone(text), *line, *col)),
