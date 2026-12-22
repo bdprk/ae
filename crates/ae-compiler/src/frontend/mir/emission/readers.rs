@@ -1,0 +1,177 @@
+//! Single-operator statements (`slice`, `len`, `bytes`, negation) lowered to
+//! an intrinsic temporary and the destination local.
+use super::*;
+use super::values::*;
+use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
+use crate::frontend::{IntTy, Type};
+
+// `slice(src, start, end)` over an owned string local lowers to a `slice`
+// intrinsic temporary followed by the destination local. The probe position
+// comes from the source variable occurrence, the slice trap position from the
+// slice expression itself (both recorded on the binding at lowering).
+pub(super) fn slice_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("slice", args, slice_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *slice_ty != ty || ty != Type::String {
+        return Ok(None);
+    }
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 || span.base_line == 0 {
+        return Ok(None);
+    }
+    let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
+        return Ok(None);
+    };
+    let (Some(start), Some(end)) = (operand_scalar_value(start_op), operand_scalar_value(end_op)) else {
+        return Ok(None);
+    };
+    if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::StringSlice {
+        id,
+        declare,
+        release_old,
+        src: *src,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
+        start,
+        end,
+        line: span.line,
+        col: span.col,
+    }))
+}
+
+// `let n = len(s)` / `n = len(s)` over a container local lowers to a `len`
+// intrinsic temporary followed by the destination local. The C emitter
+// reproduces the moved-container probe (at the variable's span) and the
+// length call (at the `len(...)` span).
+pub(super) fn len_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("len", args, len_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *len_ty != ty || ty != Type::Int(IntTy::I64) {
+        return Ok(None);
+    }
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 {
+        return Ok(None);
+    }
+    let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
+        return Ok(None);
+    };
+    if !len_base_supported(*base_ty) || (len_base_probes(*base_ty) && span.base_line == 0) {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::Length {
+        id,
+        declare,
+        src: *src,
+        base_ty: *base_ty,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
+        line: span.line,
+        col: span.col,
+    }))
+}
+
+// `let b = bytes(s)` / `b = bytes(s)` over an owned string local lowers to a
+// `bytes` intrinsic temporary (a `Vec[i64]` byte buffer) followed by the
+// destination local. The probe uses the source variable's span.
+pub(super) fn bytes_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("bytes", args, bytes_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *bytes_ty != ty {
+        return Ok(None);
+    }
+    let Type::Vector(elem) = ty else {
+        return Ok(None);
+    };
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 || span.base_line == 0 {
+        return Ok(None);
+    }
+    let [MirOperand::Place(MirPlace::Local(src, Type::String))] = args.as_slice() else {
+        return Ok(None);
+    };
+    Ok(Some(MirStmt::Bytes {
+        id,
+        declare,
+        release_old,
+        src: *src,
+        elem,
+        probe_line: span.base_line,
+        probe_col: span.base_col,
+        line: span.line,
+        col: span.col,
+    }))
+}
+
+// `let x = -a` / `x = -a` lowers to a `neg` intrinsic temporary followed by
+// the destination local. Scalar literal or local operands emit the checked
+// negation (or float sign flip) with the negation expression's span.
+pub(super) fn negate_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("neg", args, neg_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *neg_ty != ty {
+        return Ok(None);
+    }
+    if !matches!(ty, Type::Int(_) | Type::Float(_)) {
+        return Ok(None);
+    }
+    let span = spans.first().copied().unwrap_or_default();
+    if span.line == 0 {
+        return Ok(None);
+    }
+    let [operand] = args.as_slice() else {
+        return Ok(None);
+    };
+    let Some(value) = operand_scalar_value(operand) else {
+        return Ok(None);
+    };
+    if mir_value_type(&value) != ty {
+        return Err("internal: inconsistent MIR negation".to_owned());
+    }
+    Ok(Some(MirStmt::Negate { id, declare, ty, value, line: span.line, col: span.col }))
+}
