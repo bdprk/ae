@@ -353,3 +353,38 @@ fn struct_literal_moving_an_owned_string_emits_from_validated_mir() {
     let expected = "    if (!v0.ptr) ae_fail(\"use of moved string\", 4, 23);\n    ae_string t4 = v0;\n    ae_t2 t5 = { t4, INT64_C(3) };\n    AE_T2_ACTIVATE(t5);\n    ae_str_forfeit(&v0);\n    ae_t2 v1 = t5;\n";
     assert_eq!((out, mir_next), (expected.to_owned(), 6));
 }
+
+#[test]
+fn vector_element_read_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let mut ctx = CompileContext::new();
+    ctx.intern_vector_elem(Type::Int(IntTy::I64));
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::VecIndex(
+            0,
+            Box::new(Expr::Number(0)),
+            3, 15,
+            false,
+            Type::Int(IntTy::I64),
+        )),
+        Statement::Declare(2, Expr::VecIndex(
+            0,
+            Box::new(Expr::Variable(3, Type::Int(IntTy::I64), 6, 16)),
+            6, 15,
+            false,
+            Type::Int(IntTy::I64),
+        )),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects.len(), 2);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

@@ -43,6 +43,9 @@ pub(in crate::frontend) enum TempExpr {
     Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
     // `AE_VIEW(v{src})` with the moved-string probe; no C temporary.
     StringView { src: usize, probe_line: usize, probe_col: usize },
+    // A generic vector element read: probe the moved vector at the read's
+    // span, then fetch the element through the family accessor.
+    VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
     StringSlice {
         src: usize,
         // A `&string` base slices through its view with no moved probe.

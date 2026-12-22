@@ -76,6 +76,31 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             let args = args.iter().map(call_arg).collect::<Option<Vec<_>>>()?;
             Some(TempExpr::Call { ty, callee: CallCallee::Closure(*fn_id), args })
         }
+        // A generic vector element read (`xs[i]`): the receiver's moved
+        // sentinel is probed at the read's span and the element is fetched
+        // through `ae_gvec_at`.
+        MirRvalue::Intrinsic("index", args, ret) => {
+            let [MirOperand::Place(MirPlace::Local(src, recv_ty)), index_op] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || span.line == 0 {
+                return None;
+            }
+            if !matches!(recv_ty, Type::Vector(_) | Type::VectorRef(_)) {
+                return None;
+            }
+            let index = operand_scalar_value(index_op)?;
+            if mir_value_type(&index) != Type::Int(IntTy::I64) {
+                return None;
+            }
+            Some(TempExpr::VecIndex {
+                src: *src,
+                recv_ty: *recv_ty,
+                index,
+                line: span.line,
+                col: span.col,
+            })
+        }
         // `string_view(s)` from a `&string` argument: the tree emitter probes
         // the moved string at the variable occurrence and passes `AE_VIEW(v)`
         // inline (no C temporary).
