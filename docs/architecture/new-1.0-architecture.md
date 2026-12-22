@@ -434,6 +434,15 @@ concatenation consume that alias, and the chain's final effect can now be a
 pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 44 (F4, B1).** Scalar conversions (`i as f64`, `x as i64`, `u as char`)
+emit from validated MIR. The `scalar_cast` intrinsic becomes a chain step that
+records the operand type and the cast expression's span, and the C backend
+renders it exactly like `emit_scalar_cast_expr`: a plain C cast for int/float
+width changes, the trapping `ae_f64_to_<w>_trunc` / `ae_f32_to_<w>_trunc`
+helpers for float-to-int, and `ae_u32_to_char` for `u32 as char`. Total
+fallback 60,467 -> 60,099. The 118 compiler unit tests pass, the 807-program
+MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -26,6 +26,7 @@ pub(super) fn expr_source_span(expr: &Expr) -> SourceSpan {
         }
         Expr::Neg(_, line, col) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
         Expr::VecIndex(_, _, line, col, ..) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
+        Expr::ScalarCast(_, _, _, line, col) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
         _ => SourceSpan::default(),
     }
 }

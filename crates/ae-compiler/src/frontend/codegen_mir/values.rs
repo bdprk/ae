@@ -267,6 +267,49 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    bool t{temp} = !{};\n", mir_value_text(value, temps)));
             format!("t{temp}")
         }
+        // A scalar conversion, rendered exactly like the tree emitter's
+        // `emit_scalar_cast_expr`: float narrowing/widening is a plain C cast,
+        // float to int truncates through the trapping helper, and `u32 as char`
+        // validates through `ae_u32_to_char`.
+        TempExpr::ScalarCast { from, to, value, line, col } => {
+            let text = mir_value_text(value, temps);
+            let temp = *next;
+            *next += 1;
+            let stmt = match (from, to) {
+                (Type::Int(_), Type::Float(FloatTy::F64)) => {
+                    format!("    double t{temp} = (double)({text});\n")
+                }
+                (Type::Int(_), Type::Float(FloatTy::F32)) => {
+                    format!("    float t{temp} = (float)({text});\n")
+                }
+                (Type::Float(FloatTy::F64), Type::Float(FloatTy::F32)) => {
+                    format!("    float t{temp} = (float)({text});\n")
+                }
+                (Type::Float(FloatTy::F32), Type::Float(FloatTy::F64)) => {
+                    format!("    double t{temp} = (double)({text});\n")
+                }
+                (Type::Float(FloatTy::F64), Type::Int(width)) => format!(
+                    "    {}t{temp} = ae_f64_to_{}_trunc({text}, {line}, {col});\n",
+                    to.c_temp(ctx),
+                    width.name()
+                ),
+                (Type::Float(FloatTy::F32), Type::Int(width)) => format!(
+                    "    {}t{temp} = ae_f32_to_{}_trunc({text}, {line}, {col});\n",
+                    to.c_temp(ctx),
+                    width.name()
+                ),
+                (Type::Int(IntTy::U32), Type::Char) => format!(
+                    "    uint32_t t{temp} = ae_u32_to_char({text}, {line}, {col});\n"
+                ),
+                _ => format!(
+                    "    {}t{temp} = ({}) ({text});\n",
+                    to.c_temp(ctx),
+                    to.c_temp(ctx).trim_end()
+                ),
+            };
+            out.push_str(&stmt);
+            format!("t{temp}")
+        }
         TempExpr::Negate { ty, value, line, col } => {
             let text = mir_value_text(value, temps);
             let expr = match ty {
