@@ -69,6 +69,9 @@ pub(in crate::frontend) enum TempExpr {
         line: usize,
         col: usize,
     },
+    // `slice(alias, start, end)` where the base is a string a step aliased (a
+    // field view): slice the alias inline with no moved probe.
+    StringSliceAlias { src: usize, start: MirValue, end: MirValue, line: usize, col: usize },
 }
 
 /// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an

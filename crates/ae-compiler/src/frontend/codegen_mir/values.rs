@@ -398,6 +398,21 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW({alias}), {line}, {col});\n"));
             format!("t{temp}")
         }
+        // `slice(alias, ...)`: slice an alias a step produced, no probe.
+        TempExpr::StringSliceAlias { src, start, end, line, col } => {
+            let alias = temps
+                .get(src)
+                .cloned()
+                .expect("an alias step must be emitted before its slice");
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    ae_string t{temp} = ae_str_slice(AE_VIEW({alias}), {}, {}, {line}, {col});\n",
+                mir_value_text(start, temps),
+                mir_value_text(end, temps)
+            ));
+            format!("t{temp}")
+        }
         TempExpr::StringSlice { src, base_view, probe_line, probe_col, start, end, line, col } => {
             if !*base_view {
                 out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
