@@ -423,6 +423,51 @@ fn len_reading(
     }))
 }
 
+// `let b = bytes(s)` / `b = bytes(s)` over an owned string local lowers to a
+// `bytes` intrinsic temporary (a `Vec[i64]` byte buffer) followed by the
+// destination local. The probe uses the source variable's span.
+fn bytes_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    expr: &Expr,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [(MirPlace::Temp(_, _), MirRvalue::Intrinsic("bytes", args, bytes_ty)), (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty))))] =
+        own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *bytes_ty != ty {
+        return Ok(None);
+    }
+    let Type::Vector(elem) = ty else {
+        return Ok(None);
+    };
+    let (Expr::Bytes(inner, line, col), [operand]) = (expr, args.as_slice()) else {
+        return Ok(None);
+    };
+    let Expr::Variable(src, Type::String, probe_line, probe_col) = inner.as_ref() else {
+        return Ok(None);
+    };
+    if !matches!(operand, MirOperand::Place(MirPlace::Local(slot, Type::String)) if slot == src) {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::Bytes {
+        id,
+        declare,
+        release_old,
+        src: *src,
+        elem,
+        probe_line: *probe_line,
+        probe_col: *probe_col,
+        line: *line,
+        col: *col,
+    }))
+}
+
 fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     match (ty, rvalue) {
         (Type::Int(IntTy::I64), MirRvalue::Use(MirOperand::Int(n))) => Some(MirValue::Int(*n)),
@@ -473,6 +518,7 @@ pub(in crate::frontend) enum MirStmt {
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
     Negate { id: usize, declare: bool, ty: Type, value: MirValue, line: usize, col: usize },
     Length { id: usize, declare: bool, src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    Bytes { id: usize, declare: bool, release_old: bool, src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
     StringSlice {
         id: usize,
         declare: bool,
@@ -576,6 +622,9 @@ fn extract_effect(
                     return Ok(Some(effect));
                 }
                 if let Some(effect) = len_reading(own, *id, *ty, declare, expr, block)? {
+                    return Ok(Some(effect));
+                }
+                if let Some(effect) = bytes_reading(own, *id, *ty, declare, release_old, expr, block)? {
                     return Ok(Some(effect));
                 }
                 return slice_reading(own, *id, *ty, declare, release_old, expr, block);

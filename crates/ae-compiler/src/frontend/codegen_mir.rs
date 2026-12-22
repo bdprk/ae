@@ -214,6 +214,21 @@ pub(super) fn emit_block_statements(
                     out.push_str(&format!("    v{id} = t{temp};\n"));
                 }
             }
+            MirStmt::Bytes { id, declare, release_old, src, elem, probe_line, probe_col, line, col } => {
+                let family = c_output::vector_family(ctx, *elem);
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
+                if *release_old {
+                    out.push_str(&format!("    {family}_release(&v{id});\n"));
+                }
+                if *declare {
+                    out.push_str(&format!("    {family} v{id} = t{temp};\n"));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
+            }
             MirStmt::Length { id, declare, src, base_ty, probe_line, probe_col, line, col } => {
                 // The moved-container probe matches the tree emitter's
                 // variable read: owned strings/vectors/maps check their

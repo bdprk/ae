@@ -1067,3 +1067,47 @@ fn container_len_emits_from_validated_mir_and_matches_tree_c() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+fn bytes_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Bytes(
+            Box::new(Expr::Variable(0, Type::String, 3, 19)),
+            3, 21,
+        )),
+        Statement::Assign(1, Expr::Bytes(
+            Box::new(Expr::Variable(0, Type::String, 4, 15)),
+            4, 17,
+        ), true),
+    ], &mut lowering)
+}
+
+#[test]
+fn bytes_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = bytes_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    let elem = ctx.find_vector_elem(Type::Int(IntTy::I64)).unwrap_or(0);
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Bytes {
+            id: 1, declare: true, release_old: false, src: 0, elem,
+            probe_line: 3, probe_col: 19, line: 3, col: 21,
+        }),
+        (0, MirStmt::Bytes {
+            id: 1, declare: false, release_old: true, src: 0, elem,
+            probe_line: 4, probe_col: 15, line: 4, col: 17,
+        }),
+    ]);
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

@@ -265,6 +265,14 @@ length call uses the `len(...)` span and the family helper. Len fallbacks
 2,847 -> 767; total fallback 98,931 -> 96,851. 106 compiler unit tests pass and
 the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 26 (F4, B1).** `let b = bytes(s)` / `b = bytes(s)` over an owned
+string local emits from the statement's `bytes` intrinsic temporary and
+destination binding: the moved-string probe (source variable span), the
+`ae_bytes` buffer call (expression span), an owned `Assign` releases the old
+vector first. 187 bytes statements converted (total fallback 96,851 ->
+96,664); 107 compiler unit tests pass and the 807-program MIR/tree parity run
+has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
