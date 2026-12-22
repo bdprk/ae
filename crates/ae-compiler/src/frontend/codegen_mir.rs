@@ -197,6 +197,24 @@ pub(super) fn emit_block_statements(
                     out.push_str(&format!("    v{id} = t{temp};\n"));
                 }
             }
+            MirStmt::StringSlice { id, declare, release_old, src, probe_line, probe_col, start, end, line, col } => {
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!(
+                    "    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, {}, {line}, {col});\n",
+                    mir_value_text(start),
+                    mir_value_text(end)
+                ));
+                if *release_old {
+                    out.push_str(&format!("    ae_str_release(&v{id});\n"));
+                }
+                if *declare {
+                    out.push_str(&format!("    ae_string v{id} = t{temp};\n"));
+                } else {
+                    out.push_str(&format!("    v{id} = t{temp};\n"));
+                }
+            }
             MirStmt::BindPayload { id, subject, path, ty } => {
                 codegen::emit_payload_binding(out, *id, *subject, path, *ty, ctx);
             }

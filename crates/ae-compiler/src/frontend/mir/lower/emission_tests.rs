@@ -920,3 +920,56 @@ fn call_with_string_argument_stays_on_the_fallback() {
     assert_eq!(plan.effects.len(), 2);
     assert_eq!(block.statements.len(), 1);
 }
+
+fn slice_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Slice(
+            Box::new(Expr::Variable(0, Type::String, 3, 19)),
+            Box::new(Expr::Number(0)),
+            Box::new(Expr::Number(2)),
+            3, 13,
+        )),
+        Statement::Assign(1, Expr::Slice(
+            Box::new(Expr::Variable(0, Type::String, 5, 15)),
+            Box::new(Expr::Variable(2, Type::Int(IntTy::I64), 5, 21)),
+            Box::new(Expr::Number(4)),
+            5, 9,
+        ), true),
+        Statement::Declare(3, Expr::Slice(
+            Box::new(Expr::Variable(0, Type::String, 6, 15)),
+            Box::new(Expr::Call(9, vec![], Type::Int(IntTy::I64))),
+            Box::new(Expr::Number(4)),
+            6, 9,
+        )),
+    ], &mut lowering)
+}
+
+#[test]
+fn string_slice_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = slice_block();
+    let mut tree = String::new();
+    let mut next = 9;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::StringSlice {
+            id: 1, declare: true, release_old: false, src: 0, probe_line: 3, probe_col: 19,
+            start: MirValue::Int(0), end: MirValue::Int(2), line: 3, col: 13,
+        }),
+        (0, MirStmt::StringSlice {
+            id: 1, declare: false, release_old: true, src: 0, probe_line: 5, probe_col: 15,
+            start: MirValue::Local(2, Type::Int(IntTy::I64)), end: MirValue::Int(4), line: 5, col: 9,
+        }),
+    ]);
+    assert_eq!(block.statements.len(), 1);
+    assert!(matches!(block.statements[0], Statement::Declare(3, Expr::Slice(..))));
+    let mut out = String::new();
+    let mut mir_next = 9;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
