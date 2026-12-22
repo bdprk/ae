@@ -543,6 +543,16 @@ probe for a `&string` view, exactly like the tree emitter. Total fallback
 49,732 -> 49,494. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 56 (F4, B1).** The two-operand string builtins `find`, `split` and
+`contains` emit from validated MIR through a `StrBuiltin` chain step: a literal
+operand materialises an owned `ae_str_from` temporary and is released after the
+call (`find` drops the needle before the haystack; `split`/`contains` drop the
+haystack first), a `&string` view is borrowed, a string field is a borrowed
+lvalue, and an owned `string` local is probed at the variable occurrence.
+`starts_with`/`ends_with` reuse the same step. Total fallback 49,494 -> 48,134.
+The 118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

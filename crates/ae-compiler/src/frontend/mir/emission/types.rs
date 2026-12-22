@@ -39,6 +39,17 @@ pub(in crate::frontend) enum TempExpr {
     // `trim(s)`: an owned string temporary. `src` is a local or an earlier
     // step's alias; `probe_line`/`base_view` decide the moved-string probe.
     Trim { src: usize, base_view: bool, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // A two-operand string builtin (`find`/`split`/`contains`/`starts_with`/
+    // `ends_with`): materialise a literal operand as an owned temporary (dropped
+    // after the call), borrow a view or a field, and probe an owned local.
+    StrBuiltin {
+        kind: StrBuiltinKind,
+        ty: Type,
+        hay: StrReadOperand,
+        needle: StrReadOperand,
+        line: usize,
+        col: usize,
+    },
     Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     // `len` of a string an earlier step already aliased (`len(p.s)`, or a
     // call temporary): measure the alias text inline, with no moved probe.
@@ -124,6 +135,33 @@ pub(in crate::frontend) enum StrOperand {
     // `ae_str_cat` consumes it, so the operand is handed over as-is with no
     // copy and no forfeit, like the tree emitter's `owned_part`.
     TempOwned(usize),
+}
+
+/// One operand of a two-operand string builtin, read without moving.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum StrReadOperand {
+    // A string literal: materialise `ae_str_from` as an owned temporary and
+    // release it after the builtin call.
+    Lit(Rc<str>, usize, usize),
+    // A borrowed `&string` view: `v{slot}`.
+    View(usize),
+    // An owned `string` local read by borrow: probe the moved sentinel at the
+    // variable occurrence, then use `v{id}`.
+    Owned { id: usize, probe_line: usize, probe_col: usize },
+    // A string field the source already aliased into a temporary: the carrier
+    // is the owner's member lvalue, borrowed with no probe.
+    TempView(usize),
+    // A direct string field place: the owner's member lvalue.
+    FieldView { root: usize, base_ty: Type, path: Vec<(String, Type)> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::frontend) enum StrBuiltinKind {
+    Find,
+    Split,
+    Contains,
+    StartsWith,
+    EndsWith,
 }
 
 /// One vector literal element: a scalar literal/local or a string literal

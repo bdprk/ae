@@ -1,6 +1,6 @@
 //! Value, argument and temporary rendering shared by the MIR effect emitters.
 use super::*;
-use super::super::mir::{CallArg, CallCallee, FieldValue, MirValue, TempExpr};
+use super::super::mir::{CallArg, CallCallee, FieldValue, MirValue, StrBuiltinKind, StrReadOperand, TempExpr};
 use super::super::{codegen, c_output, Type, IntTy, FloatTy};
 use std::collections::HashMap;
 
@@ -295,6 +295,56 @@ pub(super) fn emit_temp_expr(
         TempExpr::StringView { src, probe_line, probe_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")
+        }
+        // The two-operand string builtins: render the borrow/literal operands
+        // in source order, call the tree emitter's helper, then release an
+        // owned literal operand. `find` drops the needle before the haystack;
+        // the boolean builtins and `split` drop the haystack first.
+        TempExpr::StrBuiltin { kind, ty, hay, needle, line, col } => {
+            let mut render = |operand: &StrReadOperand,
+                              out: &mut String,
+                              next: &mut usize| -> (String, Option<String>) {
+                match operand {
+                    StrReadOperand::Lit(text, l, c) => {
+                        let t = *next;
+                        *next += 1;
+                        out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {l}, {c});\n"));
+                        (format!("t{t}"), Some(format!("t{t}")))
+                    }
+                    StrReadOperand::View(slot) => (format!("v{slot}"), None),
+                    StrReadOperand::Owned { id, probe_line, probe_col } => {
+                        out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                        (format!("v{id}"), None)
+                    }
+                    StrReadOperand::TempView(id) => (
+                        temps.get(id).cloned().expect("a field-view alias must precede the builtin"),
+                        None,
+                    ),
+                    StrReadOperand::FieldView { root, base_ty, path } => {
+                        (field_read_member(*root, path, *base_ty), None)
+                    }
+                }
+            };
+            let (hay_text, hay_owned) = render(hay, out, next);
+            let (needle_text, needle_owned) = render(needle, out, next);
+            let temp = *next;
+            *next += 1;
+            let call = match kind {
+                StrBuiltinKind::Find => format!("ae_find(AE_VIEW({hay_text}), AE_VIEW({needle_text}), {line}, {col})"),
+                StrBuiltinKind::Split => format!("ae_split(AE_VIEW({hay_text}), AE_VIEW({needle_text}), {line}, {col})"),
+                StrBuiltinKind::Contains => format!("ae_contains(AE_VIEW({hay_text}), AE_VIEW({needle_text}), {line}, {col})"),
+                StrBuiltinKind::StartsWith => format!("ae_starts_with(AE_VIEW({hay_text}), AE_VIEW({needle_text}))"),
+                StrBuiltinKind::EndsWith => format!("ae_ends_with(AE_VIEW({hay_text}), AE_VIEW({needle_text}))"),
+            };
+            out.push_str(&format!("    {}t{temp} = {call};\n", ty.c_temp(ctx)));
+            let drop_order = match kind {
+                StrBuiltinKind::Find => [needle_owned.as_ref(), hay_owned.as_ref()],
+                _ => [hay_owned.as_ref(), needle_owned.as_ref()],
+            };
+            for owned in drop_order.into_iter().flatten() {
+                out.push_str(&format!("    ae_str_release(&{owned});\n"));
+            }
+            format!("t{temp}")
         }
         TempExpr::Not { value } => {
             let temp = *next;
