@@ -88,6 +88,19 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             }
             Some(TempExpr::StringView { src: *src, probe_line: span.line, probe_col: span.col })
         }
+        MirRvalue::Intrinsic("not", args, ret) => {
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            if *ret != ty || ty != Type::Bool {
+                return None;
+            }
+            let value = operand_scalar_value(operand)?;
+            if mir_value_type(&value) != Type::Bool {
+                return None;
+            }
+            Some(TempExpr::Not { value })
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;

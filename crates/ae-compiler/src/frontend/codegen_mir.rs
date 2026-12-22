@@ -217,6 +217,12 @@ fn emit_temp_expr(
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             format!("AE_VIEW(v{src})")
         }
+        TempExpr::Not { value } => {
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    bool t{temp} = !{};\n", mir_value_text(value, temps)));
+            format!("t{temp}")
+        }
         TempExpr::Negate { ty, value, line, col } => {
             let text = mir_value_text(value, temps);
             let expr = match ty {

@@ -118,3 +118,28 @@ fn view_fnptr_and_borrow_call_arguments_emit_from_validated_mir_and_match_tree_c
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+#[test]
+fn not_over_a_computed_bool_emits_from_validated_mir_and_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assert(Expr::Not(Box::new(Expr::Binary(
+            Box::new(Expr::Variable(0, Type::Int(IntTy::I64), 2, 14)),
+            Kind::Greater,
+            Box::new(Expr::Number(5)),
+            2, 16, Type::Bool,
+        ))), 2, 5),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 2;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 2;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

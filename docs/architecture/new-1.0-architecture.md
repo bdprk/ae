@@ -364,6 +364,12 @@ and `ae_str_forfeit(&v{src})`. StrVecPush fallbacks 1,603 -> 1,126; total
 fallback 74,479 -> 74,002 (byte-equal to the tree emitter). The 113 compiler
 unit tests pass and the 807-program MIR/tree parity run has zero mismatches.
 
+**Wave 36 (F4, B1).** A boolean `not` over a scalar temporary joins value
+chains (`TempExpr::Not` writes `bool t = !value;`), so `assert(!(a > 5))` and
+`assert(!flag)` after a computed step emit from MIR. Assert fallbacks 1,738 ->
+1,613; total fallback 74,002 -> 73,645. The 114 compiler unit tests pass and
+the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
