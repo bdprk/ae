@@ -8,7 +8,7 @@
 //! is also the graph shared by the MIR printer and the default C emitter.
 
 mod emission;
-pub(super) use emission::{AssertCond, BlockEmission, CallCallee, FieldValue, MirStmt, MirValue, TempExpr};
+pub(super) use emission::{AssertCond, BlockEmission, CallArg, CallCallee, FieldValue, MirStmt, MirValue, TempExpr};
 mod lower;
 mod opt;
 mod print;

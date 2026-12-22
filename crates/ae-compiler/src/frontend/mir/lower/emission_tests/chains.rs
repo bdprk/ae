@@ -72,3 +72,46 @@ fn string_literal_vector_push_emits_from_validated_mir_and_matches_tree_c() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+fn call_arg_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(1, Expr::Call(
+            0,
+            vec![Argument::View(Expr::Variable(0, Type::String, 3, 18))],
+            Type::Int(IntTy::I64),
+        )),
+        Statement::Declare(2, Expr::Call(
+            1,
+            vec![
+                Argument::FnPtr(3, 0),
+                Argument::Value(Expr::Number(4)),
+            ],
+            Type::Int(IntTy::I64),
+        )),
+        Statement::Declare(3, Expr::Call(
+            2,
+            vec![Argument::Borrow(0, true)],
+            Type::Int(IntTy::I64),
+        )),
+    ], &mut lowering)
+}
+
+#[test]
+fn view_fnptr_and_borrow_call_arguments_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = call_arg_block();
+    let mut tree = String::new();
+    let mut next = 4;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects.len(), 3);
+    let mut out = String::new();
+    let mut mir_next = 4;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

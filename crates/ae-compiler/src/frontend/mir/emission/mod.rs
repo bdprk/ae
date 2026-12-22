@@ -35,10 +35,12 @@ pub(in crate::frontend) enum TempExpr {
     Copy(MirValue),
     FieldRead { ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
-    Call { ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Call { ty: Type, callee: CallCallee, args: Vec<CallArg> },
     Negate { ty: Type, value: MirValue, line: usize, col: usize },
     Length { src: usize, base_ty: Type, probe_line: usize, probe_col: usize, line: usize, col: usize },
     Bytes { src: usize, elem: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    // `AE_VIEW(v{src})` with the moved-string probe; no C temporary.
+    StringView { src: usize, probe_line: usize, probe_col: usize },
     StringSlice {
         src: usize,
         probe_line: usize,
@@ -52,6 +54,16 @@ pub(in crate::frontend) enum TempExpr {
 
 /// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an
 /// extern C name) or a closure value held in a local.
+/// One call argument as the C emitter spells it: a rendered value (scalar
+/// literal/local/temporary, forwarded borrow local, or a view temporary), an
+/// address/decayed borrow of a slot, or a function pointer.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum CallArg {
+    Value(MirValue),
+    Borrow { slot: usize, take_address: bool },
+    FnPtr(usize),
+}
+
 /// One aggregate initializer field: a unit slot (written as `0`), a scalar
 /// literal/local, or a string literal that materialises its own temp.
 #[derive(Debug, PartialEq)]
@@ -102,7 +114,7 @@ pub(in crate::frontend) enum MirStmt {
     FieldStoreExpr { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, expr: TempExpr },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
-    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<MirValue> },
+    Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg> },
     StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
     EnumLit {
         id: usize,

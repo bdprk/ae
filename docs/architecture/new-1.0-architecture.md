@@ -335,6 +335,17 @@ with the new field-store tests; the field/aggregate store tests moved to
 ceiling. Behavior unchanged; 111 unit tests pass and `arch_lint --check` is
 PASS.
 
+**Wave 33 (F4, B1).** Call arguments broaden from scalars to borrows, function
+pointers and `&string` views: `MirOperand::Borrow { slot, take_address }`
+renders `&v{slot}`/`v{slot}`, `FnPtr(id)` renders the exposed function name,
+forwarded `&T`/`&mut T`/`&Vec[T]` locals pass `v{id}`, and a `string_view`
+step (from a `&string` argument over an owned string local) emits the
+moved-string probe at the variable occurrence and passes `AE_VIEW(v)` inline
+without a C temporary. `CallArg` carries these shapes in `Call` effects and
+value chains. Declare:Call fallbacks 27,385 -> 22,319; total fallback 83,791 ->
+77,197. The 112 compiler unit tests pass and the 807-program MIR/tree parity
+run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
