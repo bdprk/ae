@@ -56,6 +56,12 @@ pub(in crate::frontend) enum TempExpr {
     // written; the alias text is the owner's field lvalue, and the
     // concatenation copies it through `ae_str_copy_view`.
     FieldViewAlias { root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    // A struct literal built as a value (a call argument, `take(O { n: 1 })`):
+    // writes the aggregate into a C temporary and activates the layout.
+    Aggregate { ty: Type, sid: usize, fields: Vec<FieldValue> },
+    // An enum literal built as a value (`take(E::A)`): writes the tag and the
+    // payload into a C temporary; an enum has no activation preamble.
+    Variant { ty: Type, eid: usize, vidx: usize, fields: Vec<FieldValue> },
     StringSlice {
         src: usize,
         // A `&string` base slices through its view with no moved probe.
