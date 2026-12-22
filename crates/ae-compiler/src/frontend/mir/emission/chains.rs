@@ -53,6 +53,14 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
                 }
                 return Some(TempExpr::FieldRead { ty, root, base_ty, path });
             }
+            // A String temporary copied from an earlier step (`t1 = t0` the
+            // lowering inserts for a pushed value) is a pure alias: it writes
+            // no C statement and hands the same buffer to the consumer.
+            if let MirOperand::Place(MirPlace::Temp(id, Type::String)) = operand
+                && ty == Type::String
+            {
+                return Some(TempExpr::Copy(MirValue::Temp(*id, Type::String)));
+            }
             let value = operand_scalar_value(operand)?;
             if mir_value_type(&value) != ty {
                 return None;

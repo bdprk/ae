@@ -98,6 +98,12 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
             out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
         }
+        MirStmt::PushStrGuard { id, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+        }
+        MirStmt::PushStrTemp { id, value, line, col } => {
+            out.push_str(&format!("    ae_strvec_push(&v{id}, {}, {line}, {col});\n", mir_value_text(value, temps)));
+        }
         MirStmt::VecPop { id, elem_ty, line, col } => {
             out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
             let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };

@@ -431,7 +431,28 @@ fn extract_effect(
                 return Err(mismatch());
             }
             if own.len() > 1 {
-                return Ok(None);
+                // A value an earlier step computed (a call result, a slice, a
+                // to_string, ...): push that owned temporary directly, like the
+                // tree emitter. A borrowed source keeps the tree path.
+                if *borrowed || crate::frontend::codegen::string_expr_is_view(value) {
+                    return Ok(None);
+                }
+                let MirOperand::Place(MirPlace::Temp(src, Type::String)) = operand else {
+                    return Ok(None);
+                };
+                let Some(steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1])
+                else {
+                    return Ok(None);
+                };
+                let mut seq = vec![MirStmt::PushStrGuard { id: *id, line: *line, col: *col }];
+                seq.extend(steps);
+                seq.push(MirStmt::PushStrTemp {
+                    id: *id,
+                    value: MirValue::Temp(*src, Type::String),
+                    line: *line,
+                    col: *col,
+                });
+                return Ok(Some(MirStmt::Seq(seq)));
             }
             match (value, operand, borrowed) {
                 // A string literal push copies the literal into an owned element.

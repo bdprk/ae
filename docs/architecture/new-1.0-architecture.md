@@ -562,6 +562,15 @@ Total fallback 48,134 -> 47,478. The 118 compiler unit tests pass, the
 807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
 PASS.
 
+**Wave 58 (F4, B1).** A string-vector `push` of a fully-computed owned
+temporary (a call result, a slice, a `to_string`) emits from validated MIR: the
+step chain computes the temporary, then `ae_strvec_push` hands it to the vector.
+The moved-vector guard stays a separate `PushStrGuard` step so it precedes the
+value, matching the tree emitter's statement order. A `String` alias copy between
+step temporaries is a no-op now. Total fallback 47,478 -> 47,283 (`StrVecPush`
+1,126 -> 932). The 118 compiler unit tests pass, the 807-program MIR/tree parity
+run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
