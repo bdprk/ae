@@ -153,6 +153,13 @@ same `ae_str_from` + temp shape as the tree emitter; `Assign` keeps the
 programs fell from 143,463 to 133,718 statements (Declare:StrLit 9,194 and
 Assign:StrLit 551 converted); the 83 compiler unit tests pass.
 
+**Wave 12 (F4, B1).** `assert` effects emit from the validated MIR `assert`
+intrinsic when its operand is a folded bool literal or a bool local; an
+unfolded expression keeps the tree emitter while still consuming its binding so
+later effects stay aligned. 198 of 2,770 asserts in the corpus are now emitted
+from MIR (2,572 remain, all on runtime conditions); the 86 compiler unit tests
+pass and the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

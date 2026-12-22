@@ -1,6 +1,6 @@
 use super::*;
 use crate::frontend::cfg::CfgTerminator;
-use crate::frontend::mir::{BlockEmission, MirStmt, MirValue};
+use crate::frontend::mir::{AssertCond, BlockEmission, MirStmt, MirValue};
 use crate::frontend::FloatTy;
 
 fn lowered(terminator: CfgTerminator) -> MirBlock {
@@ -8,7 +8,7 @@ fn lowered(terminator: CfgTerminator) -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     let statements = vec![
         Statement::Frees(vec![(3, Type::String)]),
-        Statement::Assert(Expr::BoolLit(true), 1, 1),
+        Statement::Declare(5, Expr::Call(9, vec![], Type::Int(IntTy::I64))),
         Statement::Frees(vec![(7, Type::String), (6, Type::String)]),
     ];
     lower(terminator, statements, &mut lowering)
@@ -26,7 +26,7 @@ fn lower(terminator: CfgTerminator, statements: Vec<Statement>, lowering: &mut M
 fn cleanup_keeps_order_around_fallback_statements() {
     let mut block = lowered(CfgTerminator::Goto(0));
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::Releases(vec![(3, Type::String)])),
         (1, MirStmt::Releases(vec![(7, Type::String), (6, Type::String)])),
@@ -56,7 +56,7 @@ fn reset_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::ResetTokens(2, 4),
-        Statement::Assert(Expr::BoolLit(true), 1, 1),
+        Statement::Declare(5, Expr::Call(9, vec![], Type::Int(IntTy::I64))),
         Statement::Frees(vec![(3, Type::String)]),
         Statement::ResetTokens(6, 7),
     ], &mut lowering)
@@ -66,7 +66,7 @@ fn reset_block() -> MirBlock {
 fn reset_after_cleanup_prevents_deferral() {
     let mut block = reset_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::ResetTokens { cursor: 2, iteration: 4 }),
         (1, MirStmt::Releases(vec![(3, Type::String)])),
@@ -91,7 +91,7 @@ fn advance_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Return(Expr::Number(0)), vec![
         Statement::ResetTokens(1, 2),
-        Statement::Assert(Expr::BoolLit(true), 1, 1),
+        Statement::Declare(5, Expr::Call(9, vec![], Type::Int(IntTy::I64))),
         Statement::Frees(vec![(4, Type::String)]),
         Statement::AdvanceTokens(1, 2, 5, 6),
         Statement::Frees(vec![(7, Type::String)]),
@@ -102,7 +102,7 @@ fn advance_block() -> MirBlock {
 fn advance_uses_iteration_cursor_and_keeps_preceding_cleanup_in_place() {
     let mut block = advance_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Assert(..)]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Declare(5, _)]));
     assert_eq!(plan.effects, vec![
         (0, MirStmt::ResetTokens { cursor: 1, iteration: 2 }),
         (1, MirStmt::Releases(vec![(4, Type::String)])),
@@ -375,4 +375,67 @@ fn malformed_string_literal_binding_is_rejected_before_removal() {
     block.bindings.remove(1);
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 5);
+}
+
+fn assert_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assert(Expr::BoolLit(true), 3, 5),
+        Statement::Assert(Expr::Variable(1, Type::Bool, 2, 9), 4, 7),
+        Statement::Frees(vec![]),
+        Statement::Assert(Expr::BoolLit(false), 8, 9),
+    ], &mut lowering)
+}
+
+#[test]
+fn bool_asserts_emit_from_validated_mir_and_match_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut block = assert_block();
+    let mut tree = String::new();
+    let mut next = 2;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::Assert { value: AssertCond::Bool(true), line: 3, col: 5 }),
+        (0, MirStmt::Assert { value: AssertCond::Local(1), line: 4, col: 7 }),
+        (0, MirStmt::Releases(vec![])),
+        (0, MirStmt::Assert { value: AssertCond::Bool(false), line: 8, col: 9 }),
+    ]);
+    let mut out = String::new();
+    let mut mir_next = 2;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn unfolded_assert_condition_keeps_the_tree_statement_and_consumes_its_effect() {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assert(Expr::Binary(
+            Box::new(Expr::Number(1)),
+            Kind::Greater,
+            Box::new(Expr::Number(0)),
+            5, 9, Type::Bool,
+        ), 6, 5),
+        Statement::Assert(Expr::BoolLit(true), 7, 5),
+    ], &mut lowering);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(block.statements.len(), 1);
+    assert!(matches!(block.statements[0], Statement::Assert(_, 6, 5)));
+    assert_eq!(plan.effects, vec![
+        (1, MirStmt::Assert { value: AssertCond::Bool(true), line: 7, col: 5 }),
+    ]);
+}
+
+#[test]
+fn missing_assert_binding_is_rejected() {
+    let mut block = assert_block();
+    block.bindings.remove(1);
+    assert!(BlockEmission::prepare(&mut block).is_err());
+    assert_eq!(block.statements.len(), 4);
 }

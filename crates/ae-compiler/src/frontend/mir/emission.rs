@@ -191,6 +191,13 @@ fn scalar_local_value(ty: Type, rvalue: &MirRvalue) -> Option<MirValue> {
     }
 }
 
+/// Condition of an `assert` effect: a folded literal or a bool local.
+#[derive(Debug, PartialEq)]
+pub(in crate::frontend) enum AssertCond {
+    Bool(bool),
+    Local(usize),
+}
+
 #[derive(Debug, PartialEq)]
 pub(in crate::frontend) enum MirStmt {
     Releases(Slots),
@@ -202,6 +209,7 @@ pub(in crate::frontend) enum MirStmt {
     Assign { id: usize, value: MirValue },
     DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },
     AssignStr { id: usize, text: Rc<str>, line: usize, col: usize, release_old: bool },
+    Assert { value: AssertCond, line: usize, col: usize },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -298,6 +306,25 @@ fn extract_effect(
             }
             return Ok(None);
         }
+        // Every `Assert` has exactly one `assert` binding in order. A folded
+        // literal or a bool local emits the check from MIR; an unfolded
+        // expression keeps the tree emitter (the binding is still consumed so
+        // later effects stay aligned).
+        Statement::Assert(condition, line, col) => {
+            let Some((_, MirRvalue::Intrinsic("assert", args, _))) = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR assert in block {block}"));
+            };
+            *next_effect += 1;
+            let value = match (condition, args.as_slice()) {
+                (Expr::BoolLit(b), [MirOperand::Bool(v)]) if b == v => AssertCond::Bool(*v),
+                (Expr::Variable(id, Type::Bool, ..), [MirOperand::Place(MirPlace::Local(v, Type::Bool))])
+                    if id == v => AssertCond::Local(*v),
+                (_, [MirOperand::Bool(v)]) => AssertCond::Bool(*v),
+                (_, [MirOperand::Place(MirPlace::Local(v, Type::Bool))]) => AssertCond::Local(*v),
+                _ => return Ok(None),
+            };
+            return Ok(Some(MirStmt::Assert { value, line: *line, col: *col }));
+        }
         Statement::Frees(expected) => {
             let mismatch = || format!("internal: inconsistent MIR releases in block {block}");
             let Some((_, MirRvalue::Intrinsic("releases", operands, _))) = effects.get(*next_effect) else {
@@ -368,7 +395,7 @@ impl BlockEmission {
             .bindings
             .iter()
             .filter_map(|binding| match &binding.rvalue {
-                MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens", ..) => {
+                MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens" | "assert", ..) => {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ if scalar_local_binding(&binding.target, &binding.rvalue)
