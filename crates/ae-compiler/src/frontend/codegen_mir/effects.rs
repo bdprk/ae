@@ -291,7 +291,7 @@ pub(super) fn emit_effect(
             }
         }
         MirStmt::StructLit { id, declare, release_old, ty, sid, fields } => {
-            let (parts, forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let (parts, forfeits) = aggregate_fields_text(fields, out, next, ctx, temps);
             let init = if parts.is_empty() { "0".to_owned() } else { parts.join(", ") };
             let temp = *next;
             *next += 1;
@@ -310,7 +310,7 @@ pub(super) fn emit_effect(
             }
         }
         MirStmt::EnumLit { id, declare, release_old, ty, eid, vidx, fields } => {
-            let (parts, forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let (parts, forfeits) = aggregate_fields_text(fields, out, next, ctx, temps);
             let payload = if parts.is_empty() {
                 "{ 0 }".to_owned()
             } else {

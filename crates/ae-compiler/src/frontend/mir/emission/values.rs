@@ -1,6 +1,7 @@
 //! Binding and operand classifiers shared by the effect extractors.
 use super::*;
-use super::super::{MirOperand, MirPlace, MirRvalue};
+use super::chains::temp_step;
+use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::{Argument, Expr, FloatTy, IntTy};
 
 pub(super) fn scalar_copy_type(ty: Type) -> bool {
@@ -210,9 +211,40 @@ pub(super) fn len_base_probes(ty: Type) -> bool {
 // local, or a string literal (materialised into its own temporary).
 pub(super) fn aggregate_field(rvalue: &MirRvalue) -> Option<FieldValue> {
     match rvalue {
-        MirRvalue::Use(MirOperand::Unit) => Some(FieldValue::Unit),
-        MirRvalue::Use(MirOperand::Str(text, line, col)) => Some(FieldValue::Str(Rc::clone(text), *line, *col)),
-        MirRvalue::Use(operand) => operand_scalar_value(operand).map(FieldValue::Value),
+        MirRvalue::Use(MirOperand::Unit) => return Some(FieldValue::Unit),
+        MirRvalue::Use(MirOperand::Str(text, line, col)) => {
+            return Some(FieldValue::Str(Rc::clone(text), *line, *col));
+        }
+        MirRvalue::Use(operand) => {
+            if let Some(value) = operand_scalar_value(operand) {
+                return Some(FieldValue::Value(value));
+            }
+        }
+        _ => {}
+    }
+    // A computed field: a call result, a scalar field read, a nested aggregate
+    // literal, or a scalar binary. The chain writes its temporary in source
+    // order before the aggregate. A borrowed string (a field or local read)
+    // and a negation (which needs the field's own span) keep the tree emitter.
+    let ty = field_rvalue_type(rvalue)?;
+    let owned = matches!(rvalue, MirRvalue::Call(..) | MirRvalue::FnCall(..));
+    let field_read = matches!(rvalue, MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))));
+    if (!owned && ty == Type::String) || (field_read && !scalar_copy_type(ty)) {
+        return None;
+    }
+    temp_step(ty, rvalue, SourceSpan::default()).map(FieldValue::Temp)
+}
+
+// The declared type of an aggregate initializer rvalue the chain can own.
+fn field_rvalue_type(rvalue: &MirRvalue) -> Option<Type> {
+    match rvalue {
+        MirRvalue::Use(MirOperand::Place(place @ MirPlace::Field(..))) => {
+            field_place_chain(place).map(|(_, _, _, leaf)| leaf)
+        }
+        MirRvalue::Call(_, _, ret) | MirRvalue::FnCall(_, _, ret) => Some(*ret),
+        MirRvalue::Binary(_, _, _, ty, _, _) => Some(*ty),
+        MirRvalue::Aggregate(sid, _) => Some(Type::Struct(*sid)),
+        MirRvalue::AdtAggregate(name, eid, _, _) => Some(Type::Enum(name, *eid)),
         _ => None,
     }
 }

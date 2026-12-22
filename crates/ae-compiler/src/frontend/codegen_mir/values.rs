@@ -103,6 +103,7 @@ pub(super) fn aggregate_fields_text(
     fields: &[FieldValue],
     out: &mut String,
     next: &mut usize,
+    ctx: &codegen::CodegenCtx<'_>,
     temps: &HashMap<usize, String>,
 ) -> (Vec<String>, Vec<usize>) {
     let mut parts = Vec::with_capacity(fields.len());
@@ -111,6 +112,9 @@ pub(super) fn aggregate_fields_text(
         match field {
             FieldValue::Unit => parts.push("0".to_owned()),
             FieldValue::Value(value) => parts.push(mir_value_text(value, temps)),
+            // A computed field writes its temporary in source order, exactly
+            // where the tree emitter evaluates the field expression.
+            FieldValue::Temp(expr) => parts.push(emit_temp_expr(expr, out, next, ctx, temps)),
             FieldValue::Str(text, line, col) => {
                 let temp = *next;
                 *next += 1;
@@ -261,7 +265,7 @@ pub(super) fn emit_temp_expr(
         // literal field materialises its own temporary, then the aggregate is
         // written and activated, exactly like the tree emitter's inline form.
         TempExpr::Aggregate { ty, sid, fields } => {
-            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, ctx, temps);
             let init = if parts.is_empty() { "0".to_owned() } else { parts.join(", ") };
             let temp = *next;
             *next += 1;
@@ -272,7 +276,7 @@ pub(super) fn emit_temp_expr(
         // An enum literal built as a value (`take(E::A)`): the tag and payload
         // go straight into a temporary; an enum has no activation preamble.
         TempExpr::Variant { ty, eid, vidx, fields } => {
-            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, temps);
+            let (parts, _forfeits) = aggregate_fields_text(fields, out, next, ctx, temps);
             let payload = if parts.is_empty() {
                 "{ 0 }".to_owned()
             } else {
