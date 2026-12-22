@@ -71,6 +71,18 @@ pub(super) fn emit_block_statements(
             MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
             MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
             MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
+            MirStmt::PrintScalar { ty, value } => {
+                let text = mir_value_text(value);
+                let call = match ty {
+                    Type::Bool => format!("ae_print_bool({text})"),
+                    Type::Float(FloatTy::F64) => format!("ae_f64_print({text})"),
+                    Type::Float(FloatTy::F32) => format!("ae_f64_print((double)({text}))"),
+                    Type::Char => format!("ae_print_char({text})"),
+                    Type::Int(IntTy::U64 | IntTy::Usize) => format!("ae_print_u64((uint64_t)({text}))"),
+                    _ => format!("ae_print_i64({text})"),
+                };
+                out.push_str(&format!("    {call};\n"));
+            }
             MirStmt::Declare { id, ty, value } => {
                 out.push_str(&format!("    {}v{id} = {};\n", ty.c_temp(ctx), mir_value_text(value)));
             }

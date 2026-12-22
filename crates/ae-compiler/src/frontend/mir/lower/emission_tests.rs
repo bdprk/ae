@@ -133,7 +133,7 @@ fn print_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Print(Printed::Text(String::new())),
-        Statement::Print(Printed::Expr(Expr::FloatLit(4.0))),
+        Statement::Print(Printed::Expr(Expr::Variable(9, Type::String, 1, 1))),
         Statement::Frees(vec![(3, Type::String)]),
         Statement::Print(Printed::Text(r#"100%\"ok\"\n"#.into())),
     ], &mut lowering)
@@ -183,7 +183,7 @@ fn scalar_print_block() -> MirBlock {
     let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
     lower(CfgTerminator::Exit(Expr::Number(0)), vec![
         Statement::Print(Printed::Expr(Expr::Number(-42))),
-        Statement::Print(Printed::Expr(Expr::FloatLit(1.5))),
+        Statement::Print(Printed::Expr(Expr::Variable(9, Type::String, 1, 1))),
         Statement::Print(Printed::Expr(Expr::BoolLit(false))),
         Statement::Frees(vec![]),
         Statement::Print(Printed::Expr(Expr::CharLit('🙂'))),
@@ -206,7 +206,7 @@ fn scalar_prints_match_tree_c_across_fallback_and_cleanup() {
         (1, MirStmt::Releases(vec![])),
         (1, MirStmt::PrintChar('🙂')),
     ]);
-    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(Expr::FloatLit(_)))]));
+    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(Expr::Variable(..)))]));
     let mut out = String::new();
     let mut mir_next = 7;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
@@ -503,4 +503,75 @@ fn mismatched_vector_push_slot_is_rejected() {
     args[0] = MirOperand::Place(MirPlace::Local(9, Type::Vector(0)));
     assert!(BlockEmission::prepare(&mut block).is_err());
     assert_eq!(block.statements.len(), 6);
+}
+
+fn print_value_block() -> MirBlock {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Print(Printed::Expr(Expr::Variable(1, Type::Int(IntTy::I64), 3, 11))),
+        Statement::Print(Printed::Expr(Expr::Variable(2, Type::Bool, 4, 11))),
+        Statement::Print(Printed::Expr(Expr::Variable(3, Type::Char, 5, 11))),
+        Statement::Print(Printed::Expr(Expr::Binary(
+            Box::new(Expr::Number(1)),
+            Kind::Plus,
+            Box::new(Expr::Number(2)),
+            6, 13, Type::Int(IntTy::I64),
+        ))),
+        Statement::Print(Printed::Expr(Expr::Number(4))),
+    ], &mut lowering)
+}
+
+#[test]
+fn non_literal_scalar_prints_emit_from_validated_mir() {
+    let mut block = print_value_block();
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PrintScalar { ty: Type::Int(IntTy::I64), value: MirValue::Local(1, Type::Int(IntTy::I64)) }),
+        (0, MirStmt::PrintScalar { ty: Type::Bool, value: MirValue::Local(2, Type::Bool) }),
+        (0, MirStmt::PrintScalar { ty: Type::Char, value: MirValue::Local(3, Type::Char) }),
+        (1, MirStmt::PrintInt(4)),
+    ]);
+    assert_eq!(block.statements.len(), 1);
+    assert!(matches!(block.statements[0], Statement::Print(Printed::Expr(Expr::Binary(..)))));
+}
+
+#[test]
+fn scalar_print_value_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Print(Printed::Expr(Expr::Variable(1, Type::Int(IntTy::I64), 3, 11))),
+        Statement::Print(Printed::Expr(Expr::Variable(2, Type::Float(FloatTy::F64), 4, 11))),
+        Statement::Print(Printed::Expr(Expr::Variable(6, Type::Float(FloatTy::F32), 4, 11))),
+        Statement::Print(Printed::Expr(Expr::Variable(7, Type::Int(IntTy::Usize), 4, 11))),
+        Statement::Print(Printed::Expr(Expr::FloatLit(1.5))),
+        Statement::Print(Printed::Expr(Expr::BoolLit(true))),
+        Statement::Print(Printed::Expr(Expr::Number(4))),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 3;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 3;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn string_print_consumes_its_effect_and_keeps_the_tree_statement() {
+    let ctx = CompileContext::new();
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Print(Printed::Expr(Expr::Variable(1, Type::String, 3, 11))),
+        Statement::Print(Printed::Expr(Expr::Number(7))),
+    ], &mut lowering);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert_eq!(block.statements.len(), 1);
+    assert!(matches!(block.statements[0], Statement::Print(Printed::Expr(Expr::Variable(1, Type::String, ..)))));
+    assert_eq!(plan.effects, vec![(1, MirStmt::PrintInt(7))]);
 }

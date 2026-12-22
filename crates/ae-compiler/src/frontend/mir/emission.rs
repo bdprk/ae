@@ -234,6 +234,7 @@ pub(in crate::frontend) enum MirStmt {
     PrintBool(bool),
     PrintChar(char),
     PrintText(Rc<str>),
+    PrintScalar { ty: Type, value: MirValue },
     Declare { id: usize, ty: Type, value: MirValue },
     Assign { id: usize, value: MirValue },
     DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },
@@ -294,6 +295,26 @@ fn extract_effect(
                     if c == v => MirStmt::PrintChar(*v),
                 _ => return Err(mismatch()),
             }
+        }
+        // A non-literal print: the `print_value` binding carries the operand.
+        // A scalar literal or scalar local emits the print from MIR; any other
+        // operand consumes the binding and keeps the tree emitter.
+        Statement::Print(Printed::Expr(_)) => {
+            let Some((MirPlace::Temp(_, target), MirRvalue::Intrinsic("print_value", args, ty)))
+                = effects.get(*next_effect) else {
+                return Err(format!("internal: inconsistent MIR print_value in block {block}"));
+            };
+            if target != ty {
+                return Err(format!("internal: inconsistent MIR print_value in block {block}"));
+            }
+            let [operand] = args.as_slice() else {
+                return Err(format!("internal: inconsistent MIR print_value in block {block}"));
+            };
+            *next_effect += 1;
+            let Some(value) = scalar_operand_value(operand, *ty) else {
+                return Ok(None);
+            };
+            return Ok(Some(MirStmt::PrintScalar { ty: *ty, value }));
         }
         // `let x = <scalar or string literal>` / `x = <...>`: the binding
         // carries the value the validated MIR holds, including a constant the
@@ -484,7 +505,11 @@ impl BlockEmission {
             .bindings
             .iter()
             .filter_map(|binding| match &binding.rvalue {
-                MirRvalue::Intrinsic("print_scalar" | "print" | "releases" | "reset_tokens" | "advance_tokens" | "assert", ..) => {
+                MirRvalue::Intrinsic(
+                    "print_scalar" | "print_value" | "print" | "releases" | "reset_tokens"
+                    | "advance_tokens" | "assert",
+                    ..,
+                ) => {
                     Some((&binding.target, &binding.rvalue))
                 }
                 _ if vector_intrinsic(&binding.rvalue, "push").is_some()
