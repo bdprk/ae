@@ -327,6 +327,20 @@ pub(super) fn emit_temp_expr(
             emit_length(*src, *base_ty, *probe_line, *probe_col, *line, *col, out, next, ctx);
             format!("t{}", *next - 1)
         }
+        // `len` over an alias an earlier step produced: the alias text is
+        // measured inline, with no moved probe and no extra declaration.
+        TempExpr::AliasLength { src, line, col } => {
+            let alias = temps
+                .get(src)
+                .cloned()
+                .expect("an alias step must be emitted before its length");
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!(
+                "    int64_t t{temp} = ae_str_len(AE_VIEW({alias}), {line}, {col});\n"
+            ));
+            format!("t{temp}")
+        }
         TempExpr::Bytes { src, elem, probe_line, probe_col, line, col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
             let family = c_output::vector_family(ctx, *elem);

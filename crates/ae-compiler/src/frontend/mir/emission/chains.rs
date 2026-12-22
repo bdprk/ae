@@ -165,10 +165,23 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             Some(TempExpr::Negate { ty, value, line: span.line, col: span.col })
         }
         MirRvalue::Intrinsic("len", args, ret) => {
-            let [MirOperand::Place(MirPlace::Local(src, base_ty))] = args.as_slice() else {
+            if *ret != ty || ty != Type::Int(IntTy::I64) || span.line == 0 {
+                return None;
+            }
+            let [operand] = args.as_slice() else {
                 return None;
             };
-            if *ret != ty || ty != Type::Int(IntTy::I64) || !len_base_supported(*base_ty) || span.line == 0 {
+            // `len(x)` where `x` is a string an earlier step already aliased
+            // (a string field read or a call result): the tree emitter
+            // measures the alias inline with no moved probe and no extra
+            // temporary.
+            if let MirOperand::Place(MirPlace::Temp(src, Type::String)) = operand {
+                return Some(TempExpr::AliasLength { src: *src, line: span.line, col: span.col });
+            }
+            let MirOperand::Place(MirPlace::Local(src, base_ty)) = operand else {
+                return None;
+            };
+            if !len_base_supported(*base_ty) {
                 return None;
             }
             if len_base_probes(*base_ty) && span.base_line == 0 {

@@ -452,6 +452,14 @@ writes no moved probe and no forfeit for that shape. Total fallback
 The 118 compiler unit tests pass, the 807-program MIR/tree parity run has
 zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 46 (F4, B1).** `len` over a string an earlier chain step already
+aliased (`len(p.s)`, `len(mk())` after a temporary call step) emits from
+validated MIR. The chain records an `AliasLength` step that measures the alias
+text inline with `ae_str_len(AE_VIEW(alias))` and writes no moved probe, which
+is exactly the tree emitter's shape for that operand. Total fallback
+59,645 -> 59,364. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
