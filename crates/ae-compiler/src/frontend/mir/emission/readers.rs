@@ -27,11 +27,23 @@ pub(super) fn slice_reading(
         return Ok(None);
     }
     let span = spans.first().copied().unwrap_or_default();
-    if span.line == 0 || span.base_line == 0 {
+    if span.line == 0 {
         return Ok(None);
     }
-    let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
+    // The base is an owned string local (probe the variable occurrence) or a
+    // `&string` view (already borrowed; no probe).
+    let [MirOperand::Place(MirPlace::Local(src, base_ty)), start_op, end_op] = args.as_slice() else {
         return Ok(None);
+    };
+    let base_view = match base_ty {
+        Type::String => {
+            if span.base_line == 0 {
+                return Ok(None);
+            }
+            false
+        }
+        Type::StrView => true,
+        _ => return Ok(None),
     };
     let (Some(start), Some(end)) = (operand_scalar_value(start_op), operand_scalar_value(end_op)) else {
         return Ok(None);
@@ -44,6 +56,7 @@ pub(super) fn slice_reading(
         declare,
         release_old,
         src: *src,
+        base_view,
         probe_line: span.base_line,
         probe_col: span.base_col,
         start,

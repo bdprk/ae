@@ -327,11 +327,11 @@ fn string_slice_emits_from_validated_mir_and_matches_tree_c() {
     let plan = BlockEmission::prepare(&mut block).unwrap();
     assert_eq!(plan.effects, vec![
         (0, MirStmt::StringSlice {
-            id: 1, declare: true, release_old: false, src: 0, probe_line: 3, probe_col: 19,
+            id: 1, declare: true, release_old: false, src: 0, base_view: false, probe_line: 3, probe_col: 19,
             start: MirValue::Int(0), end: MirValue::Int(2), line: 3, col: 13,
         }),
         (0, MirStmt::StringSlice {
-            id: 1, declare: false, release_old: true, src: 0, probe_line: 5, probe_col: 15,
+            id: 1, declare: false, release_old: true, src: 0, base_view: false, probe_line: 5, probe_col: 15,
             start: MirValue::Local(2, Type::Int(IntTy::I64)), end: MirValue::Int(4), line: 5, col: 9,
         }),
     ]);
