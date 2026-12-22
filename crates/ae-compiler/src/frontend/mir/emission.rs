@@ -241,7 +241,9 @@ pub(in crate::frontend) enum MirStmt {
     AssignStr { id: usize, text: Rc<str>, line: usize, col: usize, release_old: bool },
     Assert { value: AssertCond, line: usize, col: usize },
     PushScalar { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
+    PushStr { id: usize, text: Rc<str>, text_line: usize, text_col: usize, line: usize, col: usize },
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
+    BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     ResetTokens { cursor: usize, iteration: usize },
     AdvanceTokens { cursor: usize, element: usize, advanced: usize },
 }
@@ -358,18 +360,69 @@ fn extract_effect(
             }
             return Ok(None);
         }
+        // Every `BindPayload` has one `bind_payload` binding in order: the
+        // destination slot, the match subject, then (variant, index) pairs.
+        Statement::BindPayload(bid, subject, path, ty) => {
+            let mismatch = || format!("internal: inconsistent MIR bind_payload in block {block}");
+            let Some((_, MirRvalue::Intrinsic("bind_payload", args, _))) = effects.get(*next_effect) else {
+                return Err(mismatch());
+            };
+            if args.len() != 2 + 2 * path.len() {
+                return Err(mismatch());
+            }
+            let matches_slot = matches!(
+                &args[0],
+                MirOperand::Place(MirPlace::Local(id, place_ty)) if id == bid && place_ty == ty
+            );
+            let matches_subject = matches!(&args[1], MirOperand::Int(v) if *v == *subject as i64);
+            if !matches_slot || !matches_subject {
+                return Err(mismatch());
+            }
+            for (step, (variant, index)) in path.iter().enumerate() {
+                let pair = (&args[2 + step * 2], &args[3 + step * 2]);
+                let ok = matches!(pair.0, MirOperand::Int(v) if *v == *variant as i64)
+                    && matches!(pair.1, MirOperand::Int(v) if *v == *index as i64);
+                if !ok {
+                    return Err(mismatch());
+                }
+            }
+            MirStmt::BindPayload { id: *bid, subject: *subject, path: path.clone(), ty: *ty }
+        }
         // Every string/generic vector push and pop has one `push`/`pop`
         // binding in order. A scalar push emits from MIR; the string push and
         // non-scalar pushes keep the tree emitter and only consume the binding.
-        Statement::StrVecPush(..) => {
+        Statement::StrVecPush(id, value, line, col, borrowed) => {
             let Some((_, rvalue)) = effects.get(*next_effect) else {
                 return Err(format!("internal: inconsistent MIR push in block {block}"));
             };
-            if vector_intrinsic(rvalue, "push").is_none() {
+            let Some(args) = vector_intrinsic(rvalue, "push") else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            let [MirOperand::Place(MirPlace::Local(vid, _)), operand] = args else {
+                return Err(format!("internal: inconsistent MIR push in block {block}"));
+            };
+            if vid != id {
                 return Err(format!("internal: inconsistent MIR push in block {block}"));
             }
             *next_effect += 1;
-            return Ok(None);
+            // A string literal push copies the literal into an owned element
+            // (never a view); every other shape keeps the tree emitter.
+            let (Expr::StrLit(expected, text_line, text_col), MirOperand::Str(text, tline, tcol), false) =
+                (value, operand, borrowed)
+            else {
+                return Ok(None);
+            };
+            if text.as_ref() != expected.as_str() || tline != text_line || tcol != text_col {
+                return Ok(None);
+            }
+            return Ok(Some(MirStmt::PushStr {
+                id: *id,
+                text: Rc::clone(text),
+                text_line: *tline,
+                text_col: *tcol,
+                line: *line,
+                col: *col,
+            }));
         }
         Statement::GVecPush(id, _, elem_ty, line, col) => {
             let Some((_, rvalue)) = effects.get(*next_effect) else {
@@ -507,7 +560,7 @@ impl BlockEmission {
             .filter_map(|binding| match &binding.rvalue {
                 MirRvalue::Intrinsic(
                     "print_scalar" | "print_value" | "print" | "releases" | "reset_tokens"
-                    | "advance_tokens" | "assert",
+                    | "advance_tokens" | "assert" | "bind_payload",
                     ..,
                 ) => {
                     Some((&binding.target, &binding.rvalue))

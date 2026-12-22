@@ -687,7 +687,7 @@ fn collect_pattern_conditions(pattern: &CompiledPattern, place: &str, out: &mut 
 // view/borrow/copy read of the matched variant's payload slot. String
 // payloads bind as read-only views, vector payloads as read-only borrows,
 // and scalars as plain copies — nothing is ever moved out of a matched enum.
-fn emit_payload_binding(
+pub(in crate::frontend) fn emit_payload_binding(
     out: &mut String,
     bid: usize,
     subject: usize,
