@@ -356,6 +356,14 @@ released on overwrite). A generic push whose value is a computed scalar
 74,479. The 113 compiler unit tests pass and the 807-program MIR/tree parity
 run has zero mismatches.
 
+**Wave 35 (F4, B1).** A string-vector push of an owned string local
+(`push(sv, s)`) emits from the MIR `push` binding: lowering records the value
+variable position as the binding's probe span, and the emitter writes the
+moved-vector check, the moved-string probe, the `ae_string` snapshot, the push
+and `ae_str_forfeit(&v{src})`. StrVecPush fallbacks 1,603 -> 1,126; total
+fallback 74,479 -> 74,002 (byte-equal to the tree emitter). The 113 compiler
+unit tests pass and the 807-program MIR/tree parity run has zero mismatches.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

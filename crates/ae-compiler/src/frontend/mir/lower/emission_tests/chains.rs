@@ -65,8 +65,11 @@ fn string_literal_vector_push_emits_from_validated_mir_and_matches_tree_c() {
         (0, MirStmt::PushStr {
             id: 1, text: Rc::from("a"), text_line: 8, text_col: 9, line: 8, col: 5,
         }),
+        (1, MirStmt::PushStrMove {
+            id: 1, src: 3, probe_line: 10, probe_col: 9, line: 10, col: 5,
+        }),
     ]);
-    assert_eq!(block.statements.len(), 2);
+    assert_eq!(block.statements.len(), 1);
     let mut out = String::new();
     let mut mir_next = 4;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);

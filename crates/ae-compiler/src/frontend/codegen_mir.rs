@@ -333,6 +333,15 @@ fn emit_effect(
             out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
             out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
         }
+        MirStmt::PushStrMove { id, src, probe_line, probe_col, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = v{src};\n"));
+            out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
+            out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
+        }
         MirStmt::VecPop { id, elem_ty, line, col } => {
             out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
             let callee = if *elem_ty == Type::String { "ae_strvec_pop" } else { "ae_gvec_pop" };

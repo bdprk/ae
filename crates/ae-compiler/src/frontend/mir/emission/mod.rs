@@ -110,6 +110,9 @@ pub(in crate::frontend) enum MirStmt {
     Assert { value: AssertCond, line: usize, col: usize },
     PushScalar { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
     PushStr { id: usize, text: Rc<str>, text_line: usize, text_col: usize, line: usize, col: usize },
+    // `push(sv, s)` moving an owned string local: probe the source, snapshot
+    // it, push, then forfeit the source slot.
+    PushStrMove { id: usize, src: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
     VecPop { id: usize, elem_ty: Type, line: usize, col: usize },
     BindPayload { id: usize, subject: usize, path: Vec<(usize, usize)>, ty: Type },
     FieldStoreScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, value: MirValue },

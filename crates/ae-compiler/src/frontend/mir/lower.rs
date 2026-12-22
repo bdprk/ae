@@ -198,7 +198,7 @@ fn lower_statement(
             let (name, operands) = statement_intrinsic(other, bindings, lowering);
             let temp = lowering.fresh(Type::Int(IntTy::I64));
             bindings.push(MirBinding {
-                span: SourceSpan::default(),
+                span: spans::statement_source_span(other),
                 owner: 0,
                 target: temp,
                 rvalue: MirRvalue::Intrinsic(name, operands, Type::Int(IntTy::I64)),
