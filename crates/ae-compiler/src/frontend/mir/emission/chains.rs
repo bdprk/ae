@@ -153,12 +153,22 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             })
         }
         MirRvalue::Intrinsic("slice", args, ret) => {
-            let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, end_op] = args.as_slice() else {
+            let [MirOperand::Place(MirPlace::Local(src, base_ty)), start_op, end_op] = args.as_slice() else {
                 return None;
             };
-            if *ret != ty || ty != Type::String || span.line == 0 || span.base_line == 0 {
+            if *ret != ty || ty != Type::String || span.line == 0 {
                 return None;
             }
+            let base_view = match base_ty {
+                Type::String => {
+                    if span.base_line == 0 {
+                        return None;
+                    }
+                    false
+                }
+                Type::StrView => true,
+                _ => return None,
+            };
             let start = operand_scalar_value(start_op)?;
             let end = operand_scalar_value(end_op)?;
             if !matches!(mir_value_type(&start), Type::Int(_)) || !matches!(mir_value_type(&end), Type::Int(_)) {
@@ -166,6 +176,7 @@ pub(super) fn temp_step(ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Optio
             }
             Some(TempExpr::StringSlice {
                 src: *src,
+                base_view,
                 probe_line: span.base_line,
                 probe_col: span.base_col,
                 start,

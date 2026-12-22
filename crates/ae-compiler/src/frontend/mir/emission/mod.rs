@@ -45,6 +45,8 @@ pub(in crate::frontend) enum TempExpr {
     StringView { src: usize, probe_line: usize, probe_col: usize },
     StringSlice {
         src: usize,
+        // A `&string` base slices through its view with no moved probe.
+        base_view: bool,
         probe_line: usize,
         probe_col: usize,
         start: MirValue,
@@ -186,6 +188,7 @@ pub(in crate::frontend) enum MirStmt {
         declare: bool,
         release_old: bool,
         src: usize,
+        base_view: bool,
         probe_line: usize,
         probe_col: usize,
         start: MirValue,

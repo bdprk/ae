@@ -180,6 +180,9 @@ pub(super) fn call_arguments_text(
         };
         parts.push(text);
     }
+    // A Copy struct owns nothing, so moving it forfeits no slot; only an
+    // owned (non-Copy) value hands its storage to the callee.
+    forfeits.retain(|(_, ty)| crate::frontend::is_owned_type(*ty, ctx.structs, ctx.enums));
     (parts.join(", "), forfeits)
 }
 
@@ -253,8 +256,10 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    {family} t{temp} = ae_bytes(AE_VIEW(v{src}), {line}, {col});\n"));
             format!("t{temp}")
         }
-        TempExpr::StringSlice { src, probe_line, probe_col, start, end, line, col } => {
-            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+        TempExpr::StringSlice { src, base_view, probe_line, probe_col, start, end, line, col } => {
+            if !*base_view {
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            }
             let temp = *next;
             *next += 1;
             out.push_str(&format!(

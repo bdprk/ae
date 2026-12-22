@@ -340,8 +340,10 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
-        MirStmt::StringSlice { id, declare, release_old, src, probe_line, probe_col, start, end, line, col } => {
-            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+        MirStmt::StringSlice { id, declare, release_old, src, base_view, probe_line, probe_col, start, end, line, col } => {
+            if !*base_view {
+                out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            }
             let temp = *next;
             *next += 1;
             out.push_str(&format!(
