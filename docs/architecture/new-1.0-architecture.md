@@ -581,6 +581,13 @@ statement's own bindings. `Declare:Call` 14,152 -> 13,439; total fallback
 47,283 -> 46,530. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 60 (F4, B1).** An owned struct local moved into a nested call in a chain
+(where the MIR-only argument classifier runs, with no AST to carry a probe) now
+moves as a snapshot temporary plus a forfeit, matching the tree emitter (a struct
+has no runtime sentinel). `Declare:Call` 13,439 -> 13,369; total fallback
+46,530 -> 45,875. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
