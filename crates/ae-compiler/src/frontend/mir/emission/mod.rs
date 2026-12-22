@@ -13,6 +13,7 @@ type Slots = Vec<(usize, Type)>;
 mod chains;
 mod extract;
 mod readers;
+mod report;
 mod values;
 
 /// A scalar value carried by a `Declare`/`Assign` effect. Every variant is
@@ -63,6 +64,9 @@ pub(in crate::frontend) enum CallArg {
     Value(MirValue),
     Borrow { slot: usize, take_address: bool },
     FnPtr(usize),
+    // An owned string local moved into the call: probe the variable
+    // occurrence, snapshot it as the argument, forfeit it after the call.
+    MovedString { id: usize, probe_line: usize, probe_col: usize },
 }
 
 /// One string-concatenation operand: a literal, a borrowed string view
