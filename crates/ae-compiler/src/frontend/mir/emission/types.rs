@@ -74,6 +74,9 @@ pub(in crate::frontend) enum TempExpr {
     // `parse_int(s)`: an owned IntResult temporary. A literal operand is
     // materialised and released after the call.
     ParseInt { operand: StrReadOperand, ty: Type, line: usize, col: usize },
+    // A zero-argument system call returning i64 (`now_ms`, `now_s`): the tree
+    // emitter writes `int64_t t = <c_name>();`.
+    ZeroCall { c_name: &'static str, ty: Type },
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
