@@ -246,6 +246,9 @@ fn field_rvalue_type(rvalue: &MirRvalue) -> Option<Type> {
         MirRvalue::Aggregate(sid, _) => Some(Type::Struct(*sid)),
         MirRvalue::AdtAggregate(name, eid, _, _) => Some(Type::Enum(name, *eid)),
         MirRvalue::VecNew(_, vec_ty, _, _, _) => Some(*vec_ty),
+        // A computed scalar field: a negation, a zero-arg clock, or another
+        // scalar intrinsic the chain's `temp_step` already renders.
+        MirRvalue::Intrinsic("now_ms" | "now_s", _, ty) => Some(*ty),
         _ => None,
     }
 }

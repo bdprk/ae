@@ -668,6 +668,15 @@ emitter. `Declare:Call` 13,330 -> 12,498; total fallback 41,852 -> 40,990. The
 118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 70 (F4, B1).** A struct or enum literal whose fields include values an
+earlier step computed (a clock like `now_ms()`, a call result, an empty vector
+literal) now emits from validated MIR: the chain builds the field temporaries in
+source order, then the aggregate is the final effect. This also fixes the
+`own.len() > 1` path so aggregate literals with computed fields are reachable.
+`Declare:StructLit` 1,923 -> 1,465 and `Declare:EnumLit` 759 -> 629; total
+fallback 40,990 -> 40,478. The 118 compiler unit tests pass, the 807-program
+MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
