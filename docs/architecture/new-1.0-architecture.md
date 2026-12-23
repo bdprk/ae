@@ -756,6 +756,13 @@ emitter (moving it would alias the owner's bytes and double-free). `Declare:Stru
 the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
 is PASS.
 
+**Wave 79 (F4, B1).** A struct/enum literal field that is a string concatenation
+rvalue now emits from validated MIR: `aggregate_field` treats a string `+`
+concatenation as an owned computed field and renders it through `TempExpr::StrConcat`
+before the aggregate. `Declare:EnumLit` 562 -> 402; total fallback 26,088 ->
+25,712. The 118 compiler unit tests pass, the 807-program MIR/tree parity run has
+zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
