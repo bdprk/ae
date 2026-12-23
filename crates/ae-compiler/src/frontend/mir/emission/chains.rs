@@ -272,6 +272,18 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
         MirRvalue::Intrinsic("ends_with", args, ret) => {
             str_builtin(own, args, ret, ty, span, StrBuiltinKind::EndsWith)
         }
+        // `parse_int(s)`: an owned IntResult temporary; a literal operand
+        // materialises and is released after the call.
+        MirRvalue::Intrinsic("parse_int", args, ret) => {
+            if *ret != ty || !matches!(ty, Type::Enum(..)) || span.line == 0 {
+                return None;
+            }
+            let [operand] = args.as_slice() else {
+                return None;
+            };
+            let operand = str_read_operand(own, operand, span.base_line, span.base_col)?;
+            Some(TempExpr::ParseInt { operand, ty, line: span.line, col: span.col })
+        }
         MirRvalue::Intrinsic("neg", args, ret) => {
             let [operand] = args.as_slice() else {
                 return None;

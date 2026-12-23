@@ -34,6 +34,10 @@ pub(super) fn expr_source_span(expr: &Expr) -> SourceSpan {
             let (base_line, base_col) = variable(hay);
             SourceSpan { line: *line, col: *col, base_line, base_col }
         }
+        Expr::ParseInt(inner, _, line, col) => {
+            let (base_line, base_col) = variable(inner);
+            SourceSpan { line: *line, col: *col, base_line, base_col }
+        }
         Expr::Neg(_, line, col) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
         Expr::VecIndex(_, _, line, col, ..) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
         Expr::ScalarCast(_, _, _, line, col) => SourceSpan { line: *line, col: *col, base_line: 0, base_col: 0 },
