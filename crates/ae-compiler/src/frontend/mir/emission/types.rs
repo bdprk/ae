@@ -261,6 +261,9 @@ pub(in crate::frontend) enum MirStmt {
     // negation, ...): the expression materialises a temporary before the
     // snapshot store.
     FieldStoreExpr { id: usize, path: Vec<(String, Type)>, base_ty: Type, fty: Type, expr: TempExpr },
+    // A store of a computed owned string temporary (a slice, a call result)
+    // into a string field: snapshot, release the old field, assign.
+    FieldStoreStrTemp { id: usize, path: Vec<(String, Type)>, base_ty: Type, value: MirValue },
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg>, view_releases: Vec<usize> },

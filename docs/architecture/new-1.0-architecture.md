@@ -623,6 +623,14 @@ string local, a string field, a call result and a string literal. Total fallback
 118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 65 (F4, B1).** A store of a computed owned string temporary (a slice, a
+call result) into a string field emits from validated MIR through a
+`FieldStoreStrTemp` effect: snapshot the buffer, release the old field, assign —
+matching the tree emitter's `emit_expr(value, moving=true)` shape. `FieldStore`
+1,514 -> 794; total fallback 43,657 -> 42,937. The 118 compiler unit tests pass,
+the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
+is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
