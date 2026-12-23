@@ -71,6 +71,9 @@ pub(in crate::frontend) enum TempExpr {
     // An empty vector literal (`vec[]`): the tree emitter writes a fresh
     // family `_new` temporary before the aggregate that holds it.
     EmptyVec { ty: Type, elem_ty: Type, line: usize, col: usize },
+    // `parse_int(s)`: an owned IntResult temporary. A literal operand is
+    // materialised and released after the call.
+    ParseInt { operand: StrReadOperand, ty: Type, line: usize, col: usize },
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },

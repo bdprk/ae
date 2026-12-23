@@ -596,6 +596,14 @@ drop function, or an `ae_strvec_new`) before the aggregate that holds it.
 compiler unit tests pass, the 807-program MIR/tree parity run has zero mismatches
 and `arch_lint --check` is PASS.
 
+**Wave 62 (F4, B1).** `parse_int(s)` emits from validated MIR through a
+`ParseInt` step: the owned `IntResult` temporary is rendered by `ae_parse_int`,
+reusing the shared read-only string-operand renderer (a literal materialises an
+`ae_string` temporary and is released after the call, a view/field borrows its
+lvalue, an owned local is probed). Total fallback 45,151 -> 44,902. The 118
+compiler unit tests pass, the 807-program MIR/tree parity run has zero mismatches
+and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

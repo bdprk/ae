@@ -198,6 +198,37 @@ pub(super) fn call_arguments_text(
     (parts.join(", "), forfeits)
 }
 
+// Render one read-only string operand of a builtin: a literal materialises an
+// `ae_string` temporary (returned as the release target), a borrowed view or
+// field uses its lvalue, and an owned local is probed first.
+fn render_str_read_operand(
+    operand: &StrReadOperand,
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+) -> (String, Option<String>) {
+    match operand {
+        StrReadOperand::Lit(text, l, c) => {
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {l}, {c});\n"));
+            (format!("t{t}"), Some(format!("t{t}")))
+        }
+        StrReadOperand::View(slot) => (format!("v{slot}"), None),
+        StrReadOperand::Owned { id, probe_line, probe_col } => {
+            out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            (format!("v{id}"), None)
+        }
+        StrReadOperand::TempView(id) => (
+            temps.get(id).cloned().expect("a field-view alias must precede the builtin"),
+            None,
+        ),
+        StrReadOperand::FieldView { root, base_ty, path } => {
+            (field_read_member(*root, path, *base_ty), None)
+        }
+    }
+}
+
 // Emit one temporary computation and return its C spelling. `Copy` aliases an
 // existing value and writes no statement; every other expression writes a C
 // temporary and returns its name.
@@ -296,6 +327,16 @@ pub(super) fn emit_temp_expr(
             ));
             format!("t{temp}")
         }
+        TempExpr::ParseInt { operand, ty, line, col } => {
+            let (text, owned) = render_str_read_operand(operand, out, next, temps);
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = ae_parse_int(AE_VIEW({text}), {line}, {col});\n", ty.c_temp(ctx)));
+            if let Some(owned) = owned {
+                out.push_str(&format!("    ae_str_release(&{owned});\n"));
+            }
+            format!("t{temp}")
+        }
         TempExpr::EmptyVec { ty, elem_ty, line, col } => {
             let t = *next;
             *next += 1;
@@ -334,32 +375,8 @@ pub(super) fn emit_temp_expr(
         // owned literal operand. `find` drops the needle before the haystack;
         // the boolean builtins and `split` drop the haystack first.
         TempExpr::StrBuiltin { kind, ty, hay, needle, line, col } => {
-            let mut render = |operand: &StrReadOperand,
-                              out: &mut String,
-                              next: &mut usize| -> (String, Option<String>) {
-                match operand {
-                    StrReadOperand::Lit(text, l, c) => {
-                        let t = *next;
-                        *next += 1;
-                        out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {l}, {c});\n"));
-                        (format!("t{t}"), Some(format!("t{t}")))
-                    }
-                    StrReadOperand::View(slot) => (format!("v{slot}"), None),
-                    StrReadOperand::Owned { id, probe_line, probe_col } => {
-                        out.push_str(&format!("    if (!v{id}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
-                        (format!("v{id}"), None)
-                    }
-                    StrReadOperand::TempView(id) => (
-                        temps.get(id).cloned().expect("a field-view alias must precede the builtin"),
-                        None,
-                    ),
-                    StrReadOperand::FieldView { root, base_ty, path } => {
-                        (field_read_member(*root, path, *base_ty), None)
-                    }
-                }
-            };
-            let (hay_text, hay_owned) = render(hay, out, next);
-            let (needle_text, needle_owned) = render(needle, out, next);
+            let (hay_text, hay_owned) = render_str_read_operand(hay, out, next, temps);
+            let (needle_text, needle_owned) = render_str_read_operand(needle, out, next, temps);
             let temp = *next;
             *next += 1;
             let call = match kind {
