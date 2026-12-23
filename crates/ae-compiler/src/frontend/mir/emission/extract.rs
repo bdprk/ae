@@ -114,6 +114,7 @@ fn extract_effect(
             if target != id {
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
+            if let Some(effect) = super::calls::unit_call_effect(own, spans, expr, *ty, block)? { return Ok(Some(effect)); }
             if own.len() > 1 {
                 if let Some(effect) = super::str_ops::concat_reading(own, spans, *id, *ty, declare, release_old, block, expr)? {
                     return Ok(Some(effect));
@@ -140,12 +141,7 @@ fn extract_effect(
                 let Some(value) = scalar_local_value(*ty, rvalue) else {
                     return Err(format!("internal: inconsistent MIR scalar binding in block {block}"));
                 };
-                let effect = if declare {
-                    MirStmt::Declare { id: *id, ty: *ty, value }
-                } else {
-                    MirStmt::Assign { id: *id, value }
-                };
-                return Ok(Some(effect));
+                return Ok(Some(if declare { MirStmt::Declare { id: *id, ty: *ty, value } } else { MirStmt::Assign { id: *id, value } }));
             }
             if field_read_binding(&place, rvalue) {
                 let MirRvalue::Use(MirOperand::Place(field_place)) = rvalue else {

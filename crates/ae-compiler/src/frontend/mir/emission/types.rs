@@ -279,6 +279,9 @@ pub(in crate::frontend) enum MirStmt {
     FieldRead { id: usize, declare: bool, ty: Type, root: usize, base_ty: Type, path: Vec<(String, Type)> },
     Binary { id: usize, declare: bool, ty: Type, lhs: MirValue, op: Kind, rhs: MirValue, line: usize, col: usize },
     Call { id: usize, declare: bool, ty: Type, callee: CallCallee, args: Vec<CallArg>, view_releases: Vec<usize> },
+    // A call whose result is discarded (a unit-returning call written as a
+    // statement): the tree emitter writes a bare `callee(args);`.
+    CallUnit { callee: CallCallee, args: Vec<CallArg>, view_releases: Vec<usize> },
     StructLit { id: usize, declare: bool, release_old: bool, ty: Type, sid: usize, fields: Vec<FieldValue> },
     StrConcat {
         id: usize,

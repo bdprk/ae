@@ -697,6 +697,15 @@ sub-shape. `Declare:Call` 12,498 -> 6,594; total fallback 39,987 -> 32,646. The
 118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
 mismatches and `arch_lint --check` is PASS.
 
+**Wave 73 (F4, B1).** A unit-returning call written as a statement (its result
+discarded) emits from validated MIR through a `CallUnit` effect: the operand
+step temporaries run first, then a bare `callee(args);`, then the call's
+view-temp releases and forfeits — matching the tree emitter. The statement-level
+call helper lives in a new `mir/emission/calls.rs`. This was the largest
+remaining `Declare:Call` sub-shape. `Declare:Call` 6,594 -> 2,015; total fallback
+32,646 -> 28,053. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
