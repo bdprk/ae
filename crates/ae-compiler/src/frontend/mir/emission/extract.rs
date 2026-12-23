@@ -116,6 +116,7 @@ fn extract_effect(
             }
             if let Some(effect) = super::calls::unit_call_effect(own, spans, expr, *ty, block)? { return Ok(Some(effect)); }
             if own.len() > 1 {
+                if matches!(expr, Expr::VecIndexOf(..)) && let Some(e) = super::calls::field_index_effect(own, spans, *id, *ty, declare, block)? { return Ok(Some(e)); }
                 if let Some(effect) = super::str_ops::concat_reading(own, spans, *id, *ty, declare, release_old, block, expr)? {
                     return Ok(Some(effect));
                 }

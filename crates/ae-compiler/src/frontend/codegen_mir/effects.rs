@@ -514,6 +514,30 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
+        MirStmt::FieldIndexRead { id, declare, ty, root, base_ty, path, elem_ty, index, index_field, line, col } => {
+            let member = field_read_member(*root, path, *base_ty);
+            out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let idx_text = if let Some((ir, ib, ipath)) = index_field {
+                let t = *next;
+                *next += 1;
+                out.push_str(&format!("    int64_t t{t} = {};\n", field_read_member(*ir, ipath, *ib)));
+                format!("t{t}")
+            } else {
+                mir_value_text(index, temps)
+            };
+            let text = if *elem_ty == Type::String {
+                format!("AE_VIEW((*ae_strvec_get_const(&({member}), {idx_text}, {line}, {col})))")
+            } else {
+                let c_elem = c_output::c_type_field(*elem_ty, ctx);
+                let storage = if c_elem.trim_end().ends_with('*') { format!("{c_elem} const *") } else { format!("const {c_elem} *") };
+                format!("(*(({storage})ae_gvec_at(&({member}), {idx_text}, {line}, {col})))")
+            };
+            if *declare {
+                out.push_str(&format!("    {}v{id} = {text};\n", ty.c_temp(ctx)));
+            } else {
+                out.push_str(&format!("    v{id} = {text};\n"));
+            }
+        }
         MirStmt::StringSliceLen { id, declare, release_old, src, slice_probe_line, slice_probe_col, len_probe_line, len_probe_col, start, len_line, len_col, slice_line, slice_col } => {
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {slice_probe_line}, {slice_probe_col});\n"));
             out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {len_probe_line}, {len_probe_col});\n"));
