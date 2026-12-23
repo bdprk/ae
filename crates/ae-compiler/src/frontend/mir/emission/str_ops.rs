@@ -1,7 +1,9 @@
 //! String-operand helpers for the chain emitter: call view-release tracking and
 //! the two-operand string builtin (`find`/`split`/`contains`/...) reader.
 use super::*;
-use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
+use super::super::{Kind, MirOperand, MirPlace, MirRvalue, SourceSpan};
+use super::chains::{steps_prefix, RESERVED_CONCAT_RESULT};
+use super::values::str_concat_operand;
 use super::values::field_place_chain;
 
 // Which owned temporaries a call borrows as `&string` views and must release
@@ -144,6 +146,145 @@ pub(super) fn str_read_operand(
                 // borrow its buffer and release it after the consumer.
                 _ => Some(StrReadOperand::TempOwned(*id)),
             }
+        }
+        _ => None,
+    }
+}
+
+// Classify one concatenation operand with the AST available: the AST supplies
+// the probe position of an owned string local (which MIR alone does not carry),
+// while a computed temporary falls back to the MIR-only classifier.
+fn concat_operand_ast(
+    ast: Option<&crate::frontend::Expr>,
+    operand: &MirOperand,
+    own: &[(&MirPlace, &MirRvalue)],
+) -> Option<StrOperand> {
+    if let Some(ast) = ast
+        && let Some(op) = str_concat_operand(ast, operand)
+    {
+        return Some(op);
+    }
+    chain_str_operand(own, operand)
+}
+
+// `let x = a + b` / `x = a + b` where `a`/`b` may include an owned string local
+// (whose probe position only the AST knows) and a computed temporary produced by
+// an earlier step. Emits the same `StrConcat` effect as the single-binding path.
+pub(super) fn concat_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    block: usize,
+    expr: &crate::frontend::Expr,
+) -> Result<Option<MirStmt>, String> {
+    if ty != Type::String {
+        return Ok(None);
+    }
+    let Some((MirPlace::Local(dest, dest_ty), last)) = own.last() else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty {
+        return Ok(None);
+    }
+    let MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) = last else {
+        return Ok(None);
+    };
+    if *result_ty != Type::String {
+        return Ok(None);
+    }
+    let crate::frontend::Expr::Binary(lhs_expr, Kind::Plus, rhs_expr, _, _, _) = expr else {
+        return Ok(None);
+    };
+    let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+        return Ok(None);
+    };
+    let (Some(lhs), Some(rhs)) = (
+        concat_operand_ast(Some(lhs_expr), lhs_op, own),
+        concat_operand_ast(Some(rhs_expr), rhs_op, own),
+    ) else {
+        return Ok(None);
+    };
+    if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
+        return Ok(None);
+    }
+    // The tree emitter evaluates operands left-to-right. A computed operand
+    // (call/slice) was pre-evaluated into an earlier step, so it must come
+    // before any owned-local snapshot: keep `owned_local + computed` on the
+    // tree emitter (its inline snapshot precedes the computed operand).
+    if matches!(lhs, StrOperand::Owned { .. }) && matches!(rhs, StrOperand::TempOwned(_)) {
+        return Ok(None);
+    }
+    let owned = matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_));
+    let result_id = if owned {
+        steps.insert(0, MirStmt::ReserveTemp { temp: RESERVED_CONCAT_RESULT });
+        Some(RESERVED_CONCAT_RESULT)
+    } else {
+        None
+    };
+    steps.push(MirStmt::StrConcat {
+        id,
+        declare,
+        release_old,
+        lhs,
+        rhs,
+        result_id,
+        line: *line,
+        col: *col,
+    });
+    Ok(Some(MirStmt::Seq(steps)))
+}
+
+
+// A concatenation operand from MIR alone: a literal, a borrowed view local, a
+// string field place, or the alias of a field-view step. An owned string local
+// needs the AST variable position for its moved probe, so that shape keeps the
+// tree emitter.
+pub(super) fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOperand) -> Option<StrOperand> {
+    match operand {
+        MirOperand::Str(text, _, _) => Some(StrOperand::Lit(Rc::clone(text))),
+        MirOperand::Place(MirPlace::Local(slot, Type::StrView)) => Some(StrOperand::View(*slot)),
+        // A temporary an earlier chain step produced. Only a field-view alias
+        // reproduces the tree emitter's shape: it writes no C statement, so the
+        // concatenation copies the member lvalue in place. An owned temporary
+        // (a call result) is consumed by `ae_str_cat`, but the tree emitter
+        // numbers the result temporary *before* its operands while a chain
+        // numbers its steps in order, so that shape keeps the tree emitter.
+        MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
+            // Follow `t = u` String copy aliases the lowering inserts: the C
+            // temporary name is shared, so classification keys on the ultimate
+            // defining rvalue.
+            let mut cur = *id;
+            let defining = loop {
+                let rvalue = own.iter().find_map(|(target, rvalue)| {
+                    matches!(target, MirPlace::Temp(alias, Type::String) if *alias == cur).then_some(*rvalue)
+                })?;
+                match rvalue {
+                    MirRvalue::Use(MirOperand::Place(MirPlace::Temp(inner, Type::String))) => cur = *inner,
+                    other => break other,
+                }
+            };
+            match defining {
+                // A field-view alias writes no C statement; the concatenation
+                // copies the member lvalue in place.
+                MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
+                    Some(StrOperand::TempView(cur))
+                }
+                // An owned temporary (a call result or a slice) is consumed by
+                // `ae_str_cat` as-is; its C number is reserved ahead of it.
+                MirRvalue::Call(..) | MirRvalue::FnCall(..) => Some(StrOperand::TempOwned(cur)),
+                MirRvalue::Intrinsic("slice", ..) => Some(StrOperand::TempOwned(cur)),
+                _ => None,
+            }
+        }
+        MirOperand::Place(place @ MirPlace::Field(..)) => {
+            let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
+            if leaf_ty != Type::String {
+                return None;
+            }
+            Some(StrOperand::FieldView { root, base_ty, path })
         }
         _ => None,
     }

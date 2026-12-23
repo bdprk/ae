@@ -677,6 +677,17 @@ source order, then the aggregate is the final effect. This also fixes the
 fallback 40,990 -> 40,478. The 118 compiler unit tests pass, the 807-program
 MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 71 (F4, B1).** A string concatenation assignment whose operands include
+an owned string local (a probe position only the AST carries) and an earlier
+computed temporary now emits from validated MIR through a `concat_reading`
+reader: it classifies each operand with a combined AST + MIR classifier and only
+converts when the tree emitter's left-to-right evaluation order is preserved (a
+computed operand must not follow an owned-local snapshot). The string-operand
+helpers moved into `str_ops.rs` to keep `chains.rs` within budget. `Declare:Binary`
+3,266 -> 2,777; total fallback 40,478 -> 39,987. The 118 compiler unit tests pass,
+the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
+is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
