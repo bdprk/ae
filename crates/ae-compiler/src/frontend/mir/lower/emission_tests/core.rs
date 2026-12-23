@@ -121,14 +121,17 @@ fn print_block() -> MirBlock {
 fn literal_print_preserves_escapes_and_prevents_cleanup_deferral() {
     let mut block = print_block();
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(_))]));
+    // The string-variable print now emits from MIR too, so every statement is
+    // consumed; the escaped text print is now the fourth effect.
+    assert!(block.statements.is_empty());
     assert!(plan.deferred.is_empty());
     assert_eq!(plan.effects, vec![
         (0, MirStmt::PrintText(Rc::from(""))),
-        (1, MirStmt::Releases(vec![(3, Type::String)])),
-        (1, MirStmt::PrintText(Rc::from(r#"100%\"ok\"\n"#))),
+        (0, MirStmt::PrintStr { operand: StrReadOperand::Owned { id: 9, probe_line: 1, probe_col: 1 } }),
+        (0, MirStmt::Releases(vec![(3, Type::String)])),
+        (0, MirStmt::PrintText(Rc::from(r#"100%\"ok\"\n"#))),
     ]);
-    let MirStmt::PrintText(text) = &plan.effects[2].1 else { unreachable!() };
+    let MirStmt::PrintText(text) = &plan.effects[3].1 else { unreachable!() };
     let mut out = String::new();
     crate::frontend::codegen::emit_print_text(text, &mut out);
     assert_eq!(out, "    ae_print_cstr(\"100%\\\"ok\\\"\\n\");\n");
@@ -180,11 +183,12 @@ fn scalar_prints_match_tree_c_across_fallback_and_cleanup() {
     let plan = BlockEmission::prepare(&mut block).unwrap();
     assert_eq!(plan.effects, vec![
         (0, MirStmt::PrintInt(-42)),
-        (1, MirStmt::PrintBool(false)),
-        (1, MirStmt::Releases(vec![])),
-        (1, MirStmt::PrintChar('🙂')),
+        (0, MirStmt::PrintStr { operand: StrReadOperand::Owned { id: 9, probe_line: 1, probe_col: 1 } }),
+        (0, MirStmt::PrintBool(false)),
+        (0, MirStmt::Releases(vec![])),
+        (0, MirStmt::PrintChar('🙂')),
     ]);
-    assert!(matches!(block.statements.as_slice(), [Statement::Print(Printed::Expr(Expr::Variable(..)))]));
+    assert!(block.statements.is_empty());
     let mut out = String::new();
     let mut mir_next = 7;
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
@@ -608,8 +612,10 @@ fn string_print_consumes_its_effect_and_keeps_the_tree_statement() {
         Statement::Print(Printed::Expr(Expr::Number(7))),
     ], &mut lowering);
     let plan = BlockEmission::prepare(&mut block).unwrap();
-    assert_eq!(block.statements.len(), 1);
-    assert!(matches!(block.statements[0], Statement::Print(Printed::Expr(Expr::Variable(1, Type::String, ..)))));
-    assert_eq!(plan.effects, vec![(1, MirStmt::PrintInt(7))]);
+    assert!(block.statements.is_empty());
+    assert_eq!(plan.effects, vec![
+        (0, MirStmt::PrintStr { operand: StrReadOperand::Owned { id: 1, probe_line: 3, probe_col: 11 } }),
+        (0, MirStmt::PrintInt(7)),
+    ]);
 }
 

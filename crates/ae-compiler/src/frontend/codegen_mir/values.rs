@@ -201,7 +201,7 @@ pub(super) fn call_arguments_text(
 // Render one read-only string operand of a builtin: a literal materialises an
 // `ae_string` temporary (returned as the release target), a borrowed view or
 // field uses its lvalue, and an owned local is probed first.
-fn render_str_read_operand(
+pub(super) fn render_str_read_operand(
     operand: &StrReadOperand,
     out: &mut String,
     next: &mut usize,
@@ -225,6 +225,10 @@ fn render_str_read_operand(
         ),
         StrReadOperand::FieldView { root, base_ty, path } => {
             (field_read_member(*root, path, *base_ty), None)
+        }
+        StrReadOperand::TempOwned(id) => {
+            let buffer = temps.get(id).cloned().expect("an owned temporary must precede the consumer");
+            (buffer.clone(), Some(buffer))
         }
     }
 }

@@ -115,7 +115,9 @@ pub(super) fn str_read_operand(
                 MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
                     Some(StrReadOperand::TempView(*id))
                 }
-                _ => None,
+                // An owned temporary (a concatenation, a call result, a slice):
+                // borrow its buffer and release it after the consumer.
+                _ => Some(StrReadOperand::TempOwned(*id)),
             }
         }
         _ => None,
