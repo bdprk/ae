@@ -171,8 +171,11 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
                         _ => Some(TempExpr::StringViewOwned { src: *id }),
                     }
                 }
-                // A string literal view materialises its own buffer; the
-                // release-after-call shape stays on the tree emitter for now.
+                // A string literal view materialises its own `ae_string`
+                // buffer; the enclosing call releases it after (`view_releases`).
+                MirOperand::Str(text, line, col) => {
+                    Some(TempExpr::StringViewLit { text: Rc::clone(text), line: *line, col: *col })
+                }
                 _ => None,
             }
         }

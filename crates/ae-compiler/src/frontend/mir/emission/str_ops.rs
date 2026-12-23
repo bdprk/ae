@@ -25,6 +25,12 @@ pub(super) fn call_view_releases(own: &[(&MirPlace, &MirRvalue)], operands: &[Mi
         let MirRvalue::Intrinsic("string_view", view_args, _) = view_rvalue else {
             continue;
         };
+        // A view of a string literal materialises its own buffer inside the
+        // view step; the release target is the view temporary itself.
+        if matches!(view_args.as_slice(), [MirOperand::Str(..)]) {
+            releases.push(*view_id);
+            continue;
+        }
         let [MirOperand::Place(MirPlace::Temp(src, Type::String))] = view_args.as_slice() else {
             continue;
         };

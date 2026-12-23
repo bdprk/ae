@@ -68,6 +68,9 @@ pub(in crate::frontend) enum TempExpr {
     // A `&string` view of an owned temporary (a call result, a slice): the
     // call borrows it and releases it after the call (`view_releases`).
     StringViewOwned { src: usize },
+    // A `&string` view of a string literal: materialise an `ae_string` buffer
+    // and borrow it; the enclosing call releases it after (`view_releases`).
+    StringViewLit { text: Rc<str>, line: usize, col: usize },
     // An empty vector literal (`vec[]`): the tree emitter writes a fresh
     // family `_new` temporary before the aggregate that holds it.
     EmptyVec { ty: Type, elem_ty: Type, line: usize, col: usize },

@@ -267,7 +267,8 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
             for src in view_releases {
                 let buffer = temps.get(src).cloned().expect("an owned view temporary must be emitted before its release");
-                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+                let name = buffer.strip_prefix("AE_VIEW(").and_then(|s| s.strip_suffix(')')).unwrap_or(&buffer);
+                out.push_str(&format!("    ae_str_release(&{name});\n"));
             }
             codegen::null_moves(out, &forfeits, ctx);
             format!("t{temp}")
@@ -394,6 +395,14 @@ pub(super) fn emit_temp_expr(
         TempExpr::StringViewOwned { src } => {
             let buffer = temps.get(src).cloned().expect("an owned temporary must precede the view");
             format!("AE_VIEW({buffer})")
+        }
+        // A view of a string literal: materialise its `ae_string` buffer and
+        // borrow it; the enclosing call releases it after.
+        TempExpr::StringViewLit { text, line, col } => {
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {line}, {col});\n"));
+            format!("AE_VIEW(t{t})")
         }
         // The two-operand string builtins: render the borrow/literal operands
         // in source order, call the tree emitter's helper, then release an
