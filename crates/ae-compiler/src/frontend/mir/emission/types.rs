@@ -334,6 +334,23 @@ pub(in crate::frontend) enum MirStmt {
         line: usize,
         col: usize,
     },
+    // `slice(s, start, len(s))` over an owned string local: the tree emitter
+    // probes the slice base, then the len base, computes the length, then slices.
+    StringSliceLen {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        src: usize,
+        slice_probe_line: usize,
+        slice_probe_col: usize,
+        len_probe_line: usize,
+        len_probe_col: usize,
+        start: MirValue,
+        len_line: usize,
+        len_col: usize,
+        slice_line: usize,
+        slice_col: usize,
+    },
     // A temporary computation feeding the statement's final effect.
     Step { temp: usize, ty: Type, expr: TempExpr },
     // Reserves the next C temporary number under a MIR temp id without

@@ -482,6 +482,24 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
+        MirStmt::StringSliceLen { id, declare, release_old, src, slice_probe_line, slice_probe_col, len_probe_line, len_probe_col, start, len_line, len_col, slice_line, slice_col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {slice_probe_line}, {slice_probe_col});\n"));
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {len_probe_line}, {len_probe_col});\n"));
+            let len_temp = *next;
+            *next += 1;
+            out.push_str(&format!("    int64_t t{len_temp} = ae_str_len(AE_VIEW(v{src}), {len_line}, {len_col});\n"));
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{temp} = ae_str_slice(AE_VIEW(v{src}), {}, t{len_temp}, {slice_line}, {slice_col});\n", mir_value_text(start, temps)));
+            if *release_old {
+                out.push_str(&format!("    ae_str_release(&v{id});\n"));
+            }
+            if *declare {
+                out.push_str(&format!("    ae_string v{id} = t{temp};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = t{temp};\n"));
+            }
+        }
         MirStmt::StringSlice { id, declare, release_old, src, base_view, probe_line, probe_col, start, end, line, col } => {
             if !*base_view {
                 out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));

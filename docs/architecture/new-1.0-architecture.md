@@ -706,6 +706,16 @@ remaining `Declare:Call` sub-shape. `Declare:Call` 6,594 -> 2,015; total fallbac
 32,646 -> 28,053. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 74 (F4, B1).** `slice(s, 0, len(s))` over an owned string local emits
+from validated MIR through a `StringSliceLen` effect: the tree emitter probes
+the slice base, then the len base, computes `ae_str_len`, then slices — a probe
+order the generic chain cannot reproduce (the length is pre-read into a temp
+before the slice). The dedicated reader matches the four-binding shape (len, a
+length copy, the slice, and the destination). `Declare:Slice` 1,488 -> 1,176;
+total fallback 28,053 -> 27,633. The 118 compiler unit tests pass, the
+807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
+PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
