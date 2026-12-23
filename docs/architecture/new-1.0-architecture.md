@@ -747,6 +747,15 @@ nested concat has no AST-carrying probe position). `Declare:Call` 2,015 -> 1,995
 total fallback 26,685 -> 26,542. The 118 compiler unit tests pass, the 807-program
 MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 78 (F4, B1).** A struct/enum literal field that is an owned temporary an
+earlier step produced (e.g. a slice result) now moves into the aggregate from
+validated MIR: `aggregate_fields_with_own` resolves such a `Temp(String)` field
+and moves it, while a field that aliases a borrowed string stays on the tree
+emitter (moving it would alias the owner's bytes and double-free). `Declare:StructLit`
+1,447 -> 1,075; total fallback 26,542 -> 26,088. The 118 compiler unit tests pass,
+the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
+is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
