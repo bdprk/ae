@@ -255,6 +255,14 @@ pub(in crate::frontend) enum MirStmt {
     // is snapshotted then forfeited), matching the tree emitter's
     // `emit_expr(value, moving)` + snapshot + gvec_push.
     PushGvecGuard { id: usize, line: usize, col: usize },
+    // `push(obj.field, value)` into a struct's vector field: guard on the
+    // field's data, then the family push. Scalar values snapshot a temp;
+    // string literals materialise; an owned string local is snapshotted and
+    // forfeited; a borrowed view is copied.
+    PushFieldScalar { id: usize, path: Vec<(String, Type)>, base_ty: Type, elem_ty: Type, value: MirValue, line: usize, col: usize },
+    PushFieldStr { id: usize, path: Vec<(String, Type)>, base_ty: Type, text: Rc<str>, text_line: usize, text_col: usize, line: usize, col: usize },
+    PushFieldStrMove { id: usize, path: Vec<(String, Type)>, base_ty: Type, src: usize, probe_line: usize, probe_col: usize, line: usize, col: usize },
+    PushFieldStrView { id: usize, path: Vec<(String, Type)>, base_ty: Type, src: usize, line: usize, col: usize },
     PushGvecOwned { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
     // A fully-computed owned string temporary pushed into a string vector:
     // the tree emitter hands the temporary straight to `ae_strvec_push`.

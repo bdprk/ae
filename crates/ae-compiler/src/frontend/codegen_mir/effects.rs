@@ -108,6 +108,38 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
             out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
         }
+        MirStmt::PushFieldScalar { id, path, base_ty, elem_ty, value, line, col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let c_elem = c_output::c_type_field(*elem_ty, ctx);
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    {c_elem} t{t} = {};\n", mir_value_text(value, temps)));
+            out.push_str(&format!("    ae_gvec_push(&({member}), &t{t}, {line}, {col});\n"));
+        }
+        MirStmt::PushFieldStr { id, path, base_ty, text, text_line, text_col, line, col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = ae_str_from(\"{text}\", {text_line}, {text_col});\n"));
+            out.push_str(&format!("    ae_strvec_push(&({member}), t{t}, {line}, {col});\n"));
+        }
+        MirStmt::PushFieldStrMove { id, path, base_ty, src, probe_line, probe_col, line, col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let t = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{t} = v{src};\n"));
+            out.push_str(&format!("    ae_strvec_push(&({member}), t{t}, {line}, {col});\n"));
+            out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
+        }
+        MirStmt::PushFieldStrView { id, path, base_ty, src, line, col } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            out.push_str(&format!("    if (!({member}).data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            out.push_str(&format!("    ae_strvec_push(&({member}), ae_str_copy_view(AE_VIEW(v{src}), {line}, {col}), {line}, {col});\n"));
+        }
         MirStmt::PushGvecGuard { id, line, col } => {
             out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
         }

@@ -716,6 +716,16 @@ total fallback 28,053 -> 27,633. The 118 compiler unit tests pass, the
 807-program MIR/tree parity run has zero mismatches and `arch_lint --check` is
 PASS.
 
+**Wave 75 (F4, B1).** `push(obj.field, value)` into a struct's vector field emits
+from validated MIR for the clean value shapes the tree emitter renders directly:
+a scalar value into a scalar element (`PushFieldScalar`), a string literal
+(`PushFieldStr`), an owned string local move (`PushFieldStrMove`, probe + snapshot
++ forfeit), and a borrowed `&string` view (`PushFieldStrView`, `ae_str_copy_view`).
+A computed value arrives as a preceding chain step this reader does not run, so
+it stays on the tree emitter. `VecPushField` 1,634 -> 1,126; total fallback
+27,633 -> 27,447. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

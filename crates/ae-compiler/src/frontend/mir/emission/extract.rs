@@ -696,6 +696,7 @@ fn extract_effect(
                 advanced: *advanced,
             }))
         }
+        Statement::VecPushField(id, _field, _base_ty, value, elem_ty, str_view, line, col) => super::calls::vec_push_field_effect(own, spans, *id, *elem_ty, *str_view, value, *line, *col, block),
         _ => Ok(None),
     }
 }
