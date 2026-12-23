@@ -661,6 +661,13 @@ its result temporary reserved ahead of the operand steps. Total fallback
 42,139 -> 41,852. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 69 (F4, B1).** An `atomic` handle passed by value to a call emits from
+validated MIR directly (`ae_fn(v{id})`): the handle is copy-semantics and shares
+the same cell, so no forfeit or snapshot temporary is needed, matching the tree
+emitter. `Declare:Call` 13,330 -> 12,498; total fallback 41,852 -> 40,990. The
+118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

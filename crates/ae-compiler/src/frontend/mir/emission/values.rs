@@ -269,6 +269,11 @@ pub(super) fn call_arg(operand: &MirOperand) -> Option<CallArg> {
         {
             Some(CallArg::Value(MirValue::Local(*id, *ty)))
         }
+        // An `atomic` handle is copy-semantics: the callee shares the same cell
+        // and no forfeit is needed, so pass the local by value directly.
+        MirOperand::Place(MirPlace::Local(id, Type::Atomic)) => {
+            Some(CallArg::Value(MirValue::Local(*id, Type::Atomic)))
+        }
         // An owned struct local moved into the call (a nested call in a chain
         // has no AST to carry the probe): a struct has no runtime sentinel, so
         // the move is a snapshot temporary plus a forfeit.
