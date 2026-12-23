@@ -644,7 +644,7 @@ pub(super) fn chain_effect(
             if ty != Type::Struct(*sid) {
                 return Err(format!("internal: inconsistent MIR struct literal in block {block}"));
             }
-            let Some(fields) = aggregate_fields(fields) else {
+            let Some(fields) = super::values::aggregate_fields_with_own(own, fields) else {
                 return Ok(None);
             };
             MirStmt::StructLit { id, declare, release_old, ty, sid: *sid, fields }
@@ -653,7 +653,7 @@ pub(super) fn chain_effect(
             if !matches!(ty, Type::Enum(_, e) if e == *eid) {
                 return Err(format!("internal: inconsistent MIR enum literal in block {block}"));
             }
-            let Some(fields) = aggregate_fields(fields) else {
+            let Some(fields) = super::values::aggregate_fields_with_own(own, fields) else {
                 return Ok(None);
             };
             MirStmt::EnumLit { id, declare, release_old, ty, eid: *eid, vidx: *vidx, fields }

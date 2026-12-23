@@ -253,6 +253,31 @@ fn field_rvalue_type(rvalue: &MirRvalue) -> Option<Type> {
     }
 }
 
+// Like `aggregate_fields`, but resolving a field that is an owned *temporary*
+// an earlier step produced (e.g. a slice result) by moving it into the
+// aggregate. A field that aliases a borrowed string (a field read) stays on the
+// tree emitter (moving it would alias owner bytes and double-free).
+pub(super) fn aggregate_fields_with_own(
+    own: &[(&MirPlace, &MirRvalue)],
+    fields: &[MirRvalue],
+) -> Option<Vec<FieldValue>> {
+    fields
+        .iter()
+        .map(|rvalue| {
+            if let MirRvalue::Use(MirOperand::Place(MirPlace::Temp(id, Type::String))) = rvalue {
+                let defining = own.iter().find_map(|(t, r)| {
+                    matches!(t, MirPlace::Temp(a, Type::String) if *a == *id).then_some(*r)
+                })?;
+                if matches!(defining, MirRvalue::Use(MirOperand::Place(MirPlace::Field(..)))) {
+                    return None;
+                }
+                return Some(FieldValue::Value(MirValue::Temp(*id, Type::String)));
+            }
+            aggregate_field(rvalue)
+        })
+        .collect()
+}
+
 pub(super) fn aggregate_fields(fields: &[MirRvalue]) -> Option<Vec<FieldValue>> {
     fields.iter().map(aggregate_field).collect()
 }
