@@ -227,7 +227,14 @@ pub(super) fn aggregate_field(rvalue: &MirRvalue) -> Option<FieldValue> {
     // order before the aggregate. A borrowed string (a field or local read)
     // and a negation (which needs the field's own span) keep the tree emitter.
     let ty = field_rvalue_type(rvalue)?;
-    let owned = matches!(rvalue, MirRvalue::Call(..) | MirRvalue::FnCall(..));
+    // A computed owned string: a call result or a string concatenation. Both
+    // materialise an owned temporary the tree emitter writes before the
+    // aggregate.
+    let owned = matches!(
+        rvalue,
+        MirRvalue::Call(..) | MirRvalue::FnCall(..)
+            | MirRvalue::Binary(_, Kind::Plus, _, Type::String, ..)
+    );
     let field_read = matches!(rvalue, MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))));
     if (!owned && ty == Type::String) || (field_read && !scalar_copy_type(ty)) {
         return None;
