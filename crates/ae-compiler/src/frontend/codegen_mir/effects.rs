@@ -2,7 +2,7 @@
 //! steps registered.
 use super::*;
 use super::values::*;
-use super::super::mir::{AssertCond, MirStmt, StrOperand, VecElem};
+use super::super::mir::{AssertCond, MirStmt, MirValue, StrOperand, VecElem};
 use super::super::{codegen, c_output, Type, IntTy, FloatTy};
 use std::collections::HashMap;
 
@@ -107,6 +107,34 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    ae_string t{t} = v{src};\n"));
             out.push_str(&format!("    ae_strvec_push(&v{id}, t{t}, {line}, {col});\n"));
             out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
+        }
+        MirStmt::PushGvecGuard { id, line, col } => {
+            out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+        }
+        MirStmt::PushGvecOwned { id, elem_ty, value, line, col } => {
+            let c_elem = c_output::c_type_field(*elem_ty, ctx);
+            match value {
+                MirValue::Local(src, _) => {
+                    let snapshot = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {c_elem} t{snapshot} = v{src};\n"));
+                    let moved = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {c_elem} t{moved} = t{snapshot};\n"));
+                    out.push_str(&format!("    ae_gvec_push(&v{id}, &t{moved}, {line}, {col});\n"));
+                    if crate::frontend::is_owned_type(*elem_ty, ctx.structs, ctx.enums) {
+                        codegen::null_moves(out, &[(*src, *elem_ty)], ctx);
+                    }
+                }
+                MirValue::Temp(_, _) => {
+                    let text = mir_value_text(value, temps);
+                    let snapshot = *next;
+                    *next += 1;
+                    out.push_str(&format!("    {c_elem} t{snapshot} = {text};\n"));
+                    out.push_str(&format!("    ae_gvec_push(&v{id}, &t{snapshot}, {line}, {col});\n"));
+                }
+                _ => unreachable!("PushGvecOwned only covers struct temporaries and locals"),
+            }
         }
         MirStmt::PushStrGuard { id, line, col } => {
             out.push_str(&format!("    if (!v{id}.data) ae_fail(\"use of moved vector\", {line}, {col});\n"));
