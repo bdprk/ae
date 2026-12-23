@@ -652,6 +652,15 @@ prefixes `!`, restoring byte-identical output. `Print:StrEq` cleared and `Assert
 the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
 is PASS.
 
+**Wave 68 (F4, B1).** A string concatenation whose operand is an owned
+temporary now classifies correctly: `chain_str_operand` follows the `t = u`
+String copy aliases the lowering inserts (the C temporary name is shared) and
+keys the operand on the ultimate defining rvalue, so a slice whose result was
+copied through an alias is consumed by `ae_str_cat` as an owned temporary with
+its result temporary reserved ahead of the operand steps. Total fallback
+42,139 -> 41,852. The 118 compiler unit tests pass, the 807-program MIR/tree
+parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
