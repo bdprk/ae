@@ -390,6 +390,19 @@ fn extract_effect(
                         probe_col: span.base_col,
                     }
                 }
+                // A computed owned string temporary into a string field: the
+                // step chain produced its buffer; snapshot it and release the
+                // old field before assigning.
+                MirRvalue::Use(MirOperand::Place(MirPlace::Temp(src, Type::String)))
+                    if *fty == Type::String =>
+                {
+                    MirStmt::FieldStoreStrTemp {
+                        id: *id,
+                        path: path.clone(),
+                        base_ty: *base_ty,
+                        value: MirValue::Temp(*src, Type::String),
+                    }
+                }
                 other if scalar_copy_type(*fty) => {
                     let span = spans.last().copied().unwrap_or_default();
                     let Some(expr) = temp_step(own, *fty, other, span) else {

@@ -150,6 +150,15 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    ae_str_release(&{member});\n"));
             out.push_str(&format!("    {member} = t{snapshot};\n"));
         }
+        MirStmt::FieldStoreStrTemp { id, path, base_ty, value } => {
+            let member = codegen::field_member(*id, path, *base_ty);
+            let text = mir_value_text(value, temps);
+            let snapshot = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{snapshot} = {text};\n"));
+            out.push_str(&format!("    ae_str_release(&{member});\n"));
+            out.push_str(&format!("    {member} = t{snapshot};\n"));
+        }
         MirStmt::FieldStoreExpr { id, path, base_ty, fty, expr } => {
             let member = codegen::field_member(*id, path, *base_ty);
             let value = emit_temp_expr(expr, out, next, ctx, temps);
