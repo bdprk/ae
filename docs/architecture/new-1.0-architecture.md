@@ -604,6 +604,14 @@ lvalue, an owned local is probed). Total fallback 45,151 -> 44,902. The 118
 compiler unit tests pass, the 807-program MIR/tree parity run has zero mismatches
 and `arch_lint --check` is PASS.
 
+**Wave 63 (F4, B1).** The zero-argument system clocks `now_ms()`/`now_s()`
+emit from validated MIR through a `ZeroCall` step (`int64_t t = ae_now_ms();`).
+The string-operand helpers (call view-release tracking and the two-operand
+builtin reader) moved to a new `mir/emission/str_ops.rs`, keeping `chains.rs`
+within the file-size budget. Total fallback 44,902 -> 44,412. The 118 compiler
+unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

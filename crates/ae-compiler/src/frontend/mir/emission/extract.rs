@@ -194,7 +194,7 @@ fn extract_effect(
                     };
                     args.push(value);
                 }
-                let view_releases = super::chains::call_view_releases(own, call_args);
+                let view_releases = super::str_ops::call_view_releases(own, call_args);
                 return Ok(Some(MirStmt::Call {
                     id: *id,
                     declare,

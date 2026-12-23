@@ -327,6 +327,12 @@ pub(super) fn emit_temp_expr(
             ));
             format!("t{temp}")
         }
+        TempExpr::ZeroCall { c_name, ty } => {
+            let temp = *next;
+            *next += 1;
+            out.push_str(&format!("    {}t{temp} = {c_name}();\n", ty.c_temp(ctx)));
+            format!("t{temp}")
+        }
         TempExpr::ParseInt { operand, ty, line, col } => {
             let (text, owned) = render_str_read_operand(operand, out, next, temps);
             let temp = *next;

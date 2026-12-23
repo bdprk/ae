@@ -11,6 +11,7 @@ mod chains;
 mod extract;
 mod readers;
 mod report;
+mod str_ops;
 mod values;
 
 mod types;
