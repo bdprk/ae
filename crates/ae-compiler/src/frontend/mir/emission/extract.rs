@@ -115,6 +115,9 @@ fn extract_effect(
                 return Err(format!("internal: inconsistent MIR binding in block {block}"));
             }
             if own.len() > 1 {
+                if let Some(effect) = super::str_ops::concat_reading(own, spans, *id, *ty, declare, release_old, block, expr)? {
+                    return Ok(Some(effect));
+                }
                 if let Some(effect) = negate_reading(own, spans, *id, *ty, declare, block)? {
                     return Ok(Some(effect));
                 }

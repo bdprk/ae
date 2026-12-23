@@ -3,14 +3,14 @@
 //! effect over computed temporaries.
 use super::*;
 use super::values::*;
-use super::str_ops::{call_view_releases, str_builtin, str_eq_builtin, str_read_operand};
+use super::str_ops::{call_view_releases, chain_str_operand, concat_reading, str_builtin, str_eq_builtin, str_read_operand};
 use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::IntTy;
 
 // A sentinel temp id under which a concatenation's result C name is reserved
 // when an owned operand is produced by an earlier step. `usize::MAX` cannot
 // collide with a real MIR temp id (those are small counters).
-const RESERVED_CONCAT_RESULT: usize = usize::MAX;
+pub(super) const RESERVED_CONCAT_RESULT: usize = usize::MAX;
 
 // Convert every binding into a `Step` in source order; `None` when any
 // binding is not a scalar computation the chain emitter owns.
@@ -626,54 +626,3 @@ pub(super) fn chain_effect(
 }
 
 
-// A concatenation operand from MIR alone: a literal, a borrowed view local, a
-// string field place, or the alias of a field-view step. An owned string local
-// needs the AST variable position for its moved probe, so that shape keeps the
-// tree emitter.
-fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOperand) -> Option<StrOperand> {
-    match operand {
-        MirOperand::Str(text, _, _) => Some(StrOperand::Lit(Rc::clone(text))),
-        MirOperand::Place(MirPlace::Local(slot, Type::StrView)) => Some(StrOperand::View(*slot)),
-        // A temporary an earlier chain step produced. Only a field-view alias
-        // reproduces the tree emitter's shape: it writes no C statement, so the
-        // concatenation copies the member lvalue in place. An owned temporary
-        // (a call result) is consumed by `ae_str_cat`, but the tree emitter
-        // numbers the result temporary *before* its operands while a chain
-        // numbers its steps in order, so that shape keeps the tree emitter.
-        MirOperand::Place(MirPlace::Temp(id, Type::String)) => {
-            // Follow `t = u` String copy aliases the lowering inserts: the C
-            // temporary name is shared, so classification keys on the ultimate
-            // defining rvalue.
-            let mut cur = *id;
-            let defining = loop {
-                let rvalue = own.iter().find_map(|(target, rvalue)| {
-                    matches!(target, MirPlace::Temp(alias, Type::String) if *alias == cur).then_some(*rvalue)
-                })?;
-                match rvalue {
-                    MirRvalue::Use(MirOperand::Place(MirPlace::Temp(inner, Type::String))) => cur = *inner,
-                    other => break other,
-                }
-            };
-            match defining {
-                // A field-view alias writes no C statement; the concatenation
-                // copies the member lvalue in place.
-                MirRvalue::Use(MirOperand::Place(MirPlace::Field(..))) => {
-                    Some(StrOperand::TempView(cur))
-                }
-                // An owned temporary (a call result or a slice) is consumed by
-                // `ae_str_cat` as-is; its C number is reserved ahead of it.
-                MirRvalue::Call(..) | MirRvalue::FnCall(..) => Some(StrOperand::TempOwned(cur)),
-                MirRvalue::Intrinsic("slice", ..) => Some(StrOperand::TempOwned(cur)),
-                _ => None,
-            }
-        }
-        MirOperand::Place(place @ MirPlace::Field(..)) => {
-            let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
-            if leaf_ty != Type::String {
-                return None;
-            }
-            Some(StrOperand::FieldView { root, base_ty, path })
-        }
-        _ => None,
-    }
-}
