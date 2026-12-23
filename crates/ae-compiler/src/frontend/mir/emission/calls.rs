@@ -118,3 +118,69 @@ pub(super) fn vec_push_field_effect(
     }
     Ok(Some(MirStmt::PushFieldScalar { id: root, path, base_ty, elem_ty, value, line, col }))
 }
+
+// `obj.field[i]`: a vector-element read through a struct's vector field. Handles
+// the index being a scalar value (local/literal) or a field read (materialised
+// first), matching the tree emitter's `ae_gvec_at(&(member), idx, ...)`.
+pub(super) fn field_index_effect(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    // An owned `String` destination needs a copy the tree emitter expresses as
+    // an owned shape; keep that on the tree. Scalar and `&string` view reads
+    // (the element borrowed) are handled here.
+    if ty == Type::String {
+        return Ok(None);
+    }
+    let Some((MirPlace::Local(dest, dest_ty), last)) = own.last() else { return Ok(None); };
+    if *dest != id || *dest_ty != ty {
+        return Ok(None);
+    }
+    let MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_, _))) = last else { return Ok(None); };
+    let idx_pos = own.len() - 2;
+    let Some((MirPlace::Temp(_, _), MirRvalue::Intrinsic("index_of", index_args, _))) = own.get(idx_pos) else {
+        return Ok(None);
+    };
+    let [MirOperand::Place(MirPlace::Temp(base_id, _)), index_op] = index_args.as_slice() else {
+        return Ok(None);
+    };
+    // Base field read is the first binding and must produce `base_id`.
+    let Some((MirPlace::Temp(base_bind, _), MirRvalue::Use(MirOperand::Place(base_fp @ MirPlace::Field(..))))) = own.first() else {
+        return Ok(None);
+    };
+    if base_bind != base_id {
+        return Ok(None);
+    }
+    let Some((root, base_ty, path, leaf)) = field_place_chain(base_fp) else { return Ok(None); };
+    if !matches!(leaf, Type::Vector(_)) { return Ok(None); }
+    // A string element reads as a `&string` view; every other element reads as
+    // its own scalar/owned type.
+    let elem_ty = if ty == Type::StrView { Type::String } else { ty };
+    let span = spans.get(idx_pos).copied().unwrap_or_default();
+    if span.line == 0 {
+        return Ok(None);
+    }
+    let (index, index_field) = match index_op {
+        MirOperand::Place(MirPlace::Temp(idx_id, _)) if own.len() >= 4 => {
+            let Some((MirPlace::Temp(iidx, _), MirRvalue::Use(MirOperand::Place(ifp @ MirPlace::Field(..))))) = own.get(1) else {
+                return Ok(None);
+            };
+            if iidx != idx_id {
+                return Ok(None);
+            }
+            let Some((ir, ib, ipath, _)) = field_place_chain(ifp) else { return Ok(None); };
+            (MirValue::Int(0), Some((ir, ib, ipath)))
+        }
+        other => match operand_scalar_value(other) {
+            Some(v) => (v, None),
+            None => return Ok(None),
+        },
+    };
+    Ok(Some(MirStmt::FieldIndexRead {
+        id, declare, ty, root, base_ty, path, elem_ty, index, index_field, line: span.line, col: span.col,
+    }))
+}

@@ -726,6 +726,16 @@ it stays on the tree emitter. `VecPushField` 1,634 -> 1,126; total fallback
 27,633 -> 27,447. The 118 compiler unit tests pass, the 807-program MIR/tree
 parity run has zero mismatches and `arch_lint --check` is PASS.
 
+**Wave 76 (F4, B1).** `obj.field[i]` (a vector-element read through a struct's
+vector field) emits from validated MIR through a `FieldIndexRead` effect: it
+guards the field's data, optionally materialises a field-index read into a temp,
+then reads through `ae_gvec_at(&(member), idx, ...)` (a string element becomes an
+`AE_VIEW`). Handles a scalar or field-read index. An owned `String` destination
+needs a copy the tree emitter expresses differently, so it stays on the tree.
+`Declare:VecIndexOf` 973 -> 872; total fallback 27,447 -> 26,685. The 118 compiler
+unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -344,6 +344,23 @@ pub(in crate::frontend) enum MirStmt {
     },
     // `slice(s, start, len(s))` over an owned string local: the tree emitter
     // probes the slice base, then the len base, computes the length, then slices.
+    // `obj.field[i]`: read an element of a struct's vector field. The tree
+    // emitter guards the field's data, optionally materialises a field-index
+    // read, then `ae_gvec_at(&(member), idx, line, col)`. A string element is a
+    // view.
+    FieldIndexRead {
+        id: usize,
+        declare: bool,
+        ty: Type,
+        root: usize,
+        base_ty: Type,
+        path: Vec<(String, Type)>,
+        elem_ty: Type,
+        index: MirValue,
+        index_field: Option<(usize, Type, Vec<(String, Type)>)>,
+        line: usize,
+        col: usize,
+    },
     StringSliceLen {
         id: usize,
         declare: bool,
