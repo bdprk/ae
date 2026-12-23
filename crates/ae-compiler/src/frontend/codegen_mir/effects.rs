@@ -236,6 +236,17 @@ pub(super) fn emit_effect(
                 out.push_str(&format!("    v{id} = t{temp};\n"));
             }
         }
+        MirStmt::CallUnit { callee, args, view_releases } => {
+            let name = mir_call_name(callee, ctx);
+            let (arguments, forfeits) = call_arguments_text(args, out, next, temps, ctx);
+            out.push_str(&format!("    {name}({arguments});\n"));
+            for src in view_releases {
+                let buffer = temps.get(src).cloned().expect("an owned view temporary must be emitted before its release");
+                let name = buffer.strip_prefix("AE_VIEW(").and_then(|s| s.strip_suffix(')')).unwrap_or(&buffer);
+                out.push_str(&format!("    ae_str_release(&{name});\n"));
+            }
+            codegen::null_moves(out, &forfeits, ctx);
+        }
         MirStmt::StrConcat { id, declare, release_old, lhs, rhs, result_id, line, col } => {
             // The result temporary is allocated before the operands, matching
             // the tree emitter's numbering. When an owned operand required a
