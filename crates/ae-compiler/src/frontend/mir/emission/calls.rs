@@ -1,6 +1,6 @@
 //! Statement-level call helpers.
 use super::*;
-use super::values::{call_arg, call_arg_with_ast};
+use super::values::{call_arg, call_arg_with_ast, field_place_chain, operand_scalar_value, scalar_copy_type, mir_value_type};
 use super::super::{Expr, MirOperand, MirPlace, MirRvalue, SourceSpan};
 use super::chains::steps_prefix;
 
@@ -49,4 +49,72 @@ pub(super) fn unit_call_effect(
     } else { Vec::new() };
     steps.push(MirStmt::CallUnit { callee, args, view_releases });
     Ok(Some(if steps.len() == 1 { steps.pop().unwrap() } else { MirStmt::Seq(steps) }))
+}
+
+// `push(obj.field, value)` into a struct's vector field. Handles the clean
+// value shapes the tree emitter renders directly: a scalar value for a scalar
+// element, a string literal, an owned string local move, or a borrowed
+// `&string` view. Every other value shape keeps the tree emitter.
+pub(super) fn vec_push_field_effect(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    stmt_id: usize,
+    elem_ty: Type,
+    str_view: bool,
+    value_expr: &Expr,
+    line: usize,
+    col: usize,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    // Only the single-binding shape is handled: a computed value arrives as a
+    // preceding chain step this reader does not run, so keep it on the tree.
+    if own.len() > 1 {
+        return Ok(None);
+    }
+    let Some((_, MirRvalue::Intrinsic("push_field", args, _))) = own.last() else {
+        return Ok(None);
+    };
+    let [MirOperand::Place(field_place @ MirPlace::Field(..)), value] = args.as_slice() else {
+        return Ok(None);
+    };
+    let Some((root, base_ty, path, _leaf)) = field_place_chain(field_place) else {
+        return Ok(None);
+    };
+    if root != stmt_id {
+        return Ok(None);
+    }
+    if elem_ty == Type::String {
+        match (value_expr, value) {
+            (Expr::StrLit(expected, tl, tc), MirOperand::Str(text, l, c))
+                if expected == text.as_ref() && *tl == *l && *tc == *c && !str_view =>
+            {
+                return Ok(Some(MirStmt::PushFieldStr {
+                    id: root, path, base_ty, text: Rc::clone(text), text_line: *l, text_col: *c, line, col,
+                }));
+            }
+            (Expr::Variable(slot, Type::String, pl, pc), MirOperand::Place(MirPlace::Local(src, Type::String)))
+                if slot == src && !str_view =>
+            {
+                return Ok(Some(MirStmt::PushFieldStrMove {
+                    id: root, path, base_ty, src: *src, probe_line: *pl, probe_col: *pc, line, col,
+                }));
+            }
+            (Expr::Variable(slot, Type::StrView, ..), MirOperand::Place(MirPlace::Local(src, Type::StrView)))
+                if slot == src =>
+            {
+                return Ok(Some(MirStmt::PushFieldStrView { id: root, path, base_ty, src: *src, line, col }));
+            }
+            _ => return Ok(None),
+        }
+    }
+    if !scalar_copy_type(elem_ty) {
+        return Ok(None);
+    }
+    let Some(value) = operand_scalar_value(value) else {
+        return Ok(None);
+    };
+    if mir_value_type(&value) != elem_ty {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::PushFieldScalar { id: root, path, base_ty, elem_ty, value, line, col }))
 }
