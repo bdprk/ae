@@ -631,6 +631,16 @@ matching the tree emitter's `emit_expr(value, moving=true)` shape. `FieldStore`
 the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
 is PASS.
 
+**Wave 66 (F4, B1).** A generic-vector `push` of an owned struct element (a
+call result, or an owned local that is snapshotted then forfeited) emits from
+validated MIR through `PushGvecGuard` + `PushGvecOwned` steps: the moved-vector
+guard precedes the value, then the element temporary is pushed with
+`ae_gvec_push`, and an owned local is forfeited, matching the tree emitter's
+`emit_expr(value, moving)` shape. `GVecPush` dropped off the top fallback list
+(765 -> ~300); total fallback 42,937 -> 42,484. The 118 compiler unit tests
+pass, the 807-program MIR/tree parity run has zero mismatches and
+`arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -548,7 +548,21 @@ fn extract_effect(
                 Vec::new()
             };
             if !scalar_copy_type(*elem_ty) {
-                return Ok(None);
+                // An owned struct element: a call-result temporary or an owned
+                // local move. Anything else stays on the tree emitter.
+                let value = match value {
+                    MirOperand::Place(MirPlace::Temp(t, t_ty)) if *t_ty == *elem_ty => {
+                        MirValue::Temp(*t, *t_ty)
+                    }
+                    MirOperand::Place(MirPlace::Local(t, t_ty)) if *t_ty == *elem_ty => {
+                        MirValue::Local(*t, *t_ty)
+                    }
+                    _ => return Ok(None),
+                };
+                let mut seq = vec![MirStmt::PushGvecGuard { id: *id, line: *line, col: *col }];
+                seq.extend(steps);
+                seq.push(MirStmt::PushGvecOwned { id: *id, elem_ty: *elem_ty, value, line: *line, col: *col });
+                return Ok(Some(MirStmt::Seq(seq)));
             }
             let Some(value) = operand_scalar_value(value) else {
                 return Ok(None);

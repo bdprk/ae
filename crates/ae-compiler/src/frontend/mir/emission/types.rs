@@ -244,6 +244,11 @@ pub(in crate::frontend) enum MirStmt {
     // The moved-vector guard a string-vector push emits before it evaluates
     // its value (the tree emitter writes the guard first, then the value).
     PushStrGuard { id: usize, line: usize, col: usize },
+    // A push of an owned struct element (a call result, or an owned local that
+    // is snapshotted then forfeited), matching the tree emitter's
+    // `emit_expr(value, moving)` + snapshot + gvec_push.
+    PushGvecGuard { id: usize, line: usize, col: usize },
+    PushGvecOwned { id: usize, elem_ty: Type, value: MirValue, line: usize, col: usize },
     // A fully-computed owned string temporary pushed into a string vector:
     // the tree emitter hands the temporary straight to `ae_strvec_push`.
     PushStrTemp { id: usize, value: MirValue, line: usize, col: usize },
