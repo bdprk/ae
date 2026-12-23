@@ -598,6 +598,27 @@ pub(super) fn chain_effect(
             };
             MirStmt::Call { id, declare, ty, callee, args, view_releases }
         }
+        // A struct/enum literal whose fields include values an earlier step
+        // computed (a clock, a call result): the aggregate is the final effect
+        // over those temporaries.
+        MirRvalue::Aggregate(sid, fields) => {
+            if ty != Type::Struct(*sid) {
+                return Err(format!("internal: inconsistent MIR struct literal in block {block}"));
+            }
+            let Some(fields) = aggregate_fields(fields) else {
+                return Ok(None);
+            };
+            MirStmt::StructLit { id, declare, release_old, ty, sid: *sid, fields }
+        }
+        MirRvalue::AdtAggregate(_, eid, vidx, fields) => {
+            if !matches!(ty, Type::Enum(_, e) if e == *eid) {
+                return Err(format!("internal: inconsistent MIR enum literal in block {block}"));
+            }
+            let Some(fields) = aggregate_fields(fields) else {
+                return Ok(None);
+            };
+            MirStmt::EnumLit { id, declare, release_old, ty, eid: *eid, vidx: *vidx, fields }
+        }
         _ => return Ok(None),
     };
     steps.push(final_effect);
