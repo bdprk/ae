@@ -168,6 +168,9 @@ pub(in crate::frontend) enum StrReadOperand {
     TempView(usize),
     // A direct string field place: the owner's member lvalue.
     FieldView { root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    // An owned temporary an earlier step produced (a concatenation, a call
+    // result, a slice): the buffer is released after the consumer.
+    TempOwned(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,6 +228,9 @@ pub(in crate::frontend) enum MirStmt {
     PrintChar(char),
     PrintText(Rc<str>),
     PrintScalar { ty: Type, value: MirValue },
+    // A string/string-view print: ae_strview t = AE_VIEW(<view>); ae_print_view(t),
+    // releasing an owned literal or temporary buffer afterwards.
+    PrintStr { operand: StrReadOperand },
     Declare { id: usize, ty: Type, value: MirValue },
     Assign { id: usize, value: MirValue },
     DeclareStr { id: usize, text: Rc<str>, line: usize, col: usize },

@@ -612,6 +612,17 @@ within the file-size budget. Total fallback 44,902 -> 44,412. The 118 compiler
 unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 64 (F4, B1).** `print(x)` of a string or string-view value emits from
+validated MIR through a `PrintStr` effect: the operand uses the shared
+read-only string-operand renderer (owned local probed at the variable
+occurrence, field/view borrowed, literal or owned temporary materialised and
+released after `ae_print_view`), matching the tree emitter's
+`ae_strview t = AE_VIEW(...); ae_print_view(t)`. This covers printing an owned
+string local, a string field, a call result and a string literal. Total fallback
+44,412 -> 43,657 (`Declare:Binary` 3,741 -> 3,553, print fallbacks cleared). The
+118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

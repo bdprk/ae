@@ -36,6 +36,16 @@ pub(super) fn emit_effect(
         MirStmt::PrintBool(b) => out.push_str(&format!("    ae_print_bool({b});\n")),
         MirStmt::PrintChar(c) => out.push_str(&format!("    ae_print_char(UINT32_C({}));\n", *c as u32)),
         MirStmt::PrintText(text) => codegen::emit_print_text(text, out),
+        MirStmt::PrintStr { operand } => {
+            let (text, owned) = render_str_read_operand(operand, out, next, temps);
+            let pv = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_strview t{pv} = AE_VIEW({text});\n"));
+            out.push_str(&format!("    ae_print_view(t{pv});\n"));
+            if let Some(buffer) = owned {
+                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+            }
+        }
         MirStmt::PrintScalar { ty, value } => {
             let text = mir_value_text(value, temps);
             let call = match ty {

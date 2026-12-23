@@ -1,5 +1,6 @@
 //! Per-statement effect extraction and the fallback report.
 use super::*;
+use super::str_ops::str_read_operand;
 use super::chains::*;
 use super::readers::*;
 use super::report::report_fallback;
@@ -51,7 +52,7 @@ fn extract_effect(
         // over its operand. A scalar literal or scalar local with no
         // preceding temporaries emits the print from MIR; everything else
         // keeps the tree emitter.
-        Statement::Print(Printed::Expr(_)) => {
+        Statement::Print(Printed::Expr(print_expr)) => {
             let Some((MirPlace::Temp(_, target), MirRvalue::Intrinsic("print_value", args, ty)))
                 = own.last() else {
                 return Err(format!("internal: inconsistent MIR print_value in block {block}"));
@@ -61,6 +62,26 @@ fn extract_effect(
             };
             if target != ty {
                 return Err(format!("internal: inconsistent MIR print_value in block {block}"));
+            }
+            // A string/string-view print: the operand borrows (or materialises)
+            // a view and the tree emitter releases an owned buffer afterwards.
+            if *ty == Type::String || *ty == Type::StrView {
+                let (probe_line, probe_col) = match print_expr {
+                    Expr::Variable(_, _, line, col) => (*line, *col),
+                    _ => (0, 0),
+                };
+                let operand = str_read_operand(own, operand, probe_line, probe_col);
+                let Some(operand) = operand else {
+                    return Ok(None);
+                };
+                if own.len() > 1 {
+                    let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
+                        return Ok(None);
+                    };
+                    steps.push(MirStmt::PrintStr { operand });
+                    return Ok(Some(MirStmt::Seq(steps)));
+                }
+                return Ok(Some(MirStmt::PrintStr { operand }));
             }
             if own.len() > 1 {
                 let Some(value) = operand_scalar_value(operand) else {
