@@ -111,6 +111,10 @@ pub(in crate::frontend) enum TempExpr {
     // `slice(alias, start, end)` where the base is a string a step aliased (a
     // field view): slice the alias inline with no moved probe.
     StringSliceAlias { src: usize, start: MirValue, end: MirValue, line: usize, col: usize },
+    // A string concatenation as a value-producing step (a concatenation fed to
+    // a view, an aggregate field, etc.). The result temporary is reserved before
+    // the operand snapshots, matching the tree emitter.
+    StrConcat { lhs: StrOperand, rhs: StrOperand, line: usize, col: usize },
 }
 
 /// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an

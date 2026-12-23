@@ -12,7 +12,7 @@ pub(super) fn unit_call_effect(
     spans: &[SourceSpan],
     expr: &Expr,
     ty: Type,
-    block: usize,
+    _block: usize,
 ) -> Result<Option<MirStmt>, String> {
     let Some((MirPlace::Local(_, dest_ty), rvalue)) = own.last() else {
         return Ok(None);
@@ -57,7 +57,7 @@ pub(super) fn unit_call_effect(
 // `&string` view. Every other value shape keeps the tree emitter.
 pub(super) fn vec_push_field_effect(
     own: &[(&MirPlace, &MirRvalue)],
-    spans: &[SourceSpan],
+    _spans: &[SourceSpan],
     stmt_id: usize,
     elem_ty: Type,
     str_view: bool,

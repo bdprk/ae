@@ -2,7 +2,7 @@
 //! steps registered.
 use super::*;
 use super::values::*;
-use super::super::mir::{AssertCond, MirStmt, MirValue, StrOperand, VecElem};
+use super::super::mir::{AssertCond, MirStmt, MirValue, VecElem};
 use super::super::{codegen, c_output, Type, IntTy, FloatTy};
 use std::collections::HashMap;
 
@@ -280,83 +280,11 @@ pub(super) fn emit_effect(
             codegen::null_moves(out, &forfeits, ctx);
         }
         MirStmt::StrConcat { id, declare, release_old, lhs, rhs, result_id, line, col } => {
-            // The result temporary is allocated before the operands, matching
-            // the tree emitter's numbering. When an owned operand required a
-            // `ReserveTemp` step, its name is already in `temps`.
-            let result = match result_id {
-                Some(rid) => temps
-                    .get(rid)
-                    .cloned()
-                    .expect("a reserved concatenation result must precede the concatenation"),
-                None => {
-                    let id = *next;
-                    *next += 1;
-                    format!("t{id}")
-                }
-            };
-            let mut owned_moved: Vec<usize> = Vec::new();
-            let mut operand_text = |operand: &StrOperand,
-                                   out: &mut String,
-                                   next: &mut usize,
-                                   temps: &HashMap<usize, String>|
-             -> String {
-                match operand {
-                    StrOperand::Lit(text) => format!("\"{text}\""),
-                    StrOperand::View(slot) => {
-                        format!("ae_str_copy_view(AE_VIEW(v{slot}), {line}, {col})")
-                    }
-                    // A string field is borrowed: copy the owner's bytes into
-                    // the concatenation instead of moving them.
-                    StrOperand::FieldView { root, base_ty, path } => {
-                        let member = field_read_member(*root, path, *base_ty);
-                        format!("ae_str_copy_view(AE_VIEW({member}), {line}, {col})")
-                    }
-                    // An operand read from an earlier chain step that aliased a
-                    // borrowed string (a field view): copy the alias inline.
-                    StrOperand::TempView(id) => {
-                        let alias = temps
-                            .get(id)
-                            .cloned()
-                            .expect("a field-view alias step must be emitted before the concatenation");
-                        format!("ae_str_copy_view(AE_VIEW({alias}), {line}, {col})")
-                    }
-                    // An owned temporary (a call result or a slice) is consumed
-                    // by `ae_str_cat` as-is, like the tree emitter.
-                    StrOperand::TempOwned(id) => temps
-                        .get(id)
-                        .cloned()
-                        .expect("an owned operand step must be emitted before the concatenation"),
-                    StrOperand::Owned { id: slot, probe_line, probe_col } => {
-                        out.push_str(&format!(
-                            "    if (!v{slot}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"
-                        ));
-                        let temp = *next;
-                        *next += 1;
-                        out.push_str(&format!("    ae_string t{temp} = v{slot};\n"));
-                        owned_moved.push(*slot);
-                        format!("t{temp}")
-                    }
-                }
-            };
-            let cat = match (lhs, rhs) {
-                (StrOperand::Lit(left), right) => {
-                    let right_text = operand_text(right, out, next, temps);
-                    format!("ae_str_cat_lit_left(\"{left}\", {right_text}, {line}, {col})")
-                }
-                (left, StrOperand::Lit(right)) => {
-                    let left_text = operand_text(left, out, next, temps);
-                    format!("ae_str_cat_lit_right({left_text}, \"{right}\", {line}, {col})")
-                }
-                (left, right) => {
-                    let left_text = operand_text(left, out, next, temps);
-                    let right_text = operand_text(right, out, next, temps);
-                    format!("ae_str_cat({left_text}, {right_text}, {line}, {col})")
-                }
-            };
-            out.push_str(&format!("    ae_string {result} = {cat};\n"));
-            for slot in owned_moved {
-                out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
-            }
+            let result = render_str_concat(
+                lhs, rhs,
+                result_id.map(|rid| temps.get(&rid).cloned().expect("a reserved concatenation result must precede the concatenation")),
+                out, next, temps, *line, *col,
+            );
             if !declare && *release_old {
                 codegen::release_var(out, *id, Type::String, ctx);
             }

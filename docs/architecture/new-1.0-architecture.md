@@ -736,6 +736,17 @@ needs a copy the tree emitter expresses differently, so it stays on the tree.
 unit tests pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 77 (F4, B1).** A string concatenation as a value-producing step emits
+from validated MIR through a new `TempExpr::StrConcat`: the result temporary is
+reserved before the operand snapshots, matching the tree emitter. The
+concatenation renderer was factored into a shared `render_str_concat` used by
+both the statement-level `StrConcat` effect and the new step. This unlockes a
+`&string` view of a concatenation whose operands are literals/borrowed views/
+fields (the owned-local and owned-temporary operands stay on the tree because a
+nested concat has no AST-carrying probe position). `Declare:Call` 2,015 -> 1,995;
+total fallback 26,685 -> 26,542. The 118 compiler unit tests pass, the 807-program
+MIR/tree parity run has zero mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

@@ -183,7 +183,7 @@ pub(super) fn concat_reading(
     ty: Type,
     declare: bool,
     release_old: bool,
-    block: usize,
+    _block: usize,
     expr: &crate::frontend::Expr,
 ) -> Result<Option<MirStmt>, String> {
     if ty != Type::String {
