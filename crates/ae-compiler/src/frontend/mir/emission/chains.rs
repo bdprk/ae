@@ -3,7 +3,7 @@
 //! effect over computed temporaries.
 use super::*;
 use super::values::*;
-use super::str_ops::{call_view_releases, chain_str_operand, concat_reading, str_builtin, str_eq_builtin, str_read_operand};
+use super::str_ops::{call_view_releases, chain_str_operand, str_builtin, str_eq_builtin, str_read_operand};
 use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::IntTy;
 
@@ -38,6 +38,23 @@ pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[Source
     Some(steps)
 }
 
+// A concatenation operand with the binding span available: an owned string
+// local uses the span's base (the variable occurrence) for its probe, since a
+// nested concat has no AST; every other shape delegates to the MIR classifier.
+fn temp_str_operand(
+    own: &[(&MirPlace, &MirRvalue)],
+    operand: &MirOperand,
+    span: SourceSpan,
+) -> Option<StrOperand> {
+    if let MirOperand::Place(MirPlace::Local(slot, Type::String)) = operand {
+        if span.base_line == 0 {
+            return None;
+        }
+        return Some(StrOperand::Owned { id: *slot, probe_line: span.base_line, probe_col: span.base_col });
+    }
+    chain_str_operand(own, operand)
+}
+
 pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirRvalue, span: SourceSpan) -> Option<TempExpr> {
     match rvalue {
         MirRvalue::Use(operand) => {
@@ -67,6 +84,25 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
                 return None;
             }
             Some(TempExpr::Copy(value))
+        }
+        // A string concatenation as a value-producing step (a nested concat, a
+        // concat fed to a view or an aggregate field): renders `ae_str_cat*`
+        // into a temporary reserved before the operand snapshots.
+        MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, result_ty, line, col) if *result_ty == Type::String => {
+            if ty != Type::String {
+                return None;
+            }
+            let lhs = temp_str_operand(own, lhs_op, span)?;
+            let rhs = temp_str_operand(own, rhs_op, span)?;
+            if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
+                return None;
+            }
+            // An owned computed operand must be reserved before the steps that
+            // produce it; keep that shape (and nested owned concats) on the tree.
+            if matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_)) {
+                return None;
+            }
+            Some(TempExpr::StrConcat { lhs, rhs, line: *line, col: *col })
         }
         MirRvalue::Binary(lhs_op, op, rhs_op, result_ty, line, col) => {
             if *result_ty != ty {

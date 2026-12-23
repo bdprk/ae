@@ -1,6 +1,6 @@
 //! Value, argument and temporary rendering shared by the MIR effect emitters.
 use super::*;
-use super::super::mir::{CallArg, CallCallee, FieldValue, MirValue, StrBuiltinKind, StrReadOperand, TempExpr};
+use super::super::mir::{CallArg, CallCallee, FieldValue, MirValue, StrBuiltinKind, StrOperand, StrReadOperand, TempExpr};
 use super::super::{codegen, c_output, Type, IntTy, FloatTy};
 use std::collections::HashMap;
 
@@ -233,6 +233,75 @@ pub(super) fn render_str_read_operand(
     }
 }
 
+// Render a string concatenation into a temporary and return its C name. When
+// `result` is given (a reserved name) it is used; otherwise a fresh temporary is
+// allocated *before* the operand snapshots, matching the tree emitter's
+// numbering. Owned-local operands are probed, snapshotted, and forfeited.
+pub(super) fn render_str_concat(
+    lhs: &StrOperand,
+    rhs: &StrOperand,
+    result: Option<String>,
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+    line: usize,
+    col: usize,
+) -> String {
+    let result = result.unwrap_or_else(|| {
+        let id = *next;
+        *next += 1;
+        format!("t{id}")
+    });
+    let mut owned_moved: Vec<usize> = Vec::new();
+    let mut operand_text = |operand: &StrOperand,
+                            out: &mut String,
+                            next: &mut usize,
+                            owned_moved: &mut Vec<usize>|
+     -> String {
+        match operand {
+            StrOperand::Lit(text) => format!("\"{text}\""),
+            StrOperand::View(slot) => format!("ae_str_copy_view(AE_VIEW(v{slot}), {line}, {col})"),
+            StrOperand::FieldView { root, base_ty, path } => {
+                let member = field_read_member(*root, path, *base_ty);
+                format!("ae_str_copy_view(AE_VIEW({member}), {line}, {col})")
+            }
+            StrOperand::TempView(id) => {
+                let alias = temps.get(id).cloned().expect("a field-view alias step must be emitted before the concatenation");
+                format!("ae_str_copy_view(AE_VIEW({alias}), {line}, {col})")
+            }
+            StrOperand::TempOwned(id) => temps.get(id).cloned().expect("an owned operand step must be emitted before the concatenation"),
+            StrOperand::Owned { id: slot, probe_line, probe_col } => {
+                out.push_str(&format!("    if (!v{slot}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+                let temp = *next;
+                *next += 1;
+                out.push_str(&format!("    ae_string t{temp} = v{slot};\n"));
+                owned_moved.push(*slot);
+                format!("t{temp}")
+            }
+        }
+    };
+    let cat = match (lhs, rhs) {
+        (StrOperand::Lit(left), right) => {
+            let right_text = operand_text(right, out, next, &mut owned_moved);
+            format!("ae_str_cat_lit_left(\"{left}\", {right_text}, {line}, {col})")
+        }
+        (left, StrOperand::Lit(right)) => {
+            let left_text = operand_text(left, out, next, &mut owned_moved);
+            format!("ae_str_cat_lit_right({left_text}, \"{right}\", {line}, {col})")
+        }
+        (left, right) => {
+            let left_text = operand_text(left, out, next, &mut owned_moved);
+            let right_text = operand_text(right, out, next, &mut owned_moved);
+            format!("ae_str_cat({left_text}, {right_text}, {line}, {col})")
+        }
+    };
+    out.push_str(&format!("    ae_string {result} = {cat};\n"));
+    for slot in owned_moved {
+        out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+    }
+    result
+}
+
 // Emit one temporary computation and return its C spelling. `Copy` aliases an
 // existing value and writes no statement; every other expression writes a C
 // temporary and returns its name.
@@ -429,6 +498,9 @@ pub(super) fn emit_temp_expr(
                 out.push_str(&format!("    ae_str_release(&{owned});\n"));
             }
             format!("t{temp}")
+        }
+        TempExpr::StrConcat { lhs, rhs, line, col } => {
+            render_str_concat(lhs, rhs, None, out, next, temps, *line, *col)
         }
         TempExpr::Not { value } => {
             let temp = *next;
