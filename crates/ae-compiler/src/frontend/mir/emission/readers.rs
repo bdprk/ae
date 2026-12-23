@@ -9,6 +9,68 @@ use crate::frontend::{IntTy, Type};
 // intrinsic temporary followed by the destination local. The probe position
 // comes from the source variable occurrence, the slice trap position from the
 // slice expression itself (both recorded on the binding at lowering).
+// `let t = slice(s, 0, len(s))` over an owned string local: the tree emitter
+// probes the slice base, then the len base, computes `ae_str_len`, then slices.
+// The lowering pre-reads the length into a temp, so the shape has four bindings:
+// len, a length copy, the slice, and the destination local.
+pub(super) fn slice_len_reading(
+    own: &[(&MirPlace, &MirRvalue)],
+    spans: &[SourceSpan],
+    id: usize,
+    ty: Type,
+    declare: bool,
+    release_old: bool,
+    _block: usize,
+) -> Result<Option<MirStmt>, String> {
+    let [
+        (MirPlace::Temp(_, _), MirRvalue::Intrinsic("len", len_args, len_ty)),
+        (MirPlace::Temp(_, _), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_, _)))),
+        (MirPlace::Temp(_, _), MirRvalue::Intrinsic("slice", slice_args, slice_ty)),
+        (MirPlace::Local(dest, dest_ty), MirRvalue::Use(MirOperand::Place(MirPlace::Temp(_temp, temp_ty)))),
+    ] = own
+    else {
+        return Ok(None);
+    };
+    if *dest != id || *dest_ty != ty || *temp_ty != ty || *slice_ty != ty || *len_ty != Type::Int(IntTy::I64) || ty != Type::String {
+        return Ok(None);
+    }
+    let [MirOperand::Place(MirPlace::Local(len_src, Type::String))] = len_args.as_slice() else {
+        return Ok(None);
+    };
+    let [MirOperand::Place(MirPlace::Local(src, Type::String)), start_op, MirOperand::Place(MirPlace::Temp(_, _))] = slice_args.as_slice() else {
+        return Ok(None);
+    };
+    if len_src != src {
+        return Ok(None);
+    }
+    let Some(start) = operand_scalar_value(start_op) else {
+        return Ok(None);
+    };
+    if !matches!(mir_value_type(&start), Type::Int(_)) {
+        return Ok(None);
+    }
+    let len_span = spans.first().copied().unwrap_or_default();
+    let slice_span = spans.get(2).copied().unwrap_or_default();
+    if len_span.line == 0 || slice_span.line == 0 || len_span.base_line == 0 || slice_span.base_line == 0 {
+        return Ok(None);
+    }
+    Ok(Some(MirStmt::StringSliceLen {
+        id,
+        declare,
+        release_old,
+        src: *src,
+        slice_probe_line: slice_span.base_line,
+        slice_probe_col: slice_span.base_col,
+        len_probe_line: len_span.base_line,
+        len_probe_col: len_span.base_col,
+        start,
+        len_line: len_span.line,
+        len_col: len_span.col,
+        slice_line: slice_span.line,
+        slice_col: slice_span.col,
+    }))
+}
+
 pub(super) fn slice_reading(
     own: &[(&MirPlace, &MirRvalue)],
     spans: &[SourceSpan],

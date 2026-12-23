@@ -131,6 +131,9 @@ fn extract_effect(
                 if let Some(effect) = bytes_reading(own, spans, *id, *ty, declare, release_old, block)? {
                     return Ok(Some(effect));
                 }
+                if let Some(effect) = slice_len_reading(own, spans, *id, *ty, declare, release_old, block)? {
+                    return Ok(Some(effect));
+                }
                 if let Some(effect) = slice_reading(own, spans, *id, *ty, declare, release_old, block)? {
                     return Ok(Some(effect));
                 }
