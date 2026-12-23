@@ -74,6 +74,10 @@ pub(in crate::frontend) enum TempExpr {
     // `parse_int(s)`: an owned IntResult temporary. A literal operand is
     // materialised and released after the call.
     ParseInt { operand: StrReadOperand, ty: Type, line: usize, col: usize },
+    // `a == b` on strings (`str_eq`): borrow both operands, release an owned
+    // literal/temporary after the comparison. Only the non-negated form (the
+    // intrinsic carries no negation; `!=` lowers via a surrounding `not`).
+    StrEq { lhs: StrReadOperand, rhs: StrReadOperand, negated: bool },
     // A zero-argument system call returning i64 (`now_ms`, `now_s`): the tree
     // emitter writes `int64_t t = <c_name>();`.
     ZeroCall { c_name: &'static str, ty: Type },

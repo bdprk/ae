@@ -641,6 +641,17 @@ guard precedes the value, then the element temporary is pushed with
 pass, the 807-program MIR/tree parity run has zero mismatches and
 `arch_lint --check` is PASS.
 
+**Wave 67 (F4, B1, correctness).** String equality/inequality (`a == b` / `a != b`)
+emits from validated MIR through a `StrEq` step using the shared read-only
+string-operand classifier (literal materialised + released, view/field borrowed,
+owned local probed). This wave also fixed a real MIR lowering bug: the `str_eq`
+intrinsic had dropped the `!=` negation, so `a != b` lowered to a plain equality.
+`Expr::StrEq(_, _, negated)` now lowers to `str_ne` when negated and the emitter
+prefixes `!`, restoring byte-identical output. `Print:StrEq` cleared and `Assert`
+639 -> 518; total fallback 42,484 -> 42,139. The 118 compiler unit tests pass,
+the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
+is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic
