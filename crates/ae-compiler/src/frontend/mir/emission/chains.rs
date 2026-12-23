@@ -3,7 +3,7 @@
 //! effect over computed temporaries.
 use super::*;
 use super::values::*;
-use super::str_ops::{call_view_releases, str_builtin, str_read_operand};
+use super::str_ops::{call_view_releases, str_builtin, str_eq_builtin, str_read_operand};
 use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::IntTy;
 
@@ -272,6 +272,12 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
         }
         MirRvalue::Intrinsic("ends_with", args, ret) => {
             str_builtin(own, args, ret, ty, span, StrBuiltinKind::EndsWith)
+        }
+        MirRvalue::Intrinsic("str_eq", args, ret) => {
+            str_eq_builtin(own, args, ret, ty, span, false)
+        }
+        MirRvalue::Intrinsic("str_ne", args, ret) => {
+            str_eq_builtin(own, args, ret, ty, span, true)
         }
         // `parse_int(s)`: an owned IntResult temporary; a literal operand
         // materialises and is released after the call.

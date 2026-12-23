@@ -40,6 +40,31 @@ pub(super) fn call_view_releases(own: &[(&MirPlace, &MirRvalue)], operands: &[Mi
     releases
 }
 
+// Build a `str_eq` step: both operands use the read-only string-operand
+// classifier (literal materialised + released, view/field borrowed, owned local
+// probed). Only the non-negated form is supported here.
+pub(super) fn str_eq_builtin(
+    own: &[(&MirPlace, &MirRvalue)],
+    args: &[MirOperand],
+    ret: &Type,
+    ty: Type,
+    span: SourceSpan,
+    negated: bool,
+) -> Option<TempExpr> {
+    if *ret != ty || ty != Type::Bool {
+        return None;
+    }
+    let [lhs_op, rhs_op] = args else {
+        return None;
+    };
+    let lhs = str_read_operand(own, lhs_op, span.base_line, span.base_col)?;
+    let rhs = str_read_operand(own, rhs_op, 0, 0)?;
+    if matches!(rhs, StrReadOperand::Owned { .. }) {
+        return None;
+    }
+    Some(TempExpr::StrEq { lhs, rhs, negated })
+}
+
 // Build a two-operand string builtin step. The needle operand must be one of
 // a literal, a `&string` view, a field view, or an earlier field-alias
 // temporary (an owned needle local needs a probe position this span does not

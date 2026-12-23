@@ -337,6 +337,21 @@ pub(super) fn emit_temp_expr(
             out.push_str(&format!("    {}t{temp} = {c_name}();\n", ty.c_temp(ctx)));
             format!("t{temp}")
         }
+        TempExpr::StrEq { lhs, rhs, negated } => {
+            let (l_text, l_owned) = render_str_read_operand(lhs, out, next, temps);
+            let (r_text, r_owned) = render_str_read_operand(rhs, out, next, temps);
+            let temp = *next;
+            *next += 1;
+            let not = if *negated { "!" } else { "" };
+            out.push_str(&format!("    bool t{temp} = {not}ae_str_eq(AE_VIEW({l_text}), AE_VIEW({r_text}));\n"));
+            if let Some(buffer) = l_owned {
+                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+            }
+            if let Some(buffer) = r_owned {
+                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+            }
+            format!("t{temp}")
+        }
         TempExpr::ParseInt { operand, ty, line, col } => {
             let (text, owned) = render_str_read_operand(operand, out, next, temps);
             let temp = *next;

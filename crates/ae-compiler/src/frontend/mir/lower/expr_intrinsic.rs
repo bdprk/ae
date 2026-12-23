@@ -215,8 +215,8 @@ pub(super) fn expr_intrinsic(
             "float_to_string",
             vec![lower_operand(e, bindings, lowering)],
         ),
-        Expr::StrEq(a, b, ..) => (
-            "str_eq",
+        Expr::StrEq(a, b, negated) => (
+            if *negated { "str_ne" } else { "str_eq" },
             vec![
                 lower_operand(a, bindings, lowering),
                 lower_operand(b, bindings, lowering),
