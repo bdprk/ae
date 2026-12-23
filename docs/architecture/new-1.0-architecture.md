@@ -688,6 +688,15 @@ helpers moved into `str_ops.rs` to keep `chains.rs` within budget. `Declare:Bina
 the 807-program MIR/tree parity run has zero mismatches and `arch_lint --check`
 is PASS.
 
+**Wave 72 (F4, B1).** A `&string` view of a string literal (`take("literal")`)
+emits from validated MIR: a `StringViewLit` step materialises an `ae_string`
+buffer and borrows it via `AE_VIEW`, and the enclosing call releases it after
+(`view_releases`, now recording literal-view temporaries and stripping the
+`AE_VIEW` wrapper to name the buffer). This was the single largest remaining
+sub-shape. `Declare:Call` 12,498 -> 6,594; total fallback 39,987 -> 32,646. The
+118 compiler unit tests pass, the 807-program MIR/tree parity run has zero
+mismatches and `arch_lint --check` is PASS.
+
 ### Remaining work
 
 **B1.** Capture CLI, interpreter, C and supported Wasm fixtures for generic

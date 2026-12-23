@@ -226,7 +226,8 @@ pub(super) fn emit_effect(
             out.push_str(&format!("    {}t{temp} = {name}({arguments});\n", ty.c_temp(ctx)));
             for src in view_releases {
                 let buffer = temps.get(src).cloned().expect("an owned view temporary must be emitted before its release");
-                out.push_str(&format!("    ae_str_release(&{buffer});\n"));
+                let name = buffer.strip_prefix("AE_VIEW(").and_then(|s| s.strip_suffix(')')).unwrap_or(&buffer);
+                out.push_str(&format!("    ae_str_release(&{name});\n"));
             }
             codegen::null_moves(out, &forfeits, ctx);
             if *declare {
