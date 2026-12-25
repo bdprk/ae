@@ -1,0 +1,23 @@
+// covers: R:generics.containers
+// A map value struct with a string field clones that field on read, so the
+// table and the Ok payload each own their bytes.
+struct Tagged {
+    name: string,
+    n: i64,
+}
+
+fn main() {
+    var m: Map[string, Tagged] = map_new();
+    m["a"] = Tagged { name: "hi", n: 3 };
+    match map_get(m, "a") {
+        Result::Ok(p) => {
+            print(p.name);
+            print(p.n);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "a") {
+        Result::Ok(p) => { print(p.name); }
+        Result::Err(e) => { print(e); }
+    }
+}

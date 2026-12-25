@@ -1,0 +1,20 @@
+// covers: R:generics.containers
+// `Map[i64, Point]` stores a move-typed struct under integer keys.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    var m: Map[i64, Point] = map_new();
+    m[1] = Point { x: 2, y: 3 };
+    match map_get(m, 1) {
+        Result::Ok(p) => {
+            print(p.x);
+            print(p.y);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    let ks = keys(m);
+    print(ks[0]);
+}

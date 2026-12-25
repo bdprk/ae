@@ -1,0 +1,25 @@
+// covers: R:generics.containers
+// `Map[K, Vec[Map[K2, V]]]` stores vectors of maps. A read clones each
+// inner table so the outer map and the caller never share storage.
+fn main() {
+    var inner: Map[string, i64] = map_new();
+    inner["a"] = 6;
+    var xs: Vec[Map[string, i64]] = vec[inner];
+    var outer: Map[string, Vec[Map[string, i64]]] = map_new();
+    outer["k"] = xs;
+    print(len(outer));
+    match map_get(outer, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(len(v[0]));
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(outer, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(outer);
+    print(len(vs));
+    print(len(vs[0]));
+}

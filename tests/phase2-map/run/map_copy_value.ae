@@ -1,0 +1,44 @@
+// covers: R:generics.containers
+// Copy scalars and Copy enums ride the generic map header. A read copies
+// the payload out; a missing key is still an error.
+fn main() {
+    var flags: Map[string, bool] = map_new();
+    flags["ok"] = true;
+    match map_get(flags, "ok") {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e); }
+    }
+
+    var letters: Map[string, char] = map_new();
+    letters["a"] = 'x';
+    match map_get(letters, "a") {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e); }
+    }
+
+    var small: Map[i64, i32] = map_new();
+    small[1] = 9 as i32;
+    match map_get(small, 1) {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e); }
+    }
+
+    var opts: Map[string, Option[i64]] = map_new();
+    opts["n"] = Option[i64]::Some(5);
+    match map_get(opts, "n") {
+        Result::Ok(v) => {
+            match v { Option::Some(n) => { print(n); } Option::None => { print(0); } }
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(opts, "missing") {
+        Result::Ok(v) => {
+            match v { Option::Some(n) => { print(n); } Option::None => { print(0); } }
+        }
+        Result::Err(e) => { print(e); }
+    }
+
+    let vs = map_values(flags);
+    print(len(vs));
+    print(vs[0]);
+}

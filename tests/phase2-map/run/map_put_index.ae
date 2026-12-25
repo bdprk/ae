@@ -1,0 +1,19 @@
+// covers: R:generics.containers
+// `xs[i][k] = v` writes through the map header stored in the vector slot.
+// The vector keeps the updated table; a later read sees the new value.
+fn main() {
+    var inner: Map[string, i64] = map_new();
+    inner["a"] = 4;
+    var xs: Vec[Map[string, i64]] = vec[inner];
+    xs[0]["a"] = 9;
+    xs[0]["b"] = 3;
+    match map_get(xs[0], "a") {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(xs[0], "b") {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    print(len(xs[0]));
+}

@@ -1,0 +1,31 @@
+// covers: R:generics.containers
+// `Map[K, Vec[Vec[i64]]]` stores nested vectors. A read clones every inner
+// buffer so the table and the caller never share storage.
+fn main() {
+    var m: Map[string, Vec[Vec[i64]]] = map_new();
+    var rows: Vec[Vec[i64]] = vec[vec[1, 2], vec[3]];
+    m["k"] = rows;
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0][1]);
+            print(v[1][0]);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0][0][0]);
+
+    var n: Map[i64, Vec[Vec[i64]]] = map_new();
+    var one: Vec[Vec[i64]] = vec[vec[8, 9]];
+    n[2] = one;
+    match map_get(n, 2) {
+        Result::Ok(v) => { print(v[0][1]); }
+        Result::Err(e) => { print(e); }
+    }
+}

@@ -1,0 +1,26 @@
+{
+  "crates/ae-compiler/src/frontend/codegen": {
+    "files": 11,
+    "lines": 4686
+  },
+  "crates/ae-compiler/src/frontend/interp": {
+    "files": 18,
+    "lines": 5386
+  },
+  "crates/ae-compiler/src/frontend/mir": {
+    "files": 7,
+    "lines": 2492
+  },
+  "crates/ae-compiler/src/runtime.c": {
+    "files": 1,
+    "lines": 3295
+  },
+  "crates/ae-compiler/src/runtime_ex.c": {
+    "files": 1,
+    "lines": 6348
+  },
+  "std": {
+    "files": 477,
+    "lines": 51058
+  }
+}
