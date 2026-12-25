@@ -1,0 +1,21 @@
+{
+  "host": "instabox-eva",
+  "commit": "bfc9559b",
+  "profile": "debug",
+  "binary_bytes": 22878584,
+  "tests_run_fixtures": 575,
+  "hello_cold_ms": 207.9,
+  "hello_warm_ms": 6.4,
+  "agent_cli_dry_run_cold_ms": 10707.5,
+  "agent_cli_dry_run_warm_ms": 200.4,
+  "cargo_build_p_ae_locked_s": 8.42,
+  "workspace_tests": "pass except emit_pure_c_owns_and_releases_strings",
+  "known_failure": "tests/execution.rs expects ae_str without cap; runtime typedef includes int64_t cap",
+  "windows_fallback": {
+    "host": "local-windows-gnu",
+    "binary_bytes": 22378354,
+    "hello_ms": 873.8,
+    "agent_cli_dry_run_ms": 12523.8,
+    "cargo_build_p_ae_locked_s": 14.01
+  }
+}

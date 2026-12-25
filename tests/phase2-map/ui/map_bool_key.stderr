@@ -1,0 +1,1 @@
+ae: $DIR/map_bool_key.ae:2:27: map keys must be string or i64

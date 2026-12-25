@@ -1,0 +1,4 @@
+fn main() {
+    var m: Map[bool, i64] = map_new();
+    print(len(m));
+}

@@ -1,0 +1,25 @@
+// covers: R:generics.containers
+// `Map[string, Vec[i64]]` stores owned vectors through the generic map
+// header. A read copies the vector out; a missing key is still an error.
+fn main() {
+    var m: Map[string, Vec[i64]] = map_new();
+    var xs: Vec[i64] = vec[1, 2, 3];
+    m["a"] = xs;
+    print(len(m));
+    print(map_has(m, "a"));
+    match map_get(m, "a") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0]);
+            print(v[2]);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let ks = keys(m);
+    print(len(ks));
+    print(ks[0]);
+}

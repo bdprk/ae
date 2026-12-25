@@ -1,0 +1,7 @@
+fn n(m: &Map[string, Vec[Vec[Vec[i64]]]]) -> i64 {
+    return len(m);
+}
+
+fn main() {
+    print(0);
+}
