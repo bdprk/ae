@@ -1,4 +1,4 @@
-use "../std/std/http_route.ae";
+use "../std/std/http.ae";
 
 fn main() {
     assert(route_match("/users/:id/posts", "/users/42/posts"));

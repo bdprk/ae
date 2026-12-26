@@ -1,4 +1,4 @@
-use "std/std/http_sse.ae";
+use "std/std/http.ae";
 
 fn main() {
     var parser = sse_new();

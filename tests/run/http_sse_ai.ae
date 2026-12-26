@@ -1,4 +1,4 @@
-use "../../std/std/http_sse.ae";
+use "../../std/std/http.ae";
 use "../../std/core/json_value.ae";
 
 fn main() {

@@ -1,4 +1,4 @@
-use "../std/std/http_auth.ae";
+use "../std/std/http.ae";
 
 fn main() {
     let header = basic_auth_header("alice", "s3cret");
