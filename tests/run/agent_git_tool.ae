@@ -1,5 +1,4 @@
-use "std/std/agent_git_tool.ae";
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 use "std/std/proc.ae";
 use "std/std/sync/cancel.ae";
 use "std/std/fs.ae";

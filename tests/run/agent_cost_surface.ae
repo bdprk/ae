@@ -1,4 +1,4 @@
-use "std/std/agent_cost.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var ledger = cost_ledger_new(3000, 15000);

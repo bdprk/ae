@@ -1,8 +1,4 @@
-use "std/std/agent_memory.ae";
-use "std/std/agent_checkpoint.ae";
-use "std/std/agent_standard_tools.ae";
-use "std/std/agent_skill_registry.ae";
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 use "std/std/fs.ae";
 use "std/core/fmt.ae";
 

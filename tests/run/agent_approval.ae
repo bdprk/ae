@@ -1,4 +1,4 @@
-use "std/std/agent_approval.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var eng = approval_new();

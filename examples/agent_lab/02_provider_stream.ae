@@ -10,7 +10,7 @@
 // Expected: LAB02_OK.
 
 use "std/std/provider.ae";
-use "std/std/agent_runtime.ae";
+use "std/std/agent.ae";
 use "std/core/json_value.ae";
 
 fn dump(event: &ProviderEvent) -> () {

@@ -1,5 +1,5 @@
 use "std/std/tool.ae";
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 
 struct EchoTool {}
 impl AgentTool for EchoTool {

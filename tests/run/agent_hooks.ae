@@ -1,4 +1,4 @@
-use "std/std/agent_hooks.ae";
+use "std/std/agent.ae";
 
 fn main() {
     let raw = "OPENAI_API_KEY=sk-proj123456789\nAuthorization: Bearer tok_abc.xyz\nGH=ghp_secret999 done";

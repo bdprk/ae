@@ -1,4 +1,4 @@
-use "std/std/agent_tui_transcript.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var transcript = tui_transcript_new(2);

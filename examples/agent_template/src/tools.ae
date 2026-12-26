@@ -3,7 +3,7 @@
 // `build_registry`, and the model sees it on the next request.
 
 use "std/std/fs.ae";
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 use "std/std/tool.ae";
 use "std/core/json_value.ae";
 

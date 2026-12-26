@@ -1,4 +1,4 @@
-use "std/std/agent_skills.ae";
+use "std/std/agent.ae";
 
 fn main() {
     let raw = "---\nname: git-commit\ndescription: Write clean conventional commits\n---\n\n# Instructions\n1. Check git diff.\n";

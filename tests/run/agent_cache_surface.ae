@@ -1,4 +1,4 @@
-use "std/std/agent_cache.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var cache = cache_new(3);

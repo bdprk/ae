@@ -1,21 +1,5 @@
-use "std/std/agent_config.ae";
-use "std/std/agent_skills.ae";
-use "std/std/agent_prompt_pack.ae";
+use "std/std/agent.ae";
 use "std/std/tool.ae";
-use "std/std/agent_approval.ae";
-use "std/std/agent_hooks.ae";
-use "std/std/agent_workspace.ae";
-use "std/std/agent_diff_apply.ae";
-use "std/std/agent_outline.ae";
-use "std/std/agent_diagnostics.ae";
-use "std/std/agent_cost.ae";
-use "std/std/agent_trace.ae";
-use "std/std/agent_cache.ae";
-use "std/std/agent_events.ae";
-use "std/std/agent_plan.ae";
-use "std/std/agent_subagent.ae";
-use "std/std/agent_eval.ae";
-use "std/std/agent_retry.ae";
 
 fn main() {
     var cfg = agent_config_default();

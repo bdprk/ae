@@ -1,4 +1,4 @@
-use "../../std/std/agent_tui_transcript.ae";
+use "../../std/std/agent.ae";
 use "../../std/core/unicode_width.ae";
 use "../../std/core/utf8.ae";
 

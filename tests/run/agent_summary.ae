@@ -1,4 +1,4 @@
-use "std/std/agent_summary.ae";
+use "std/std/agent.ae";
 
 fn main() {
     print(summary_clip_line("short", 10) == "short");
