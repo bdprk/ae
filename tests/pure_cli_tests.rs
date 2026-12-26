@@ -505,17 +505,27 @@ fn edition_2026_frozen_corpus_runs_unmodified() {
 #[test]
 fn official_packages_check_clean() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let dir = temp_dir("official-pkgs");
     for pkg in ["ae-formats", "ae-http", "ae-tui", "ae-mcp", "ae-agent"] {
         let lib_src = manifest_dir.join("packages").join(pkg).join("src/lib.ae");
+        let driver = dir.join(format!("{pkg}_driver.ae"));
+        let lib_path = lib_src.to_string_lossy().replace('\\', "/");
+        fs::write(
+            &driver,
+            format!("use \"{lib_path}\";\nfn main() {{ print(package_name()); }}\n"),
+        )
+        .unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_ae"))
-            .arg("check")
-            .arg(&lib_src)
+            .arg("run")
+            .arg(&driver)
             .output()
             .unwrap();
         assert!(
             out.status.success(),
-            "official package {pkg} failed check: {}",
+            "official package {pkg} failed run: {}",
             String::from_utf8_lossy(&out.stderr)
         );
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), pkg);
     }
+    let _ = fs::remove_dir_all(&dir);
 }
