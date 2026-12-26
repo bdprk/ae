@@ -14,6 +14,7 @@ use super::tools::{
     cmd_bindgen, cmd_doc, cmd_explain, cmd_fix, cmd_lsp, cmd_release, cmd_test, cmd_version,
 };
 use super::run::{run_source_with_target, BuildTarget};
+use super::spec::cmd_spec;
 use super::{
     bench_command, ArtifactKind, Backend, Failure, Profile, RunRequest,
 };
@@ -39,6 +40,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae init [directory]
        ae doc [--test] [source.ae|project]
        ae explain <E0000>
+       ae spec
        ae add <path>
        ae remove <name>
        ae update [project]
@@ -207,6 +209,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "add" => return cmd_add(&args),
         "remove" => return cmd_remove(&args),
         "explain" => return cmd_explain(&args),
+        "spec" => return cmd_spec(&args),
         "doc" => return cmd_doc(&args),
         "init" => return cmd_init(&args),
         "cache" => return cache_command(args.get(1), args.get(2)).map_err(Failure::from),

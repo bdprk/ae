@@ -20,6 +20,11 @@ pub use ae_resolve::DefId;
 use ae_resolve::resolve::ExpressionType;
 
 pub mod dump;
+pub mod edition;
+pub mod features;
+
+pub use edition::Edition;
+pub use features::{FeatureGate, FeatureStatus, FEATURES, lookup_feature};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HirId(pub u32);
