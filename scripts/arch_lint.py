@@ -537,10 +537,27 @@ def check_main_rs_thinness(root: pathlib.Path) -> Tuple[Dict[str, object], List[
     return {"lines": lines, "max_main_rs_lines": MAX_MAIN_RS_LINES}, violations
 
 
+# Anti-bloat ratchet (plan §6.3): the prelude RESERVED table may only shrink.
+# §3.2 replaces the 179 builtin names with ~32 language keywords plus a minimal
+# prelude whitelist; until that lands, the count is frozen so it can never grow.
+RESERVED_CEILING = 179
+
+
+def count_reserved_entries(path: pathlib.Path) -> int:
+    """Count string entries in the prelude `RESERVED: &[&str]` table."""
+    if not path.exists():
+        return 0
+    raw = strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
+    m = re.search(r"RESERVED:\s*&\[&str\]\s*=\s*&\[(.*?)\];", raw, re.DOTALL)
+    if not m:
+        return 0
+    return len(re.findall(r'"[^"]+"', m.group(1)))
+
+
 def check_compiler_purity(
     root: pathlib.Path, rs_files: List[pathlib.Path]
 ) -> Tuple[Dict[str, object], List[str]]:
-    """Enforce anti-bloat (IntrinsicId <= 25, OrthoTyKind <= 18) and Edition isolation."""
+    """Enforce anti-bloat (IntrinsicId <= 25, OrthoTyKind <= 18, RESERVED ratchet) and Edition isolation."""
     violations: List[str] = []
 
     def count_enum_variants(path: pathlib.Path, enum_name: str) -> int:
@@ -565,6 +582,13 @@ def check_compiler_purity(
     if thir_exprs > 25:
         violations.append(f"PURITY: ThirExprKind has {thir_exprs} variants (ceiling 25)")
 
+    reserved = count_reserved_entries(root / "crates/ae-compiler/src/frontend/prelude.rs")
+    if reserved > RESERVED_CEILING:
+        violations.append(
+            f"PURITY: prelude RESERVED has {reserved} entries "
+            f"(ratchet ceiling {RESERVED_CEILING}; plan §3.2 target: keywords + minimal whitelist)"
+        )
+
     edition_leaks: List[str] = []
     for path in rs_files:
         rel = path.relative_to(root).as_posix()
@@ -582,6 +606,7 @@ def check_compiler_purity(
         "intrinsic_variants": intrinsics,
         "ortho_ty_variants": ortho_tys,
         "thir_expr_variants": thir_exprs,
+        "reserved_entries": reserved,
         "edition_leaks": len(edition_leaks),
     }, violations
 
