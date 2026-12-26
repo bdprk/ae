@@ -18,6 +18,9 @@
  *
  * The runtime fragments define no `main`, so the harness provides the only
  * entry point.
+ *
+ * Output contract (asserted by scripts/test_thread_harness.py): stdout must
+ * start with "OK threads=8 cycles=4000" followed by the exact accounted total.
  */
 
 #define _GNU_SOURCE
@@ -72,7 +75,7 @@ _Noreturn static inline void ae_trap(const char *msg) {
 // ---- harness ----------------------------------------------------------
 
 #define HARNESS_THREADS 8
-#define HARNESS_ROUNDS 64
+#define HARNESS_CYCLES 4000
 // A 1 TiB budget turns the cumulative accounting on (the counter only
 // tracks while a budget is set) without making any harness allocation fail.
 #define HARNESS_BUDGET "1099511627776"
@@ -81,11 +84,11 @@ static _Atomic uint64_t harness_finished_g = 0;
 static _Atomic int harness_failed_g = 0;
 
 // The exact byte total one worker must request: two 16-byte seed blocks plus
-// the deterministic round sizes 32, 39, 46, ... (32 + 7 * round).
+// the deterministic cycle sizes 32, 39, 46, ... (32 + 7 * cycle).
 static size_t harness_worker_bytes(void) {
     size_t total = 2u * 16u;
-    for (size_t round = 0; round < HARNESS_ROUNDS; round++) {
-        total += 32u + 7u * round;
+    for (size_t cycle = 0; cycle < HARNESS_CYCLES; cycle++) {
+        total += 32u + 7u * cycle;
     }
     return total;
 }
@@ -98,8 +101,8 @@ static void harness_worker(void *ctx) {
         atomic_store(&harness_failed_g, 1);
         return;
     }
-    for (size_t round = 0; round < HARNESS_ROUNDS; round++) {
-        size_t size = 32u + 7u * round;
+    for (size_t cycle = 0; cycle < HARNESS_CYCLES; cycle++) {
+        size_t size = 32u + 7u * cycle;
         char *block = (char *)ae_alloc_try(size);
         if (!block) {
             atomic_store(&harness_failed_g, 1);
@@ -107,7 +110,7 @@ static void harness_worker(void *ctx) {
         }
         // Touch the block so no optimizer can elide the allocation, then
         // free it: the churn interleaves live sets across the threads.
-        block[0] = (char)round;
+        block[0] = (char)cycle;
         free(block);
     }
     free(seed_a);
@@ -153,7 +156,7 @@ int main(void) {
                 (unsigned long long)total, (unsigned long long)expected);
         return 1;
     }
-    printf("thread harness: %d threads x %d rounds, %llu bytes accounted exactly\n",
-           HARNESS_THREADS, HARNESS_ROUNDS, (unsigned long long)total);
+    printf("OK threads=%d cycles=%d total=%llu\n",
+           HARNESS_THREADS, HARNESS_CYCLES, (unsigned long long)total);
     return 0;
 }
