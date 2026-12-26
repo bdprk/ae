@@ -1,6 +1,8 @@
 //! Incremental LSP document session backed by [`ae_query::QueryDb`].
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::sync::Arc;
 
 use ae_query::{CheckSummary, FileId, Fingerprint, QueryDb, QueryKey, QueryKind, QueryStats};
 
@@ -31,13 +33,34 @@ struct DocumentState {
     last_interface_fingerprint: Option<Fingerprint>,
 }
 
+/// A diagnostics source injected by the host application: given the full
+/// document text, it returns the diagnostics to publish. The CLI wires this
+/// to the `ae-compiler` front end so editor diagnostics carry compiler codes
+/// and full spans instead of parse-level output only.
+pub type DiagnosticsProvider = Arc<dyn Fn(&str) -> Vec<LspDiagnostic>>;
+
 /// Stateful LSP session managing open documents and incremental queries over [`QueryDb`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct LspSession {
     db: QueryDb,
     next_file_id: u32,
     uri_to_file: BTreeMap<String, FileId>,
     documents: BTreeMap<String, DocumentState>,
+    diagnostics_provider: Option<DiagnosticsProvider>,
+}
+
+impl fmt::Debug for LspSession {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LspSession")
+            .field("next_file_id", &self.next_file_id)
+            .field("uri_to_file", &self.uri_to_file)
+            .field("documents", &self.documents)
+            .field(
+                "diagnostics_provider",
+                &self.diagnostics_provider.as_ref().map(|_| "<provider>"),
+            )
+            .finish_non_exhaustive()
+    }
 }
 
 impl LspSession {
@@ -153,6 +176,12 @@ impl LspSession {
         Ok(())
     }
 
+    /// Install (or clear) the diagnostics provider whose output replaces the
+    /// parse-level diagnostics published by [`LspSession::diagnostics`].
+    pub fn set_diagnostics_provider(&mut self, provider: Option<DiagnosticsProvider>) {
+        self.diagnostics_provider = provider;
+    }
+
     /// Return `true` if `uri` is currently open.
     #[must_use]
     pub fn is_open(&self, uri: &str) -> bool {
@@ -229,6 +258,12 @@ impl LspSession {
         }
 
         check_cancel(cancel)?;
+        // A host-injected provider (the CLI bridges `ae-compiler`'s front end)
+        // owns the published diagnostics; without one, fall back to the
+        // parse-level output from `ae-query`.
+        if let Some(provider) = &self.diagnostics_provider {
+            return Ok(provider(&text));
+        }
         Ok(convert_diagnostics(&text, &line_index, parsed))
     }
 

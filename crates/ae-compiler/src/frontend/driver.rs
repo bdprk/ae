@@ -5,7 +5,7 @@ pub fn check(source: &str) -> Result<(), String> {
     check_source_diagnostic(source).map_err(|diagnostic| diagnostic.to_string())
 }
 
-pub(crate) fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagnostic> {
+pub fn check_source_diagnostic(source: &str) -> Result<(), FrontendDiagnostic> {
     // The front end recurses over nesting (expressions, blocks, generic
     // instances, trait resolution). A pathological input — a malformed
     // generic body whose enclosing function still parses to a complete

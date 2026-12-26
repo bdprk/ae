@@ -28,7 +28,7 @@ pub use position::{LineIndex, Position, Range};
 pub use refactor::{
     is_valid_identifier_name, prepare_rename_json, rename_json, workspace_symbols_json,
 };
-pub use server::{ServerStats, serve_stdio};
+pub use server::{ServerStats, serve_stdio, serve_stdio_with_provider};
 pub use session::{
     CancelToken, LspDiagnostic, LspDocumentSymbol, LspSession, LspSymbolKind, SessionError,
     TextDocumentContentChangeEvent,

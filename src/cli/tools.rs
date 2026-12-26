@@ -8,9 +8,29 @@ use super::dispatch::resolve_backend;
 use super::{doc_render, doc_test, run_tests, Failure, USAGE};
 
 pub(super) fn cmd_lsp() -> Result<u8, Failure> {
+    // The stdio loop lives in `ae-lsp`; the diagnostics provider bridges the
+    // `ae-compiler` front end so published diagnostics carry compiler codes
+    // and full spans (plan §4.4's LSP cutover).
+    let provider: ae_lsp::session::DiagnosticsProvider = std::sync::Arc::new(|text| {
+        let diagnostic = match frontend::check_source_diagnostic(text) {
+            Ok(()) => return Vec::new(),
+            Err(diagnostic) => diagnostic,
+        };
+        let index = ae_lsp::LineIndex::new(text);
+        let offsets = diagnostic.primary.map_or(0..0, |label| label.span.range);
+        vec![ae_lsp::LspDiagnostic {
+            range: ae_lsp::Range {
+                start: index.offset_to_position(text, offsets.start),
+                end: index.offset_to_position(text, offsets.end),
+            },
+            severity: 1,
+            code: diagnostic.code,
+            message: diagnostic.message,
+        }]
+    });
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    ae_compiler::lsp::run_lsp_loop(stdin.lock(), stdout.lock())
+    ae_lsp::serve_stdio_with_provider(&mut stdin.lock(), &mut stdout.lock(), Some(provider))
         .map_err(|e| Failure { code: 1, message: format!("lsp error: {e}") })?;
     Ok(0)
 }

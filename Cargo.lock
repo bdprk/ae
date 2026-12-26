@@ -9,6 +9,7 @@ dependencies = [
  "ae-codegen-wasm",
  "ae-compiler",
  "ae-hir",
+ "ae-lsp",
  "ae-query",
  "ae-resolve",
  "ae-syntax",

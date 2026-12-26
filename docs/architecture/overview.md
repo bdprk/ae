@@ -26,8 +26,8 @@ source text
 ```
 
 `ae-query` is the incremental query layer; `ae-layout` owns target layout facts;
-`ae-span` owns source ranges; `ae-lsp` (with the CLI adapter in
-`crates/ae-compiler/src/lsp`) is the editor protocol layer. A lower layer never
+`ae-span` owns source ranges; `ae-lsp` is the editor protocol layer — the CLI
+injects the front end's diagnostics through its provider hook. A lower layer never
 imports a higher one. The dependency direction is part of the architecture, not
 a suggestion.
 
@@ -56,15 +56,17 @@ static data segments and stack-pointer placement (`data`), optional WASI
 `_start` entry-point wrappers (`wasi`, `--target=wasm32-wasi`, `emit-wat --wasi`),
 and zero-dependency structural binary validation (`validate_wasm_binary`).
 
-### Language server (`ae-lsp` and `crates/ae-compiler/src/lsp`)
+### Language server (`ae-lsp`)
 
 `crates/ae-lsp` provides the `ae-query`-backed incremental LSP engine
 (`LspSession`, `documentSymbol`, `hover`, `definition`, `references`,
 `completion`, `prepareRename`, `rename`, `workspace/symbol`, UTF-16 `LineIndex`
-position mapping, and an RFC 8259 JSON parser/serializer). The compiler's
-`lsp` module (`crates/ae-compiler/src/lsp`) wires `LspServer` to `ae fmt`
-(`textDocument/formatting`) and the `Content-Length`-framed JSON-RPC stdio
-`transport`.
+position mapping, an RFC 8259 JSON parser/serializer, and the
+`Content-Length`-framed JSON-RPC stdio transport). The `ae lsp` command runs it
+through `serve_stdio_with_provider`, injecting `check_source_diagnostic` so
+published diagnostics carry compiler codes and full spans. The former
+`crates/ae-compiler/src/lsp` wrapper was retired under §4.4; its fuzz and
+robustness coverage moved to `crates/ae-lsp/tests/transport_fuzz.rs`.
 
 ## Module rules
 
@@ -106,7 +108,7 @@ and each one keeps its narrowest test green:
 |---|---|---|---|
 | `src/package.rs` | `src/package/{mod,manifest,lock,registry,graph,project}.rs` | manifest/lock/registry/graph are four concepts | done: `mod`/`manifest`/`lock`/`registry`/`graph` (project scaffolding stays in `mod`) |
 | `src/main.rs` | `src/cli/{mod,dispatch,check,build,run,test,doc,release}.rs` | the command match is the CLI's whole surface | done: `src/main.rs` thinned to 45 lines; `src/cli/run.rs` uses typed `RunRequest` + pure-MIR package-import parity (`emit-pure-c`, `format_pure_mir_path_with_imports`) |
-| `crates/ae-compiler/src/lsp.rs` | `crates/ae-compiler/src/lsp/{mod,diagnostics,hover,definition,rename,completion}.rs` | one editor feature per module | done: `mod` + five features + `json`/`types`/`server` |
+| `crates/ae-compiler/src/lsp.rs` | `crates/ae-lsp` (whole crate) | the editor protocol layer lives in its own crate | done: legacy `ae-compiler/src/lsp` retired under §4.4; CLI serves via `ae_lsp::serve_stdio_with_provider` + `check_source_diagnostic` provider |
 | `crates/ae-compiler/src/frontend/interp.rs` | `interp/{mod,expr,stmt,place,builtins}.rs` | the interpreter is an evaluator, not one file | done: `mod`/`eval_expr`/`eval_stmt`/`place`/`path`/`json`/`builtins` |
 | `crates/ae-codegen-c/src/emit.rs` | `emit/{mod,expr,stmt,body}.rs` | expression/statement/body emission are separate | done: `mod`/`expr`/`stmt`/`body` + nine `intrinsic` families |
 | `crates/ae-codegen-c/src/runtime.rs` | `runtime/*.c` composed with `include_str!` | the C runtime is C, not a Rust string | done: `runtime/{base,core}.c`, LF-pinned |
