@@ -9,7 +9,7 @@ STD = ROOT / "std"
 USE = re.compile(r'^\s*use\s+"([^"]+)"\s*;')
 
 # Compiler models may use allocation helpers. Hosted modules sit above them.
-LAYERS = {"core": 0, "alloc": 1, "compiler": 2, "std": 3}
+LAYERS = {"core": 0, "alloc": 1, "compiler": 2, "std": 3, "os": 3}
 DEFAULT_RANK = LAYERS["std"]
 
 
