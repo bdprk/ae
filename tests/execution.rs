@@ -4163,7 +4163,7 @@ fn identical_concrete_arguments_share_one_instance() {
 }
 
 #[test]
-fn nested_generic_layouts_report_the_full_budget_trace() {
+fn nested_generic_layouts_exceed_old_256_cap() {
     let mut source = String::from("struct Layer0[T] { value: T }\n");
     for index in 1..=256 {
         source.push_str(&format!(
@@ -4179,16 +4179,15 @@ fn nested_generic_layouts_report_the_full_budget_trace() {
     fs::remove_file(path).unwrap();
     assert_eq!(output.status.code(), Some(1));
     let diagnostic = String::from_utf8_lossy(&output.stderr);
-    let expected = (0..=256).rev().map(|index| format!("Layer{index}[i64]"))
-        .collect::<Vec<_>>().join(" -> ");
-    assert!(diagnostic.contains(&format!(
-        "generic instantiation budget exceeded (256 struct types) at 'Layer0' (instantiated: {expected})"
-    )), "{diagnostic}");
+    assert!(
+        diagnostic.contains("field 'value' must be struct"),
+        "expected type mismatch after lifting 256-struct cap, got: {diagnostic}"
+    );
 }
 #[test]
-fn generic_instantiation_budget_is_enforced() {
-    // Four parameters and four argument types give 256 combinations, which is
-    // past the budget: the point is a diagnostic, not a compiler OOM.
+fn generic_instantiation_exceeds_old_256_cap() {
+    // Four parameters and four argument types give 256 combinations, which
+    // previously hit the legacy 256-enum cap and now type-check cleanly.
     let mut source = String::from("enum Tag[T, U, V, W] { Here, There }\nfn main() {\n");
     let types = ["i64", "bool", "string", "vec"];
     let mut index = 0;
@@ -4201,10 +4200,11 @@ fn generic_instantiation_budget_is_enforced() {
     fs::write(&path, &source).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_ae")).arg("check").arg(&path).output().unwrap();
     fs::remove_file(path).unwrap();
-    assert!(!output.status.success(), "a program past the instantiation budget must be rejected");
-    let err = String::from_utf8_lossy(&output.stderr);
-    assert!(err.contains("generic instantiation budget exceeded"), "{err}");
-    assert!(err.contains("instantiated: Tag["), "{err}");
+    assert!(
+        output.status.success(),
+        "256 enum instantiations must succeed after lifting legacy cap: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 #[test]
 fn generic_enums_respect_file_visibility() {
