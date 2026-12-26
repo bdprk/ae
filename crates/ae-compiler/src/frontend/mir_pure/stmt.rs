@@ -200,11 +200,6 @@ impl PureMirBuilder<'_> {
             Statement::TakePropagationPayload(subject, ty, variant, _fields, binding) => {
                 let (subj_local, _) = self.ensure_var(*subject, *ty);
                 if let Some((bid, pty)) = binding {
-                    // A propagation extracts the success payload from a
-                    // temporary result. Moving the payload into the binding
-                    // hands the buffer (or vector/struct fields) to a binding
-                    // the enclosing scope releases; the subject enum keeps a
-                    // zeroed payload, so its own release stays a no-op.
                     let (dest_local, _) = self.ensure_var(*bid, *pty);
                     let src_place = Place::from_local(subj_local)
                         .project(ProjectionElem::Downcast(*variant))
@@ -218,6 +213,8 @@ impl PureMirBuilder<'_> {
                         Place::from_local(dest_local),
                         Rvalue::Use(operand),
                     ));
+                } else if ty.owned() && !self.is_copy_ty(*ty) {
+                    self.push_stmt(StatementKind::Drop(Place::from_local(subj_local)));
                 }
             }
             Statement::Frees(list) => {
