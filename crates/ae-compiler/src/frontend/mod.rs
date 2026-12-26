@@ -113,7 +113,7 @@ pub use driver::{
     interpret_path_with_imports, mir_path, mir_path_with_imports, tree_path,
     tree_path_with_imports,
 };
-pub(crate) use driver::check_source_diagnostic;
+pub use driver::check_source_diagnostic;
 
 #[cfg(test)]
 mod tests;

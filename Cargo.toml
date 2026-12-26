@@ -10,6 +10,7 @@ ae-syntax = { path = "crates/ae-syntax" }
 ae-resolve = { path = "crates/ae-resolve" }
 ae-hir = { path = "crates/ae-hir" }
 ae-query = { path = "crates/ae-query" }
+ae-lsp = { path = "crates/ae-lsp" }
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
 
 [workspace]

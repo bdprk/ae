@@ -63,6 +63,7 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
         "ae-query",
         "ae-resolve",
         "ae-hir",
+        "ae-lsp",
         "ae-compiler",
         "ae-codegen-wasm",
     },

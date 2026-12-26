@@ -1,6 +1,14 @@
+//! Deterministic fuzz for the LSP transport and server loop: malformed
+//! frames, truncated headers, broken JSON, and mutated protocol payloads
+//! must produce errors or empty results — never a panic.
+//!
+//! Retired from `ae-compiler/tests/lsp_fuzz.rs` together with the legacy
+//! `ae-compiler/src/lsp` module (§4.4); the loop under test is now the
+//! public `ae_lsp::serve_stdio_with_provider`.
+
 use std::io::Cursor;
 
-use ae_compiler::lsp::{read_lsp_message, run_lsp_loop, LspServer, Position};
+use ae_lsp::{read_lsp_message, serve_stdio_with_provider, JsonValue};
 
 struct Rng(u64);
 
@@ -52,6 +60,27 @@ const JSON_SEEDS: &[&str] = &[
     "{\"broken\": \"\\uD800\\uZZZZ",
     "{\"a\":[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]}",
 ];
+
+/// Malformed single frames that once crashed the legacy server; each must
+/// now round-trip through the public loop without panicking.
+const MALFORMED_FRAMES: &[&str] = &[
+    "",
+    "{",
+    "{}",
+    "[]",
+    "{\"jsonrpc\":null}",
+    "{\"method\":\"textDocument/hover\"}",
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/didOpen\",\"params\":{}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///x.ae\"},\"position\":{\"line\":-1,\"character\":-1}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/semanticTokens/full\",\"params\":{\"textDocument\":{\"uri\":\"file:///nope.ae\"}}}",
+    "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"file:///x.ae\"},\"position\":{\"line\":4294967295,\"character\":4294967295}}}",
+    "\u{0}\u{1}\u{2}",
+    "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///b.ae\",\"version\":1,\"text\":\"fn main() {\"}}}",
+];
+
+fn frame(body: &str) -> Vec<u8> {
+    format!("Content-Length: {}\r\n\r\n{}", body.len(), body).into_bytes()
+}
 
 fn mutate_bytes(rng: &mut Rng, base: &[u8]) -> Vec<u8> {
     let mut out = base.to_vec();
@@ -109,38 +138,44 @@ fn mutate_str(rng: &mut Rng, base: &str) -> String {
 }
 
 #[test]
-fn deterministic_fuzz_lsp_frames_and_handlers_zero_panics() {
+fn deterministic_fuzz_frames_and_handlers_zero_panics() {
     let mut rng = Rng(0xA076_1D64_78BD_642F);
 
+    // Raw frame transport: malformed headers and truncated bodies.
     for &seed in FRAME_SEEDS {
         let mut cursor = Cursor::new(seed);
         let _ = read_lsp_message(&mut cursor);
         let mut out = Vec::new();
-        let _ = run_lsp_loop(Cursor::new(seed), &mut out);
+        let _ = serve_stdio_with_provider(Cursor::new(seed), &mut out, None);
     }
 
-    for i in 0..2000 {
-        let base = FRAME_SEEDS[i % FRAME_SEEDS.len()];
+    for _ in 0..2000 {
+        let base = FRAME_SEEDS[rng.usize(FRAME_SEEDS.len())];
         let mutated = mutate_bytes(&mut rng, base);
         let mut cursor = Cursor::new(&mutated);
         let _ = read_lsp_message(&mut cursor);
         let mut out = Vec::new();
-        let _ = run_lsp_loop(Cursor::new(&mutated), &mut out);
+        let _ = serve_stdio_with_provider(Cursor::new(&mutated), &mut out, None);
     }
 
-    let mut server = LspServer::new();
+    // Handler-level: malformed single frames through the full loop.
+    for &frame_body in MALFORMED_FRAMES {
+        let mut out = Vec::new();
+        let _ = serve_stdio_with_provider(Cursor::new(frame(frame_body)), &mut out, None);
+    }
+
+    // JSON payload fuzz: mutated protocol messages, framed and parsed.
     for &seed in JSON_SEEDS {
-        let _ = server.handle_message(seed);
+        let _ = JsonValue::parse(seed);
+        let mut out = Vec::new();
+        let _ = serve_stdio_with_provider(Cursor::new(frame(seed)), &mut out, None);
     }
 
     for i in 0..2000 {
         let base = JSON_SEEDS[i % JSON_SEEDS.len()];
         let mutated = mutate_str(&mut rng, base);
-        let _ = server.handle_message(&mutated);
-        if i % 10 == 0 {
-            let line = rng.usize(20) as u32;
-            let character = rng.usize(80) as u32;
-            let _ = server.rename("file:///fuzz.ae", Position { line, character }, "renamed_ident");
-        }
+        let _ = JsonValue::parse(&mutated);
+        let mut out = Vec::new();
+        let _ = serve_stdio_with_provider(Cursor::new(frame(&mutated)), &mut out, None);
     }
 }

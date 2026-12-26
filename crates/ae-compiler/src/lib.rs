@@ -13,7 +13,6 @@ pub use ae_syntax::fmt;
 pub use ae_syntax::token_dump;
 pub use ae_syntax::ast_dump::{ast_dump, expression_dump};
 pub mod harness;
-pub mod lsp;
 pub mod robustness;
 pub mod sha256;
 

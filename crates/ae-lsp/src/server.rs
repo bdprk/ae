@@ -5,7 +5,7 @@ use std::io::{BufRead, Write};
 
 use crate::json::JsonValue;
 use crate::position::Range;
-use crate::session::{CancelToken, LspDiagnostic, LspSession, TextDocumentContentChangeEvent};
+use crate::session::{CancelToken, DiagnosticsProvider, LspDiagnostic, LspSession, TextDocumentContentChangeEvent};
 use crate::session_types::{extract_text_document_uri, json_rpc_error};
 use crate::transport::{TransportError, read_lsp_message, write_lsp_message};
 
@@ -44,7 +44,21 @@ pub fn serve_stdio<R: BufRead, W: Write>(
     reader: &mut R,
     writer: &mut W,
 ) -> Result<ServerStats, TransportError> {
+    serve_stdio_with_provider(reader, writer, None)
+}
+
+/// Run the stdio server loop with a host-injected diagnostics provider.
+///
+/// Identical to [`serve_stdio`], except every `publishDiagnostics` payload is
+/// produced by `provider` (the CLI bridges `ae-compiler`'s front end here) so
+/// editor diagnostics carry compiler codes and full spans.
+pub fn serve_stdio_with_provider<R: BufRead, W: Write>(
+    reader: &mut R,
+    writer: &mut W,
+    provider: Option<DiagnosticsProvider>,
+) -> Result<ServerStats, TransportError> {
     let mut session = LspSession::new();
+    session.set_diagnostics_provider(provider);
     let cancel = CancelToken::new();
     let mut stats = ServerStats::default();
 
@@ -94,6 +108,12 @@ pub fn serve_stdio<R: BufRead, W: Write>(
                 break;
             }
             "initialized" => {}
+            // The server loop is deterministic and single-threaded: a cancel
+            // request aborts every subsequent query with -32800, matching the
+            // legacy in-crate server's observable contract.
+            "$/cancelRequest" => {
+                cancel.cancel();
+            }
             "textDocument/didOpen" => {
                 handle_did_open(&mut session, &msg, &cancel, writer, &mut stats)?;
             }
@@ -161,12 +181,15 @@ fn handle_did_change<W: Write>(
         return Ok(());
     };
 
+    let prev_version = session.document_version(uri).unwrap_or(i64::MIN);
     let next_version = td
         .get("version")
         .and_then(JsonValue::as_i64)
-        .unwrap_or_else(|| session.document_version(uri).unwrap_or(0) + 1);
+        .unwrap_or_else(|| prev_version + 1);
 
-    if session.did_change(uri, next_version, &changes).is_ok() {
+    // Stale versions (an older client change arriving out of order) still
+    // update the document, but must not overwrite a newer published result.
+    if session.did_change(uri, next_version, &changes).is_ok() && next_version >= prev_version {
         emit_diagnostics(session, uri, Some(next_version), cancel, writer, stats)?;
     }
     Ok(())

@@ -9,7 +9,6 @@
 #[cfg(test)]
 mod tests {
     use crate::frontend::check_source_diagnostic;
-    use crate::lsp::LspServer;
 
     /// The example sources, read at compile time so the test never depends
     /// on a working directory.
@@ -117,26 +116,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn malformed_json_rpc_frames_never_panic_the_lsp() {
-        let mut server = LspServer::new();
-        let frames = [
-            "",
-            "{",
-            "{}",
-            "[]",
-            "{\"jsonrpc\":null}",
-            "{\"method\":\"textDocument/hover\"}",
-            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"textDocument/didOpen\",\"params\":{}}",
-            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///x.ae\"},\"position\":{\"line\":-1,\"character\":-1}}}",
-            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/semanticTokens/full\",\"params\":{\"textDocument\":{\"uri\":\"file:///nope.ae\"}}}",
-            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"file:///x.ae\"},\"position\":{\"line\":4294967295,\"character\":4294967295}}}",
-            "\u{0}\u{1}\u{2}",
-            "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///b.ae\",\"version\":1,\"text\":\"fn main() {\"}}}",
-        ];
-        for frame in frames {
-            let _ = server.handle_message(frame);
-        }
-    }
+    // Malformed JSON-RPC frame robustness lives with the server itself:
+    // `crates/ae-lsp/tests/transport_fuzz.rs` (the legacy in-crate LSP
+    // module was retired under §4.4).
 
 }
