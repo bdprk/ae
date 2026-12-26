@@ -53,6 +53,28 @@ impl PackageImports {
     }
 }
 
+/// Plan §5.1 compatibility: a std module merged into a higher-cohesion module
+/// keeps its historical import path resolving through this map, so frozen
+/// Edition 2026 sources (which may not be modified) never break. Embedded at
+/// build time from `spec/std-path-map.txt`; an empty map is a no-op.
+fn parse_std_path_map(text: &str) -> std::collections::HashMap<String, String> {
+    text.lines()
+        .filter_map(|line| {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let (old, new) = line.split_once("->")?;
+            Some((old.trim().to_owned(), new.trim().to_owned()))
+        })
+        .collect()
+}
+
+fn std_path_map() -> &'static std::collections::HashMap<String, String> {
+    static MAP: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| parse_std_path_map(include_str!("../../../../spec/std-path-map.txt")))
+}
+
 fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &PackageImports) -> Result<PathBuf, FrontendError> {
     let Some(alias) = import.strip_prefix('@') else {
         let relative = file.parent().unwrap_or(Path::new(".")).join(import);
@@ -73,6 +95,23 @@ fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &Package
                 let candidate = root.join(rest);
                 if candidate.is_file() {
                     return Ok(candidate);
+                }
+            }
+            // Plan §5.1: the historical path may have been merged away; the
+            // compatibility map redirects it to the merged module. This only
+            // fires once the physical path is gone, so it never shadows a real
+            // file and an empty map changes nothing.
+            if let Some(mapped) = std_path_map().get(import) {
+                if let Some(root) = local_std_root(file.parent().unwrap_or(Path::new(".")))
+                    && root.join(mapped).is_file()
+                {
+                    return Ok(root.join(mapped));
+                }
+                for root in standard_library_roots() {
+                    let candidate = root.join(mapped);
+                    if candidate.is_file() {
+                        return Ok(candidate);
+                    }
                 }
             }
         }

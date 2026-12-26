@@ -1,0 +1,16 @@
+# AE standard-library path compatibility map (plan §5.1).
+#
+# When a std module is merged into a higher-cohesion module, its historical
+# import path must keep resolving so frozen Edition 2026 sources (which may
+# not be modified) continue to compile. Each line maps the historical import
+# spelling (exactly as written after `use "`, e.g. `std/std/base64.ae`) to the
+# new std-relative target (e.g. `core/text/base64.ae`).
+#
+# Format:   <historical import> -> <new std-relative path>
+# Lines starting with '#' and blank lines are ignored. The compiler embeds
+# this file at build time; a lookup only fires when the historical path no
+# longer exists on disk, so an empty map is a no-op.
+#
+# The map is maintained alongside spec/std-module-registry.json: every entry
+# here must have its target registered there, and scripts/std_layering.py
+# enforces that the historical key is no longer a physical file.

@@ -40,6 +40,50 @@ fn std_root_discovery_walks_from_a_nested_build_directory() {
 }
 
 #[test]
+fn std_path_map_parses_comments_mappings_and_blanks() {
+    let map = parse_std_path_map(
+        "# comment\n\
+         \n\
+         std/std/base64.ae -> core/text/base64.ae\n\
+           std/std/csv.ae -> core/text/csv.ae  \n\
+         no-arrow line\n",
+    );
+    assert_eq!(map.len(), 2);
+    assert_eq!(
+        map.get("std/std/base64.ae").map(String::as_str),
+        Some("core/text/base64.ae")
+    );
+    assert_eq!(
+        map.get("std/std/csv.ae").map(String::as_str),
+        Some("core/text/csv.ae")
+    );
+}
+
+#[test]
+fn resolve_import_leaves_unmapped_std_paths_to_physical_resolution() {
+    let base = std::env::temp_dir().join(format!("ae-compat-{}", std::process::id()));
+    let package = base.join("checkout");
+    let src = package.join("src");
+    std::fs::create_dir_all(package.join("std").join("core")).unwrap();
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(package.join("Cargo.toml"), "").unwrap();
+    let real = package.join("std").join("core").join("present.ae");
+    std::fs::write(&real, "").unwrap();
+    let file = src.join("main.ae");
+    std::fs::write(&file, "").unwrap();
+
+    let imports = PackageImports::new();
+    // A physical std file resolves directly: the compat layer never shadows it.
+    let resolved = resolve_import(&file, &file, "std/core/present.ae", &imports).unwrap();
+    assert_eq!(resolved, real);
+    // An unmapped, absent std path falls back to the file-relative path.
+    let missing = resolve_import(&file, &file, "std/core/absent.ae", &imports).unwrap();
+    assert_eq!(missing, src.join("std").join("core").join("absent.ae"));
+
+    let _ = std::fs::remove_dir_all(base);
+}
+
+#[test]
 fn a_package_manifest_selects_the_checkout_std_tree() {
     let base = std::env::temp_dir().join(format!("ae-local-std-{}", std::process::id()));
     let package = base.join("checkout");
