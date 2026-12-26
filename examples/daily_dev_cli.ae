@@ -6,7 +6,7 @@ use "../std/std/assert_utils.ae";
 use "../std/std/cli_flags.ae";
 use "../std/std/dotenv.ae";
 use "../std/std/json_builder.ae";
-use "../std/std/math_utils.ae";
+use "../std/std/math.ae";
 use "../std/std/semver.ae";
 use "../std/std/table.ae";
 use "../std/std/url.ae";

@@ -1,4 +1,4 @@
-use "../std/std/math_number.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(is_perfect_square_i64(0));

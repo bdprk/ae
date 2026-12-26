@@ -1,4 +1,4 @@
-use "../std/std/math_bits.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(popcount_i64(0) == 0);

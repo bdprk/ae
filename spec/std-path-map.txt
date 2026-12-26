@@ -12,6 +12,21 @@
 # not be modified) continue to compile. Each line maps the historical import
 # spelling (exactly as written after `use "`, e.g. `std/std/base64.ae`) to the
 # this file at build time; a lookup only fires when the historical path no
+std/std/math_bits.ae -> std/std/math.ae
+std/std/math_div_ceil.ae -> std/std/math.ae
+std/std/math_finance.ae -> std/std/math.ae
+std/std/math_geometry.ae -> std/std/math.ae
+std/std/math_isqrt.ae -> std/std/math.ae
+std/std/math_lerp.ae -> std/std/math.ae
+std/std/math_log.ae -> std/std/math.ae
+std/std/math_median3.ae -> std/std/math.ae
+std/std/math_mod.ae -> std/std/math.ae
+std/std/math_number.ae -> std/std/math.ae
+std/std/math_prime.ae -> std/std/math.ae
+std/std/math_ratio.ae -> std/std/math.ae
+std/std/math_round.ae -> std/std/math.ae
+std/std/math_seq.ae -> std/std/math.ae
+std/std/math_utils.ae -> std/std/math.ae
 std/std/str_between.ae -> std/std/str.ae
 std/std/str_bytes.ae -> std/std/str.ae
 std/std/str_camel.ae -> std/std/str.ae

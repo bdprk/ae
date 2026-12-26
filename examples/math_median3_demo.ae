@@ -1,4 +1,4 @@
-use "../std/std/math_median3.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(median3_i64(10, 5, 8) == 8);
