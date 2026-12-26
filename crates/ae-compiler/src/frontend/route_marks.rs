@@ -634,7 +634,7 @@ impl<'a> Parser<'a> {
                 Printed::Text(_) => false,
             },
             Statement::Assert(cond, ..) => self.expr_has_unchecked_operation(cond),
-            Statement::Assign(_, expr, _) | Statement::AssignFromField { value: expr, .. } => {
+            Statement::Assign(_, expr, _, _, _) | Statement::AssignFromField { value: expr, .. } => {
                 self.expr_has_unchecked_operation(expr)
             }
             Statement::FieldStore(_, _, _, expr, _, _) => {
@@ -660,7 +660,7 @@ impl<'a> Parser<'a> {
             // Pointer arithmetic is the same class of unchecked operation
             // (it gates on unsafe_depth exactly like the deref).
             Expr::PtrOffset(..) | Expr::PtrDropInPlace(..) | Expr::PtrWrite(..) => true,
-            Expr::Call(id, args, _) => {
+            Expr::Call(id, args, _, _, _) => {
                 // A call to a declared `extern "C" fn` or an `unsafe fn` is
                 // exactly what the block legalizes (the same test E0701
                 // applies at the call site). Both registries fill during the

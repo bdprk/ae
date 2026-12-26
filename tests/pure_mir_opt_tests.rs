@@ -62,16 +62,16 @@ fn small_leaf_helpers_and_arithmetic_match_pure_and_legacy_and_emit_wat() {
         String::from_utf8_lossy(&pure_run.stderr)
     );
 
-    let legacy_run = run_ae(&["run", "--legacy"], &source);
+    let default_run = run_ae(&["run"], &source);
     assert!(
-        legacy_run.status.success(),
-        "ae run --legacy failed: {}",
-        String::from_utf8_lossy(&legacy_run.stderr)
+        default_run.status.success(),
+        "ae run failed: {}",
+        String::from_utf8_lossy(&default_run.stderr)
     );
 
     let pure_stdout = String::from_utf8_lossy(&pure_run.stdout);
-    let legacy_stdout = String::from_utf8_lossy(&legacy_run.stdout);
-    assert_eq!(pure_stdout, legacy_stdout);
+    let default_stdout = String::from_utf8_lossy(&default_run.stdout);
+    assert_eq!(pure_stdout, default_stdout);
     // affine(10) = 22; affine(0..4) = 2 + 4 + 6 + 8 = 20; total = 42
     assert_eq!(pure_stdout.trim(), "42");
 
@@ -170,7 +170,7 @@ fn main() {
     )
     .unwrap();
 
-    for (idx, flag) in ["--pure", "--legacy"].iter().enumerate() {
+    for (idx, flag) in ["--pure", "--pure"].iter().enumerate() {
         let exe = dir.join(format!("overflow_{idx}.exe"));
         let build = Command::new(env!("CARGO_BIN_EXE_ae"))
             .args(["build", flag])
@@ -209,7 +209,7 @@ fn main() {
     )
     .unwrap();
 
-    for (idx, flag) in ["--pure", "--legacy"].iter().enumerate() {
+    for (idx, flag) in ["--pure", "--pure"].iter().enumerate() {
         let exe = dir.join(format!("div_zero_{idx}.exe"));
         let build = Command::new(env!("CARGO_BIN_EXE_ae"))
             .args(["build", flag])
@@ -265,16 +265,16 @@ fn main() {
         String::from_utf8_lossy(&pure_run.stderr)
     );
 
-    let legacy_run = run_ae(&["run", "--legacy"], &source);
+    let default_run = run_ae(&["run"], &source);
     assert!(
-        legacy_run.status.success(),
-        "ae run --legacy failed: {}",
-        String::from_utf8_lossy(&legacy_run.stderr)
+        default_run.status.success(),
+        "ae run failed: {}",
+        String::from_utf8_lossy(&default_run.stderr)
     );
 
     let pure_stdout = String::from_utf8_lossy(&pure_run.stdout);
-    let legacy_stdout = String::from_utf8_lossy(&legacy_run.stdout);
-    assert_eq!(pure_stdout, legacy_stdout);
+    let default_stdout = String::from_utf8_lossy(&default_run.stdout);
+    assert_eq!(pure_stdout, default_stdout);
     assert_eq!(pure_stdout.trim(), "42");
 
     let c_out = run_ae(&["emit-pure-c"], &source);
@@ -362,16 +362,16 @@ fn main() {
         String::from_utf8_lossy(&pure_run.stderr)
     );
 
-    let legacy_run = run_ae(&["run", "--legacy"], &source);
+    let default_run = run_ae(&["run"], &source);
     assert!(
-        legacy_run.status.success(),
-        "ae run --legacy failed: {}",
-        String::from_utf8_lossy(&legacy_run.stderr)
+        default_run.status.success(),
+        "ae run failed: {}",
+        String::from_utf8_lossy(&default_run.stderr)
     );
 
     let pure_stdout = String::from_utf8_lossy(&pure_run.stdout);
-    let legacy_stdout = String::from_utf8_lossy(&legacy_run.stdout);
-    assert_eq!(pure_stdout, legacy_stdout);
+    let default_stdout = String::from_utf8_lossy(&default_run.stdout);
+    assert_eq!(pure_stdout, default_stdout);
     assert_eq!(pure_stdout.trim(), "42");
 
     // `triple` is referenced only as a function value, so the pruning pass

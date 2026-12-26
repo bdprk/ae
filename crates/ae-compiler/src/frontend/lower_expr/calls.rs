@@ -116,7 +116,7 @@ impl<'a> Parser<'a> {
             // evidence, keep the explicit-type-argument remedy.
             None if self.tables.generics.fn_names.contains_key(name) => {
                 let gid = self.tables.generics.fn_names[name];
-                if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, callee.range.start, arguments, slots)? {
+                if let Some((call_expr, call_ret)) = self.try_lower_inferred_generic_call(name, gid, expression.range.start, expression.range.end, arguments, slots)? {
                     self.seek_scalar_offset(expression.range.end);
                     return Ok((call_expr, call_ret));
                 }
@@ -136,7 +136,7 @@ impl<'a> Parser<'a> {
         }
                         let args = self.lower_value_arguments(name, arguments, &signature.params, slots)?;
         self.seek_scalar_offset(expression.range.end);
-        (Expr::Call(signature.id, args, signature.ret), signature.ret)
+        (self.call_at(expression.range.end, signature.id, args, signature.ret), signature.ret)
         })
     }
 
@@ -166,7 +166,7 @@ impl<'a> Parser<'a> {
             && let Some(&(slot, _, ty)) = self.bindings.names.get(name)
             && matches!(ty, Type::ArrayOf(..) | Type::Vector(_) | Type::VectorRef(_))
         {
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 self.seek_scalar_offset(base.range.start);
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot,
@@ -294,7 +294,7 @@ impl<'a> Parser<'a> {
         // borrow and move rules a direct call uses.
         let args = self.lower_value_arguments(name, arguments, &params, slots)?;
         self.seek_scalar_offset(expression.range.end);
-        Ok((Expr::Call(id, args, ret), ret))
+        Ok((self.call_at(expression.range.end, id, args, ret), ret))
     }
 
     pub(super) fn lower_scalar_atom_call(
@@ -326,7 +326,7 @@ impl<'a> Parser<'a> {
             && let Some(env) = self.tables.generics.closure_envs.get(&env_sid).cloned()
         {
             self.seek_scalar_offset(callee.range.start);
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                     slot,
@@ -353,12 +353,12 @@ impl<'a> Parser<'a> {
             };
             args.insert(0, env_arg);
             self.seek_scalar_offset(expression.range.end);
-            return Ok(Some((Expr::Call(env.wrapper_fn_id, args, ret), ret)));
+            return Ok(Some((self.call_at(expression.range.end, env.wrapper_fn_id, args, ret), ret)));
         }
         // A call through a function-typed value: the binding's
         // slot names the pointer the caller passed (ADR-0189).
         if let Some(&(slot, _, Type::Fn(sig))) = self.bindings.names.get(name) {
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                     slot,
@@ -475,7 +475,7 @@ impl<'a> Parser<'a> {
                 };
                 self.commit_shared_effects(effects);
                 self.seek_scalar_offset(expression.range.end);
-                Ok(Some((Expr::Call(def.signature.id, args, def.signature.ret), def.signature.ret)))
+                Ok(Some((self.call_at(expression.range.end, def.signature.id, args, def.signature.ret), def.signature.ret)))
             }
             None => {
                 // The typed route's missing-associated-function diagnostic
@@ -553,7 +553,7 @@ impl<'a> Parser<'a> {
         let args = self.lower_shared_call_arguments(arguments, &params, 64, &mut nodes_left, &mut effects)?;
         self.commit_shared_effects(effects);
         self.seek_scalar_offset(expression.range.end);
-        Some((Expr::Call(id, args, ret), ret))
+        Some((self.call_at(expression.range.end, id, args, ret), ret))
     }
 
     /// A variant path the shared tree spells `Enum::Variant` or

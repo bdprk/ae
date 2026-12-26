@@ -105,14 +105,14 @@ mod pointers_and_closures;
         parser.sig.return_type = Type::Enum("Maybe", 1);
         parser.seek_scalar_offset(source.find("{ step()?").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved bare propagation").unwrap();
-        assert!(matches!(body.as_slice(), [Statement::Propagate(Expr::Call(19, _, Type::Enum(_, 1)), Type::Enum(_, 1), _, None, _, _),
+        assert!(matches!(body.as_slice(), [Statement::Propagate(Expr::Call(19, _, Type::Enum(_, 1), _, _), Type::Enum(_, 1), _, None, _, _),
             Statement::Return(Expr::EnumLit(_, 1, 0, _), _)]));
         parser.seek_scalar_offset(source.find("{ let value = step").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved binding propagation").unwrap();
         let [Statement::Propagate(prop_value, prop_ty, prop_fields, prop_bound, _, _), Statement::Return(ret_expr, _)] = body.as_slice() else {
             panic!("unexpected binding-propagation body: {body:?}");
         };
-        assert!(matches!(prop_value, Expr::Call(19, args, Type::Enum(_, 1)) if args.is_empty()), "{prop_value:?}");
+        assert!(matches!(prop_value, Expr::Call(19, args, Type::Enum(_, 1), _, _) if args.is_empty()), "{prop_value:?}");
         assert_eq!(prop_ty, &Type::Enum("Maybe", 1));
         assert_eq!(prop_fields, &[Type::Int(IntTy::I64)]);
         let Some((payload_slot, payload_ty)) = prop_bound else {

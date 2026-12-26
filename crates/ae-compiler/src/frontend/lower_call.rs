@@ -61,10 +61,10 @@ impl<'a> Parser<'a> {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("task_spawn moves its captures into the task; this capture's storage cannot cross").with_code("E0501"));
                     }
-                    if self.legacy_borrow.moved.contains(outer_id) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
                         return Err(moved_value_hint(self.error_at(at, "cannot spawn a task that captures a moved variable").with_code("E0102")));
                     }
-                    if self.is_borrowed(*outer_id) {
+                    if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
                         return Err(self.fail("cannot spawn a task while one of the closure's captured variables is borrowed"));
                     }
                     if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
@@ -334,7 +334,7 @@ impl<'a> Parser<'a> {
         let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
         let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
         self.seek_scalar_offset(expression.range.end);
-        if (wants_mut || wants_ref) && self.legacy_borrow.moved.contains(&slot) {
+        if (wants_mut || wants_ref) && self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot borrow the receiver of '{method_name}' because it was moved")).with_code("E0102"), slot)));
         }
         if wants_mut {
@@ -347,7 +347,7 @@ impl<'a> Parser<'a> {
             if !mutable {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 if !self.only_view_borrows_active(slot) {
                     return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
                 }
@@ -360,7 +360,7 @@ impl<'a> Parser<'a> {
             }
             self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref {
-            if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
                 return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
             }
             if !self.is_borrowed(slot) {
@@ -368,16 +368,16 @@ impl<'a> Parser<'a> {
             }
         } else {
             // A by-value receiver moves: the typed postfix path's rules.
-            if self.is_borrowed(slot) && !self.all_borrows_are_views(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) && !self.all_borrows_are_views(slot) {
                 return Err(self.fail(&format!("cannot move the receiver of '{method_name}' while it is borrowed")));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
                 let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
                 let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
                 self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "move", None));
             }
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot use a moved value as the receiver of '{method_name}'")).with_code("E0102"), slot)));
             }
             self.legacy_borrow.moved.insert(slot);
@@ -389,7 +389,7 @@ impl<'a> Parser<'a> {
         };
         args.extend(self.lower_method_arguments(method_name, &signature, arguments, slots)?);
         self.seek_scalar_offset(expression.range.end);
-        Ok((Expr::Call(signature.id, args, signature.ret), signature.ret))
+        Ok((self.call_at(expression.range.end, signature.id, args, signature.ret), signature.ret))
     }
 
     /// The declared-argument tail shared by both receiver forms: everything
@@ -402,28 +402,11 @@ impl<'a> Parser<'a> {
         arguments: &[ae_syntax::expression::Expression],
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Vec<Argument>, ae_span::Diagnostic> {
-        let mut args = Vec::with_capacity(arguments.len());
-        for (index, argument) in arguments.iter().enumerate() {
-            self.seek_scalar_offset(argument.range.start);
-            let Some(expected) = signature.params.get(index + 1).copied() else {
-                return Err(self.fail(&format!("too many arguments to '{method_name}'")));
-            };
-            let (value, actual) = self.lower_scalar_body_expression(argument, slots)?;
-            // A `&string` parameter reads a view of a string value: a
-            // literal or an owned binding passes without moving (the same
-            // conversion the free-function argument path gives).
-            if expected == Type::StrView && actual == Type::String {
-                args.push(Argument::View(value));
-                continue;
-            }
-            self.check_value_argument_type(method_name, index, expected, actual, Some(&argument.range))?;
-            if self.is_owned(actual)
-                && let Expr::Variable(source, ..) = &value {
-                    self.legacy_borrow.moved.insert(*source);
-                }
-            args.push(Argument::Value(value));
+        let params = signature.params.get(1..).unwrap_or(&[]);
+        if arguments.len() > params.len() {
+            return Err(self.fail(&format!("too many arguments to '{method_name}'")));
         }
-        Ok(args)
+        self.lower_value_arguments(method_name, arguments, params, slots)
     }
 
     /// A method call on a field place (`o.child.finish()`). The receiver is
@@ -468,7 +451,7 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.start);
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 if !self.only_view_borrows_active(slot) {
                     return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
                 }
@@ -481,7 +464,7 @@ impl<'a> Parser<'a> {
         } else if wants_ref
             && let Some((slot, _, _)) = root
         {
-            if self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
                 return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
             }
             if !self.is_borrowed(slot) {
@@ -493,7 +476,7 @@ impl<'a> Parser<'a> {
         let place = Argument::Value(Expr::BorrowAs(Box::new(receiver), wants_mut, line, column));
         let mut args = vec![place];
         args.extend(self.lower_method_arguments(method_name, &signature, arguments, slots)?);
-        Ok((Expr::Call(signature.id, args, signature.ret), signature.ret))
+        Ok((self.call_at(expression.range.end, signature.id, args, signature.ret), signature.ret))
     }
 
     pub(super) fn lower_scalar_array_index(

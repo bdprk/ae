@@ -5,7 +5,7 @@ use ae_ty::{DefId, IntTy, TyKind};
 
 use super::PureMirBuilder;
 use super::types::map_kind_ty;
-use crate::frontend::mir::expr_type;
+use crate::frontend::expr_type::expr_type;
 use crate::frontend::{Argument, Expr, MapPlace, Type};
 
 impl PureMirBuilder<'_> {
@@ -178,7 +178,7 @@ impl PureMirBuilder<'_> {
     /// The context field for one borrow capture of a spawned closure: a
     /// string view, a vector reference or a struct reference of the parent's
     /// slot, in the same form the lifted function's parameter carries.
-    fn spawn_borrow_operand(&mut self, outer: usize, hidden: TyKind) -> Option<Operand> {
+    pub(super) fn spawn_borrow_operand(&mut self, outer: usize, hidden: TyKind) -> Option<Operand> {
         match hidden {
             TyKind::StrView => {
                 let (local, _) = self.ensure_var(outer, TyKind::String);
@@ -218,7 +218,7 @@ impl PureMirBuilder<'_> {
     pub(super) fn lower_args(&mut self, args: &[Argument]) -> (Vec<Operand>, Vec<LocalId>) {
         let mut ops = Vec::with_capacity(args.len());
         let mut drops = Vec::new();
-        for arg in args {
+        for (index, arg) in args.iter().enumerate() {
             match arg {
                 // A by-value argument is a moving position: the callee owns it.
                 Argument::Value(e) => ops.push(self.lower_operand_moving(e)),
@@ -251,10 +251,37 @@ impl PureMirBuilder<'_> {
                             .find_pointee(ty)
                             .map(TyKind::PtrMut)
                             .unwrap_or(TyKind::PtrMut(0));
+                        let expected = self
+                            .pending_callee
+                            .and_then(|fn_id| {
+                                self.callee_params
+                                    .get(&fn_id)
+                                    .and_then(|params| params.get(index).copied())
+                            })
+                            .or_else(|| {
+                                self.pending_sig.and_then(|sig| {
+                                    self.ctx
+                                        .fn_sig_checked(sig)
+                                        .and_then(|(params, _)| params.get(index).copied())
+                                })
+                            });
+                        let borrow_kind = if matches!(
+                            expected.unwrap_or(ty),
+                            TyKind::StructMut(_) | TyKind::SliceMut(_) | TyKind::PtrMut(_)
+                        ) {
+                            BorrowKind::Mut
+                        } else {
+                            BorrowKind::Shared
+                        };
+                        if self.pending_span.is_none()
+                            && let Some((line, column)) = self.last_source_pos
+                        {
+                            self.pending_span = Some(self.span_at(line, column));
+                        }
                         let temp = self.assign_to_temp(
                             ptr_ty,
                             Rvalue::Ref {
-                                borrow_kind: BorrowKind::Shared,
+                                borrow_kind,
                                 place,
                             },
                         );
@@ -349,5 +376,46 @@ impl PureMirBuilder<'_> {
             }
         }
         Operand::Copy(place)
+    }
+
+    pub(super) fn lower_loop_borrow(&mut self, guard: usize, container: &Expr) {
+        let place = self.lower_place(container);
+        // C emits a borrow as `void *`. A pointer-shaped guard accepts that
+        // assignment and does not look like a user view binding.
+        let guard_ty = TyKind::Ptr(0);
+        let (local, _) = self.ensure_var(guard, guard_ty);
+        self.push_stmt(ae_mir::StatementKind::Assign(
+            Place::from_local(local),
+            Rvalue::Ref {
+                borrow_kind: BorrowKind::Shared,
+                place,
+            },
+        ));
+    }
+
+    /// Copy a string view into an owned string and end the view temporary
+    /// so a following container write does not overlap the element loan.
+    pub(super) fn own_str_view(&mut self, view: Operand) -> Operand {
+        let empty = Operand::Constant(Constant::new(
+            TyKind::String,
+            ConstValue::String(String::new()),
+        ));
+        let owned = self.emit_intrinsic_call("str_concat", vec![view.clone(), empty], TyKind::String);
+        if let Operand::Copy(place) | Operand::Move(place) = view
+            && place.projection.is_empty()
+        {
+            // StrView is non-owned, so Drop is invalid; StorageDead ends the
+            // element loan before the following container write.
+            self.push_stmt(ae_mir::StatementKind::StorageDead(place.local));
+        }
+        Operand::Move(Place::from_local(owned))
+    }
+
+    pub(super) fn lower_loop_release(&mut self, guard: usize) {
+        let (local, ty) = self.ensure_var(guard, TyKind::Ptr(0));
+        // A copy keeps the guard live through the loop; StorageDead alone is
+        // not a use, so NLL would otherwise end the loan at the borrow.
+        let _keep = self.assign_to_temp(ty, Rvalue::Use(Operand::Copy(Place::from_local(local))));
+        self.push_stmt(ae_mir::StatementKind::StorageDead(local));
     }
 }

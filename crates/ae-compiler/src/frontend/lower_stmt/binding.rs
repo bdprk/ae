@@ -376,6 +376,7 @@ impl<'a> Parser<'a> {
             (None, _) => ty,
         };
         slots.insert(def, (slot, ty));
+        self.remember_slot_name(slot, name);
         self.bindings.names.insert(name.clone(), (slot, mutable, ty));
         self.bindings.binding_ranges.insert(slot, name_range.clone());
         if self.is_owned(ty) {

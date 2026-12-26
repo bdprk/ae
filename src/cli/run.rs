@@ -9,7 +9,6 @@ use super::{build_c, locate_message, timings_enabled, TempDir};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Backend {
-    Legacy,
     Pure,
 }
 
@@ -85,7 +84,6 @@ pub(super) fn run_source_with_target(
         lock,
     } = request;
     let release = profile == Profile::Release;
-    let pure = backend == Backend::Pure;
     let shared = artifact == ArtifactKind::Shared;
     let started = Instant::now();
     if cmd == "emit-ast" {
@@ -143,22 +141,6 @@ pub(super) fn run_source_with_target(
         let (module, resolution) = ae_resolve::load_and_resolve(input).map_err(|e| format!("{}: {e}", input.display()))?;
         let hir = ae_hir::build(&module, Some(&resolution));
         print!("{}", ae_hir::dump::dump(&hir));
-        return Ok(0);
-    }
-    if cmd == "emit-pure-c" {
-        // The pure-MIR C pipeline (ADR-0237): lower -> optimize -> validate ->
-        // borrow-check -> C11. Relative imports are followed and package
-        // imports are resolved through the same map the frontend uses.
-        let config = ae_compiler::ae_codegen_c::EmitConfig {
-            target: ae_compiler::ae_layout::TargetSpec::host(),
-            // Like `emit-c`, the output is a runnable translation unit.
-            emit_main_wrapper: true,
-        };
-        let bodies = ae_compiler::compile_path_pure_mir_bodies_with_imports(input, imports)
-            .map_err(|e| locate_message(input, &e))?;
-        let c = ae_compiler::ae_codegen_c::emit_module_c(&bodies, &config)
-            .map_err(|e| format!("{e}"))?;
-        print!("{c}");
         return Ok(0);
     }
     if cmd == "emit-pure-mir" {
@@ -239,7 +221,6 @@ pub(super) fn run_source_with_target(
     // frontend's answer.
     let cacheable = matches!(cmd, "build" | "run");
     let backend_name = match (backend, artifact) {
-        (Backend::Legacy, _) => "legacy",
         (Backend::Pure, ArtifactKind::Shared) => "pure-shared",
         (Backend::Pure, ArtifactKind::Executable) => "pure",
     };
@@ -256,7 +237,7 @@ pub(super) fn run_source_with_target(
             }
             hit.c
         }
-        None if pure => {
+        None => {
             // The pure-MIR C pipeline (ADR-0237): lower -> optimize -> validate
             // -> borrow-check -> C11. Relative imports are followed; package
             // imports are resolved through the same map the frontend uses.
@@ -287,24 +268,9 @@ pub(super) fn run_source_with_target(
             }
             c
         }
-        None => {
-            let tracked = frontend::compile_path_tracked_with_imports(input, imports)?;
-            if let Some(lock) = &lock { lock.verify(&tracked.units)?; }
-            let c = format!("{}{}", tracked.runtime, tracked.user);
-            let key = frontend_cache::store_c(&cache_root(), backend_name, input, import_key, &tracked, &c);
-            if timings_enabled() {
-                if cacheable {
-                    eprintln!("ae frontend-cache: miss (key {})", key.unwrap_or_else(|| "not stored".into()));
-                } else {
-                    eprintln!("ae frontend-cache: bypassed (this command always compiles)");
-                }
-                eprintln!("ae timing: frontend_and_codegen_ms={:.3}", started.elapsed().as_secs_f64() * 1000.0);
-            }
-            c
-        }
     };
     match cmd {
-        "emit-c" => { print!("{c}"); Ok(0) },
+        "emit-c" | "emit-pure-c" => { print!("{c}"); Ok(0) },
         "run" => {
             let dir = TempDir::create(&env::temp_dir())?;
             let exe = build_c(&c, &dir.0, release, true, false, None)?;

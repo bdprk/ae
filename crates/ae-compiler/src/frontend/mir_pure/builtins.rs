@@ -95,9 +95,16 @@ impl PureMirBuilder<'_> {
                 self.pending_span = Some(self.span_at(*line, *column));
                 ("vec_index_of", vec![b, i])
             }
-            Expr::SliceOf(slot, source, elem, ..) => {
+            Expr::SliceOf(slot, source, elem, _, _, mutable) => {
                 let ty = match *source {
-                    Type::Slice(_) => TyKind::Slice(self.ctx.find_slice_elem(*elem).unwrap_or(0)),
+                    Type::Slice(_) | Type::SliceMut(_) => {
+                        let id = self.ctx.find_slice_elem(*elem).unwrap_or(0);
+                        if *mutable {
+                            TyKind::SliceMut(id)
+                        } else {
+                            TyKind::Slice(id)
+                        }
+                    }
                     other => other,
                 };
                 let (local, _) = self.ensure_var(*slot, ty);
@@ -113,9 +120,16 @@ impl PureMirBuilder<'_> {
                     vec![Operand::Copy(Place::from_local(local)), idx_op],
                 )
             }
-            Expr::SliceRange(slot, source, elem, start, end, line, column) => {
+            Expr::SliceRange(slot, source, elem, start, end, line, column, mutable) => {
                 let ty = match *source {
-                    Type::Slice(_) => TyKind::Slice(self.ctx.find_slice_elem(*elem).unwrap_or(0)),
+                    Type::Slice(_) | Type::SliceMut(_) => {
+                        let id = self.ctx.find_slice_elem(*elem).unwrap_or(0);
+                        if *mutable {
+                            TyKind::SliceMut(id)
+                        } else {
+                            TyKind::Slice(id)
+                        }
+                    }
                     other => other,
                 };
                 let (local, _) = self.ensure_var(*slot, ty);
@@ -529,7 +543,8 @@ impl PureMirBuilder<'_> {
                 }
                 (kind.mir_name(), ops)
             }
-            Expr::Spawn(slots, callable, ..) => {
+            Expr::Spawn(slots, callable, _, line, column) => {
+                self.pending_span = Some(self.span_at(*line, *column));
                 let mut ops: Vec<Operand> =
                     slots.iter().map(|s| self.lower_operand_moving(s)).collect();
                 // A spawned closure may also read parent storage: its lifted

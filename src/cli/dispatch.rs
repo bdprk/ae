@@ -27,10 +27,10 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae bench [source.ae|project]
        ae publish [project] --registry <dir>
        ae vendor [project] [--dir <vendor>]
-       ae test [source.ae|project] [filter] [--pure|--legacy|--interp]
-       ae run [source.ae|project] [--release|--interp] [--pure|--legacy] [-- <program args>]
+       ae test [source.ae|project] [filter] [--pure|--interp]
+       ae run [source.ae|project] [--release|--interp] [--pure] [-- <program args>]
        ae emit-wat [--wasi] [source.ae|project]
-       ae build [source.ae|project] -o <output> [--debug] [--pure|--legacy] [--shared] [--target=wasm32|wasm32-wasi]
+       ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared] [--target=wasm32|wasm32-wasi]
        ae cache [dir|clear|stats]
        ae fix --migrate <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
@@ -77,19 +77,15 @@ pub(crate) fn collect_ae_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(),
     Ok(())
 }
 
-/// Select the compilation backend from explicit CLI flags (`--pure`, `--legacy`)
-/// and the `AE_BACKEND` environment variable. Pure-MIR is the default;
-/// explicit flags always override `AE_BACKEND`.
-pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Backend {
-    if has_legacy {
-        Backend::Legacy
-    } else if has_pure {
-        Backend::Pure
-    } else if std::env::var("AE_BACKEND").as_deref() == Ok("legacy") {
-        Backend::Legacy
-    } else {
-        Backend::Pure
+/// Select the compilation backend. Pure-MIR is the only remaining backend.
+pub(super) fn resolve_backend(has_pure: bool, has_legacy: bool) -> Result<Backend, Failure> {
+    if has_legacy || std::env::var("AE_BACKEND").as_deref() == Ok("legacy") {
+        return Err(Failure::usage(format!(
+            "the legacy backend has been removed\n{USAGE}"
+        )));
     }
+    let _ = has_pure;
+    Ok(Backend::Pure)
 }
 
 fn parse_build_target_value(value: &str) -> Result<BuildTarget, Failure> {
@@ -265,16 +261,11 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         return Ok(run_check_render(source, entry_options));
     }
 
-    // `build` / `run` / `test` default to the pure-MIR C backend (ADR-0237);
-    // `--legacy` forces the legacy MIR backend, `--pure` forces pure-MIR, and
-    // `AE_BACKEND=legacy|pure` selects the same thing without a flag.
+    // `build` / `run` / `test` / `emit-c` use the pure-MIR C backend.
+    // `--legacy` and `AE_BACKEND=legacy` are rejected; `--pure` remains accepted.
     let has_pure = args.iter().any(|a| a.to_str() == Some("--pure"));
     let has_legacy = args.iter().any(|a| a.to_str() == Some("--legacy"));
-    let backend = if matches!(cmd.as_str(), "build" | "run") {
-        resolve_backend(has_pure, has_legacy)
-    } else {
-        Backend::Legacy
-    };
+    let backend = resolve_backend(has_pure, has_legacy)?;
     args.retain(|a| a.to_str() != Some("--pure") && a.to_str() != Some("--legacy"));
 
     let shared = cmd == "build" && args.iter().any(|a| a.to_str() == Some("--shared"));
@@ -297,17 +288,12 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         BuildTarget::Wasm32 => Some("wasm32"),
         BuildTarget::Wasm32Wasi => Some("wasm32-wasi"),
     };
-    if let Some(target_name) = target_flag {
-        if has_legacy {
-            return Err(Failure::usage(format!(
-                "--target={target_name} cannot be combined with --legacy\n{USAGE}"
-            )));
-        }
-        if shared {
-            return Err(Failure::usage(format!(
-                "--target={target_name} cannot be combined with --shared\n{USAGE}"
-            )));
-        }
+    if let Some(target_name) = target_flag
+        && shared
+    {
+        return Err(Failure::usage(format!(
+            "--target={target_name} cannot be combined with --shared\n{USAGE}"
+        )));
     }
 
     let first = args.get(1).and_then(|arg| arg.to_str());

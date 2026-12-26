@@ -11,7 +11,8 @@ use ae_span::Span;
 use ae_ty::{DefId, IntTy, TyKind};
 
 use super::expr::classify_cast;
-use crate::frontend::mir::{elaborate_drops, lower_function, MirFunction};
+use crate::frontend::flow::{build_cfg, CfgFunction};
+use crate::frontend::drops;
 use crate::frontend::{CompileContext, Function, Program, StructDef};
 
 pub(in crate::frontend) fn lower_program_to_pure_mir(
@@ -74,6 +75,15 @@ pub(in crate::frontend) fn lower_program_to_pure_mir(
         .filter(|(_, def)| def.is_copy)
         .map(|(eid, _)| eid)
         .collect();
+    let mut callee_params = BTreeMap::new();
+    for file in &program.files {
+        for function in file {
+            callee_params.insert(
+                function.id,
+                function.params.iter().map(|(_, ty)| *ty).collect(),
+            );
+        }
+    }
     let mut bodies = Vec::new();
     for file in &program.files {
         for function in file {
@@ -85,6 +95,7 @@ pub(in crate::frontend) fn lower_program_to_pure_mir(
                 &drop_fns,
                 &copy_structs,
                 &copy_enums,
+                &callee_params,
             )?;
             bodies.push(body);
         }
@@ -92,6 +103,7 @@ pub(in crate::frontend) fn lower_program_to_pure_mir(
     Ok(bodies)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::frontend) fn lower_function_to_pure_mir(
     function: &Function,
     structs: &[StructDef],
@@ -100,26 +112,26 @@ pub(in crate::frontend) fn lower_function_to_pure_mir(
     drop_fns: &BTreeMap<usize, (DefId, TyKind, String)>,
     copy_structs: &BTreeSet<usize>,
     copy_enums: &BTreeSet<usize>,
+    callee_params: &BTreeMap<usize, Vec<TyKind>>,
 ) -> Result<Body, String> {
-    // Lower through the legacy MIR graph first so drop elaboration prunes the
-    // conservative `Frees` lists the parser attached: a moved-from slot is
-    // zeroed, and a repr(C) struct has no `ae_live` flag to make its drop
-    // idempotent, so an unelaborated release would call the user drop on a
-    // zeroed value. The pure builder consumes the same elaborated blocks the
-    // legacy C backend emits from.
-    let mut mir = lower_function(function, ctx);
-    elaborate_drops(&mut mir);
+    // Drop elaboration prunes the conservative `Frees` lists the parser
+    // attached: a moved-from slot is zeroed, and a repr(C) struct has no
+    // `ae_live` flag to make its drop idempotent, so an unelaborated
+    // release would call the user drop on a zeroed value.
+    let mut graph = build_cfg(function, ctx);
+    drops::elaborate_cfg(&mut graph);
     let mut builder = PureMirBuilder::new(
         function,
-        &mir,
+        &graph,
         structs,
         ctx,
         enum_layouts,
         drop_fns,
         copy_structs,
         copy_enums,
+        callee_params,
     );
-    builder.lower_blocks(&mir);
+    builder.lower_blocks(&graph);
     if !builder.unsupported.is_empty() {
         return Err(format!(
             "pure MIR lowering cannot handle `{}`: {}",
@@ -160,6 +172,7 @@ pub(super) struct PureMirBuilder<'a> {
     /// Declared extern callees seen while lowering, carried on the body so
     /// the backend can name the symbol instead of reporting a raw DefId.
     pub(super) externs: BTreeMap<DefId, String>,
+    pub(super) extern_sigs: BTreeMap<DefId, (Vec<TyKind>, TyKind)>,
     pub(super) enum_layouts: &'a BTreeMap<usize, Vec<Vec<TyKind>>>,
     pub(super) drop_fns: &'a BTreeMap<usize, (DefId, TyKind, String)>,
     pub(super) copy_structs: &'a BTreeSet<usize>,
@@ -174,19 +187,30 @@ pub(super) struct PureMirBuilder<'a> {
     /// Source position of the trap-capable expression being lowered; the
     /// next statement or terminator consumes it.
     pub(super) pending_span: Option<Span>,
+    pub(super) slot_names: HashMap<usize, String>,
+    pub(super) source_file: String,
+    pub(super) callee_params: &'a BTreeMap<usize, Vec<TyKind>>,
+    pub(super) pending_callee: Option<usize>,
+    pub(super) pending_sig: Option<usize>,
+    pub(super) last_source_pos: Option<(usize, usize)>,
+    /// Loan temps issued when a capturing closure literal is created, keyed
+    /// by the local that holds that closure so later uses keep the loans live.
+    pub(super) closure_loan_temps: HashMap<LocalId, Vec<LocalId>>,
+    pub(super) pending_closure_loan_temps: Vec<LocalId>,
 }
 
 impl<'a> PureMirBuilder<'a> {
     #[allow(clippy::too_many_arguments)]
     fn new(
         function: &Function,
-        mir: &MirFunction,
+        mir: &CfgFunction,
         structs: &'a [StructDef],
         ctx: &'a CompileContext,
         enum_layouts: &'a BTreeMap<usize, Vec<Vec<TyKind>>>,
         drop_fns: &'a BTreeMap<usize, (DefId, TyKind, String)>,
         copy_structs: &'a BTreeSet<usize>,
         copy_enums: &'a BTreeSet<usize>,
+        callee_params: &'a BTreeMap<usize, Vec<TyKind>>,
     ) -> Self {
         let exposure = ctx.exposure_name(function.id);
         let name = if let Some(c_name) = exposure.clone() {
@@ -208,9 +232,14 @@ impl<'a> PureMirBuilder<'a> {
         let mut var_map = HashMap::new();
         for &(param_id, param_ty) in &mir.params {
             let local_id = LocalId(locals.len() as u32);
+            let label = function
+                .slot_names
+                .get(&param_id)
+                .cloned()
+                .unwrap_or_else(|| format!("v{param_id}"));
             locals.push(
                 LocalDecl::new(param_ty, Mutability::Mut, LocalKind::Arg)
-                    .with_name(format!("v{param_id}")),
+                    .with_name(label),
             );
             var_map.insert(param_id, (local_id, param_ty));
         }
@@ -250,6 +279,7 @@ impl<'a> PureMirBuilder<'a> {
             intrinsics: BTreeMap::new(),
             fn_sigs_seen: BTreeMap::new(),
             externs: BTreeMap::new(),
+            extern_sigs: BTreeMap::new(),
             enum_layouts,
             drop_fns,
             copy_structs,
@@ -257,6 +287,14 @@ impl<'a> PureMirBuilder<'a> {
             dyn_vtables_used: BTreeSet::new(),
             unsupported: Vec::new(),
             pending_span: None,
+            slot_names: function.slot_names.clone(),
+            source_file: function.source_file.clone(),
+            callee_params,
+            pending_callee: None,
+            pending_sig: None,
+            last_source_pos: None,
+            closure_loan_temps: HashMap::new(),
+            pending_closure_loan_temps: Vec::new(),
         }
     }
 
@@ -288,7 +326,9 @@ impl<'a> PureMirBuilder<'a> {
             return existing;
         }
         let local_id = LocalId(self.locals.len() as u32);
-        let label = if var_id >= usize::MAX - 1_000_000 {
+        let label = if let Some(name) = self.slot_names.get(&var_id) {
+            name.clone()
+        } else if var_id >= usize::MAX - 1_000_000 {
             format!("syn#{}", usize::MAX - var_id)
         } else {
             format!("v{var_id}")
@@ -301,6 +341,14 @@ impl<'a> PureMirBuilder<'a> {
     }
 
     pub(super) fn push_stmt(&mut self, kind: StatementKind) {
+        if self.pending_span.is_none()
+            && matches!(kind, StatementKind::Drop(_))
+            && let Some((line, column)) = self.last_source_pos
+            && line > 0
+            && column > 0
+        {
+            self.pending_span = Some(self.span_at(line, column));
+        }
         let statement = match self.pending_span.take() {
             Some(span) => MirStatement::with_span(kind, span),
             None => MirStatement::new(kind),
@@ -317,9 +365,27 @@ impl<'a> PureMirBuilder<'a> {
     }
 
     /// Source position for a trap site: the runtime prints `ae:line:column`.
+    pub(super) fn stamp_expr_span(&mut self, expr: &crate::frontend::Expr) {
+        if let crate::frontend::Expr::ClosureLit(cid) = expr {
+            let fn_id = self.ctx.closure_fn_id(*cid);
+            if let Some((line, column)) = self.ctx.closure_fn_lit_pos(fn_id) {
+                self.pending_span = Some(self.span_at(line, column));
+                self.last_source_pos = Some((line, column));
+            }
+            return;
+        }
+        if let Some((line, column)) = super::expr::expr_source_pos(expr) {
+            self.pending_span = Some(self.span_at(line, column));
+        }
+    }
+
     pub(super) fn span_at(&self, line: usize, column: usize) -> Span {
         Span {
-            file: None,
+            file: if self.source_file.is_empty() {
+                None
+            } else {
+                Some(self.source_file.clone())
+            },
             range: 0..0,
             line,
             column,
@@ -332,7 +398,7 @@ impl<'a> PureMirBuilder<'a> {
         temp
     }
 
-    fn lower_blocks(&mut self, mir: &MirFunction) {
+    fn lower_blocks(&mut self, mir: &CfgFunction) {
         for mir_block in &mir.blocks {
             self.cur_bb = self.cfg_entry_bbs[mir_block.id];
             for stmt in &mir_block.statements {
@@ -368,8 +434,10 @@ impl<'a> PureMirBuilder<'a> {
         rvalue: Rvalue,
         actual_ty: TyKind,
     ) {
+        let dest = place.local;
         if expected_ty == actual_ty {
             self.push_stmt(StatementKind::Assign(place, rvalue));
+            self.bind_pending_closure_loans(dest);
         } else {
             let temp = self.assign_to_temp(actual_ty, rvalue);
             self.push_stmt(StatementKind::Assign(
@@ -380,6 +448,44 @@ impl<'a> PureMirBuilder<'a> {
                     expected_ty,
                 ),
             ));
+            self.bind_pending_closure_loans(dest);
+        }
+    }
+
+    fn bind_pending_closure_loans(&mut self, local: LocalId) {
+        if self.pending_closure_loan_temps.is_empty() {
+            return;
+        }
+        let temps = std::mem::take(&mut self.pending_closure_loan_temps);
+        self.closure_loan_temps.insert(local, temps);
+    }
+
+    pub(super) fn keep_all_closure_loans_live(&mut self) {
+        let locals: Vec<LocalId> = self.closure_loan_temps.keys().copied().collect();
+        for local in locals {
+            self.keep_closure_loans_live(local);
+        }
+        for temp in self.pending_closure_loan_temps.clone() {
+            let ty = self
+                .locals
+                .get(temp.index())
+                .map(|decl| decl.ty)
+                .unwrap_or(TyKind::Unit);
+            let _ = self.assign_to_temp(ty, Rvalue::Use(Operand::Copy(Place::from_local(temp))));
+        }
+    }
+
+    pub(super) fn keep_closure_loans_live(&mut self, local: LocalId) {
+        let Some(temps) = self.closure_loan_temps.get(&local).cloned() else {
+            return;
+        };
+        for temp in temps {
+            let ty = self
+                .locals
+                .get(temp.index())
+                .map(|decl| decl.ty)
+                .unwrap_or(TyKind::Unit);
+            let _ = self.assign_to_temp(ty, Rvalue::Use(Operand::Copy(Place::from_local(temp))));
         }
     }
 

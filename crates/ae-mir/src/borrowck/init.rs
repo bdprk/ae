@@ -84,6 +84,17 @@ impl LocalInitTree {
         acc
     }
 
+    pub(super) fn is_partially_moved(&self) -> bool {
+        if self.default_state == PathInitState::Moved {
+            return false;
+        }
+        self.fields.values().any(|child| {
+            child.default_state == PathInitState::Moved
+                || child.is_partially_moved()
+                || child.fields.values().any(|grand| grand.default_state == PathInitState::Moved)
+        })
+    }
+
     pub(super) fn get_path(&self, path: &[usize]) -> PathInitState {
         let mut cur = self;
         for &field in path {
@@ -242,7 +253,7 @@ pub(super) fn compute_field_init_dataflow(body: &Body, cfg: &Cfg) -> Vec<Vec<Loc
     entry_states
 }
 
-fn apply_move_place(place: &Place, state: &mut [LocalInitTree]) {
+pub(super) fn apply_move_place(place: &Place, state: &mut [LocalInitTree]) {
     let info = extract_place_path(place);
     if info.has_deref {
         return;

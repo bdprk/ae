@@ -108,7 +108,7 @@ fn whole_struct_read_after_partial_move_is_rejected() {
     assert!(
         errs.iter().any(|e| matches!(
             &e.kind,
-            BorrowErrorKind::UseOfMaybeUninitialized { place } if *place == Place::from_local(LocalId(1))
+            BorrowErrorKind::PartialMove { place } if *place == Place::from_local(LocalId(1))
         )),
         "unexpected errors: {errs:?}"
     );

@@ -3,7 +3,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::analysis::Cfg;
-use crate::ir::{BasicBlockId, Body, LocalKind, Operand, ProjectionElem, Rvalue, StatementKind};
+use ae_ty::TyKind;
+
+use crate::ir::{
+    BasicBlockId, Body, ConstValue, LocalKind, Operand, Place, ProjectionElem, Rvalue,
+    StatementKind, TerminatorKind,
+};
 
 use super::{Loan, Location};
 
@@ -37,6 +42,37 @@ pub(super) fn collect_loans(body: &Body, cfg: &Cfg) -> LoanTable {
                 });
                 by_location.insert(loc, id);
             }
+        }
+        if let Some(term) = &bb.terminator
+            && let TerminatorKind::Call {
+                func,
+                args,
+                destination,
+                ..
+            } = &term.kind
+            && let Some(name) = call_intrinsic_name(body, func)
+            && (view_intrinsic(name) || slice_intrinsic(name) || index_view_intrinsic(name, body, destination))
+            && let Some(place) = args.iter().find_map(operand_place)
+        {
+            let id = loans.len();
+            let loc = Location::new(bb_id, bb.statements.len());
+            let kind = if slice_intrinsic(name)
+                && body
+                    .local_decl(destination.local)
+                    .is_some_and(|decl| matches!(decl.ty, TyKind::SliceMut(_)))
+            {
+                crate::ir::BorrowKind::Mut
+            } else {
+                crate::ir::BorrowKind::Shared
+            };
+            loans.push(Loan {
+                id,
+                kind,
+                place: place.clone(),
+                issued_at: loc,
+            });
+            by_location.insert(loc, id);
+            let _ = destination;
         }
     }
 
@@ -143,6 +179,10 @@ pub(super) fn compute_reaching_loans(
                 let loc = Location::new(bb_id, stmt_idx);
                 transfer_reaching_stmt(&stmt.kind, loc, loans, &mut state);
             }
+            if let Some(term) = &bb.terminator {
+                let loc = Location::new(bb_id, bb.statements.len());
+                transfer_reaching_term(body, &term.kind, loc, loans, &mut state);
+            }
         }
 
         let changed = !initialized_block[idx] || exit_states[idx] != state;
@@ -229,5 +269,112 @@ pub(super) fn transfer_reaching_stmt(
             }
         }
         StatementKind::SetDiscriminant { .. } | StatementKind::Drop(_) | StatementKind::Nop => {}
+    }
+}
+
+pub(super) fn transfer_reaching_term(
+    body: &Body,
+    kind: &TerminatorKind,
+    loc: Location,
+    loans: &LoanTable,
+    state: &mut [BTreeSet<usize>],
+) {
+    let TerminatorKind::Call {
+        func,
+        args,
+        destination,
+        target,
+    } = kind
+    else {
+        return;
+    };
+    if target.is_none() {
+        return;
+    }
+    let mut rhs = BTreeSet::new();
+    if let Some(&id) = loans.by_location.get(&loc) {
+        rhs.insert(id);
+    }
+    for arg in args {
+        if let Some(place) = operand_place(arg)
+            && !place.projection.contains(&ProjectionElem::Deref)
+            && let Some(src) = state.get(place.local.index())
+        {
+            rhs.extend(src.iter().copied());
+        }
+    }
+    let name = call_intrinsic_name(body, func);
+    if name.is_some_and(wait_intrinsic) {
+        for arg in args {
+            if let Some(place) = operand_place(arg)
+                && let Some(slot) = state.get_mut(place.local.index())
+            {
+                slot.clear();
+            }
+        }
+        rhs.clear();
+    }
+    if dest_holds_loans(body, destination)
+        && let Some(slot) = state.get_mut(destination.local.index())
+    {
+        if destination.projection.is_empty() {
+            *slot = rhs;
+        } else {
+            slot.extend(rhs);
+        }
+    }
+}
+
+fn dest_holds_loans(body: &Body, destination: &Place) -> bool {
+    body.local_decl(destination.local).is_some_and(|decl| {
+        matches!(
+            decl.ty,
+            TyKind::StrView
+                | TyKind::VectorRef(_)
+                | TyKind::MapRef(_)
+                | TyKind::StructRef(_)
+                | TyKind::StructMut(_)
+                | TyKind::Slice(_)
+                | TyKind::SliceMut(_)
+                | TyKind::Tokens
+                | TyKind::Ptr(_)
+                | TyKind::PtrMut(_)
+                | TyKind::Thread(_)
+                | TyKind::Guard
+        )
+    })
+}
+
+fn wait_intrinsic(name: &str) -> bool {
+    matches!(name, "thread_wait" | "pool_join")
+}
+
+fn call_intrinsic_name<'a>(body: &'a Body, func: &Operand) -> Option<&'a str> {
+    match func {
+        Operand::Constant(constant) => match constant.value {
+            ConstValue::FnDef(def) => body.intrinsics.get(&def).map(String::as_str),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn view_intrinsic(name: &str) -> bool {
+    matches!(name, "slice_view" | "string_view" | "tokens")
+}
+
+fn slice_intrinsic(name: &str) -> bool {
+    matches!(name, "slice_of" | "slice_range")
+}
+
+fn index_view_intrinsic(name: &str, body: &Body, destination: &Place) -> bool {
+    matches!(name, "vec_index" | "str_vec_index" | "slice_index" | "vec_index_of")
+        && dest_holds_loans(body, destination)
+}
+
+fn operand_place(op: &Operand) -> Option<&Place> {
+    match op {
+        Operand::Copy(place) | Operand::Move(place) => Some(place),
+        Operand::Constant(_) => None,
     }
 }

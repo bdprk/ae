@@ -194,6 +194,7 @@ pub(super) fn emit_terminator(
                             // like a real C translation unit.
                             if !def_map.values().any(|name| name == symbol)
                                 && !runtime_extern(symbol)
+                                && !body.externs.values().any(|name| name == symbol)
                             {
                                 return Err(CodegenError::UnsupportedFeature {
                                     body_name: body.name.clone(),
@@ -335,7 +336,7 @@ fn emit_drop(
 
 /// Symbols the pure C backend supplies in its own runtime preamble. A
 /// declaration naming anything else still fails closed.
-fn runtime_extern(symbol: &str) -> bool {
+pub(super) fn runtime_extern(symbol: &str) -> bool {
     // `ae_exposure_trampoline` is the U7 rehearsal: a C caller reaching a
     // `#[no_mangle]` exposure through a foreign declaration. The runtime
     // defines it `static inline`, so a program that never calls it never

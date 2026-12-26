@@ -1,7 +1,7 @@
 //! Function, body and module assembly: C names, declarations, definitions and
 //! the main wrapper.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use ae_mir::Body;
@@ -133,6 +133,54 @@ pub(crate) fn emit_fn_body(
 
     out.push_str("}\n\n");
     Ok(())
+}
+
+/// Foreign `extern "C"` prototypes, in declaration order. Symbols this unit
+/// defines, and symbols the runtime preamble already supplies, are omitted.
+pub(crate) fn emit_extern_decls(
+    out: &mut String,
+    bodies: &[Body],
+    types: &ModuleTypes,
+    defined: &BTreeMap<DefId, String>,
+) {
+    let mut seen = BTreeSet::new();
+    let defined_names: BTreeSet<&str> = defined.values().map(String::as_str).collect();
+    let mut decls: Vec<(DefId, String, Vec<TyKind>, TyKind)> = Vec::new();
+    for body in bodies {
+        for (def, symbol) in &body.externs {
+            if !seen.insert(*def) {
+                continue;
+            }
+            if defined_names.contains(symbol.as_str()) || super::stmt::runtime_extern(symbol) {
+                continue;
+            }
+            let (params, ret) = body
+                .extern_sigs
+                .get(def)
+                .cloned()
+                .unwrap_or_else(|| (Vec::new(), TyKind::Unit));
+            decls.push((*def, symbol.clone(), params, ret));
+        }
+    }
+    decls.sort_by_key(|(def, _, _, _)| def.0);
+    let wrote = !decls.is_empty();
+    for (_, symbol, params, ret) in decls {
+        let ret_c = types.c_type(ret);
+        if params.is_empty() {
+            let _ = writeln!(out, "{ret_c} {symbol}(void);");
+        } else {
+            let args = params
+                .iter()
+                .enumerate()
+                .map(|(i, ty)| format!("{} v{i}", types.c_type(*ty)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = writeln!(out, "{ret_c} {symbol}({args});");
+        }
+    }
+    if wrote {
+        out.push('\n');
+    }
 }
 
 pub(crate) fn emit_main_wrapper(

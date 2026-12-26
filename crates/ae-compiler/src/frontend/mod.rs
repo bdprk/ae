@@ -29,31 +29,27 @@ mod lower_match;
 mod parser_tests;
 mod closures;
 mod tree;
-mod cfg;
-mod movewalk;
-mod borrowscope;
+mod flow;
+mod move_effects;
 mod drops;
-mod mir;
+mod expr_type;
+#[cfg(test)]
+mod c_families;
 pub mod mir_pure;
 pub use mir_pure::{format_pure_mir_path, lower_path_to_pure_mir};
-pub mod interp;
 mod expression;
 mod types;
 mod declarations;
 pub use loader::{PackageImports, check_path, check_path_with_imports, check_path_diagnostic, check_path_diagnostic_with_imports, describe_path, FrontendDiagnostic, FrontendError, SourceUnit};
+pub use check_json::check_path_diagnostics_with_imports;
 mod loader;
-use loader::{load_program, load_program_with_imports, parse_source};
+mod check_json;
+use loader::parse_source;
 mod capability_audit;
 use capability_audit::audit_generic_fn;
 mod generic_trait_check;
 use generic_trait_check::check_generic_fn_trait_methods;
-mod codegen;
-mod codegen_mir;
-mod c_output;
 pub(crate) use ae_syntax::{Kind, Token, lex};
-#[allow(unused_imports)]
-use codegen::*;
-use c_output::*;
 
 
 
@@ -96,6 +92,14 @@ struct Parser<'a> {
 impl Parser<'_> {
     pub(super) fn is_owned(&self, ty: Type) -> bool {
         is_owned_type(ty, self.tables.structs, self.tables.enums)
+    }
+    /// `ae-mir::borrowck` is the move/borrow authority. The parser still
+    /// records moves so shared lowering can fall back, but it does not reject.
+    pub(super) fn parser_owns_borrows(&self) -> bool {
+        false
+    }
+    pub(super) fn remember_slot_name(&mut self, slot: usize, name: &str) {
+        self.bindings.slot_names.insert(slot, name.to_owned());
     }
 }
 #[derive(Debug, Default)]

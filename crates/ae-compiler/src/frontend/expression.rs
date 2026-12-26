@@ -206,10 +206,10 @@ impl Parser<'_> {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("spawn moves its captures into the thread; this capture's storage cannot cross").with_code("E0501"));
                     }
-                    if self.legacy_borrow.moved.contains(outer_id) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
                         return Err(moved_value_hint(self.error_at(at, "cannot spawn a closure that captures a moved variable").with_code("E0102")));
                     }
-                    if self.is_borrowed(*outer_id) {
+                    if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
                         return Err(self.fail("cannot spawn while one of the closure's captured variables is borrowed"));
                     }
                     if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
@@ -353,6 +353,9 @@ impl Parser<'_> {
     }
 
     pub(super) fn check_variable_move(&mut self, id: usize) -> Result<(), ae_span::Diagnostic> {
+        if !self.parser_owns_borrows() {
+            return Ok(());
+        }
         if self.legacy_borrow.partial_moves.is_partial(id) {
             return Err(self.fail("cannot move a partially moved value; reassign it or move the remaining fields individually").with_code("E0102"));
         }

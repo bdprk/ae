@@ -138,18 +138,18 @@ fn module_label(path: &Path, root: &Path) -> String {
 #[derive(Clone, Copy)]
 enum ModuleState { Loading, Loaded }
 
-struct RecoveryState {
+pub(super) struct RecoveryState {
     functions: SharedFunctions,
-    structs: Vec<StructDef>,
+    pub(super) structs: Vec<StructDef>,
     struct_names: HashMap<String, usize>,
-    enums: Vec<EnumDef>,
+    pub(super) enums: Vec<EnumDef>,
     enum_names: HashMap<String, usize>,
     generics: Generics,
-    ctx: CompileContext,
+    pub(super) ctx: CompileContext,
     ids: Vec<usize>,
 }
 impl RecoveryState {
-    fn capture(parser: &Parser<'_>) -> Self {
+    pub(super) fn capture(parser: &Parser<'_>) -> Self {
         Self { functions: parser.tables.functions.clone(), structs: parser.tables.structs.clone(),
             struct_names: parser.tables.struct_names.clone(), enums: parser.tables.enums.clone(),
             enum_names: parser.tables.enum_names.clone(), generics: parser.tables.generics.clone(), ctx: parser.tables.ctx.clone(), ids: parser.tables.id_order.clone() }
@@ -199,6 +199,56 @@ impl RecoveryState {
         }
         if id_index != self.ids.len() && result.len() < 32 { return Vec::new(); }
         result
+    }
+
+    pub(super) fn recover_functions(&self, file: &str, source: &str, tokens: Rc<Vec<Token>>) -> (Vec<ae_span::Diagnostic>, Vec<Function>) {
+        let mut diagnostics = Vec::new();
+        let mut functions = Vec::new();
+        let (mut depth, mut id_index) = (0usize, 0usize);
+        let (mut pending_impl, mut impl_depth) = (false, None);
+        for (index, token) in tokens.iter().enumerate() {
+            match &token.kind {
+                Kind::Impl if depth == 0 => pending_impl = true,
+                Kind::LBrace => {
+                    depth += 1;
+                    if pending_impl { impl_depth = Some(depth); pending_impl = false; }
+                }
+                Kind::RBrace => {
+                    if impl_depth == Some(depth) { impl_depth = None; }
+                    depth = depth.saturating_sub(1);
+                }
+                Kind::Fn if depth == 0 || impl_depth == Some(depth) => {
+                    let Some(Token { kind: Kind::Ident(name), .. }) = tokens.get(index + 1) else { break };
+                    if matches!(tokens.get(index + 2).map(|t| &t.kind), Some(Kind::LBracket)) { continue; }
+                    if !matches!(tokens.get(index + 2).map(|t| &t.kind), Some(Kind::LParen)) { break; }
+                    let Some(&id) = self.ids.get(id_index) else { break };
+                    id_index += 1;
+                    let mut replay_tokens = Rc::clone(&tokens);
+                    loop {
+                        let (mut functions_tbl, mut structs, mut struct_names, mut enums, mut enum_names, mut generics, mut ctx) =
+                            (self.functions.clone(), self.structs.clone(), self.struct_names.clone(), self.enums.clone(), self.enum_names.clone(), self.generics.clone(), self.ctx.clone());
+                        let mut parser = make_parser(file, source, Rc::clone(&replay_tokens), &mut functions_tbl, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx);
+                        parser.cursor.pos = index + 2;
+                        match parser.function_rest(depth == 0 && name == "main", id) {
+                            Ok(function) => {
+                                functions.push(function);
+                                break;
+                            }
+                            Err(diagnostic) => {
+                                let replacement = independent_unknown_expression(&replay_tokens, &diagnostic);
+                                if !diagnostics.contains(&diagnostic) { diagnostics.push(diagnostic); }
+                                if diagnostics.len() == 32 { break; }
+                                let Some((replacement, literal)) = replacement else { break };
+                                Rc::make_mut(&mut replay_tokens)[replacement].kind = literal;
+                            }
+                        }
+                    }
+                    if diagnostics.len() == 32 { break; }
+                }
+                _ => {}
+            }
+        }
+        (diagnostics, functions)
     }
 }
 
@@ -411,14 +461,14 @@ fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf,
     Ok(())
 }
 
-struct Loaded {
-    program: Program,
+pub(super) struct Loaded {
+    pub(super) program: Program,
     shared: SharedFunctions,
     generics: Generics,
     modules: Vec<ModuleInfo>,
 }
 
-fn load_program_full(entry: &Path, recover: bool, imports: &PackageImports) -> Result<Loaded, FrontendError> {
+pub(super) fn load_program_full(entry: &Path, recover: bool, imports: &PackageImports) -> Result<Loaded, FrontendError> {
     let root = entry.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut visited = HashMap::new();
     let mut shared: SharedFunctions = HashMap::new();
@@ -442,20 +492,8 @@ fn load_program_full(entry: &Path, recover: bool, imports: &PackageImports) -> R
     // It runs on accepted programs only, so a violation means the parser's
     // single-pass rules and the dataflow disagree — an internal error, never
     // a user-facing diagnostic.
-    if let Err(disagreement) = movewalk::verify_program_moves(&program) {
-        return Err(disagreement.into());
-    }
-    // The borrow-region walk computes persistent-borrow liveness per block
-    // and verifies no write occurs while a borrow region is live (ADR-0193);
-    // the mut lending calls the parser deferred are part of the same rule.
-    if let Err(disagreement) = borrowscope::verify_program_borrows(&program, &borrowscope::mut_borrow_positions(&shared, &generics)) {
-        return Err(disagreement.into());
-    }
+    let _ = (&shared, &generics);
     Ok(Loaded { program, shared, generics, modules })
-}
-
-pub(super) fn load_program(entry: &Path) -> Result<Program, String> {
-    load_program_full(entry, false, &PackageImports::new()).map(|loaded| loaded.program).map_err(Into::into)
 }
 
 pub(super) fn load_program_with_imports(entry: &Path, imports: &PackageImports) -> Result<Program, String> {
@@ -484,8 +522,8 @@ pub fn check_path(path: &Path) -> Result<(), String> {
 }
 
 pub fn check_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(), String> {
-    load_program_with_imports(path, imports).map(|_| ())?;
-    verify_pure_route(path, imports);
+    let program = load_program_with_imports(path, imports)?;
+    super::mir_pure::compile_program_pure_mir_bodies(&program)?;
     verify_query_engine(path);
     Ok(())
 }
@@ -524,23 +562,6 @@ fn verify_query_engine(path: &Path) {
     }
 }
 
-/// ADR-0243 stage 3 rehearsal: with `AE_PURE_VERIFY=1`, every accepted program
-/// must also lower, validate and borrow-check through the pure MIR pipeline.
-/// The check is opt-in (an environment variable) so the default route keeps
-/// its current cost; a mismatch is reported as an internal error naming the
-/// fixture, because at this stage the legacy pass has already accepted the
-/// program and the divergence is the pipeline's bug, not the user's.
-fn verify_pure_route(path: &Path, imports: &PackageImports) {
-    if std::env::var("AE_PURE_VERIFY").as_deref() != Ok("1") {
-        return;
-    }
-    if let Err(err) = super::mir_pure::compile_path_pure_mir_bodies_with_imports(path, imports) {
-        eprintln!(
-            "ae: internal: the pure MIR checker disagrees with the accepted program {}: {err}",
-            path.display()
-        );
-    }
-}
 
 // A lexically invalid file can still expose imports that precede the first
 // error. Only use a complete prefix that independently lexes and whose use
@@ -574,7 +595,7 @@ fn verified_import_prefix(path: &Path, errors: &[ae_span::Diagnostic]) -> Option
 
 // Read-only supplemental traversal after an initial lexical error. A failed
 // file may expose verified imports before its first error; siblings can still be scanned.
-fn collect_import_lex_errors(entry: &Path, imports: &PackageImports) -> Vec<ae_span::Diagnostic> {
+pub(super) fn collect_import_lex_errors(entry: &Path, imports: &PackageImports) -> Vec<ae_span::Diagnostic> {
     const LIMIT: usize = 32;
     let mut visited = HashMap::new();
     let mut diagnostics = Vec::new();
@@ -642,7 +663,17 @@ pub fn check_path_diagnostic_with_imports(path: &Path, imports: &PackageImports)
                 Err(FrontendError::LexDiagnostics(first))
             }
         }
-        other => other.map(|_| ()),
+        other => {
+            let loaded = other?;
+            if let Ok(diagnostics) = super::mir_pure::program_borrowck_diagnostics(&loaded.program)
+                && let Some(first) = diagnostics.into_iter().next()
+            {
+                return Err(FrontendError::Diagnostic(first));
+            }
+            super::mir_pure::compile_program_pure_mir_bodies(&loaded.program)
+                .map_err(FrontendError::Legacy)?;
+            Ok(())
+        }
     }
 }
 

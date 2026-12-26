@@ -95,7 +95,6 @@ jobs:
         # sweep also reports 651 agreed / 0 diverged; CI runs the two compiled
         # backends.
         run: |
-          python scripts/lexer_parity.py legacy
           python scripts/lexer_parity.py pure
       - name: Self-hosted parser agreement (M7.2.02)
         # The AE parser (selfhost/parser.ae) must dump the same normalized
@@ -105,35 +104,30 @@ jobs:
         # Windows reports 651 agreed / 0 diverged / 4 rejected on all three
         # backends; CI runs the two compiled ones.
         run: |
-          python scripts/parser_parity.py legacy
           python scripts/parser_parity.py pure
       - name: Self-hosted resolver agreement (M7.2.03)
         # The AE resolver (selfhost/resolver.ae) must match `ae emit-resolve`
         # on top-level items and name-resolution diagnostics across
         # tests/resolve/*.ae plus its built-in smoke suite.
         run: |
-          python scripts/resolver_parity.py legacy
           python scripts/resolver_parity.py pure
       - name: Self-hosted typechecker agreement (M7.2.04)
         # The AE typechecker (selfhost/typechecker.ae) must match `ae check`
         # and `ae emit-types` across curated positive and negative fixtures
         # plus its built-in smoke suite.
         run: |
-          python scripts/typechecker_parity.py legacy
           python scripts/typechecker_parity.py pure
       - name: Self-hosted MIR + borrowck agreement (M7.2.05)
         # The AE MIR + borrow-checker stage (selfhost/mir.ae) must match
         # `ae check` across curated ownership/move/borrow fixtures plus its
         # built-in smoke suite.
         run: |
-          python scripts/mir_parity.py legacy
           python scripts/mir_parity.py pure
       - name: Self-hosted codegen agreement (M7.2.06)
         # The AE C11 codegen stage (selfhost/codegen.ae) must compile its
         # built-in smoke suite and curated programs to C11/native with
         # identical stdout and exit code to the Rust seed compiler.
         run: |
-          python scripts/codegen_parity.py legacy
           python scripts/codegen_parity.py pure
       - name: Self-hosted 3-stage bootstrap (P7.3)
         run: |

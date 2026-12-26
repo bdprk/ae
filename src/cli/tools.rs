@@ -100,6 +100,11 @@ pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> 
             "cannot combine --pure and --interp\n{USAGE}"
         )));
     }
+    if has_legacy {
+        return Err(Failure::usage(format!(
+            "the legacy backend has been removed\n{USAGE}"
+        )));
+    }
     if rest.len() > 2 {
         return Err(Failure::usage(USAGE));
     }
@@ -142,7 +147,7 @@ pub(super) fn cmd_test(args: &[OsString], offline: bool) -> Result<u8, Failure> 
             return Ok(0);
         }
     }
-    let backend = resolve_backend(has_pure, has_legacy);
+    let backend = resolve_backend(has_pure, has_legacy)?;
     run_tests(&path, filter.as_deref(), use_interp, backend, &imports).map_err(Failure::from)
 }
 

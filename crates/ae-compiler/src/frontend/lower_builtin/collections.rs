@@ -249,7 +249,7 @@ impl<'a> Parser<'a> {
                         }
                         _ => self.lower_scalar_body_expression(&arguments[0], slots)?.0,
                     };
-                    let map_ty = crate::frontend::mir::expr_type(&map_argument, self.tables.ctx);
+                    let map_ty = crate::frontend::expr_type::expr_type(&map_argument, self.tables.ctx);
                     let map = map_argument;
                     let kind = map_kind_of(map_ty, self.tables.ctx);
                     let declared_key = match map_ty {
@@ -278,7 +278,7 @@ impl<'a> Parser<'a> {
                             return Err(self.fail(&format!("{name} expects a map variable or a field of one")));
                         }
                     };
-                    if self.legacy_borrow.moved.contains(&place.slot()) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&place.slot()) {
                         return Err(self.binding_label(self.fail(&format!("cannot use '{name}' on a moved map")).with_code("E0102"), place.slot()));
                     }
                     if matches!(name, "keys") {

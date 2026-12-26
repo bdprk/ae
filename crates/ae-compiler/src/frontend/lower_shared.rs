@@ -370,7 +370,7 @@ impl<'a> Parser<'a> {
                 }
                 let params = params.clone();
                 let args = self.lower_shared_call_arguments(arguments, &params, remaining, nodes_left, effects)?;
-                Some((Expr::Call(id, args, ret), ret))
+                Some((self.call_at(expression.range.end, id, args, ret), ret))
             }
             ExpressionKind::Prefix { operator, operand } => {
                 let token = self.cursor.tokens.get(self.cursor.tokens.partition_point(|token| token.offset < expression.range.start))?;
@@ -474,27 +474,19 @@ impl<'a> Parser<'a> {
                 let borrow = CallBorrow::classify(expected, actual)?;
                 if let CallBorrow::Struct { .. } = borrow {
                     if !*mutable {
-                        if effects.mut_borrows.contains(&slot)
-                            || self.legacy_borrow.mut_borrows.iter().any(|&(borrowed, _)| borrowed == slot)
-                        {
-                            return None;
-                        }
                         if !self.is_borrowed(slot) && !effects.call_borrows.contains(&slot) {
                             effects.call_borrows.push(slot);
                         }
                     } else {
-                        if !self.bindings.names.get(name)?.1 || effects.call_borrows.contains(&slot)
-                            || effects.mut_borrows.contains(&slot)
-                        {
+                        if !self.bindings.names.get(name)?.1 {
                             return None;
                         }
-                        if self.is_borrowed(slot) {
-                            if !self.only_view_borrows_active(slot) {
-                                return None;
-                            }
+                        if self.is_borrowed(slot) && self.only_view_borrows_active(slot) {
                             effects.conflicts.push((slot, name_range.start, name.clone(), "mutate", None));
                         }
-                        effects.mut_borrows.push(slot);
+                        if !effects.mut_borrows.contains(&slot) {
+                            effects.mut_borrows.push(slot);
+                        }
                     }
                 }
                 args.push(Argument::Borrow(slot, borrow.address()));

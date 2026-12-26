@@ -11,7 +11,7 @@ pub(in crate::frontend) enum Expr {
     BoolLit(bool),
     StrLit(String, usize, usize),
     Variable(usize, Type, usize, usize),
-    Call(usize, Vec<Argument>, Type),
+    Call(usize, Vec<Argument>, Type, usize, usize),
     Index(usize, usize, Box<Expr>, usize, usize, Type),
     VecLit(Vec<Expr>, Type, usize, usize),
     VecIndex(usize, Box<Expr>, usize, usize, bool, Type),
@@ -218,9 +218,9 @@ pub(in crate::frontend) enum Expr {
     // or another slice (the source kind picks the C construction), an
     // element read through a slice parameter, and a sub-range of any of the
     // three (`&v[start..end]`, rung 3: start/end are i64 expressions).
-    SliceOf(usize, Type, Type, usize, usize),
+    SliceOf(usize, Type, Type, usize, usize, bool),
     SliceIndex(usize, Box<Expr>, usize, usize, Type),
-    SliceRange(usize, Type, Type, Box<Expr>, Box<Expr>, usize, usize),
+    SliceRange(usize, Type, Type, Box<Expr>, Box<Expr>, usize, usize, bool),
     DynCast(Box<Expr>, usize, usize, usize),
     DynCall(Box<Expr>, usize, usize, Vec<Argument>, Type, usize, usize),
 }

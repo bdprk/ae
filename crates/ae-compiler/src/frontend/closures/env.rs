@@ -58,27 +58,18 @@ impl Parser<'_> {
             field_exprs.push(Expr::Variable(outer_id, ty, line, column));
         }
         for &(outer_id, hidden_ty) in &def.borrow_captures {
-            if for_return.is_some() {
-                let outer_ty = self.bindings.names.values().find(|&&(id, _, _)| id == outer_id).map(|&(_, _, t)| t).unwrap_or(hidden_ty);
-                self.check_variable_move(outer_id)?;
-                if self.is_owned(outer_ty) {
-                    self.legacy_borrow.moved.insert(outer_id);
-                }
-                field_exprs.push(Expr::Variable(outer_id, outer_ty, line, column));
-            } else {
-                let expr = match hidden_ty {
-                    Type::StrView => Expr::SliceView(
-                        outer_id,
-                        None,
-                        Box::new(Expr::Number(0)),
-                        Box::new(Expr::Len(Box::new(Expr::Variable(outer_id, Type::String, line, column)), line, column)),
-                        line,
-                        column,
-                    ),
-                    _ => Expr::BorrowAs(Box::new(Expr::Variable(outer_id, hidden_ty, line, column)), false, line, column),
-                };
-                field_exprs.push(expr);
-            }
+            let expr = match hidden_ty {
+                Type::StrView => Expr::SliceView(
+                    outer_id,
+                    None,
+                    Box::new(Expr::Number(0)),
+                    Box::new(Expr::Len(Box::new(Expr::Variable(outer_id, Type::String, line, column)), line, column)),
+                    line,
+                    column,
+                ),
+                _ => Expr::BorrowAs(Box::new(Expr::Variable(outer_id, hidden_ty, line, column)), false, line, column),
+            };
+            field_exprs.push(expr);
         }
         Ok((Expr::StructLit(info.env_sid, field_exprs), info))
     }
@@ -108,23 +99,12 @@ impl Parser<'_> {
             fields.push((format!("m{i}"), ty));
             outer_tys.push(ty);
         }
-        for (i, &(outer_id, hidden_ty)) in def.borrow_captures.iter().enumerate() {
-            let stored_ty = if for_return {
-                let outer_ty = self.bindings.names.values()
-                    .find(|&&(id, _, _)| id == outer_id)
-                    .map(|&(_, _, t)| t)
-                    .unwrap_or(hidden_ty);
-                if matches!(outer_ty, Type::StrView | Type::VectorRef(_) | Type::StructRef(_) | Type::StructMut(_) | Type::ArrayOf(..)) {
-                    return Err(self.error_at(at_offset, "cannot return closure that borrows from the enclosing scope"));
-                }
-                outer_ty
-            } else {
-                hidden_ty
-            };
-            fields.push((format!("b{i}"), stored_ty));
-            outer_tys.push(stored_ty);
+        for (i, &(_, hidden_ty)) in def.borrow_captures.iter().enumerate() {
+            fields.push((format!("b{i}"), hidden_ty));
+            outer_tys.push(hidden_ty);
         }
-        let is_copy = (for_return || def.borrow_captures.is_empty())
+        let is_copy = def.kind != CallableKind::FnOnce
+            && (for_return || def.borrow_captures.is_empty())
             && def.mut_captures.is_empty()
             && fields.iter().all(|(_, ty)| is_copy_type(*ty, self.tables.structs, self.tables.enums));
         self.tables.structs[env_sid].fields = fields.clone();
@@ -162,7 +142,7 @@ impl Parser<'_> {
             for (i, &pty) in def.params.iter().enumerate() {
                 call_args.push(Argument::Value(Expr::Variable(1 + i, pty, 0, 0)));
             }
-            let call_expr = Expr::Call(def.fn_id, call_args, def.ret);
+            let call_expr = Expr::Call(def.fn_id, call_args, def.ret, 0, 0);
             vec![Statement::Return(call_expr, Vec::new())]
         } else {
             let orig = self.tables.pending.iter().find(|f| f.id == def.fn_id)
@@ -191,6 +171,9 @@ impl Parser<'_> {
             returns: def.ret,
             body,
             is_main: false,
+            slot_names: HashMap::new(),
+            binding_ranges: HashMap::new(),
+            source_file: self.cursor.file.clone(),
         });
         let sig = self.tables.ctx.intern_fn_sig(def.params, def.ret);
         Ok(ClosureEnvInfo { env_sid, wrapper_fn_id, kind: def.kind, sig })
@@ -209,7 +192,7 @@ fn rewrite_mut_closure_stmts(
                 *slot += 1;
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
             }
-            Statement::Assign(slot, expr, _) => {
+            Statement::Assign(slot, expr, _, _, _) => {
                 rewrite_mut_closure_expr(expr, env_ty, slot_to_field, param_remap);
                 if let Some((fname, fty)) = slot_to_field.get(slot) {
                     *stmt = Statement::FieldStore(0, vec![(fname.clone(), *fty)], *fty, expr.clone(), env_ty, None);
@@ -324,7 +307,7 @@ fn rewrite_mut_closure_expr(
         Expr::Neg(a, ..) | Expr::Not(a) | Expr::Field(a, ..) | Expr::ScalarCast(a, ..) => {
             rewrite_mut_closure_expr(a, env_ty, slot_to_field, param_remap);
         }
-        Expr::Call(_, args, _) | Expr::FnCall(_, args, _, _) => {
+        Expr::Call(_, args, _, _, _) | Expr::FnCall(_, args, _, _) => {
             for arg in args {
                 if let Argument::Value(e) | Argument::View(e) = arg {
                     rewrite_mut_closure_expr(e, env_ty, slot_to_field, param_remap);

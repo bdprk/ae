@@ -26,6 +26,12 @@ impl ModuleTypes {
             for decl in &body.locals {
                 types.register_ty(decl.ty);
             }
+            for (params, ret) in body.extern_sigs.values() {
+                types.register_ty(*ret);
+                for param in params {
+                    types.register_ty(*param);
+                }
+            }
             for (id, pointee) in &body.pointees {
                 types.pointees.entry(*id).or_insert(*pointee);
             }

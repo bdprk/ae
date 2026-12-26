@@ -35,7 +35,16 @@ fn check_source_here(source: &str) -> Result<(), FrontendDiagnostic> {
     let mut ctx = CompileContext::new();
     types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
     let mut next_id = 0usize;
-    parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map(|_| ())
+    let functions = parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id)?;
+    let program = Program { files: vec![functions], structs, enums, ctx };
+    mir_pure::compile_program_pure_mir_bodies(&program).map_err(|message| ae_span::Diagnostic {
+        code: None,
+        message,
+        primary: None,
+        secondary: Vec::new(),
+        suggestions: Vec::new(),
+    })?;
+    Ok(())
 }
 #[allow(dead_code)] // exercised by in-memory unit tests
 pub fn compile(source: &str) -> Result<String, String> {
@@ -53,9 +62,8 @@ pub fn compile_with_context(source: &str) -> Result<(String, CompileContext), St
     types::seed_preset_result_instantiations(&mut generics, &enum_names, &ctx);
     let mut next_id = 0usize;
     let functions = parse_source("", source, &mut shared, &mut structs, &mut struct_names, &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id).map_err(|diagnostic| diagnostic.to_string())?;
-    let mut program = Program { files: vec![functions], structs, enums, ctx };
-    let generated = emit_program(&mut program)?;
-    Ok((generated.full, program.ctx))
+    let program = Program { files: vec![functions], structs, enums, ctx };
+    mir_pure::compile_source_pure_mir_to_c(&program)
 }
 /// One-paragraph explanation for each stable diagnostic code, shared by
 /// `ae explain` and any editor that wants the text without the compiler.
@@ -107,6 +115,13 @@ pub fn explain(code: &str) -> Option<&'static str> {
     })
 }
 
+fn host_emit_config() -> ae_codegen_c::EmitConfig {
+    ae_codegen_c::EmitConfig {
+        target: ae_layout::TargetSpec::host(),
+        emit_main_wrapper: true,
+    }
+}
+
 pub fn compile_path(path: &Path) -> Result<String, String> {
     compile_path_parts(path).map(|(runtime, user)| runtime + &user)
 }
@@ -116,26 +131,14 @@ pub fn compile_path_with_imports(path: &Path, imports: &PackageImports) -> Resul
 }
 
 /// The build driver's incremental view: `(runtime_prefix, program_suffix)`.
-/// Concatenating the two reproduces `compile_path` exactly, so `emit-c` stays
-/// the authority for what a program means.
+/// Pure C is a single translation unit, so the runtime prefix is empty.
 pub fn compile_path_parts(path: &Path) -> Result<(String, String), String> {
-    let mut program = load_program(path)?;
-    let generated = emit_program(&mut program)?;
-    let GeneratedC { full, runtime_len } = generated;
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
-    Ok((runtime, user))
+    compile_path_parts_with_imports(path, &PackageImports::new())
 }
 
 pub fn compile_path_parts_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, String), String> {
-    let mut program = load_program_with_imports(path, imports)?;
-    let generated = emit_program(&mut program)?;
-    let GeneratedC { full, runtime_len } = generated;
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
-    Ok((runtime, user))
+    let c = mir_pure::compile_path_pure_mir_to_c_with_imports(path, imports, &host_emit_config())?;
+    Ok((String::new(), c))
 }
 
 /// A compilation result together with the exact source units behind it.
@@ -155,43 +158,41 @@ pub fn tree_path_with_imports(path: &Path, imports: &PackageImports) -> Result<S
 /// The control-flow graph of each function: blocks whose contents are the
 /// statement tree's own statements, printed as text (`ae emit-cfg`).
 pub fn cfg_path(path: &Path) -> Result<String, String> {
-    cfg::cfg_path(path)
+    flow::cfg_path(path)
 }
 
 pub fn cfg_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
-    cfg::cfg_path_with_imports(path, imports)
+    flow::cfg_path_with_imports(path, imports)
 }
 
 /// The MIR: places, rvalues, and explicit temporaries over the CFG, printed
 /// as text (`ae emit-mir`).
 pub fn mir_path(path: &Path) -> Result<String, String> {
-    mir::mir_path(path)
+    mir_path_with_imports(path, &PackageImports::new())
 }
 
 pub fn mir_path_with_imports(path: &Path, imports: &PackageImports) -> Result<String, String> {
-    mir::mir_path_with_imports(path, imports)
+    mir_pure::format_optimized_pure_mir_path_with_imports(path, imports)
 }
 
-/// Which C backend the driver will pick (M2.3). Part of the frontend cache's
-/// query key: the two backends produce different C for the same sources.
+/// Which C backend the driver will pick. The frontend cache keys on this.
 pub fn codegen_mode() -> &'static str {
-    if codegen_mir::enabled() { "mir" } else { "tree" }
+    "pure"
 }
 
-/// Execute a program directly inside the compiler's MIR/CFG interpreter
-/// (`ae test --interp` / `ae run --interp`).
+/// Execute a program through `ae-mir::eval` (`ae test --interp` / `ae run --interp`).
 pub fn interpret_path(path: &Path) -> Result<(String, u8), (String, String)> {
-    interp::interpret_path(path)
+    interpret_path_with_imports(path, &PackageImports::new())
 }
 
 pub fn interpret_path_with_imports(path: &Path, imports: &PackageImports) -> Result<(String, u8), (String, String)> {
-    interp::interpret_path_with_imports(path, imports)
+    interpret_path_with_args(path, imports, &[path.display().to_string()])
 }
 
 /// `interpret_path_with_imports` with the program's own command line, so
 /// `args()` answers what the compiled program answers.
 pub fn interpret_path_with_args(path: &Path, imports: &PackageImports, args: &[String]) -> Result<(String, u8), (String, String)> {
-    interp::interpret_path_with_args(path, imports, args)
+    mir_pure::interpret_pure_mir_path_with_args(path, imports, args)
 }
 
 /// Compile a file and report what the output depends on, in one pass. This is
@@ -203,15 +204,12 @@ pub fn compile_path_tracked(path: &Path) -> Result<TrackedC, String> {
 
 pub fn compile_path_tracked_with_imports(path: &Path, imports: &PackageImports) -> Result<TrackedC, String> {
     let t0 = std::time::Instant::now();
-    let (mut program, units) = loader::load_with_units_and_imports(path, imports).map_err(String::from)?;
+    let tracked = mir_pure::compile_path_pure_mir_tracked_with_imports(path, imports)?;
     let t1 = std::time::Instant::now();
-    let GeneratedC { full, runtime_len } = emit_program(&mut program)?;
+    let user = ae_codegen_c::emit_module_c(&tracked.bodies, &host_emit_config()).map_err(|e| e.to_string())?;
     let t2 = std::time::Instant::now();
     if std::env::var_os("AE_PHASE_SPLIT").is_some() {
         eprintln!("ae phase: load_ms={:.3} emit_ms={:.3}", (t1-t0).as_secs_f64()*1000.0, (t2-t1).as_secs_f64()*1000.0);
     }
-    let user = full[runtime_len..].to_owned();
-    let mut runtime = full;
-    runtime.truncate(runtime_len);
-    Ok(TrackedC { runtime, user, units })
+    Ok(TrackedC { runtime: String::new(), user, units: tracked.units })
 }

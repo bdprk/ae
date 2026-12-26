@@ -8,8 +8,8 @@ use ae_ty::{IntTy, TyKind};
 
 use super::PureMirBuilder;
 use super::types::vector_ty;
-use crate::frontend::cfg::CfgTerminator;
-use crate::frontend::mir::expr_type;
+use crate::frontend::flow::CfgTerminator;
+use crate::frontend::expr_type::expr_type;
 use crate::frontend::{Expr, Kind, Printed, Statement, Type};
 
 impl PureMirBuilder<'_> {
@@ -37,12 +37,19 @@ impl PureMirBuilder<'_> {
         }
     }
 
+    fn drop_discarded(&mut self, local: ae_mir::LocalId, ty: TyKind) {
+        if ty.owned() && !self.is_copy_ty(ty) {
+            self.push_stmt(StatementKind::Drop(Place::from_local(local)));
+        }
+    }
+
     pub(super) fn lower_statement(&mut self, stmt: &Statement) {
         match stmt {
             Statement::Declare(id, expr) => {
                 let ty = expr_type(expr, self.ctx);
                 let (local, _) = self.ensure_var(*id, ty);
                 let rvalue = self.lower_moving_expr(expr);
+                self.stamp_expr_span(expr);
                 self.assign_checked(Place::from_local(local), ty, rvalue, ty);
             }
             // ADR-0250: the field place moves into the destination. The
@@ -53,6 +60,7 @@ impl PureMirBuilder<'_> {
                 let ty = expr_type(expr, self.ctx);
                 let (local, _) = self.ensure_var(*id, ty);
                 let place = self.lower_place(expr);
+                self.stamp_expr_span(expr);
                 self.assign_checked(
                     Place::from_local(local),
                     ty,
@@ -80,7 +88,7 @@ impl PureMirBuilder<'_> {
                 });
                 self.cur_bb = next_bb;
             }
-            Statement::Assign(id, expr, release_old) => {
+            Statement::Assign(id, expr, release_old, line, column) => {
                 let rhs_ty = expr_type(expr, self.ctx);
                 let (local, var_ty) = self.ensure_var(*id, rhs_ty);
                 // The right-hand side is lowered first: a compound assignment
@@ -107,8 +115,10 @@ impl PureMirBuilder<'_> {
                         };
                         rvalue = Rvalue::Use(operand);
                     }
+                    self.pending_span = Some(self.span_at(*line, *column));
                     self.push_stmt(StatementKind::Drop(Place::from_local(local)));
                 }
+                self.pending_span = Some(self.span_at(*line, *column));
                 self.assign_checked(Place::from_local(local), var_ty, rvalue, rhs_ty);
             }
             // ADR-0250 assignment rung: copy the moved leaf into a temporary
@@ -247,6 +257,9 @@ impl PureMirBuilder<'_> {
                         None,
                     ),
                 };
+                if let Printed::Expr(e) = printed {
+                    self.stamp_expr_span(e);
+                }
                 self.emit_intrinsic_call("print", vec![arg], TyKind::Unit);
                 if let Some(local) = owned_temp {
                     self.push_stmt(StatementKind::Drop(Place::from_local(local)));
@@ -277,22 +290,24 @@ impl PureMirBuilder<'_> {
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 // A pop of an empty vector reports the call site.
                 self.pending_span = Some(self.span_at(*line, *column));
-                self.emit_intrinsic_call(
+                let discarded = self.emit_intrinsic_call(
                     "vec_pop",
                     vec![Operand::Copy(Place::from_local(local))],
-                    TyKind::Unit,
+                    TyKind::String,
                 );
+                self.drop_discarded(discarded, TyKind::String);
             }
             Statement::GVecPop(id, elem_ty, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
                 let (local, _) = self.ensure_var(*id, vec_ty);
                 // A pop of an empty vector reports the call site.
                 self.pending_span = Some(self.span_at(*line, *column));
-                self.emit_intrinsic_call(
+                let discarded = self.emit_intrinsic_call(
                     "vec_pop",
                     vec![Operand::Copy(Place::from_local(local))],
-                    TyKind::Unit,
+                    *elem_ty,
                 );
+                self.drop_discarded(discarded, *elem_ty);
             }
             Statement::StrVecStore(id, index, value, line, column, ..) => {
                 let vec_ty = vector_ty(self.ctx, Type::String, false);
@@ -307,16 +322,20 @@ impl PureMirBuilder<'_> {
                     vec![Operand::Copy(Place::from_local(local)), idx_op],
                     TyKind::Int(IntTy::I64),
                 );
-                let val_op = self.lower_operand_moving(value);
-                self.emit_intrinsic_call(
+                let mut val_op = self.lower_operand_moving(value);
+                if expr_type(value, self.ctx) == TyKind::StrView {
+                    val_op = self.own_str_view(val_op);
+                }
+                let discarded = self.emit_intrinsic_call(
                     "vec_store",
                     vec![
                         Operand::Copy(Place::from_local(local)),
                         Operand::Copy(Place::from_local(checked)),
                         val_op,
                     ],
-                    TyKind::Unit,
+                    TyKind::String,
                 );
+                self.drop_discarded(discarded, TyKind::String);
             }
             Statement::GVecStore(id, index, value, elem_ty, line, column) => {
                 let vec_ty = vector_ty(self.ctx, *elem_ty, false);
@@ -329,15 +348,16 @@ impl PureMirBuilder<'_> {
                     TyKind::Int(IntTy::I64),
                 );
                 let val_op = self.lower_operand_moving(value);
-                self.emit_intrinsic_call(
+                let discarded = self.emit_intrinsic_call(
                     "vec_store",
                     vec![
                         Operand::Copy(Place::from_local(local)),
                         Operand::Copy(Place::from_local(checked)),
                         val_op,
                     ],
-                    TyKind::Unit,
+                    *elem_ty,
                 );
+                self.drop_discarded(discarded, *elem_ty);
             }
             Statement::SliceStore(id, index, value, elem_ty, line, column) => {
                 let slice_ty = TyKind::SliceMut(self.ctx.find_slice_elem(*elem_ty).unwrap_or(0));
@@ -409,11 +429,12 @@ impl PureMirBuilder<'_> {
                 let idx_op = self.lower_operand(index);
                 // An out-of-range removal reports the call site.
                 self.pending_span = Some(self.span_at(*line, *column));
-                self.emit_intrinsic_call(
+                let discarded = self.emit_intrinsic_call(
                     "vec_remove_at",
                     vec![Operand::Copy(Place::from_local(local)), idx_op],
-                    TyKind::Unit,
+                    *elem_ty,
                 );
+                self.drop_discarded(discarded, *elem_ty);
             }
             Statement::VecPushField(id, path, base_ty, value, elem_ty, _str_view, line, column) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
@@ -426,7 +447,9 @@ impl PureMirBuilder<'_> {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 // An empty field-vector pop reports the call site.
                 self.pending_span = Some(self.span_at(*line, *column));
-                self.emit_intrinsic_call("vec_pop", vec![Operand::Copy(recv)], TyKind::Unit);
+                let discarded =
+                    self.emit_intrinsic_call("vec_pop", vec![Operand::Copy(recv)], *elem_ty);
+                self.drop_discarded(discarded, *elem_ty);
             }
             Statement::VecStoreField(
                 id,
@@ -441,15 +464,17 @@ impl PureMirBuilder<'_> {
             ) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
                 let idx_op = self.lower_operand(index);
-                let val_op = self.lower_operand_moving(value);
+                let mut val_op = self.lower_operand_moving(value);
+                if *elem_ty == TyKind::String && expr_type(value, self.ctx) == TyKind::StrView { val_op = self.own_str_view(val_op); }
                 // The element access is the store's own index; report the
                 // store expression rather than the runtime's ae:0:0 fallback.
                 self.pending_span = Some(self.span_at(*line, *column));
-                self.emit_intrinsic_call(
+                let discarded = self.emit_intrinsic_call(
                     "vec_store",
                     vec![Operand::Copy(recv), idx_op, val_op],
-                    TyKind::Unit,
+                    *elem_ty,
                 );
+                self.drop_discarded(discarded, *elem_ty);
             }
             Statement::VecSortField(id, path, base_ty, elem_ty, reverse, ..) => {
                 let recv = self.field_vector_place(*id, path, *base_ty, *elem_ty);
@@ -501,6 +526,13 @@ impl PureMirBuilder<'_> {
                     Place::from_local(elem_local),
                     Rvalue::Use(Operand::Copy(Place::from_local(tok))),
                 ));
+            }
+            Statement::LoopBorrow(guard, container, line, column) => {
+                self.pending_span = Some(self.span_at(*line, *column));
+                self.lower_loop_borrow(*guard, container);
+            }
+            Statement::LoopRelease(guard) => {
+                self.lower_loop_release(*guard);
             }
             Statement::ForTokens(..) => {
                 // The CFG expands a token loop into reset/advance blocks; a
@@ -558,7 +590,7 @@ impl PureMirBuilder<'_> {
                 self.append_spawn_borrows(&mut ops, callable);
                 self.emit_intrinsic_call("pool_spawn", ops, TyKind::Unit);
             }
-            // Control-flow statements are already lowered by `cfg::build_cfg`.
+            // Control-flow statements are already lowered by `flow::build_cfg`.
             Statement::If(..)
             | Statement::While(..)
             | Statement::For(..)
@@ -620,6 +652,12 @@ impl PureMirBuilder<'_> {
                 // binding is taken, leaving its slot empty for the release
                 // list below.
                 let val_op = self.lower_operand_moving(expr);
+                self.stamp_expr_span(expr);
+                if self.pending_span.is_none()
+                    && let Some((line, column)) = self.last_source_pos
+                {
+                    self.pending_span = Some(self.span_at(line, column));
+                }
                 let ret_ty = self.locals[0].ty;
                 // The parser's scope releases ride the return (the legacy
                 // backends run them *after* the value is copied out). The CFG
@@ -659,7 +697,7 @@ impl PureMirBuilder<'_> {
                 });
             }
             CfgTerminator::Unreachable => {
-                // `cfg::build_cfg` leaves `main`'s implicit fallthrough as `CfgTerminator::Unreachable`
+                // `flow::build_cfg` leaves `main`'s implicit fallthrough as `CfgTerminator::Unreachable`
                 // (meaning implicit exit-0); initialize `_0` and return normally instead of trapping.
                 if self.name == "main" {
                     let ret_ty = self.locals[0].ty;

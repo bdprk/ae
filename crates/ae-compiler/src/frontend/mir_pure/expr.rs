@@ -8,11 +8,14 @@ use ae_mir::{
 use ae_ty::{DefId, FloatTy, IntTy, TyKind};
 
 use super::PureMirBuilder;
-use crate::frontend::mir::expr_type;
+use crate::frontend::expr_type::expr_type;
 use crate::frontend::{Expr, Kind};
 
 impl PureMirBuilder<'_> {
     pub(super) fn lower_expr(&mut self, expr: &Expr) -> Rvalue {
+        if let Some(pos) = expr_source_pos(expr) {
+            self.last_source_pos = Some(pos);
+        }
         match expr {
             Expr::Number(n) => Rvalue::Use(Operand::Constant(Constant::new(
                 TyKind::Int(IntTy::I64),
@@ -40,6 +43,7 @@ impl PureMirBuilder<'_> {
             ))),
             Expr::Variable(id, ty, ..) => {
                 let (local, _) = self.ensure_var(*id, *ty);
+                self.keep_closure_loans_live(local);
                 Rvalue::Use(Operand::Copy(Place::from_local(local)))
             }
             Expr::Field(base, fname, _fty) => {
@@ -205,6 +209,10 @@ impl PureMirBuilder<'_> {
                     .iter()
                     .map(|v| self.lower_operand_moving(v))
                     .collect();
+                if let Some((line, column)) = values.iter().find_map(expr_source_pos) {
+                    self.pending_span = Some(self.span_at(line, column));
+                    self.last_source_pos = Some((line, column));
+                }
                 Rvalue::Aggregate(AggregateKind::Struct(*sid), ops)
             }
             Expr::EnumLit(_name, eid, vidx, values) => {
@@ -214,7 +222,9 @@ impl PureMirBuilder<'_> {
                     .collect();
                 Rvalue::Aggregate(AggregateKind::Enum(*eid, *vidx), ops)
             }
-            Expr::Len(inner, ..) => {
+            Expr::Len(inner, line, column) => {
+                self.pending_span = Some(self.span_at(*line, *column));
+                self.last_source_pos = Some((*line, *column));
                 let (operand, owned_temp) = self.lower_readonly_operand(inner);
                 let place = match operand {
                     Operand::Copy(place) | Operand::Move(place) => place,
@@ -236,6 +246,21 @@ impl PureMirBuilder<'_> {
                 Rvalue::Use(Operand::Copy(Place::from_local(length)))
             }
             Expr::BorrowAs(inner, mutable, line, column) => {
+                // An element read that already produced a view or reference
+                // is the borrow; taking its address again would pass a
+                // pointer to the temporary instead of the borrowed place.
+                if matches!(
+                    expr_type(inner, self.ctx),
+                    TyKind::VectorRef(_)
+                        | TyKind::StructRef(_)
+                        | TyKind::StructMut(_)
+                        | TyKind::MapRef(_)
+                        | TyKind::StrView
+                        | TyKind::Slice(_)
+                        | TyKind::SliceMut(_)
+                ) {
+                    return Rvalue::Use(self.lower_operand(inner));
+                }
                 let place = if *mutable {
                     self.lower_mutable_place(inner)
                 } else {
@@ -281,12 +306,26 @@ impl PureMirBuilder<'_> {
             }
             Expr::ClosureLit(cid) => {
                 let fn_id = self.ctx.closure_fn_id(*cid);
+                if let Some((line, column)) = self.ctx.closure_fn_lit_pos(fn_id) {
+                    self.pending_span = Some(self.span_at(line, column));
+                    self.last_source_pos = Some((line, column));
+                }
+                self.pending_closure_loan_temps.clear();
+                for (outer, hidden) in self.ctx.closure_borrow_captures(*cid) {
+                    if let Some(op) = self.spawn_borrow_operand(outer, hidden)
+                        && let Operand::Copy(place) = op
+                    {
+                        self.pending_closure_loan_temps.push(place.local);
+                    }
+                }
                 Rvalue::Use(Operand::Constant(Constant::new(
                     TyKind::Closure(*cid),
                     ConstValue::FnDef(DefId(fn_id as u32)),
                 )))
             }
-            Expr::Call(fn_id, args, ret) => {
+            Expr::Call(fn_id, args, ret, line, column) => {
+                self.pending_span = Some(self.span_at(*line, *column));
+                self.last_source_pos = Some((*line, *column));
                 // A `#[no_mangle]` exposure is registered as an extern (its C
                 // name rides the extern registry) but it has a body in this
                 // unit: the call is a local call, and the emitter links the
@@ -296,7 +335,23 @@ impl PureMirBuilder<'_> {
                 {
                     self.externs.insert(DefId(*fn_id as u32), name);
                 }
+                if let Some((line, column)) = self.ctx.closure_fn_lit_pos(*fn_id) {
+                    self.pending_span = Some(self.span_at(line, column));
+                }
+                self.pending_callee = Some(*fn_id);
+                if self.ctx.is_closure_fn(*fn_id) {
+                    self.keep_all_closure_loans_live();
+                }
                 let (arg_ops, arg_drops) = self.lower_args(args);
+                self.pending_callee = None;
+                if let Some(crate::frontend::Argument::Value(Expr::Variable(_, _, arg_line, arg_col))) =
+                    args.first()
+                    && *arg_line > 0
+                {
+                    self.pending_span = Some(self.span_at(*arg_line, *arg_col));
+                } else {
+                    self.pending_span = Some(self.span_at(*line, *column));
+                }
                 let dest = self.fresh_temp(*ret);
                 let next_bb = self.new_block();
                 self.set_terminator(TerminatorKind::Call {
@@ -316,9 +371,12 @@ impl PureMirBuilder<'_> {
             }
             // A call through a function-typed binding: the slot holds the
             // pointer, so the terminator takes the local as its callee.
-            Expr::FnCall(slot, args, ret, _) => {
+            Expr::FnCall(slot, args, ret, sig) => {
                 let (local, _) = self.ensure_var(*slot, TyKind::Fn(0));
+                self.keep_closure_loans_live(local);
+                self.pending_sig = Some(*sig);
                 let (arg_ops, arg_drops) = self.lower_args(args);
+                self.pending_sig = None;
                 let dest = self.fresh_temp(*ret);
                 let next_bb = self.new_block();
                 self.set_terminator(TerminatorKind::Call {
@@ -333,9 +391,11 @@ impl PureMirBuilder<'_> {
                 }
                 Rvalue::Use(Operand::Copy(Place::from_local(dest)))
             }
-            Expr::FnExprCall(callee, args, ret, _) => {
+            Expr::FnExprCall(callee, args, ret, sig) => {
                 let callee_op = self.lower_operand(callee);
+                self.pending_sig = Some(*sig);
                 let (arg_ops, arg_drops) = self.lower_args(args);
+                self.pending_sig = None;
                 let dest = self.fresh_temp(*ret);
                 let next_bb = self.new_block();
                 self.set_terminator(TerminatorKind::Call {
@@ -382,8 +442,12 @@ impl PureMirBuilder<'_> {
                 TyKind::String,
                 ConstValue::String(s.clone()),
             )),
-            Expr::Variable(id, ty, ..) => {
+            Expr::Variable(id, ty, line, column) => {
                 let (local, _) = self.ensure_var(*id, *ty);
+                if *line > 0 {
+                    self.pending_span = Some(self.span_at(*line, *column));
+                    self.last_source_pos = Some((*line, *column));
+                }
                 Operand::Copy(Place::from_local(local))
             }
             // A field or dereference read borrows the place itself. Reading
@@ -412,8 +476,13 @@ impl PureMirBuilder<'_> {
     /// stays a copy; a private temporary is transferred rather than copied.
     pub(super) fn lower_operand_moving(&mut self, expr: &Expr) -> Operand {
         match expr {
-            Expr::Variable(id, ty, ..) => {
+            Expr::Variable(id, ty, line, column) => {
                 let (local, _) = self.ensure_var(*id, *ty);
+                self.keep_closure_loans_live(local);
+                if *line > 0 {
+                    self.pending_span = Some(self.span_at(*line, *column));
+                    self.last_source_pos = Some((*line, *column));
+                }
                 let place = Place::from_local(local);
                 if ty.owned() && !self.is_copy_ty(*ty) {
                     Operand::Move(place)
@@ -569,5 +638,30 @@ pub(super) fn classify_cast(from: TyKind, to: TyKind) -> CastKind {
             CastKind::PtrToPtr
         }
         _ => CastKind::Misc,
+    }
+}
+
+pub(super) fn expr_source_pos(expr: &Expr) -> Option<(usize, usize)> {
+    match expr {
+        Expr::Variable(_, _, line, column)
+        | Expr::StrLit(_, line, column)
+        | Expr::ToF64(_, line, column)
+        | Expr::ToI64(_, _, line, column)
+        | Expr::SliceView(_, _, _, _, line, column)
+        | Expr::Tokens(_, _, _, line, column)
+        | Expr::Spawn(_, _, _, line, column)
+        | Expr::Wait(_, _, line, column)
+        | Expr::Neg(_, line, column)
+        | Expr::Binary(_, _, _, line, column, _)
+        | Expr::VecIndex(_, _, line, column, _, _)
+        | Expr::Index(_, _, _, line, column, _)
+        | Expr::Call(_, _, _, line, column) => Some((*line, *column)),
+        Expr::Len(inner, line, column) => {
+            expr_source_pos(inner).or(Some((*line, *column)))
+        }
+        Expr::Field(base, _, _) | Expr::Not(base) | Expr::DerefPtr(base, ..) => {
+            expr_source_pos(base)
+        }
+        _ => None,
     }
 }

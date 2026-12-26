@@ -24,15 +24,14 @@
 //!
 //! The meet is exact: `Live ⊔ Live = Live`, `Uninit ⊔ Uninit = Uninit`,
 //! `Dropped ⊔ Dropped = Dropped`, and any other pair joins to `Mixed`. Move
-//! events come from `movewalk::statement_move_effects`, the same reading of
+//! events come from `move_effects::statement_move_effects`, the same reading of
 //! "what consumes a binding" the move verifier uses, so the two analyses
 //! cannot disagree about what a statement moves.
 use std::collections::HashMap;
 
 use super::*;
-use super::cfg::CfgTerminator;
-use super::mir::{MirBinding, MirFunction, MirOperand, MirPlace, MirRvalue};
-use super::movewalk::statement_move_effects;
+use super::flow::{CfgFunction, CfgTerminator};
+use super::move_effects::statement_move_effects;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum DropState {
@@ -71,12 +70,18 @@ pub(super) struct DropStats {
     pub(super) elided_uninit: usize,
 }
 
-pub(super) fn elaborate(function: &mut MirFunction) -> DropStats {
+pub(super) fn elaborate(function: &mut CfgFunction) -> DropStats {
     let rounds = function.blocks.len().saturating_mul(4).saturating_add(8);
     elaborate_with_round_limit(function, rounds)
 }
 
-fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> DropStats {
+/// Elaborate parser `Frees` lists on a CFG graph. The pure MIR builder
+/// consumes these statements directly.
+pub(super) fn elaborate_cfg(function: &mut CfgFunction) -> DropStats {
+    elaborate(function)
+}
+
+fn elaborate_with_round_limit(function: &mut CfgFunction, rounds: usize) -> DropStats {
     let Some(states) = entry_states(function, rounds) else {
         // An incomplete dataflow result cannot justify removing any release.
         return DropStats::default();
@@ -87,18 +92,10 @@ fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> Drop
         if std::env::var_os("AE_DROP_DEBUG").is_some() { eprintln!("DEBUG fn#{} block{} entry={state:?} statements={:?}", function.id, block.id, block.statements.iter().map(|s| format!("{s:?}").chars().take(120).collect::<String>()).collect::<Vec<_>>()); }
         let statements = std::mem::take(&mut block.statements);
         let mut kept = Vec::with_capacity(statements.len());
-        // Each release list decomposed into a `releases(...)` binding keeps
-        // its place in the block's binding list; the two views must show the
-        // same releases after the pass, or emit-mir would print releases the
-        // shipped C does not run (bindings are the printer's view, statements
-        // the C backend's).
-        let mut consumed = 0usize;
         for statement in statements {
             match statement {
                 Statement::Frees(list) => {
-                    let original: Vec<usize> = list.iter().map(|(id, _)| *id).collect();
                     let kept_list = rewrite_list(list, &mut state, &mut stats, function.id, block.id);
-                    sync_releases_binding(&mut block.bindings, &original, &kept_list, &mut consumed);
                     if !kept_list.is_empty() { kept.push(Statement::Frees(kept_list)); }
                 }
                 statement => {
@@ -113,40 +110,10 @@ fn elaborate_with_round_limit(function: &mut MirFunction, rounds: usize) -> Drop
     stats
 }
 
-// Rewrite the decomposition of one `Frees` statement: the binding whose
-// operands match the original list in order is the one this statement
-// lowered into (each Frees contributes exactly one binding, in statement
-// order, so first-unconsumed-match in order is the right one). The kept
-// slots become the binding's new operands; an empty kept list removes the
-// binding the way the statement itself is removed.
-fn sync_releases_binding(bindings: &mut Vec<MirBinding>, original: &[usize], kept: &[(usize, Type)], consumed: &mut usize) {
-    let mut index = *consumed;
-    while index < bindings.len() {
-        if let MirRvalue::Intrinsic(name, ops, _) = &bindings[index].rvalue
-            && *name == "releases" {
-                let ids: Vec<usize> = ops.iter().filter_map(|op| match op {
-                    MirOperand::Place(MirPlace::Local(id, _)) => Some(*id),
-                    _ => None,
-                }).collect();
-                if ids == original {
-                    if kept.is_empty() {
-                        bindings.remove(index);
-                    } else {
-                        let new_ops: Vec<MirOperand> = kept.iter().map(|&(id, ty)| MirOperand::Place(MirPlace::Local(id, ty))).collect();
-                        bindings[index].rvalue = MirRvalue::Intrinsic("releases", new_ops, Type::Int(IntTy::I64));
-                    }
-                    *consumed = index;
-                    return;
-                }
-            }
-        index += 1;
-    }
-}
-
 // Per-block state on entry, to a fixed point. `Uninit` is the default for
 // every slot a state does not name, so the entry state names only the owned
 // parameters (live on entry).
-fn entry_states(function: &MirFunction, rounds: usize) -> Option<HashMap<usize, State>> {
+fn entry_states(function: &CfgFunction, rounds: usize) -> Option<HashMap<usize, State>> {
     let Some(entry) = function.blocks.first().map(|block| block.id) else { return Some(HashMap::new()) };
     let mut initial = State::new();
     for &(id, ty) in &function.params {
@@ -184,7 +151,7 @@ fn entry_states(function: &MirFunction, rounds: usize) -> Option<HashMap<usize, 
     None
 }
 
-fn merge_predecessors(function: &MirFunction, block_id: usize, out_states: &HashMap<usize, State>) -> Option<State> {
+fn merge_predecessors(function: &CfgFunction, block_id: usize, out_states: &HashMap<usize, State>) -> Option<State> {
     let mut merged: Option<State> = None;
     for block in &function.blocks {
         if !terminator_targets(&block.terminator).contains(&block_id) { continue; }
@@ -372,13 +339,13 @@ mod tests {
 
     #[test]
     fn unvisited_backedge_does_not_poison_live_loop_state() {
-        use super::super::mir::MirBlock;
-        let function = MirFunction {
+        use super::super::flow::CfgBlock;
+        let function = CfgFunction {
             id: 0, is_main: false, params: vec![(7, Type::String)], returns: Type::Int(IntTy::I64),
             blocks: vec![
-                MirBlock { id: 0, statements: vec![], bindings: vec![], terminator: CfgTerminator::Goto(1) },
-                MirBlock { id: 1, statements: vec![], bindings: vec![], terminator: CfgTerminator::Branch(Expr::BoolLit(true), 1, 2) },
-                MirBlock { id: 2, statements: vec![], bindings: vec![], terminator: CfgTerminator::Unreachable },
+                CfgBlock { id: 0, statements: vec![], terminator: CfgTerminator::Goto(1) },
+                CfgBlock { id: 1, statements: vec![], terminator: CfgTerminator::Branch(Expr::BoolLit(true), 1, 2) },
+                CfgBlock { id: 2, statements: vec![], terminator: CfgTerminator::Unreachable },
             ],
         };
         let states = entry_states(&function, 20).expect("dataflow must converge");
@@ -388,15 +355,15 @@ mod tests {
 
     #[test]
     fn later_predecessor_is_joined_and_unreachable_block_is_preserved() {
-        use super::super::mir::MirBlock;
-        let mut function = MirFunction {
+        use super::super::flow::CfgBlock;
+        let mut function = CfgFunction {
             id: 0, is_main: false, params: vec![(7, Type::String)], returns: Type::Int(IntTy::I64),
             blocks: vec![
-                MirBlock { id: 0, statements: vec![], bindings: vec![], terminator: CfgTerminator::Branch(Expr::BoolLit(true), 1, 2) },
-                MirBlock { id: 1, statements: vec![], bindings: vec![], terminator: CfgTerminator::Goto(3) },
-                MirBlock { id: 3, statements: vec![], bindings: vec![], terminator: CfgTerminator::Unreachable },
-                MirBlock { id: 2, statements: vec![Statement::Frees(vec![(7, Type::String)])], bindings: vec![], terminator: CfgTerminator::Goto(3) },
-                MirBlock { id: 4, statements: vec![Statement::Frees(vec![(8, Type::String)])], bindings: vec![], terminator: CfgTerminator::Unreachable },
+                CfgBlock { id: 0, statements: vec![], terminator: CfgTerminator::Branch(Expr::BoolLit(true), 1, 2) },
+                CfgBlock { id: 1, statements: vec![], terminator: CfgTerminator::Goto(3) },
+                CfgBlock { id: 3, statements: vec![], terminator: CfgTerminator::Unreachable },
+                CfgBlock { id: 2, statements: vec![Statement::Frees(vec![(7, Type::String)])], terminator: CfgTerminator::Goto(3) },
+                CfgBlock { id: 4, statements: vec![Statement::Frees(vec![(8, Type::String)])], terminator: CfgTerminator::Unreachable },
             ],
         };
         let states = entry_states(&function, 30).expect("dataflow must converge");
@@ -408,12 +375,11 @@ mod tests {
 
     #[test]
     fn incomplete_analysis_does_not_rewrite_releases() {
-        let mut function = MirFunction {
+        let mut function = CfgFunction {
             id: 0, is_main: false, params: vec![], returns: Type::Int(IntTy::I64),
-            blocks: vec![super::super::mir::MirBlock {
+            blocks: vec![super::super::flow::CfgBlock {
                 id: 0,
                 statements: vec![Statement::Frees(vec![(7, Type::String)])],
-                bindings: vec![],
                 terminator: CfgTerminator::Unreachable,
             }],
         };
