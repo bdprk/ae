@@ -1,0 +1,18 @@
+SKU   | Description          | Region | Units |   Line Total
+------+----------------------+--------+-------+-------------
+A-100 | Sensor, Pro          | north  |    12 |      $306.00
+B-204 | Relay "Mini"         | south  |    30 |      $307.50
+C-310 | Cable, Shielded 2m   | north  |     8 |      $120.00
+D-412 | Controller Hub       | west   |     5 |      $600.00
+E-515 | Enclosure, IP67      | south  |    15 |      $600.00
+
+Summary:
+  Orders:        5
+  Total units:   70
+  Total revenue: $1933.50
+  Avg per order: $386.70
+  Region share (units):
+    north: 28.6%
+    south: 64.3%
+    west:  7.1%
+  CSV export: TOTAL,"All ""Active"" Regions, Q4",all,70,1933.50
