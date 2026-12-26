@@ -562,7 +562,7 @@ fn natural_ty_layout(
         | Type::TaskScope
         | Type::Pool
         | Type::Thread(_) => Some((8, 8)),
-        Type::String => Some((24, 8)),
+        Type::String => Some((32, 8)),
         Type::StrView | Type::Slice(_) | Type::SliceMut(_) => Some((16, 8)),
         Type::Vector(_) | Type::VectorRef(_) => Some((48, 8)),
         Type::MapOf(_) | Type::MapRef(_) => Some((40, 8)),
