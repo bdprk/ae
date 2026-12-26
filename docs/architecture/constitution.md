@@ -185,3 +185,65 @@ satisfy this pre-merge checklist:
   - `python scripts/arch_lint.py --check` exits 0.
   - `cargo check --workspace --locked` is clean.
   - The narrowest relevant integration or fixture test is green.
+
+## Language design and evolution
+
+Use this section when proposing a language rule or public API. The meaning of
+programs stays in [the specification](../../spec/README.md). The scope and
+exceptions of the [stability contract](../../spec/stability.md) still apply.
+
+### Design from the call site
+
+Start the existing ADR or change description with the smallest real program
+that needs the change. Show its ordinary path, failure path and cleanup.
+Explain what the reader must know to predict the result without opening the
+implementation. Apply these questions in order.
+
+1. Can existing AE constructs express it clearly? Put application policy in
+   the application, reusable operations in std, and only semantics requiring
+   compiler knowledge in the language. A provider protocol never needs its
+   own keyword.
+2. Which existing rule composes with it? Reuse evaluation order, ownership
+   and error propagation. For example, a fallible container operation used
+   with `?` must preserve left-to-right argument evaluation (C013) and
+   exactly-once cleanup (C014). Test their interaction with a moved field
+   (C016) before introducing a special cleanup rule.
+3. What is the single spelling taught for this edition? Keep older accepted
+   forms at the edition boundary. Normalize equivalent forms before semantic
+   analysis and retain original spans for diagnostics. A backend should
+   never have to know how the user spelled a container.
+4. What becomes harder to change later? Specify units, ownership, failure
+   behavior and observable ordering at the public boundary. Keep storage,
+   scheduling and provider details private unless callers need a guarantee.
+
+### Preserve old programs by construction
+
+Plan for indefinite use of stable source. An upgrade alone should never
+select a new edition. Keep the historical interpretation of an omitted
+edition for existing package formats. Make migration explicit and repeatable.
+This is a design target across releases, not an extension of the published
+ABI or platform support contract.
+
+For each proposal record the affected editions, the rule's owner, the old
+and new observable outcomes, the fixture IDs and the opt-in path. Check
+apparently additive changes against old code too. A new name can shadow an
+import, a new variant can break exhaustive matches, and a new inference
+candidate can silently change a result. If behavior conflicts, preserve the
+old path and use the edition process in the stability contract. Document
+soundness corrections separately with a reproducer and repair guidance.
+
+### Implementation sequence
+
+- **Capture behavior first.** Retain historical case IDs and test bindings.
+  The PR check compares them with the base commit. Review changes to test
+  bodies and shared helpers separately because names cannot prove behavior.
+- **Consolidate one rule at a time.** Start with container spellings (C015).
+  Run old and current package fixtures through the same compiler. Check
+  diagnostics and formatting before moving normalization or deleting any
+  internal duplicate. Then repeat for ownership and error propagation.
+- **Verify releases against real clients.** Retain unmodified package sources,
+  manifests, lockfiles and expected observations per supported edition.
+  Build them with the candidate compiler on Windows and Linux. Compare
+  outputs, exit status and stable diagnostics. Test migration on a copy and
+  require a second migration to produce no diff. Record gaps explicitly
+  before widening any public compatibility promise.

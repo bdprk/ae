@@ -12,6 +12,9 @@ sources agree and that no case id from the checked-in baseline disappeared:
 
 from __future__ import annotations
 
+import argparse
+import subprocess
+from collections import Counter
 import re
 import sys
 from pathlib import Path
@@ -25,7 +28,32 @@ ROW = re.compile(r"^\|\s*(C\d{3})\s*\|[^|]*\|\s*`([a-z0-9_]+)`\s*\|$", re.MULTIL
 FN = re.compile(r"^fn\s+([a-z0-9_]+)\s*\(", re.MULTILINE)
 
 
+def history_errors(previous, current, baseline):
+    errors = []
+    for label, values in (("registry", [cid for cid, _ in current]),
+                          ("baseline", baseline)):
+        for cid, count in Counter(values).items():
+            if count > 1:
+                errors.append(f"duplicate {label} id {cid}")
+    bindings = dict(current)
+    for cid, test in previous:
+        if bindings.get(cid) != test:
+            errors.append(f"{cid} must retain its original test {test}")
+    return errors
+
+
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base", help="compare registry bindings with a Git commit")
+    args = parser.parse_args()
+    previous = []
+    if args.base:
+        old = subprocess.check_output(
+            ["git", "show", f"{args.base}:docs/conformance.md"],
+            cwd=ROOT, encoding="utf-8")
+        previous = ROW.findall(old)
+        if not previous:
+            parser.error("base registry has no readable cases")
     doc_text = DOC.read_text(encoding="utf-8")
     rows = {cid: test for cid, test in ROW.findall(doc_text)}
     if not rows:
@@ -43,6 +71,7 @@ def main() -> int:
         if match and match.group(1).upper() not in {cid.upper() for cid in rows}:
             errors.append(f"test `{test}` is not registered in docs/conformance.md")
     baseline = [line.strip() for line in BASELINE.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+    errors.extend(history_errors(previous, ROW.findall(doc_text), baseline))
     for cid in baseline:
         if cid not in rows:
             errors.append(f"baseline case {cid} disappeared from docs/conformance.md (cases are append-only)")
