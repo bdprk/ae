@@ -1,5 +1,4 @@
-use "../../std/std/markdown_stream.ae";
-use "../../std/std/markdown_render.ae";
+use "../../std/std/markdown.ae";
 use "../../std/std/term.ae";
 
 fn main() {

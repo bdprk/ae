@@ -5,7 +5,7 @@
 use "./agent_tool_registry.ae";
 use "./agent_outline.ae";
 use "./agent_hooks.ae";
-use "./tool_policy.ae";
+use "./tool.ae";
 use "./fs.ae";
 use "../core/json_value.ae";
 

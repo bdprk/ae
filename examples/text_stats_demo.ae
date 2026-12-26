@@ -1,4 +1,4 @@
-use "../std/std/text_stats.ae";
+use "../std/std/text.ae";
 
 fn main() {
     assert(count_words("  hello   world\nfrom\tAE  ") == 4);

@@ -1,4 +1,4 @@
-use "../std/std/text_indent.ae";
+use "../std/std/text.ae";
 
 fn main() {
     let src = "line1\n\nline2";

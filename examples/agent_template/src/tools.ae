@@ -4,7 +4,7 @@
 
 use "std/std/fs.ae";
 use "std/std/agent_tool_registry.ae";
-use "std/std/tool_schema.ae";
+use "std/std/tool.ae";
 use "std/core/json_value.ae";
 
 fn arg_string(doc: &JsonDoc, key: &string) -> string {

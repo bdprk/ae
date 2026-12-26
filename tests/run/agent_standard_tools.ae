@@ -1,6 +1,6 @@
 use "std/std/agent_standard_tools.ae";
 use "std/std/agent_tool_registry.ae";
-use "std/std/tool_schema.ae";
+use "std/std/tool.ae";
 use "std/std/fs.ae";
 
 fn test_posix_shell() -> bool {

@@ -1,4 +1,4 @@
-use "std/std/tool_policy.ae";
+use "std/std/tool.ae";
 use "std/std/fs.ae";
 use "std/std/fs_link.ae";
 

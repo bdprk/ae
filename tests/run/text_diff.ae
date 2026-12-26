@@ -1,4 +1,4 @@
-use "std/std/text_diff.ae";
+use "std/std/text.ae";
 
 fn main() {
     let ops = diff_lcs("a\nb\nc\n", "a\nx\nc\n");

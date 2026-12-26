@@ -1,4 +1,4 @@
-use "std/std/text_wrap_display.ae";
+use "std/std/text.ae";
 
 fn main() {
     let a = wrap_display("a b c", 3);

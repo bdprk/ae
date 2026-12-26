@@ -1,0 +1,78 @@
+// std/std/csv.ae
+// Csv helpers consolidated from the csv_* micro-files (plan 5.1).
+
+use "../core/string_utils.ae";
+use "../core/csv.ae";
+
+// Pure RFC 4180 CSV field escaping and row serialization.
+
+
+/// Escape a single CSV field, quoting and doubling `"` when it contains
+/// `,`, `"`, `\n`, or `\r`.
+#[stable]
+pub fn csv_escape_field(field: &string) -> string {
+    var needs_quote = false;
+    match find(field, ",") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\"") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\n") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    match find(field, "\r") { IntResult::Ok(_) => { needs_quote = true; } IntResult::Err(_) => {} }
+    if !needs_quote {
+        return to_string(field);
+    }
+    var out = "\"";
+    out += replace_all(field, "\"", "\"\"");
+    out += "\"";
+    return out;
+}
+
+/// Format a vector of fields as one RFC 4180 CSV row.
+#[stable]
+pub fn csv_format_row(fields: &vec[string]) -> string {
+    var out = "";
+    let n = len(fields);
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += ","; }
+        out += csv_escape_field(fields[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure CSV table helpers over nested string vectors (`csv_rows`, `csv_column`, `csv_header_index`).
+
+
+/// Parse a whole CSV document into rows of fields.
+#[stable]
+pub fn csv_rows(text: &string) -> Vec[Vec[string]] {
+    return split_records(text);
+}
+
+/// Values of column `index` from each row that has that column.
+#[stable]
+pub fn csv_column(rows: &Vec[Vec[string]], index: i64) -> Vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(rows) {
+        if index >= 0 && index < len(rows[i]) {
+            push(out, to_string(rows[i][index]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Index of the header named `name` in the first row, or `-1` when absent.
+#[stable]
+pub fn csv_header_index(rows: &Vec[Vec[string]], name: &string) -> i64 {
+    if len(rows) == 0 {
+        return -1;
+    }
+    var i: i64 = 0;
+    while i < len(rows[0]) {
+        if rows[0][i] == name {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}

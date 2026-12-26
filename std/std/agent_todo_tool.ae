@@ -6,7 +6,7 @@ use "./agent_todo.ae";
 use "./agent_tool_registry.ae";
 use "./fs.ae";
 use "./gitignore.ae";
-use "./tool_policy.ae";
+use "./tool.ae";
 use "../core/json_value.ae";
 
 pub struct TodoTool {

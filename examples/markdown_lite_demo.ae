@@ -1,4 +1,4 @@
-use "../std/std/markdown_lite.ae";
+use "../std/std/markdown.ae";
 
 fn main() {
     assert(md_heading(2, "Report") == "## Report\n");

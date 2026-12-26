@@ -1,4 +1,4 @@
-use "../std/std/csv_table.ae";
+use "../std/std/csv.ae";
 
 fn main() {
     let text = "name,role,note\nAlice,dev,\"likes, commas\"\nBob,ops,plain\n";
