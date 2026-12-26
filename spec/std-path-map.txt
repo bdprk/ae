@@ -223,3 +223,5 @@ std/std/vec_window.ae -> std/std/vec.ae
 std/std/vec_zip_f64.ae -> std/std/vec.ae
 std/std/vec_zip_mul.ae -> std/std/vec.ae
 std/std/vec_zip_sum.ae -> std/std/vec.ae
+std/std/str_pad.ae -> std/std/str.ae
+std/std/str_norm_ws.ae -> std/core/string_utils.ae

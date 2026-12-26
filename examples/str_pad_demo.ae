@@ -1,4 +1,4 @@
-use "../std/std/str_pad.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(pad_left("42", 5, "0") == "00042");

@@ -1,6 +1,6 @@
 // std/std/time.ae
 
-use "./str_pad.ae";
+use "../core/string_utils.ae";
 
 /// A wall-clock instant: the millisecond reading at construction. Elapsed
 /// queries compare against the same clock and clamp a backwards move to zero.
