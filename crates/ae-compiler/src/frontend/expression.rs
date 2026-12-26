@@ -69,12 +69,12 @@ impl Parser<'_> {
         // uses. Keep this constant in sync with that struct: adding the
         // ADR-49 arena field changed it from 40 to 48.
         let owned_layout = match self.sig.subst.get(&type_name) {
-            Some(Type::String) | Some(Type::StrView) => Some((24, 8)),
+            Some(Type::String) | Some(Type::StrView) => Some((32, 8)),
             Some(Type::Vector(_)) | Some(Type::VectorRef(_)) => Some((48, 8)),
             Some(Type::MapOf(_)) => Some((40, 8)),
             Some(_) => None,
             None => match type_name.as_str() {
-                "string" => Some((24, 8)),
+                "string" => Some((32, 8)),
                 _ => match container_spelling(&type_name) {
                     Some((ContainerFamily::Vector, _)) => Some((48, 8)),
                     Some((ContainerFamily::Map, _)) => Some((40, 8)),
