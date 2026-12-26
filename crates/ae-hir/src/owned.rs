@@ -71,11 +71,11 @@ pub fn lower_owned_module(
     let mut items = Vec::with_capacity(declarations.len());
     for decl in declarations {
         let kind = match &decl.kind {
-            DeclarationKind::Function(_) => OwnedHirItemKind::Function,
-            DeclarationKind::Struct(_) => OwnedHirItemKind::Struct,
-            DeclarationKind::Enum(_) => OwnedHirItemKind::Enum,
-            DeclarationKind::Trait(_) => OwnedHirItemKind::Trait,
-            DeclarationKind::Impl(_) => OwnedHirItemKind::Impl,
+            DeclarationKind::Function { .. } => OwnedHirItemKind::Function,
+            DeclarationKind::Struct { .. } => OwnedHirItemKind::Struct,
+            DeclarationKind::Enum { .. } => OwnedHirItemKind::Enum,
+            DeclarationKind::Trait { .. } => OwnedHirItemKind::Trait,
+            DeclarationKind::Impl { .. } => OwnedHirItemKind::Impl,
             _ => continue,
         };
         items.push(OwnedHirItem {
@@ -83,7 +83,7 @@ pub fn lower_owned_module(
             def: None,
             kind,
             name: decl.name.clone(),
-            span: decl.span.clone(),
+            span: decl.range.clone(),
         });
     }
 
