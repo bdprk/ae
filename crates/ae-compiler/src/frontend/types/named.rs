@@ -6,7 +6,192 @@ pub(in crate::frontend) fn scalar_type(name: &str) -> Option<Type> {
     ae_ty::Scalar::from_spelling(name).map(|scalar| scalar.ty())
 }
 
+/// The implemented map families: `string` or `i64` keys, Copy scalars,
+/// `string`, `Vec[T]`, structs, nested maps, and enums. Nested type
+/// arguments parse first so a rejected pair names the restriction instead
+/// of a token error.
+pub(in crate::frontend) fn map_pair_supported(key: Type, value: Type) -> bool {
+    matches!(key, Type::String | Type::Int(IntTy::I64))
+        && (matches!(
+            value,
+            Type::Int(_) | Type::Float(_) | Type::Bool | Type::Char | Type::String
+        ) || matches!(value, Type::Vector(_) | Type::Struct(_) | Type::MapOf(_) | Type::Enum(..)))
+}
+
+const MAP_VALUE_MSG: &str = "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum";
+
+/// An enum may ride a generic map when every payload is itself a legal map
+/// value: Copy, `string`, a supported vector, struct, map, or nested enum.
+pub(in crate::frontend) fn map_enum_value_ok(
+    eid: usize,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> bool {
+    map_enum_value_ok_inner(eid, ctx, structs, enums, &mut Vec::new())
+}
+
+fn map_enum_value_ok_inner(
+    eid: usize,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    visiting: &mut Vec<usize>,
+) -> bool {
+    if visiting.contains(&eid) {
+        return true;
+    }
+    let Some(def) = enums.get(eid) else { return false; };
+    visiting.push(eid);
+    let ok = def.variants.iter().all(|(_, fields)| {
+        fields.iter().all(|ty| map_enum_payload_ok(*ty, ctx, structs, enums, visiting))
+    });
+    visiting.pop();
+    ok
+}
+
+fn map_enum_payload_ok(
+    ty: Type,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    visiting: &mut Vec<usize>,
+) -> bool {
+    is_copy_type(ty, structs, enums)
+        || matches!(ty, Type::String)
+        || matches!(ty, Type::Vector(id) if map_vector_elem_ok(ctx.vector_elem(id), ctx, structs, enums))
+        || matches!(ty, Type::MapOf(id) if {
+            let (key, value) = ctx.map_types(id);
+            map_pair_supported(key, value)
+        })
+        || matches!(ty, Type::Struct(sid) if map_struct_value_ok(sid, ctx, structs, enums))
+        || matches!(ty, Type::Enum(_, inner) if map_enum_value_ok_inner(inner, ctx, structs, enums, visiting))
+}
+
+/// A vector may ride a generic map when its elements are Copy, `string`,
+/// a map-ok struct, a supported nested map, or a nested vector of Copy or
+/// memcpy-ok structs.
+pub(in crate::frontend) fn map_vector_elem_ok(
+    inner: Type,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> bool {
+    is_copy_type(inner, structs, enums)
+        || matches!(inner, Type::String)
+        || matches!(inner, Type::Struct(sid) if map_struct_value_ok(sid, ctx, structs, enums))
+        || matches!(inner, Type::MapOf(id) if {
+            let (key, value) = ctx.map_types(id);
+            map_pair_supported(key, value)
+        })
+        || matches!(inner, Type::Vector(id) if map_nested_vector_elem_ok(ctx.vector_elem(id), structs, enums))
+}
+
+fn map_nested_vector_elem_ok(inner: Type, structs: &[StructDef], enums: &[EnumDef]) -> bool {
+    is_copy_type(inner, structs, enums)
+        || matches!(inner, Type::String)
+        || matches!(inner, Type::Struct(sid) if map_struct_memcpy_ok(sid, structs, enums))
+}
+
+fn map_struct_memcpy_ok(sid: usize, structs: &[StructDef], enums: &[EnumDef]) -> bool {
+    let Some(def) = structs.get(sid) else { return false; };
+    if def.drop_fn.is_some() {
+        return false;
+    }
+    def.fields.iter().all(|(_, ty)| match ty {
+        Type::Struct(inner) => {
+            structs.get(*inner).is_some_and(|inner_def| inner_def.is_copy)
+                || map_struct_memcpy_ok(*inner, structs, enums)
+        }
+        Type::Enum(_, eid) => enums.get(*eid).is_some_and(|def| def.is_copy),
+        other => is_copy_type(*other, structs, enums),
+    })
+}
+
+/// A struct may ride a generic map when every field is Copy, a string, a
+/// supported vector, a nested map, an enum, or another such struct. A user
+/// `Drop` runs when the stored value is released.
+pub(in crate::frontend) fn map_struct_value_ok(
+    sid: usize,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+) -> bool {
+    map_struct_value_ok_inner(sid, ctx, structs, enums, &mut Vec::new())
+}
+
+fn map_struct_value_ok_inner(
+    sid: usize,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    visiting: &mut Vec<usize>,
+) -> bool {
+    if visiting.contains(&sid) {
+        return true;
+    }
+    let Some(def) = structs.get(sid) else { return false; };
+    visiting.push(sid);
+    let ok = def.fields.iter().all(|(_, ty)| map_field_value_ok(*ty, ctx, structs, enums, visiting));
+    visiting.pop();
+    ok
+}
+
+fn map_field_value_ok(
+    ty: Type,
+    ctx: &CompileContext,
+    structs: &[StructDef],
+    enums: &[EnumDef],
+    visiting: &mut Vec<usize>,
+) -> bool {
+    is_copy_type(ty, structs, enums)
+        || matches!(ty, Type::String)
+        || matches!(ty, Type::Vector(id) if map_vector_elem_ok(ctx.vector_elem(id), ctx, structs, enums))
+        || matches!(ty, Type::MapOf(id) if {
+            let (key, value) = ctx.map_types(id);
+            map_pair_supported(key, value)
+        })
+        || matches!(ty, Type::Struct(sid) if map_struct_value_ok_inner(sid, ctx, structs, enums, visiting))
+        || matches!(ty, Type::Enum(_, eid) if map_enum_value_ok(eid, ctx, structs, enums))
+}
+
 impl Parser<'_> {
+    pub(in crate::frontend) fn intern_checked_map(
+        &mut self,
+        key: Type,
+        value: Type,
+    ) -> Result<usize, ae_span::Diagnostic> {
+        if !map_pair_supported(key, value) {
+            if !matches!(key, Type::String | Type::Int(IntTy::I64)) {
+                return Err(self.fail("map keys must be string or i64"));
+            }
+            return Err(self.fail(MAP_VALUE_MSG));
+        }
+        if let Type::Vector(elem) = value {
+            let inner = self.tables.ctx.vector_elem(elem);
+            if !map_vector_elem_ok(inner, self.tables.ctx, self.tables.structs, self.tables.enums) {
+                return Err(self.fail(MAP_VALUE_MSG));
+            }
+        }
+        if let Type::Struct(sid) = value
+            && !map_struct_value_ok(sid, self.tables.ctx, self.tables.structs, self.tables.enums)
+        {
+            return Err(self.fail(MAP_VALUE_MSG));
+        }
+        if let Type::MapOf(id) = value {
+            let (inner_key, inner_value) = self.tables.ctx.map_types(id);
+            if !map_pair_supported(inner_key, inner_value) {
+                return Err(self.fail(MAP_VALUE_MSG));
+            }
+        }
+        if let Type::Enum(_, eid) = value
+            && !map_enum_value_ok(eid, self.tables.ctx, self.tables.structs, self.tables.enums)
+        {
+            return Err(self.fail(MAP_VALUE_MSG));
+        }
+        Ok(self.tables.ctx.intern_map_types(key, value))
+    }
+
     pub(in crate::frontend) fn read_type_arguments(
         &mut self,
         parse_type: impl FnMut(&mut Self) -> Result<Type, ae_span::Diagnostic>,
@@ -159,25 +344,14 @@ impl Parser<'_> {
                 if name == "map" && self.tables.ctx.current_edition().requires_canonical_containers() {
                     return Err(self.fail("the lowercase 'map' spelling is not available in edition 2026; write 'Map[K, V]' (run `ae fix --migrate` to rewrite old sources)"));
                 }
-                // The key is a string or an i64 (the `ae_imap`/`ae_imaps`
-                // families); the value is a scalar or an owned string.
+                // `Map[K, V]` is a type constructor: both arguments are named
+                // types, including nested containers (`Map[string, Vec[i64]]`).
                 self.take(Kind::LBracket)?;
-                let key = self.identifier()?;
-                let key_ty = match key.as_str() {
-                    "string" => Type::String,
-                    "i64" => Type::Int(IntTy::I64),
-                    _ => return Err(self.fail("map keys must be string or i64")),
-                };
+                let key_ty = self.named_type()?;
                 self.take(Kind::Comma)?;
-                let value = self.identifier()?;
+                let val_ty = self.named_type()?;
                 self.take(Kind::RBracket)?;
-                let val_ty = match value.as_str() {
-                    "i64" => Type::Int(IntTy::I64),
-                    "f64" => Type::Float(FloatTy::F64),
-                    "string" => Type::String,
-                    _ => return Err(self.fail("map values must be i64, f64 or string")),
-                };
-                Ok(Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty)))
+                Ok(Type::MapOf(self.intern_checked_map(key_ty, val_ty)?))
             }
             other => {
                 if let Some(&gid) = self.tables.generics.names.get(other) {

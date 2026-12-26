@@ -1,0 +1,36 @@
+// covers: R:generics.containers
+// `Map[K, Vec[Point]]` stores vectors of memcpy-ok structs. A read copies
+// the vector and its elements; a missing key is still an error.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    var m: Map[string, Vec[Point]] = map_new();
+    var pts: Vec[Point] = vec[Point { x: 1, y: 2 }, Point { x: 3, y: 4 }];
+    m["k"] = pts;
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0].x);
+            print(v[1].y);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0][0].y);
+
+    var n: Map[i64, Vec[Point]] = map_new();
+    var one: Vec[Point] = vec[Point { x: 8, y: 9 }];
+    n[2] = one;
+    match map_get(n, 2) {
+        Result::Ok(v) => { print(v[0].x); }
+        Result::Err(e) => { print(e); }
+    }
+}

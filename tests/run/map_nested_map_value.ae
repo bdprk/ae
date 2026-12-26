@@ -1,0 +1,42 @@
+// covers: R:generics.containers
+// `Map[K, Map[K2, V]]` stores nested maps. A read clones the inner table so
+// later writes to the payload do not alias the outer map.
+struct Holder {
+    counts: Map[string, i64],
+}
+
+fn main() {
+    var inner: Map[string, i64] = map_new();
+    inner["a"] = 7;
+    var outer: Map[string, Map[string, i64]] = map_new();
+    outer["k"] = inner;
+    print(len(outer));
+    match map_get(outer, "k") {
+        Result::Ok(m) => {
+            print(len(m));
+            match map_get(m, "a") {
+                Result::Ok(v) => { print(v); }
+                Result::Err(e) => { print(e); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(outer, "missing") {
+        Result::Ok(m) => { print(len(m)); }
+        Result::Err(e) => { print(e); }
+    }
+
+    var counts: Map[string, i64] = map_new();
+    counts["b"] = 4;
+    var bags: Map[string, Holder] = map_new();
+    bags["h"] = Holder { counts: counts };
+    match map_get(bags, "h") {
+        Result::Ok(h) => {
+            match map_get(h.counts, "b") {
+                Result::Ok(v) => { print(v); }
+                Result::Err(e) => { print(e); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+}

@@ -1,0 +1,31 @@
+// covers: R:generics.containers
+// `Map[K, Vec[string]]` stores owned string vectors. A read clones every
+// element so the table and the caller each own independent strings.
+fn main() {
+    var m: Map[string, Vec[string]] = map_new();
+    var words: Vec[string] = vec["alpha", "beta"];
+    m["k"] = words;
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0]);
+            print(v[1]);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0][1]);
+
+    var n: Map[i64, Vec[string]] = map_new();
+    var xs: Vec[string] = vec["x"];
+    n[2] = xs;
+    match map_get(n, 2) {
+        Result::Ok(v) => { print(v[0]); }
+        Result::Err(e) => { print(e); }
+    }
+}

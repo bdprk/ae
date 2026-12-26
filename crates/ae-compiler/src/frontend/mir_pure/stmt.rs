@@ -178,8 +178,8 @@ impl PureMirBuilder<'_> {
                 }
                 // A match binding of an owned payload is a borrow in the
                 // language: the enum keeps ownership and the binding sees a
-                // view (string view, vector ref, struct ref); scalar and
-                // enum payloads copy.
+                // view (string view, vector ref, map ref, struct ref); scalar
+                // and enum payloads copy.
                 let (binding_ty, rvalue) = self.binding_rvalue(src_place, *pty);
                 let (dest_local, _) = self.ensure_var(*bid, binding_ty);
                 self.push_stmt(StatementKind::Assign(
@@ -459,7 +459,14 @@ impl PureMirBuilder<'_> {
             Statement::MapPut(place, key, value, ..) => {
                 let map_op = self.lower_map_place(place);
                 let key_op = self.lower_operand(key);
-                let val_op = self.lower_operand(value);
+                let val_ty = expr_type(value, self.ctx);
+                let val_op = if matches!(val_ty, Type::Vector(_) | Type::MapOf(_))
+                    || matches!(val_ty, Type::Struct(sid) if !self.copy_structs.contains(&sid))
+                {
+                    self.lower_operand_moving(value)
+                } else {
+                    self.lower_operand(value)
+                };
                 self.emit_intrinsic_call("map_put", vec![map_op, key_op, val_op], TyKind::Unit);
             }
             // A token loop is expanded by the CFG into ResetTokens plus one

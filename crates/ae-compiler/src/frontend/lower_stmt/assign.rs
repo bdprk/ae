@@ -9,7 +9,7 @@ use crate::frontend::parser::{moved_self_assignment_hint, moved_value_hint};
 use crate::frontend::route_body_stmt::compound_assignment_operator;
 use crate::frontend::{
     Expr, FieldMove, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type, codegen,
-    map_element_ty, map_kind_of,
+    map_kind_of,
 };
 
 impl<'a> Parser<'a> {
@@ -245,6 +245,8 @@ impl<'a> Parser<'a> {
             && let Type::Vector(_) = ty
         {
             (Expr::VecLit(Vec::new(), ty, line, column), ty)
+        } else if let Some(pair) = self.lower_expected_map_new(value, ty)? {
+            pair
         } else {
             let previous_probe = self.legacy_borrow.field_move_probe;
             self.legacy_borrow.field_move_probe = true;
@@ -356,6 +358,9 @@ impl<'a> Parser<'a> {
         // element must be i64 (E0201 for the index). A container
         // held in a struct field (`p.table[k] = v`) resolves the
         // field's declared type and keeps the field as the place.
+        if matches!(base.kind, ae_syntax::expression::ExpressionKind::Index { .. }) {
+            return self.lower_indexed_map_put(base, index, value, slots);
+        }
         let (slot, ty, root_name, field_place, field_base_ty) =
             if let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name)) = &base.kind {
                 let def = self
@@ -411,9 +416,12 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(base.range.end);
             let (line, column) = self.position();
             let (key, key_ty) = self.lower_scalar_body_expression(index, slots)?;
-            let declared_key = match ty {
-                Type::MapOf(id) => self.tables.ctx.map_types(id).0,
-                _ => Type::String,
+            let (declared_key, declared_value, map_id) = match ty {
+                Type::MapOf(id) => {
+                    let (key, value) = self.tables.ctx.map_types(id);
+                    (key, value, id)
+                }
+                _ => (Type::String, Type::Int(IntTy::I64), 0),
             };
             let key_ok = match declared_key {
                 Type::String => matches!(key_ty, Type::String | Type::StrView),
@@ -431,13 +439,13 @@ impl<'a> Parser<'a> {
             let accepted = if matches!(kind, MapKind::Str | MapKind::IStr) {
                 matches!(value_ty, Type::String | Type::StrView)
             } else {
-                value_ty == map_element_ty(kind)
+                value_ty == declared_value
             };
             if !accepted {
                 self.seek_scalar_offset(value.range.end);
                 return Err(self.fail(&format!(
                     "map values must be {}",
-                    map_element_ty(kind).name(self.tables.ctx)
+                    declared_value.name(self.tables.ctx)
                 )));
             }
             self.seek_scalar_offset(value.range.end);
@@ -451,14 +459,14 @@ impl<'a> Parser<'a> {
                     if field.len() == 1
                         && matches!(field_base_ty, Some(Type::StructMut(_) | Type::StructRef(_))) =>
                 {
-                    MapPlace::FieldPtr(slot, field[0].0.clone(), kind)
+                    MapPlace::FieldPtr(slot, field[0].0.clone(), kind, map_id)
                 }
-                Some(field) if field.len() == 1 => MapPlace::Field(slot, field[0].0.clone(), kind),
+                Some(field) if field.len() == 1 => MapPlace::Field(slot, field[0].0.clone(), kind, map_id),
                 Some(field) => {
                     let pointer_root = matches!(field_base_ty, Some(Type::StructMut(_) | Type::StructRef(_)));
-                    MapPlace::FieldPath(slot, field.iter().map(|(name, _)| name.clone()).collect(), pointer_root, kind)
+                    MapPlace::FieldPath(slot, field.iter().map(|(name, _)| name.clone()).collect(), pointer_root, kind, map_id)
                 }
-                None => MapPlace::Var(slot, kind),
+                None => MapPlace::Var(slot, kind, map_id),
             };
             return Ok(Statement::MapPut(place, key, stored, line, column));
         }
@@ -640,4 +648,103 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    fn lower_indexed_map_put(
+        &mut self,
+        base: &ae_syntax::expression::Expression,
+        index: &ae_syntax::expression::Expression,
+        value: &ae_syntax::expression::Expression,
+        slots: &mut HashMap<ae_resolve::DefId, (usize, Type)>,
+    ) -> Result<Statement, ae_span::Diagnostic> {
+        let Some(root) = index_store_root(base) else {
+            return Err(self.error_at(base.range.start, "an index store needs a named container"));
+        };
+        let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(root_name)) = &root.kind else {
+            return Err(self.error_at(base.range.start, "an index store needs a named container"));
+        };
+        let def = self
+            .resolved_expressions()
+            .scalar_writes
+            .get(&root.range.start)
+            .or_else(|| self.resolved_expressions().scalar_reads.get(&root.range.start))
+            .copied()
+            .ok_or_else(|| {
+                self.error_at(root.range.start, &format!("unknown variable '{root_name}'"))
+                    .with_code("E0101")
+            })?;
+        let (slot, vec_ty) = self.resolved_slot(Some(&def), slots, root.range.start, root_name)?;
+        if !self.bindings.names[root_name].1 {
+            self.seek_scalar_offset(root.range.start);
+            let diagnostic = self
+                .fail(&format!("cannot assign to immutable variable '{root_name}'"))
+                .with_code("E0103");
+            return Err(self.immutable_binding_error(diagnostic, slot));
+        }
+        if self.is_borrowed(slot) {
+            self.seek_scalar_offset(base.range.end);
+            return Err(self.fail(&format!("cannot modify '{root_name}' while it is borrowed")));
+        }
+        if self.legacy_borrow.moved.contains(&slot) {
+            self.seek_scalar_offset(root.range.start);
+            return Err(moved_value_hint(self.binding_label(
+                self.fail(&format!("cannot use '{root_name}' because it was moved")).with_code("E0102"), slot)));
+        }
+        let ae_syntax::expression::ExpressionKind::Index { base: vec_base, index: vec_index } = &base.kind else {
+            return Err(self.error_at(base.range.start, "an index store needs a named container"));
+        };
+        if !matches!(vec_base.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))) {
+            return Err(self.error_at(base.range.start, "an index store needs a named container"));
+        }
+        let Type::Vector(vec_id) = vec_ty else {
+            return Err(self.error_at(base.range.start, "an index store needs a named container"));
+        };
+        let element = self.tables.ctx.vector_elem(vec_id);
+        let Type::MapOf(map_id) = element else {
+            return Err(self.error_at(base.range.end, "an index store needs a named container"));
+        };
+        let (elem_index, index_ty) = self.lower_scalar_body_expression(vec_index, slots)?;
+        if index_ty != Type::Int(IntTy::I64) {
+            self.seek_scalar_offset(vec_index.range.end);
+            return Err(self.fail("vector index must be an integer"));
+        }
+        self.seek_scalar_offset(base.range.end);
+        let (elem_line, elem_column) = self.position();
+        let map_expr = Expr::VecIndex(slot, Box::new(elem_index), elem_line, elem_column, false, element);
+        let kind = map_kind_of(Type::MapOf(map_id), self.tables.ctx);
+        let (line, column) = (elem_line, elem_column);
+        let (key, key_ty) = self.lower_scalar_body_expression(index, slots)?;
+        let (declared_key, declared_value) = self.tables.ctx.map_types(map_id);
+        let key_ok = match declared_key {
+            Type::String => matches!(key_ty, Type::String | Type::StrView),
+            Type::Int(IntTy::I64) => key_ty == Type::Int(IntTy::I64),
+            _ => false,
+        };
+        if !key_ok {
+            self.seek_scalar_offset(index.range.end);
+            let expected = if matches!(declared_key, Type::Int(_)) { "i64" } else { "string" };
+            return Err(self.fail(&format!("map keys must be {expected}")));
+        }
+        let (stored, value_ty) = self.lower_scalar_body_expression(value, slots)?;
+        let accepted = if matches!(kind, MapKind::Str | MapKind::IStr) {
+            matches!(value_ty, Type::String | Type::StrView)
+        } else {
+            value_ty == declared_value
+        };
+        if !accepted {
+            self.seek_scalar_offset(value.range.end);
+            return Err(self.fail(&format!("map values must be {}", declared_value.name(self.tables.ctx))));
+        }
+        self.seek_scalar_offset(value.range.end);
+        self.take(Kind::Semi)?;
+        Ok(Statement::MapPut(MapPlace::Pointer(Box::new(map_expr), kind, map_id), key, stored, line, column        ))
+    }
 }
+
+fn index_store_root(expression: &ae_syntax::expression::Expression) -> Option<&ae_syntax::expression::Expression> {
+    use ae_syntax::expression::ExpressionKind;
+    match &expression.kind {
+        ExpressionKind::Field { base, .. } | ExpressionKind::Index { base, .. } => index_store_root(base),
+        ExpressionKind::Atom(Kind::Ident(_)) => Some(expression),
+        _ => None,
+    }
+}
+

@@ -181,3 +181,109 @@ fn string_concatenations_emit_from_validated_mir_and_match_tree_c() {
     codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
     assert_eq!((out, mir_next), (tree, next));
 }
+
+#[test]
+fn owned_string_concat_with_computed_rhs_snapshots_lhs_before_the_rhs() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assign(0, Expr::Binary(
+            Box::new(Expr::Variable(0, Type::String, 4, 5)),
+            Kind::Plus,
+            Box::new(Expr::Slice(
+                Box::new(Expr::Variable(1, Type::String, 4, 12)),
+                Box::new(Expr::Number(0)),
+                Box::new(Expr::Number(1)),
+                4, 12,
+            )),
+            4, 10, Type::String,
+        ), true),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 2;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 2;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn owned_string_concat_with_to_string_rhs_snapshots_lhs_before_the_rhs() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assign(0, Expr::Binary(
+            Box::new(Expr::Variable(0, Type::String, 4, 5)),
+            Kind::Plus,
+            Box::new(Expr::ToString(Box::new(Expr::Number(1)), 4, 12)),
+            4, 10, Type::String,
+        ), true),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 2;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 2;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn literal_concat_with_to_string_uses_the_stack_digit_buffer() {
+    use crate::frontend::{codegen, codegen_mir};
+    let ctx = CompileContext::new();
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Declare(0, Expr::Binary(
+            Box::new(Expr::StrLit(".ae-".into(), 3, 15)),
+            Kind::Plus,
+            Box::new(Expr::ToString(Box::new(Expr::Number(1)), 3, 22)),
+            3, 20, Type::String,
+        )),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 1;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 1;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}
+
+#[test]
+fn owned_string_concat_with_strvec_index_rhs_matches_tree_c() {
+    use crate::frontend::{codegen, codegen_mir};
+    let mut ctx = CompileContext::new();
+    ctx.intern_vector_elem(Type::String);
+    let cg = codegen::CodegenCtx { ctx: &ctx, structs: &[], enums: &[] };
+    let mut lowering = MirLowering { next_temp: 0, ctx: &ctx };
+    let mut block = lower(CfgTerminator::Exit(Expr::Number(0)), vec![
+        Statement::Assign(0, Expr::Binary(
+            Box::new(Expr::Variable(0, Type::String, 4, 5)),
+            Kind::Plus,
+            Box::new(Expr::StrVecIndex(1, Box::new(Expr::Number(0)), 4, 12, false)),
+            4, 10, Type::String,
+        ), true),
+    ], &mut lowering);
+    let mut tree = String::new();
+    let mut next = 2;
+    codegen::emit_statements(&block.statements, &mut tree, &mut next, &cg);
+    let plan = BlockEmission::prepare(&mut block).unwrap();
+    assert!(block.statements.is_empty());
+    let mut out = String::new();
+    let mut mir_next = 2;
+    codegen_mir::emit_block_statements(&block, &plan, &mut out, &mut mir_next, &cg);
+    assert_eq!((out, mir_next), (tree, next));
+}

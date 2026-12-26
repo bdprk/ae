@@ -61,6 +61,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     // map is built first; forward declarations for the bodies still follow
     // the typedefs.
     types.emit_typedefs(&mut program, &def_map)?;
+    types.emit_gmap_copy_thunks(&mut program);
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
         emit_fn_decl(&mut program, body, c_name, &types);

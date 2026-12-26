@@ -81,10 +81,11 @@ pub(crate) fn c_type_name_in(
 ) -> String {
     let family = |id: usize| match map_types.get(&id) {
         Some((TyKind::String, TyKind::String)) => "ae_maps",
-        Some((TyKind::String, _)) => "ae_map",
+        Some((TyKind::String, TyKind::Int(IntTy::I64) | TyKind::Float(_))) => "ae_map",
         Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
         Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
-        Some((TyKind::Int(_), _)) => "ae_imap",
+        Some((TyKind::Int(_), TyKind::Int(IntTy::I64))) => "ae_imap",
+        Some(_) => "ae_gmap",
         _ => "ae_map",
     };
     match ty {

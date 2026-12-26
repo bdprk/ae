@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use super::*;
-use super::c_types::{c_return, c_type, c_type_field, gvec_drop_thunk};
+use super::c_types::{c_return, c_type, c_type_field, gmap_copy_thunk, gmap_drop_thunk, gvec_drop_thunk};
 use super::layouts::{emit_enum_layouts, emit_user_struct_layout, prelude_enum_pieces};
 use super::prune::{ae_symbols, prelude_macro_prefixes, prune_runtime, runtime_result_aliases};
 
@@ -266,6 +266,30 @@ typedef struct {{
         needed.sort_unstable();
         for id in needed {
             if let Some(thunk) = gvec_drop_thunk(&program.ctx, id, structs, enums) {
+                out.push_str(&thunk);
+            }
+        }
+        let mut maps: Vec<usize> = Vec::new();
+        let mut copies: Vec<usize> = Vec::new();
+        for symbol in ae_symbols(&bodies) {
+            if let Some(id) = symbol.strip_prefix("ae_gmdrop").and_then(|digits| digits.parse::<usize>().ok())
+                && id < program.ctx.map_types_count() && !maps.contains(&id) {
+                    maps.push(id);
+                }
+            if let Some(id) = symbol.strip_prefix("ae_gmcopy").and_then(|digits| digits.parse::<usize>().ok())
+                && id < program.ctx.map_types_count() && !copies.contains(&id) {
+                    copies.push(id);
+                }
+        }
+        maps.sort_unstable();
+        copies.sort_unstable();
+        for id in maps {
+            if let Some(thunk) = gmap_drop_thunk(&program.ctx, structs, enums, id) {
+                out.push_str(&thunk);
+            }
+        }
+        for id in copies {
+            if let Some(thunk) = gmap_copy_thunk(&program.ctx, structs, enums, id) {
                 out.push_str(&thunk);
             }
         }

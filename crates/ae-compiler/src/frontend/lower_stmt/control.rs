@@ -44,6 +44,10 @@ impl<'a> Parser<'a> {
                 self.live_owned(),
             ));
         }
+        if let Some((map, _)) = self.lower_expected_map_new(value, self.sig.return_type)? {
+            self.seek_scalar_offset(statement.range.end);
+            return Ok(Statement::Return(map, self.live_owned()));
+        }
         let previous_probe = self.legacy_borrow.field_move_probe;
         self.legacy_borrow.field_move_probe = true;
         // A bare prelude variant takes its type arguments from the declared

@@ -68,7 +68,7 @@ pub(super) fn emit_length(
     let probe = match base_ty {
         Type::String => Some((format!("!v{src}.ptr"), "use of moved string")),
         Type::Vector(_) => Some((format!("!v{src}.data"), "use of moved vector")),
-        Type::MapOf(_) => Some((format!("!v{src}.slots"), "use of moved map")),
+        Type::MapOf(map_id) => Some((c_output::map_moved_probe(ctx, map_id, src), "use of moved map")),
         Type::VectorRef(_) => Some((format!("!v{src}->data"), "use of moved vector")),
         _ => None,
     };
@@ -177,7 +177,7 @@ pub(super) fn call_arguments_text(
             CallArg::MovedOwned { id, ty, probe_line, probe_col } => {
                 let probe = match ty {
                     Type::Vector(_) => Some((format!("!v{id}.data"), "use of moved vector")),
-                    Type::MapOf(_) => Some((format!("!v{id}.slots"), "use of moved map")),
+                    Type::MapOf(map_id) => Some((c_output::map_moved_probe(ctx, *map_id, *id), "use of moved map")),
                     _ => None,
                 };
                 if let Some((probe, message)) = probe {
@@ -253,7 +253,7 @@ pub(super) fn render_str_concat(
         format!("t{id}")
     });
     let mut owned_moved: Vec<usize> = Vec::new();
-    let mut operand_text = |operand: &StrOperand,
+    let operand_text = |operand: &StrOperand,
                             out: &mut String,
                             next: &mut usize,
                             owned_moved: &mut Vec<usize>|
@@ -298,6 +298,49 @@ pub(super) fn render_str_concat(
     out.push_str(&format!("    ae_string {result} = {cat};\n"));
     for slot in owned_moved {
         out.push_str(&format!("    ae_str_forfeit(&v{slot});\n"));
+    }
+    result
+}
+
+// `"k" + to_string(i)` / `to_string(i) + "k"`: the tree emitter names the
+// stack buffer after the concatenation result temporary, then writes that
+// same temporary with `ae_str_cat_lit_buf` / `ae_str_cat_buf_lit`.
+pub(super) fn render_str_cat_lit_buf(
+    lit: &str,
+    lit_left: bool,
+    value: &MirValue,
+    from: Type,
+    result: Option<String>,
+    out: &mut String,
+    next: &mut usize,
+    temps: &HashMap<usize, String>,
+    line: usize,
+    col: usize,
+) -> String {
+    let result = result.unwrap_or_else(|| {
+        let id = *next;
+        *next += 1;
+        format!("t{id}")
+    });
+    let id = result.strip_prefix('t').unwrap_or(&result);
+    let text = mir_value_text(value, temps);
+    if matches!(from, Type::Int(IntTy::U64 | IntTy::Usize)) {
+        out.push_str(&format!(
+            "    char buf{id}[24];\n    const int64_t dlen{id} = ae_u64_to_buf((uint64_t)({text}), buf{id}, {line}, {col});\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "    char buf{id}[24];\n    const int64_t dlen{id} = ae_int_to_buf({text}, buf{id}, {line}, {col});\n"
+        ));
+    }
+    if lit_left {
+        out.push_str(&format!(
+            "    ae_string {result} = ae_str_cat_lit_buf(\"{lit}\", buf{id}, dlen{id}, {line}, {col});\n"
+        ));
+    } else {
+        out.push_str(&format!(
+            "    ae_string {result} = ae_str_cat_buf_lit(buf{id}, dlen{id}, \"{lit}\", {line}, {col});\n"
+        ));
     }
     result
 }
@@ -366,11 +409,27 @@ pub(super) fn emit_temp_expr(
                 mir_value_text(index, temps)
             )
         }
+        TempExpr::StrVecIndex { src, recv_ty, index, line, col } => {
+            let by_ref = matches!(recv_ty, Type::VectorRef(_));
+            let probe = if by_ref { format!("!v{src}->data") } else { format!("!v{src}.data") };
+            out.push_str(&format!("    if ({probe}) ae_fail(\"use of moved vector\", {line}, {col});\n"));
+            let access = if by_ref {
+                format!("ae_strvec_get_const(v{src}")
+            } else {
+                format!("ae_strvec_get(&v{src}")
+            };
+            format!("AE_VIEW((*{access}, {}, {line}, {col})))", mir_value_text(index, temps))
+        }
         // A string field read used as a concatenation operand: the alias is
         // the owner's field lvalue and writes no C statement, so the
         // concatenation copies it inline with the tree emitter's shape.
         TempExpr::FieldViewAlias { root, base_ty, path } => {
             return field_read_member(*root, path, *base_ty);
+        }
+        TempExpr::TempFieldAlias { src, path } => {
+            let alias = temps.get(src).cloned().expect("a struct temporary must precede its field alias");
+            let path_text = path.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(".");
+            return format!("{alias}.{path_text}");
         }
         // A struct literal built as a value (`take(O { n: 1 })`): each string
         // literal field materialises its own temporary, then the aggregate is
@@ -501,6 +560,9 @@ pub(super) fn emit_temp_expr(
         }
         TempExpr::StrConcat { lhs, rhs, line, col } => {
             render_str_concat(lhs, rhs, None, out, next, temps, *line, *col)
+        }
+        TempExpr::StrCatLitBuf { lit, lit_left, value, from, line, col } => {
+            render_str_cat_lit_buf(lit, *lit_left, value, *from, None, out, next, temps, *line, *col)
         }
         TempExpr::Not { value } => {
             let temp = *next;

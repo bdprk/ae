@@ -339,12 +339,25 @@ pub(in crate::frontend) fn emit_statements(
             // its value too: the table owns the copy, the operand stays.
             Statement::MapPut(place, key, value, line, col) => {
                 let k = emit_expr(key, out, next, false, ctx);
-                let v = emit_expr(value, out, next, false, ctx);
-                let put_fn = format!("{}_put", place.family());
+                let generic = place.kind() == MapKind::Generic;
+                let v = emit_expr(value, out, next, generic, ctx);
+                let put_fn = if generic && place.key_is_int(ctx) {
+                    "ae_gmap_iput".to_owned()
+                } else {
+                    format!("{}_put", place.family())
+                };
                 let put_recv = match place {
-                    MapPlace::Pointer(expr, _) => {
+                    MapPlace::Pointer(expr, _, _) => {
                         let e = emit_expr(expr, out, next, false, ctx);
-                        format!("({} *){}", place.family(), e.text)
+                        let recv = match expr.as_ref() {
+                            Expr::VecIndex(.., ty) | Expr::VecIndexOf(.., ty)
+                                if matches!(ty, Type::MapOf(_)) =>
+                            {
+                                format!("&({})", e.text)
+                            }
+                            _ => e.text,
+                        };
+                        format!("({} *){}", place.family(), recv)
                     }
                     _ => {
                         if place.by_ref() {
@@ -354,12 +367,14 @@ pub(in crate::frontend) fn emit_statements(
                         }
                     }
                 };
-                let value_arg = if place.str_value() {
+                let value_arg = if generic {
+                    format!("&{}", v.text)
+                } else if place.str_value() {
                     format!("AE_VIEW({})", v.text)
                 } else {
                     v.text.clone()
                 };
-                let key_arg = if place.kind().int_key() {
+                let key_arg = if place.key_is_int(ctx) {
                     k.text.clone()
                 } else {
                     format!("AE_VIEW({})", k.text)
@@ -372,7 +387,9 @@ pub(in crate::frontend) fn emit_statements(
                 if k.owned {
                     drop_owned_temp(out, &k, ctx);
                 }
-                if v.owned {
+                if v.owned && generic {
+                    forfeit_member(out, &v.text, v.ty, ctx);
+                } else if v.owned {
                     drop_owned_temp(out, &v, ctx);
                 }
             }

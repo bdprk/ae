@@ -1,0 +1,1 @@
+ae: $DIR/map_borrow_nested_value.ae:1:41: map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum

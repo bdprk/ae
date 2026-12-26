@@ -208,6 +208,10 @@ impl CompileContext {
         self.types.find_map_types(key, value)
     }
 
+    pub(super) fn map_types_count(&self) -> usize {
+        self.types.map_types_count()
+    }
+
     pub(super) fn intern_array_elem(&mut self, elem: Type) -> usize {
         self.types.intern_array_elem(elem)
     }

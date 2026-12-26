@@ -471,10 +471,34 @@ impl Parser<'_> {
             Payload::Map(key, value) => {
                 let key = self.resolve_payload(key, args, offset)?;
                 let value = self.resolve_payload(value, args, offset)?;
-                let key_ok = matches!(key, Type::String | Type::Int(crate::frontend::IntTy::I64));
-                let value_ok = matches!(value, Type::Int(_) | Type::Float(_) | Type::String);
-                if !key_ok { return Err(self.error_at(offset, "map keys must be string or i64")); }
-                if !value_ok { return Err(self.error_at(offset, "map values must be i64, f64 or string")); }
+                if !matches!(key, Type::String | Type::Int(crate::frontend::IntTy::I64)) {
+                    return Err(self.error_at(offset, "map keys must be string or i64"));
+                }
+                if !crate::frontend::types::map_pair_supported(key, value) {
+                    return Err(self.error_at(offset, "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum"));
+                }
+                if let Type::Vector(elem) = value {
+                    let inner = self.tables.ctx.vector_elem(elem);
+                    if !super::map_vector_elem_ok(inner, self.tables.ctx, self.tables.structs, self.tables.enums) {
+                        return Err(self.error_at(offset, "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum"));
+                    }
+                }
+                if let Type::Struct(sid) = value
+                    && !super::map_struct_value_ok(sid, self.tables.ctx, self.tables.structs, self.tables.enums)
+                {
+                    return Err(self.error_at(offset, "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum"));
+                }
+                if let Type::MapOf(id) = value {
+                    let (inner_key, inner_value) = self.tables.ctx.map_types(id);
+                    if !crate::frontend::types::map_pair_supported(inner_key, inner_value) {
+                        return Err(self.error_at(offset, "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum"));
+                    }
+                }
+                if let Type::Enum(_, eid) = value
+                    && !super::map_enum_value_ok(eid, self.tables.ctx, self.tables.structs, self.tables.enums)
+                {
+                    return Err(self.error_at(offset, "map values must be a Copy scalar, string, Vec[T], a struct, a map, or an enum"));
+                }
                 Ok(Type::MapOf(self.tables.ctx.intern_map_types(key, value)))
             }
             Payload::Nested(index) => {

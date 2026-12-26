@@ -58,7 +58,7 @@ pub(in crate::frontend) enum Expr {
     TryRemoveDir(Box<Expr>, Type, usize, usize),
     TryCreateDir(Box<Expr>, Type, usize, usize),
     SetCwd(Box<Expr>, Type, usize, usize),
-    MapNew(usize, usize, MapKind),
+    MapNew(usize, usize, MapKind, usize),
     MapGet(MapPlace, Box<Expr>, Type, usize, usize),
     MapHas(MapPlace, Box<Expr>, usize, usize),
     MapRemove(MapPlace, Box<Expr>, usize, usize),
@@ -328,6 +328,8 @@ pub(in crate::frontend) enum MapKind {
     IInt,
     IStr,
     IFloat,
+    /// String keys and a value type the six scalar/string families do not carry.
+    Generic,
 }
 impl MapKind {
     /// The AE spelling the dumps print (`v1[i64]`, `v1[string]`, ...).
@@ -336,6 +338,7 @@ impl MapKind {
             MapKind::Int | MapKind::IInt => "i64",
             MapKind::Float | MapKind::IFloat => "f64",
             MapKind::Str | MapKind::IStr => "string",
+            MapKind::Generic => "generic",
         }
     }
     /// Whether the map's keys are i64 rather than strings.
@@ -349,24 +352,24 @@ impl MapKind {
 // it bare instead of by address).
 #[derive(Debug, Clone)]
 pub(in crate::frontend) enum MapPlace {
-    Var(usize, MapKind),
-    Field(usize, String, MapKind),
-    FieldPtr(usize, String, MapKind),
-    VarBorrow(usize, MapKind),
-    Pointer(Box<Expr>, MapKind),
-    FieldPath(usize, Vec<String>, bool, MapKind),
+    Var(usize, MapKind, usize),
+    Field(usize, String, MapKind, usize),
+    FieldPtr(usize, String, MapKind, usize),
+    VarBorrow(usize, MapKind, usize),
+    Pointer(Box<Expr>, MapKind, usize),
+    FieldPath(usize, Vec<String>, bool, MapKind, usize),
 }
 impl MapPlace {
     pub(in crate::frontend) fn text(&self) -> String {
         match self {
-            MapPlace::Var(id, _) | MapPlace::VarBorrow(id, _) => format!("v{id}"),
-            MapPlace::Field(id, name, _) => format!("v{id}.{name}"),
+            MapPlace::Var(id, _, _) | MapPlace::VarBorrow(id, _, _) => format!("v{id}"),
+            MapPlace::Field(id, name, _, _) => format!("v{id}.{name}"),
             // A `&mut self` receiver is the C pointer: field access goes
             // through `->`.
-            MapPlace::FieldPtr(id, name, _) => format!("v{id}->{name}"),
+            MapPlace::FieldPtr(id, name, _, _) => format!("v{id}->{name}"),
             // A nested field chain: `v{id}.a.b.c`, or `v{id}->a.b.c` through a
             // borrowed receiver.
-            MapPlace::FieldPath(id, path, pointer_root, _) => {
+            MapPlace::FieldPath(id, path, pointer_root, _, _) => {
                 let sep = if *pointer_root { "->" } else { "." };
                 format!("v{id}{sep}{}", path.join("."))
             }
@@ -382,35 +385,50 @@ impl MapPlace {
     }
     pub(in crate::frontend) fn slot(&self) -> usize {
         match self {
-            MapPlace::Var(id, _)
-            | MapPlace::Field(id, _, _)
-            | MapPlace::FieldPtr(id, _, _)
-            | MapPlace::VarBorrow(id, _)
-            | MapPlace::FieldPath(id, _, _, _) => *id,
-            MapPlace::Pointer(..) => usize::MAX,
+            MapPlace::Var(id, _, _)
+            | MapPlace::Field(id, _, _, _)
+            | MapPlace::FieldPtr(id, _, _, _)
+            | MapPlace::VarBorrow(id, _, _)
+            | MapPlace::FieldPath(id, _, _, _, _) => *id,
+            MapPlace::Pointer(expr, _, _) => map_place_expr_slot(expr),
         }
     }
     pub(in crate::frontend) fn f64_value(&self) -> bool {
         matches!(
             self,
-            MapPlace::Var(_, MapKind::Float | MapKind::IFloat)
-                | MapPlace::Field(_, _, MapKind::Float | MapKind::IFloat)
-                | MapPlace::FieldPtr(_, _, MapKind::Float | MapKind::IFloat)
-                | MapPlace::VarBorrow(_, MapKind::Float | MapKind::IFloat)
-                | MapPlace::Pointer(_, MapKind::Float | MapKind::IFloat)
-                | MapPlace::FieldPath(_, _, _, MapKind::Float | MapKind::IFloat)
+            MapPlace::Var(_, MapKind::Float | MapKind::IFloat, _)
+                | MapPlace::Field(_, _, MapKind::Float | MapKind::IFloat, _)
+                | MapPlace::FieldPtr(_, _, MapKind::Float | MapKind::IFloat, _)
+                | MapPlace::VarBorrow(_, MapKind::Float | MapKind::IFloat, _)
+                | MapPlace::Pointer(_, MapKind::Float | MapKind::IFloat, _)
+                | MapPlace::FieldPath(_, _, _, MapKind::Float | MapKind::IFloat, _)
         )
     }
     /// The stored value kind; the C call sites select their family from it.
     pub(in crate::frontend) fn kind(&self) -> MapKind {
         match self {
-            MapPlace::Var(_, kind)
-            | MapPlace::Field(_, _, kind)
-            | MapPlace::FieldPtr(_, _, kind)
-            | MapPlace::VarBorrow(_, kind)
-            | MapPlace::Pointer(_, kind)
-            | MapPlace::FieldPath(_, _, _, kind) => *kind,
+            MapPlace::Var(_, kind, _)
+            | MapPlace::Field(_, _, kind, _)
+            | MapPlace::FieldPtr(_, _, kind, _)
+            | MapPlace::VarBorrow(_, kind, _)
+            | MapPlace::Pointer(_, kind, _)
+            | MapPlace::FieldPath(_, _, _, kind, _) => *kind,
         }
+    }
+    pub(in crate::frontend) fn map_id(&self) -> usize {
+        match self {
+            MapPlace::Var(_, _, id)
+            | MapPlace::Field(_, _, _, id)
+            | MapPlace::FieldPtr(_, _, _, id)
+            | MapPlace::VarBorrow(_, _, id)
+            | MapPlace::Pointer(_, _, id)
+            | MapPlace::FieldPath(_, _, _, _, id) => *id,
+        }
+    }
+    /// i64 keys, including a generic map whose interned key is `i64`.
+    pub(in crate::frontend) fn key_is_int(&self, ctx: &CompileContext) -> bool {
+        self.kind().int_key()
+            || matches!(ctx.map_types(self.map_id()).0, Type::Int(IntTy::I64))
     }
     /// Whether the map holds string values (the `ae_maps`/`ae_imaps` families).
     pub(in crate::frontend) fn str_value(&self) -> bool {
@@ -423,6 +441,16 @@ impl MapPlace {
         map_family_name(self.kind())
     }
 }
+fn map_place_expr_slot(expr: &Expr) -> usize {
+    match expr {
+        Expr::Variable(id, ..) | Expr::VecIndex(id, ..) | Expr::Index(id, ..) => *id,
+        Expr::VecIndexOf(base, ..) | Expr::Field(base, ..) | Expr::DerefPtr(base, ..) => {
+            map_place_expr_slot(base)
+        }
+        _ => usize::MAX,
+    }
+}
+
 pub(in crate::frontend) fn map_kind_of(ty: Type, ctx: &CompileContext) -> MapKind {
     // A borrowed map (MapRef) names the same interned pair as its owner.
     if let Type::MapOf(id) | Type::MapRef(id) = ty {
@@ -447,13 +475,14 @@ pub(in crate::frontend) fn map_kind_from_types(key: Type, value: Type) -> MapKin
                 MapKind::Str
             }
         }
-        _ => {
+        Type::Int(IntTy::I64) => {
             if matches!(key, Type::Int(IntTy::I64)) {
                 MapKind::IInt
             } else {
                 MapKind::Int
             }
         }
+        _ => MapKind::Generic,
     }
 }
 pub(in crate::frontend) fn map_element_ty(kind: MapKind) -> Type {
@@ -461,6 +490,7 @@ pub(in crate::frontend) fn map_element_ty(kind: MapKind) -> Type {
         MapKind::Int | MapKind::IInt => Type::Int(IntTy::I64),
         MapKind::Float | MapKind::IFloat => Type::Float(FloatTy::F64),
         MapKind::Str | MapKind::IStr => Type::String,
+        MapKind::Generic => Type::Unit,
     }
 }
 pub(in crate::frontend) fn map_family_name(kind: MapKind) -> &'static str {
@@ -471,6 +501,7 @@ pub(in crate::frontend) fn map_family_name(kind: MapKind) -> &'static str {
         MapKind::IInt => "ae_imap",
         MapKind::IStr => "ae_imaps",
         MapKind::IFloat => "ae_imapf",
+        MapKind::Generic => "ae_gmap",
     }
 }
 #[derive(Debug, Clone)]

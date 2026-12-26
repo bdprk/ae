@@ -499,8 +499,9 @@ impl PureMirBuilder<'_> {
     }
 
     /// The type and value of a match/propagation payload binding. Owned
-    /// payloads bind as views (a string view, a vector reference, a struct
-    /// reference); the enum keeps ownership. Scalars and enums copy.
+    /// payloads bind as views (a string view, a vector reference, a map
+    /// reference, a struct reference); the enum keeps ownership. Scalars
+    /// and enums copy.
     pub(super) fn binding_rvalue(
         &mut self,
         src_place: Place,
@@ -520,6 +521,13 @@ impl PureMirBuilder<'_> {
             }
             TyKind::Vector(id) => (
                 TyKind::VectorRef(id),
+                Rvalue::Ref {
+                    borrow_kind: BorrowKind::Shared,
+                    place: src_place,
+                },
+            ),
+            TyKind::MapOf(id) => (
+                TyKind::MapRef(id),
                 Rvalue::Ref {
                     borrow_kind: BorrowKind::Shared,
                     place: src_place,

@@ -2097,6 +2097,15 @@ static void ae_mapf_forfeit(ae_mapf *m) {
     m->len = 0;
     m->used = 0;
 }
+static void ae_mapf_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_mapf *from = src;
+    ae_mapf *to = dst;
+    *to = ae_mapf_new(line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        ae_mapf_put(to, AE_VIEW(from->slots[i].key), from->slots[i].value, line, column);
+    }
+}
 static ae_strvec ae_mapf_keys(const ae_mapf *m, size_t line, size_t column) {
     ae_strvec keys;
     keys.len = 0;
@@ -2245,6 +2254,15 @@ static void ae_maps_forfeit(ae_maps *m) {
     m->cap = 0;
     m->len = 0;
     m->used = 0;
+}
+static void ae_maps_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_maps *from = src;
+    ae_maps *to = dst;
+    *to = ae_maps_new(line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        ae_maps_put(to, AE_VIEW(from->slots[i].key), AE_VIEW(from->slots[i].value), line, column);
+    }
 }
 
 // ---- Map helpers for the i64-keyed families ---------------------------------
@@ -2403,6 +2421,15 @@ static void ae_imaps_forfeit(ae_imaps *m) {
     m->cap = 0;
     m->len = 0;
     m->used = 0;
+}
+static void ae_imaps_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_imaps *from = src;
+    ae_imaps *to = dst;
+    *to = ae_imaps_new(line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        ae_imaps_put(to, from->slots[i].key, AE_VIEW(from->slots[i].value), line, column);
+    }
 }
 static AE_FLOAT_RESULT ae_imapf_get(const ae_imap *m, int64_t key, size_t line, size_t column) {
     (void)line; (void)column;

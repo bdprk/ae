@@ -41,6 +41,256 @@ pub(in crate::frontend) fn gvec_drop_thunk(ctx: &CompileContext, elem: usize, st
     Some(format!("static void ae_gdrop{elem}(void *p) {{ {release}(({c_ty} *)p); }}\n"))
 }
 
+/// Drop thunk for a generic map value. Vector values release through the
+/// vector family; a non-Copy struct releases through its own helper.
+pub(in crate::frontend) fn gmap_drop_expr(ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef], map_id: usize) -> String {
+    match ctx.map_types(map_id).1 {
+        Type::Vector(_) | Type::MapOf(_) => format!("ae_gmdrop{map_id}"),
+        Type::Struct(sid) if structs.get(sid).is_some_and(|def| !def.is_copy) => format!("ae_gmdrop{map_id}"),
+        Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => format!("ae_gmdrop{map_id}"),
+        _ => "NULL".to_owned(),
+    }
+}
+
+/// Copy thunk for a generic map read. `Vec[string]` clones through
+/// `ae_strvec_copy_copy`; `Vec[T]` of Copy elements clones through
+/// `ae_gvec_copy_copy`; a struct with owned fields clones through
+/// `ae_gmcopy`.
+pub(in crate::frontend) fn gmap_copy_expr(ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef], map_id: usize) -> String {
+    match ctx.map_types(map_id).1 {
+        Type::Vector(elem) if matches!(ctx.vector_elem(elem), Type::String) => {
+            "ae_strvec_copy_copy".to_owned()
+        }
+        Type::Vector(elem)
+            if matches!(ctx.vector_elem(elem), Type::Vector(inner) if matches!(ctx.vector_elem(inner), Type::String)) =>
+        {
+            "ae_gvec_copy_strvecs".to_owned()
+        }
+        Type::Vector(elem) if matches!(ctx.vector_elem(elem), Type::Vector(_)) => {
+            "ae_gvec_copy_vecs".to_owned()
+        }
+        Type::Vector(elem)
+            if matches!(ctx.vector_elem(elem), Type::Struct(sid) if !struct_memcpy_ok(sid, structs, enums)) =>
+        {
+            format!("ae_gmcopy{map_id}")
+        }
+        Type::Vector(elem) if matches!(ctx.vector_elem(elem), Type::MapOf(_)) => {
+            format!("ae_gmcopy{map_id}")
+        }
+        Type::Vector(elem)
+            if matches!(ctx.vector_elem(elem), Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy)) =>
+        {
+            format!("ae_gmcopy{map_id}")
+        }
+        Type::Vector(_) => "ae_gvec_copy_copy".to_owned(),
+        Type::Struct(sid) if !struct_memcpy_ok(sid, structs, enums) => format!("ae_gmcopy{map_id}"),
+        Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => format!("ae_gmcopy{map_id}"),
+        Type::MapOf(id) => format!("{}_copy_copy", map_family(ctx, id)),
+        _ => "NULL".to_owned(),
+    }
+}
+
+pub(in crate::frontend) fn gmap_drop_thunk(ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef], map_id: usize) -> Option<String> {
+    let value = ctx.map_types(map_id).1;
+    let c_ty = c_type_field(value, ctx);
+    match value {
+        Type::Vector(elem) => {
+            let release = format!("{}_release", vector_family(ctx, elem));
+            Some(format!("static void ae_gmdrop{map_id}(void *p) {{ {release}(({c_ty} *)p); }}\n"))
+        }
+        Type::Struct(sid) if structs.get(sid).is_some_and(|def| !def.is_copy) => {
+            Some(format!("static void ae_gmdrop{map_id}(void *p) {{ ae_t{sid}_release(({c_ty} *)p); }}\n"))
+        }
+        Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => {
+            Some(format!("static void ae_gmdrop{map_id}(void *p) {{ ae_e{eid}_release(({c_ty} *)p); }}\n"))
+        }
+        Type::MapOf(id) => {
+            let release = format!("{}_release", map_family(ctx, id));
+            Some(format!("static void ae_gmdrop{map_id}(void *p) {{ {release}(({c_ty} *)p); }}\n"))
+        }
+        _ => None,
+    }
+}
+
+pub(in crate::frontend) fn gmap_copy_thunk(ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef], map_id: usize) -> Option<String> {
+    match ctx.map_types(map_id).1 {
+        Type::Struct(sid) if !struct_memcpy_ok(sid, structs, enums) => {
+            let c_ty = c_type_field(Type::Struct(sid), ctx);
+            let mut body = format!("    {c_ty} *d = dst;\n    const {c_ty} *s = src;\n    *d = *s;\n");
+            emit_struct_clone_fields(&mut body, "d", "s", sid, ctx, structs, enums);
+            Some(format!(
+                "static void ae_gmcopy{map_id}(void *dst, const void *src, size_t line, size_t column) {{\n{body}}}\n"
+            ))
+        }
+        Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => {
+            let c_ty = c_type_field(Type::Enum("", eid), ctx);
+            let mut body = format!("    {c_ty} *d = dst;\n    const {c_ty} *s = src;\n    *d = *s;\n");
+            emit_enum_clone_fields(&mut body, "d", "s", eid, ctx, structs, enums);
+            Some(format!(
+                "static void ae_gmcopy{map_id}(void *dst, const void *src, size_t line, size_t column) {{\n{body}}}\n"
+            ))
+        }
+        Type::Vector(elem) => {
+            match ctx.vector_elem(elem) {
+                Type::MapOf(inner) => {
+                    let c_ty = c_type_field(Type::MapOf(inner), ctx);
+                    let copy = format!("{}_copy_copy", map_family(ctx, inner));
+                    Some(format!(
+                        "static void ae_gmcopy{map_id}(void *dst, const void *src, size_t line, size_t column) {{\n    const ae_gvec *from = src;\n    ae_gvec *to = dst;\n    *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n        {c_ty} cloned = {{0}};\n        {copy}(&cloned, src_elem, line, column);\n        ae_gvec_push(to, &cloned, line, column);\n    }}\n}}\n"
+                    ))
+                }
+                Type::Struct(sid) if !struct_memcpy_ok(sid, structs, enums) => {
+                    let c_ty = c_type_field(Type::Struct(sid), ctx);
+                    let mut clone = String::new();
+                    emit_struct_clone_fields(&mut clone, "(&cloned)", "src_elem", sid, ctx, structs, enums);
+                    Some(format!(
+                        "static void ae_gmcopy{map_id}(void *dst, const void *src, size_t line, size_t column) {{\n    const ae_gvec *from = src;\n    ae_gvec *to = dst;\n    *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n        {c_ty} cloned = *src_elem;\n{clone}        ae_gvec_push(to, &cloned, line, column);\n    }}\n}}\n"
+                    ))
+                }
+                Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => {
+                    let c_ty = c_type_field(Type::Enum("", eid), ctx);
+                    let mut clone = String::new();
+                    emit_enum_clone_fields(&mut clone, "(&cloned)", "src_elem", eid, ctx, structs, enums);
+                    Some(format!(
+                        "static void ae_gmcopy{map_id}(void *dst, const void *src, size_t line, size_t column) {{\n    const ae_gvec *from = src;\n    ae_gvec *to = dst;\n    *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n        {c_ty} cloned = *src_elem;\n{clone}        ae_gvec_push(to, &cloned, line, column);\n    }}\n}}\n"
+                    ))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn struct_memcpy_ok(sid: usize, structs: &[StructDef], enums: &[EnumDef]) -> bool {
+    let Some(def) = structs.get(sid) else { return false; };
+    def.fields.iter().all(|(_, ty)| match ty {
+        Type::String | Type::Vector(_) | Type::MapOf(_) => false,
+        Type::Struct(inner) => structs.get(*inner).is_some_and(|inner_def| inner_def.is_copy) || struct_memcpy_ok(*inner, structs, enums),
+        Type::Enum(_, eid) => enums.get(*eid).is_some_and(|def| def.is_copy),
+        other => is_copy_type(*other, structs, enums),
+    })
+}
+
+fn emit_struct_clone_fields(body: &mut String, dst: &str, src: &str, sid: usize, ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef]) {
+    let Some(def) = structs.get(sid) else { return; };
+    for (name, ty) in &def.fields {
+        match ty {
+            Type::String => {
+                body.push_str(&format!(
+                    "    {dst}->{name} = ae_str_copy_view(AE_VIEW({src}->{name}), line, column);\n"
+                ));
+            }
+            Type::Vector(elem) => {
+                emit_vector_field_clone(body, &format!("{dst}->{name}"), &format!("{src}->{name}"), *elem, ctx, structs, enums);
+            }
+            Type::MapOf(id) => {
+                let copy = format!("{}_copy_copy", map_family(ctx, *id));
+                body.push_str(&format!("    {copy}(&{dst}->{name}, &{src}->{name}, line, column);\n"));
+            }
+            Type::Struct(inner) if !struct_memcpy_ok(*inner, structs, enums) => {
+                let nested_dst = format!("(&{dst}->{name})");
+                let nested_src = format!("(&{src}->{name})");
+                emit_struct_clone_fields(body, &nested_dst, &nested_src, *inner, ctx, structs, enums);
+            }
+            Type::Enum(_, eid) if enums.get(*eid).is_some_and(|def| !def.is_copy) => {
+                let nested_dst = format!("(&{dst}->{name})");
+                let nested_src = format!("(&{src}->{name})");
+                emit_enum_clone_fields(body, &nested_dst, &nested_src, *eid, ctx, structs, enums);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn emit_vector_field_clone(body: &mut String, dst: &str, src: &str, elem: usize, ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef]) {
+    match ctx.vector_elem(elem) {
+        Type::String => {
+            body.push_str(&format!("    ae_strvec_copy_copy(&{dst}, &{src}, line, column);\n"));
+        }
+        Type::Vector(inner) if matches!(ctx.vector_elem(inner), Type::String) => {
+            body.push_str(&format!("    ae_gvec_copy_strvecs(&{dst}, &{src}, line, column);\n"));
+        }
+        Type::Vector(_) => {
+            body.push_str(&format!("    ae_gvec_copy_vecs(&{dst}, &{src}, line, column);\n"));
+        }
+        Type::Struct(sid) if !struct_memcpy_ok(sid, structs, enums) => {
+            let c_ty = c_type_field(Type::Struct(sid), ctx);
+            let mut clone = String::new();
+            emit_struct_clone_fields(&mut clone, "(&cloned)", "src_elem", sid, ctx, structs, enums);
+            body.push_str(&format!(
+                "    {{\n        const ae_gvec *from = &{src};\n        ae_gvec *to = &{dst};\n        *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n            {c_ty} cloned = *src_elem;\n{clone}            ae_gvec_push(to, &cloned, line, column);\n        }}\n    }}\n"
+            ));
+        }
+        Type::MapOf(id) => {
+            let c_ty = c_type_field(Type::MapOf(id), ctx);
+            let copy = format!("{}_copy_copy", map_family(ctx, id));
+            body.push_str(&format!(
+                "    {{\n        const ae_gvec *from = &{src};\n        ae_gvec *to = &{dst};\n        *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n            {c_ty} cloned = {{0}};\n            {copy}(&cloned, src_elem, line, column);\n            ae_gvec_push(to, &cloned, line, column);\n        }}\n    }}\n"
+            ));
+        }
+        Type::Enum(_, eid) if enums.get(eid).is_some_and(|def| !def.is_copy) => {
+            let c_ty = c_type_field(Type::Enum("", eid), ctx);
+            let mut clone = String::new();
+            emit_enum_clone_fields(&mut clone, "(&cloned)", "src_elem", eid, ctx, structs, enums);
+            body.push_str(&format!(
+                "    {{\n        const ae_gvec *from = &{src};\n        ae_gvec *to = &{dst};\n        *to = ae_gvec_new(from->elem_size, from->drop, line, column);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = ae_gvec_at(from, i, line, column);\n            {c_ty} cloned = *src_elem;\n{clone}            ae_gvec_push(to, &cloned, line, column);\n        }}\n    }}\n"
+            ));
+        }
+        _ => {
+            body.push_str(&format!("    ae_gvec_copy_copy(&{dst}, &{src}, line, column);\n"));
+        }
+    }
+}
+
+fn emit_enum_clone_fields(body: &mut String, dst: &str, src: &str, eid: usize, ctx: &CompileContext, structs: &[StructDef], enums: &[EnumDef]) {
+    let Some(def) = enums.get(eid) else { return; };
+    body.push_str(&format!("    switch ({src}->tag) {{\n"));
+    for (vidx, (_, fields)) in def.variants.iter().enumerate() {
+        if fields.is_empty() {
+            continue;
+        }
+        body.push_str(&format!("    case AE_E{eid}_{vidx}:\n"));
+        for (index, ty) in fields.iter().enumerate() {
+            let dst_f = format!("{dst}->u.v{vidx}.p{index}");
+            let src_f = format!("{src}->u.v{vidx}.p{index}");
+            match ty {
+                Type::String => {
+                    body.push_str(&format!(
+                        "        {dst_f} = ae_str_copy_view(AE_VIEW({src_f}), line, column);\n"
+                    ));
+                }
+                Type::Vector(elem) => {
+                    emit_vector_field_clone(body, &dst_f, &src_f, *elem, ctx, structs, enums);
+                }
+                Type::MapOf(id) => {
+                    let copy = format!("{}_copy_copy", map_family(ctx, *id));
+                    body.push_str(&format!("        {copy}(&{dst_f}, &{src_f}, line, column);\n"));
+                }
+                Type::Struct(sid) if !struct_memcpy_ok(*sid, structs, enums) => {
+                    emit_struct_clone_fields(body, &format!("(&{dst_f})"), &format!("(&{src_f})"), *sid, ctx, structs, enums);
+                }
+                Type::Enum(_, inner) if enums.get(*inner).is_some_and(|inner_def| !inner_def.is_copy) => {
+                    emit_enum_clone_fields(body, &format!("(&{dst_f})"), &format!("(&{src_f})"), *inner, ctx, structs, enums);
+                }
+                _ => {}
+            }
+        }
+        body.push_str("        break;\n");
+    }
+    body.push_str("    }\n");
+}
+
+/// Moved-map sentinel: the six scalar families keep `slots`, `ae_gmap` keeps
+/// `keys`.
+pub(in crate::frontend) fn map_moved_probe(ctx: &CompileContext, map_id: usize, slot: usize) -> String {
+    if map_family(ctx, map_id) == "ae_gmap" {
+        format!("v{slot}.cap < 0")
+    } else {
+        format!("!v{slot}.slots")
+    }
+}
+
 /// ADR-0235 migration: a generic map's key/value pair maps onto the C family
 /// that currently carries it. An i64 key selects the `ae_imap`/`ae_imaps`
 /// family; a string key keeps `ae_map`/`ae_mapf`/`ae_maps`.
@@ -51,8 +301,9 @@ pub(in crate::frontend) fn map_family(ctx: &CompileContext, id: usize) -> &'stat
         (_, Type::Float(FloatTy::F64)) => "ae_mapf",
         (Type::String, Type::String) => "ae_maps",
         (Type::Int(_), Type::String) => "ae_imaps",
-        (Type::Int(_), _) => "ae_imap",
-        _ => "ae_map",
+        (Type::Int(_), Type::Int(IntTy::I64)) => "ae_imap",
+        (Type::String, Type::Int(IntTy::I64)) => "ae_map",
+        _ => "ae_gmap",
     }
 }
 

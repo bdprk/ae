@@ -235,62 +235,82 @@ pub(super) fn eval_collection_expr(
             Val::IMap(m) => Ok(Val::Int(m.len() as i64)),
             Val::IMapS(m) => Ok(Val::Int(m.len() as i64)),
             Val::IMapF(m) => Ok(Val::Int(m.len() as i64)),
+            Val::MapG(m) => Ok(Val::Int(m.len() as i64)),
             Val::Moved => Err(trap("use of moved value", *line, *col)),
             _ => Err(Flow::Trap("internal: len on unsupported value".to_owned())),
         },
-        Expr::MapNew(_, _, kind) => match kind {
+        Expr::MapNew(_, _, kind, _) => match kind {
             MapKind::Int => Ok(Val::Map(HashMap::new())),
             MapKind::Float => Ok(Val::MapF(HashMap::new())),
             MapKind::Str => Ok(Val::MapS(HashMap::new())),
             MapKind::IInt => Ok(Val::IMap(HashMap::new())),
             MapKind::IStr => Ok(Val::IMapS(HashMap::new())),
             MapKind::IFloat => Ok(Val::IMapF(HashMap::new())),
+            MapKind::Generic => Ok(Val::MapG(HashMap::new())),
         },
         Expr::MapHas(place, key, ..) => {
             let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
-            match map_val_ref(place, locals, caller_locals)? {
+            match map_val_ref(env, place, locals, caller_locals)? {
                 MapVal::MapI(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::MapF(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::MapS(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::IMapI(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::IMapS(m) => Ok(Val::Bool(m.contains_key(&key))),
                 MapVal::IMapF(m) => Ok(Val::Bool(m.contains_key(&key))),
+                MapVal::MapG(m) => Ok(Val::Bool(m.contains_key(&key))),
                 _ => Err(Flow::Trap("internal: map has on non-map".to_owned())),
             }
         }
         Expr::MapRemove(place, key, ..) => {
             let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
-            match map_val_ref(place, locals, caller_locals)? {
+            match map_val_ref(env, place, locals, caller_locals)? {
                 MapVal::MapI(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::MapF(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::MapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::IMapI(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::IMapS(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 MapVal::IMapF(m) => Ok(Val::Bool(m.remove(&key).is_some())),
+                MapVal::MapG(m) => Ok(Val::Bool(m.remove(&key).is_some())),
                 _ => Err(Flow::Trap("internal: map remove on non-map".to_owned())),
             }
         }
         Expr::MapGet(place, key, ty, ..) => {
             let key = map_key(eval_expr(env, key, locals, caller_locals, false)?)?;
             let _ = matches!(ty, Type::Enum(name, _) if *name == "FloatResult");
-            let (result_name, ok_value) = match map_val_ref(place, locals, caller_locals)? {
-                MapVal::MapI(m) => ("IntResult", Val::Int(*m.get(&key).unwrap_or(&0))),
-                MapVal::MapF(m) => ("FloatResult", Val::Float(*m.get(&key).unwrap_or(&0.0))),
-                MapVal::MapS(m) => (
-                    "ReadResult",
-                    Val::Str(m.get(&key).cloned().unwrap_or_default()),
-                ),
-                MapVal::IMapI(m) => ("IntResult", Val::Int(*m.get(&key).unwrap_or(&0))),
-                MapVal::IMapS(m) => (
-                    "ReadResult",
-                    Val::Str(m.get(&key).cloned().unwrap_or_default()),
-                ),
-                MapVal::IMapF(m) => ("FloatResult", Val::Float(*m.get(&key).unwrap_or(&0.0))),
+            if matches!(place.kind(), MapKind::Generic) {
+                let Type::Enum(_, eid) = *ty else {
+                    return Err(Flow::Trap("internal: generic map_get result".to_owned()));
+                };
+                let def = env.program.enums.get(eid).ok_or_else(|| Flow::Trap("internal: result enum missing".to_owned()))?;
+                let ok = def.variants.iter().position(|(v, _)| v == "Ok").ok_or_else(|| Flow::Trap("internal: result enum missing".to_owned()))?;
+                let err = def.variants.iter().position(|(v, _)| v == "Err").ok_or_else(|| Flow::Trap("internal: result enum missing".to_owned()))?;
+                let found = match map_val_ref(env, place, locals, caller_locals)? {
+                    MapVal::MapG(m) => m.get(&key).cloned(),
+                    _ => return Err(Flow::Trap("internal: map get on non-map".to_owned())),
+                };
+                return if let Some(ok_value) = found {
+                    Ok(Val::Enum(eid, ok, vec![ok_value]))
+                } else {
+                    Ok(Val::Enum(eid, err, vec![Val::Str("key not found".to_owned())]))
+                };
+            }
+            let found = match map_val_ref(env, place, locals, caller_locals)? {
+                MapVal::MapI(m) => m.get(&key).copied().map(Val::Int),
+                MapVal::MapF(m) => m.get(&key).copied().map(Val::Float),
+                MapVal::MapS(m) => m.get(&key).cloned().map(Val::Str),
+                MapVal::IMapI(m) => m.get(&key).copied().map(Val::Int),
+                MapVal::IMapS(m) => m.get(&key).cloned().map(Val::Str),
+                MapVal::IMapF(m) => m.get(&key).copied().map(Val::Float),
                 _ => return Err(Flow::Trap("internal: map get on non-map".to_owned())),
+            };
+            let result_name = match place.kind() {
+                MapKind::Float | MapKind::IFloat => "FloatResult",
+                MapKind::Str | MapKind::IStr => "ReadResult",
+                _ => "IntResult",
             };
             let (eid, ok, err) = result_enum_of(env, result_name)
                 .ok_or_else(|| Flow::Trap("internal: result enum missing".to_owned()))?;
-            if m_contains_ref(place, locals, caller_locals, &key) {
+            if let Some(ok_value) = found {
                 Ok(Val::Enum(eid, ok, vec![ok_value]))
             } else {
                 Ok(Val::Enum(
@@ -311,7 +331,7 @@ pub(super) fn eval_collection_expr(
                 Val::Float(x) => Some(x),
                 _ => None,
             };
-            match map_val_ref(place, locals, caller_locals)? {
+            match map_val_ref(env, place, locals, caller_locals)? {
                 MapVal::MapI(m) => {
                     let Some(n) = int_delta else {
                         return Err(Flow::Trap("internal: map inc type".to_owned()));
@@ -351,7 +371,7 @@ pub(super) fn eval_collection_expr(
                 _ => Err(Flow::Trap("internal: map inc on non-map".to_owned())),
             }
         }
-        Expr::MapKeys(place, ..) => match map_val_ref(place, locals, caller_locals)? {
+        Expr::MapKeys(place, ..) => match map_val_ref(env, place, locals, caller_locals)? {
             MapVal::MapI(m) => {
                 let mut keys: Vec<String> = m.keys().cloned().collect();
                 keys.sort();
@@ -382,9 +402,20 @@ pub(super) fn eval_collection_expr(
                 keys.sort_unstable();
                 Ok(Val::VecI(keys))
             }
+            MapVal::MapG(m) => {
+                if place.key_is_int(&env.program.ctx) {
+                    let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                    keys.sort_unstable();
+                    Ok(Val::VecI(keys))
+                } else {
+                    let mut keys: Vec<String> = m.keys().cloned().collect();
+                    keys.sort();
+                    Ok(Val::VecS(keys))
+                }
+            }
             _ => Err(Flow::Trap("internal: keys on non-map".to_owned())),
         },
-        Expr::MapValues(place, ..) => match map_val_ref(place, locals, caller_locals)? {
+        Expr::MapValues(place, ..) => match map_val_ref(env, place, locals, caller_locals)? {
             MapVal::MapI(m) => {
                 let mut keys: Vec<String> = m.keys().cloned().collect();
                 keys.sort();
@@ -414,6 +445,17 @@ pub(super) fn eval_collection_expr(
                 let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
                 keys.sort_unstable();
                 Ok(Val::VecF(keys.iter().map(|k| m[&k.to_string()]).collect()))
+            }
+            MapVal::MapG(m) => {
+                if place.key_is_int(&env.program.ctx) {
+                    let mut keys: Vec<i64> = m.keys().filter_map(|k| k.parse().ok()).collect();
+                    keys.sort_unstable();
+                    Ok(Val::VecG(keys.iter().map(|k| m[&k.to_string()].clone()).collect()))
+                } else {
+                    let mut keys: Vec<String> = m.keys().cloned().collect();
+                    keys.sort();
+                    Ok(Val::VecG(keys.iter().map(|k| m[k].clone()).collect()))
+                }
             }
             _ => Err(Flow::Trap("internal: values on non-map".to_owned())),
         },

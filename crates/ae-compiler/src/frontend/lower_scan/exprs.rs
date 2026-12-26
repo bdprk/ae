@@ -203,6 +203,13 @@ impl<'a> Parser<'a> {
                         expressions.vector_definitions.insert(id);
                         expressions.owned_vectors.insert(id);
                     }
+                    // A map payload binding is a map place for `map_get` /
+                    // `len` in the arm (`Result::Ok(m) => map_get(m, k)`).
+                    if matches!(ty, Type::MapOf(_))
+                        && let Some(&id) = expressions.scalar_definitions.get(&subpat.range.start)
+                    {
+                        expressions.map_definitions.insert(id);
+                    }
                     // A struct payload binding is a place root for field
                     // reads (`Option::Some(p) => print(p.x)`): record the
                     // struct identity so the field gate answers by slot type.
