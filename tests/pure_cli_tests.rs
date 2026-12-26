@@ -529,3 +529,47 @@ fn official_packages_check_clean() {
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ae_fix_edition_2027_is_idempotent() {
+    let dir = temp_dir("fix-e2027");
+    let src_dir = dir.join("src");
+    fs::create_dir_all(&src_dir).unwrap();
+    let manifest = dir.join("ae.toml");
+    let main_ae = src_dir.join("main.ae");
+    fs::write(
+        &manifest,
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2026\"\nentry = \"src/main.ae\"\n",
+    )
+    .unwrap();
+    fs::write(
+        &main_ae,
+        "use \"std/std/fs.ae\";\nuse \"std/core/clone.ae\";\nfn main() { let v: vec[i64] = []; }\n",
+    )
+    .unwrap();
+
+    let first = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fix", "--edition", "2027"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+
+    let after_first_src = fs::read_to_string(&main_ae).unwrap();
+    let after_first_toml = fs::read_to_string(&manifest).unwrap();
+    assert!(after_first_src.contains("use std::os::fs;"), "{after_first_src}");
+    assert!(after_first_src.contains("use std::core::clone;"), "{after_first_src}");
+    assert!(after_first_src.contains("Vec[i64]"), "{after_first_src}");
+    assert!(after_first_toml.contains("edition = \"2027\""), "{after_first_toml}");
+
+    // Second run must be a byte-identical no-op.
+    let second = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fix", "--edition", "2027"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
+    assert_eq!(fs::read_to_string(&main_ae).unwrap(), after_first_src);
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), after_first_toml);
+    let _ = fs::remove_dir_all(&dir);
+}

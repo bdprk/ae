@@ -212,19 +212,68 @@ pub(super) fn cmd_release(args: &[OsString]) -> Result<u8, Failure> {
 }
 
 pub(super) fn cmd_fix(args: &[OsString]) -> Result<u8, Failure> {
-    // `ae fix --migrate <file.ae>` (M8.1.04): insert the `use` header for a
-    // moved builtin (M8.1.03's table), idempotently. Running it twice leaves
-    // the file byte-identical.
-    let migrate = args.iter().any(|a| a.to_str() == Some("--migrate"));
-    if !migrate {
-        return Err(Failure::usage("usage: ae fix --migrate <file.ae|project>"));
+    let mut target_edition: Option<String> = None;
+    let mut has_migrate = false;
+    let mut file: Option<PathBuf> = None;
+    let mut at = 1;
+    while at < args.len() {
+        let arg = args[at].to_str().unwrap_or("");
+        if arg == "--migrate" {
+            has_migrate = true;
+            at += 1;
+        } else if arg == "--edition" {
+            let Some(val) = args.get(at + 1).and_then(|v| v.to_str()) else {
+                return Err(Failure::usage("usage: ae fix --edition 2027 <file.ae|project>"));
+            };
+            target_edition = Some(val.to_owned());
+            at += 2;
+        } else if !arg.starts_with('-') && file.is_none() {
+            file = Some(PathBuf::from(&args[at]));
+            at += 1;
+        } else {
+            at += 1;
+        }
     }
-    let file = args
-        .iter()
-        .skip(1)
-        .filter_map(|a| a.to_str())
-        .find(|a| !a.starts_with('-'))
-        .map(PathBuf::from);
+
+    if let Some(edition) = target_edition {
+        if edition != "2027" {
+            return Err(Failure::usage(format!(
+                "unsupported target edition '{edition}' (supported: 2027)"
+            )));
+        }
+        let Some(file) = file else {
+            return Err(Failure::usage("usage: ae fix --edition 2027 <file.ae|project>"));
+        };
+        if file.is_dir() || file.file_name().is_some_and(|name| name == "ae.toml") {
+            let (changed, total) = migrate::migrate_package_to_2027(&file)?;
+            if changed == 0 {
+                println!("no changes {} ({total} file(s), edition 2027)", file.display());
+            } else {
+                println!(
+                    "migrated {changed} of {total} file(s) to edition 2027 in {}",
+                    file.display()
+                );
+            }
+            return Ok(0);
+        }
+        let text = fs::read_to_string(&file)
+            .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        let (migrated, changed) = migrate::migrate_source_to_2027(&text)?;
+        if changed {
+            fs::write(&file, &migrated)
+                .map_err(|e| format!("cannot write {}: {e}", file.display()))?;
+            println!("migrated {} to edition 2027", file.display());
+        } else {
+            println!("no changes {}", file.display());
+        }
+        return Ok(0);
+    }
+
+    if !has_migrate {
+        return Err(Failure::usage(
+            "usage: ae fix <--migrate|--edition 2027> <file.ae|project>",
+        ));
+    }
     let Some(file) = file else {
         return Err(Failure::usage("usage: ae fix --migrate <file.ae|project>"));
     };

@@ -192,3 +192,86 @@ fn relative_path(from: &Path, to: &Path) -> String {
     }
     parts.join("/")
 }
+
+/// Rewrite Edition 2026 string `use "std/..."` imports and container spellings
+/// into Edition 2027 structured imports. Idempotent: running twice produces no diff.
+pub(crate) fn migrate_source_to_2027(text: &str) -> Result<(String, bool), String> {
+    let (rewritten, mut changed) = migrate_container_spellings(text)?;
+    let edition = ae_hir::Edition::E2026;
+    let mut out_lines: Vec<String> = Vec::new();
+    for line in rewritten.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("use \"")
+            && let Some(raw_path) = rest.strip_suffix("\";")
+        {
+            let normalized = edition.normalize_import_path(raw_path);
+            if normalized != raw_path {
+                let indent_len = line.len() - line.trim_start().len();
+                let indent = &line[..indent_len];
+                out_lines.push(format!("{indent}use {normalized};"));
+                changed = true;
+                continue;
+            }
+        }
+        out_lines.push(line.to_owned());
+    }
+    let mut result = out_lines.join("\n");
+    if rewritten.ends_with('\n') {
+        result.push('\n');
+    }
+    Ok((result, changed))
+}
+
+/// `ae fix --edition 2027 <package>`: rewrite every `.ae` file under `src/`
+/// and pin `ae.toml` to `edition = "2027"`. Idempotent.
+pub(crate) fn migrate_package_to_2027(directory: &Path) -> Result<(usize, usize), String> {
+    let manifest = if directory.is_dir() {
+        directory.join("ae.toml")
+    } else {
+        directory.to_path_buf()
+    };
+    if !manifest.is_file() {
+        return Err(format!("{}: not a package directory or ae.toml", directory.display()));
+    }
+    let source = fs::read_to_string(&manifest)
+        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
+    let mut in_package = false;
+    let mut replaced = false;
+    let mut insert_at = None;
+    for (index, line) in lines.iter_mut().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_package = trimmed == "[package]";
+            if in_package && insert_at.is_none() {
+                insert_at = Some(index + 1);
+            }
+        } else if in_package && trimmed.starts_with("edition") {
+            *line = "edition = \"2027\"".to_owned();
+            replaced = true;
+        }
+    }
+    if !replaced {
+        let at = insert_at
+            .ok_or_else(|| format!("{}: missing [package] table", manifest.display()))?;
+        lines.insert(at, "edition = \"2027\"".to_owned());
+    }
+    let updated = lines.join("\n") + "\n";
+    if updated != source {
+        fs::write(&manifest, updated).map_err(|error| format!("{}: {error}", manifest.display()))?;
+    }
+    let src = manifest.with_file_name("src");
+    let mut files = Vec::new();
+    crate::collect_ae_files(&src, &mut files).map_err(|failure| failure.message)?;
+    let mut changed = 0usize;
+    for file in &files {
+        let text =
+            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let (migrated, edited) = migrate_source_to_2027(&text)?;
+        if edited {
+            fs::write(file, migrated).map_err(|error| format!("{}: {error}", file.display()))?;
+            changed += 1;
+        }
+    }
+    Ok((changed, files.len()))
+}
