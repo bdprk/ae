@@ -1,0 +1,28 @@
+// Runtime C ABI bridge for hosted OS services (AE-重构方案 §4.3 L2).
+//
+// Compiler internals treat these declarations as ordinary `extern "C"` calls
+// without domain-specific IR variants.
+
+/// Allocate `size` bytes from the runtime allocator.
+extern "C" fn ae_os_alloc(size: i64) -> *mut u8;
+
+/// Reallocate `ptr` to `new_size` bytes.
+extern "C" fn ae_os_realloc(ptr: *mut u8, new_size: i64) -> *mut u8;
+
+/// Release a buffer allocated by `ae_os_alloc` / `ae_os_realloc`.
+extern "C" fn ae_os_free(ptr: *mut u8) -> i64;
+
+/// Monotonic clock in milliseconds.
+extern "C" fn ae_os_now_ms() -> i64;
+
+/// Sleep the current OS thread for `ms` milliseconds.
+extern "C" fn ae_os_sleep_ms(ms: i64) -> i64;
+
+/// Poll whether a terminal resize signal is pending (1 if pending, 0 otherwise).
+extern "C" fn ae_term_resize_pending_ffi() -> i64;
+
+/// Wait up to `timeout_ms` for a TLS handle to become readable.
+extern "C" fn ae_tls_wait_read_ffi(handle: i64, timeout_ms: i64) -> i64;
+
+/// Wait up to `timeout_ms` for a child process stream (`which`: 1=stdout, 2=stderr).
+extern "C" fn ae_proc_wait_read_ffi(handle: i64, which: i64, timeout_ms: i64) -> i64;

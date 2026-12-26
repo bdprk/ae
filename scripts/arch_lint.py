@@ -36,6 +36,7 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
     "ae-layout": {"ae-span", "ae-ty"},
     "ae-mir": {"ae-span", "ae-ty"},
     "ae-hir": {"ae-span", "ae-syntax", "ae-resolve"},
+    "ae-typeck": {"ae-span", "ae-ty", "ae-hir"},
     "ae-codegen-c": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-codegen-wasm": {"ae-span", "ae-ty", "ae-layout", "ae-mir"},
     "ae-lsp": {"ae-span", "ae-syntax", "ae-query"},
@@ -416,6 +417,10 @@ def check_compiler_purity(
     ortho_tys = count_enum_variants(root / "crates/ae-ty/src/ctx.rs", "OrthoTyKind")
     if ortho_tys > 18:
         violations.append(f"PURITY: OrthoTyKind has {ortho_tys} variants (ceiling 18)")
+
+    thir_exprs = count_enum_variants(root / "crates/ae-typeck/src/thir.rs", "ThirExprKind")
+    if thir_exprs > 25:
+        violations.append(f"PURITY: ThirExprKind has {thir_exprs} variants (ceiling 25)")
 
     edition_leaks: List[str] = []
     for path in rs_files:
