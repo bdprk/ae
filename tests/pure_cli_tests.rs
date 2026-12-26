@@ -484,21 +484,42 @@ fn ae_spec_prints_single_page_reference() {
 #[test]
 fn edition_2026_frozen_corpus_runs_unmodified() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let src = manifest_dir.join("tests/editions/2026/basic_pkg/src/main.ae");
-    let expected = fs::read_to_string(
-        manifest_dir.join("tests/editions/2026/basic_pkg/expected.stdout"),
-    )
-    .unwrap();
-    for extra in [&[][..], &["--interp"][..]] {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
-        cmd.arg("run").arg(&src).args(extra);
-        let out = cmd.output().unwrap();
-        assert!(
-            out.status.success(),
-            "edition 2026 corpus failed ({extra:?}): {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), expected.trim());
+    let corpus = manifest_dir.join("tests/editions/2026");
+    let mut members: Vec<PathBuf> = fs::read_dir(&corpus)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && path.join("expected.stdout").is_file())
+        .collect();
+    members.sort();
+    assert!(
+        members.len() >= 5,
+        "frozen 2026 corpus must keep growing, found {} members",
+        members.len()
+    );
+    for member in members {
+        let name = member.file_name().unwrap().to_string_lossy().to_string();
+        let src = if member.join("src/main.ae").is_file() {
+            member.join("src/main.ae")
+        } else {
+            member.join("main.ae")
+        };
+        let expected = fs::read_to_string(member.join("expected.stdout")).unwrap();
+        for extra in [&[][..], &["--interp"][..]] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
+            cmd.arg("run").arg(&src).args(extra);
+            let out = cmd.output().unwrap();
+            assert!(
+                out.status.success(),
+                "edition 2026 corpus '{name}' failed ({extra:?}): {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert_eq!(
+                String::from_utf8_lossy(&out.stdout).trim(),
+                expected.trim(),
+                "edition 2026 corpus '{name}' stdout drift ({extra:?})"
+            );
+        }
     }
 }
 
