@@ -330,7 +330,18 @@ pub(super) fn emit(
         }
         "utf8_len" => {
             let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
-            finish_value(out, body, types, destination, target, &format!("ae_utf8_len({text})"))
+            let dest_ty = types.infer_place_ty(body, destination);
+            let dest_expr = emit_place(body, destination, types, dest_ty)?;
+            let _ = writeln!(out, "    {dest_expr} = ae_utf8_len({text});");
+            for release in string_temp_releases(body, args) {
+                let _ = writeln!(out, "    {release};");
+            }
+            if let Some(next_bb) = target {
+                let _ = writeln!(out, "    goto bb{};", next_bb.0);
+            } else {
+                out.push_str("    ae_trap(\"diverging call returned\");\n");
+            }
+            Ok(())
         }
         "utf8_prefix" => {
             let text = arg_exprs.first().map(String::as_str).unwrap_or("0");
