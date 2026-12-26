@@ -44,14 +44,12 @@ impl Parser<'_> {
         let (line, column) = self.position();
         let mut field_exprs = Vec::new();
         for &(outer_id, ty) in &def.value_captures {
-            self.check_variable_move(outer_id)?;
             if self.is_owned(ty) {
                 self.legacy_borrow.moved.insert(outer_id);
             }
             field_exprs.push(Expr::Variable(outer_id, ty, line, column));
         }
         for &(outer_id, ty) in &def.mut_captures {
-            self.check_variable_move(outer_id)?;
             if self.is_owned(ty) {
                 self.legacy_borrow.moved.insert(outer_id);
             }

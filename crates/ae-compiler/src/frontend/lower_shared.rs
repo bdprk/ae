@@ -41,12 +41,7 @@ impl<'a> Parser<'a> {
                     return None;
                 }
                 if expected == ty && self.is_owned(ty) {
-                    if self.variable_move_needs_deferral(slot)?
-                        || effects.call_borrows.contains(&slot)
-                        || effects.mut_borrows.contains(&slot)
-                    {
-                        effects.conflicts.push((slot, argument.range.start, name.clone(), "move", None));
-                    }
+                    if self.has_container_loan(slot) { return None; }
                     effects.moves.push(slot);
                 }
                 return Some((value, ty));
@@ -481,9 +476,6 @@ impl<'a> Parser<'a> {
                         if !self.bindings.names.get(name)?.1 {
                             return None;
                         }
-                        if self.is_borrowed(slot) && self.only_view_borrows_active(slot) {
-                            effects.conflicts.push((slot, name_range.start, name.clone(), "mutate", None));
-                        }
                         if !effects.mut_borrows.contains(&slot) {
                             effects.mut_borrows.push(slot);
                         }
@@ -508,7 +500,6 @@ impl<'a> Parser<'a> {
     pub(super) fn commit_shared_effects(&mut self, effects: SharedExpressionEffects) {
         self.legacy_borrow.call_borrows.extend(effects.call_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
         self.legacy_borrow.mut_borrows.extend(effects.mut_borrows.into_iter().map(|slot| (slot, self.bindings.scopes.len())));
-        self.legacy_borrow.deferred_write_conflicts.extend(effects.conflicts);
         self.legacy_borrow.moved.extend(effects.moves);
     }
 
@@ -561,12 +552,7 @@ impl<'a> Parser<'a> {
                 // typed parse reads them.
                 if moving && self.is_owned(*ty) {
                     let id = *id;
-                    let start = self.cursor.pos;
                     self.cursor.pos = end;
-                    if self.check_variable_move(id).is_err() {
-                        self.cursor.pos = start;
-                        return None;
-                    }
                     self.legacy_borrow.moved.insert(id);
                 }
                 value

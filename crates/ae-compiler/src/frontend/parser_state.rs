@@ -97,8 +97,6 @@ pub(super) struct LegacyBorrowState {
     pub(super) partial_moves: PartialMoves,
     pub(super) field_move_probe: bool,
     pub(super) borrows: Vec<(usize, usize, BorrowKind)>,
-    pub(super) deferred_write_conflicts: Vec<(usize, usize, String, &'static str, Option<String>)>,
-    pub(super) deferred_borrow_spawns: Vec<(usize, Vec<usize>, usize)>,
     pub(super) call_borrows: Vec<(usize, usize)>,
     pub(super) mut_borrows: Vec<(usize, usize)>,
 }

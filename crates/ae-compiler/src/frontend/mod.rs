@@ -93,11 +93,6 @@ impl Parser<'_> {
     pub(super) fn is_owned(&self, ty: Type) -> bool {
         is_owned_type(ty, self.tables.structs, self.tables.enums)
     }
-    /// `ae-mir::borrowck` is the move/borrow authority. The parser still
-    /// records moves so shared lowering can fall back, but it does not reject.
-    pub(super) fn parser_owns_borrows(&self) -> bool {
-        false
-    }
     pub(super) fn remember_slot_name(&mut self, slot: usize, name: &str) {
         self.bindings.slot_names.insert(slot, name.to_owned());
     }
@@ -105,33 +100,8 @@ impl Parser<'_> {
 #[derive(Debug, Default)]
 struct Program { files: Vec<Vec<Function>>, structs: Vec<StructDef>, enums: Vec<EnumDef>, ctx: CompileContext }
 
-#[allow(clippy::too_many_arguments)]
-fn make_parser<'a>(file: &str, source: &'a str, tokens: Rc<Vec<Token>>, functions: &'a mut SharedFunctions, structs: &'a mut Vec<StructDef>, struct_names: &'a mut HashMap<String, usize>, enums: &'a mut Vec<EnumDef>, enum_names: &'a mut HashMap<String, usize>, generics: &'a mut Generics, ctx: &'a mut CompileContext) -> Parser<'a> {
-    Parser {
-        cursor: TokenCursor {
-            file: file.to_owned(),
-            source,
-            tokens,
-            shared_source: Rc::from(source),
-            pos: 0,
-        },
-        bindings: BindingScope::default(),
-        guards: ControlFlowGuards::default(),
-        tables: LoweringTables {
-            functions,
-            structs,
-            struct_names,
-            enums,
-            enum_names,
-            generics,
-            ctx,
-            id_order: Vec::new(),
-            pending: Vec::new(),
-        },
-        sig: FnSignatureContext::default(),
-        legacy_borrow: LegacyBorrowState::default(),
-    }
-}
+mod parser_factory;
+use parser_factory::make_parser;
 
 
 mod driver;

@@ -67,14 +67,8 @@ impl Parser<'_> {
                     return Err(self.error_at(lit_offset, &format!(
                         "a closure cannot mutate captured variable '{name}' in this version: captures are by value or read-only, so write the loop or the update in the enclosing scope")).with_code("E0501"));
                 }
-                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
-                    return Err(moved_value_hint(self.binding_label(self.error_at(lit_offset, &format!("cannot capture '{name}' because it was moved")).with_code("E0102"), *outer_id)));
-                }
                 mut_captures.push((*outer_id, *ty));
                 continue;
-            }
-            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
-                return Err(moved_value_hint(self.binding_label(self.error_at(lit_offset, &format!("cannot capture '{name}' because it was moved")).with_code("E0102"), *outer_id)));
             }
             match (value_mode, borrow_capture_form(ty)) {
                 (false, Some(hidden_ty)) => borrow_captures.push((*outer_id, hidden_ty)),
@@ -320,13 +314,7 @@ impl Parser<'_> {
         let owned: Vec<(usize, Type)> = scope.iter().rev().filter(|(_, ty)| self.is_owned(*ty)).copied().collect();
         if !owned.is_empty() { body.push(Statement::Frees(owned)); }
         if !returns(&body) { return Err(self.fail("a closure body must return a value on every path")); }
-        // The closure's deferred conflicts belong to the closure's own graph;
-        // the enclosing function keeps the ones it deferred before.
-        let saved = std::mem::take(&mut self.legacy_borrow.deferred_write_conflicts);
         let function = Function { id, params, body, is_main: false, returns: ret, slot_names: self.bindings.slot_names.clone(), binding_ranges: self.bindings.binding_ranges.clone(), source_file: self.cursor.file.clone() };
-        let adjudication = self.adjudicate_deferred_conflicts(&function);
-        self.legacy_borrow.deferred_write_conflicts.extend(saved);
-        adjudication?;
         Ok(function)
     }
 
@@ -351,9 +339,6 @@ impl Parser<'_> {
             if self.legacy_borrow.moved.contains(outer_id) {
                 return Err(moved_value_hint(self.binding_label(self.error_at(call_offset, &format!("cannot call '{name}' again because a value capture was already moved by the first call")).with_code("E0102"), *outer_id)));
             }
-            if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
-                return Err(self.fail(&format!("cannot call '{name}' while one of its captured variables is borrowed")));
-            }
             if self.is_owned(*ty) {
                 self.legacy_borrow.moved.insert(*outer_id);
             }
@@ -368,9 +353,6 @@ impl Parser<'_> {
         // Mutable Copy captures travel like value captures: the callee writes
         // its own parameter slot, the enclosing variable is only read here.
         for (outer_id, ty) in &def.mut_captures {
-            if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
-                return Err(self.fail(&format!("cannot call '{name}' while one of its captured variables is borrowed")));
-            }
             args.push(Argument::Value(Expr::Variable(*outer_id, *ty, 0, 0)));
         }
         let visible = self.lower_value_arguments(&format!("closure {name}"), arguments, &def.params, slots)?;

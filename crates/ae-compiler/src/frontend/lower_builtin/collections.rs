@@ -278,9 +278,6 @@ impl<'a> Parser<'a> {
                             return Err(self.fail(&format!("{name} expects a map variable or a field of one")));
                         }
                     };
-                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&place.slot()) {
-                        return Err(self.binding_label(self.fail(&format!("cannot use '{name}' on a moved map")).with_code("E0102"), place.slot()));
-                    }
                     if matches!(name, "keys") {
                         self.seek_scalar_offset(expression.range.end);
                         let ty = Type::Vector(self.tables.ctx.intern_vector_elem(declared_key));

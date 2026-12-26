@@ -1,7 +1,6 @@
 //! Expression parsing and type checking.
 use super::*;
 use super::closures::SpawnedThread;
-use super::parser::moved_value_hint;
 
 impl Parser<'_> {
 
@@ -58,16 +57,9 @@ impl Parser<'_> {
                 _ => None,
             },
         };
-        // `string` has a promised layout too (ADR-0245): the pure runtime's
-        // `ae_str {ptr, len, owned}` — 24 bytes at pointer alignment. The
-        // legacy backend stores 16 and over-allocates in the slot until its
-        // retirement; the constant is one number for both. Containers are
-        // sized from the pure runtime's `ae_vec`: six pointer-or-int fields
-        // (data, len, cap, elem_size, drop, arena) = 48 bytes. The legacy
-        // `ae_strvec` is 40 bytes, so a 48-byte slot is simply larger than it
-        // needs — harmless, and `sizeof(ae_vec)` is the stride `ptr.offset`
-        // uses. Keep this constant in sync with that struct: adding the
-        // ADR-49 arena field changed it from 40 to 48.
+        // The C runtime stores ptr, len, cap and owned in ae_str. The
+        // native layout test compiles that declaration and checks both
+        // size and alignment against concrete and generic queries.
         let owned_layout = match self.sig.subst.get(&type_name) {
             Some(Type::String) | Some(Type::StrView) => Some((32, 8)),
             Some(Type::Vector(_)) | Some(Type::VectorRef(_)) => Some((48, 8)),
@@ -174,7 +166,6 @@ impl Parser<'_> {
         callable: Option<&ae_syntax::expression::Expression>,
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<(Expr, Type), ae_span::Diagnostic> {
-        let at = self.cursor.tokens[self.cursor.pos - 1].offset;
         self.take(Kind::LParen)?;
         let (callable, callable_ty) = self.spawn_callable_with(callable, slots)?;
         self.take(Kind::RParen)?;
@@ -196,7 +187,6 @@ impl Parser<'_> {
                     for outer_id in &borrowed {
                         self.legacy_borrow.borrows.push((*outer_id, depth, BorrowKind::View));
                     }
-                    self.legacy_borrow.deferred_borrow_spawns.push((*cid, borrowed, at));
                 }
                 for (outer_id, ty) in &def.value_captures {
                     // Arrays and cursors read the caller's storage no matter
@@ -205,12 +195,6 @@ impl Parser<'_> {
                     // strings, vectors, maps, structs, and enums move.
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("spawn moves its captures into the thread; this capture's storage cannot cross").with_code("E0501"));
-                    }
-                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
-                        return Err(moved_value_hint(self.error_at(at, "cannot spawn a closure that captures a moved variable").with_code("E0102")));
-                    }
-                    if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
-                        return Err(self.fail("cannot spawn while one of the closure's captured variables is borrowed"));
                     }
                     if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
                     slots.push(Expr::Variable(*outer_id, *ty, 0, 0));
@@ -337,38 +321,6 @@ impl Parser<'_> {
         }
         self.parameter_type()
     }
-    pub(super) fn variable_move_needs_deferral(&self, id: usize) -> Option<bool> {
-        // View conflicts are adjudicated at last use. Other borrows reject immediately.
-        if self.is_borrowed(id) {
-            self.all_borrows_are_views(id).then_some(true)
-        } else {
-            Some(false)
-        }
-    }
-
-    pub(super) fn record_deferred_move(&mut self, id: usize, offset: usize) {
-        let name = self.bindings.names.iter().find(|(_, (bound, _, _))| *bound == id)
-            .map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{id}"));
-        self.legacy_borrow.deferred_write_conflicts.push((id, offset, name, "move", None));
-    }
-
-    pub(super) fn check_variable_move(&mut self, id: usize) -> Result<(), ae_span::Diagnostic> {
-        if !self.parser_owns_borrows() {
-            return Ok(());
-        }
-        if self.legacy_borrow.partial_moves.is_partial(id) {
-            return Err(self.fail("cannot move a partially moved value; reassign it or move the remaining fields individually").with_code("E0102"));
-        }
-        let defer = self.variable_move_needs_deferral(id)
-            .ok_or_else(|| self.fail("cannot move a value while it is borrowed").with_code("E0105"))?;
-        if defer {
-            let offset = self.cursor.tokens.get(self.cursor.pos.saturating_sub(1)).map(|token| token.offset).unwrap_or(0);
-            self.record_deferred_move(id, offset);
-        }
-        Ok(())
-    }
-
-
     pub(super) fn check_numeric_vector_element(&self, previous: Option<Type>, actual: Type) -> Result<Type, ae_span::Diagnostic> {
         // A string view element (`slice_view(..)` inside `vec[..]`, a field
         // read) is copied into the vector, so the literal's element type is
@@ -491,4 +443,3 @@ impl Parser<'_> {
         Ok((Expr::Binary(Box::new(lhs_expr), op, Box::new(rhs), line, column, ty), ty))
     }
 }
-

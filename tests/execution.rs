@@ -5731,7 +5731,10 @@ fn c_alignment_matches_the_native_c_compiler() {
     fs::write(&source, "#[repr(C)] struct Mixed { a: bool, b: i64 }\nfn alignment[T](v: T) -> i64 { return c_align_of[T](); }\nfn main() { print(c_size_of[i64]()); print(c_align_of[i64]()); print(c_size_of[f64]()); print(c_align_of[f64]()); print(c_size_of[bool]()); print(c_align_of[bool]()); print(c_size_of[Mixed]()); print(c_align_of[Mixed]()); print(c_offset_of[Mixed](\"b\")); print(alignment[bool](true)); let m = Mixed { a: true, b: 1 }; print(alignment[Mixed](m)); print(c_size_of[string]()); print(c_align_of[string]()); }\n").unwrap();
     let c = dir.join("layout.c");
     let executable = dir.join(if cfg!(windows) { "layout.exe" } else { "layout" });
-    fs::write(&c, "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdio.h>\nstruct Mixed { bool a; int64_t b; };\nstruct AeStr { const char *ptr; int64_t len; bool owned; };\nint main(void) { printf(\"%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n\", sizeof(int64_t), _Alignof(int64_t), sizeof(double), _Alignof(double), sizeof(bool), _Alignof(bool), sizeof(struct Mixed), _Alignof(struct Mixed), offsetof(struct Mixed, b), _Alignof(bool), _Alignof(struct Mixed), sizeof(struct AeStr), _Alignof(struct AeStr)); return 0; }\n").unwrap();
+    let string_decl = include_str!("../crates/ae-codegen-c/src/runtime/rt_core.c")
+        .lines().find(|line| line.ends_with("} ae_str;"))
+        .expect("the native probe needs the runtime ae_str declaration");
+    fs::write(&c, "#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdio.h>\nstruct Mixed { bool a; int64_t b; };\nRUNTIME_STRING_TYPE\nint main(void) { printf(\"%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n%zu\\n\", sizeof(int64_t), _Alignof(int64_t), sizeof(double), _Alignof(double), sizeof(bool), _Alignof(bool), sizeof(struct Mixed), _Alignof(struct Mixed), offsetof(struct Mixed, b), _Alignof(bool), _Alignof(struct Mixed), sizeof(ae_str), _Alignof(ae_str)); return 0; }\n".replace("RUNTIME_STRING_TYPE", string_decl)).unwrap();
     let compile = Command::new("gcc").arg("-std=c11").arg(&c).arg("-o").arg(&executable).output().unwrap();
     assert!(compile.status.success(), "{}", String::from_utf8_lossy(&compile.stderr));
     let native = Command::new(&executable).output().unwrap();
@@ -5771,7 +5774,7 @@ fn scalar_size_queries_in_generic_and_concrete_contexts() {
         if let Some(mode) = mode { command.arg(mode); }
         let run = command.output().unwrap();
         assert!(run.status.success(), "{mode:?}: {}", String::from_utf8_lossy(&run.stderr));
-        assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "8\n8\n1\n8\n8\n1\n24\n");
+        assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "8\n8\n1\n8\n8\n1\n32\n");
     }
     let cases = [
         ("fn main() { print(c_offset_of[i64](\"x\")); }", "not a struct"),

@@ -4,7 +4,7 @@
 Enforces the standing laws in `docs/architecture/constitution.md`:
 1. Layer DAG Law: verifies `Cargo.toml` crate dependencies stay within the
    allowed acyclic layer graph.
-2. Structural Budgets: enforces the 1,000-line ceiling on hand-written `.rs`
+2. Structural Budgets: enforces the 600-line ceiling on hand-written `.rs`
    files and a zero-growth ratchet on existing monoliths.
 3. Explicit State Law: forbids `thread_local!` and `static mut` outside an
    explicit zero-growth allowlist.
@@ -21,8 +21,8 @@ import re
 import sys
 from typing import Dict, List, Set, Tuple
 
-MAX_FILE_LINES = 750
-MAX_MOD_RS_LINES = 250
+MAX_FILE_LINES = 600
+MAX_MOD_RS_LINES = 150
 MAX_MAIN_RS_LINES = 100
 
 # Exact allowed internal `ae-*` dependencies per workspace crate, matching
@@ -67,8 +67,8 @@ ALLOWED_CRATE_DEPS: Dict[str, Set[str]] = {
 # No hand-written `.rs` file may exceed `MAX_FILE_LINES`.
 LINE_BUDGET_RATCHET: Dict[str, int] = {}
 
-# Zero-ratchet `mod.rs` thinness (`MAX_MOD_RS_LINES = 250`): all `mod.rs` files
-# are at or below 250 lines.
+# Zero-ratchet `mod.rs` thinness (`MAX_MOD_RS_LINES = 150`): all `mod.rs` files
+# are at or below 150 lines.
 MOD_RS_RATCHET: Dict[str, int] = {}
 
 # Explicit zero-growth allowlist for forbidden global-state patterns.
@@ -251,7 +251,7 @@ def strip_rust_comments(text: str) -> str:
 def check_file_budgets(
     root: pathlib.Path, rs_files: List[pathlib.Path]
 ) -> Tuple[Dict[str, object], List[str]]:
-    """Enforce the 1,000-line ceiling, monolith ratchet, and stale-ratchet hygiene."""
+    """Enforce the 600-line ceiling, monolith ratchet, and stale-ratchet hygiene."""
     violations: List[str] = []
     ratchet_hits: List[Dict[str, object]] = []
     seen_ratchets: Set[str] = set()
@@ -302,7 +302,7 @@ def check_file_budgets(
 def check_mod_rs_thinness(
     root: pathlib.Path, rs_files: List[pathlib.Path]
 ) -> Tuple[Dict[str, object], List[str]]:
-    """Enforce the 250-line thinness gate on `mod.rs` files."""
+    """Enforce the 150-line thinness gate on `mod.rs` files."""
     violations: List[str] = []
     mod_files = [p for p in rs_files if p.name == "mod.rs"]
     seen_ratchets: Set[str] = set()

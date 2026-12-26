@@ -246,7 +246,6 @@ impl Parser<'_> {
             body.push(Statement::Frees(param_owned));
         }
         let function = Function { id, params, body, is_main, returns: returns_type, slot_names: self.bindings.slot_names.clone(), binding_ranges: self.bindings.binding_ranges.clone(), source_file: self.cursor.file.clone() };
-        self.adjudicate_deferred_conflicts(&function)?;
         Ok(function)
     }
     pub(in crate::frontend) fn cached_function_specialization(&self, name: &str, ranges: &[std::ops::Range<usize>]) -> Option<(&GenericFn, &Instance)> {

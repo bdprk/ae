@@ -77,7 +77,6 @@ impl<'a> Parser<'a> {
                                     if self.is_owned(actual)
                                         && let Expr::Variable(slot, ..) = &val
                                     {
-                                        self.check_variable_move(*slot)?;
                                         self.legacy_borrow.moved.insert(*slot);
                                     }
                                     values[pos] = Some(val);
@@ -156,7 +155,6 @@ impl<'a> Parser<'a> {
             if self.is_owned(actual)
                 && let Expr::Variable(slot, ..) = &value {
                     self.seek_scalar_offset(field.value.range.end);
-                    self.check_variable_move(*slot)?;
                     self.legacy_borrow.moved.insert(*slot);
                 }
             values[slot] = Some(value);
@@ -289,7 +287,6 @@ impl<'a> Parser<'a> {
             // owned struct field: the source slot's Frees is trimmed.
             if self.is_owned(actual)
                 && let Expr::Variable(slot, ..) = &value {
-                    self.check_variable_move(*slot)?;
                     self.legacy_borrow.moved.insert(*slot);
                 }
             values.push(value);

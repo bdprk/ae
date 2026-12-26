@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use crate::frontend::context::TypeDisplay;
-use crate::frontend::parser::moved_value_hint;
 use crate::frontend::route_body_stmt::compound_assignment_operator;
 use crate::frontend::{Expr, IntTy, Kind, Parser, Statement, Type};
 
@@ -45,10 +44,6 @@ impl<'a> Parser<'a> {
                     .fail(&format!("cannot assign to immutable variable '{name}'"))
                     .with_code("E0103");
                 return Err(self.immutable_binding_error(diagnostic, slot));
-            }
-            if self.parser_owns_borrows() && self.is_borrowed(slot) {
-                self.seek_scalar_offset(target.range.end);
-                return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
             }
             let elem_ty = self.tables.ctx.array_elem(elem_id);
             self.seek_scalar_offset(value.range.start);
@@ -171,17 +166,6 @@ impl<'a> Parser<'a> {
                 .fail(&format!("cannot assign to immutable variable '{name}'"))
                 .with_code("E0103");
             return Err(self.immutable_binding_error(diagnostic, slot));
-        }
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-            return Err(moved_value_hint(self.binding_label(
-                self.fail(&format!("cannot use '{name}' because it was moved"))
-                    .with_code("E0102"),
-                slot,
-            )));
-        }
-        if self.parser_owns_borrows() && self.is_borrowed(slot) {
-            self.seek_scalar_offset(base.range.end);
-            return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
         }
         self.seek_scalar_offset(base.range.end);
         self.check_compound_assignment(self.tables.ctx.array_elem(elem_id), &op)?;

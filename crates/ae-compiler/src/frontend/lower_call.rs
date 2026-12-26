@@ -1,6 +1,5 @@
 //! Lowering module: call (P1.4 parser split).
 use super::*;
-use super::parser::moved_value_hint;
 use super::route_marks::*;
 
 impl<'a> Parser<'a> {
@@ -21,7 +20,6 @@ impl<'a> Parser<'a> {
         };
         self.seek_scalar_offset(call.range.start);
         let (line, col) = self.position();
-        let at = self.cursor.tokens[self.cursor.pos].offset;
         self.cursor.pos += 2; // the name and '('
         let Some(first) = arguments.first() else {
             self.seek_scalar_offset(call.range.end);
@@ -60,12 +58,6 @@ impl<'a> Parser<'a> {
                 for (outer_id, ty) in &def.value_captures {
                     if !matches!(ty, Type::Int(IntTy::I64) | Type::Bool | Type::Float(FloatTy::F64) | Type::String | Type::Vector(_) | Type::MapOf(_) | Type::Struct(_) | Type::Enum(..) | Type::Atomic | Type::Shared(_) | Type::Mutex | Type::Chan | Type::Exec | Type::Pool) {
                         return Err(self.fail("task_spawn moves its captures into the task; this capture's storage cannot cross").with_code("E0501"));
-                    }
-                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(outer_id) {
-                        return Err(moved_value_hint(self.error_at(at, "cannot spawn a task that captures a moved variable").with_code("E0102")));
-                    }
-                    if self.parser_owns_borrows() && self.is_borrowed(*outer_id) {
-                        return Err(self.fail("cannot spawn a task while one of the closure's captured variables is borrowed"));
                     }
                     if self.is_owned(*ty) { self.legacy_borrow.moved.insert(*outer_id); }
                     capture_slots.push(Expr::Variable(*outer_id, *ty, 0, 0));
@@ -334,9 +326,6 @@ impl<'a> Parser<'a> {
         let wants_mut = matches!(signature.params.first(), Some(Type::StructMut(_)));
         let wants_ref = matches!(signature.params.first(), Some(Type::StructRef(_)));
         self.seek_scalar_offset(expression.range.end);
-        if (wants_mut || wants_ref) && self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-            return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot borrow the receiver of '{method_name}' because it was moved")).with_code("E0102"), slot)));
-        }
         if wants_mut {
             // A read-only receiver cannot grant a mutable borrow; the pinned
             // diagnostic reads exactly like the typed route's.
@@ -347,39 +336,13 @@ impl<'a> Parser<'a> {
             if !mutable {
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            if self.parser_owns_borrows() && self.is_borrowed(slot) {
-                if !self.only_view_borrows_active(slot) {
-                    return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
-                }
-                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
-                // The typed route records the conflict at the last token
-                // before the statement's end (the call's closing paren).
-                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
-                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
-                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "mutate", None));
-            }
             self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref {
-            if self.parser_owns_borrows() && self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
-                return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
-            }
             if !self.is_borrowed(slot) {
                 self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
             }
         } else {
             // A by-value receiver moves: the typed postfix path's rules.
-            if self.parser_owns_borrows() && self.is_borrowed(slot) && !self.all_borrows_are_views(slot) {
-                return Err(self.fail(&format!("cannot move the receiver of '{method_name}' while it is borrowed")));
-            }
-            if self.parser_owns_borrows() && self.is_borrowed(slot) {
-                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
-                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
-                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
-                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "move", None));
-            }
-            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-                return Err(moved_value_hint(self.binding_label(self.fail(&format!("cannot use a moved value as the receiver of '{method_name}'")).with_code("E0102"), slot)));
-            }
             self.legacy_borrow.moved.insert(slot);
         }
         let mut args = if wants_mut || wants_ref {
@@ -451,22 +414,10 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(expression.range.start);
                 return Err(self.fail(&format!("'{method_name}' borrows its receiver mutably, but the variable was declared without 'var'")));
             }
-            if self.parser_owns_borrows() && self.is_borrowed(slot) {
-                if !self.only_view_borrows_active(slot) {
-                    return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' mutably while it is borrowed in this statement")).with_code("E0106"));
-                }
-                let receiver_name = self.bindings.names.iter().find(|(_, (id, _, _))| *id == slot).map(|(name, _)| name.clone()).unwrap_or_else(|| format!("v{slot}"));
-                let conflict_at = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end).saturating_sub(1);
-                let conflict_at = self.cursor.tokens.get(conflict_at).map(|token| token.offset).unwrap_or(expression.range.start);
-                self.legacy_borrow.deferred_write_conflicts.push((slot, conflict_at, receiver_name, "mutate", None));
-            }
             self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref
             && let Some((slot, _, _)) = root
         {
-            if self.parser_owns_borrows() && self.legacy_borrow.mut_borrows.iter().any(|&(bid, _)| bid == slot) {
-                return Err(self.fail(&format!("cannot borrow the receiver of '{method_name}' while it is mutably borrowed in this statement")).with_code("E0106"));
-            }
             if !self.is_borrowed(slot) {
                 self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
             }
