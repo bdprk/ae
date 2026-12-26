@@ -130,12 +130,10 @@ fn release_value(
             }
             Ok(())
         }
-        TyKind::Slice(_) => Ok(()),
-        TyKind::Vector(id) | TyKind::VectorRef(id) => {
+        TyKind::Slice(_) | TyKind::VectorRef(_) => Ok(()),
+        TyKind::Vector(id) => {
             let elem = body.meta.vector_elems.get(&id).copied().unwrap_or(TyKind::Unit);
-            if let MirValue::Vector(elems) = peeled
-                && Rc::strong_count(&elems) == 1
-            {
+            if let MirValue::Vector(elems) = peeled {
                 let items = elems.borrow_mut().drain(..).collect::<Vec<_>>();
                 drop(elems);
                 for field in items {
