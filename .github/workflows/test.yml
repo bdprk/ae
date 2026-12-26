@@ -38,6 +38,9 @@ jobs:
       - name: Conformance registry is append-only (S1.D.5)
         # Cases may only be added; a changed observable outcome needs a new id.
         run: python scripts/check_conformance.py
+      - name: Preserve historical conformance bindings
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_conformance.py --base "${{ github.event.pull_request.base.sha }}"
       - name: Spec rules pair with fixture cases (S2)
         run: python scripts/spec_coverage.py --check
       - name: Stable std API diff (1.0 release gate)
