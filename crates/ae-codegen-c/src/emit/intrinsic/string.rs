@@ -77,7 +77,22 @@ pub(super) fn emit(
             let end = arg_exprs.get(2).map(String::as_str).unwrap_or("0");
             let helper = if name == "slice" { "ae_str_slice" } else { "ae_str_slice_view" };
             let call = format!("{helper}({base}, (int64_t)({start}), (int64_t)({end}), (size_t){line}, (size_t){column})");
-            finish_value(out, body, types, destination, target, &call)
+            if name == "slice" {
+                let dest_ty = types.infer_place_ty(body, destination);
+                let dest_expr = emit_place(body, destination, types, dest_ty)?;
+                let _ = writeln!(out, "    {dest_expr} = {call};");
+                for release in string_temp_releases(body, &args[..1]) {
+                    let _ = writeln!(out, "    {release};");
+                }
+                if let Some(next_bb) = target {
+                    let _ = writeln!(out, "    goto bb{};", next_bb.0);
+                } else {
+                    out.push_str("    ae_trap(\"diverging call returned\");\n");
+                }
+                Ok(())
+            } else {
+                finish_value(out, body, types, destination, target, &call)
+            }
         }
         "to_string" => {
             let arg = args.first().ok_or_else(|| CodegenError::UnsupportedFeature {
