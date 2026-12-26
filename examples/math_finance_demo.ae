@@ -1,4 +1,4 @@
-use "../std/std/math_finance.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(simple_interest(1000.0, 0.05, 2.0) == 100.0);

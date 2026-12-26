@@ -1,4 +1,4 @@
-use "../std/std/math_mod.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(mod_floor_i64(7, 3) == 1);

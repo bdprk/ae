@@ -1,0 +1,405 @@
+// std/std/math.ae
+// Math helpers consolidated from the math_* micro-files (plan 5.1).
+
+
+// Pure bit-count helpers for non-negative `i64` values (`popcount_i64`, `bit_length_i64`).
+
+/// Number of set bits in non-negative `x`; `-1` for a negative input.
+#[stable]
+pub fn popcount_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -1;
+    }
+    var value = x;
+    var count: i64 = 0;
+    while value > 0 {
+        if value % 2 == 1 {
+            count = count + 1;
+        }
+        value = value / 2;
+    }
+    return count;
+}
+
+/// Number of bits needed to represent non-negative `x` (`0` for `0`); `-1` for
+/// a negative input.
+#[stable]
+pub fn bit_length_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -1;
+    }
+    var value = x;
+    var length: i64 = 0;
+    while value > 0 {
+        value = value / 2;
+        length = length + 1;
+    }
+    return length;
+}
+// Pure positive ceiling division and power-of-two checks (`div_ceil_i64`, `is_power_of_two_i64`).
+
+/// Ceiling division for non-negative `a` and positive `b` (`0` when `b <= 0` or `a <= 0`).
+#[stable]
+pub fn div_ceil_i64(a: i64, b: i64) -> i64 {
+    if a <= 0 || b <= 0 { return 0; }
+    return (a + b - 1) / b;
+}
+
+/// Return `true` if `n` is a positive power of two (`1, 2, 4, 8, ...`).
+#[stable]
+pub fn is_power_of_two_i64(n: i64) -> bool {
+    if n <= 0 { return false; }
+    var x = n;
+    while x > 1 {
+        if x % 2 != 0 { return false; }
+        x = x / 2;
+    }
+    return true;
+}
+// Pure simple/compound interest helpers over `f64`.
+
+/// Simple interest for `principal * rate * years`.
+#[stable]
+pub fn simple_interest(principal: f64, rate: f64, years: f64) -> f64 {
+    return principal * rate * years;
+}
+
+/// Compound growth of `principal` over `periods` at `rate` per period.
+#[stable]
+pub fn compound_growth(principal: f64, rate: f64, periods: i64) -> f64 {
+    var value = principal;
+    var i: i64 = 0;
+    while i < periods {
+        value = value * (1.0 + rate);
+        i = i + 1;
+    }
+    return value;
+}
+// Pure 2D distance helpers (`manhattan_i64`, `chebyshev_i64`, `euclidean_f64`).
+
+fn geometry_abs_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -x;
+    }
+    return x;
+}
+
+/// Manhattan distance between two integer points.
+#[stable]
+pub fn manhattan_i64(x1: i64, y1: i64, x2: i64, y2: i64) -> i64 {
+    return geometry_abs_i64(x2 - x1) + geometry_abs_i64(y2 - y1);
+}
+
+/// Chebyshev distance between two integer points.
+#[stable]
+pub fn chebyshev_i64(x1: i64, y1: i64, x2: i64, y2: i64) -> i64 {
+    let dx = geometry_abs_i64(x2 - x1);
+    let dy = geometry_abs_i64(y2 - y1);
+    if dx > dy {
+        return dx;
+    }
+    return dy;
+}
+
+/// Euclidean distance between two integer points.
+#[stable]
+pub fn euclidean_f64(x1: i64, y1: i64, x2: i64, y2: i64) -> f64 {
+    let dx = x2 - x1;
+    let dy = y2 - y1;
+    return sqrt(to_f64(dx * dx + dy * dy));
+}
+// Pure exact integer square root (`isqrt_i64`) via binary search.
+
+/// Return `floor(sqrt(n))` for `n >= 0`, or `0` for `n <= 0`.
+#[stable]
+pub fn isqrt_i64(n: i64) -> i64 {
+    if n <= 0 { return 0; }
+    var lo: i64 = 1;
+    var hi: i64 = n;
+    if hi > 3037000499 { hi = 3037000499; }
+    var ans: i64 = 1;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        if mid <= n / mid {
+            ans = mid;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return ans;
+}
+// Pure integer sign and rational linear-interpolation helpers.
+
+/// Return `-1` if `x < 0`, `0` if `x == 0`, `1` if `x > 0`.
+#[stable]
+pub fn sign_i64(x: i64) -> i64 {
+    if x < 0 { return -1; }
+    if x > 0 { return 1; }
+    return 0;
+}
+
+/// Rational integer linear interpolation: `a + ((b - a) * num) / den`.
+/// Returns `a` when `den == 0`.
+#[stable]
+pub fn lerp_i64(a: i64, b: i64, num: i64, den: i64) -> i64 {
+    if den == 0 { return a; }
+    return a + ((b - a) * num) / den;
+}
+// Pure integer logarithms (`ilog2_i64`, `ilog10_i64`).
+
+/// Floor of log base 2 of `x`, or `-1` when `x <= 0`.
+#[stable]
+pub fn ilog2_i64(x: i64) -> i64 {
+    if x <= 0 {
+        return -1;
+    }
+    var value = x;
+    var result: i64 = 0;
+    while value > 1 {
+        value = value / 2;
+        result = result + 1;
+    }
+    return result;
+}
+
+/// Floor of log base 10 of `x`, or `-1` when `x <= 0`.
+#[stable]
+pub fn ilog10_i64(x: i64) -> i64 {
+    if x <= 0 {
+        return -1;
+    }
+    var value = x;
+    var result: i64 = 0;
+    while value >= 10 {
+        value = value / 10;
+        result = result + 1;
+    }
+    return result;
+}
+// Pure median-of-three and closed-range check helpers (`median3_i64`, `in_range_i64`).
+
+/// Return the median of `a`, `b`, and `c`.
+#[stable]
+pub fn median3_i64(a: i64, b: i64, c: i64) -> i64 {
+    if (a <= b && b <= c) || (c <= b && b <= a) { return b; }
+    if (b <= a && a <= c) || (c <= a && a <= b) { return a; }
+    return c;
+}
+
+/// Return `true` if `lo <= x <= hi`.
+#[stable]
+pub fn in_range_i64(x: i64, lo: i64, hi: i64) -> bool {
+    return x >= lo && x <= hi;
+}
+// Pure floor division and floor modulo for signed `i64` values.
+
+/// Remainder with the divisor's sign (`mod_floor_i64(-7, 3) == 2`).
+#[stable]
+pub fn mod_floor_i64(x: i64, m: i64) -> i64 {
+    var r = x % m;
+    if (r < 0 && m > 0) || (r > 0 && m < 0) {
+        r = r + m;
+    }
+    return r;
+}
+
+/// Quotient rounded toward negative infinity (`div_floor_i64(-7, 3) == -3`).
+#[stable]
+pub fn div_floor_i64(x: i64, m: i64) -> i64 {
+    return (x - mod_floor_i64(x, m)) / m;
+}
+// Pure integer number-theory helpers (`is_perfect_square_i64`, `next_power_of_two_i64`, `triangular_i64`).
+
+
+/// Whether non-negative `x` is a perfect square.
+#[stable]
+pub fn is_perfect_square_i64(x: i64) -> bool {
+    if x < 0 {
+        return false;
+    }
+    let root = isqrt_i64(x);
+    return root * root == x;
+}
+
+/// Smallest power of two not less than `x` (`1` for `x <= 1`).
+#[stable]
+pub fn next_power_of_two_i64(x: i64) -> i64 {
+    if x <= 1 {
+        return 1;
+    }
+    var power: i64 = 1;
+    while power < x {
+        power = power * 2;
+    }
+    return power;
+}
+
+/// Triangular number `n * (n + 1) / 2` (`0` for `n <= 0`).
+#[stable]
+pub fn triangular_i64(n: i64) -> i64 {
+    if n <= 0 {
+        return 0;
+    }
+    return n * (n + 1) / 2;
+}
+// Pure deterministic integer primality test (`is_prime_i64`).
+
+
+/// Return `true` if `n` is a prime number (`n >= 2`).
+#[stable]
+pub fn is_prime_i64(n: i64) -> bool {
+    if n < 2 { return false; }
+    if n == 2 || n == 3 { return true; }
+    if n % 2 == 0 || n % 3 == 0 { return false; }
+    let limit = isqrt_i64(n);
+    var d: i64 = 5;
+    while d <= limit {
+        if n % d == 0 || n % (d + 2) == 0 { return false; }
+        d = d + 6;
+    }
+    return true;
+}
+// Pure integer percentage and rational scaling helpers (`percent_of`, `ratio_scale`).
+
+/// Return integer percentage `(part * 100) / total`, or `0` when `total <= 0`.
+#[stable]
+pub fn percent_of(part: i64, total: i64) -> i64 {
+    if total <= 0 { return 0; }
+    return (part * 100) / total;
+}
+
+/// Scale `val` by `num / den`, returning `0` when `den == 0`.
+#[stable]
+pub fn ratio_scale(val: i64, num: i64, den: i64) -> i64 {
+    if den == 0 { return 0; }
+    return (val * num) / den;
+}
+// Pure rounding to multiples (`floor_to_multiple_i64`, `ceil_to_multiple_i64`, `round_to_multiple_i64`).
+
+/// Largest multiple of `step` not greater than `value`; `step <= 0` returns `value`.
+#[stable]
+pub fn floor_to_multiple_i64(value: i64, step: i64) -> i64 {
+    if step <= 0 {
+        return value;
+    }
+    let r = value % step;
+    if r < 0 {
+        return value - r - step;
+    }
+    return value - r;
+}
+
+/// Smallest multiple of `step` not less than `value`; `step <= 0` returns `value`.
+#[stable]
+pub fn ceil_to_multiple_i64(value: i64, step: i64) -> i64 {
+    if step <= 0 {
+        return value;
+    }
+    let r = value % step;
+    if r > 0 {
+        return value - r + step;
+    }
+    return value - r;
+}
+
+/// Nearest multiple of `step`, preferring the upper multiple on a tie.
+#[stable]
+pub fn round_to_multiple_i64(value: i64, step: i64) -> i64 {
+    if step <= 0 {
+        return value;
+    }
+    let lower = floor_to_multiple_i64(value, step);
+    let upper = ceil_to_multiple_i64(value, step);
+    if value - lower < upper - value {
+        return lower;
+    }
+    return upper;
+}
+// Pure iterative integer sequence helpers (`fib_i64`, `factorial_i64`).
+
+/// Return the `n`-th Fibonacci number (`fib_i64(0) == 0`, `fib_i64(1) == 1`).
+#[stable]
+pub fn fib_i64(n: i64) -> i64 {
+    if n <= 0 { return 0; }
+    if n == 1 { return 1; }
+    var a: i64 = 0;
+    var b: i64 = 1;
+    var i: i64 = 2;
+    while i <= n {
+        let next = a + b;
+        a = b;
+        b = next;
+        i = i + 1;
+    }
+    return b;
+}
+
+/// Return `n!` for `0 <= n <= 20` (`1` for `n <= 1`).
+#[stable]
+pub fn factorial_i64(n: i64) -> i64 {
+    if n <= 1 { return 1; }
+    var acc: i64 = 1;
+    var i: i64 = 2;
+    while i <= n {
+        acc = acc * i;
+        i = i + 1;
+    }
+    return acc;
+}
+// Everyday integer arithmetic helpers (`abs`, `clamp`, `gcd`, `lcm`, `pow`).
+
+/// Absolute value of `x`.
+#[stable]
+pub fn abs_i64(x: i64) -> i64 {
+    if x < 0 { return -x; }
+    return x;
+}
+
+/// Clamp `x` into `[lo, hi]`.
+#[stable]
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo { return lo; }
+    if x > hi { return hi; }
+    return x;
+}
+
+/// Greatest common divisor (non-negative).
+#[stable]
+pub fn gcd_i64(a: i64, b: i64) -> i64 {
+    var x = abs_i64(a);
+    var y = abs_i64(b);
+    while y != 0 {
+        let r = x % y;
+        x = y;
+        y = r;
+    }
+    return x;
+}
+
+/// Least common multiple (returns `0` if either operand is `0`).
+#[stable]
+pub fn lcm_i64(a: i64, b: i64) -> i64 {
+    if a == 0 || b == 0 { return 0; }
+    let g = gcd_i64(a, b);
+    return abs_i64((a / g) * b);
+}
+
+/// Non-negative integer exponentiation (`base^power`, `power >= 0`).
+#[stable]
+pub fn pow_i64(base: i64, power: i64) -> i64 {
+    if power <= 0 { return 1; }
+    var result: i64 = 1;
+    var b = base;
+    var e = power;
+    while e > 0 {
+        if e % 2 == 1 {
+            result = result * b;
+        }
+        e = e / 2;
+        if e > 0 {
+            b = b * b;
+        }
+    }
+    return result;
+}

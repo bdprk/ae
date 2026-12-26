@@ -1,4 +1,4 @@
-use "../std/std/math_lerp.ae";
+use "../std/std/math.ae";
 
 fn main() {
     assert(sign_i64(-42) == -1);
