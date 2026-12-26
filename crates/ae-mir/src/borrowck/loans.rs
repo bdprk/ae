@@ -42,6 +42,31 @@ pub(super) fn collect_loans(body: &Body, cfg: &Cfg) -> LoanTable {
                 });
                 by_location.insert(loc, id);
             }
+            // A direct binding of a non-Copy enum payload is a loan of the
+            // binding itself: the matched enum retains ownership of the
+            // payload, so the arm may read the binding but never move it
+            // out while the subject lives. Scalar and Copy-enum payloads
+            // copy and stay movable; string/vector/struct payloads become
+            // view types loaned elsewhere.
+            if let StatementKind::Assign(dest, Rvalue::Use(Operand::Copy(src))) = &stmt.kind
+                && src
+                    .projection
+                    .iter()
+                    .any(|elem| matches!(elem, ProjectionElem::Downcast(_)))
+                && let Some(decl) = body.local_decl(dest.local)
+                && let TyKind::Enum(_, enum_id) = decl.ty
+                && !body.meta.copy_enums.contains(&enum_id)
+            {
+                let id = loans.len();
+                let loc = Location::new(bb_id, stmt_idx);
+                loans.push(Loan {
+                    id,
+                    kind: crate::ir::BorrowKind::Shared,
+                    place: dest.clone(),
+                    issued_at: loc,
+                });
+                by_location.insert(loc, id);
+            }
         }
         if let Some(term) = &bb.terminator
             && let TerminatorKind::Call {
@@ -220,6 +245,9 @@ fn rvalue_loans(
             }
         }
         Rvalue::Use(op) | Rvalue::Cast(_, op, _) => {
+            if let Some(&id) = loans.by_location.get(&loc) {
+                out.insert(id);
+            }
             if let Operand::Copy(p) | Operand::Move(p) = op
                 && !p.projection.contains(&ProjectionElem::Deref)
                 && let Some(src_loans) = state.get(p.local.index())

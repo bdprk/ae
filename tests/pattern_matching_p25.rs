@@ -303,7 +303,10 @@ fn main() {
 }
 "#;
     let err = check_rejects("nested-assign-subject", assign_subject);
-    assert!(err.contains("while it is borrowed"), "got: {err}");
+    assert!(
+        err.contains("while a view binding of it may still be read"),
+        "got: {err}"
+    );
 
     // Cannot move a directly-bound non-Copy enum payload into a call.
     let move_inner_call = r#"
