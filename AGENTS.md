@@ -39,7 +39,7 @@ rereading status documents that drift.
 | Rule | Command |
 |---|---|
 | crate DAG, file budgets, `thread_local!`/`static mut` | `python scripts/arch_lint.py --check` |
-| standard-library layering | `python scripts/std_layering.py` |
+| standard-library layering + module registry freeze gate | `python scripts/std_layering.py` |
 | Markdown links and renamed/archived docs | `python scripts/docs_lint.py --check` |
 | commit subject `<type>(<scope>): <summary>` | `python scripts/check_commits.py --range origin/main..HEAD` |
 | CLI behavior (new/run/test/build/fmt/check/cache) | `python scripts/verify_cli_features.py --ae <binary>` |

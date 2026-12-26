@@ -184,6 +184,12 @@ satisfy this pre-merge checklist:
     and `ae-mir` with no hidden allocations or implicit control flow.
 - **Standard Library:**
   - Placed in the correct layer (`std/core`, `std/alloc`, `std/std`, `std/net`).
+  - Registered in `spec/std-module-registry.json`: every `std/**/*.ae` module
+    carries its layer, stability status (`frozen`/`stable`/`deprecated`), and a
+    frozen line baseline. Unregistered micro-files, stale entries, and growth
+    of `frozen` modules fail `scripts/std_layering.py`; sync with
+    `--write-registry` (statuses and baselines survive re-syncs; `--tighten`
+    re-baselines after a deliberate shrink).
   - Allocating APIs take an explicit allocator (or `SystemAllocator` by name).
   - Stability status (`stable`, `unstable`, or `internal`) is recorded in
     `docs/stabilization/std-api-review.md`.
