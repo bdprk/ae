@@ -154,7 +154,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         println!("{USAGE}");
         return Ok(0);
     }
-    const COMMANDS: [&str; 36] = [
+    const COMMANDS: [&str; 37] = [
         "check",
         "emit-c",
         "emit-pure-c",
@@ -185,6 +185,7 @@ pub(crate) fn run(args: Vec<OsString>) -> Result<u8, Failure> {
         "version",
         "doc",
         "explain",
+        "spec",
         "add",
         "remove",
         "lsp",
