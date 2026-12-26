@@ -1,0 +1,2351 @@
+// std/std/term.ae
+// Term helpers consolidated from the term_* micro-files (plan 5.1).
+
+use "../core/utf8.ae";
+use "./base64.ae";
+use "../core/unicode_width.ae";
+use "./fs_atomic.ae";
+use "./jsonl.ae";
+use "../core/json_value.ae";
+use "./pad_display.ae";
+
+pub struct TuiEditor {
+    lines: Vec[string],
+    row: i64,
+    col: i64,
+}
+pub struct KeyEvent {
+    key: string,
+    text: string,
+    kind: string,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    super_key: bool,
+    hyper: bool,
+    meta: bool,
+    capslock: bool,
+    numlock: bool,
+    button: i64,
+    x: i64,
+    y: i64,
+}
+pub struct KeyStream {
+    pasting: bool,
+    paste_text: string,
+    paste_overflow: bool,
+    paste_tail: string,
+    pending: string,
+}
+pub struct TermResizeWatch {
+    cols: i64,
+    rows: i64,
+    generation: i64,
+}
+pub struct Frame {
+    rows: Vec[string],
+    drawn: Vec[string],
+}
+pub struct RawGuard {
+    active: bool,
+}
+pub struct TermRecordEntry {
+    seq: i64,
+    kind: string,
+    data: string,
+    cols: i64,
+    rows: i64,
+}
+pub struct TermRecording {
+    entries: Vec[TermRecordEntry],
+    next_seq: i64,
+}
+pub struct TermScreen {
+    width: i64,
+    height: i64,
+    front: Vec[string],
+    back: Vec[string],
+    front_style: Vec[string],
+    back_style: Vec[string],
+}
+pub struct PopupSelect {
+    title: string,
+    items: Vec[string],
+    selected: i64,
+    open: bool,
+}
+pub struct Table {
+    headers: Vec[string],
+    cells: Vec[string],
+    columns: i64,
+}
+
+// Pure ANSI terminal styling and cursor control helpers. The functions emit
+// the escape sequences; the caller decides when to write them.
+
+
+fn ansi_escape() -> string {
+    return to_string(27 as u32 as char);
+}
+
+/// Build an SGR styling prefix from semicolon-separated parameters, for
+/// example `"1;31"` or `"38;2;10;20;30"`. The returned sequence does not
+/// reset styling; callers pair it with `ansi_reset`.
+#[stable]
+pub fn ansi_sgr(params: &string) -> string {
+    return ansi_escape() + "[" + to_string(params) + "m";
+}
+
+/// OSC 52: ask the terminal to put `text` on the system clipboard. The
+/// payload is base64, and terminals that do not support OSC 52 ignore the
+/// sequence; no platform clipboard API is involved.
+#[stable]
+pub fn ansi_osc52_copy(text: &string) -> string {
+    return ansi_escape() + "]52;c;" + base64_encode(text) + to_string(7 as u32 as char);
+}
+
+/// Foreground color escape for 24-bit RGB values.
+#[stable]
+pub fn ansi_fg_rgb(r: i64, g: i64, b: i64) -> string {
+    return ansi_escape() + "[38;2;" + to_string(r) + ";" + to_string(g) + ";" + to_string(b) + "m";
+}
+
+/// Wrap `text` in bold styling and reset afterwards.
+#[stable]
+pub fn ansi_bold(text: &string) -> string {
+    return ansi_escape() + "[1m" + to_string(text) + ansi_reset();
+}
+
+/// Reset all ANSI styling.
+#[stable]
+pub fn ansi_reset() -> string {
+    return ansi_escape() + "[0m";
+}
+
+/// Background color escape for 24-bit RGB values.
+#[stable]
+pub fn ansi_bg_rgb(r: i64, g: i64, b: i64) -> string {
+    return ansi_escape() + "[48;2;" + to_string(r) + ";" + to_string(g) + ";" + to_string(b) + "m";
+}
+
+/// Move the cursor to a 1-based row and column.
+#[stable]
+pub fn ansi_move_to(row: i64, column: i64) -> string {
+    return ansi_escape() + "[" + to_string(row) + ";" + to_string(column) + "H";
+}
+
+/// Move the cursor up `n` rows.
+#[stable]
+pub fn ansi_up(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "A";
+}
+
+/// Move the cursor down `n` rows.
+#[stable]
+pub fn ansi_down(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "B";
+}
+
+/// Move the cursor right `n` columns.
+#[stable]
+pub fn ansi_right(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "C";
+}
+
+/// Move the cursor left `n` columns.
+#[stable]
+pub fn ansi_left(n: i64) -> string {
+    return ansi_escape() + "[" + to_string(n) + "D";
+}
+
+/// Clear the whole screen without moving the cursor home.
+#[stable]
+pub fn ansi_clear_screen() -> string {
+    return ansi_escape() + "[2J";
+}
+
+/// Clear the cursor's line.
+#[stable]
+pub fn ansi_clear_line() -> string {
+    return ansi_escape() + "[2K";
+}
+
+/// Hide the cursor.
+#[stable]
+pub fn ansi_hide_cursor() -> string {
+    return ansi_escape() + "[?25l";
+}
+
+/// Show the cursor.
+#[stable]
+pub fn ansi_show_cursor() -> string {
+    return ansi_escape() + "[?25h";
+}
+
+/// Enter the alternate screen buffer, leaving the scrollback intact.
+#[stable]
+pub fn ansi_alt_screen_enter() -> string {
+    return ansi_escape() + "[?1049h";
+}
+
+/// Leave the alternate screen buffer.
+#[stable]
+pub fn ansi_alt_screen_exit() -> string {
+    return ansi_escape() + "[?1049l";
+}
+
+/// Save the cursor position.
+#[stable]
+pub fn ansi_save_cursor() -> string {
+    return ansi_escape() + "7";
+}
+
+/// Restore the cursor position.
+#[stable]
+pub fn ansi_restore_cursor() -> string {
+    return ansi_escape() + "8";
+}
+
+/// Remove ANSI escape sequences from `s`: CSI (`ESC [ ... final`), OSC, DCS,
+/// SOS, PM and APC strings (terminated by BEL or ST), and two-byte escapes.
+#[stable]
+pub fn strip_ansi(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < len(raw) {
+        if raw[i] == 27 {
+            if i + 1 >= len(raw) { i = i + 1; continue; }
+            let kind = raw[i + 1];
+            if kind == 91 {
+                // CSI: parameter and intermediate bytes, then a final byte.
+                i = i + 2;
+                while i < len(raw) {
+                    let b = raw[i];
+                    i = i + 1;
+                    if b >= 64 && b <= 126 { break; }
+                }
+                continue;
+            }
+            if kind == 93 || kind == 80 || kind == 88 || kind == 94 || kind == 95 {
+                // OSC/DCS/SOS/PM/APC: run to BEL or ST.
+                i = i + 2;
+                while i < len(raw) {
+                    if raw[i] == 7 { i = i + 1; break; }
+                    if raw[i] == 27 && i + 1 < len(raw) && raw[i + 1] == 92 {
+                        i = i + 2;
+                        break;
+                    }
+                    i = i + 1;
+                }
+                continue;
+            }
+            i = i + 2;
+            continue;
+        }
+        let end = utf8_next_boundary(&raw, i);
+        out += to_string(slice(s, i, end));
+        i = end;
+    }
+    return out;
+}
+// Color capability detection from the environment.
+//
+// NO_COLOR (any value, including empty) disables color; TERM=dumb disables
+// it too. COLORTERM=truecolor|24bit and TERM containing truecolor/24bit ask
+// for 24-bit color, TERM containing 256 for the 256-color palette, and
+// anything else gets the basic 16 colors. The check reads the environment on
+// every call, so a caller can re-evaluate after changing it.
+
+/// Whether color output is wanted at all.
+#[stable]
+pub fn color_enabled() -> bool {
+    match env("NO_COLOR") {
+        ReadResult::Ok(_) => { return false; }
+        ReadResult::Err(_) => {}
+    }
+    match env("TERM") {
+        ReadResult::Ok(term) => {
+            if term == "dumb" { return false; }
+        }
+        ReadResult::Err(_) => {}
+    }
+    return true;
+}
+
+/// Color depth: 0 disabled, 1 basic, 2 256-color, 3 24-bit.
+#[stable]
+pub fn color_level() -> i64 {
+    if !color_enabled() { return 0; }
+    match env("COLORTERM") {
+        ReadResult::Ok(value) => {
+            if value == "truecolor" || value == "24bit" { return 3; }
+        }
+        ReadResult::Err(_) => {}
+    }
+    match env("TERM") {
+        ReadResult::Ok(term) => {
+            if contains(term, "truecolor") || contains(term, "24bit") { return 3; }
+            if contains(term, "256") { return 2; }
+        }
+        ReadResult::Err(_) => {}
+    }
+    return 1;
+}
+// Multi-line editor state for terminal UIs. Cursor positions use grapheme
+// clusters so CJK, combining marks and emoji edit as one visible cell.
+
+
+
+fn editor_normalize(text: &string) -> string {
+    let lf = replace(text, "\r\n", "\n");
+    return replace(lf, "\r", "\n");
+}
+
+fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b { return a; }
+    return b;
+}
+
+fn editor_line_copy(editor: &mut TuiEditor, row: i64) -> string {
+    return "" + editor.lines[row];
+}
+
+fn editor_insert_row(editor: &mut TuiEditor, at: i64, value: &string) -> () {
+    var rows: Vec[string] = Vec[];
+    var i = 0;
+    while i < len(editor.lines) {
+        if i == at { push(rows, slice(value, 0, len(value))); }
+        push(rows, editor_line_copy(editor, i));
+        i = i + 1;
+    }
+    if at >= len(editor.lines) { push(rows, slice(value, 0, len(value))); }
+    editor.lines = rows;
+}
+
+fn editor_remove_row(editor: &mut TuiEditor, at: i64) -> () {
+    var rows: Vec[string] = Vec[];
+    var i = 0;
+    while i < len(editor.lines) {
+        if i != at { push(rows, editor_line_copy(editor, i)); }
+        i = i + 1;
+    }
+    editor.lines = rows;
+}
+
+fn editor_clamp(editor: &mut TuiEditor) -> () {
+    if len(editor.lines) == 0 {
+        push(editor.lines, "");
+    }
+    if editor.row < 0 { editor.row = 0; }
+    if editor.row >= len(editor.lines) { editor.row = len(editor.lines) - 1; }
+    let line = editor_line_copy(editor, editor.row);
+    let count = unicode_grapheme_count(line);
+    if editor.col < 0 { editor.col = 0; }
+    if editor.col > count { editor.col = count; }
+}
+
+/// Create an editor with the cursor at the start of the supplied text.
+#[stable]
+pub fn term_editor_new(initial: &string) -> TuiEditor {
+    let normalized = editor_normalize(initial);
+    let rows = split(normalized, "\n");
+    return TuiEditor {
+        lines: rows,
+        row: 0,
+        col: 0,
+    };
+}
+
+/// Reconstruct the edited text, preserving hard line breaks.
+#[stable]
+pub fn term_editor_text(editor: &TuiEditor) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(editor.lines) {
+        if i > 0 { out += "\n"; }
+        out += editor.lines[i];
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Number of logical lines.
+#[stable]
+pub fn term_editor_row_count(editor: &TuiEditor) -> i64 { return len(editor.lines); }
+
+/// Current cursor row.
+#[stable]
+pub fn term_editor_cursor_row(editor: &TuiEditor) -> i64 { return editor.row; }
+
+/// Current cursor position as a grapheme index within its row.
+#[stable]
+pub fn term_editor_cursor_col(editor: &TuiEditor) -> i64 { return editor.col; }
+
+/// Current cursor position in terminal display columns.
+#[stable]
+pub fn term_editor_cursor_x(editor: &TuiEditor) -> i64 {
+    let offset = unicode_grapheme_offset(editor.lines[editor.row], editor.col);
+    return unicode_text_width(slice(editor.lines[editor.row], 0, offset));
+}
+
+/// Place the cursor at a bounded row and grapheme index.
+#[stable]
+pub fn term_editor_set_cursor(editor: &mut TuiEditor, row: i64, col: i64) -> () {
+    editor.row = row;
+    editor.col = col;
+    editor_clamp(editor);
+}
+
+/// Insert text at the cursor. Embedded line breaks split the current row.
+#[stable]
+pub fn term_editor_insert(editor: &mut TuiEditor, text: &string) -> () {
+    let normalized = editor_normalize(text);
+    let parts = split(normalized, "\n");
+    let current = editor_line_copy(editor, editor.row);
+    let at = unicode_grapheme_offset(current, editor.col);
+    if len(parts) == 1 {
+        let before = slice(current, 0, at);
+        let after = slice(current, at, len(current));
+        editor.lines[editor.row] = before + parts[0] + after;
+        editor.col = editor.col + unicode_grapheme_count(parts[0]);
+        return;
+    }
+    let before = slice(current, 0, at);
+    editor.lines[editor.row] = before + parts[0];
+    var i = 1;
+    while i < len(parts) {
+        if i + 1 == len(parts) {
+            let tail = slice(current, at, len(current));
+            let row_text = parts[i] + tail;
+            editor_insert_row(editor, editor.row + i, row_text);
+        } else {
+            editor_insert_row(editor, editor.row + i, parts[i]);
+        }
+        i = i + 1;
+    }
+    editor.row = editor.row + len(parts) - 1;
+    editor.col = unicode_grapheme_count(parts[len(parts) - 1]);
+}
+
+/// Insert a single line break as text.
+#[stable]
+pub fn term_editor_newline(editor: &mut TuiEditor) -> () {
+    term_editor_insert(editor, "\n");
+}
+
+/// Delete the grapheme before the cursor, joining rows at column zero.
+#[stable]
+pub fn term_editor_backspace(editor: &mut TuiEditor) -> () {
+    if editor.col > 0 {
+        let line = editor_line_copy(editor, editor.row);
+        let end = unicode_grapheme_offset(line, editor.col);
+        let start = unicode_grapheme_offset(line, editor.col - 1);
+        editor.lines[editor.row] = slice(line, 0, start) + slice(line, end, len(line));
+        editor.col = editor.col - 1;
+        return;
+    }
+    if editor.row == 0 { return; }
+    let previous = editor_line_copy(editor, editor.row - 1);
+    let current = editor_line_copy(editor, editor.row);
+    let previous_count = unicode_grapheme_count(previous);
+    editor.lines[editor.row - 1] = previous + current;
+    editor_remove_row(editor, editor.row);
+    editor.row = editor.row - 1;
+    editor.col = previous_count;
+}
+
+/// Delete the grapheme at the cursor, joining rows at end of line.
+#[stable]
+pub fn term_editor_delete(editor: &mut TuiEditor) -> () {
+    let row_index = editor.row;
+    let line = editor_line_copy(editor, row_index);
+    let count = unicode_grapheme_count(line);
+    if editor.col < count {
+        let start = unicode_grapheme_offset(line, editor.col);
+        let end = unicode_grapheme_offset(line, editor.col + 1);
+        let updated = slice(line, 0, start) + slice(line, end, len(line));
+        editor.lines[row_index] = updated;
+        return;
+    }
+    if editor.row + 1 >= len(editor.lines) { return; }
+    let current = editor_line_copy(editor, editor.row);
+    let next = editor_line_copy(editor, editor.row + 1);
+    editor.lines[editor.row] = current + next;
+    editor_remove_row(editor, editor.row + 1);
+}
+
+/// Move the cursor left, wrapping to the previous row at column zero.
+#[stable]
+pub fn term_editor_left(editor: &mut TuiEditor) -> () {
+    if editor.col > 0 {
+        editor.col = editor.col - 1;
+    } else if editor.row > 0 {
+        editor.row = editor.row - 1;
+        let line = editor_line_copy(editor, editor.row);
+        editor.col = unicode_grapheme_count(line);
+    }
+}
+
+/// Move the cursor right, wrapping to the next row at end of line.
+#[stable]
+pub fn term_editor_right(editor: &mut TuiEditor) -> () {
+    let line = editor_line_copy(editor, editor.row);
+    let count = unicode_grapheme_count(line);
+    if editor.col < count {
+        editor.col = editor.col + 1;
+    } else if editor.row + 1 < len(editor.lines) {
+        editor.row = editor.row + 1;
+        editor.col = 0;
+    }
+}
+
+/// Move the cursor one row up, clamping the column to the target row.
+#[stable]
+pub fn term_editor_up(editor: &mut TuiEditor) -> () {
+    if editor.row == 0 { return; }
+    editor.row = editor.row - 1;
+    let line = editor_line_copy(editor, editor.row);
+    editor.col = min_i64(editor.col, unicode_grapheme_count(line));
+}
+
+/// Move the cursor one row down, clamping the column to the target row.
+#[stable]
+pub fn term_editor_down(editor: &mut TuiEditor) -> () {
+    if editor.row + 1 >= len(editor.lines) { return; }
+    editor.row = editor.row + 1;
+    let line = editor_line_copy(editor, editor.row);
+    editor.col = min_i64(editor.col, unicode_grapheme_count(line));
+}
+
+/// Move the cursor to the start of its row.
+#[stable]
+pub fn term_editor_home(editor: &mut TuiEditor) -> () { editor.col = 0; }
+
+/// Move the cursor to the end of its row.
+#[stable]
+pub fn term_editor_end(editor: &mut TuiEditor) -> () {
+    let line = editor_line_copy(editor, editor.row);
+    editor.col = unicode_grapheme_count(line);
+}
+
+/// Apply a normalized `KeyEvent` and return `insert`, `newline`, `left`,
+/// `right`, `up`, `down`, `home`, `end`, `backspace`, `delete`, `paste` or
+/// `none`.
+#[stable]
+pub fn term_editor_handle_key(editor: &mut TuiEditor, event: &KeyEvent) -> string {
+    let key = key_event_key(event);
+    if key == "left" { term_editor_left(editor); return "left"; }
+    if key == "right" { term_editor_right(editor); return "right"; }
+    if key == "up" { term_editor_up(editor); return "up"; }
+    if key == "down" { term_editor_down(editor); return "down"; }
+    if key == "home" { term_editor_home(editor); return "home"; }
+    if key == "end" { term_editor_end(editor); return "end"; }
+    if key == "backspace" { term_editor_backspace(editor); return "backspace"; }
+    if key == "delete" { term_editor_delete(editor); return "delete"; }
+    if key == "enter" { term_editor_newline(editor); return "newline"; }
+    let text = key_event_text(event);
+    if key == "paste" {
+        term_editor_insert(editor, text);
+        return "paste";
+    }
+    if len(text) > 0 && !key_event_ctrl(event) && !key_event_alt(event) {
+        term_editor_insert(editor, text);
+        return "insert";
+    }
+    return "none";
+}
+
+/// First visible row for a viewport of `height` rows.
+#[stable]
+pub fn term_editor_viewport_start(editor: &TuiEditor, height: i64) -> i64 {
+    if height <= 0 || editor.row < height { return 0; }
+    return editor.row - height + 1;
+}
+
+/// Render a plain viewport of at most `height` rows and `width` columns.
+#[stable]
+pub fn term_editor_render_plain(editor: &TuiEditor, width: i64, height: i64) -> string {
+    if width <= 0 || height <= 0 { return ""; }
+    let start = term_editor_viewport_start(editor, height);
+    var out = "";
+    var visible = 0;
+    while start + visible < len(editor.lines) && visible < height {
+        if visible > 0 { out += "\n"; }
+        out += unicode_truncate_cols(editor.lines[start + visible], width);
+        visible = visible + 1;
+    }
+    return out;
+}
+
+fn cursor_row_ansi(line: &string, cursor_col: i64, width: i64) -> string {
+    let visible = unicode_truncate_cols(line, width);
+    let count = unicode_grapheme_count(visible);
+    var target = cursor_col;
+    if target > count { target = count; }
+    if target == count && unicode_text_width(visible) >= width && count > 0 {
+        target = count - 1;
+    }
+    let before = unicode_grapheme_slice(visible, 0, target);
+    let tail = unicode_grapheme_slice(visible, target, count);
+    var cursor = " ";
+    var rest = "";
+    if len(tail) > 0 {
+        cursor = unicode_grapheme_slice(tail, 0, 1);
+        let tail_count = unicode_grapheme_count(tail);
+        rest = unicode_grapheme_slice(tail, 1, tail_count);
+    }
+    return before + ansi_sgr("7") + cursor + ansi_reset() + rest;
+}
+
+/// Render a viewport with the cursor cluster highlighted by reverse video.
+#[stable]
+pub fn term_editor_render_ansi(editor: &TuiEditor, width: i64, height: i64) -> string {
+    if width <= 0 || height <= 0 { return ""; }
+    let start = term_editor_viewport_start(editor, height);
+    var out = "";
+    var visible = 0;
+    while start + visible < len(editor.lines) && visible < height {
+        if visible > 0 { out += "\n"; }
+        let row_index = start + visible;
+        if row_index == editor.row {
+            out += cursor_row_ansi(editor.lines[row_index], editor.col, width);
+        } else {
+            out += unicode_truncate_cols(editor.lines[row_index], width);
+        }
+        visible = visible + 1;
+    }
+    return out;
+}
+// Structured terminal events built from raw key reads.
+//
+// `term_key_event` normalizes CSI/SS3 sequences, control bytes and Alt
+// prefixes into one shape with stable key names and modifier flags.
+// `KeyStream` tracks incomplete escapes, UTF-8 sequences and bracketed-paste
+// state across reads, and
+// `TermResizeWatch` reports dimension changes without requiring the caller to
+// remember the previous size.
+
+
+
+
+
+fn key_event(key: &string, text: &string, kind: &string, ctrl: bool, alt: bool, shift: bool) -> KeyEvent {
+    return KeyEvent {
+        key: slice(key, 0, len(key)),
+        text: slice(text, 0, len(text)),
+        kind: slice(kind, 0, len(kind)),
+        ctrl: ctrl,
+        alt: alt,
+        shift: shift,
+        super_key: false,
+        hyper: false,
+        meta: false,
+        capslock: false,
+        numlock: false,
+        button: 0,
+        x: 0,
+        y: 0,
+    };
+}
+
+fn copy_key_event(event: &KeyEvent) -> KeyEvent {
+    return KeyEvent {
+        key: slice(event.key, 0, len(event.key)),
+        text: slice(event.text, 0, len(event.text)),
+        kind: slice(event.kind, 0, len(event.kind)),
+        ctrl: event.ctrl,
+        alt: event.alt,
+        shift: event.shift,
+        super_key: event.super_key,
+        hyper: event.hyper,
+        meta: event.meta,
+        capslock: event.capslock,
+        numlock: event.numlock,
+        button: event.button,
+        x: event.x,
+        y: event.y,
+    };
+}
+
+fn modifier_flags(encoded: i64, event: &mut KeyEvent) -> () {
+    var bits = encoded - 1;
+    if bits < 0 { bits = 0; }
+    event.shift = bits % 2 == 1;
+    event.alt = (bits / 2) % 2 == 1;
+    event.ctrl = (bits / 4) % 2 == 1;
+    event.super_key = (bits / 8) % 2 == 1;
+    event.hyper = (bits / 16) % 2 == 1;
+    event.meta = (bits / 32) % 2 == 1;
+    event.capslock = (bits / 64) % 2 == 1;
+    event.numlock = (bits / 128) % 2 == 1;
+}
+
+fn control_key_event(code: i64, alt: bool) -> KeyEvent {
+    if code == 13 || code == 10 { return key_event("enter", "", "press", false, alt, false); }
+    if code == 9 { return key_event("tab", "", "press", false, alt, false); }
+    if code == 127 || code == 8 { return key_event("backspace", "", "press", false, alt, false); }
+    if code == 0 { return key_event("space", " ", "press", true, alt, false); }
+    if code == 28 { return key_event("\\", "", "press", true, alt, false); }
+    if code == 29 { return key_event("]", "", "press", true, alt, false); }
+    if code == 30 { return key_event("^", "", "press", true, alt, false); }
+    if code == 31 { return key_event("_", "", "press", true, alt, false); }
+    if code > 0 && code < 27 {
+        let letter = to_string((96 + code) as u32 as char);
+        return key_event(letter, "", "press", true, alt, false);
+    }
+    return key_event("ctrl-" + to_string(code), "", "press", true, alt, false);
+}
+
+fn csi_tilde_key(number: i64) -> string {
+    if number == 1 || number == 7 { return "home"; }
+    if number == 4 || number == 8 { return "end"; }
+    if number == 2 { return "insert"; }
+    if number == 3 { return "delete"; }
+    if number == 5 { return "page-up"; }
+    if number == 6 { return "page-down"; }
+    if number == 11 { return "f1"; }
+    if number == 12 { return "f2"; }
+    if number == 13 { return "f3"; }
+    if number == 14 { return "f4"; }
+    if number == 15 { return "f5"; }
+    if number == 17 { return "f6"; }
+    if number == 18 { return "f7"; }
+    if number == 19 { return "f8"; }
+    if number == 20 { return "f9"; }
+    if number == 21 { return "f10"; }
+    if number == 23 { return "f11"; }
+    if number == 24 { return "f12"; }
+    if number == 25 { return "f13"; }
+    if number == 26 { return "f14"; }
+    if number == 28 { return "f15"; }
+    if number == 29 { return "f16"; }
+    if number == 31 { return "f17"; }
+    if number == 32 { return "f18"; }
+    if number == 33 { return "f19"; }
+    if number == 34 { return "f20"; }
+    if number == 42 { return "f21"; }
+    if number == 43 { return "f22"; }
+    if number == 44 { return "f23"; }
+    if number == 45 { return "f24"; }
+    return "";
+}
+
+fn csi_key(final: &string, params: &string, event: &mut KeyEvent) -> bool {
+    let fields = split(params, ";");
+    var code = slice(params, 0, len(params));
+    if len(fields) > 0 { code = slice(fields[0], 0, len(fields[0])); }
+    var modifier = 1;
+    if len(fields) > 1 {
+        match parse_int(fields[1]) {
+            IntResult::Ok(value) => { modifier = value; }
+            IntResult::Err(_) => {}
+        }
+    }
+    modifier_flags(modifier, event);
+    if final == "A" { event.key = "up"; return true; }
+    if final == "B" { event.key = "down"; return true; }
+    if final == "C" { event.key = "right"; return true; }
+    if final == "D" { event.key = "left"; return true; }
+    if final == "H" { event.key = "home"; return true; }
+    if final == "F" { event.key = "end"; return true; }
+    if final == "P" { event.key = "f1"; return true; }
+    if final == "Q" { event.key = "f2"; return true; }
+    if final == "R" { event.key = "f3"; return true; }
+    if final == "S" { event.key = "f4"; return true; }
+    if final == "Z" {
+        event.key = "tab";
+        event.shift = true;
+        return true;
+    }
+    if final == "u" {
+        let flags = kitty_response_params(params);
+        if flags >= 0 {
+            event.key = "kitty-response";
+            event.text = to_string(flags);
+            event.kind = "response";
+            return true;
+        }
+        return kitty_key_event(params, event);
+    }
+    if final != "~" { return false; }
+    match parse_int(code) {
+        IntResult::Ok(number) => {
+            let key = csi_tilde_key(number);
+            if len(key) > 0 {
+                event.key = key;
+                return true;
+            }
+        }
+        IntResult::Err(_) => {}
+    }
+    return false;
+}
+
+fn mouse_flags(encoded: i64, released: bool, event: &mut KeyEvent) -> () {
+    event.kind = "mouse";
+    event.ctrl = (encoded % 32) / 16 == 1;
+    event.alt = (encoded % 16) / 8 == 1;
+    event.shift = (encoded % 8) / 4 == 1;
+    let wheel = (encoded / 64) % 2 == 1;
+    let motion = (encoded / 32) % 2 == 1;
+    let low = encoded % 4;
+    if wheel {
+        if low == 0 { event.key = "wheel-up"; }
+        else if low == 1 { event.key = "wheel-down"; }
+        else if low == 2 { event.key = "wheel-left"; }
+        else { event.key = "wheel-right"; }
+        event.button = low;
+        return;
+    }
+    var button = low;
+    if (encoded / 128) % 2 == 1 { button = 8 + low; }
+    event.button = button;
+    if released || low == 3 {
+        event.key = "mouse-release";
+    } else if motion {
+        event.key = "mouse-drag";
+    } else {
+        event.key = "mouse";
+    }
+}
+
+fn parse_sgr_mouse(params: &string, final: &string, event: &mut KeyEvent) -> bool {
+    let fields = split(params, ";");
+    if len(fields) < 3 { return false; }
+    match parse_int(fields[0]) {
+        IntResult::Ok(button) => {
+            match parse_int(fields[1]) {
+                IntResult::Ok(x) => {
+                    match parse_int(fields[2]) {
+                        IntResult::Ok(y) => {
+                            mouse_flags(button, final == "m", event);
+                            event.x = x;
+                            event.y = y;
+                            return true;
+                        }
+                        IntResult::Err(_) => { return false; }
+                    }
+                }
+                IntResult::Err(_) => { return false; }
+            }
+        }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+fn parse_x10_mouse(sequence: &string, event: &mut KeyEvent) -> bool {
+    let raw = bytes(sequence);
+    if len(raw) != 6 { return false; }
+    let encoded = raw[3] - 32;
+    if encoded < 0 { return false; }
+    mouse_flags(encoded, (encoded % 4) == 3, event);
+    event.x = raw[4] - 32;
+    event.y = raw[5] - 32;
+    return true;
+}
+
+fn sequence_final_at(buffer: &string, start: i64) -> i64 {
+    let raw = bytes(buffer);
+    var at = start;
+    while at < len(raw) {
+        let byte = raw[at];
+        if byte >= 64 && byte <= 126 { return at; }
+        if byte >= 32 && byte <= 63 {
+            at = at + 1;
+            continue;
+        }
+        return -2;
+    }
+    return -1;
+}
+
+fn complete_utf8_end(raw: &vec, start: i64, end: i64) -> i64 {
+    var at = start;
+    while at < end {
+        let width = utf8_sequence_length(raw[at]);
+        if width <= 1 {
+            at = at + 1;
+            continue;
+        }
+        if at + width > end { return at; }
+        at = at + width;
+    }
+    return end;
+}
+
+fn ss3_key(params: &string, final: &string, event: &mut KeyEvent) -> bool {
+    if contains(params, ";") {
+        return csi_key(final, params, event);
+    }
+    if len(params) == 1 {
+        match parse_int(params) {
+            IntResult::Ok(modifier) => {
+                if modifier >= 2 && modifier <= 8 {
+                    let known = csi_key(final, "", event);
+                    if known { modifier_flags(modifier, event); }
+                    return known;
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+    }
+    return csi_key(final, params, event);
+}
+
+fn kitty_codepoint_text(code: i64) -> string {
+    if code <= 0 || code > 1114111 { return ""; }
+    return to_string(code as u32 as char);
+}
+
+fn kitty_functional_key(code: i64) -> string {
+    if code == 27 { return "esc"; }
+    if code == 13 { return "enter"; }
+    if code == 9 { return "tab"; }
+    if code == 127 { return "backspace"; }
+    if code == 57344 { return "esc"; }
+    if code == 57345 { return "enter"; }
+    if code == 57346 { return "tab"; }
+    if code == 57347 { return "backspace"; }
+    if code == 57348 { return "insert"; }
+    if code == 57349 { return "delete"; }
+    if code == 57350 { return "left"; }
+    if code == 57351 { return "right"; }
+    if code == 57352 { return "up"; }
+    if code == 57353 { return "down"; }
+    if code == 57354 { return "page-up"; }
+    if code == 57355 { return "page-down"; }
+    if code == 57356 { return "home"; }
+    if code == 57357 { return "end"; }
+    if code == 57358 { return "caps-lock"; }
+    if code == 57359 { return "scroll-lock"; }
+    if code == 57360 { return "num-lock"; }
+    if code == 57361 { return "print-screen"; }
+    if code == 57362 { return "pause"; }
+    if code == 57363 { return "menu"; }
+    if code >= 57364 && code <= 57398 {
+        return "f" + to_string(code - 57363);
+    }
+    return "";
+}
+
+fn kitty_text_from_field(field: &string) -> string {
+    if len(field) == 0 { return ""; }
+    let parts = split(field, ":");
+    var text = "";
+    var i = 0;
+    while i < len(parts) {
+        match parse_int(parts[i]) {
+            IntResult::Ok(code) => {
+                let piece = kitty_codepoint_text(code);
+                if len(piece) > 0 { text += piece; }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return text;
+}
+
+fn kitty_key_event(params: &string, event: &mut KeyEvent) -> bool {
+    if len(params) == 0 { return false; }
+    let first = slice(params, 0, 1);
+    if first == "?" || first == ">" || first == "<" { return false; }
+    let fields = split(params, ";");
+    if len(fields) == 0 { return false; }
+    let key_field = fields[0];
+    let key_parts = split(key_field, ":");
+    if len(key_parts) == 0 { return false; }
+    var code = 0;
+    match parse_int(key_parts[0]) {
+        IntResult::Ok(value) => { code = value; }
+        IntResult::Err(_) => { return false; }
+    }
+    var shifted_code = 0;
+    if len(key_parts) > 1 {
+        match parse_int(key_parts[1]) {
+            IntResult::Ok(value) => { shifted_code = value; }
+            IntResult::Err(_) => {}
+        }
+    }
+    var modifier = 1;
+    var event_type = 1;
+    if len(fields) > 1 {
+        let modifier_parts = split(fields[1], ":");
+        if len(modifier_parts) > 0 {
+            match parse_int(modifier_parts[0]) {
+                IntResult::Ok(value) => { modifier = value; }
+                IntResult::Err(_) => {}
+            }
+        }
+        if len(modifier_parts) > 1 {
+            match parse_int(modifier_parts[1]) {
+                IntResult::Ok(value) => { event_type = value; }
+                IntResult::Err(_) => {}
+            }
+        }
+    }
+    modifier_flags(modifier, event);
+    event.kind = "press";
+    if event_type == 2 { event.kind = "repeat"; }
+    if event_type == 3 { event.kind = "release"; }
+    let functional = kitty_functional_key(code);
+    if len(functional) > 0 {
+        event.key = functional;
+        event.text = "";
+        return true;
+    }
+    var text = "";
+    if len(fields) > 2 { text = kitty_text_from_field(fields[2]); }
+    let shortcut = event.ctrl || event.alt || event.super_key || event.hyper || event.meta;
+    if len(text) == 0 && event.shift && shifted_code > 0 && !shortcut {
+        text = kitty_codepoint_text(shifted_code);
+    }
+    if len(text) == 0 && !shortcut {
+        if code == 32 { text = " "; } else { text = kitty_codepoint_text(code); }
+    }
+    event.text = slice(text, 0, len(text));
+    if len(text) > 0 {
+        event.key = text;
+    } else if shifted_code > 0 {
+        event.key = kitty_codepoint_text(shifted_code);
+    } else {
+        let codepoint = kitty_codepoint_text(code);
+        if len(codepoint) > 0 {
+            event.key = codepoint;
+        } else {
+            let control = control_key_event(code, false);
+            event.key = control.key;
+            event.text = control.text;
+        }
+    }
+    return true;
+}
+
+fn kitty_response_params(params: &string) -> i64 {
+    if len(params) == 0 { return -1; }
+    if slice(params, 0, 1) != "?" { return -1; }
+    if len(params) == 1 { return 0; }
+    match parse_int(slice(params, 1, len(params))) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Normalize one raw terminal read into a `KeyEvent`.
+#[stable]
+pub fn term_key_event(raw: &string) -> KeyEvent {
+    if len(raw) == 0 {
+        return key_event("none", "", "none", false, false, false);
+    }
+    var stream = term_key_stream_new();
+    let events = term_key_stream_feed(&mut stream, raw);
+    if len(events) > 0 { return copy_key_event(&events[0]); }
+    let flushed = term_key_stream_flush(&mut stream);
+    if len(flushed) > 0 { return copy_key_event(&flushed[0]); }
+    return key_event("escape", "", "press", false, false, false);
+}
+
+#[stable]
+pub fn key_event_key(event: &KeyEvent) -> string { return slice(event.key, 0, len(event.key)); }
+
+#[stable]
+pub fn key_event_text(event: &KeyEvent) -> string { return slice(event.text, 0, len(event.text)); }
+
+#[stable]
+pub fn key_event_kind(event: &KeyEvent) -> string { return slice(event.kind, 0, len(event.kind)); }
+
+#[stable]
+pub fn key_event_ctrl(event: &KeyEvent) -> bool { return event.ctrl; }
+
+#[stable]
+pub fn key_event_alt(event: &KeyEvent) -> bool { return event.alt; }
+
+#[stable]
+pub fn key_event_shift(event: &KeyEvent) -> bool { return event.shift; }
+
+/// Whether the kitty keyboard protocol reported Super (Command/Windows).
+#[stable]
+pub fn key_event_super(event: &KeyEvent) -> bool { return event.super_key; }
+
+#[stable]
+pub fn key_event_hyper(event: &KeyEvent) -> bool { return event.hyper; }
+
+#[stable]
+pub fn key_event_meta(event: &KeyEvent) -> bool { return event.meta; }
+
+#[stable]
+pub fn key_event_capslock(event: &KeyEvent) -> bool { return event.capslock; }
+
+#[stable]
+pub fn key_event_numlock(event: &KeyEvent) -> bool { return event.numlock; }
+
+#[stable]
+pub fn key_event_button(event: &KeyEvent) -> i64 { return event.button; }
+
+#[stable]
+pub fn key_event_x(event: &KeyEvent) -> i64 { return event.x; }
+
+#[stable]
+pub fn key_event_y(event: &KeyEvent) -> i64 { return event.y; }
+
+/// A stream that remembers whether a bracketed paste is open.
+#[stable]
+pub fn term_key_stream_new() -> KeyStream {
+    return KeyStream {
+        pasting: false,
+        paste_text: "",
+        paste_overflow: false,
+        paste_tail: "",
+        pending: "",
+    };
+}
+
+fn stream_paste_append(stream: &mut KeyStream, piece: &string) -> () {
+    if len(piece) == 0 { return; }
+    let room = 1048576 - len(stream.paste_text);
+    if room <= 0 {
+        stream.paste_overflow = true;
+        return;
+    }
+    var take = len(piece);
+    if take > room { take = room; }
+    if take > 0 {
+        stream.paste_text += slice(piece, 0, take);
+    }
+    if take < len(piece) { stream.paste_overflow = true; }
+}
+
+fn stream_paste_tail(stream: &mut KeyStream, merged: &string) -> () {
+    let size = len(merged);
+    var keep = size;
+    if keep > 5 { keep = 5; }
+    stream.paste_tail = slice(merged, size - keep, size);
+}
+
+/// Feed one raw read. Events completed by this read are returned in order.
+#[stable]
+pub fn term_key_stream_feed(stream: &mut KeyStream, raw: &string) -> Vec[KeyEvent] {
+    var events: Vec[KeyEvent] = Vec[];
+    let marker_start = to_string(27 as u32 as char) + "[200~";
+    let marker_end = to_string(27 as u32 as char) + "[201~";
+    let old_pending = slice(stream.pending, 0, len(stream.pending));
+    stream.pending = "";
+    let buffer = old_pending + slice(raw, 0, len(raw));
+    let total = len(buffer);
+    if total == 0 {
+        if !stream.pasting {
+            let ev = key_event("none", "", "none", false, false, false);
+            push(events, ev);
+        }
+        return events;
+    }
+    var pos = 0;
+    let raw_bytes = bytes(buffer);
+    while pos < total {
+        if stream.pasting {
+            let chunk = slice(buffer, pos, total);
+            let tail = slice(stream.paste_tail, 0, len(stream.paste_tail));
+            let tail_len = len(tail);
+            let merged = slice(tail, 0, tail_len) + slice(chunk, 0, len(chunk));
+            match find(merged, marker_end) {
+                IntResult::Ok(at) => {
+                    var overlap = 0;
+                    if at < tail_len { overlap = tail_len - at; }
+                    var chunk_payload = 0;
+                    if at > tail_len { chunk_payload = at - tail_len; }
+                    if chunk_payload > 0 {
+                        stream_paste_append(stream, slice(chunk, 0, chunk_payload));
+                    }
+                    if overlap > 0 && !stream.paste_overflow {
+                        let kept = len(stream.paste_text) - overlap;
+                        if kept > 0 {
+                            stream.paste_text = slice(stream.paste_text, 0, kept);
+                        } else {
+                            stream.paste_text = "";
+                        }
+                    }
+                    let paste_ev = key_event("paste", stream.paste_text, "paste", false, false, false);
+                    push(events, paste_ev);
+                    stream.pasting = false;
+                    stream.paste_text = "";
+                    stream.paste_tail = "";
+                    let marker_len = len(marker_end);
+                    let from_chunk_marker = marker_len - overlap;
+                    var consumed = from_chunk_marker;
+                    if at > tail_len { consumed = consumed + at - tail_len; }
+                    pos = pos + consumed;
+                }
+                IntResult::Err(_) => {
+                    stream_paste_append(stream, chunk);
+                    stream_paste_tail(stream, merged);
+                    pos = total;
+                }
+            }
+            continue;
+        }
+        let first = raw_bytes[pos];
+        if first == 27 {
+            if pos + 1 >= total {
+                stream.pending = slice(buffer, pos, total);
+                break;
+            }
+            let second = raw_bytes[pos + 1];
+            if second == 91 {
+                if pos + 2 >= total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                if raw_bytes[pos + 2] == 77 {
+                    if total - pos < 6 {
+                        stream.pending = slice(buffer, pos, total);
+                        break;
+                    }
+                    let sequence = slice(buffer, pos, pos + 6);
+                    var mouse = key_event("escape", "", "press", false, false, false);
+                    if parse_x10_mouse(sequence, &mut mouse) {
+                        push(events, mouse);
+                        pos = pos + 6;
+                    } else {
+                        let ev = key_event("escape", "", "press", false, false, false);
+                        push(events, ev);
+                        pos = pos + 1;
+                    }
+                    continue;
+                }
+                let final_at = sequence_final_at(buffer, pos + 2);
+                if final_at == -1 {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                if final_at == -2 {
+                    let ev = key_event("escape", "", "press", false, false, false);
+                    push(events, ev);
+                    pos = pos + 1;
+                    continue;
+                }
+                let sequence = slice(buffer, pos, final_at + 1);
+                if sequence == marker_start {
+                    let ev = key_event("paste-start", "", "paste", false, false, false);
+                    push(events, ev);
+                    stream.pasting = true;
+                    stream.paste_text = "";
+                    stream.paste_overflow = false;
+                    stream.paste_tail = "";
+                    pos = final_at + 1;
+                    continue;
+                }
+                if sequence == marker_end {
+                    let ev = key_event("paste-end", "", "paste", false, false, false);
+                    push(events, ev);
+                    pos = final_at + 1;
+                    continue;
+                }
+                let params = slice(buffer, pos + 2, final_at);
+                let final = slice(buffer, final_at, final_at + 1);
+                var ev = key_event("escape", "", "press", false, false, false);
+                var parsed = false;
+                if len(params) > 0 && slice(params, 0, 1) == "<" {
+                    let mouse_params = slice(params, 1, len(params));
+                    parsed = parse_sgr_mouse(mouse_params, final, &mut ev);
+                }
+                if !parsed {
+                    parsed = csi_key(final, params, &mut ev);
+                }
+                push(events, ev);
+                pos = final_at + 1;
+                continue;
+            }
+            if second == 79 {
+                if pos + 2 >= total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                let final_at = sequence_final_at(buffer, pos + 2);
+                if final_at == -1 {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                if final_at == -2 {
+                    let ev = key_event("escape", "", "press", false, false, false);
+                    push(events, ev);
+                    pos = pos + 1;
+                    continue;
+                }
+                let params = slice(buffer, pos + 2, final_at);
+                let final = slice(buffer, final_at, final_at + 1);
+                var ev = key_event("escape", "", "press", false, false, false);
+                let _known = ss3_key(params, final, &mut ev);
+                push(events, ev);
+                pos = final_at + 1;
+                continue;
+            }
+            if second == 27 {
+                let ev = key_event("esc", "", "press", false, false, false);
+                push(events, ev);
+                pos = pos + 1;
+                continue;
+            }
+            if second >= 128 {
+                let width = utf8_sequence_length(second);
+                if pos + 1 + width > total {
+                    stream.pending = slice(buffer, pos, total);
+                    break;
+                }
+                let text = slice(buffer, pos + 1, pos + 1 + width);
+                let ev = key_event(text, text, "text", false, true, false);
+                push(events, ev);
+                pos = pos + 1 + width;
+                continue;
+            }
+            var ev = control_key_event(second, true);
+            if second >= 32 && second < 127 {
+                let text = slice(buffer, pos + 1, pos + 2);
+                ev = key_event(text, text, "text", false, true, false);
+            }
+            push(events, ev);
+            pos = pos + 2;
+            continue;
+        }
+        if first < 32 || first == 127 {
+            let ev = control_key_event(first, false);
+            push(events, ev);
+            if first == 13 && pos + 1 < total && raw_bytes[pos + 1] == 10 {
+                pos = pos + 2;
+            } else {
+                pos = pos + 1;
+            }
+            continue;
+        }
+        var end = pos + 1;
+        while end < total {
+            let byte = raw_bytes[end];
+            if byte < 32 || byte == 127 { break; }
+            end = end + 1;
+        }
+        let complete_end = complete_utf8_end(&raw_bytes, pos, end);
+        if complete_end < end {
+            if complete_end > pos {
+                let text = slice(buffer, pos, complete_end);
+                let ev = key_event(text, text, "text", false, false, false);
+                push(events, ev);
+            }
+            stream.pending = slice(buffer, complete_end, total);
+            break;
+        }
+        let text = slice(buffer, pos, end);
+        let ev = key_event(text, text, "text", false, false, false);
+        push(events, ev);
+        pos = end;
+    }
+    return events;
+}
+
+/// Resolve an incomplete trailing escape or UTF-8 sequence when the read
+/// deadline has expired.
+#[stable]
+pub fn term_key_stream_flush(stream: &mut KeyStream) -> Vec[KeyEvent] {
+    var events: Vec[KeyEvent] = Vec[];
+    if len(stream.pending) == 0 || stream.pasting { return events; }
+    let pending = slice(stream.pending, 0, len(stream.pending));
+    stream.pending = "";
+    let first = slice(pending, 0, 1);
+    if first == to_string(27 as u32 as char) {
+        var key = "escape";
+        if len(pending) == 1 { key = "esc"; }
+        let ev = key_event(key, "", "press", false, false, false);
+        push(events, ev);
+    } else {
+        let ev = key_event(pending, pending, "text", false, false, false);
+        push(events, ev);
+    }
+    return events;
+}
+
+#[stable]
+pub fn term_key_stream_is_pasting(stream: &KeyStream) -> bool { return stream.pasting; }
+
+#[stable]
+pub fn term_key_stream_overflowed(stream: &KeyStream) -> bool { return stream.paste_overflow; }
+
+extern "C" fn ae_term_resize_pending_ffi() -> i64;
+
+/// Create a resize watcher at the current dimensions.
+#[stable]
+pub fn term_resize_watch_new() -> TermResizeWatch {
+    var _init = 0;
+    unsafe { _init = ae_term_resize_pending_ffi(); }
+    return TermResizeWatch { cols: term_cols(), rows: term_rows(), generation: 0 };
+}
+
+/// Whether the terminal has resized since the previous poll. The dimensions
+/// are refreshed on every call, so repeated calls report one change once.
+#[stable]
+pub fn term_resize_poll(watch: &mut TermResizeWatch) -> bool {
+    var signaled = 0;
+    unsafe { signaled = ae_term_resize_pending_ffi(); }
+    let cols = term_cols();
+    let rows = term_rows();
+    if signaled == 0 && cols == watch.cols && rows == watch.rows { return false; }
+    watch.cols = cols;
+    watch.rows = rows;
+    watch.generation = watch.generation + 1;
+    return true;
+}
+
+/// Number of observed resize transitions.
+#[stable]
+pub fn term_resize_generation(watch: &TermResizeWatch) -> i64 {
+    return watch.generation;
+}
+
+/// Current tracked column count.
+#[stable]
+pub fn term_resize_cols(watch: &TermResizeWatch) -> i64 {
+    return watch.cols;
+}
+
+/// Current tracked row count.
+#[stable]
+pub fn term_resize_rows(watch: &TermResizeWatch) -> i64 {
+    return watch.rows;
+}
+
+/// Poll one resize transition and invoke `callback` with the new dimensions.
+/// The callback is a non-capturing `fn`; callers that need captured state can
+/// place it in a `Cell` or read the watch through the callback-free poll.
+#[stable]
+pub fn term_resize_dispatch(watch: &mut TermResizeWatch, callback: fn(i64, i64)) -> bool {
+    if !term_resize_poll(watch) { return false; }
+    callback(watch.cols, watch.rows);
+    return true;
+}
+
+/// OSC 52 clipboard read request. The terminal replies with
+/// `ESC ]52;c;<base64> BEL`; pass that read to `term_clipboard_parse`.
+#[stable]
+pub fn term_clipboard_query() -> string {
+    return to_string(27 as u32 as char) + "]52;c;?" + to_string(7 as u32 as char);
+}
+
+/// OSC 52 clipboard write sequence (`ESC ]52;c;<base64> BEL`).
+#[stable]
+pub fn term_clipboard_write_seq(text: &string) -> string {
+    return to_string(27 as u32 as char) + "]52;c;" + base64_encode(text) + to_string(7 as u32 as char);
+}
+
+/// Decode the clipboard payload from an OSC 52 response. An unsupported or
+/// malformed response yields the empty string.
+#[stable]
+pub fn term_clipboard_parse(raw: &string) -> string {
+    let esc = to_string(27 as u32 as char);
+    let marker = slice(esc, 0, len(esc)) + "]52;";
+    let bel = to_string(7 as u32 as char);
+    let st = slice(esc, 0, len(esc)) + "\\";
+    var search = 0;
+    while search < len(raw) {
+        let suffix = slice(raw, search, len(raw));
+        match find(suffix, marker) {
+            IntResult::Ok(relative) => {
+                let start = search + relative;
+                let content = slice(raw, start + len(marker), len(raw));
+                match find(content, ";") {
+                    IntResult::Ok(separator) => {
+                        let payload = slice(content, separator + 1, len(content));
+                        var end = len(payload);
+                        match find(payload, bel) {
+                            IntResult::Ok(at) => { if at < end { end = at; } }
+                            IntResult::Err(_) => {}
+                        }
+                        match find(payload, st) {
+                            IntResult::Ok(at) => { if at < end { end = at; } }
+                            IntResult::Err(_) => {}
+                        }
+                        let encoded = slice(payload, 0, end);
+                        match base64_decode(encoded) {
+                            ReadResult::Ok(text) => { return slice(text, 0, len(text)); }
+                            ReadResult::Err(_) => {}
+                        }
+                    }
+                    IntResult::Err(_) => {}
+                }
+                search = start + len(marker);
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    return "";
+}
+
+/// The kitty keyboard protocol flags: disambiguate escapes, report event
+/// types, alternate keys, text and all keys.
+#[stable]
+pub fn term_kitty_full_flags() -> i64 { return 31; }
+
+/// Query the terminal's kitty keyboard protocol support. The reply is
+/// `ESC [ ? <flags> u`; use `term_kitty_parse_response` to read it.
+#[stable]
+pub fn term_kitty_query() -> string {
+    return to_string(27 as u32 as char) + "[?u";
+}
+
+/// Push kitty keyboard protocol flags for the lifetime of the next pop.
+#[stable]
+pub fn term_kitty_push(flags: i64) -> string {
+    var value = flags;
+    if value < 0 { value = 0; }
+    return to_string(27 as u32 as char) + "[>" + to_string(value) + "u";
+}
+
+/// Pop one kitty keyboard protocol flag state.
+#[stable]
+pub fn term_kitty_pop() -> string {
+    return to_string(27 as u32 as char) + "[<u";
+}
+
+/// Parse a kitty protocol response into its flag mask, or return -1 when the
+/// input contains no valid `ESC [ ? <flags> u` response.
+#[stable]
+pub fn term_kitty_parse_response(raw: &string) -> i64 {
+    let buf = bytes(raw);
+    var at = 0;
+    while at + 2 < len(buf) {
+        if buf[at] == 27 && buf[at + 1] == 91 && buf[at + 2] == 63 {
+            var end = at + 3;
+            while end < len(buf) && buf[end] >= 48 && buf[end] <= 57 { end = end + 1; }
+            if end < len(buf) && buf[end] == 117 {
+                if end == at + 3 { return 0; }
+                let digits = slice(raw, at + 3, end);
+                match parse_int(digits) {
+                    IntResult::Ok(value) => { return value; }
+                    IntResult::Err(_) => { return -1; }
+                }
+            }
+        }
+        at = at + 1;
+    }
+    return -1;
+}
+// A line frame with a minimal redraw.
+//
+// `frame_set` replaces the visible lines, and `frame_flush` emits cursor
+// moves plus the lines that changed since the previous flush. An unchanged
+// frame produces only cursor traffic, which is what keeps a streaming TUI
+// from flickering: the terminal rewrites a line only when its text changed.
+
+
+
+/// An empty frame with nothing drawn yet.
+#[stable]
+pub fn frame_new() -> Frame {
+    return Frame { rows: vec[], drawn: vec[] };
+}
+
+/// Replace the frame's lines.
+#[stable]
+pub fn frame_set(frame: &mut Frame, next_rows: Vec[string]) {
+    frame.rows = next_rows;
+}
+
+/// Emit the redraw for the changed lines and remember what is on screen. The
+/// result carries no trailing newline.
+#[stable]
+pub fn frame_flush(frame: &mut Frame) -> string {
+    var out = ansi_hide_cursor();
+    var row = 0;
+    while row < len(frame.rows) {
+        if row >= len(frame.drawn) || frame.drawn[row] != frame.rows[row] {
+            out += ansi_move_to(row + 1, 1);
+            out += ansi_clear_line();
+            out += to_string(frame.rows[row]);
+        }
+        row = row + 1;
+    }
+    while row < len(frame.drawn) {
+        out += ansi_move_to(row + 1, 1);
+        out += ansi_clear_line();
+        row = row + 1;
+    }
+    out += ansi_move_to(len(frame.rows) + 1, 1);
+    out += ansi_show_cursor();
+    var snapshot: Vec[string] = vec[];
+    var i = 0;
+    while i < len(frame.rows) {
+        push(snapshot, slice(frame.rows[i], 0, len(frame.rows[i])));
+        i = i + 1;
+    }
+    frame.drawn = snapshot;
+    return out;
+}
+// Raw terminal input: a scoped raw-mode guard, single-key reads, and a name
+// for the common escape sequences.
+//
+// `term_raw_enter` returns a guard whose `Drop` restores the previous mode,
+// so an early return or a trap does not leave the terminal in raw mode. A
+// read returns the bytes that arrived (one key or a whole escape sequence),
+// or an empty string on timeout and end of input; `term_key_name` maps the
+// common ones to stable names.
+
+
+
+/// Switch stdin to raw mode (no line buffering, no echo) and return a guard
+/// that restores the previous mode at scope exit. `active` is false when the
+/// input is not a terminal.
+#[stable]
+pub fn term_raw_enter() -> RawGuard {
+    let enabled = term_raw_on();
+    return RawGuard { active: enabled != 0 };
+}
+
+/// Read one key or escape sequence, waiting at most `timeout_ms`
+/// milliseconds. A negative timeout waits indefinitely.
+#[stable]
+pub fn term_key(timeout_ms: i64) -> string {
+    return term_read_key(timeout_ms);
+}
+
+/// The stable name of a key: `up`, `down`, `left`, `right`, `home`, `end`,
+/// `delete`, `esc`, `enter`, `tab`, `backspace`, `ctrl-c`, `ctrl-d`,
+/// `ctrl-z`, or the text itself.
+#[stable]
+pub fn term_key_name(raw: &string) -> string {
+    if len(raw) == 0 { return "none"; }
+    let event = term_key_event(raw);
+    var name = key_event_key(&event);
+    if name == "paste-start" { return "paste-begin"; }
+    if name == "paste-end" { return "paste-end"; }
+    if name == "none" { return "none"; }
+    if key_event_shift(&event) && name != "shift-tab" {
+        let renamed = "shift-" + slice(name, 0, len(name));
+        name = renamed;
+    }
+    if key_event_alt(&event) {
+        let renamed = "alt-" + slice(name, 0, len(name));
+        name = renamed;
+    }
+    if key_event_ctrl(&event) {
+        let renamed = "ctrl-" + slice(name, 0, len(name));
+        name = renamed;
+    }
+    return name;
+}
+
+/// Read a bracketed paste (ESC[200~ ... ESC[201~) as one text. The caller has
+/// already entered raw mode; without a begin marker the first read returns as
+/// a single key. A marker may share its read with pasted text.
+#[stable]
+pub fn term_paste(timeout_ms: i64) -> string {
+    var stream = term_key_stream_new();
+    var text = "";
+    var started = false;
+    var pending_raw = "";
+    while true {
+        let raw = term_read_key(timeout_ms);
+        if len(raw) == 0 {
+            let flushed = term_key_stream_flush(&mut stream);
+            if !started && len(flushed) > 0 {
+                if len(pending_raw) > 0 { return pending_raw; }
+                let tail = key_event_text(&flushed[0]);
+                if len(tail) > 0 { return tail; }
+                return key_event_key(&flushed[0]);
+            }
+            break;
+        }
+        let events = term_key_stream_feed(&mut stream, raw);
+        if len(events) == 0 {
+            pending_raw += slice(raw, 0, len(raw));
+            continue;
+        }
+        pending_raw = "";
+        var at = 0;
+        while at < len(events) {
+            let event = events[at];
+            let key = key_event_key(&event);
+            if key == "paste-start" {
+                started = true;
+            } else if key == "paste" {
+                text += key_event_text(&event);
+                return text;
+            } else if !started {
+                let part = key_event_text(&event);
+                if len(part) > 0 { return part; }
+                return slice(raw, 0, len(raw));
+            }
+            at = at + 1;
+        }
+    }
+    return text;
+}
+
+impl Drop for RawGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _restored = term_raw_off();
+            self.active = false;
+        }
+    }
+}
+// Terminal input/frame recording and deterministic replay.
+//
+// A recording is a JSONL stream of `input`, `resize` and `frame` entries.
+// Replaying the `input` entries through the shared `KeyStream` parser and
+// `TuiEditor` reproduces the final editor state and viewport on every backend.
+
+
+
+
+fn term_record_int(doc: &JsonDoc, node: i64, key: &string) -> i64 {
+    let field = json_member(doc, node, key);
+    if field < 0 || json_kind(doc, field) != 2 { return 0; }
+    match parse_int(json_number_text(doc, field)) {
+        IntResult::Ok(value) => { return value; }
+        IntResult::Err(_) => { return 0; }
+    }
+    return 0;
+}
+
+fn term_record_entry_json(entry: &TermRecordEntry) -> string {
+    return "{\"seq\":" + to_string(entry.seq)
+    + ",\"kind\":" + json_quote(entry.kind)
+    + ",\"data\":" + json_quote(entry.data)
+    + ",\"cols\":" + to_string(entry.cols)
+    + ",\"rows\":" + to_string(entry.rows) + "}";
+}
+
+/// Create an empty terminal recording.
+#[stable]
+pub fn term_record_new() -> TermRecording {
+    return TermRecording { entries: vec[], next_seq: 1 };
+}
+
+fn term_record_push(rec: &mut TermRecording, kind: &string, data: &string, cols: i64, rows: i64) -> i64 {
+    let seq = rec.next_seq;
+    rec.next_seq = seq + 1;
+    push(rec.entries, TermRecordEntry {
+        seq: seq,
+        kind: slice(kind, 0, len(kind)),
+        data: slice(data, 0, len(data)),
+        cols: cols,
+        rows: rows,
+    });
+    return seq;
+}
+
+/// Record a raw terminal input chunk.
+#[stable]
+pub fn term_record_input(rec: &mut TermRecording, raw: &string) -> i64 {
+    return term_record_push(rec, "input", raw, 0, 0);
+}
+
+/// Record a terminal resize event.
+#[stable]
+pub fn term_record_resize(rec: &mut TermRecording, cols: i64, rows: i64) -> i64 {
+    return term_record_push(rec, "resize", "", cols, rows);
+}
+
+/// Record a rendered terminal frame.
+#[stable]
+pub fn term_record_frame(rec: &mut TermRecording, ansi: &string) -> i64 {
+    return term_record_push(rec, "frame", ansi, 0, 0);
+}
+
+/// Number of recorded entries.
+#[stable]
+pub fn term_record_count(rec: &TermRecording) -> i64 {
+    return len(rec.entries);
+}
+
+/// Serialize all entries as newline-delimited JSON.
+#[stable]
+pub fn term_record_to_jsonl(rec: &TermRecording) -> string {
+    var out = "";
+    var i = 0;
+    while i < len(rec.entries) {
+        out += term_record_entry_json(&rec.entries[i]) + "\n";
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Atomically save the recording to `path`.
+#[stable]
+pub fn term_record_save(path: &string, rec: &TermRecording) -> bool {
+    let body = term_record_to_jsonl(rec);
+    match write_atomic(path, body) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+}
+
+/// Load a recording from `path`, skipping blank or malformed lines.
+#[stable]
+pub fn term_record_load(path: &string) -> TermRecording {
+    var rec = term_record_new();
+    let rows = jsonl_read_valid(path);
+    var i = 0;
+    while i < len(rows) {
+        let doc = json_parse(rows[i]);
+        if doc.ok && json_kind(&doc, doc.root) == 5 {
+            let kind = json_text(&doc, json_member(&doc, doc.root, "kind"));
+            if len(kind) > 0 {
+                let seq = term_record_int(&doc, doc.root, "seq");
+                let data = json_text(&doc, json_member(&doc, doc.root, "data"));
+                let cols = term_record_int(&doc, doc.root, "cols");
+                let rows_value = term_record_int(&doc, doc.root, "rows");
+                push(rec.entries, TermRecordEntry {
+                    seq: seq,
+                    kind: slice(kind, 0, len(kind)),
+                    data: slice(data, 0, len(data)),
+                    cols: cols,
+                    rows: rows_value,
+                });
+                if seq >= rec.next_seq { rec.next_seq = seq + 1; }
+            }
+        }
+        i = i + 1;
+    }
+    return rec;
+}
+
+/// Recorded raw input chunks in order.
+#[stable]
+pub fn term_record_inputs(rec: &TermRecording) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "input" {
+            push(out, slice(rec.entries[i].data, 0, len(rec.entries[i].data)));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Recorded rendered frames in order.
+#[stable]
+pub fn term_record_frames(rec: &TermRecording) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "frame" {
+            push(out, slice(rec.entries[i].data, 0, len(rec.entries[i].data)));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Number of recorded resize events.
+#[stable]
+pub fn term_record_resize_count(rec: &TermRecording) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "resize" { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Columns of the most recent resize event, or `0` when none was recorded.
+#[stable]
+pub fn term_record_last_cols(rec: &TermRecording) -> i64 {
+    var cols = 0;
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "resize" { cols = rec.entries[i].cols; }
+        i = i + 1;
+    }
+    return cols;
+}
+
+/// Rows of the most recent resize event, or `0` when none was recorded.
+#[stable]
+pub fn term_record_last_rows(rec: &TermRecording) -> i64 {
+    var rows = 0;
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "resize" { rows = rec.entries[i].rows; }
+        i = i + 1;
+    }
+    return rows;
+}
+
+fn term_record_feed_editor(editor: &mut TuiEditor, events: &Vec[KeyEvent]) -> () {
+    var i = 0;
+    while i < len(events) {
+        let _action = term_editor_handle_key(editor, &events[i]);
+        i = i + 1;
+    }
+}
+
+/// Replay all recorded input chunks through a fresh `TuiEditor`.
+#[stable]
+pub fn term_record_replay_editor(rec: &TermRecording) -> TuiEditor {
+    var editor = term_editor_new("");
+    var stream = term_key_stream_new();
+    var i = 0;
+    while i < len(rec.entries) {
+        if rec.entries[i].kind == "input" {
+            let events = term_key_stream_feed(&mut stream, rec.entries[i].data);
+            term_record_feed_editor(&mut editor, &events);
+        }
+        i = i + 1;
+    }
+    let tail = term_key_stream_flush(&mut stream);
+    term_record_feed_editor(&mut editor, &tail);
+    return editor;
+}
+
+/// Replay the recording and render the resulting plain editor viewport.
+#[stable]
+pub fn term_record_replay_plain(rec: &TermRecording, width: i64, height: i64) -> string {
+    let editor = term_record_replay_editor(rec);
+    return term_editor_render_plain(&editor, width, height);
+}
+// Double-buffered terminal screen with grapheme-safe width clamping and
+// line-level ANSI differential rendering (pi-tui rendering foundation).
+
+
+
+fn make_blank_rows(height: i64) -> Vec[string] {
+    var rows: Vec[string] = Vec[];
+    var i = 0;
+    while i < height {
+        push(rows, "");
+        i = i + 1;
+    }
+    return rows;
+}
+
+/// Create a double-buffered screen of `width` columns by `height` rows.
+#[stable]
+pub fn term_screen_new(width: i64, height: i64) -> TermScreen {
+    var w = width;
+    var h = height;
+    if w < 0 { w = 0; }
+    if h < 0 { h = 0; }
+    return TermScreen {
+        width: w,
+        height: h,
+        front: make_blank_rows(h),
+        back: make_blank_rows(h),
+        front_style: make_blank_rows(h),
+        back_style: make_blank_rows(h),
+    };
+}
+
+/// Resize the screen and invalidate the front buffer so the next diff repaints.
+#[stable]
+pub fn term_screen_resize(screen: &mut TermScreen, width: i64, height: i64) -> () {
+    var w = width;
+    var h = height;
+    if w < 0 { w = 0; }
+    if h < 0 { h = 0; }
+    screen.width = w;
+    screen.height = h;
+    screen.front = make_blank_rows(h);
+    screen.back = make_blank_rows(h);
+    screen.front_style = make_blank_rows(h);
+    screen.back_style = make_blank_rows(h);
+}
+
+/// Clear all rows in the back buffer.
+#[stable]
+pub fn term_screen_clear(screen: &mut TermScreen) -> () {
+    var i = 0;
+    while i < screen.height {
+        screen.back[i] = "";
+        screen.back_style[i] = "";
+        i = i + 1;
+    }
+}
+
+/// Write `text` to `row` in the back buffer, clamped to `screen.width`
+/// display columns without splitting a grapheme cluster or wide character.
+#[stable]
+pub fn term_screen_set_line(screen: &mut TermScreen, row: i64, text: &string) -> () {
+    if row < 0 || row >= screen.height {
+        return;
+    }
+    screen.back[row] = unicode_truncate_cols(text, screen.width);
+    screen.back_style[row] = "";
+}
+
+/// Write a clamped row and attach an ANSI SGR prefix such as `ansi_sgr("1")`.
+/// The prefix styles the whole row; an empty style restores the unstyled form.
+#[stable]
+pub fn term_screen_set_line_styled(screen: &mut TermScreen, row: i64, text: &string, style: &string) -> () {
+    if row < 0 || row >= screen.height {
+        return;
+    }
+    screen.back[row] = unicode_truncate_cols(text, screen.width);
+    screen.back_style[row] = slice(style, 0, len(style));
+}
+
+/// Read a row from the back buffer.
+#[stable]
+pub fn term_screen_row_text(screen: &TermScreen, row: i64) -> string {
+    if row < 0 || row >= screen.height { return ""; }
+    return slice(screen.back[row], 0, len(screen.back[row]));
+}
+
+/// Read the ANSI SGR prefix attached to a row.
+#[stable]
+pub fn term_screen_row_style(screen: &TermScreen, row: i64) -> string {
+    if row < 0 || row >= screen.height { return ""; }
+    return slice(screen.back_style[row], 0, len(screen.back_style[row]));
+}
+
+/// Wrap `text` to `screen.width` columns and write consecutive rows starting at
+/// `start_row`, returning the number of rows written.
+#[stable]
+pub fn term_screen_write_wrapped(screen: &mut TermScreen, start_row: i64, text: &string) -> i64 {
+    if start_row < 0 || start_row >= screen.height || screen.width <= 0 {
+        return 0;
+    }
+    let wrapped = unicode_wrap_cols(text, screen.width);
+    var written = 0;
+    var i = 0;
+    while i < len(wrapped) && start_row + written < screen.height {
+        screen.back[start_row + written] = "" + wrapped[i];
+        screen.back_style[start_row + written] = "";
+        written = written + 1;
+        i = i + 1;
+    }
+    return written;
+}
+
+/// Draw a Unicode box frame (`+`/`-`/`|` or `┌─┐`/`│ │`/`└─┘`) spanning `height`
+/// rows starting at `top`, with a display-width-clamped `title` on the top bar.
+#[stable]
+pub fn term_screen_draw_box(screen: &mut TermScreen, top: i64, height: i64, title: &string) -> () {
+    if screen.width < 2 || height < 2 {
+        return;
+    }
+    let inner_w = screen.width - 2;
+    let clamped_title = unicode_truncate_cols(title, inner_w);
+    let title_w = unicode_text_width(clamped_title);
+    var fill = inner_w - title_w;
+    if fill < 0 { fill = 0; }
+    let top_line = "┌" + clamped_title + repeat("─", fill) + "┐";
+    let mid_line = "│" + repeat(" ", inner_w) + "│";
+    let bot_line = "└" + repeat("─", inner_w) + "┘";
+    term_screen_set_line(screen, top, top_line);
+    var r = 1;
+    while r < height - 1 {
+        term_screen_set_line(screen, top + r, mid_line);
+        r = r + 1;
+    }
+    term_screen_set_line(screen, top + height - 1, bot_line);
+}
+
+/// Count how many rows differ between the back and front buffers.
+#[stable]
+pub fn term_screen_dirty_count(screen: &TermScreen) -> i64 {
+    var count = 0;
+    var i = 0;
+    while i < screen.height {
+        if screen.back[i] != screen.front[i] || screen.back_style[i] != screen.front_style[i] {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn copy_row(screen: &mut TermScreen, row: i64) -> string {
+    return "" + screen.back[row];
+}
+
+fn copy_row_style(screen: &mut TermScreen, row: i64) -> string {
+    return "" + screen.back_style[row];
+}
+
+/// Emit the minimal ANSI escape sequence needed to update changed rows, and
+/// commit the back buffer into the front buffer.
+#[stable]
+pub fn term_screen_diff_ansi(screen: &mut TermScreen) -> string {
+    var out = "";
+    var i = 0;
+    while i < screen.height {
+        if screen.back[i] != screen.front[i] || screen.back_style[i] != screen.front_style[i] {
+            let line = copy_row(screen, i);
+            let line_copy = copy_row(screen, i);
+            let style = copy_row_style(screen, i);
+            let style_copy = copy_row_style(screen, i);
+            let e1 = to_string(27 as u32 as char);
+            let e2 = to_string(27 as u32 as char);
+            let e3 = to_string(27 as u32 as char);
+            out += e1 + "[" + to_string(i + 1) + ";1H" + e2 + "[2K";
+            if len(style) > 0 {
+                out += style + line + e3 + "[0m";
+            } else {
+                out += line;
+            }
+            screen.front[i] = line_copy;
+            screen.front_style[i] = style_copy;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Modal list selector for terminal UIs. Navigation wraps at both ends and
+// confirmation closes the popup before returning the selected label.
+
+
+
+/// Create an open popup selector over copied item labels.
+#[stable]
+pub fn popup_select_new(title: &string, items: &vec[string]) -> PopupSelect {
+    var copied: Vec[string] = Vec[];
+    var i = 0;
+    while i < len(items) {
+        push(copied, slice(items[i], 0, len(items[i])));
+        i = i + 1;
+    }
+    return PopupSelect {
+        title: slice(title, 0, len(title)),
+        items: copied,
+        selected: 0,
+        open: true,
+    };
+}
+
+/// Whether the selector still accepts input.
+#[stable]
+pub fn popup_select_is_open(select: &PopupSelect) -> bool { return select.open; }
+
+/// Number of selectable items.
+#[stable]
+pub fn popup_select_count(select: &PopupSelect) -> i64 { return len(select.items); }
+
+/// Selected item index.
+#[stable]
+pub fn popup_select_index(select: &PopupSelect) -> i64 { return select.selected; }
+
+/// Selected item label, or the empty string for an empty list.
+#[stable]
+pub fn popup_select_selected(select: &PopupSelect) -> string {
+    if len(select.items) == 0 { return ""; }
+    return slice(select.items[select.selected], 0, len(select.items[select.selected]));
+}
+
+fn popup_select_move_raw(select: &mut PopupSelect, delta: i64) -> () {
+    let count = len(select.items);
+    if count == 0 { return; }
+    var next = (select.selected + delta) % count;
+    if next < 0 { next = next + count; }
+    select.selected = next;
+}
+
+/// Move the selection by `delta`, wrapping across both ends.
+#[stable]
+pub fn popup_select_move(select: &mut PopupSelect, delta: i64) -> () {
+    if !select.open { return; }
+    popup_select_move_raw(select, delta);
+}
+
+/// Confirm the selection, close the popup and return the chosen label.
+#[stable]
+pub fn popup_select_confirm(select: &mut PopupSelect) -> string {
+    if !select.open { return ""; }
+    if len(select.items) == 0 {
+        select.open = false;
+        return "";
+    }
+    let chosen = slice(select.items[select.selected], 0, len(select.items[select.selected]));
+    select.open = false;
+    return chosen;
+}
+
+/// Dismiss the popup without choosing an item.
+#[stable]
+pub fn popup_select_cancel(select: &mut PopupSelect) -> () {
+    select.open = false;
+}
+
+/// Apply a normalized `KeyEvent` and return `up`, `down`, `confirm`, `cancel`
+/// or `none`.
+#[stable]
+pub fn popup_select_handle_key(select: &mut PopupSelect, event: &KeyEvent) -> string {
+    if !select.open { return "none"; }
+    let key = key_event_key(event);
+    if key == "up" || (key == "k" && !key_event_ctrl(event)) {
+        popup_select_move(select, -1);
+        return "up";
+    }
+    if key == "down" || (key == "j" && !key_event_ctrl(event)) {
+        popup_select_move(select, 1);
+        return "down";
+    }
+    if key == "enter" {
+        let _chosen = popup_select_confirm(select);
+        return "confirm";
+    }
+    if key == "esc" || key == "escape" {
+        popup_select_cancel(select);
+        return "cancel";
+    }
+    return "none";
+}
+
+/// Render the selector at `width` columns. The selected row uses reverse
+/// video and the title uses bold styling.
+#[stable]
+pub fn popup_select_render(select: &PopupSelect, width: i64) -> string {
+    if width <= 0 { return ""; }
+    var out = ansi_bold(unicode_truncate_cols(select.title, width));
+    if len(select.items) == 0 {
+        out += "\n" + unicode_truncate_cols("  (no items)", width);
+        return out;
+    }
+    var prefix_width = 2;
+    if width < 3 { prefix_width = 0; }
+    var item_width = width - prefix_width;
+    if item_width < 1 { item_width = 1; }
+    var i = 0;
+    while i < len(select.items) {
+        var prefix = "  ";
+        if i == select.selected { prefix = "> "; }
+        if width < 3 { prefix = ""; }
+        let label = unicode_truncate_cols(select.items[i], item_width);
+        var row = prefix + label;
+        if i == select.selected {
+            out += "\n" + ansi_sgr("7") + row + ansi_reset();
+        } else {
+            out += "\n" + row;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Terminal dimensions from the output terminal, with explicit fallbacks for
+// the non-terminal case (a pipe, a CI log, a redirected run).
+
+/// The terminal's column count, or `fallback` when the output is not a
+/// terminal.
+#[stable]
+pub fn term_width(fallback: i64) -> i64 {
+    let cols = term_cols();
+    if cols > 0 { return cols; }
+    return fallback;
+}
+
+/// The terminal's row count, or `fallback` when the output is not a terminal.
+#[stable]
+pub fn term_height(fallback: i64) -> i64 {
+    let rows = term_rows();
+    if rows > 0 { return rows; }
+    return fallback;
+}
+// A display-width-aware text table.
+//
+// Cells are plain text and the renderer measures them with
+// `unicode_text_width`, so a CJK header and an ASCII column line up. Rows are
+// added from comma-separated text; a row with the wrong cell count is
+// rejected instead of shifting every later column. The last column is not
+// padded, and the rendered text carries no trailing newline: a caller writes
+// it with `print` or appends its own terminator.
+
+
+
+/// Build a table from a comma-separated header line.
+#[stable]
+pub fn table_new(headers: &string) -> Table {
+    var table = Table { headers: vec[], cells: vec[], columns: 0 };
+    table.headers = split(headers, ",");
+    table.columns = len(table.headers);
+    return table;
+}
+
+/// Add a comma-separated row. Returns false when the cell count differs.
+#[stable]
+pub fn table_row(table: &mut Table, row: &string) -> bool {
+    let cells = split(row, ",");
+    if len(cells) != table.columns { return false; }
+    var i = 0;
+    while i < len(cells) {
+        push(table.cells, slice(cells[i], 0, len(cells[i])));
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Render the header, a separator line and every row.
+#[stable]
+pub fn table_render(table: &Table) -> string {
+    let columns = table.columns;
+    if columns <= 0 { return ""; }
+    var widths: Vec[i64] = vec[];
+    var c = 0;
+    while c < columns {
+        push(widths, 0);
+        c = c + 1;
+    }
+    c = 0;
+    for header in table.headers {
+        let width = unicode_text_width(header);
+        if width > widths[c] { widths[c] = width; }
+        c = c + 1;
+    }
+    var index = 0;
+    for cell in table.cells {
+        let column = index % columns;
+        let width = unicode_text_width(cell);
+        if width > widths[column] { widths[column] = width; }
+        index = index + 1;
+    }
+    var out = "";
+    c = 0;
+    for header in table.headers {
+        if c > 0 { out += " | "; }
+        if c + 1 < columns {
+            out += pad_right_display(header, widths[c]);
+        } else {
+            out += to_string(header);
+        }
+        c = c + 1;
+    }
+    out += "\n";
+    c = 0;
+    while c < columns {
+        if c > 0 { out += "-+-"; }
+        var k = 0;
+        while k < widths[c] {
+            out += "-";
+            k = k + 1;
+        }
+        c = c + 1;
+    }
+    let rows = table.row_count();
+    var row = 0;
+    while row < rows {
+        out += "\n";
+        var line = "";
+        var position = 0;
+        var column = 0;
+        for cell in table.cells {
+            if position / columns == row {
+                if column > 0 { line += " | "; }
+                if column + 1 < columns {
+                    line += pad_right_display(cell, widths[column]);
+                } else {
+                    line += to_string(cell);
+                }
+                column = column + 1;
+            }
+            position = position + 1;
+        }
+        out += line;
+        row = row + 1;
+    }
+    return out;
+}
+
+impl Table {
+    fn row_count(&self) -> i64 {
+        if self.columns <= 0 { return 0; }
+        return len(self.cells) / self.columns;
+    }
+}

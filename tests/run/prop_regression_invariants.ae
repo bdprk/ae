@@ -1,4 +1,4 @@
-use "std/std/term_event.ae";
+use "std/std/term.ae";
 use "std/std/json_rpc.ae";
 use "std/core/json_value.ae";
 use "std/core/unicode_width.ae";
@@ -9,7 +9,6 @@ use "std/std/deflate.ae";
 use "std/std/fs_atomic.ae";
 use "std/std/fs.ae";
 use "std/std/jsonl.ae";
-use "std/std/term_screen.ae";
 use "std/std/gitignore.ae";
 use "std/std/text_diff.ae";
 use "std/std/table.ae";

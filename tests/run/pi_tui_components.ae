@@ -1,4 +1,4 @@
-use "../../std/std/term_screen.ae";
+use "../../std/std/term.ae";
 
 trait TuiComponent {
     fn render_text(&self, width: i64) -> string;

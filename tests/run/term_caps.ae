@@ -1,4 +1,4 @@
-use "std/std/term_caps.ae";
+use "std/std/term.ae";
 
 fn main() {
     let level = color_level();

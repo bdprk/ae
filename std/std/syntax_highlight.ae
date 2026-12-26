@@ -4,7 +4,7 @@
 // streamed lines.
 
 use "../core/utf8.ae";
-use "./term_ansi.ae";
+use "./term.ae";
 
 pub struct SyntaxState {
     lang: string,

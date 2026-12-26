@@ -1,4 +1,4 @@
-use "std/std/term_table.ae";
+use "std/std/term.ae";
 
 fn main() {
     var table = table_new("name,value");

@@ -3,7 +3,7 @@
 // fences; each render derives a stable frame from the accumulated text.
 
 use "./markdown_render.ae";
-use "./term_ansi.ae";
+use "./term.ae";
 
 pub struct MarkdownStream {
     text: string,

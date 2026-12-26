@@ -5,7 +5,7 @@
 use "./io_cancel.ae";
 use "./sync/cancel.ae";
 use "./time.ae";
-use "./term_input.ae";
+use "./term.ae";
 
 #[derive(Copy)]
 #[stable]

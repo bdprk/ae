@@ -1,5 +1,4 @@
-use "std/std/term_record.ae";
-use "std/std/term_editor.ae";
+use "std/std/term.ae";
 use "std/std/fs.ae";
 use "std/core/json_value.ae";
 
