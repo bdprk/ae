@@ -111,7 +111,7 @@ fn emit_constant(
                 body_name: body.name.clone(),
                 def_id: *def_id,
             })?;
-            Ok(format!("((void *){name})"))
+            Ok(format!("((void *)(uintptr_t){name})"))
         }
         _ => Err(CodegenError::UnsupportedType {
             body_name: body.name.clone(),
