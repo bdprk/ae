@@ -468,3 +468,54 @@ fn ae_build_shared_pure_omits_main_wrapper_and_caches_separately() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn ae_spec_prints_single_page_reference() {
+    let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .arg("spec")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "ae spec failed: {}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("# AE Language Specification"));
+    assert!(stdout.contains("Edition 2027"));
+}
+
+#[test]
+fn edition_2026_frozen_corpus_runs_unmodified() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let src = manifest_dir.join("tests/editions/2026/basic_pkg/src/main.ae");
+    let expected = fs::read_to_string(
+        manifest_dir.join("tests/editions/2026/basic_pkg/expected.stdout"),
+    )
+    .unwrap();
+    for extra in [&[][..], &["--interp"][..]] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
+        cmd.arg("run").arg(&src).args(extra);
+        let out = cmd.output().unwrap();
+        assert!(
+            out.status.success(),
+            "edition 2026 corpus failed ({extra:?}): {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), expected.trim());
+    }
+}
+
+#[test]
+fn official_packages_check_clean() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    for pkg in ["ae-formats", "ae-http", "ae-tui", "ae-mcp", "ae-agent"] {
+        let lib_src = manifest_dir.join("packages").join(pkg).join("src/lib.ae");
+        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .arg("check")
+            .arg(&lib_src)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "official package {pkg} failed check: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}

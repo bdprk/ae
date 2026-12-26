@@ -1,0 +1,5 @@
+// Official AE package: ae-mcp (JSON-RPC, MCP stdio/HTTP client & server).
+
+pub fn package_name() -> string {
+    return "ae-mcp";
+}

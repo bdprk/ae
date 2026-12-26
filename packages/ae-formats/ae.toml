@@ -1,0 +1,4 @@
+[package]
+name = "ae-formats"
+version = "0.1.0"
+entry = "src/lib.ae"

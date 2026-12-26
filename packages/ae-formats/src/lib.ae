@@ -1,0 +1,5 @@
+// Official AE package: ae-formats (csv, ini, base64, hex, semver, uuid, glob, url).
+
+pub fn package_name() -> string {
+    return "ae-formats";
+}

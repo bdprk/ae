@@ -1,0 +1,5 @@
+[package]
+name = "edition-2026-basic"
+version = "0.1.0"
+edition = "2026"
+entry = "src/main.ae"
