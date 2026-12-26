@@ -2,6 +2,7 @@
 // Text helpers consolidated from the text_* micro-files (plan 5.1).
 
 use "../core/unicode_width.ae";
+use "../core/string_utils.ae";
 
 pub struct DiffLine {
     kind: i64,
@@ -169,7 +170,7 @@ fn diff_positional(old_lines: &Vec[string], new_lines: &Vec[string]) -> Vec[Diff
 
 /// Indent every non-empty line in `text` by `spaces` leading spaces.
 #[stable]
-pub fn indent_lines(text: &string, spaces: i64) -> string {
+pub fn indent_lines_spaces(text: &string, spaces: i64) -> string {
     var prefix = "";
     var s: i64 = 0;
     while s < spaces {
@@ -236,25 +237,6 @@ pub fn count_words(text: &string) -> i64 {
     return count;
 }
 
-/// Count non-overlapping occurrences of `needle` inside `haystack`.
-#[stable]
-pub fn count_occurrences(haystack: &string, needle: &string) -> i64 {
-    let nlen = len(needle);
-    if nlen == 0 { return 0; }
-    let hlen = len(haystack);
-    var count: i64 = 0;
-    var at: i64 = 0;
-    while at + nlen <= hlen {
-        match find(slice(haystack, at, hlen), needle) {
-            IntResult::Ok(pos) => {
-                count = count + 1;
-                at = at + pos + nlen;
-            }
-            IntResult::Err(_) => { break; }
-        }
-    }
-    return count;
-}
 // Word wrapping measured in terminal columns.
 //
 // `len()` counts bytes, which over-counts CJK text and ignores that a
