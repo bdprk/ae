@@ -1,4 +1,4 @@
-use "../std/std/vec_histogram.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var values: Vec[i64] = Vec[];

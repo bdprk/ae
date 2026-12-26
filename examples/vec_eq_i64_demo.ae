@@ -1,5 +1,4 @@
-use "../std/std/vec_eq_i64.ae";
-use "../std/std/vec_range_i64.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     let a = vec_range_i64(1, 5);

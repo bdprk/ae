@@ -1,4 +1,4 @@
-use "../std/std/vec_search_str.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var words: Vec[string] = Vec[];

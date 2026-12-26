@@ -1,4 +1,4 @@
-use "../std/std/vec_zip_mul.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var a: Vec[i64] = Vec[];
