@@ -83,9 +83,13 @@ pub(crate) fn emit_preamble(out: &mut String, program: &str) {
         // file stays a composer, not a 4,000-line string literal.
         runtime_src.push_str(include_str!("runtime/base.c"));
 
-        // The core runtime: owned strings, vectors/maps, OS services and
-        // concurrency. Same rule: C is C.
-        runtime_src.push_str(include_str!("runtime/core.c"));
+        // The modular C11 runtime: core strings/alloc, OS I/O, networking/TLS,
+        // process/terminal/containers, and concurrency primitives.
+        runtime_src.push_str(include_str!("runtime/rt_core.c"));
+        runtime_src.push_str(include_str!("runtime/rt_io.c"));
+        runtime_src.push_str(include_str!("runtime/rt_net.c"));
+        runtime_src.push_str(include_str!("runtime/rt_proc.c"));
+        runtime_src.push_str(include_str!("runtime/rt_sync.c"));
 
         let int_tys = [
             IntTy::I8,
