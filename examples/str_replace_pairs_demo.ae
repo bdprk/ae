@@ -1,4 +1,4 @@
-use "../std/std/str_replace_pairs.ae";
+use "../std/std/str.ae";
 
 fn main() {
     var from: Vec[string] = Vec[];

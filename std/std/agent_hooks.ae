@@ -3,7 +3,7 @@
 // before tool outputs enter LLM context or session transcripts.
 
 use "../core/utf8.ae";
-use "./str_case.ae";
+use "./str.ae";
 
 fn is_token_char(b: i64) -> bool {
     if b >= 48 && b <= 57 { return true; }

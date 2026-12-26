@@ -1,4 +1,4 @@
-use "../std/std/str_chars.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(remove_chars("a-b_c", "-_") == "abc");

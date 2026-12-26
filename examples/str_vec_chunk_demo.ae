@@ -1,4 +1,4 @@
-use "../std/std/str_vec_chunk.ae";
+use "../std/std/str.ae";
 
 fn main() {
     var words: Vec[string] = Vec[];

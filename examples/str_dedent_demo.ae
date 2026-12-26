@@ -1,4 +1,4 @@
-use "../std/std/str_dedent.ae";
+use "../std/std/str.ae";
 
 fn main() {
     let quoted = "> line 1\n> line 2\nplain";

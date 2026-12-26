@@ -1,4 +1,4 @@
-use "../std/std/str_quote.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(quote_double("ae") == "\"ae\"");

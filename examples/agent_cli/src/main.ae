@@ -11,7 +11,7 @@
 
 use "std/std/env.ae";
 use "std/std/env_bool.ae";
-use "std/std/str_bytes.ae";
+use "std/std/str.ae";
 use "std/std/url.ae";
 use "std/std/path.ae";
 use "std/std/fs.ae";

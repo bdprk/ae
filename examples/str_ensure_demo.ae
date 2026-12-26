@@ -1,4 +1,4 @@
-use "../std/std/str_ensure.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(ensure_prefix("api/v1", "/") == "/api/v1");

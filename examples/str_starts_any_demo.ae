@@ -1,4 +1,4 @@
-use "../std/std/str_starts_any.ae";
+use "../std/std/str.ae";
 
 fn main() {
     var schemes: Vec[string] = Vec[];

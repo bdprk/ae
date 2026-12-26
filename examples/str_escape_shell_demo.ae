@@ -1,4 +1,4 @@
-use "../std/std/str_escape_shell.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(shell_quote_posix("hello world") == "'hello world'");

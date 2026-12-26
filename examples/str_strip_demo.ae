@@ -1,4 +1,4 @@
-use "../std/std/str_strip.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(strip_prefix_once("https://ae.dev", "https://") == "ae.dev");

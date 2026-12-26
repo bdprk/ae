@@ -1,5 +1,4 @@
-use "../std/std/str_prefix_lines.ae";
-use "../std/std/str_dedent.ae";
+use "../std/std/str.ae";
 
 fn main() {
     let orig = "hello\nworld";

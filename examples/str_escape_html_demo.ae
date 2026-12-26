@@ -1,4 +1,4 @@
-use "../std/std/str_escape_html.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(html_escape("<a href=\"x\">A & 'B'</a>") == "&lt;a href=&quot;x&quot;&gt;A &amp; &#39;B&#39;&lt;/a&gt;");

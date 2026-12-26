@@ -1,7 +1,7 @@
 // std/std/vec_search_str.ae
 // Pure binary search over sorted `vec[string]` (`binary_search_str`, `lower_bound_str`, `upper_bound_str`).
 
-use "./str_order.ae";
+use "./str.ae";
 
 /// Index of `target` in sorted `xs`, or `-1` when absent.
 #[stable]

@@ -1,4 +1,4 @@
-use "../std/std/str_remove.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(remove_all_str("1,234,567", ",") == "1234567");

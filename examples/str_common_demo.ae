@@ -1,4 +1,4 @@
-use "../std/std/str_common.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(common_prefix("src/cli/run.rs", "src/cli/doc.rs") == "src/cli/");

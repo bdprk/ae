@@ -1,4 +1,4 @@
-use "../std/std/str_trim_lines.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(trim_lines("  alpha  \n\tbeta\t\n") == "alpha\nbeta");
