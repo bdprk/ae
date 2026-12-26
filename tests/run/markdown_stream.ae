@@ -1,6 +1,6 @@
 use "../../std/std/markdown_stream.ae";
 use "../../std/std/markdown_render.ae";
-use "../../std/std/term_ansi.ae";
+use "../../std/std/term.ae";
 
 fn main() {
     var stream = markdown_stream_new();

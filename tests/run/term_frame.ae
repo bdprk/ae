@@ -1,5 +1,4 @@
-use "std/std/term_frame.ae";
-use "std/std/term_ansi.ae";
+use "std/std/term.ae";
 
 fn main() {
     var frame = frame_new();

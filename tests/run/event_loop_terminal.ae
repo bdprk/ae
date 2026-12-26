@@ -1,5 +1,5 @@
 use "../../std/std/event_loop.ae";
-use "../../std/std/term_event.ae";
+use "../../std/std/term.ae";
 use "../../std/std/sync/cancel.ae";
 
 fn esc() -> string {

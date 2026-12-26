@@ -4,7 +4,7 @@ use "../../std/std/log.ae";
 use "../../std/std/log_file.ae";
 use "../../std/std/proc.ae";
 use "../../std/std/sync/cancel.ae";
-use "../../std/std/term_event.ae";
+use "../../std/std/term.ae";
 use "../../std/std/fs.ae";
 use "../../std/core/json_value.ae";
 

@@ -4,7 +4,7 @@ use "std/std/sync/cancel.ae";
 use "std/std/mcp_server.ae";
 use "std/core/json_value.ae";
 use "std/std/jsonl.ae";
-use "std/std/term_screen.ae";
+use "std/std/term.ae";
 use "std/std/fs.ae";
 
 fn main() {

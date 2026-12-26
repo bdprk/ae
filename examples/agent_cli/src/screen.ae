@@ -6,8 +6,7 @@
 use "std/std/agent_tui_status.ae";
 use "std/std/agent_tui_transcript.ae";
 use "std/std/str.ae";
-use "std/std/term_ansi.ae";
-use "std/std/term_screen.ae";
+use "std/std/term.ae";
 
 pub struct AgentCliScreen {
     enabled: bool,

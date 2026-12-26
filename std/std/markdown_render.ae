@@ -9,7 +9,7 @@
 
 use "../core/unicode_width.ae";
 use "./text_wrap_display.ae";
-use "./term_ansi.ae";
+use "./term.ae";
 use "./syntax_highlight.ae";
 
 /// Render `text` to ANSI lines that fit `width` columns. The result has no

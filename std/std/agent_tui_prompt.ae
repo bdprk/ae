@@ -3,8 +3,7 @@
 // `KeyEvent`s, with submit/cancel actions. The I/O loop (raw mode, rendering,
 // `term_key`) stays with the caller so recorded key streams can replay it.
 
-use "./term_editor.ae";
-use "./term_event.ae";
+use "./term.ae";
 
 /// Apply one raw terminal key sequence to `editor`. Returns `"submit"` for
 /// Enter, `"cancel"` for Ctrl-C or Esc, `"edit"` when the editor consumed the

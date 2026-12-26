@@ -79,6 +79,17 @@ std/std/str_vec_trim.ae -> std/std/str.ae
 std/std/str_vec_upper.ae -> std/std/str.ae
 std/std/str_words.ae -> std/std/str.ae
 std/std/str_wrap.ae -> std/std/str.ae
+std/std/term_ansi.ae -> std/std/term.ae
+std/std/term_caps.ae -> std/std/term.ae
+std/std/term_editor.ae -> std/std/term.ae
+std/std/term_event.ae -> std/std/term.ae
+std/std/term_frame.ae -> std/std/term.ae
+std/std/term_input.ae -> std/std/term.ae
+std/std/term_record.ae -> std/std/term.ae
+std/std/term_screen.ae -> std/std/term.ae
+std/std/term_select.ae -> std/std/term.ae
+std/std/term_size.ae -> std/std/term.ae
+std/std/term_table.ae -> std/std/term.ae
 std/std/vec_all_any.ae -> std/std/vec.ae
 std/std/vec_argmax.ae -> std/std/vec.ae
 std/std/vec_clamp_i64.ae -> std/std/vec.ae

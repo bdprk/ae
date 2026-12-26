@@ -19,7 +19,7 @@ use "../std/net/http_stream.ae";
 use "../std/net/http_pool.ae";
 use "../std/core/json_value.ae";
 use "../std/std/jsonl.ae";
-use "../std/std/term_screen.ae";
+use "../std/std/term.ae";
 use "../std/std/text_diff.ae";
 use "../std/std/edit_patch.ae";
 use "../std/std/code_search.ae";
