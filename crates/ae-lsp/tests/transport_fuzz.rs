@@ -146,7 +146,7 @@ fn deterministic_fuzz_frames_and_handlers_zero_panics() {
         let mut cursor = Cursor::new(seed);
         let _ = read_lsp_message(&mut cursor);
         let mut out = Vec::new();
-        let _ = serve_stdio_with_provider(Cursor::new(seed), &mut out, None);
+        let _ = serve_stdio_with_provider(&mut Cursor::new(seed), &mut out, None);
     }
 
     for _ in 0..2000 {
@@ -155,20 +155,20 @@ fn deterministic_fuzz_frames_and_handlers_zero_panics() {
         let mut cursor = Cursor::new(&mutated);
         let _ = read_lsp_message(&mut cursor);
         let mut out = Vec::new();
-        let _ = serve_stdio_with_provider(Cursor::new(&mutated), &mut out, None);
+        let _ = serve_stdio_with_provider(&mut Cursor::new(&mutated), &mut out, None);
     }
 
     // Handler-level: malformed single frames through the full loop.
     for &frame_body in MALFORMED_FRAMES {
         let mut out = Vec::new();
-        let _ = serve_stdio_with_provider(Cursor::new(frame(frame_body)), &mut out, None);
+        let _ = serve_stdio_with_provider(&mut Cursor::new(frame(frame_body)), &mut out, None);
     }
 
     // JSON payload fuzz: mutated protocol messages, framed and parsed.
     for &seed in JSON_SEEDS {
         let _ = JsonValue::parse(seed);
         let mut out = Vec::new();
-        let _ = serve_stdio_with_provider(Cursor::new(frame(seed)), &mut out, None);
+        let _ = serve_stdio_with_provider(&mut Cursor::new(frame(seed)), &mut out, None);
     }
 
     for i in 0..2000 {
@@ -176,6 +176,6 @@ fn deterministic_fuzz_frames_and_handlers_zero_panics() {
         let mutated = mutate_str(&mut rng, base);
         let _ = JsonValue::parse(&mutated);
         let mut out = Vec::new();
-        let _ = serve_stdio_with_provider(Cursor::new(frame(&mutated)), &mut out, None);
+        let _ = serve_stdio_with_provider(&mut Cursor::new(frame(&mutated)), &mut out, None);
     }
 }
