@@ -1,0 +1,39 @@
+// tests/run/map_values.ae
+// `map_values(m)`: the stored values in key byte order, a fresh vector per call.
+//
+// The order matches keys(): index i of the value vector belongs to index i of
+// the key vector. A string value is copied out, so the vector never aliases the
+// table's storage.
+
+struct Scores {
+    points: map[string, i64],
+}
+
+fn main() {
+    var heights = f64map_new();
+    heights["a"] = 1.5;
+    heights["b"] = 2.25;
+    let hs = map_values(heights);
+    print(len(hs));
+    print(hs[0]);
+    print(hs[1]);
+
+    var terms = strmap_new();
+    terms["one"] = "first";
+    terms["two"] = "second";
+    let ts = map_values(terms);
+    print(ts[0]);
+    print(ts[1]);
+
+    // A map behind a struct field reads through the same surface.
+    var scores = Scores { points: map_new() };
+    scores.points["alpha"] = 3;
+    scores.points["beta"] = 5;
+    let ps = map_values(scores.points);
+    print(ps[0]);
+    print(ps[1]);
+
+    // Keys and values share an order: index i pairs with keys()[i].
+    let ks = keys(scores.points);
+    print(ks[1] + "=" + to_string(ps[1]));
+}

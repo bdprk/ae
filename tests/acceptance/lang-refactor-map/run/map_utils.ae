@@ -1,0 +1,73 @@
+// std/core/map_utils.ae: read-only lookups with caller-supplied defaults,
+// presence queries, and a value sum over a borrowed map.
+use "std/core/map_utils.ae";
+
+fn main() {
+    var ints = map_new();
+    ints["a"] = 1;
+    print(int_or(&ints, "a", 0));
+    print(int_or(&ints, "b", 7));
+    var floats = f64map_new();
+    floats["x"] = 1.5;
+    print(f64_or(&floats, "x", 0.0));
+    print(f64_or(&floats, "y", 2.5));
+    var texts = strmap_new();
+    texts["k"] = "v";
+    print(str_or(&texts, "k", "?"));
+    print(str_or(&texts, "m", "?"));
+    var ikeys = imap_new();
+    ikeys[3] = 9;
+    print(int_key_or(&ikeys, 3, 0));
+    print(int_key_or(&ikeys, 4, 7));
+
+    // i64-keyed f64 and string defaults.
+    var ifl = imapf_new();
+    ifl[1] = 2.5;
+    print(f64_key_or(&ifl, 1, 0.0));
+    print(f64_key_or(&ifl, 9, 9.5));
+    var istr = istrmap_new();
+    istr[1] = "alpha";
+    print(str_key_or(&istr, 1, "?"));
+    print(str_key_or(&istr, 9, "?"));
+
+    // Presence queries over every value family.
+    print(has_i64(&ints, "a"));
+    print(has_i64(&ints, "b"));
+    print(has_f64(&floats, "x"));
+    print(has_f64(&floats, "y"));
+    print(has_str(&texts, "k"));
+    print(has_str(&texts, "m"));
+
+    // Sum of values, including an empty map.
+    ints["b"] = 5;
+    print(sum_values_i64(&ints));
+    var empty_map = map_new();
+    print(sum_values_i64(&empty_map));
+
+    // Min/max value over a borrowed map, including negatives and the empty case.
+    ints["c"] = -4;
+    match min_value_i64(&ints) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match max_value_i64(&ints) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match min_value_i64(&empty_map) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+    match max_value_i64(&empty_map) {
+        Option::Some(value) => { print(value); }
+        Option::None => { print("none"); }
+    }
+
+    // f64 value sums and i64-key presence.
+    floats["y"] = 2.0;
+    print(sum_values_f64(&floats));
+    var empty_f = f64map_new();
+    print(sum_values_f64(&empty_f));
+    print(has_int_key(&ikeys, 3));
+    print(has_int_key(&ikeys, 4));
+}

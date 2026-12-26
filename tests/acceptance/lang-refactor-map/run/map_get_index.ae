@@ -1,0 +1,29 @@
+// covers: R:generics.containers
+// `map_get(xs[i], k)` borrows the map header stored in the vector slot.
+// A match-bound `Vec[Map[K, V]]` is a vector view, and the same read
+// goes through that view.
+fn main() {
+    var inner: Map[string, i64] = map_new();
+    inner["a"] = 4;
+    var xs: Vec[Map[string, i64]] = vec[inner];
+    print(map_has(xs[0], "a"));
+    match map_get(xs[0], "a") {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(xs[0], "missing") {
+        Result::Ok(n) => { print(n); }
+        Result::Err(e) => { print(e); }
+    }
+    var outer: Map[string, Vec[Map[string, i64]]] = map_new();
+    outer["k"] = xs;
+    match map_get(outer, "k") {
+        Result::Ok(v) => {
+            match map_get(v[0], "a") {
+                Result::Ok(n) => { print(n); }
+                Result::Err(e) => { print(e); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+}

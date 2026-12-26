@@ -1,0 +1,26 @@
+// covers: R:generics.containers
+// `Map[K, Vec[Vec[string]]]` clones every inner string on read.
+fn main() {
+    var m: Map[string, Vec[Vec[string]]] = map_new();
+    var rows: Vec[Vec[string]] = vec[vec["a", "b"], vec["c"]];
+    m["k"] = rows;
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0][1]);
+            print(v[1][0]);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "k") {
+        Result::Ok(v) => { print(v[0][0]); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0][1][0]);
+}
