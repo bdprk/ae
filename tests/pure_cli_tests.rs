@@ -493,7 +493,7 @@ fn edition_2026_frozen_corpus_runs_unmodified() {
         .collect();
     members.sort();
     assert!(
-        members.len() >= 5,
+        members.len() >= 7,
         "frozen 2026 corpus must keep growing, found {} members",
         members.len()
     );
