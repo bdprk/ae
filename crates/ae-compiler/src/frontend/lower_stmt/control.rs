@@ -142,7 +142,7 @@ impl<'a> Parser<'a> {
             ) {
             match Self::field_move_place(&lowered) {
                 Some((source, source_ty, path)) => {
-                    self.validate_field_move(source, source_ty, &path, value.range.start)?;
+                    self.validate_field_move(source_ty, &path, value.range.start)?;
                     self.legacy_borrow.partial_moves.record_path(source, &path);
                     Some(FieldMove { source, path })
                 }
@@ -160,7 +160,6 @@ impl<'a> Parser<'a> {
             && self.is_owned(*ty)
         {
             self.seek_scalar_offset(value.range.end);
-            self.check_variable_move(*slot)?;
             self.legacy_borrow.moved.insert(*slot);
         }
         self.seek_scalar_offset(statement.range.end);

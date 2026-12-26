@@ -1,6 +1,5 @@
 //! Partial-move validation for struct fields and vector elements (ADR-0250).
 
-use crate::frontend::parser::moved_value_hint;
 use crate::frontend::{ElementMove, Expr, FieldMovePlace, Parser, PartialMoves, Type};
 
 impl<'a> Parser<'a> {
@@ -45,7 +44,6 @@ impl<'a> Parser<'a> {
     /// still believes it owns.
     pub(in crate::frontend) fn validate_field_move(
         &mut self,
-        source: usize,
         source_ty: Type,
         path: &[(String, Type)],
         offset: usize,
@@ -99,23 +97,6 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&source) {
-            return Err(moved_value_hint(self.binding_label(
-                self.error_at(
-                    offset,
-                    &format!("cannot use '{}' because it was moved", self.binding_name(source)),
-                )
-                .with_code("E0102"),
-                source,
-            )));
-        }
-        if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.path_conflicts(source, path) {
-            let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or("field");
-            return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));
-        }
-        if !self.legacy_borrow.partial_moves.is_partial(source) {
-            self.check_variable_move(source)?;
-        }
         Ok(())
     }
 
@@ -139,14 +120,6 @@ impl<'a> Parser<'a> {
                 .with_code("E0106"));
         }
         Ok(())
-    }
-
-    fn binding_name(&self, slot: usize) -> String {
-        self.bindings.names
-            .iter()
-            .find(|(_, (bound, _, _))| *bound == slot)
-            .map(|(name, _)| name.clone())
-            .unwrap_or_else(|| format!("v{slot}"))
     }
 
     /// ADR-0250 vector rung: recognise `let dest = source[index]` where the
@@ -182,39 +155,6 @@ impl<'a> Parser<'a> {
             }
             _ => return Ok(None),
         };
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&source) {
-            return Err(moved_value_hint(self.binding_label(
-                self.fail(&format!(
-                    "cannot move an element of v{source} because the vector was moved"
-                ))
-                .with_code("E0102"),
-                source,
-            )));
-        }
-        if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.is_partial(source) {
-            // A constant index can be proven disjoint from earlier constant
-            // moves; a dynamic index cannot, and a dynamic earlier move
-            // could have taken any slot.
-            match index {
-                Expr::Number(index) if self.legacy_borrow.partial_moves.element_moved(source, *index) => {
-                    return Err(self.fail("cannot move a vector element because it was already moved"));
-                }
-                Expr::Number(_) if self.legacy_borrow.partial_moves.dynamic_element_moved(source) => {
-                    return Err(self.fail(
-                        "cannot move a vector element after a dynamic element move; the slot cannot be proven distinct",
-                    ));
-                }
-                Expr::Number(_) => {}
-                _ => {
-                    return Err(self.fail(
-                        "cannot move a vector element through a dynamic index after another element move; the slot cannot be proven distinct",
-                    ));
-                }
-            }
-        }
-        if self.parser_owns_borrows() && self.is_borrowed(source) {
-            return Err(self.fail("cannot move a vector element while the vector is borrowed"));
-        }
         let constant_index = match index {
             Expr::Number(index) => Some(*index),
             _ => None,
@@ -230,28 +170,4 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    /// A read of `source[index]` after an element move: the moved constant
-    /// slot is a use after move; a dynamic read cannot be proven disjoint
-    /// from any moved slot. Other constant slots stay readable.
-    pub(in crate::frontend) fn check_partial_element_read(
-        &self,
-        source: usize,
-        index: &Expr,
-    ) -> Result<(), ae_span::Diagnostic> {
-        if !self.parser_owns_borrows() || !self.legacy_borrow.partial_moves.elements_moved(source) {
-            return Ok(());
-        }
-        match index {
-            Expr::Number(index) if self.legacy_borrow.partial_moves.element_moved(source, *index) => {
-                Err(self.fail("cannot use a vector element because it was moved").with_code("E0102"))
-            }
-            Expr::Number(_) if self.legacy_borrow.partial_moves.dynamic_element_moved(source) => Err(self.fail(
-                "cannot read a vector element after a dynamic element move; the slot cannot be proven distinct",
-            ).with_code("E0102")),
-            Expr::Number(_) => Ok(()),
-            _ => Err(self.fail(
-                "cannot read a vector element through a dynamic index after an element move; the slot cannot be proven distinct",
-            )),
-        }
-    }
 }

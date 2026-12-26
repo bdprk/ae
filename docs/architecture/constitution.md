@@ -10,7 +10,7 @@ user-visible 1.0 compatibility contract lives in
 [docs/code-style.md](../code-style.md); the mechanical gate that enforces these
 laws on every change is [scripts/arch_lint.py](../../scripts/arch_lint.py).
 
-The normative constants — 750-line `.rs` ceiling, 250-line `mod.rs`,
+The normative constants — 600-line `.rs` ceiling, 150-line `mod.rs`,
 100-line `src/main.rs`, allowed crate edges and forbidden global-state
 patterns — are the values in `scripts/arch_lint.py`. This document explains
 the laws and their intent. When prose and the script disagree, the script wins;
@@ -28,6 +28,8 @@ table below. Cycles and upward edges are architectural violations.
 Layer 6 (Binary)       ae (src/)
                          |
 Layer 5 (Driver)       ae-compiler
+                         |
+Layer 4.5 (Typed IR)   ae-typeck
                          |
 Layer 4 (Backends/IR)  ae-hir        ae-codegen-c   ae-codegen-wasm   ae-lsp
                          |               |               |              |
@@ -52,6 +54,7 @@ Layer 0 (Primitives)                  ae-span
 | 3 | `ae-layout` | `ae-span`, `ae-ty` | Target ABI sizes, alignments, struct/enum layout facts |
 | 3 | `ae-mir` | `ae-span`, `ae-ty` | Pure MIR representation, validator, NLL borrow checker |
 | 4 | `ae-hir` | `ae-span`, `ae-syntax`, `ae-resolve` | Edition-normalized, name-resolved HIR |
+| 4.5 | `ae-typeck` | `ae-span`, `ae-ty`, `ae-hir` | THIR production: type checking over resolved HIR |
 | 4 | `ae-codegen-c` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | C11 emission and embedded C runtime (`runtime/*.c`) |
 | 4 | `ae-codegen-wasm` | `ae-span`, `ae-ty`, `ae-layout`, `ae-mir` | Pure-MIR WebAssembly 1.0 binary & WAT emission |
 | 4 | `ae-lsp` | `ae-span`, `ae-syntax`, `ae-query` | Language Server Protocol transport, JSON-RPC, editor adapters |
@@ -72,17 +75,18 @@ Rules:
 
 Code size is a primary defense against accidental coupling.
 
-1. **File ceiling (750 lines):** Every hand-written `.rs` file in `crates/`
-   and `src/` must stay at or below **750 lines** (tightened from 1,000 ->
-   820 -> 750 after Wave 6 eliminated the last >750-line file, `movewalk.rs`),
-   with a target sweet spot of **200–600 lines**.
+1. **File ceiling (600 lines):** Every hand-written `.rs` file in `crates/`
+   and `src/` must stay at or below **600 lines** (tightened from 1,000 ->
+   820 -> 750 -> 600 after the module-splitting wave brought the largest file,
+   `frontend/declarations/impls.rs`, under the new ceiling), with a target
+   sweet spot of **200–500 lines**.
 2. **Zero-ratchet enforcement:** Both `LINE_BUDGET_RATCHET` and
    `MOD_RS_RATCHET` in `scripts/arch_lint.py` are empty (`{}`). No new or
-   existing file may exceed the file ceiling (`750`), the `mod.rs` ceiling
-   (`250`), or the `src/main.rs` ceiling (`100`).
+   existing file may exceed the file ceiling (`600`), the `mod.rs` ceiling
+   (`150`), or the `src/main.rs` ceiling (`100`).
 3. **Thin `mod.rs` and `src/main.rs`:** A directory module's `mod.rs` exists
    only for submodule declarations, `pub use` re-exports, and top-level
-   wiring (<= 250 lines). `src/main.rs` is a pure CLI entry point (<= 100
+   wiring (<= 150 lines). `src/main.rs` is a pure CLI entry point (<= 100
    lines). Non-trivial algorithms belong in named child modules (`foo/bar.rs`).
 4. **Function budgets:** Non-dispatch functions should stay within **~40–60
    lines** and **<= ~6 parameters**. Group related parameters into a named

@@ -228,7 +228,6 @@ impl<'a> Parser<'a> {
                     // applies here.
                     if self.is_owned(handle_ty)
                         && let Expr::Variable(slot, ..) = &value {
-                            self.check_variable_move(*slot)?;
                             self.legacy_borrow.moved.insert(*slot);
                         }
                     self.seek_scalar_offset(expression.range.end);

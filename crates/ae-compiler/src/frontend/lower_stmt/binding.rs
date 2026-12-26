@@ -195,7 +195,6 @@ impl<'a> Parser<'a> {
                     if self.is_owned(ty)
                         && let Expr::Variable(source, ..) = &value
                     {
-                        self.check_variable_move(*source)?;
                         self.legacy_borrow.moved.insert(*source);
                     }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
@@ -281,7 +280,6 @@ impl<'a> Parser<'a> {
                     match Self::field_move_place(&value) {
                         Some((source, source_ty, path)) => {
                             self.validate_field_move(
-                                source,
                                 source_ty,
                                 &path,
                                 initializer.range.start,
@@ -318,7 +316,6 @@ impl<'a> Parser<'a> {
                 if self.is_owned(ty)
                     && let Expr::Variable(source, ..) = &value
                 {
-                    self.check_variable_move(*source)?;
                     self.legacy_borrow.moved.insert(*source);
                 }
                 // Views borrow their base: `let w = v[0];` registers the vector so a
@@ -500,7 +497,6 @@ impl<'a> Parser<'a> {
             if self.is_owned(actual)
                 && let Expr::Variable(slot, ..) = &value
             {
-                self.check_variable_move(*slot)?;
                 self.legacy_borrow.moved.insert(*slot);
             }
             values.push(value);

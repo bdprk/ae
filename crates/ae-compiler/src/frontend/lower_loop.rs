@@ -368,7 +368,6 @@ impl<'a> Parser<'a> {
         self.bindings.names.remove(var_name);
         self.legacy_borrow.borrows.retain(|&(id, _, _)| id != v_id);
         let mut body = body?;
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&v_id) { return Err(self.fail("cannot move the vector being iterated (a move of it happens in this loop)")); }
         self.close_loop_moves(base, moved_before, loop_offset)?;
         // Per-iteration element binding, then the user's body.
         let element = match elem_ty {

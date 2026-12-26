@@ -1,5 +1,4 @@
 use crate::frontend::*;
-use crate::frontend::parser::moved_value_hint;
 use super::constant_int_literal;
 use super::literals::vector_element_read_type;
 
@@ -34,12 +33,6 @@ impl<'a> Parser<'a> {
                     && let Some(&(slot, ty)) = slots.get(&def)
                 {
                     self.seek_scalar_offset(expression.range.start);
-                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-                        return Err(moved_value_hint(self.binding_label(
-                            self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
-                            slot,
-                        )));
-                    }
                     let (line, column) = self.position();
                     (Expr::Variable(slot, ty, line, column), ty)
                 } else {
@@ -87,11 +80,6 @@ impl<'a> Parser<'a> {
                     self.resolved_expressions().scalar_reads.get(&binding_range.start),
                     slots, binding_range.start, binding)?;
                 self.seek_scalar_offset(binding_range.start);
-                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-                    return Err(moved_value_hint(self.binding_label(
-                        self.fail(&format!("cannot use '{binding}' because it was moved")).with_code("E0102"), slot,
-                    )));
-                }
                 let (line, column) = self.position();
                 let operand = Expr::Variable(slot, ty, line, column);
                 self.seek_scalar_offset(binding_range.end);
@@ -177,7 +165,6 @@ impl<'a> Parser<'a> {
                     if self.is_owned(from)
                         && let Expr::Variable(slot, ..) = &operand
                     {
-                        self.check_variable_move(*slot)?;
                         self.legacy_borrow.moved.insert(*slot);
                     }
                     let end = self.cursor.tokens.partition_point(|token| token.offset < expression.range.end);
@@ -238,7 +225,6 @@ impl<'a> Parser<'a> {
                 // read with E0102 (the source's move is already in effect).
                 if *operator == Kind::Plus && matches!(lhs.1, Type::String | Type::StrView)
                     && let Expr::Variable(id, Type::String, ..) = &lhs.0 {
-                        self.check_variable_move(*id)?;
                         self.legacy_borrow.moved.insert(*id);
                     }
                 self.seek_scalar_offset(left.range.end);
@@ -252,7 +238,6 @@ impl<'a> Parser<'a> {
                     && matches!(rhs.1, Type::String | Type::StrView);
                 if concat
                     && let Expr::Variable(id, Type::String, ..) = &rhs.0 {
-                        self.check_variable_move(*id)?;
                         self.legacy_borrow.moved.insert(*id);
                     }
                 let fact = self.resolved_expressions().scalar_expression_types.get(&expression.range).copied();
@@ -323,7 +308,6 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(element.range.end);
                     if self.is_owned(ty)
                         && let Expr::Variable(source, ..) = &value {
-                            self.check_variable_move(*source)?;
                             self.legacy_borrow.moved.insert(*source);
                         }
                     element_type = Some(self.check_numeric_vector_element(element_type, ty)?);
@@ -388,10 +372,6 @@ impl<'a> Parser<'a> {
         // A moved vector is dead: reading one of its elements must fail here
         // (the parser's single pass owns this verdict; the CFG walk only
         // checks that the two agree).
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-            return Err(moved_value_hint(self.binding_label(
-                self.fail(&format!("cannot use '{index_name}' because it was moved")).with_code("E0102"), slot)));
-        }
         match ty {
             Type::ArrayOf(elem_id, len) => {
                 let elem_ty = self.tables.ctx.array_elem(elem_id);
@@ -416,7 +396,6 @@ impl<'a> Parser<'a> {
                     self.seek_scalar_offset(index.range.end);
                     return Err(self.fail("vector index must be an integer"));
                 }
-                self.check_partial_element_read(slot, &value)?;
                 let read_ty = vector_element_read_type(element, self.tables.structs);
                 if element == Type::String {
                     // A borrowed string vector's element is a view; an
@@ -481,22 +460,6 @@ impl<'a> Parser<'a> {
                 let fty = self.field_ty_checked(sid, name)?;
                 path.push((name.clone(), fty));
                 current = fty;
-            }
-            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-                return Err(moved_value_hint(self.binding_label(
-                    self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
-                    slot,
-                )));
-            }
-            if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.is_partial(slot) {
-                if self.legacy_borrow.partial_moves.path_conflicts(slot, &path) {
-                    let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                    return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));
-                }
-                if self.is_owned(current) && !self.legacy_borrow.field_move_probe {
-                    let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
-                    return Err(self.fail(&format!("cannot read owned field '{leaf}' after a partial move; move it into a binding")).with_code("E0102"));
-                }
             }
             let (line, column) = self.position();
             let mut expr = Expr::Variable(slot, struct_ty, line, column);

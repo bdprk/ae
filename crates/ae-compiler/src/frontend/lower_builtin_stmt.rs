@@ -1,6 +1,5 @@
 //! Lowering module: builtin stmt (P1.4 parser split).
 use super::*;
-use super::parser::moved_value_hint;
 use super::route_body_stmt::*;
 
 impl<'a> Parser<'a> {
@@ -117,19 +116,11 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.error_at(arguments[0].range.start, "a vector builtin needs a named vector binding or field")),
         };
-        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
-            return Err(moved_value_hint(self.binding_label(
-                self.fail(&format!("cannot use '{target_name}' because it was moved")).with_code("E0102"), slot)));
-        }
         let Type::Vector(vec_id) = ty else {
             self.seek_scalar_offset(arguments[0].range.end);
             return Err(self.fail(&format!("{builtin} expects a vec, found {}", ty.name(self.tables.ctx))));
         };
         let elem_ty = self.tables.ctx.vector_elem(vec_id);
-        if self.parser_owns_borrows() && self.is_borrowed(slot) {
-            self.seek_scalar_offset(arguments[0].range.end);
-            return Err(self.fail(&format!("cannot modify '{target_name}' while it is borrowed")));
-        }
         // The immutability diagnostic is emitted per branch: the typed route
         // reports a `push` target at the value's token (the shared expression
         // path lowers the value first) and the others at the closing paren.
