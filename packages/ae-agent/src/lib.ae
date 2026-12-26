@@ -1,0 +1,5 @@
+// Official AE package: ae-agent (agent runtime, loop, session, providers, tool policy).
+
+pub fn package_name() -> string {
+    return "ae-agent";
+}

@@ -76,7 +76,6 @@ pub fn lower_owned_module(
             DeclarationKind::Enum { .. } => OwnedHirItemKind::Enum,
             DeclarationKind::Trait { .. } => OwnedHirItemKind::Trait,
             DeclarationKind::Impl { .. } => OwnedHirItemKind::Impl,
-            _ => continue,
         };
         items.push(OwnedHirItem {
             id: alloc_id(),

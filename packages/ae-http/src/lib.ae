@@ -1,0 +1,5 @@
+// Official AE package: ae-http (HTTP/1.1 client & server, SSE, routing, auth).
+
+pub fn package_name() -> string {
+    return "ae-http";
+}

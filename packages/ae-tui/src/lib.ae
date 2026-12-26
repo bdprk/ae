@@ -1,0 +1,5 @@
+// Official AE package: ae-tui (PTY, raw terminal, screen/frame, markdown render).
+
+pub fn package_name() -> string {
+    return "ae-tui";
+}

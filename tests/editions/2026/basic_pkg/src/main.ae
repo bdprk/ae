@@ -1,0 +1,16 @@
+// Frozen Edition 2026 compatibility corpus (AE-重构方案 §6.3).
+// Must continue to compile and run unmodified across future compiler versions.
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn sum_point(p: Point) -> i64 {
+    return p.x + p.y;
+}
+
+fn main() {
+    let p = Point { x: 19, y: 23 };
+    print(sum_point(p));
+}
