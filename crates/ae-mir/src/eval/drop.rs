@@ -68,7 +68,7 @@ fn run_user_drop(
     let (TyKind::Struct(sid) | TyKind::StructRef(sid) | TyKind::StructMut(sid)) = ty else {
         return Ok(());
     };
-    if body.copy_structs.contains(&sid) {
+    if body.meta.copy_structs.contains(&sid) {
         return Ok(());
     }
     let peeled = value.peel();
@@ -81,7 +81,7 @@ fn run_user_drop(
     ) {
         return Ok(());
     }
-    if let Some((def, _, _)) = body.drop_fns.get(&sid)
+    if let Some((def, _, _)) = body.meta.drop_fns.get(&sid)
         && let Some(callee) = index.body_of(*def)
     {
         let arg = recv.unwrap_or_else(|| MirValue::Alias(Rc::new(RefCell::new(peeled))));
@@ -100,14 +100,14 @@ fn release_value(
     let peeled = value.into_peel();
     match ty {
         TyKind::Struct(sid) | TyKind::StructRef(sid) | TyKind::StructMut(sid) => {
-            if body.copy_structs.contains(&sid) {
+            if body.meta.copy_structs.contains(&sid) {
                 return Ok(());
             }
             if let MirValue::Aggregate {
                 kind: AggregateKind::Struct(_),
                 fields,
             } = peeled
-                && let Some(layout) = body.struct_layouts.get(&sid)
+                && let Some(layout) = body.meta.struct_layouts.get(&sid)
             {
                 for (field, field_ty) in fields.into_iter().zip(layout.iter().copied()) {
                     run_user_drop(index, body, field_ty, &field, None, invoke)?;
@@ -117,11 +117,11 @@ fn release_value(
             Ok(())
         }
         TyKind::Enum(_, eid) => {
-            if body.copy_enums.contains(&eid) {
+            if body.meta.copy_enums.contains(&eid) {
                 return Ok(());
             }
             if let MirValue::Enum { variant, fields, .. } = peeled
-                && let Some(layout) = body.enum_layouts.get(&eid).and_then(|v| v.get(variant))
+                && let Some(layout) = body.meta.enum_layouts.get(&eid).and_then(|v| v.get(variant))
             {
                 for (field, field_ty) in fields.into_iter().zip(layout.iter().copied()) {
                     run_user_drop(index, body, field_ty, &field, None, invoke)?;
@@ -132,7 +132,7 @@ fn release_value(
         }
         TyKind::Slice(_) => Ok(()),
         TyKind::Vector(id) | TyKind::VectorRef(id) => {
-            let elem = body.vector_elems.get(&id).copied().unwrap_or(TyKind::Unit);
+            let elem = body.meta.vector_elems.get(&id).copied().unwrap_or(TyKind::Unit);
             if let MirValue::Vector(elems) = peeled
                 && Rc::strong_count(&elems) == 1
             {
@@ -147,7 +147,7 @@ fn release_value(
         }
         TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let value_ty = body
-                .map_types
+                .meta.map_types
                 .get(&id)
                 .map(|(_, v)| *v)
                 .unwrap_or(TyKind::Unit);
@@ -165,10 +165,10 @@ fn release_value(
         }
         TyKind::ArrayOf(id, _) => {
             let elem = body
-                .slice_elems
+                .meta.slice_elems
                 .get(&id)
                 .copied()
-                .or_else(|| body.vector_elems.get(&id).copied())
+                .or_else(|| body.meta.vector_elems.get(&id).copied())
                 .unwrap_or(TyKind::Unit);
             if let MirValue::Array(fields) = peeled {
                 for field in fields {
@@ -190,14 +190,14 @@ fn infer_ty(body: &Body, value: &MirValue) -> TyKind {
         } => TyKind::Struct(sid),
         MirValue::Enum { def_id, .. } => TyKind::Enum("", def_id),
         MirValue::Vector(_) => body
-            .vector_elems
+            .meta.vector_elems
             .keys()
             .next()
             .copied()
             .map(TyKind::Vector)
             .unwrap_or(TyKind::Vector(0)),
         MirValue::Map(_) => body
-            .map_types
+            .meta.map_types
             .keys()
             .next()
             .copied()
@@ -221,12 +221,12 @@ fn place_ty(body: &Body, place: &Place) -> TyKind {
                 TyKind::Struct(sid) | TyKind::StructRef(sid) | TyKind::StructMut(sid),
                 crate::ir::ProjectionElem::Field(idx),
             ) => body
-                .struct_layouts
+                .meta.struct_layouts
                 .get(&sid)
                 .and_then(|layout| layout.get(*idx).copied())
                 .unwrap_or(TyKind::Unit),
             (TyKind::Vector(id) | TyKind::VectorRef(id), crate::ir::ProjectionElem::Index(_)) => {
-                body.vector_elems.get(&id).copied().unwrap_or(TyKind::Unit)
+                body.meta.vector_elems.get(&id).copied().unwrap_or(TyKind::Unit)
             }
             (other, crate::ir::ProjectionElem::Deref) => other,
             (other, _) => other,

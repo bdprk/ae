@@ -283,7 +283,7 @@ fn live_across_branch_and_borrowed_stores_are_preserved() {
             Some(Terminator::new(TerminatorKind::Return)),
         )],
     );
-    borrowed_body.pointees.insert(0, i64_ty());
+    borrowed_body.meta_mut().pointees.insert(0, i64_ty());
     validate(&borrowed_body).expect("valid borrowed body");
     assert_eq!(eliminate_dead_stores(&mut borrowed_body), 0);
 }

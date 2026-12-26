@@ -610,7 +610,7 @@ fn optimize_preserves_trapping_borrowed_owned_and_reassigned_temps() {
         LocalDecl::new(i64_ty(), Mutability::Mut, LocalKind::Temp),
         LocalDecl::new(TyKind::Ptr(0), Mutability::Not, LocalKind::Temp),
     ];
-    borrow_body.pointees.insert(0, i64_ty());
+    borrow_body.meta_mut().pointees.insert(0, i64_ty());
     borrow_body.basic_blocks = vec![BasicBlockData::new(
         vec![
             assign(LocalId(2), Rvalue::Use(Operand::Copy(Place::from_local(LocalId(1))))),

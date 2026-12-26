@@ -157,7 +157,7 @@ pub(super) fn emit_terminator(
         } => {
             let intrinsic = match func {
                 Operand::Constant(c) => match &c.value {
-                    ConstValue::FnDef(def_id) => body.intrinsics.get(def_id).cloned(),
+                    ConstValue::FnDef(def_id) => body.meta.intrinsics.get(def_id).cloned(),
                     _ => None,
                 },
                 _ => None,
@@ -187,14 +187,14 @@ pub(super) fn emit_terminator(
             let callee = match func {
                 Operand::Constant(c) => match &c.value {
                     ConstValue::FnDef(def_id) => {
-                        if let Some(symbol) = body.externs.get(def_id) {
+                        if let Some(symbol) = body.meta.externs.get(def_id) {
                             // A symbol this unit defines itself (a `#[no_mangle]`
                             // exposure) is a local call: the foreign declaration
                             // resolves to the definition later in the file, exactly
                             // like a real C translation unit.
                             if !def_map.values().any(|name| name == symbol)
                                 && !runtime_extern(symbol)
-                                && !body.externs.values().any(|name| name == symbol)
+                                && !body.meta.externs.values().any(|name| name == symbol)
                             {
                                 return Err(CodegenError::UnsupportedFeature {
                                     body_name: body.name.clone(),

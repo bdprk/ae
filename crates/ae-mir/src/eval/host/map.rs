@@ -69,7 +69,7 @@ pub(super) fn map_keys(
     let map = as_map(block, value)?;
     let as_string = matches!(
         dest_ty(body, dest),
-        Some(TyKind::Vector(id)) if body.vector_elems.get(&id) == Some(&TyKind::String)
+        Some(TyKind::Vector(id)) if body.meta.vector_elems.get(&id) == Some(&TyKind::String)
     );
     let mut keys: Vec<_> = map
         .borrow()

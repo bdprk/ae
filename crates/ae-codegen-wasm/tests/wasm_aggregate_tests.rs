@@ -195,7 +195,7 @@ fn struct_field_offsets_match_wasm32_target_and_restore_sp() {
     assert_eq!(expected.layout, Layout { size: 40, align: 8 });
 
     let mut body = Body::new("struct_fields_all_widths", 0);
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         0,
         vec![
             TyKind::Int(IntTy::U8),
@@ -317,7 +317,7 @@ fn scalar_and_aggregate_module_with_nested_copy_and_control_flow() {
     // Body 1: Struct(0) = { pair: [i32; 2], flag: bool }
     let mut agg_fn = Body::new("copy_and_branch", 1);
     let pair_ty = TyKind::ArrayOf(0, 2);
-    agg_fn.struct_layouts.insert(0, vec![pair_ty, TyKind::Bool]);
+    agg_fn.meta_mut().struct_layouts.insert(0, vec![pair_ty, TyKind::Bool]);
     agg_fn.locals = vec![
         local(TyKind::Int(IntTy::I32), LocalKind::ReturnPlace),
         local(TyKind::Bool, LocalKind::Arg),

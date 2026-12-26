@@ -625,7 +625,7 @@ fn double_not_and_float_neg_zero_and_borrow_soundness() {
         local_decl(i64_ty(), LocalKind::Temp),
         local_decl(TyKind::Ptr(0), LocalKind::Temp),
     ];
-    borrow_body.pointees.insert(0, i64_ty());
+    borrow_body.meta_mut().pointees.insert(0, i64_ty());
     borrow_body.basic_blocks = vec![BasicBlockData::new(
         vec![
             assign(
