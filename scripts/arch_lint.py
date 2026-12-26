@@ -393,6 +393,47 @@ def check_main_rs_thinness(root: pathlib.Path) -> Tuple[Dict[str, object], List[
     return {"lines": lines, "max_main_rs_lines": MAX_MAIN_RS_LINES}, violations
 
 
+def check_compiler_purity(
+    root: pathlib.Path, rs_files: List[pathlib.Path]
+) -> Tuple[Dict[str, object], List[str]]:
+    """Enforce anti-bloat (IntrinsicId <= 25, OrthoTyKind <= 18) and Edition isolation."""
+    violations: List[str] = []
+
+    def count_enum_variants(path: pathlib.Path, enum_name: str) -> int:
+        if not path.exists():
+            return 0
+        raw = strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
+        m = re.search(rf"pub\s+enum\s+{enum_name}\s*\{{(.*?)\n\}}", raw, re.DOTALL)
+        if not m:
+            return 0
+        body = m.group(1)
+        return sum(1 for line in body.splitlines() if re.match(r"^\s*[A-Z][A-Za-z0-9_]*", line))
+
+    intrinsics = count_enum_variants(root / "crates/ae-ty/src/intrinsic.rs", "IntrinsicId")
+    if intrinsics > 25:
+        violations.append(f"PURITY: IntrinsicId has {intrinsics} variants (ceiling 25)")
+
+    ortho_tys = count_enum_variants(root / "crates/ae-ty/src/ctx.rs", "OrthoTyKind")
+    if ortho_tys > 18:
+        violations.append(f"PURITY: OrthoTyKind has {ortho_tys} variants (ceiling 18)")
+
+    edition_leaks: List[str] = []
+    for path in rs_files:
+        rel = path.relative_to(root).as_posix()
+        if not rel.startswith(("crates/ae-mir/", "crates/ae-codegen-c/", "crates/ae-codegen-wasm/")):
+            continue
+        stripped = strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
+        if re.search(r"\bEdition::", stripped):
+            edition_leaks.append(rel)
+            violations.append(f"EDITION: {rel} references Edition:: outside syntax/hir boundary")
+
+    return {
+        "intrinsic_variants": intrinsics,
+        "ortho_ty_variants": ortho_tys,
+        "edition_leaks": len(edition_leaks),
+    }, violations
+
+
 def run_lint(root: pathlib.Path) -> Dict[str, object]:
     """Run all architectural checks and return a structured report."""
     dag_report, dag_violations = check_crate_dag(root)
@@ -401,6 +442,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
     mod_rs_report, mod_rs_violations = check_mod_rs_thinness(root, rs_files)
     main_rs_report, main_rs_violations = check_main_rs_thinness(root)
     state_report, state_violations = check_forbidden_patterns(root, rs_files)
+    purity_report, purity_violations = check_compiler_purity(root, rs_files)
 
     violations = (
         dag_violations
@@ -408,6 +450,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
         + mod_rs_violations
         + main_rs_violations
         + state_violations
+        + purity_violations
     )
     return {
         "ok": len(violations) == 0,
@@ -427,6 +470,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
         "mod_rs_thinness": mod_rs_report,
         "main_rs_thinness": main_rs_report,
         "forbidden_patterns": state_report,
+        "compiler_purity": purity_report,
         "violations": violations,
     }
 
