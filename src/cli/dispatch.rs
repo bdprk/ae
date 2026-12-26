@@ -33,7 +33,7 @@ pub(crate) const USAGE: &str = "usage: ae <check|emit-c|emit-pure-c|emit-pure-mi
        ae emit-wat [--wasi] [source.ae|project]
        ae build [source.ae|project] -o <output> [--debug] [--pure] [--shared] [--target=wasm32|wasm32-wasi]
        ae cache [dir|clear|stats]
-       ae fix --migrate <file.ae|project>
+       ae fix <--migrate|--edition 2027> <file.ae|project>
        ae bindgen <header.h> [-o <out.ae>]
        ae deps [source.ae|project]
        ae new <directory>
