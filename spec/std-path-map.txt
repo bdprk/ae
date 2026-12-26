@@ -1,16 +1,66 @@
+#
 # AE standard-library path compatibility map (plan §5.1).
-#
-# When a std module is merged into a higher-cohesion module, its historical
-# import path must keep resolving so frozen Edition 2026 sources (which may
-# not be modified) continue to compile. Each line maps the historical import
-# spelling (exactly as written after `use "`, e.g. `std/std/base64.ae`) to the
-# new std-relative target (e.g. `core/text/base64.ae`).
-#
 # Format:   <historical import> -> <new std-relative path>
 # Lines starting with '#' and blank lines are ignored. The compiler embeds
-# this file at build time; a lookup only fires when the historical path no
-# longer exists on disk, so an empty map is a no-op.
-#
 # The map is maintained alongside spec/std-module-registry.json: every entry
-# here must have its target registered there, and scripts/std_layering.py
+# When a std module is merged into a higher-cohesion module, its historical
 # enforces that the historical key is no longer a physical file.
+# here must have its target registered there, and scripts/std_layering.py
+# import path must keep resolving so frozen Edition 2026 sources (which may
+# longer exists on disk, so an empty map is a no-op.
+# new std-relative target (e.g. `core/text/base64.ae`).
+# not be modified) continue to compile. Each line maps the historical import
+# spelling (exactly as written after `use "`, e.g. `std/std/base64.ae`) to the
+# this file at build time; a lookup only fires when the historical path no
+std/std/str_between.ae -> std/std/str.ae
+std/std/str_bytes.ae -> std/std/str.ae
+std/std/str_camel.ae -> std/std/str.ae
+std/std/str_case.ae -> std/std/str.ae
+std/std/str_center.ae -> std/std/str.ae
+std/std/str_chars.ae -> std/std/str.ae
+std/std/str_common.ae -> std/std/str.ae
+std/std/str_contains_any.ae -> std/std/str.ae
+std/std/str_dedent.ae -> std/std/str.ae
+std/std/str_digits.ae -> std/std/str.ae
+std/std/str_ellipsis_mid.ae -> std/std/str.ae
+std/std/str_ensure.ae -> std/std/str.ae
+std/std/str_escape_html.ae -> std/std/str.ae
+std/std/str_escape_shell.ae -> std/std/str.ae
+std/std/str_is_ascii.ae -> std/std/str.ae
+std/std/str_is_blank.ae -> std/std/str.ae
+std/std/str_line_num.ae -> std/std/str.ae
+std/std/str_lines_filter.ae -> std/std/str.ae
+std/std/str_lines_get.ae -> std/std/str.ae
+std/std/str_order.ae -> std/std/str.ae
+std/std/str_pad_box.ae -> std/std/str.ae
+std/std/str_pad_table.ae -> std/std/str.ae
+std/std/str_positions.ae -> std/std/str.ae
+std/std/str_prefix_lines.ae -> std/std/str.ae
+std/std/str_quote.ae -> std/std/str.ae
+std/std/str_remove.ae -> std/std/str.ae
+std/std/str_repeat.ae -> std/std/str.ae
+std/std/str_replace_pairs.ae -> std/std/str.ae
+std/std/str_reverse.ae -> std/std/str.ae
+std/std/str_shell_split.ae -> std/std/str.ae
+std/std/str_split_kv.ae -> std/std/str.ae
+std/std/str_split_n.ae -> std/std/str.ae
+std/std/str_starts_any.ae -> std/std/str.ae
+std/std/str_strip.ae -> std/std/str.ae
+std/std/str_suffix_lines.ae -> std/std/str.ae
+std/std/str_surround.ae -> std/std/str.ae
+std/std/str_tabs.ae -> std/std/str.ae
+std/std/str_trim_chars.ae -> std/std/str.ae
+std/std/str_trim_lines.ae -> std/std/str.ae
+std/std/str_truncate_words.ae -> std/std/str.ae
+std/std/str_unique.ae -> std/std/str.ae
+std/std/str_vec_chunk.ae -> std/std/str.ae
+std/std/str_vec_eq.ae -> std/std/str.ae
+std/std/str_vec_filter.ae -> std/std/str.ae
+std/std/str_vec_lens.ae -> std/std/str.ae
+std/std/str_vec_lower.ae -> std/std/str.ae
+std/std/str_vec_ops.ae -> std/std/str.ae
+std/std/str_vec_reverse.ae -> std/std/str.ae
+std/std/str_vec_trim.ae -> std/std/str.ae
+std/std/str_vec_upper.ae -> std/std/str.ae
+std/std/str_words.ae -> std/std/str.ae
+std/std/str_wrap.ae -> std/std/str.ae

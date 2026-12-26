@@ -1,4 +1,4 @@
-use "../std/std/str_suffix_lines.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(suffix_lines("a\nb", ";") == "a;\nb;");

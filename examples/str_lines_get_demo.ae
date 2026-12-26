@@ -1,4 +1,4 @@
-use "../std/std/str_lines_get.ae";
+use "../std/std/str.ae";
 
 fn main() {
     let text = "first\nsecond\nthird";

@@ -1,0 +1,1732 @@
+// std/std/str.ae
+// String helpers consolidated from the str_* micro-files (plan 5.1).
+
+use "../core/utf8.ae";
+use "../core/string_utils.ae";
+
+// Pure delimiter-bounded substring extraction helper (`str_between`).
+
+/// Extract the first substring located between `open` and `close` in `text`.
+/// Returns `ReadResult::Err("not found")` if either delimiter is absent.
+#[stable]
+pub fn str_between(text: &string, open: &string, close: &string) -> ReadResult {
+    match find(text, open) {
+        IntResult::Ok(start) => {
+            let after_open = start + len(open);
+            let rest = slice(text, after_open, len(text));
+            match find(rest, close) {
+                IntResult::Ok(end) => {
+                    return ReadResult::Ok(to_string(slice(rest, 0, end)));
+                }
+                IntResult::Err(_) => { return ReadResult::Err("not found"); }
+            }
+        }
+        IntResult::Err(_) => { return ReadResult::Err("not found"); }
+    }
+}
+// Pure UTF-8 byte/character length and boundary-safe truncation helpers.
+
+
+/// Number of bytes in `s`.
+#[stable]
+pub fn byte_length(s: &string) -> i64 {
+    return len(bytes(s));
+}
+
+/// Number of UTF-8 characters in `s`.
+#[stable]
+pub fn char_length(s: &string) -> i64 {
+    return utf8_len(s);
+}
+
+/// Longest prefix of `s` whose byte length does not exceed `max_bytes`;
+/// character boundaries are preserved.
+#[stable]
+pub fn truncate_utf8(s: &string, max_bytes: i64) -> string {
+    if max_bytes <= 0 {
+        return "";
+    }
+    let raw = bytes(s);
+    if len(raw) <= max_bytes {
+        return to_string(s);
+    }
+    var keep: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = utf8_next_boundary(&raw, at);
+        if end > max_bytes {
+            break;
+        }
+        keep = end;
+        at = end;
+    }
+    return to_string(slice(s, 0, keep));
+}
+// Pure ASCII word-case converters (`to_camel_case`, `to_pascal_case`, `camel_to_snake`).
+
+
+fn is_word_sep(b: i64) -> bool {
+    return b == 32 || b == 45 || b == 95;
+}
+
+fn is_upper(b: i64) -> bool {
+    return b >= 65 && b <= 90;
+}
+
+fn is_lower(b: i64) -> bool {
+    return b >= 97 && b <= 122;
+}
+
+fn str_camel_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
+
+/// Convert `snake_case`, `kebab-case` or space-separated words to `camelCase`.
+#[stable]
+pub fn to_camel_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    var word: i64 = 0;
+    var word_start = true;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            word_start = false;
+            continue;
+        }
+        if is_word_sep(b) {
+            word_start = true;
+            at = at + 1;
+            continue;
+        }
+        var mapped = b;
+        if word_start {
+            if word == 0 {
+                if is_upper(b) { mapped = b + 32; }
+            } else {
+                if is_lower(b) { mapped = b - 32; }
+            }
+            word = word + 1;
+            word_start = false;
+        } else {
+            if is_upper(b) { mapped = b + 32; }
+        }
+        out += str_camel_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Convert `snake_case`, `kebab-case` or space-separated words to `PascalCase`.
+#[stable]
+pub fn to_pascal_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    var word_start = true;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            word_start = false;
+            continue;
+        }
+        if is_word_sep(b) {
+            word_start = true;
+            at = at + 1;
+            continue;
+        }
+        var mapped = b;
+        if word_start {
+            if is_lower(b) { mapped = b - 32; }
+            word_start = false;
+        } else {
+            if is_upper(b) { mapped = b + 32; }
+        }
+        out += str_camel_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Convert `camelCase` or `PascalCase` to `snake_case`; acronym boundaries
+/// (`HTTPServer`) become `http_server` and separators collapse to one `_`.
+#[stable]
+pub fn camel_to_snake(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            continue;
+        }
+        if is_word_sep(b) {
+            if len(out) > 0 && !ends_with(out, "_") {
+                out += "_";
+            }
+            at = at + 1;
+            continue;
+        }
+        if is_upper(b) {
+            var prev: i64 = 0;
+            var next: i64 = 0;
+            if at > 0 { prev = raw[at - 1]; }
+            if at + 1 < len(raw) { next = raw[at + 1]; }
+            let prev_lower_or_digit = is_lower(prev) || (prev >= 48 && prev <= 57);
+            let prev_upper = is_upper(prev);
+            let next_lower = is_lower(next);
+            if len(out) > 0 && (prev_lower_or_digit || (prev_upper && next_lower)) {
+                out += "_";
+            }
+            out += str_camel_char(b + 32);
+        } else {
+            out += str_camel_char(b);
+        }
+        at = at + 1;
+    }
+    return out;
+}
+// Pure ASCII case and delimiter converters (`to_ascii_lower`, `to_ascii_upper`, `snake_to_kebab`).
+
+
+fn str_case_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
+
+/// Convert ASCII `A..Z` to `a..z`, leaving all other bytes unchanged.
+#[stable]
+pub fn to_ascii_lower(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    let lower = "abcdefghijklmnopqrstuvwxyz";
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b >= 65 && b <= 90 {
+            out += to_string(slice(lower, b - 65, b - 64));
+        } else {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Convert ASCII `a..z` to `A..Z`, leaving all other bytes unchanged.
+#[stable]
+pub fn to_ascii_upper(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b >= 97 && b <= 122 {
+            out += to_string(slice(upper, b - 97, b - 96));
+        } else {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Convert `snake_case` to `kebab-case`.
+#[stable]
+pub fn snake_to_kebab(s: &string) -> string {
+    return replace_all(s, "_", "-");
+}
+
+/// Convert `kebab-case` to `snake_case`.
+#[stable]
+pub fn kebab_to_snake(s: &string) -> string {
+    return replace_all(s, "-", "_");
+}
+
+/// Uppercase the first ASCII letter and lowercase the rest; non-ASCII text is
+/// copied unchanged.
+#[stable]
+pub fn capitalize_ascii(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var first = true;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            first = false;
+            at = end;
+            continue;
+        }
+        var mapped = b;
+        if first && b >= 97 && b <= 122 {
+            mapped = b - 32;
+        } else if !first && b >= 65 && b <= 90 {
+            mapped = b + 32;
+        }
+        out += str_case_char(mapped);
+        first = false;
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Uppercase the first ASCII letter of each whitespace-separated word and
+/// lowercase the rest; non-ASCII text is copied unchanged.
+#[stable]
+pub fn to_title_case_ascii(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var word_start = true;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            word_start = false;
+            at = end;
+            continue;
+        }
+        let is_ws = b == 32 || b == 9 || b == 10 || b == 13;
+        var mapped = b;
+        if is_ws {
+            word_start = true;
+        } else if word_start {
+            if b >= 97 && b <= 122 {
+                mapped = b - 32;
+            }
+            word_start = false;
+        } else if b >= 65 && b <= 90 {
+            mapped = b + 32;
+        }
+        out += str_case_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+
+/// Swap ASCII letter case, leaving non-ASCII text unchanged.
+#[stable]
+pub fn swap_ascii_case(s: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, at);
+            out += to_string(slice(s, at, end));
+            at = end;
+            continue;
+        }
+        var mapped = b;
+        if b >= 65 && b <= 90 {
+            mapped = b + 32;
+        } else if b >= 97 && b <= 122 {
+            mapped = b - 32;
+        }
+        out += str_case_char(mapped);
+        at = at + 1;
+    }
+    return out;
+}
+// Pure string centering helper (`pad_center`) for CLI banners and headers.
+
+/// Center `text` within `width` bytes using `pad_ch` (1-byte string).
+#[stable]
+pub fn pad_center(text: &string, width: i64, pad_ch: &string) -> string {
+    let n = len(text);
+    if n >= width || len(pad_ch) == 0 { return to_string(text); }
+    let total_pad = width - n;
+    let left_pad = total_pad / 2;
+    let right_pad = total_pad - left_pad;
+    var out = "";
+    var i: i64 = 0;
+    while i < left_pad {
+        out += to_string(pad_ch);
+        i = i + 1;
+    }
+    out += to_string(text);
+    var j: i64 = 0;
+    while j < right_pad {
+        out += to_string(pad_ch);
+        j = j + 1;
+    }
+    return out;
+}
+// Pure character-set text operations (`remove_chars`, `keep_chars`, `split_any`, `count_char`).
+
+
+fn charset_contains_char(chars: &string, ch: &string) -> bool {
+    match find(chars, ch) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+fn charset_char_end(raw: &vec, at: i64) -> i64 {
+    if raw[at] >= 128 {
+        return utf8_next_boundary(raw, at);
+    }
+    return at + 1;
+}
+
+/// Remove every character contained in `chars`.
+#[stable]
+pub fn remove_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = charset_char_end(&raw, at);
+        let ch = slice(s, at, end);
+        if !charset_contains_char(chars, ch) {
+            out += to_string(ch);
+        }
+        at = end;
+    }
+    return out;
+}
+
+/// Keep only characters contained in `chars`.
+#[stable]
+pub fn keep_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var out = "";
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = charset_char_end(&raw, at);
+        let ch = slice(s, at, end);
+        if charset_contains_char(chars, ch) {
+            out += to_string(ch);
+        }
+        at = end;
+    }
+    return out;
+}
+
+/// Split `s` at every character contained in `chars`; empty fields are kept.
+#[stable]
+pub fn split_any(s: &string, chars: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    if len(chars) == 0 {
+        push(out, to_string(s));
+    } else {
+        let raw = bytes(s);
+        var field = "";
+        var at: i64 = 0;
+        while at < len(raw) {
+            let end = charset_char_end(&raw, at);
+            let ch = slice(s, at, end);
+            if charset_contains_char(chars, ch) {
+                push(out, field);
+                field = "";
+            } else {
+                field += to_string(ch);
+            }
+            at = end;
+        }
+        push(out, field);
+    }
+    return out;
+}
+
+/// Count exact occurrences of the single character `ch` in `s`.
+#[stable]
+pub fn count_char(s: &string, ch: &string) -> i64 {
+    if len(ch) == 0 {
+        return 0;
+    }
+    let raw = bytes(s);
+    var count: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = charset_char_end(&raw, at);
+        if slice(s, at, end) == ch {
+            count = count + 1;
+        }
+        at = end;
+    }
+    return count;
+}
+// Pure longest common prefix and suffix helpers (`common_prefix`, `common_suffix`).
+
+/// Return the longest common byte prefix of `a` and `b`.
+#[stable]
+pub fn common_prefix(a: &string, b: &string) -> string {
+    let ba = bytes(a);
+    let bb = bytes(b);
+    var limit = len(ba);
+    if len(bb) < limit { limit = len(bb); }
+    var i: i64 = 0;
+    while i < limit && ba[i] == bb[i] {
+        i = i + 1;
+    }
+    return to_string(slice(a, 0, i));
+}
+
+/// Return the longest common byte suffix of `a` and `b`.
+#[stable]
+pub fn common_suffix(a: &string, b: &string) -> string {
+    let ba = bytes(a);
+    let bb = bytes(b);
+    let na = len(ba);
+    let nb = len(bb);
+    var limit = na;
+    if nb < limit { limit = nb; }
+    var k: i64 = 0;
+    while k < limit && ba[na - 1 - k] == bb[nb - 1 - k] {
+        k = k + 1;
+    }
+    return to_string(slice(a, na - k, na));
+}
+// Pure multi-pattern substring search (`contains_any`, `find_any`).
+
+/// Return `true` if `text` contains at least one of `needles`.
+#[stable]
+pub fn contains_any(text: &string, needles: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(needles) {
+        if contains(text, needles[i]) {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Return `true` if `text` contains every one of `needles` (vacuously true
+/// for an empty vector).
+#[stable]
+pub fn contains_all(text: &string, needles: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(needles) {
+        if !contains(text, needles[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return the byte offset of the earliest occurrence among `needles`, or
+/// `IntResult::Err("not found")` when none matches.
+#[stable]
+pub fn find_any(text: &string, needles: &vec[string]) -> IntResult {
+    var best: i64 = -1;
+    var i: i64 = 0;
+    while i < len(needles) {
+        match find(text, needles[i]) {
+            IntResult::Ok(pos) => {
+                if best < 0 || pos < best {
+                    best = pos;
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    if best < 0 {
+        return IntResult::Err("not found");
+    }
+    return IntResult::Ok(best);
+}
+// Pure per-line prefix stripper (`dedent_prefix`) for comments and blockquotes.
+
+
+/// Strip one leading `prefix` from every line in `text` that begins with it.
+#[stable]
+pub fn dedent_prefix(text: &string, prefix: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += strip_prefix_once(all[i], prefix);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure ASCII digit extraction helper (`extract_digits`).
+
+/// Extract only ASCII digits `0..9` from `s` (`"$1,234"` -> `"1234"`).
+#[stable]
+pub fn extract_digits(s: &string) -> string {
+    let raw = bytes(s);
+    let n = len(raw);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b >= 48 && b <= 57 {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure middle-ellipsis truncation helper (`truncate_middle`) for paths and hashes.
+
+/// Truncate `s` to at most `max_len` bytes by replacing the middle with `"..."`.
+#[stable]
+pub fn truncate_middle(s: &string, max_len: i64) -> string {
+    let n = len(s);
+    if n <= max_len { return to_string(s); }
+    if max_len <= 3 { return to_string(slice(s, 0, max_len)); }
+    let keep = max_len - 3;
+    let head = (keep + 1) / 2;
+    let tail = keep - head;
+    var out = to_string(slice(s, 0, head));
+    out += "...";
+    if tail > 0 {
+        out += to_string(slice(s, n - tail, n));
+    }
+    return out;
+}
+// Pure idempotent prefix/suffix helpers (`ensure_prefix`, `ensure_suffix`).
+
+/// Ensure `s` begins with `prefix`, prepending it only if absent.
+#[stable]
+pub fn ensure_prefix(s: &string, prefix: &string) -> string {
+    if starts_with(s, prefix) { return to_string(s); }
+    var out = to_string(prefix);
+    out += to_string(s);
+    return out;
+}
+
+/// Ensure `s` ends with `suffix`, appending it only if absent.
+#[stable]
+pub fn ensure_suffix(s: &string, suffix: &string) -> string {
+    if ends_with(s, suffix) { return to_string(s); }
+    var out = to_string(s);
+    out += to_string(suffix);
+    return out;
+}
+// Pure HTML entity escaper (`&`, `<`, `>`, `"`, `'`) for safe web/report output.
+
+
+/// Escape `&`, `<`, `>`, `"`, and `'` as HTML character entities.
+#[stable]
+pub fn html_escape(s: &string) -> string {
+    let n = len(s);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        let ch = slice(s, i, i + 1);
+        if ch == "&" {
+            out += "&amp;";
+        } else if ch == "<" {
+            out += "&lt;";
+        } else if ch == ">" {
+            out += "&gt;";
+        } else if ch == "\"" {
+            out += "&quot;";
+        } else if ch == "'" {
+            out += "&#39;";
+        } else {
+            out += to_string(ch);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Decode the five HTML entities produced by `html_escape` and `&apos;`.
+#[stable]
+pub fn html_unescape(s: &string) -> string {
+    var out = to_string(s);
+    out = replace_all(out, "&lt;", "<");
+    out = replace_all(out, "&gt;", ">");
+    out = replace_all(out, "&quot;", "\"");
+    out = replace_all(out, "&#39;", "'");
+    out = replace_all(out, "&apos;", "'");
+    out = replace_all(out, "&amp;", "&");
+    return out;
+}
+// Pure POSIX single-quote shell argument escaper (`shell_quote_posix`).
+
+
+/// Quote `arg` for safe embedding in a POSIX shell command line.
+/// Wraps in `'...'` and replaces internal `'` with `'\''`.
+#[stable]
+pub fn shell_quote_posix(arg: &string) -> string {
+    var out = "'";
+    out += replace_all(arg, "'", "'\\''");
+    out += "'";
+    return out;
+}
+
+/// Quote every argument and join them with single spaces.
+#[stable]
+pub fn shell_join_posix(items: &vec[string]) -> string {
+    var out = "";
+    var i: i64 = 0;
+    while i < len(items) {
+        if i > 0 {
+            out += " ";
+        }
+        out += shell_quote_posix(items[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure ASCII and printable-ASCII validation helpers (`is_ascii_only`, `is_printable_ascii`).
+
+/// Return `true` if every byte in `s` is 7-bit ASCII (`0..127`).
+#[stable]
+pub fn is_ascii_only(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    var i: i64 = 0;
+    while i < n {
+        if raw[i] < 0 || raw[i] > 127 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if every byte in `s` is printable ASCII (`32..126`).
+#[stable]
+pub fn is_printable_ascii(s: &string) -> bool {
+    let raw = bytes(s);
+    let n = len(raw);
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        if b < 32 || b > 126 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure blank-string check and fallback helpers (`is_blank`, `default_if_blank`).
+
+/// Return `true` if `s` is empty or contains only whitespace.
+#[stable]
+pub fn is_blank(s: &string) -> bool {
+    return len(trim(s)) == 0;
+}
+
+/// Return `s` when non-blank, otherwise `fallback`.
+#[stable]
+pub fn default_if_blank(s: &string, fallback: &string) -> string {
+    if is_blank(s) { return to_string(fallback); }
+    return to_string(s);
+}
+// Pure 1-based line-numbering formatter (`number_lines`) for diagnostics and CLI viewers.
+
+/// Prefix each line of `text` with `"1: "`, `"2: "`, etc.
+#[stable]
+pub fn number_lines(text: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += to_string(i + 1);
+        out += ": ";
+        out += to_string(all[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure line-filtering helpers (`filter_lines_containing`, `count_non_empty_lines`).
+
+/// Return only lines of `text` that contain `needle`, joined by `"\n"`.
+#[stable]
+pub fn filter_lines_containing(text: &string, needle: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var matched: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let line = all[i];
+        match find(line, needle) {
+            IntResult::Ok(_) => {
+                if matched > 0 { out += "\n"; }
+                out += to_string(line);
+                matched = matched + 1;
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Count lines in `text` that are non-empty after trimming whitespace.
+#[stable]
+pub fn count_non_empty_lines(text: &string) -> i64 {
+    let all = lines(text);
+    let n = len(all);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if len(trim(all[i])) > 0 {
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+// Pure line-count and 0-based line-lookup helpers (`count_lines`, `get_line`).
+
+/// Count total lines in `text` (`0` for empty string).
+#[stable]
+pub fn count_lines(text: &string) -> i64 {
+    if len(text) == 0 { return 0; }
+    return len(lines(text));
+}
+
+/// Return the 0-based `index`-th line of `text`, or `ReadResult::Err("out of range")`.
+#[stable]
+pub fn get_line(text: &string, index: i64) -> ReadResult {
+    let all = lines(text);
+    if index < 0 || index >= len(all) {
+        return ReadResult::Err("out of range");
+    }
+    return ReadResult::Ok(to_string(all[index]));
+}
+// Pure lexicographic byte-order comparison for strings (`str_cmp`, `str_less`, `str_greater`).
+
+/// Compare `a` and `b` bytewise: `-1` when `a < b`, `0` when equal, `1` when
+/// `a > b`.
+#[stable]
+pub fn str_cmp(a: &string, b: &string) -> i64 {
+    let left = bytes(a);
+    let right = bytes(b);
+    var n = len(left);
+    if len(right) < n {
+        n = len(right);
+    }
+    var i: i64 = 0;
+    while i < n {
+        if left[i] != right[i] {
+            if left[i] < right[i] {
+                return -1;
+            }
+            return 1;
+        }
+        i = i + 1;
+    }
+    if len(left) < len(right) {
+        return -1;
+    }
+    if len(left) > len(right) {
+        return 1;
+    }
+    return 0;
+}
+
+/// Whether `a` sorts before `b`.
+#[stable]
+pub fn str_less(a: &string, b: &string) -> bool {
+    return str_cmp(a, b) < 0;
+}
+
+/// Whether `a` sorts after `b`.
+#[stable]
+pub fn str_greater(a: &string, b: &string) -> bool {
+    return str_cmp(a, b) > 0;
+}
+// Pure ASCII bordered box line helper (`format_box_line`, `format_box_border`).
+
+
+/// Format a top/bottom ASCII box border `"+------+"` for inner width `width`.
+#[stable]
+pub fn format_box_border(width: i64) -> string {
+    var out = "+";
+    out += repeat_str("-", width + 2);
+    out += "+";
+    return out;
+}
+
+/// Format a bordered content line `"| text   |"` with inner width `width`.
+#[stable]
+pub fn format_box_line(text: &string, width: i64) -> string {
+    var out = "| ";
+    out += pad_right(text, width, " ");
+    out += " |";
+    return out;
+}
+// Pure multi-column CLI table row formatter (`format_table_row`).
+
+
+/// Format `cols` as a pipe-separated row with each column right-padded to `col_width`.
+#[stable]
+pub fn format_table_row(cols: &vec[string], col_width: i64) -> string {
+    let n = len(cols);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += " | "; }
+        out += pad_right(cols[i], col_width, " ");
+        i = i + 1;
+    }
+    return out;
+}
+// Pure non-overlapping substring positions (`find_all_positions`).
+
+/// Byte offsets of every non-overlapping occurrence of `needle`, left to right.
+#[stable]
+pub fn find_all_positions(text: &string, needle: &string) -> vec {
+    var out: Vec[i64] = Vec[];
+    let nlen = len(needle);
+    if nlen == 0 {
+        return Vec[];
+    }
+    let total = len(text);
+    var at: i64 = 0;
+    while at + nlen <= total {
+        match find(slice(text, at, total), needle) {
+            IntResult::Ok(offset) => {
+                push(out, at + offset);
+                at = at + offset + nlen;
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    return out;
+}
+// Pure per-line prefixing helper (`prefix_lines`) for quotes, comments, and logs.
+
+/// Prepend `prefix` to every line of `text`.
+#[stable]
+pub fn prefix_lines(text: &string, prefix: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += to_string(prefix);
+        out += to_string(all[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure quoting and unquoting helpers (`quote_double`, `unquote_matching`).
+
+/// Wrap `s` in double quotes `"..."`.
+#[stable]
+pub fn quote_double(s: &string) -> string {
+    var out = "\"";
+    out += to_string(s);
+    out += "\"";
+    return out;
+}
+
+/// Remove one matching outer pair of `"` or `'` quotes if present.
+#[stable]
+pub fn unquote_matching(s: &string) -> string {
+    let n = len(s);
+    if n >= 2 {
+        let first = slice(s, 0, 1);
+        let last = slice(s, n - 1, n);
+        if (first == "\"" && last == "\"") || (first == "'" && last == "'") {
+            return to_string(slice(s, 1, n - 1));
+        }
+    }
+    return to_string(s);
+}
+// Pure substring removal helper (`remove_all_str`).
+
+
+/// Remove every occurrence of `needle` from `text`.
+#[stable]
+pub fn remove_all_str(text: &string, needle: &string) -> string {
+    return replace_all(text, needle, "");
+}
+// Pure string repetition and CLI horizontal-rule helpers.
+
+/// Repeat `s` `count` times (`count <= 0` returns `""`).
+#[stable]
+pub fn repeat_str(s: &string, count: i64) -> string {
+    if count <= 0 || len(s) == 0 { return ""; }
+    var out = "";
+    var i: i64 = 0;
+    while i < count {
+        out += to_string(s);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Generate a horizontal divider line of `width` hyphens (`"----"`).
+#[stable]
+pub fn hr_line(width: i64) -> string {
+    return repeat_str("-", width);
+}
+// Pure ordered multi-pattern replacement (`replace_pairs`).
+
+
+/// Apply `from[i] -> to[i]` replacements left to right. The number of applied
+/// pairs is the shorter length; later pairs can match text produced earlier.
+#[stable]
+pub fn replace_pairs(text: &string, from: &vec[string], to: &vec[string]) -> string {
+    var out = to_string(text);
+    var count = len(from);
+    if len(to) < count {
+        count = len(to);
+    }
+    var i: i64 = 0;
+    while i < count {
+        out = replace_all(out, from[i], to[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure ASCII string reversal and palindrome check helpers.
+
+/// Reverse the bytes of ASCII string `s`.
+#[stable]
+pub fn reverse_ascii(s: &string) -> string {
+    let n = len(s);
+    var out = "";
+    var i = n - 1;
+    while i >= 0 {
+        out += to_string(slice(s, i, i + 1));
+        i = i - 1;
+    }
+    return out;
+}
+
+/// Return `true` if ASCII string `s` reads identically forwards and backwards.
+#[stable]
+pub fn is_palindrome_ascii(s: &string) -> bool {
+    return reverse_ascii(s) == s;
+}
+// Pure shell-like command-line splitting (`shell_split`).
+
+
+fn shell_split_char(b: i64) -> string {
+    return to_string(b as u32 as char);
+}
+
+/// Split `text` into arguments using shell-like rules: unquoted whitespace
+/// separates, single quotes keep bytes literally, double quotes allow `\"` and
+/// `\\`, and a backslash escapes the next character outside single quotes.
+#[stable]
+pub fn shell_split(text: &string) -> vec[string] {
+    let raw = bytes(text);
+    var out: Vec[string] = Vec[];
+    var cur = "";
+    var started = false;
+    var in_single = false;
+    var in_double = false;
+    var escaped = false;
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b >= 128 {
+            let end = utf8_next_boundary(&raw, i);
+            cur += to_string(slice(text, i, end));
+            started = true;
+            i = end;
+            continue;
+        }
+        if escaped {
+            cur += shell_split_char(b);
+            started = true;
+            escaped = false;
+            i = i + 1;
+            continue;
+        }
+        if b == 92 && !in_single {
+            escaped = true;
+            i = i + 1;
+            continue;
+        }
+        if in_single {
+            if b == 39 {
+                in_single = false;
+            } else {
+                cur += shell_split_char(b);
+                started = true;
+            }
+            i = i + 1;
+            continue;
+        }
+        if in_double {
+            if b == 34 {
+                in_double = false;
+            } else {
+                cur += shell_split_char(b);
+                started = true;
+            }
+            i = i + 1;
+            continue;
+        }
+        if b == 39 {
+            in_single = true;
+            started = true;
+        } else if b == 34 {
+            in_double = true;
+            started = true;
+        } else if b == 32 || b == 9 || b == 10 || b == 13 {
+            if started {
+                push(out, cur);
+                cur = "";
+                started = false;
+            }
+        } else {
+            cur += shell_split_char(b);
+            started = true;
+        }
+        i = i + 1;
+    }
+    if started {
+        push(out, cur);
+    }
+    return out;
+}
+// Pure single-delimiter key/value extraction helpers (`kv_key`, `kv_val`).
+
+/// Extract the trimmed key before the first `sep`, or `""` when absent.
+#[stable]
+pub fn kv_key(line: &string, sep: &string) -> string {
+    match find(line, sep) {
+        IntResult::Ok(pos) => { return to_string(trim(slice(line, 0, pos))); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+
+/// Extract the trimmed value after the first `sep`, or `""` when absent.
+#[stable]
+pub fn kv_val(line: &string, sep: &string) -> string {
+    match find(line, sep) {
+        IntResult::Ok(pos) => { return to_string(trim(slice(line, pos + len(sep), len(line)))); }
+        IntResult::Err(_) => { return ""; }
+    }
+}
+// Pure bounded splitting (`split_n`), keeping the unsplit remainder in the last part.
+
+/// Split `s` at the first `max_parts - 1` occurrences of `sep`, leaving the
+/// remaining text intact in the last element. `max_parts <= 0` returns an
+/// empty vector; `max_parts == 1` or an empty separator returns `[s]`.
+#[stable]
+pub fn split_n(s: &string, sep: &string, max_parts: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    if max_parts > 0 {
+        if max_parts == 1 || len(sep) == 0 {
+            push(out, to_string(s));
+        } else {
+            let total = len(s);
+            var copied: i64 = 0;
+            var at: i64 = 0;
+            var parts: i64 = 1;
+            while parts < max_parts {
+                match find(slice(s, at, total), sep) {
+                    IntResult::Ok(offset) => {
+                        push(out, to_string(slice(s, copied, at + offset)));
+                        at = at + offset + len(sep);
+                        copied = at;
+                        parts = parts + 1;
+                    }
+                    IntResult::Err(_) => {
+                        break;
+                    }
+                }
+            }
+            push(out, to_string(slice(s, copied, total)));
+        }
+    }
+    return out;
+}
+// Pure multi-prefix and multi-suffix matching helpers (`starts_with_any`, `ends_with_any`).
+
+/// Return `true` if `s` starts with any prefix in `prefixes`.
+#[stable]
+pub fn starts_with_any(s: &string, prefixes: &vec[string]) -> bool {
+    let n = len(prefixes);
+    var i: i64 = 0;
+    while i < n {
+        if starts_with(s, prefixes[i]) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Return `true` if `s` ends with any suffix in `suffixes`.
+#[stable]
+pub fn ends_with_any(s: &string, suffixes: &vec[string]) -> bool {
+    let n = len(suffixes);
+    var i: i64 = 0;
+    while i < n {
+        if ends_with(s, suffixes[i]) { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Return `true` if `s` starts with every prefix in `prefixes`.
+#[stable]
+pub fn starts_with_all(s: &string, prefixes: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(prefixes) {
+        if !starts_with(s, prefixes[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if `s` ends with every suffix in `suffixes`.
+#[stable]
+pub fn ends_with_all(s: &string, suffixes: &vec[string]) -> bool {
+    var i: i64 = 0;
+    while i < len(suffixes) {
+        if !ends_with(s, suffixes[i]) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure prefix/suffix stripping helpers (`strip_prefix_once`, `strip_suffix_once`).
+
+/// Remove a single leading `prefix` from `s` if present.
+#[stable]
+pub fn strip_prefix_once(s: &string, prefix: &string) -> string {
+    if starts_with(s, prefix) {
+        return to_string(slice(s, len(prefix), len(s)));
+    }
+    return to_string(s);
+}
+
+/// Remove a single trailing `suffix` from `s` if present.
+#[stable]
+pub fn strip_suffix_once(s: &string, suffix: &string) -> string {
+    if ends_with(s, suffix) {
+        return to_string(slice(s, 0, len(s) - len(suffix)));
+    }
+    return to_string(s);
+}
+// Pure per-line suffixing helper (`suffix_lines`) for codegen and text formatting.
+
+/// Append `suffix` to every line of `text`.
+#[stable]
+pub fn suffix_lines(text: &string, suffix: &string) -> string {
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        out += to_string(all[i]);
+        out += to_string(suffix);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure delimiter-wrapping helpers (`surround`, `wrap_parens`, `wrap_brackets`).
+
+/// Wrap `text` with `left` on the left and `right` on the right.
+#[stable]
+pub fn surround(text: &string, left: &string, right: &string) -> string {
+    var out = to_string(left);
+    out += to_string(text);
+    out += to_string(right);
+    return out;
+}
+
+/// Wrap `text` in parentheses: `"(text)"`.
+#[stable]
+pub fn wrap_parens(text: &string) -> string {
+    return surround(text, "(", ")");
+}
+
+/// Wrap `text` in square brackets: `"[text]"`.
+#[stable]
+pub fn wrap_brackets(text: &string) -> string {
+    return surround(text, "[", "]");
+}
+// Pure tab-to-spaces expander (`expand_tabs`) for terminal and editor formatting.
+
+/// Expand each `\t` in `s` to `tab_width` spaces (`tab_width <= 0` defaults to 4).
+#[stable]
+pub fn expand_tabs(s: &string, tab_width: i64) -> string {
+    var w = tab_width;
+    if w <= 0 { w = 4; }
+    var spaces = "";
+    var k: i64 = 0;
+    while k < w {
+        spaces += " ";
+        k = k + 1;
+    }
+    let raw = bytes(s);
+    let n = len(raw);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if raw[i] == 9 {
+            out += to_string(spaces);
+        } else {
+            out += to_string(slice(s, i, i + 1));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure character-set trimming (`trim_chars`, `trim_start_chars`, `trim_end_chars`).
+
+
+fn trim_contains_char(chars: &string, ch: &string) -> bool {
+    match find(chars, ch) {
+        IntResult::Ok(_) => { return true; }
+        IntResult::Err(_) => { return false; }
+    }
+}
+
+fn trim_char_end(raw: &vec, at: i64) -> i64 {
+    if raw[at] >= 128 {
+        return utf8_next_boundary(raw, at);
+    }
+    return at + 1;
+}
+
+/// Remove every leading character contained in `chars`.
+#[stable]
+pub fn trim_start_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var at: i64 = 0;
+    while at < len(raw) {
+        let end = trim_char_end(&raw, at);
+        if !trim_contains_char(chars, slice(s, at, end)) {
+            break;
+        }
+        at = end;
+    }
+    return to_string(slice(s, at, len(raw)));
+}
+
+/// Remove every trailing character contained in `chars`.
+#[stable]
+pub fn trim_end_chars(s: &string, chars: &string) -> string {
+    let raw = bytes(s);
+    var at: i64 = 0;
+    var keep: i64 = 0;
+    while at < len(raw) {
+        let end = trim_char_end(&raw, at);
+        if !trim_contains_char(chars, slice(s, at, end)) {
+            keep = end;
+        }
+        at = end;
+    }
+    return to_string(slice(s, 0, keep));
+}
+
+/// Remove every leading and trailing character contained in `chars`.
+#[stable]
+pub fn trim_chars(s: &string, chars: &string) -> string {
+    let start_trimmed = trim_start_chars(s, chars);
+    return trim_end_chars(start_trimmed, chars);
+}
+// Pure line-wise trimming and blank-line removal (`trim_lines`, `drop_blank_lines`).
+
+/// Trim each line and join them back with `\n`.
+#[stable]
+pub fn trim_lines(text: &string) -> string {
+    let all = lines(text);
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(all) {
+        push(out, to_string(trim(all[i])));
+        i = i + 1;
+    }
+    return join(out, "\n");
+}
+
+/// Drop lines that are empty after trimming; remaining lines are trimmed.
+#[stable]
+pub fn drop_blank_lines(text: &string) -> string {
+    let all = lines(text);
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(all) {
+        let line = trim(all[i]);
+        if len(line) > 0 {
+            push(out, to_string(line));
+        }
+        i = i + 1;
+    }
+    return join(out, "\n");
+}
+// Pure word-budget truncation (`truncate_words`).
+
+
+/// Keep at most `max_words` whitespace-delimited words and append `tail` when
+/// more words would follow. Text already within budget is returned unchanged.
+#[stable]
+pub fn truncate_words(text: &string, max_words: i64, tail: &string) -> string {
+    if max_words <= 0 {
+        return to_string(tail);
+    }
+    let raw = bytes(text);
+    var words: i64 = 0;
+    var in_word = false;
+    var cut: i64 = 0;
+    var at: i64 = 0;
+    while at < len(raw) {
+        let b = raw[at];
+        let is_ws = b == 32 || b == 9 || b == 10 || b == 13;
+        if is_ws {
+            if in_word {
+                in_word = false;
+                if words >= max_words {
+                    cut = at;
+                    break;
+                }
+            }
+            at = at + 1;
+        } else {
+            if b >= 128 {
+                at = utf8_next_boundary(&raw, at);
+            } else {
+                at = at + 1;
+            }
+            if !in_word {
+                words = words + 1;
+                in_word = true;
+            }
+        }
+    }
+    if cut == 0 {
+        return to_string(text);
+    }
+    var probe = cut;
+    while probe < len(raw) {
+        let b = raw[probe];
+        if b != 32 && b != 9 && b != 10 && b != 13 {
+            return to_string(slice(text, 0, cut)) + tail;
+        }
+        probe = probe + 1;
+    }
+    return to_string(text);
+}
+// Pure deduplication helper over `vec[string]` (`str_vec_unique`).
+
+
+/// Return a new `vec[string]` preserving first-occurrence order with duplicates removed.
+#[stable]
+pub fn str_vec_unique(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        let item = xs[i];
+        if !str_vec_contains(&out, item) {
+            push(out, to_string(item));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure fixed-size chunking of `vec[string]` (`str_vec_chunk`).
+
+/// Split `xs` into owned chunks of at most `size` elements.
+#[stable]
+pub fn str_vec_chunk(xs: &vec[string], size: i64) -> Vec[Vec[string]] {
+    var out: Vec[Vec[string]] = Vec[];
+    if size <= 0 {
+        return Vec[];
+    }
+    var i: i64 = 0;
+    while i < len(xs) {
+        var chunk: Vec[string] = Vec[];
+        var j: i64 = 0;
+        while j < size && i < len(xs) {
+            push(chunk, to_string(xs[i]));
+            i = i + 1;
+            j = j + 1;
+        }
+        push(out, chunk);
+    }
+    return out;
+}
+// Pure element-wise equality check over `vec[string]`.
+
+/// Return `true` if `a` and `b` have the same length and equal strings at every index.
+#[stable]
+pub fn str_vec_eq(a: &vec[string], b: &vec[string]) -> bool {
+    let na = len(a);
+    if na != len(b) { return false; }
+    var i: i64 = 0;
+    while i < na {
+        if a[i] != b[i] { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure filtering helpers over `vec[string]` (`str_vec_non_blank`, `str_vec_with_prefix`).
+
+/// Return a new `vec[string]` containing only non-blank elements of `xs`.
+#[stable]
+pub fn str_vec_non_blank(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if len(trim(xs[i])) > 0 {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` containing elements of `xs` starting with `prefix`.
+#[stable]
+pub fn str_vec_with_prefix(xs: &vec[string], prefix: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if starts_with(xs[i], prefix) {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure string-vector length measurement helpers (`str_vec_lengths`, `str_vec_max_len`).
+
+/// Return a `vec` of `i64` containing `len(xs[i])` for each element.
+#[stable]
+pub fn str_vec_lengths(xs: &vec[string]) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, len(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return the maximum byte length among all elements of `xs` (`0` if empty).
+#[stable]
+pub fn str_vec_max_len(xs: &vec[string]) -> i64 {
+    let n = len(xs);
+    var best: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let l = len(xs[i]);
+        if l > best { best = l; }
+        i = i + 1;
+    }
+    return best;
+}
+// Pure batch ASCII lowercase helper (`str_vec_to_lower`) over `vec[string]`.
+
+
+/// Return a new `vec[string]` with every element converted to ASCII lowercase.
+#[stable]
+pub fn str_vec_to_lower(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, to_ascii_lower(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+// Pure search and frequency helpers over `vec[string]`.
+
+/// Return the 0-based index of the first occurrence of `target` in `xs`, or `-1`.
+#[stable]
+pub fn str_vec_index_of(xs: &vec[string], target: &string) -> i64 {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Return `true` if `target` appears in `xs`.
+#[stable]
+pub fn str_vec_contains(xs: &vec[string], target: &string) -> bool {
+    return str_vec_index_of(xs, target) >= 0;
+}
+
+/// Count how many times `target` appears in `xs`.
+#[stable]
+pub fn str_vec_count(xs: &vec[string], target: &string) -> i64 {
+    let n = len(xs);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Copy of `xs` with every element equal to `target` removed.
+#[stable]
+pub fn str_vec_remove_value(xs: &vec[string], target: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] != target {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with every `from` element replaced by `to`.
+#[stable]
+pub fn str_vec_replace_value(xs: &vec[string], from: &string, to: &string) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == from {
+            push(out, to_string(to));
+        } else {
+            push(out, to_string(xs[i]));
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure reverse and concatenation helpers over `vec[string]`.
+
+/// Return a new `vec[string]` with elements of `xs` in reverse order.
+#[stable]
+pub fn str_vec_reverse(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i = len(xs) - 1;
+    while i >= 0 {
+        push(out, to_string(xs[i]));
+        i = i - 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` concatenating `a` followed by `b`.
+#[stable]
+pub fn str_vec_concat(a: &vec[string], b: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let na = len(a);
+    var i: i64 = 0;
+    while i < na {
+        push(out, to_string(a[i]));
+        i = i + 1;
+    }
+    let nb = len(b);
+    var j: i64 = 0;
+    while j < nb {
+        push(out, to_string(b[j]));
+        j = j + 1;
+    }
+    return out;
+}
+// Pure batch trimming helper (`str_vec_trim_all`) over `vec[string]`.
+
+/// Return a new `vec[string]` with leading and trailing whitespace trimmed from every element.
+#[stable]
+pub fn str_vec_trim_all(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, to_string(trim(xs[i])));
+        i = i + 1;
+    }
+    return out;
+}
+// Pure batch ASCII uppercase helper (`str_vec_to_upper`) over `vec[string]`.
+
+
+/// Return a new `vec[string]` with every element converted to ASCII uppercase.
+#[stable]
+pub fn str_vec_to_upper(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, to_ascii_upper(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+// Pure first-word and last-word extraction helpers (`first_word`, `last_word`).
+
+/// Return the first space-delimited word of `s` (after trimming), or `""`.
+#[stable]
+pub fn first_word(s: &string) -> string {
+    let t = to_string(trim(s));
+    if len(t) == 0 { return ""; }
+    match find(t, " ") {
+        IntResult::Ok(p) => { return to_string(slice(t, 0, p)); }
+        IntResult::Err(_) => { return t; }
+    }
+}
+
+/// Return the last space-delimited word of `s` (after trimming), or `""`.
+#[stable]
+pub fn last_word(s: &string) -> string {
+    let t = to_string(trim(s));
+    let n = len(t);
+    if n == 0 { return ""; }
+    var i = n - 1;
+    while i >= 0 {
+        if slice(t, i, i + 1) == " " {
+            return to_string(slice(t, i + 1, n));
+        }
+        i = i - 1;
+    }
+    return t;
+}
+// Pure word-wrapping formatter for CLI help output and plain-text reports.
+
+/// Wrap space-delimited words in `text` so lines stay within `max_width` bytes
+/// where possible (single words longer than `max_width` occupy their own line).
+#[stable]
+pub fn wrap_words(text: &string, max_width: i64) -> string {
+    if max_width <= 0 { return to_string(text); }
+    let words = split(text, " ");
+    let n = len(words);
+    var out = "";
+    var line_len: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let w = words[i];
+        let wlen = len(w);
+        if wlen > 0 {
+            if line_len == 0 {
+                out += to_string(w);
+                line_len = wlen;
+            } else if line_len + 1 + wlen <= max_width {
+                out += " ";
+                out += to_string(w);
+                line_len = line_len + 1 + wlen;
+            } else {
+                out += "\n";
+                out += to_string(w);
+                line_len = wlen;
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}

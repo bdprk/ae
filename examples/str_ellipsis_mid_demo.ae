@@ -1,4 +1,4 @@
-use "../std/std/str_ellipsis_mid.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(truncate_middle("0123456789abcdef", 10) == "0123...def");

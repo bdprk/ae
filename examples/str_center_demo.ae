@@ -1,4 +1,4 @@
-use "../std/std/str_center.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(pad_center("AE", 6, "-") == "--AE--");

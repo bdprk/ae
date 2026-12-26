@@ -1,4 +1,4 @@
-use "../std/std/str_is_blank.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(is_blank(""));

@@ -1,7 +1,7 @@
 // std/std/vec_sort_str.ae
 // Pure sorted-copy and ordering checks over `vec[string]`.
 
-use "./str_order.ae";
+use "./str.ae";
 
 /// Sorted copy of `xs` in ascending order; the input is unchanged.
 #[stable]

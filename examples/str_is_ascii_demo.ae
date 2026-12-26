@@ -1,4 +1,4 @@
-use "../std/std/str_is_ascii.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(is_ascii_only("hello\n\t123"));

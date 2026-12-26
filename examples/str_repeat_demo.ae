@@ -1,4 +1,4 @@
-use "../std/std/str_repeat.ae";
+use "../std/std/str.ae";
 
 fn main() {
     assert(repeat_str("ab", 3) == "ababab");

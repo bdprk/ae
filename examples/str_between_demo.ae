@@ -1,4 +1,4 @@
-use "../std/std/str_between.ae";
+use "../std/std/str.ae";
 
 fn main() {
     match str_between("<title>AE Lang</title>", "<title>", "</title>") {
