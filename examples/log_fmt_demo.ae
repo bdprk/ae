@@ -1,4 +1,4 @@
-use "../std/std/log_fmt.ae";
+use "../std/std/log.ae";
 
 fn main() {
     assert(log_info_line("http", "listening") == "[INFO] http: listening");

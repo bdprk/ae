@@ -1,5 +1,5 @@
 use "../../std/std/proc.ae";
-use "../../std/std/io_cancel.ae";
+use "../../std/std/io.ae";
 use "../../std/std/sync/cancel.ae";
 
 fn is_windows() -> bool {

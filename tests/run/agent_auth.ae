@@ -3,7 +3,6 @@ use "std/net/http.ae";
 use "std/std/agent.ae";
 use "std/std/fs.ae";
 use "std/std/oauth.ae";
-use "std/std/oauth_store.ae";
 
 fn main() {
     let dir = ".ae-agent-auth-" + to_string(now_ms());

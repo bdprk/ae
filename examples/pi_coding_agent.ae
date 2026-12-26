@@ -7,9 +7,8 @@
 // JSONL session, and renders one differential terminal frame.
 
 use "../std/std/fs.ae";
-use "../std/std/fs_atomic.ae";
 use "../std/std/env.ae";
-use "../std/std/log_file.ae";
+use "../std/std/log.ae";
 use "../std/std/gitignore.ae";
 use "../std/std/proc.ae";
 use "../std/std/sync/cancel.ae";

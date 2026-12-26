@@ -10,7 +10,6 @@
 
 use "../core/glob.ae";
 use "./fs.ae";
-use "./fs_link.ae";
 use "./path.ae";
 
 pub struct GitignoreRule {

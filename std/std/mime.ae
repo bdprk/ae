@@ -1,7 +1,7 @@
 // std/std/mime.ae
 // Pure file-extension to MIME Content-Type lookup for HTTP servers and APIs.
 
-use "./path_utils.ae";
+use "./path.ae";
 
 /// Return the standard MIME Content-Type for `path` based on its extension,
 /// defaulting to `"application/octet-stream"`.

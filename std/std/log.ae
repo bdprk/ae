@@ -1,7 +1,8 @@
 // std/std/log.ae
-// Structured leveled logger for hosted AE programs.
-// Filtering is explicit: callers pass the minimum active `LogLevel` so no
-// global mutable state is required.
+
+use "../core/json_value.ae";
+use "./fs.ae";
+use "./time.ae";
 
 /// Severity levels for structured logging, ordered from least to most severe.
 #[derive(Copy)]
@@ -11,6 +12,23 @@ pub enum LogLevel {
     Warn,
     Error,
 }
+
+#[stable]
+pub enum LogWriteResult {
+    Ok,
+    Filtered,
+    TooLarge,
+    InvalidFields,
+    LockFailed,
+    RotateFailed,
+    WriteFailed,
+}
+
+// std/std/log.ae
+// Structured leveled logger for hosted AE programs.
+// Filtering is explicit: callers pass the minimum active `LogLevel` so no
+// global mutable state is required.
+
 
 fn level_rank(level: LogLevel) -> i64 {
     match level {
@@ -72,4 +90,297 @@ pub fn log_warn(min_level: LogLevel, target: &string, message: &string) {
 /// Emit an `ERROR`-level log line to stdout when `min_level` allows `Error`.
 pub fn log_error(min_level: LogLevel, target: &string, message: &string) {
     log_emit(min_level, LogLevel::Error, target, message);
+}
+// File-backed logging. The original text API remains line-escaped and
+// append-only; the JSONL API adds wall timestamps, escaped structured fields,
+// explicit result codes, and locked rotation shared with text writers.
+
+
+
+#[stable]
+pub fn log_write_result_name(result: LogWriteResult) -> string {
+    match result {
+        LogWriteResult::Ok => { return "ok"; }
+        LogWriteResult::Filtered => { return "filtered"; }
+        LogWriteResult::TooLarge => { return "too large"; }
+        LogWriteResult::InvalidFields => { return "invalid fields"; }
+        LogWriteResult::LockFailed => { return "lock failed"; }
+        LogWriteResult::RotateFailed => { return "rotate failed"; }
+        LogWriteResult::WriteFailed => { return "write failed"; }
+    }
+}
+
+#[stable]
+pub fn log_file_write(path: &string, min_level: LogLevel, level: LogLevel, target: &string, message: &string) -> bool {
+    match log_file_write_with(path, min_level, level, target, message) {
+        LogWriteResult::Ok => { return true; }
+        LogWriteResult::Filtered => { return false; }
+        LogWriteResult::TooLarge => { return false; }
+        LogWriteResult::InvalidFields => { return false; }
+        LogWriteResult::LockFailed => { return false; }
+        LogWriteResult::RotateFailed => { return false; }
+        LogWriteResult::WriteFailed => { return false; }
+    }
+}
+
+fn log_file_write_with(path: &string, min_level: LogLevel, level: LogLevel, target: &string, message: &string) -> LogWriteResult {
+    if !log_enabled(min_level, level) {
+        return LogWriteResult::Filtered;
+    }
+    let safe_target = replace(replace(target, "\r", "\\r"), "\n", "\\n");
+    let safe_message = replace(replace(message, "\r", "\\r"), "\n", "\\n");
+    match append_text(path, log_format(level, safe_target, safe_message) + "\n") {
+        WriteResult::Ok(_) => { return LogWriteResult::Ok; }
+        WriteResult::Err(_) => { return LogWriteResult::WriteFailed; }
+    }
+}
+
+#[stable]
+pub fn log_file_debug(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Debug, target, message);
+}
+
+#[stable]
+pub fn log_file_info(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Info, target, message);
+}
+
+#[stable]
+pub fn log_file_warn(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Warn, target, message);
+}
+
+#[stable]
+pub fn log_file_error(path: &string, min_level: LogLevel, target: &string, message: &string) -> bool {
+    return log_file_write(path, min_level, LogLevel::Error, target, message);
+}
+
+fn log_jsonl_line_at(ts_ms: i64, level: LogLevel, target: &string, message: &string, fields_json: &string) -> string {
+    let fields_doc = json_parse(fields_json);
+    if !fields_doc.ok || json_kind(&fields_doc, fields_doc.root) != 5 {
+        return "";
+    }
+    return "{\"ts_ms\":" + to_string(ts_ms)
+        + ",\"level\":" + json_quote(log_level_name(level))
+        + ",\"target\":" + json_quote(target)
+        + ",\"message\":" + json_quote(message)
+        + ",\"fields\":" + json_write(&fields_doc, fields_doc.root)
+        + "}";
+}
+
+/// Format one structured JSONL record using the current wall clock.
+#[stable]
+pub fn log_jsonl_format(level: LogLevel, target: &string, message: &string, fields_json: &string) -> string {
+    return log_jsonl_line_at(now_ms(), level, target, message, fields_json);
+}
+
+/// Format one structured JSONL record with an explicit timestamp for custom
+/// sinks and deterministic tests.
+#[stable]
+pub fn log_jsonl_format_at(ts_ms: i64, level: LogLevel, target: &string, message: &string, fields_json: &string) -> string {
+    return log_jsonl_line_at(ts_ms, level, target, message, fields_json);
+}
+
+fn log_lock_acquire(path: &string) -> FileLock {
+    return lock_exclusive(slice(path, 0, len(path)) + ".lock");
+}
+
+fn log_rotate_files(path: &string, max_backups: i64) -> bool {
+    if max_backups <= 0 {
+        match remove(path) {
+            StatusResult::Ok => { return true; }
+            StatusResult::Err(_) => { return false; }
+        }
+    }
+    var index = max_backups - 1;
+    while index >= 1 {
+        let src = slice(path, 0, len(path)) + "." + to_string(index);
+        if exists(src) {
+            let dst = slice(path, 0, len(path)) + "." + to_string(index + 1);
+            if exists(dst) {
+                match remove(dst) {
+                    StatusResult::Ok => {}
+                    StatusResult::Err(_) => { return false; }
+                }
+            }
+            match rename(src, dst) {
+                StatusResult::Ok => {}
+                StatusResult::Err(_) => { return false; }
+            }
+        }
+        index = index - 1;
+    }
+    let first = slice(path, 0, len(path)) + ".1";
+    if exists(first) {
+        match remove(first) {
+            StatusResult::Ok => {}
+            StatusResult::Err(_) => { return false; }
+        }
+    }
+    match rename(path, first) {
+        StatusResult::Ok => { return true; }
+        StatusResult::Err(_) => { return false; }
+    }
+}
+
+// 0 = rotation not needed, 1 = rotated, -1 = rotation failed.
+fn log_rotate_if_size(path: &string, max_bytes: i64, max_backups: i64) -> i64 {
+    if max_bytes <= 0 {
+        return 0;
+    }
+    if !exists(path) {
+        return 0;
+    }
+    var size = 0;
+    match info(path) {
+        FileResult::Ok(meta) => { size = meta.size; }
+        FileResult::Err(_) => { return -1; }
+    }
+    if size < max_bytes {
+        return 0;
+    }
+    if log_rotate_files(path, max_backups) {
+        return 1;
+    }
+    return -1;
+}
+
+#[stable]
+pub fn log_file_rotate_if_needed(path: &string, max_bytes: i64, max_backups: i64) -> bool {
+    if max_bytes <= 0 {
+        return false;
+    }
+    let guard = log_lock_acquire(path);
+    if !guard.held() {
+        return false;
+    }
+    return log_rotate_if_size(path, max_bytes, max_backups) == 1;
+}
+
+#[stable]
+pub fn log_file_write_rotated(path: &string, max_bytes: i64, max_backups: i64, min_level: LogLevel, level: LogLevel, target: &string, message: &string) -> bool {
+    if !log_enabled(min_level, level) {
+        return false;
+    }
+    let guard = log_lock_acquire(path);
+    if !guard.held() {
+        return false;
+    }
+    let rotated = log_rotate_if_size(path, max_bytes, max_backups);
+    if rotated < 0 {
+        return false;
+    }
+    match log_file_write_with(path, min_level, level, target, message) {
+        LogWriteResult::Ok => { return true; }
+        LogWriteResult::Filtered => { return false; }
+        LogWriteResult::TooLarge => { return false; }
+        LogWriteResult::InvalidFields => { return false; }
+        LogWriteResult::LockFailed => { return false; }
+        LogWriteResult::RotateFailed => { return false; }
+        LogWriteResult::WriteFailed => { return false; }
+    }
+}
+
+/// Append one structured JSONL record. `max_bytes == 0` disables rotation.
+/// Records larger than `max_bytes` are rejected instead of exceeding the cap.
+#[stable]
+pub fn log_jsonl_write_rotated(path: &string, max_bytes: i64, max_backups: i64, min_level: LogLevel, level: LogLevel, target: &string, message: &string, fields_json: &string) -> LogWriteResult {
+    if !log_enabled(min_level, level) {
+        return LogWriteResult::Filtered;
+    }
+    let line = log_jsonl_line_at(now_ms(), level, target, message, fields_json);
+    if len(line) == 0 {
+        return LogWriteResult::InvalidFields;
+    }
+    let record = line + "\n";
+    let record_bytes = len(bytes(record));
+    if max_bytes > 0 && record_bytes > max_bytes {
+        return LogWriteResult::TooLarge;
+    }
+    let guard = log_lock_acquire(path);
+    if !guard.held() {
+        return LogWriteResult::LockFailed;
+    }
+    if max_bytes > 0 && exists(path) {
+        var current = 0;
+        match info(path) {
+            FileResult::Ok(meta) => { current = meta.size; }
+            FileResult::Err(_) => { return LogWriteResult::RotateFailed; }
+        }
+        if current > 0 && current + record_bytes > max_bytes {
+            if !log_rotate_files(path, max_backups) {
+                return LogWriteResult::RotateFailed;
+            }
+        }
+    }
+    match append_text(path, record) {
+        WriteResult::Ok(_) => { return LogWriteResult::Ok; }
+        WriteResult::Err(_) => { return LogWriteResult::WriteFailed; }
+    }
+}
+
+#[stable]
+pub fn log_jsonl_write(path: &string, min_level: LogLevel, level: LogLevel, target: &string, message: &string, fields_json: &string) -> LogWriteResult {
+    return log_jsonl_write_rotated(path, 0, 0, min_level, level, target, message, fields_json);
+}
+
+#[stable]
+pub fn log_level_parse(name: &string, fallback: LogLevel) -> LogLevel {
+    let s = trim(name);
+    if s == "debug" || s == "DEBUG" || s == "Debug" { return LogLevel::Debug; }
+    if s == "info" || s == "INFO" || s == "Info" { return LogLevel::Info; }
+    if s == "warn" || s == "WARN" || s == "Warn" || s == "warning" || s == "WARNING" { return LogLevel::Warn; }
+    if s == "error" || s == "ERROR" || s == "Error" { return LogLevel::Error; }
+    return fallback;
+}
+
+#[stable]
+pub fn log_file_level_from_env(var_name: &string, fallback: LogLevel) -> LogLevel {
+    match env(var_name) {
+        ReadResult::Ok(val) => { return log_level_parse(val, fallback); }
+        ReadResult::Err(_) => { return fallback; }
+    }
+}
+// Pure structured log-line formatter for daily CLI and service logging.
+
+/// Format a structured log entry `"[LEVEL] module: message"` or
+/// `"[LEVEL] module: message (detail)"` when `detail` is non-empty.
+#[stable]
+pub fn format_log(level: &string, module: &string, message: &string, detail: &string) -> string {
+    var out = "[";
+    out += to_string(level);
+    out += "] ";
+    out += to_string(module);
+    out += ": ";
+    out += to_string(message);
+    if len(detail) > 0 {
+        out += " (";
+        out += to_string(detail);
+        out += ")";
+    }
+    return out;
+}
+
+/// Format an `INFO` log line.
+#[stable]
+pub fn log_info_line(module: &string, message: &string) -> string {
+    return format_log("INFO", module, message, "");
+}
+
+/// Format an `ERROR` log line with detail.
+#[stable]
+pub fn log_error_line(module: &string, message: &string, detail: &string) -> string {
+    return format_log("ERROR", module, message, detail);
+}
+
+/// Format a `WARN` log line.
+#[stable]
+pub fn log_warn_line(module: &string, message: &string) -> string {
+    return format_log("WARN", module, message, "");
+}
+
+/// Format a `DEBUG` log line.
+#[stable]
+pub fn log_debug_line(module: &string, message: &string) -> string {
+    return format_log("DEBUG", module, message, "");
 }

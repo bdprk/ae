@@ -1,6 +1,5 @@
 use "std/std/agent.ae";
 use "std/std/fs.ae";
-use "std/std/fs_link.ae";
 use "std/std/tool.ae";
 
 fn main() {

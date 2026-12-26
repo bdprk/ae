@@ -1,6 +1,5 @@
 use "std/std/tool.ae";
 use "std/std/fs.ae";
-use "std/std/fs_link.ae";
 
 fn main() {
     let d1 = policy_check_write_path("/workspace_evil/file", "/workspace");

@@ -2,7 +2,7 @@
 // place that classifies it, so callers branch on `IoErrorKind` instead of
 // platform strings. The first half runs a real missing-file read; the second
 // feeds the classifier the spellings both platforms produce.
-use "../../std/std/io_error_kind.ae";
+use "../../std/std/io.ae";
 
 fn main() {
     let missing = try_read_file("ae-no-such-file-anywhere.txt");

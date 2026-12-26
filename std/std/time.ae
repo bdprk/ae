@@ -1,4 +1,24 @@
 // std/std/time.ae
+
+use "./str_pad.ae";
+
+/// A wall-clock instant: the millisecond reading at construction. Elapsed
+/// queries compare against the same clock and clamp a backwards move to zero.
+#[stable]
+pub struct Instant {
+    millis: i64,
+}
+
+/// A wall-clock timestamp: the millisecond reading at construction. The value
+/// is the Unix-epoch reading the clock builtin returns, so ordering and
+/// unix-millis conversion are direct; `system_time_elapsed_millis` clamps a
+/// reversed pair to zero.
+#[stable]
+pub struct SystemTime {
+    millis: i64,
+}
+
+// std/std/time.ae
 // Hosted clock surface (P4.3): wall-clock seconds/milliseconds since the Unix
 // epoch plus a monotonic millisecond reading for deadlines. Duration values
 // remain in std/core/time.ae.
@@ -45,12 +65,6 @@ pub fn millis_per_second() -> i64 {
 pub fn epoch_millis() -> i64 {
     return now_ms();
 }
-/// A wall-clock instant: the millisecond reading at construction. Elapsed
-/// queries compare against the same clock and clamp a backwards move to zero.
-#[stable]
-pub struct Instant {
-    millis: i64,
-}
 
 /// The current wall-clock instant.
 #[stable]
@@ -86,14 +100,6 @@ pub fn instant_elapsed_millis(start: Instant) -> i64 {
     return elapsed;
 }
 
-/// A wall-clock timestamp: the millisecond reading at construction. The value
-/// is the Unix-epoch reading the clock builtin returns, so ordering and
-/// unix-millis conversion are direct; `system_time_elapsed_millis` clamps a
-/// reversed pair to zero.
-#[stable]
-pub struct SystemTime {
-    millis: i64,
-}
 
 /// The current wall-clock timestamp.
 #[stable]
@@ -122,4 +128,93 @@ pub fn system_time_elapsed_millis(from: &SystemTime, to: &SystemTime) -> i64 {
         return 0;
     }
     return elapsed;
+}
+// Pure `HH:MM:SS` clock-time formatter from total seconds.
+
+
+/// Format non-negative `total_secs` as `"HH:MM:SS"` (`3723` -> `"01:02:03"`).
+#[stable]
+pub fn format_hms(total_secs: i64) -> string {
+    var s = total_secs;
+    if s < 0 { s = 0; }
+    let h = s / 3600;
+    let m = (s % 3600) / 60;
+    let sec = s % 60;
+    var out = pad_left(to_string(h), 2, "0");
+    out += ":";
+    out += pad_left(to_string(m), 2, "0");
+    out += ":";
+    out += pad_left(to_string(sec), 2, "0");
+    return out;
+}
+// Pure clock/duration parsing (`parse_hms`, `parse_hms_or`) into seconds.
+
+fn parse_time_field(part: &string) -> IntResult {
+    let raw = bytes(part);
+    if len(raw) == 0 {
+        return IntResult::Err("empty time field");
+    }
+    var i: i64 = 0;
+    while i < len(raw) {
+        let b = raw[i];
+        if b < 48 || b > 57 {
+            return IntResult::Err("invalid time field");
+        }
+        i = i + 1;
+    }
+    return parse_int(part);
+}
+
+/// Parse `HH:MM:SS` or `MM:SS` into total seconds. Hours are unbounded;
+/// minutes and seconds must be `0..59`.
+#[stable]
+pub fn parse_hms(text: &string) -> IntResult {
+    let parts = split(trim(text), ":");
+    if len(parts) == 2 {
+        match parse_time_field(parts[0]) {
+            IntResult::Ok(minutes) => {
+                match parse_time_field(parts[1]) {
+                    IntResult::Ok(seconds) => {
+                        if minutes < 0 || minutes > 59 || seconds > 59 {
+                            return IntResult::Err("time field out of range");
+                        }
+                        return IntResult::Ok(minutes * 60 + seconds);
+                    }
+                    IntResult::Err(reason) => { return IntResult::Err("" + reason); }
+                }
+            }
+            IntResult::Err(reason) => { return IntResult::Err("" + reason); }
+        }
+    }
+    if len(parts) == 3 {
+        match parse_time_field(parts[0]) {
+            IntResult::Ok(hours) => {
+                match parse_time_field(parts[1]) {
+                    IntResult::Ok(minutes) => {
+                        match parse_time_field(parts[2]) {
+                            IntResult::Ok(seconds) => {
+                                if minutes > 59 || seconds > 59 {
+                                    return IntResult::Err("time field out of range");
+                                }
+                                return IntResult::Ok(hours * 3600 + minutes * 60 + seconds);
+                            }
+                            IntResult::Err(reason) => { return IntResult::Err("" + reason); }
+                        }
+                    }
+                    IntResult::Err(reason) => { return IntResult::Err("" + reason); }
+                }
+            }
+            IntResult::Err(reason) => { return IntResult::Err("" + reason); }
+        }
+    }
+    return IntResult::Err("expected HH:MM:SS or MM:SS");
+}
+
+/// `parse_hms` with a fallback value for malformed input.
+#[stable]
+pub fn parse_hms_or(text: &string, fallback: i64) -> i64 {
+    match parse_hms(text) {
+        IntResult::Ok(seconds) => { return seconds; }
+        IntResult::Err(_) => { return fallback; }
+    }
 }

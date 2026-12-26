@@ -1,6 +1,5 @@
 use "std/std/fs.ae";
 use "std/std/oauth.ae";
-use "std/std/oauth_store.ae";
 
 fn save_label(path: &string, label: &string) -> bool {
     let body = "{\"access_token\":\"" + label + "\",\"refresh_token\":\"refresh-"

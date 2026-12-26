@@ -1,5 +1,4 @@
 use "std/std/fs.ae";
-use "std/std/fs_atomic.ae";
 
 fn main() {
     let dir = ".ae-atomic-concurrent-" + to_string(now_ms());
