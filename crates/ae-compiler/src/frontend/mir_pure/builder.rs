@@ -100,6 +100,32 @@ pub(in crate::frontend) fn lower_program_to_pure_mir(
             bodies.push(body);
         }
     }
+    if bodies.len() > 1 {
+        let mut shared = ae_mir::ProgramMeta {
+            enum_layouts,
+            drop_fns,
+            copy_structs,
+            copy_enums,
+            ..ae_mir::ProgramMeta::default()
+        };
+        for body in &bodies {
+            let m = &body.meta;
+            shared.intrinsics.extend(m.intrinsics.iter().map(|(&k, v)| (k, v.clone())));
+            shared.pointees.extend(m.pointees.iter().map(|(&k, &v)| (k, v)));
+            shared.fn_sigs.extend(m.fn_sigs.iter().map(|(&k, v)| (k, v.clone())));
+            shared.externs.extend(m.externs.iter().map(|(&k, v)| (k, v.clone())));
+            shared.extern_sigs.extend(m.extern_sigs.iter().map(|(&k, v)| (k, v.clone())));
+            shared.vector_elems.extend(m.vector_elems.iter().map(|(&k, &v)| (k, v)));
+            shared.slice_elems.extend(m.slice_elems.iter().map(|(&k, &v)| (k, v)));
+            shared.map_types.extend(m.map_types.iter().map(|(&k, &v)| (k, v)));
+            shared.struct_layouts.extend(m.struct_layouts.iter().map(|(&k, v)| (k, v.clone())));
+            shared.dyn_vtables.extend(m.dyn_vtables.iter().map(|(&k, v)| (k, v.clone())));
+        }
+        let shared = std::sync::Arc::new(shared);
+        for body in &mut bodies {
+            body.meta = std::sync::Arc::clone(&shared);
+        }
+    }
     Ok(bodies)
 }
 

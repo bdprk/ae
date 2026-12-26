@@ -22,8 +22,8 @@ pub use fmt::{format_body, format_ty};
 pub use ir::{
     AggregateKind, AssertMessage, BasicBlockData, BasicBlockId, BinOp, Body, BorrowKind, CastKind,
     ConstFloat, ConstValue, Constant, DynReceiver, DynVtableInfo, DynVtableMethodInfo, LocalDecl,
-    LocalId, LocalKind, Mutability, Operand, Place, ProjectionElem, Rvalue, Statement,
-    StatementKind, SwitchTargets, Terminator, TerminatorKind, UnOp,
+    LocalId, LocalKind, MirProgram, Mutability, Operand, Place, ProgramMeta, ProjectionElem,
+    Rvalue, Statement, StatementKind, SwitchTargets, Terminator, TerminatorKind, UnOp,
 };
 pub use opt::{
     OptStats, compress_goto_chains, fold_constants_and_propagate, optimize_body,

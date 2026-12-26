@@ -182,7 +182,7 @@ fn validates_multi_function_call_binary() {
 #[test]
 fn validates_struct_and_fixed_array_binary() {
     let mut body = Body::new("struct_and_array", 0);
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         0,
         vec![TyKind::Int(IntTy::I32), TyKind::Int(IntTy::I64)],
     );
@@ -230,7 +230,7 @@ fn validates_struct_and_fixed_array_binary() {
 #[test]
 fn validates_payload_enum_and_match_binary() {
     let mut body = Body::new("enum_match", 0);
-    body.enum_layouts.insert(
+    body.meta_mut().enum_layouts.insert(
         0,
         vec![vec![], vec![TyKind::Int(IntTy::I32)], vec![TyKind::Int(IntTy::I64)]],
     );

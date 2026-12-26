@@ -65,9 +65,9 @@ impl<'a> ModuleIndex<'a> {
                     return Ok(Callee::Body(callee));
                 }
                 if let Some(name) = caller
-                    .intrinsics
+                    .meta.intrinsics
                     .get(&def_id)
-                    .or_else(|| caller.externs.get(&def_id))
+                    .or_else(|| caller.meta.externs.get(&def_id))
                 {
                     if let Some(&callee) = self.by_name.get(name.as_str()) {
                         return Ok(Callee::Body(callee));
@@ -459,9 +459,9 @@ fn dyn_call(
         }
     };
     let vtable = body
-        .dyn_vtables
+        .meta.dyn_vtables
         .get(&vtid)
-        .or_else(|| index.by_name.values().find_map(|b| b.dyn_vtables.get(&vtid)))
+        .or_else(|| index.by_name.values().find_map(|b| b.meta.dyn_vtables.get(&vtid)))
         .ok_or_else(|| MirEvalError::UnsupportedFeature {
             block,
             detail: format!("vtable {vtid} missing"),

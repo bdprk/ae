@@ -270,7 +270,7 @@ pub(super) fn wrap_result(
 ) -> Result<MirValue, MirEvalError> {
     match dest_ty(body, dest) {
         Some(TyKind::Enum(_, eid)) => {
-            let layouts = body.enum_layouts.get(&eid).ok_or_else(|| {
+            let layouts = body.meta.enum_layouts.get(&eid).ok_or_else(|| {
                 MirEvalError::UnsupportedFeature {
                     block,
                     detail: format!("enum layout {eid} missing for host result"),

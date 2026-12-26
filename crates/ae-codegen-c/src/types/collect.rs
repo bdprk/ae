@@ -16,7 +16,7 @@ impl ModuleTypes {
 
         // Register all declared nominal/array types first.
         for body in bodies {
-            for (vtid, vtable) in &body.dyn_vtables {
+            for (vtid, vtable) in &body.meta.dyn_vtables {
                 types
                     .dyn_vtables
                     .entry(*vtid)
@@ -26,37 +26,37 @@ impl ModuleTypes {
             for decl in &body.locals {
                 types.register_ty(decl.ty);
             }
-            for (params, ret) in body.extern_sigs.values() {
+            for (params, ret) in body.meta.extern_sigs.values() {
                 types.register_ty(*ret);
                 for param in params {
                     types.register_ty(*param);
                 }
             }
-            for (id, pointee) in &body.pointees {
+            for (id, pointee) in &body.meta.pointees {
                 types.pointees.entry(*id).or_insert(*pointee);
             }
-            for (sig, signature) in &body.fn_sigs {
+            for (sig, signature) in &body.meta.fn_sigs {
                 types
                     .fn_sigs
                     .entry(*sig)
                     .or_insert_with(|| signature.clone());
             }
-            for (sid, drop) in &body.drop_fns {
+            for (sid, drop) in &body.meta.drop_fns {
                 types.drop_fns.entry(*sid).or_insert_with(|| drop.clone());
             }
-            for (elem_id, elem_ty) in &body.vector_elems {
+            for (elem_id, elem_ty) in &body.meta.vector_elems {
                 types.vector_elems.entry(*elem_id).or_insert(*elem_ty);
                 if matches!(elem_ty, TyKind::DynTrait(_)) {
                     types.has_dyn_traits = true;
                 }
             }
-            for (elem_id, elem_ty) in &body.slice_elems {
+            for (elem_id, elem_ty) in &body.meta.slice_elems {
                 types.slice_elems.entry(*elem_id).or_insert(*elem_ty);
                 if matches!(elem_ty, TyKind::DynTrait(_)) {
                     types.has_dyn_traits = true;
                 }
             }
-            for (map_id, pair) in &body.map_types {
+            for (map_id, pair) in &body.meta.map_types {
                 types.map_types.entry(*map_id).or_insert(*pair);
                 if matches!(pair.0, TyKind::DynTrait(_))
                     || matches!(pair.1, TyKind::DynTrait(_))
@@ -64,7 +64,7 @@ impl ModuleTypes {
                     types.has_dyn_traits = true;
                 }
             }
-            for variants in body.enum_layouts.values() {
+            for variants in body.meta.enum_layouts.values() {
                 for fields in variants {
                     if fields.iter().any(|ty| matches!(ty, TyKind::DynTrait(_))) {
                         types.has_dyn_traits = true;
@@ -73,7 +73,7 @@ impl ModuleTypes {
             }
             // Declared field layouts are authoritative; the fixed-point pass
             // below only fills shapes the body never spelled out.
-            for (sid, fields) in &body.struct_layouts {
+            for (sid, fields) in &body.meta.struct_layouts {
                 if fields.iter().any(|ty| matches!(ty, TyKind::DynTrait(_))) {
                     types.has_dyn_traits = true;
                 }
@@ -145,7 +145,7 @@ impl ModuleTypes {
         // Seed every declared variant from the body's layout table: a match
         // arm binds a payload the body may never construct, and the union
         // typedef still needs that member.
-        for (id, variants) in &body.enum_layouts {
+        for (id, variants) in &body.meta.enum_layouts {
             let entry = self.enums.entry(*id).or_default();
             for (variant, fields) in variants.iter().enumerate() {
                 let slots = entry.entry(variant).or_default();
@@ -195,7 +195,7 @@ impl ModuleTypes {
         let ConstValue::FnDef(def_id) = &c.value else {
             return;
         };
-        let Some(name) = body.intrinsics.get(def_id) else {
+        let Some(name) = body.meta.intrinsics.get(def_id) else {
             return;
         };
         if name == "thread_spawn" {

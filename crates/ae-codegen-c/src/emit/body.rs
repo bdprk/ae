@@ -147,7 +147,7 @@ pub(crate) fn emit_extern_decls(
     let defined_names: BTreeSet<&str> = defined.values().map(String::as_str).collect();
     let mut decls: Vec<(DefId, String, Vec<TyKind>, TyKind)> = Vec::new();
     for body in bodies {
-        for (def, symbol) in &body.externs {
+        for (def, symbol) in &body.meta.externs {
             if !seen.insert(*def) {
                 continue;
             }
@@ -155,6 +155,7 @@ pub(crate) fn emit_extern_decls(
                 continue;
             }
             let (params, ret) = body
+                .meta
                 .extern_sigs
                 .get(def)
                 .cloned()

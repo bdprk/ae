@@ -403,7 +403,7 @@ fn unsupported_constructs_return_structured_errors() {
     // reporting an anonymous unresolved DefId.
     let mut intrinsic_body = Body::new("bad_intrinsic", 0);
     intrinsic_body.locals = vec![local(TyKind::Unit, LocalKind::ReturnPlace)];
-    intrinsic_body.intrinsics.insert(DefId(777), "print".into());
+    intrinsic_body.meta_mut().intrinsics.insert(DefId(777), "print".into());
     intrinsic_body.basic_blocks = vec![
         BasicBlockData::new(
             Vec::new(),

@@ -508,7 +508,7 @@ fn receiver_method_name<'a>(
 fn intrinsic_name<'a>(body: &'a Body, func: &ae_mir::Operand) -> Option<&'a str> {
     match func {
         ae_mir::Operand::Constant(constant) => match constant.value {
-            ae_mir::ConstValue::FnDef(def) => body.intrinsics.get(&def).map(String::as_str),
+            ae_mir::ConstValue::FnDef(def) => body.meta.intrinsics.get(&def).map(String::as_str),
             _ => None,
         },
         _ => None,

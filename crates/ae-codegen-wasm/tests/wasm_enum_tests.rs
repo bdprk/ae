@@ -60,7 +60,7 @@ fn unit_enum_construct_discriminant_and_switch_int() {
     // enum Color { Red, Green, Blue } -> construct Green (1), switch on discriminant -> return 20
     let mut body = Body::new("unit_enum_switch", 0);
     let enum_ty = TyKind::Enum("Color", 0);
-    body.enum_layouts
+    body.meta_mut().enum_layouts
         .insert(0, vec![vec![], vec![], vec![]]);
     body.locals = vec![
         local(TyKind::Int(IntTy::I64), LocalKind::ReturnPlace),
@@ -129,7 +129,7 @@ fn payload_enum_offsets_downcast_field_read_write_and_switch() {
 
     let mut body = Body::new("payload_enum_match", 0);
     let enum_ty = TyKind::Enum("Shape", 0);
-    body.enum_layouts.insert(
+    body.meta_mut().enum_layouts.insert(
         0,
         vec![
             vec![],
@@ -224,9 +224,9 @@ fn payload_enum_offsets_downcast_field_read_write_and_switch() {
 fn enum_with_nested_struct_payload_and_enum_copy() {
     // Struct(0) = { x: i32, y: i32 }, Enum(0) = { None, Some(Struct(0)) }
     let mut body = Body::new("nested_enum_copy", 0);
-    body.struct_layouts
+    body.meta_mut().struct_layouts
         .insert(0, vec![TyKind::Int(IntTy::I32), TyKind::Int(IntTy::I32)]);
-    body.enum_layouts
+    body.meta_mut().enum_layouts
         .insert(0, vec![vec![], vec![TyKind::Struct(0)]]);
 
     let s_ty = TyKind::Struct(0);

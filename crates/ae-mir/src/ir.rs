@@ -4,6 +4,7 @@
 //! Types come exclusively from `ae-ty` and source positions from `ae-span`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use ae_span::Span;
 use ae_ty::{DefId, TyKind};
@@ -59,6 +60,44 @@ impl LocalId {
     }
 }
 
+/// Program-wide type, layout, and FFI metadata shared across all MIR bodies.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProgramMeta {
+    pub intrinsics: BTreeMap<DefId, String>,
+    pub pointees: BTreeMap<usize, TyKind>,
+    pub fn_sigs: BTreeMap<usize, (Vec<TyKind>, TyKind)>,
+    pub externs: BTreeMap<DefId, String>,
+    pub extern_sigs: BTreeMap<DefId, (Vec<TyKind>, TyKind)>,
+    pub enum_layouts: BTreeMap<usize, Vec<Vec<TyKind>>>,
+    pub drop_fns: BTreeMap<usize, (DefId, TyKind, String)>,
+    pub copy_structs: BTreeSet<usize>,
+    pub copy_enums: BTreeSet<usize>,
+    pub vector_elems: BTreeMap<usize, TyKind>,
+    pub slice_elems: BTreeMap<usize, TyKind>,
+    pub map_types: BTreeMap<usize, (TyKind, TyKind)>,
+    pub struct_layouts: BTreeMap<usize, Vec<TyKind>>,
+    pub dyn_vtables: BTreeMap<usize, DynVtableInfo>,
+}
+
+/// Complete MIR program: shared metadata, function bodies, and optional entry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MirProgram {
+    pub meta: Arc<ProgramMeta>,
+    pub bodies: Vec<Body>,
+    pub entry: Option<usize>,
+}
+
+impl MirProgram {
+    pub fn new(meta: Arc<ProgramMeta>, bodies: Vec<Body>) -> Self {
+        let entry = bodies.iter().position(|b| b.name == "main");
+        Self {
+            meta,
+            bodies,
+            entry,
+        }
+    }
+}
+
 /// Complete MIR body for one function or closure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Body {
@@ -68,53 +107,8 @@ pub struct Body {
     pub arg_count: usize,
     pub locals: Vec<LocalDecl>,
     pub basic_blocks: Vec<BasicBlockData>,
-    /// Synthetic `FnDef` ids of builtin intrinsic calls, mapped to their
-    /// names (`print`, `exit`, `vec_push`, ...). A backend emits these
-    /// itself; they are not source functions.
-    pub intrinsics: BTreeMap<DefId, String>,
-    /// Pointee types for the raw-pointer interner ids the body names
-    /// (`pointee id -> type`), so a standalone backend can type a deref.
-    pub pointees: BTreeMap<usize, TyKind>,
-    /// Function-pointer signatures (`sig id -> (params, return)`), so a
-    /// standalone backend can spell and call an indirect callee.
-    pub fn_sigs: BTreeMap<usize, (Vec<TyKind>, TyKind)>,
-    /// Declared `extern "C"` callees (`def id -> symbol`). A standalone
-    /// backend cannot resolve these through its own function map.
-    pub externs: BTreeMap<DefId, String>,
-    /// Parameter and return types for [`Self::externs`], so a backend can
-    /// emit a C prototype even when the declaration is never called.
-    pub extern_sigs: BTreeMap<DefId, (Vec<TyKind>, TyKind)>,
-    /// Payload field types per variant for every enum the program declares
-    /// (`enum id -> variant -> fields`). Carried so a standalone backend can
-    /// lay out a union member even when the body never constructs that
-    /// variant (a match arm still binds its payload).
-    pub enum_layouts: BTreeMap<usize, Vec<Vec<TyKind>>>,
-    /// User `Drop` implementations (`struct id -> (function, return type, live
-    /// field name)`). A release helper calls the user function before
-    /// releasing fields, and a struct with a drop function keeps a live flag
-    /// so a conservative release of a moved-from or already-released slot
-    /// calls it once. The frontend picks the flag's name because it knows the
-    /// declared field names.
-    pub drop_fns: BTreeMap<usize, (DefId, TyKind, String)>,
-    /// Nominal types that copy instead of moving (`#[derive(Copy)]`): a
-    /// binding of such a type stays usable after a by-value use.
-    pub copy_structs: BTreeSet<usize>,
-    pub copy_enums: BTreeSet<usize>,
-    /// Vector element interner id -> element type, so a standalone backend
-    /// can size the storage, type an index, and pick a drop thunk.
-    pub vector_elems: BTreeMap<usize, TyKind>,
-    /// Slice element interner id -> element type, for the same reasons.
-    pub slice_elems: BTreeMap<usize, TyKind>,
-    /// Map interner id -> (key type, value type), so a standalone backend can
-    /// lay out one map family and type its reads.
-    pub map_types: BTreeMap<usize, (TyKind, TyKind)>,
-    /// Struct id -> declared field types, so a backend that constructs a
-    /// runtime-built payload (FileInfo, CommandOutput) knows its layout
-    /// without inferring it from field accesses.
-    pub struct_layouts: BTreeMap<usize, Vec<TyKind>>,
-    /// Vtable id -> trait object layout, so a standalone backend can emit the
-    /// constructor, adapters and drop function for every coercion site.
-    pub dyn_vtables: BTreeMap<usize, DynVtableInfo>,
+    /// Shared program-wide metadata (intrinsics, layouts, externs, vtables).
+    pub meta: Arc<ProgramMeta>,
     /// A `#[no_mangle]` exposure (M2.12 U7): the body defines a symbol C code
     /// can call, so the backend emits it under this name with external
     /// linkage instead of the sanitized `ae_fn_*` form.
@@ -130,23 +124,27 @@ impl Body {
             arg_count,
             locals: Vec::new(),
             basic_blocks: Vec::new(),
-            intrinsics: BTreeMap::new(),
-            pointees: BTreeMap::new(),
-            fn_sigs: BTreeMap::new(),
-            externs: BTreeMap::new(),
-            extern_sigs: BTreeMap::new(),
-            enum_layouts: BTreeMap::new(),
-            drop_fns: BTreeMap::new(),
-            copy_structs: BTreeSet::new(),
-            copy_enums: BTreeSet::new(),
-            vector_elems: BTreeMap::new(),
-            slice_elems: BTreeMap::new(),
-            map_types: BTreeMap::new(),
-            struct_layouts: BTreeMap::new(),
-            dyn_vtables: BTreeMap::new(),
+            meta: Arc::new(ProgramMeta::default()),
             exposure: None,
             span: None,
         }
+    }
+
+    pub fn with_meta(name: impl Into<String>, arg_count: usize, meta: Arc<ProgramMeta>) -> Self {
+        Self {
+            name: name.into(),
+            def: None,
+            arg_count,
+            locals: Vec::new(),
+            basic_blocks: Vec::new(),
+            meta,
+            exposure: None,
+            span: None,
+        }
+    }
+
+    pub fn meta_mut(&mut self) -> &mut ProgramMeta {
+        Arc::make_mut(&mut self.meta)
     }
 
     pub fn local_decl(&self, id: LocalId) -> Option<&LocalDecl> {

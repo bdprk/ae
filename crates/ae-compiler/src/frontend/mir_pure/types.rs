@@ -153,13 +153,7 @@ impl PureMirBuilder<'_> {
                 .entry(def)
                 .or_insert_with(|| (params.clone(), *ret));
         }
-        Body {
-            name: self.name,
-            exposure: self.exposure,
-            def: self.def,
-            arg_count: self.arg_count,
-            locals: self.locals,
-            basic_blocks: compact_blocks,
+        let meta = std::sync::Arc::new(ae_mir::ProgramMeta {
             intrinsics: self.intrinsics,
             pointees,
             fn_sigs,
@@ -174,6 +168,15 @@ impl PureMirBuilder<'_> {
             map_types,
             struct_layouts,
             dyn_vtables,
+        });
+        Body {
+            name: self.name,
+            exposure: self.exposure,
+            def: self.def,
+            arg_count: self.arg_count,
+            locals: self.locals,
+            basic_blocks: compact_blocks,
+            meta,
             span: None,
         }
     }

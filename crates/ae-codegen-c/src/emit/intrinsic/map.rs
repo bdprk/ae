@@ -85,7 +85,7 @@ pub(super) fn emit(
                     });
                 }
             };
-            let layouts = body.enum_layouts.get(&eid).ok_or_else(|| {
+            let layouts = body.meta.enum_layouts.get(&eid).ok_or_else(|| {
                 CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
                     detail: format!("enum layout for id {eid} is not carried on the body"),

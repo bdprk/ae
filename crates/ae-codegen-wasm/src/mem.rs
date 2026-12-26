@@ -28,10 +28,10 @@ impl ModuleLayoutInfo {
         let mut uses_linear_memory = false;
 
         for body in bodies {
-            for (&id, fields) in &body.struct_layouts {
+            for (&id, fields) in &body.meta.struct_layouts {
                 struct_layouts.entry(id).or_insert_with(|| fields.clone());
             }
-            for (&id, variants) in &body.enum_layouts {
+            for (&id, variants) in &body.meta.enum_layouts {
                 enum_layouts.entry(id).or_insert_with(|| variants.clone());
             }
             for decl in &body.locals {

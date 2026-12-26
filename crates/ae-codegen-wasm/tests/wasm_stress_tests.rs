@@ -405,15 +405,15 @@ fn stress_large_nested_struct_fixed_array_and_tuple_stack_frames() {
     let arr_ty = TyKind::ArrayOf(0, 8);
 
     let mut body = Body::new("large_stack_frame", 1);
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         0,
         vec![TyKind::Int(IntTy::I64), TyKind::Float(FloatTy::F64), TyKind::Int(IntTy::I32)],
     );
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         2,
         vec![TyKind::Int(IntTy::I64), TyKind::Int(IntTy::I16)],
     );
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         1,
         vec![TyKind::Struct(0), arr_ty, tuple_ty],
     );
@@ -514,7 +514,7 @@ fn stress_payload_enum_wasi_start_and_static_data_combined() {
     let expected = enum_layout(&[&[], &[l_i32], &[l_i64, l_i16]], WASM_TARGET).unwrap();
 
     let mut body = Body::new("main", 0);
-    body.enum_layouts.insert(
+    body.meta_mut().enum_layouts.insert(
         0,
         vec![
             vec![],

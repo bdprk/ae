@@ -92,11 +92,11 @@ fn tuple_construction_field_projection_and_nested_tuple_struct() {
     // Tuple1 = (Tuple0, f32) -> Struct(1)
     // UnitTuple = () -> Unit
     let mut body = Body::new("tuple_nested_ops", 0);
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         0,
         vec![TyKind::Int(IntTy::U8), TyKind::Int(IntTy::I64)],
     );
-    body.struct_layouts.insert(
+    body.meta_mut().struct_layouts.insert(
         1,
         vec![TyKind::Struct(0), TyKind::Float(FloatTy::F32)],
     );

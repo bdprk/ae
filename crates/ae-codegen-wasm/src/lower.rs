@@ -475,9 +475,10 @@ impl<'a> LowerCtx<'a> {
                 let &callee_idx = self.fn_map.get(&callee_def).ok_or_else(|| {
                     if let Some(name) = self
                         .body
+                        .meta
                         .intrinsics
                         .get(&callee_def)
-                        .or_else(|| self.body.externs.get(&callee_def))
+                        .or_else(|| self.body.meta.externs.get(&callee_def))
                     {
                         return WasmEmitError::UnsupportedFeature {
                             body_name: self.body.name.clone(),

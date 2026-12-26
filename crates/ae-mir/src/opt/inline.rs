@@ -101,8 +101,8 @@ fn resolve_callee_name<'a>(
         ConstValue::FnDef(def_id) => def_to_name
             .get(def_id)
             .map(String::as_str)
-            .or_else(|| caller.intrinsics.get(def_id).map(String::as_str))
-            .or_else(|| caller.externs.get(def_id).map(String::as_str)),
+            .or_else(|| caller.meta.intrinsics.get(def_id).map(String::as_str))
+            .or_else(|| caller.meta.externs.get(def_id).map(String::as_str)),
         _ => None,
     }
 }

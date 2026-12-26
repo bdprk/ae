@@ -352,7 +352,7 @@ fn wait_intrinsic(name: &str) -> bool {
 fn call_intrinsic_name<'a>(body: &'a Body, func: &Operand) -> Option<&'a str> {
     match func {
         Operand::Constant(constant) => match constant.value {
-            ConstValue::FnDef(def) => body.intrinsics.get(&def).map(String::as_str),
+            ConstValue::FnDef(def) => body.meta.intrinsics.get(&def).map(String::as_str),
             _ => None,
         },
         _ => None,
