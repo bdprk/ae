@@ -28,7 +28,7 @@ impl<'a> TreePrinter<'a> {
                 self.expression(base, out);
                 out.push_str(&format!(".{} ({})", fname, fty.name(self.ctx)));
             }
-            Expr::Call(id, args, ret) => {
+            Expr::Call(id, args, ret, _, _) => {
                 out.push_str(&format!("fn#{}(", id));
                 self.arguments(args, out);
                 out.push_str(&format!(") -> {}", ret.name(self.ctx)));

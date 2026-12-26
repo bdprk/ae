@@ -111,8 +111,9 @@ impl Parser<'_> {
         parsed_parameters: Option<&[TypedName]>,
     ) -> Result<Function, ae_span::Diagnostic> {
         self.take(Kind::LParen)?;
+        self.tables.ctx.register_fn_name(id, self.sig.fn_name.clone());
         // Variable ids restart per function, so move tracking must too.
-        self.bindings.names.clear(); self.bindings.binding_ranges.clear(); self.bindings.next_var = 0; self.legacy_borrow.moved.clear(); self.legacy_borrow.partial_moves = PartialMoves::default(); self.legacy_borrow.field_move_probe = false; self.bindings.scopes.clear(); self.legacy_borrow.borrows.clear(); self.legacy_borrow.call_borrows.clear(); self.legacy_borrow.mut_borrows.clear(); self.sig.fn_once_slots.clear();
+        self.bindings.names.clear(); self.bindings.slot_names.clear(); self.bindings.binding_ranges.clear(); self.bindings.next_var = 0; self.legacy_borrow.moved.clear(); self.legacy_borrow.partial_moves = PartialMoves::default(); self.legacy_borrow.field_move_probe = false; self.bindings.scopes.clear(); self.legacy_borrow.borrows.clear(); self.legacy_borrow.call_borrows.clear(); self.legacy_borrow.mut_borrows.clear(); self.sig.fn_once_slots.clear();
         let mut params = Vec::new();
         if *self.current() != Kind::RParen {
             loop {
@@ -147,6 +148,7 @@ impl Parser<'_> {
                     // its slot is mutable without a `var` spelling; a `&self`
                     // or by-value receiver keeps the caller's spelling.
                     let mutable = mutable || matches!(receiver, Type::StructMut(_));
+                    self.remember_slot_name(var_id, &param);
                     self.bindings.names.insert(param, (var_id, mutable, receiver));
                     self.bindings.binding_ranges.insert(var_id, binding_range);
                     params.push((var_id, receiver));
@@ -171,6 +173,7 @@ impl Parser<'_> {
                 if is_fn_once_param {
                     self.sig.fn_once_slots.insert(var_id);
                 }
+                self.remember_slot_name(var_id, &param);
                 self.bindings.names.insert(param, (var_id, mutable, ty));
                 self.bindings.binding_ranges.insert(var_id, binding_range);
                 params.push((var_id, ty));
@@ -242,7 +245,7 @@ impl Parser<'_> {
         } else if !param_owned.is_empty() {
             body.push(Statement::Frees(param_owned));
         }
-        let function = Function { id, params, body, is_main, returns: returns_type };
+        let function = Function { id, params, body, is_main, returns: returns_type, slot_names: self.bindings.slot_names.clone(), binding_ranges: self.bindings.binding_ranges.clone(), source_file: self.cursor.file.clone() };
         self.adjudicate_deferred_conflicts(&function)?;
         Ok(function)
     }

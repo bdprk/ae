@@ -91,7 +91,7 @@ fn walk_statements(
                     walk_expr(v, used, mutated);
                 }
             }
-            Statement::Assign(id, expr, _) => {
+            Statement::Assign(id, expr, _, _, _) => {
                 mutated.insert(*id);
                 walk_expr(expr, used, mutated);
             }
@@ -205,7 +205,8 @@ fn walk_statements(
             }
             Statement::Propagate(expr, _, _, _, _, _) => walk_expr(expr, used, mutated),
             Statement::Exit(code, _) => walk_expr(code, used, mutated),
-            Statement::Break | Statement::Continue(_) | Statement::Frees(_) => {}
+            Statement::LoopBorrow(_, container, ..) => walk_expr(container, used, mutated),
+            Statement::Break | Statement::Continue(_) | Statement::Frees(_) | Statement::LoopRelease(_) => {}
         }
     }
 }
@@ -317,7 +318,7 @@ fn walk_expr(
                 }
             }
         }
-        Expr::Call(_, args, _) => {
+        Expr::Call(_, args, _, _, _) => {
             for arg in args {
                 match arg {
                     Argument::Value(e) | Argument::View(e) => walk_expr(e, used, mutated),

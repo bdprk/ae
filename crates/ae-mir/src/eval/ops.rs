@@ -5,7 +5,7 @@ use ae_ty::{FloatTy, IntTy, TyKind};
 use crate::ir::{AggregateKind, BasicBlockId, BinOp, CastKind, ConstValue, Operand, Rvalue, UnOp};
 use crate::opt::eval_int_binop;
 
-use super::place::read_place;
+use super::place::{read_place, take_ref};
 use super::{LocalSlot, MirEvalError, MirValue};
 
 pub(super) fn eval_operand(
@@ -38,7 +38,7 @@ fn eval_constant(
         (ConstValue::Int(v), TyKind::Int(ity)) => Ok(MirValue::Int(*v, ity)),
         (ConstValue::Float(f), TyKind::Float(fty)) => Ok(MirValue::Float(f.to_f64(), fty)),
         (ConstValue::String(s), TyKind::String | TyKind::StrView) => {
-            Ok(MirValue::String(s.clone()))
+            Ok(MirValue::String(unescape_ae_str(s)))
         }
         (ConstValue::FnDef(def), TyKind::Fn(_) | TyKind::Closure(_)) => Ok(MirValue::FnDef(*def)),
         _ => Err(MirEvalError::TypeMismatch {
@@ -90,8 +90,25 @@ pub(super) fn eval_rvalue(
         Rvalue::Len(place) => {
             let val = read_place(block, place, slots)?;
             match val {
-                MirValue::Array(elems) => Ok(MirValue::usize(elems.len())),
-                MirValue::String(s) => Ok(MirValue::usize(s.len())),
+                MirValue::Array(elems) => Ok(MirValue::i64(elems.len() as i64)),
+                MirValue::String(s) => Ok(MirValue::i64(s.len() as i64)),
+                MirValue::Vector(elems) => Ok(MirValue::i64(elems.borrow().len() as i64)),
+                MirValue::Slice { len, .. } => Ok(MirValue::i64(len as i64)),
+                MirValue::Map(entries) => Ok(MirValue::i64(entries.borrow().len() as i64)),
+                MirValue::Alias(_) | MirValue::Owner(_) => {
+                    let peeled = val.peel();
+                    match peeled {
+                        MirValue::Array(elems) => Ok(MirValue::i64(elems.len() as i64)),
+                        MirValue::String(s) => Ok(MirValue::i64(s.len() as i64)),
+                        MirValue::Vector(elems) => Ok(MirValue::i64(elems.borrow().len() as i64)),
+                        MirValue::Slice { len, .. } => Ok(MirValue::i64(len as i64)),
+                        MirValue::Map(entries) => Ok(MirValue::i64(entries.borrow().len() as i64)),
+                        other => Err(MirEvalError::TypeMismatch {
+                            block,
+                            detail: format!("Rvalue::Len requires array, string, vector or map, found {other:?}"),
+                        }),
+                    }
+                }
                 _ => Err(MirEvalError::TypeMismatch {
                     block,
                     detail: format!("Rvalue::Len requires array or string, found {val:?}"),
@@ -100,18 +117,15 @@ pub(super) fn eval_rvalue(
         }
         Rvalue::Discriminant(place) => {
             let val = read_place(block, place, slots)?;
-            match val {
+            match val.peel() {
                 MirValue::Enum { variant, .. } => Ok(MirValue::Int(variant as i128, IntTy::I64)),
-                _ => Err(MirEvalError::TypeMismatch {
+                other => Err(MirEvalError::TypeMismatch {
                     block,
-                    detail: format!("Rvalue::Discriminant requires enum, found {val:?}"),
+                    detail: format!("Rvalue::Discriminant requires enum, found {other:?}"),
                 }),
             }
         }
-        Rvalue::Ref { .. } | Rvalue::AddressOf(_) => Err(MirEvalError::UnsupportedFeature {
-            block,
-            detail: "Rvalue::Ref/AddressOf is not supported in pure MIR eval".to_string(),
-        }),
+        Rvalue::Ref { place, .. } | Rvalue::AddressOf(place) => take_ref(block, place, slots),
     }
 }
 
@@ -155,8 +169,11 @@ fn eval_binary(
     lhs: MirValue,
     rhs: MirValue,
 ) -> Result<MirValue, MirEvalError> {
+    let lhs = lhs.peel();
+    let rhs = rhs.peel();
     match (lhs, rhs) {
-        (MirValue::Int(a, ity), MirValue::Int(b, rty)) if ity == rty => {
+        (MirValue::Int(a, ity), MirValue::Int(b, rty))
+            if ity == rty || op.is_comparison() || matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor | BinOp::Shl | BinOp::Shr) => {
             if op.is_comparison() {
                 let cmp = match op {
                     BinOp::Eq => a == b,
@@ -175,6 +192,14 @@ fn eval_binary(
             if op == BinOp::Rem && b == 0 {
                 return Err(MirEvalError::RemainderByZero { block });
             }
+            if matches!(op, BinOp::Shl | BinOp::Shr)
+                && (b < 0 || b >= i128::from(ity.bits()))
+            {
+                return Err(MirEvalError::Trap {
+                    block,
+                    message: "shift count out of range".to_string(),
+                });
+            }
             let res = eval_int_binop(op, a, b, ity).map_err(|detail| {
                 MirEvalError::IntegerOverflow {
                     block,
@@ -182,6 +207,18 @@ fn eval_binary(
                 }
             })?;
             Ok(MirValue::Int(res, ity))
+        }
+        (MirValue::String(a), MirValue::String(b)) if op.is_comparison() => {
+            let cmp = match op {
+                BinOp::Eq => a == b,
+                BinOp::Ne => a != b,
+                BinOp::Lt => a < b,
+                BinOp::Le => a <= b,
+                BinOp::Gt => a > b,
+                BinOp::Ge => a >= b,
+                _ => unreachable!(),
+            };
+            Ok(MirValue::Bool(cmp))
         }
         (MirValue::Bool(a), MirValue::Bool(b)) => {
             let res = match op {
@@ -233,6 +270,15 @@ fn eval_binary(
                 };
                 return Ok(MirValue::Bool(cmp));
             }
+            if matches!(op, BinOp::Div | BinOp::Rem) && b == 0.0 {
+                return Err(MirEvalError::Trap {
+                    block,
+                    message: match fty {
+                        FloatTy::F32 => "f32 division by zero".to_string(),
+                        FloatTy::F64 => "f64 division by zero".to_string(),
+                    },
+                });
+            }
             let res = match fty {
                 FloatTy::F32 => {
                     let (fa, fb) = (a as f32, b as f32);
@@ -280,8 +326,19 @@ fn eval_cast(
     val: MirValue,
     target_ty: TyKind,
 ) -> Result<MirValue, MirEvalError> {
-    match (kind, val, target_ty) {
-        (CastKind::IntToInt, MirValue::Int(v, _), TyKind::Int(target)) => {
+    if matches!(target_ty, TyKind::Ptr(_) | TyKind::PtrMut(_)) {
+        return Ok(match val {
+            MirValue::Ptr { .. } => val,
+            MirValue::Alias(cell) | MirValue::Owner(cell) => MirValue::ptr(
+                std::rc::Rc::new(std::cell::RefCell::new(vec![cell.borrow().peel()])),
+                0,
+            ),
+            other => other,
+        });
+    }
+    match (kind, val.peel(), target_ty) {
+        (CastKind::Misc, MirValue::Int(v, _), TyKind::Int(target))
+        | (CastKind::IntToInt, MirValue::Int(v, _), TyKind::Int(target)) => {
             let bits = target.bits();
             let casted = if target.signed() {
                 let unused = 64 - bits;
@@ -300,17 +357,7 @@ fn eval_cast(
             Ok(MirValue::Float(f, target))
         }
         (CastKind::FloatToInt, MirValue::Float(f, _), TyKind::Int(target)) => {
-            let bits = target.bits();
-            let casted = if target.signed() {
-                let raw = f as i64;
-                let unused = 64 - bits;
-                i128::from((raw << unused) >> unused)
-            } else {
-                let raw = f as u64;
-                let mask = (1i128 << bits) - 1;
-                i128::from(raw) & mask
-            };
-            Ok(MirValue::Int(casted, target))
+            float_to_int(block, f, target)
         }
         (CastKind::FloatToFloat, MirValue::Float(f, _), TyKind::Float(target)) => {
             let casted = match target {
@@ -329,15 +376,83 @@ fn eval_cast(
             let ch = u32::try_from(v)
                 .ok()
                 .and_then(char::from_u32)
-                .ok_or_else(|| MirEvalError::TypeMismatch {
+                .ok_or_else(|| MirEvalError::Trap {
                     block,
-                    detail: format!("invalid char codepoint {v}"),
+                    message: "invalid Unicode scalar value".to_string(),
                 })?;
             Ok(MirValue::Char(ch))
         }
+        (_, MirValue::Alias(cell) | MirValue::Owner(cell), TyKind::Ptr(_) | TyKind::PtrMut(_)) => {
+            Ok(MirValue::ptr(
+                std::rc::Rc::new(std::cell::RefCell::new(vec![cell.borrow().clone()])),
+                0,
+            ))
+        }
+        (_, other, TyKind::Ptr(_) | TyKind::PtrMut(_)) => Ok(other),
         (kind, other, ty) => Err(MirEvalError::UnsupportedFeature {
             block,
             detail: format!("unsupported cast {kind:?} from {other:?} to {ty:?}"),
         }),
     }
+}
+
+fn float_to_int(
+    block: BasicBlockId,
+    value: f64,
+    target: IntTy,
+) -> Result<MirValue, MirEvalError> {
+    let (low, high) = match target {
+        IntTy::I8 => (-129.0, 128.0),
+        IntTy::U8 => (-1.0, 256.0),
+        IntTy::I16 => (-32769.0, 32768.0),
+        IntTy::U16 => (-1.0, 65536.0),
+        IntTy::I32 => (-2147483649.0, 2147483648.0),
+        IntTy::U32 => (-1.0, 4294967296.0),
+        IntTy::I64 | IntTy::Isize => (-9223372036854775808.0, 9223372036854775808.0),
+        IntTy::U64 | IntTy::Usize => (-1.0, 18446744073709551616.0),
+    };
+    if !value.is_finite() || value <= low || value >= high {
+        return Err(MirEvalError::Trap {
+            block,
+            message: "float-to-integer cast out of range".to_string(),
+        });
+    }
+    let bits = target.bits();
+    let casted = if target.signed() {
+        let raw = value as i64;
+        let unused = 64 - bits;
+        i128::from((raw << unused) >> unused)
+    } else if value < 0.0 {
+        0
+    } else {
+        let raw = value as u64;
+        let mask = (1i128 << bits) - 1;
+        i128::from(raw) & mask
+    };
+    Ok(MirValue::Int(casted, target))
+}
+
+fn unescape_ae_str(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                Some('t') => out.push('\t'),
+                Some('\\') => out.push('\\'),
+                Some('"') => out.push('"'),
+                Some('0') => out.push('\0'),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }

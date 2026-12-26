@@ -66,11 +66,11 @@ pub(super) fn value_to_switch_key(
     block: BasicBlockId,
     val: &MirValue,
 ) -> Result<u128, MirEvalError> {
-    match val {
-        MirValue::Bool(b) => Ok(u128::from(*b)),
-        MirValue::Char(ch) => Ok(*ch as u128),
-        MirValue::Int(v, _) if *v >= 0 => Ok(*v as u128),
-        MirValue::Int(v, _) => Ok((*v as u64) as u128),
+    match val.peel() {
+        MirValue::Bool(b) => Ok(u128::from(b)),
+        MirValue::Char(ch) => Ok(ch as u128),
+        MirValue::Int(v, _) if v >= 0 => Ok(v as u128),
+        MirValue::Int(v, _) => Ok((v as u64) as u128),
         other => Err(MirEvalError::TypeMismatch {
             block,
             detail: format!("SwitchInt discriminant must be Bool/Char/Int, found {other:?}"),

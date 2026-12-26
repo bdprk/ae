@@ -86,7 +86,7 @@ pub(super) fn emit(
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
         "vec_pop" => {
-            let (ptr, _elem) = vector_operand(
+            let (ptr, elem) = vector_operand(
                 body,
                 args.first().ok_or_else(|| CodegenError::UnsupportedFeature {
                     body_name: body.name.clone(),
@@ -95,8 +95,20 @@ pub(super) fn emit(
                 types,
                 def_map,
             )?;
-            let _ = writeln!(out, "    ae_vec_pop({ptr}, (size_t){line}, (size_t){column});");
-            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+            let c_elem = types.c_type(elem);
+            let _ = writeln!(out, "    {{");
+            let _ = writeln!(
+                out,
+                "      if (({ptr})->len == 0) ae_fail_at(\"pop from empty vector\", (size_t){line}, (size_t){column});"
+            );
+            let _ = writeln!(
+                out,
+                "      {c_elem} _old = *(({c_elem} *)((char *)({ptr})->data + (size_t)(({ptr})->len - 1) * (size_t)({ptr})->elem_size));"
+            );
+            let _ = writeln!(out, "      ({ptr})->len -= 1;");
+            finish_value(out, body, types, destination, target, "_old")?;
+            let _ = writeln!(out, "    }}");
+            Ok(())
         }
         // `insert(v, i, x)`: the value moves into the opened slot (a string
         // view is cloned first, so the table owns its bytes).
@@ -117,8 +129,8 @@ pub(super) fn emit(
             );
             finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
         }
-        // `remove_at(v, i)`: the element's release runs once and the tail
-        // shifts; the value is not returned.
+        // `remove_at(v, i)`: move the element out, then close the hole. The
+        // caller drops the returned value exactly once.
         "vec_remove_at" => {
             if args.len() != 2 {
                 return Err(CodegenError::UnsupportedFeature {
@@ -126,13 +138,22 @@ pub(super) fn emit(
                     detail: "vec_remove_at needs a vector and an index".to_owned(),
                 });
             }
-            let (ptr, _elem) = vector_operand(body, &args[0], types, def_map)?;
+            let (ptr, elem) = vector_operand(body, &args[0], types, def_map)?;
+            let c_elem = types.c_type(elem);
             let index = arg_exprs.get(1).map(String::as_str).unwrap_or("0");
             let _ = writeln!(
                 out,
-                "    ae_vec_remove_at({ptr}, (int64_t)({index}), (size_t){line}, (size_t){column});"
+                "    {{ void *_slot = ae_vec_at({ptr}, (int64_t)({index}), (size_t){line}, (size_t){column});"
             );
-            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+            let _ = writeln!(out, "      {c_elem} _old = *({c_elem} *)_slot;");
+            let _ = writeln!(
+                out,
+                "      if ((int64_t)({index}) + 1 < ({ptr})->len) memmove((char *)({ptr})->data + (size_t)({index}) * (size_t)({ptr})->elem_size, (char *)({ptr})->data + (size_t)((int64_t)({index}) + 1) * (size_t)({ptr})->elem_size, (size_t)(({ptr})->len - (int64_t)({index}) - 1) * (size_t)({ptr})->elem_size);"
+            );
+            let _ = writeln!(out, "      ({ptr})->len -= 1;");
+            finish_value(out, body, types, destination, target, "_old")?;
+            let _ = writeln!(out, "    }}");
+            Ok(())
         }
         "vec_check" => {
             if args.len() != 2 {
@@ -164,9 +185,11 @@ pub(super) fn emit(
             // bounds must not first evaluate a trapping value expression.
             let _ = writeln!(
                 out,
-                "    {{ void *_slot = ae_vec_at({ptr}, (int64_t)({index}), (size_t){line}, (size_t){column});\n      {c_elem} _tmp = {value};\n      if (({ptr})->drop) ({ptr})->drop(_slot);\n      memcpy(_slot, &_tmp, (size_t)({ptr})->elem_size); }}"
+                "    {{ void *_slot = ae_vec_at({ptr}, (int64_t)({index}), (size_t){line}, (size_t){column});\n      {c_elem} _old = *({c_elem} *)_slot;\n      {c_elem} _tmp = {value};\n      memcpy(_slot, &_tmp, (size_t)({ptr})->elem_size);"
             );
-            finish_value(out, body, types, destination, target, "((ae_unit_t){ 0 })")
+            finish_value(out, body, types, destination, target, "_old")?;
+            let _ = writeln!(out, "    }}");
+            Ok(())
         }
         // ADR-0250 vector rung: move one owned element into the destination
         // local and zero only that slot. A string element that is a view into

@@ -5,7 +5,8 @@ impl<'a> Parser<'a> {
         &mut self,
         name: &str,
         gid: usize,
-        call_offset: usize,
+        call_start: usize,
+        call_end: usize,
         arguments: &[ae_syntax::expression::Expression],
         slots: &HashMap<ae_resolve::DefId, (usize, Type)>,
     ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
@@ -32,7 +33,7 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         if arguments.len() != bindings.len() {
-            return Err(self.error_at(call_offset, &format!(
+            return Err(self.error_at(call_start, &format!(
                 "function '{name}' expects {} arguments, got {}",
                 bindings.len(),
                 arguments.len()
@@ -127,6 +128,10 @@ impl<'a> Parser<'a> {
                             _ => None,
                         };
                         if let Some(cid) = cid {
+                            if req_kind == CallableKind::FnOnce {
+                                self.tables.generics.closures[cid].kind = CallableKind::FnOnce;
+                                self.tables.generics.closures[cid].env = None;
+                            }
                             let (struct_lit, env_info) = self.materialize_closure_struct_lit(
                                 cid,
                                 None,
@@ -137,6 +142,9 @@ impl<'a> Parser<'a> {
                                     argument.range.start,
                                     &format!("closure does not satisfy '{}({})' constraint", req_kind.name(), name),
                                 ).with_code("E0501"));
+                            }
+                            if req_kind == CallableKind::FnOnce {
+                                self.tables.structs[env_info.env_sid].is_copy = false;
                             }
                             expr = struct_lit;
                             ty = Type::Struct(env_info.env_sid);
@@ -190,9 +198,9 @@ impl<'a> Parser<'a> {
             return Ok(None);
         }
         let type_args: Vec<Type> = inferred.into_iter().map(Option::unwrap).collect();
-        let (inst_id, inst_params, inst_ret) = self.instantiate_fn(gid, type_args, call_offset)?;
+        let (inst_id, inst_params, inst_ret) = self.instantiate_fn(gid, type_args, call_start)?;
         let final_args = self.lower_value_arguments_with(name, arguments, &inst_params, slots, prelowered)?;
-        Ok(Some((Expr::Call(inst_id, final_args, inst_ret), inst_ret)))
+        Ok(Some((self.call_at(call_end, inst_id, final_args, inst_ret), inst_ret)))
     }
 
     /// A local annotation names the type parameter of a bare generic call
@@ -230,7 +238,7 @@ impl<'a> Parser<'a> {
         };
         if inst_ret != annotation { return Ok(None) }
         let args = self.lower_value_arguments_with(name, arguments, &inst_params, slots, vec![None; arguments.len()])?;
-        Ok(Some((Expr::Call(inst_id, args, inst_ret), inst_ret)))
+        Ok(Some((self.call_at(expression.range.end, inst_id, args, inst_ret), inst_ret)))
     }
 
     /// Recover the single type argument from a local annotation. `T` maps to

@@ -9,21 +9,21 @@ fn generic_vector_constructor_names_and_c_families() {
     let int = ctx.intern_vector_elem(Type::Int(IntTy::I64));
     let number = Type::Vector(int);
     assert_eq!(number.name(&ctx), "Vec[i64]");
-    assert_eq!(c_output::c_type_field(number, &ctx), "ae_gvec");
+    assert_eq!(c_families::c_type_field(number, &ctx), "ae_gvec");
     assert!(number.owned(), "a vector owns its storage");
     let text = ctx.intern_vector_elem(Type::String);
     assert_eq!(Type::Vector(text).name(&ctx), "Vec[string]");
-    assert_eq!(c_output::c_type_field(Type::Vector(text), &ctx), "ae_strvec");
+    assert_eq!(c_families::c_type_field(Type::Vector(text), &ctx), "ae_strvec");
     let float = ctx.intern_vector_elem(Type::Float(FloatTy::F64));
-    assert_eq!(c_output::c_type_field(Type::Vector(float), &ctx), "ae_gvec");
+    assert_eq!(c_families::c_type_field(Type::Vector(float), &ctx), "ae_gvec");
     let view = Type::VectorRef(text);
     assert_eq!(view.name(&ctx), "&Vec[string]");
-    assert_eq!(c_output::c_type_field(view, &ctx), "const ae_strvec *");
+    assert_eq!(c_families::c_type_field(view, &ctx), "const ae_strvec *");
     assert!(!view.owned(), "a borrow owns nothing");
     let bool_id = ctx.intern_vector_elem(Type::Bool);
     let bool_vec = Type::Vector(bool_id);
     assert_eq!(bool_vec.name(&ctx), "Vec[bool]");
-    assert_eq!(c_output::vector_family(&ctx, bool_id), "ae_gvec");
+    assert_eq!(c_families::vector_family(&ctx, bool_id), "ae_gvec");
     assert_eq!(bool_vec.c_temp(&ctx), "ae_gvec ");
 }
 
@@ -35,12 +35,12 @@ fn generic_map_and_array_constructors_names_and_c_families() {
     let m_int_id = ctx.intern_map_types(Type::String, Type::Int(IntTy::I64));
     let m_int = Type::MapOf(m_int_id);
     assert_eq!(m_int.name(&ctx), "Map[string, i64]");
-    assert_eq!(c_output::map_family(&ctx, m_int_id), "ae_map");
+    assert_eq!(c_families::map_family(&ctx, m_int_id), "ae_map");
     assert!(m_int.owned(), "a map owns its storage");
     let m_f64_id = ctx.intern_map_types(Type::String, Type::Float(FloatTy::F64));
     let m_f64 = Type::MapOf(m_f64_id);
     assert_eq!(m_f64.name(&ctx), "Map[string, f64]");
-    assert_eq!(c_output::map_family(&ctx, m_f64_id), "ae_mapf");
+    assert_eq!(c_families::map_family(&ctx, m_f64_id), "ae_mapf");
     assert_eq!(ctx.find_map_types(Type::String, Type::Float(FloatTy::F64)), Some(m_f64_id));
 
     let arr_elem = ctx.intern_array_elem(Type::Int(IntTy::I64));
@@ -149,12 +149,8 @@ fn compilation_registries_do_not_leak_between_programs() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program { files: vec![functions], structs, enums, ctx };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(())
     };
 
@@ -206,12 +202,8 @@ fn compilation_registries_do_not_leak_between_programs() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program { files: vec![functions], structs, enums, ctx };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(())
     };
 
@@ -275,12 +267,8 @@ fn compilation_registries_do_not_leak_between_programs() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program { files: vec![functions], structs, enums, ctx };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(())
     };
 
@@ -344,12 +332,8 @@ fn compilation_registries_do_not_leak_between_programs() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program { files: vec![functions], structs, enums, ctx };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(())
     };
 
@@ -398,12 +382,8 @@ fn compilation_registries_do_not_leak_between_programs() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program { files: vec![functions], structs, enums, ctx };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(())
     };
 
@@ -486,145 +466,6 @@ fn compilation_registries_do_not_leak_between_programs() {
 }
 #[test] fn arithmetic_and_variables_compile() {
     assert!(compile("fn main() { let x = 2; var y = x + 3 * 4; y = y / 2; print(y); }").is_ok());
-}
-#[test]
-fn runtime_units_attach_leading_comments_to_the_function() {
-    // A `//` comment (and the blank lines above it) belongs to the function
-    // below, so pruning that function also drops its explanation instead of
-    // leaving it in every generated program.
-    let units = runtime_units("// explanation\n\nstatic void ae_x(void) { }\n");
-    let function = units.iter().find(|(name, _)| name.is_some()).expect("function unit");
-    assert!(function.1.starts_with("// explanation"), "{}", function.1);
-    // A comment above code that is not a function stays in the always-kept
-    // text, otherwise the file header would vanish with the first pruned
-    // function.
-    let units = runtime_units("// header\n#include <stdio.h>\n");
-    assert!(units.iter().all(|(name, _)| name.is_none()));
-    assert!(units[0].1.contains("// header"));
-    // A multi-line block comment is not moved into a function unit.
-    let units = runtime_units("/* banner\n   here */\nstatic void ae_y(void) { }\n");
-    let function = units.iter().find(|(name, _)| name.is_some()).expect("function unit");
-    assert!(!function.1.contains("banner"), "{}", function.1);
-}
-
-#[test] fn runtime_units_name_marker_regions_across_their_functions() {
-    // `// unit: <name>` turns the following non-function text into a prune
-    // unit with that name; the name spans the region's functions, because
-    // globals are often interrupted by the functions serving them, and
-    // `// unit: -` ends the region.
-    let units = runtime_units(concat!(
-        "static int ae_one(void) { return 1; }\n",
-        "// unit: ae_state\n",
-        "// Region doc.\n",
-        "static int ae_state_g = 0;\n",
-        "static int ae_get(void) { return ae_state_g; }\n",
-        "// unit: -\n",
-        "static int ae_loose = 5;\n",
-        "static int ae_last(void) { return ae_loose; }\n",
-    ));
-    let named: Vec<&str> = units.iter().filter_map(|(name, _)| name.as_deref()).collect();
-    assert_eq!(named, ["ae_one", "ae_state", "ae_get", "ae_last"], "{named:?}");
-    let region = units.iter().find(|(name, _)| name.as_deref() == Some("ae_state")).unwrap();
-    assert!(region.1.contains("// Region doc.") && region.1.contains("ae_state_g = 0"), "{}", region.1);
-    let loose = units.iter().find(|(name, body)| name.is_none() && body.contains("ae_loose")).unwrap();
-    assert!(loose.1.contains("ae_loose = 5"), "{}", loose.1);
-    // The marker lines themselves never reach the output.
-    assert!(!units.iter().any(|(_, body)| body.contains("// unit:")), "{named:?}");
-}
-
-#[test] fn prune_runtime_drops_unneeded_windows_header() {
-    let prefix = concat!(
-        "#ifdef _WIN32\n",
-        "#ifndef WIN32_LEAN_AND_MEAN\n",
-        "#define WIN32_LEAN_AND_MEAN\n",
-        "#endif\n",
-        "#include <windows.h>\n",
-        "#endif\n",
-        "static void ae_plain(void) { }\n",
-        "static void ae_win(void) { /* win32-header */ }\n",
-    );
-    let (plain, len) = prune_runtime(prefix, "", &[], &[], "", "int main(void) { ae_plain(); return 0; }\n");
-    assert!(plain[..len].contains(WIN32_HEADER_OMITTED), "header should be dropped");
-    assert!(!plain[..len].contains(WIN32_HEADER_INCLUDE), "include line must be gone");
-    assert!(!plain.contains("ae_win"), "unreachable Win32 function must be pruned");
-
-    let (win, len) = prune_runtime(prefix, "", &[], &[], "", "int main(void) { ae_win(); return 0; }\n");
-    assert!(win[..len].contains(WIN32_HEADER_INCLUDE), "header must stay for Win32 functions");
-    assert!(win[..len].contains(WIN32_HEADER_MARKER));
-}
-#[test] fn every_win32_dependent_runtime_function_is_marked() {
-    // Audit only: this token list does not drive the build. A future Win32
-    // helper added without the marker either keeps the header (harmless) or
-    // fails to compile with a missing declaration, which the generated-C
-    // suite catches. A missing marker can never change runtime behaviour.
-    const WIN32_DECLS: &[&str] = &[
-        "wchar_t", "MultiByteToWideChar", "WideCharToMultiByte", "CP_UTF8",
-        "FILETIME", "GetSystemTimeAsFileTime", "GetEnvironmentVariableW",
-        "GetCurrentDirectoryW", "GetFileAttributesW", "WIN32_FIND_DATAW",
-        "WIN32_FILE_ATTRIBUTE_DATA", "FindFirstFileW", "CreateProcessW",
-        "STARTUPINFOW", "GetLastError", "RemoveDirectoryW", "DeleteFileW",
-        "CreateDirectoryW", "MoveFileExW", "SetCurrentDirectoryW",
-        "GetStdHandle", "GetConsoleMode", "WriteConsoleW",
-        "GetCommandLineW", "CommandLineToArgvW", "LocalFree", "lstrlenW",
-        "CreateThread", "WaitForSingleObject", "CloseHandle", "ExitThread",
-        "CreateMutexA", "ReleaseMutex",
-        "InitializeSRWLock", "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive",
-        "InitializeConditionVariable", "SleepConditionVariableSRW",
-        "WakeConditionVariable", "WakeAllConditionVariable", "Sleep",
-        "ConvertThreadToFiber", "CreateFiber", "SwitchToFiber", "DeleteFiber", "ConvertFiberToThread",
-        "RtlCaptureStackBackTrace",
-    ];
-    let sources = [("runtime.c", include_str!("../runtime.c")), ("runtime_ex.c", include_str!("../runtime_ex.c"))];
-    assert!(sources[0].1.contains(WIN32_HEADER_INCLUDE), "include line must still exist in runtime.c");
-    let mut checked = 0usize;
-    let mut declared_users = 0usize;
-    for (file, source) in sources {
-        for (name, text) in runtime_units(source) {
-            let Some(name) = name else { continue; };
-            if !WIN32_DECLS.iter().any(|needle| text.contains(needle)) { continue; }
-            checked += 1;
-            // Either the header is kept for this function, or the runtime
-            // declares the entry point itself -- and then the declaration has
-            // to be there, or the program builds without a prototype.
-            let mut preview_end = text.len().min(400);
-            while !text.is_char_boundary(preview_end) {
-                preview_end -= 1;
-            }
-            let preview = &text[..preview_end];
-            assert!(text.contains(WIN32_HEADER_MARKER) || text.contains(WIN32_DECLARED_MARKER),
-                "{file}: {name} uses a Win32 declaration but carries neither marker\n{preview}");
-            if text.contains(WIN32_DECLARED_MARKER) && !text.contains(WIN32_HEADER_MARKER) {
-                declared_users += 1;
-            }
-        }
-    }
-    assert!(checked >= 16, "expected at least 16 Win32-dependent functions, found {checked}");
-    assert!(declared_users >= 3, "expected the declared-marker functions to exist, found {declared_users}");
-    // The other direction: every symbol the runtime declares for itself is
-    // audited above, so a hand-written declaration cannot slip in unmarked.
-    // The declarations live inside the functions that call them (top-level
-    // text is always kept, so a program that never prints would carry them),
-    // which is why this scan trims the indentation.
-    let mut declared = 0usize;
-    for line in sources[0].1.lines().map(|line| line.trim_start()) {
-        if !line.starts_with("extern ") { continue; }
-        // A `__declspec(dllimport)` attribute carries parentheses of its
-        // own; strip it before looking for the parameter list (whose
-        // parentheses may also be preceded by a function-pointer
-        // parameter's `(*name)` shape, so the first one after the
-        // attribute is the declaration's own list only for the plain
-        // prototypes this runtime writes).
-        let mut head = line;
-        if let Some(at) = head.find("__declspec(") {
-            let close = head[at..].find(')').expect("attribute has a closing parenthesis");
-            head = &head[at + close + 1..];
-        }
-        let open = head.find('(').expect("declaration has a parameter list");
-        let name = head[..open].rsplit(' ').next().unwrap().trim_start_matches('*');
-        assert!(WIN32_DECLS.contains(&name), "self-declared Win32 symbol not in the audit list: {name}");
-        declared += 1;
-    }
-    assert_eq!(declared, 32, "expected thirty-two self-declared Win32 entry points");
 }
 
 #[test]

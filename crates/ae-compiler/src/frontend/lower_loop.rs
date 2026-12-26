@@ -33,6 +33,7 @@ impl<'a> Parser<'a> {
             self.resolved_expressions().scalar_definitions.get(&binding_range.start),
             binding_range.start, binding)?;
         slots.insert(def, (slot, Type::Int(IntTy::I64)));
+        self.remember_slot_name(slot, binding);
         self.bindings.names.insert(binding.clone(), (slot, false, Type::Int(IntTy::I64)));
         let base = self.bindings.scopes.len();
         let moved_before = self.legacy_borrow.moved.clone();
@@ -198,6 +199,7 @@ impl<'a> Parser<'a> {
         self.bindings.scopes.push(vec![(item_slot, option_ty), (var, item_ty)]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(None);
+        self.remember_slot_name(var, var_name);
         self.bindings.names.insert(var_name.to_owned(), (var, false, item_ty));
         if let Some(id) = source_slot {
             self.legacy_borrow.borrows.push((id, self.bindings.scopes.len(), BorrowKind::Container));
@@ -211,7 +213,7 @@ impl<'a> Parser<'a> {
         if let Some(id) = source_slot { self.legacy_borrow.borrows.retain(|&(bid, _, _)| bid != id); }
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
-        let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty);
+        let call = Expr::Call(signature.id, vec![Argument::Borrow(range_slot, matches!(range_ty, Type::Struct(_)))], option_ty, 0, 0);
         let arms = vec![
             MatchArm {
                 pattern: CompiledPattern::Variant {
@@ -259,6 +261,7 @@ impl<'a> Parser<'a> {
         self.bindings.scopes.push(vec![(var, Type::StrView)]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(Some(label));
+        self.remember_slot_name(var, var_name);
         self.bindings.names.insert(var_name.to_owned(), (var, false, Type::StrView));
         let body = lower_body(self, var, Type::StrView);
         self.guards.loop_labels.pop();
@@ -268,7 +271,16 @@ impl<'a> Parser<'a> {
         self.bindings.names.remove(var_name);
         let body = body?;
         self.close_loop_moves(base, moved_before, loop_offset)?;
+        let guard = self.bindings.next_var;
+        self.bindings.next_var += 1;
+        result.push(Statement::LoopBorrow(
+            guard,
+            Expr::Variable(cursor, Type::Tokens, line, col),
+            line,
+            col,
+        ));
         result.push(Statement::ForTokens(cursor, var, body, label, line, col));
+        result.push(Statement::LoopRelease(guard));
         Ok(())
     }
 
@@ -343,6 +355,7 @@ impl<'a> Parser<'a> {
         self.bindings.scopes.push(vec![(var, elem_ty), (counter, Type::Int(IntTy::I64)), (end_var, Type::Int(IntTy::I64))]);
         self.guards.loop_scopes.push(self.bindings.scopes.len());
         self.guards.loop_labels.push(Some(label));
+        self.remember_slot_name(var, var_name);
         self.bindings.names.insert(var_name.to_owned(), (var, false, elem_ty));
         // The container is borrowed for the whole loop.
         let container_depth = self.bindings.scopes.len();
@@ -355,7 +368,7 @@ impl<'a> Parser<'a> {
         self.bindings.names.remove(var_name);
         self.legacy_borrow.borrows.retain(|&(id, _, _)| id != v_id);
         let mut body = body?;
-        if self.legacy_borrow.moved.contains(&v_id) { return Err(self.fail("cannot move the vector being iterated (a move of it happens in this loop)")); }
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&v_id) { return Err(self.fail("cannot move the vector being iterated (a move of it happens in this loop)")); }
         self.close_loop_moves(base, moved_before, loop_offset)?;
         // Per-iteration element binding, then the user's body.
         let element = match elem_ty {
@@ -408,13 +421,18 @@ impl<'a> Parser<'a> {
             _ => Expr::VecIndex(v_id, Box::new(Expr::Variable(counter, Type::Int(IntTy::I64), line, col)), line, col, matches!(first_ty, Type::VectorRef(_)), elem_ty),
         };
         body.insert(0, Statement::Declare(var, element));
+        let guard_container = first.clone();
         let end_init = match array_len {
             Some(len) => Expr::Number(len as i64),
             None => Expr::Len(Box::new(first), line, col),
         };
         result.push(Statement::Declare(end_var, end_init));
         result.push(Statement::Declare(counter, Expr::Number(0)));
+        let guard = self.bindings.next_var;
+        self.bindings.next_var += 1;
+        result.push(Statement::LoopBorrow(guard, guard_container, line, col));
         result.push(Statement::For(counter, end_var, body, label, line, col));
+        result.push(Statement::LoopRelease(guard));
         Ok(())
     }
 
@@ -465,16 +483,10 @@ impl<'a> Parser<'a> {
     // outside the loop must be re-initialized before the body ends; otherwise
     // the next iteration would read a moved-from handle. Without a fixed point
     // over the body (ADR-20) the move is rejected instead of guessed at.
-    pub(super) fn close_loop_moves(&mut self, base: usize, before: std::collections::HashSet<usize>, offset: usize) -> Result<(), ae_span::Diagnostic> {
-        let after = std::mem::replace(&mut self.legacy_borrow.moved, before.clone());
-        let outer: Vec<usize> = self.bindings.scopes[..base.min(self.bindings.scopes.len())].iter().flatten().map(|&(id, _)| id).collect();
-        for id in &after {
-            // Values already moved before the loop are not this body's doing.
-            if before.contains(id) || !outer.contains(id) { continue; }
-            let name = self.bindings.names.iter().find(|(_, (vid, _, _))| vid == id).map(|(n, _)| n.clone()).unwrap_or_else(|| "?".to_owned());
-            return Err(self.error_at(offset, &format!("cannot move '{name}' inside a loop body: the next iteration would read it after the move (re-initialize it before the body ends)")));
-        }
-        // Moves of loop-local values die with the body; nothing to merge.
+    pub(super) fn close_loop_moves(&mut self, _base: usize, before: std::collections::HashSet<usize>, _offset: usize) -> Result<(), ae_span::Diagnostic> {
+        // Loop-carried moves are rejected by `ae-mir::borrowck` on the second
+        // iteration; restore the pre-loop move set so later statements lower.
+        self.legacy_borrow.moved = before;
         Ok(())
     }
 

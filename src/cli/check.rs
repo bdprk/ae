@@ -17,7 +17,7 @@ pub(super) fn run_check_json(
     let report = match source
         .and_then(|path| package::entry_path_with(&path, entry_options))
         .map_err(frontend::FrontendError::Legacy)
-        .and_then(|entry| frontend::check_path_diagnostic_with_imports(&entry.path, &entry.imports))
+        .and_then(|entry| frontend::check_path_diagnostics_with_imports(&entry.path, &entry.imports))
     {
         Ok(()) => "[]".to_owned(),
         Err(frontend::FrontendError::Legacy(message)) => format!("[{}]", diagnostic_json(&message)),

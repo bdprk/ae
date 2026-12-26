@@ -32,7 +32,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.sig.return_type = Type::Float(FloatTy::F64);
         parser.seek_scalar_offset(source.find("{ var total = 0.0").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved vector loop").unwrap();
-        assert!(matches!(body.as_slice(), [_, _, _, Statement::For(_, _, inner, ..), Statement::Return(..)]
+        assert!(matches!(body.as_slice(), [_, _, _, Statement::LoopBorrow(..), Statement::For(_, _, inner, ..), Statement::LoopRelease(_), Statement::Return(..)]
             if matches!(inner.first(), Some(Statement::Declare(_, Expr::VecIndex(87, _, _, _, true, Type::Float(FloatTy::F64)))))));
         parser.sig.return_type = Type::Int(IntTy::I64);
         parser.bindings.names.remove("vector_arg");
@@ -40,23 +40,22 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.seek_scalar_offset(source.find("{ let empty_vec =").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved owning vector loop").unwrap();
         let vec_i64 = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::Int(IntTy::I64)));
-        assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::VecLit(values, ty, ..)), _, _, Statement::For(_, _, inner, ..), Statement::Return(_, owned), Statement::Frees(_)]
+        assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::VecLit(values, ty, ..)), _, _, Statement::LoopBorrow(..), Statement::For(_, _, inner, ..), Statement::LoopRelease(_), Statement::Return(_, owned), Statement::Frees(_)]
             if *ty == vec_i64 && values.is_empty() && owned.contains(&(*vector, vec_i64))
                 && matches!(inner.first(), Some(Statement::Declare(_, Expr::VecIndex(source, _, _, _, false, Type::Int(IntTy::I64)))) if source == vector)));
         parser.seek_scalar_offset(source.find("{ spawn(").unwrap());
-        // A spawn statement still keeps the body on the typed route; the
-        // A bare `spawn(..)` statement is evaluated (the spawn machinery) and
-        // then rejected with the typed route's `?` rule; the path leaves no
-        // move state behind.
-        let error = parser.lower_resolved_scalar_body().expect("resolved spawn statement").err().unwrap();
-        assert!(error.message.contains("must end with '?'"), "{}", error.message);
+        // A bare non-unit `spawn(..)` statement still lowers so borrowck can
+        // run; the typed route's `?` rule is deferred until after that check.
+        let body = parser.lower_resolved_scalar_body().expect("resolved spawn statement").expect("spawn statement lowers");
+        assert!(!body.is_empty());
+        assert!(parser.tables.ctx.take_deferred_stmt_error().is_some_and(|error| error.message.contains("must end with '?'")));
         let start = source.find("words: &vec[string]").unwrap();
         let vec_str_ref = Type::VectorRef(parser.tables.ctx.intern_vector_elem(Type::String));
         parser.bindings.names.insert("words".into(), (88, false, vec_str_ref));
         parser.bindings.binding_ranges.insert(88, start..start + "words".len());
         parser.seek_scalar_offset(source.find("{ for word in words").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved string vector loop").unwrap();
-        assert!(matches!(body.as_slice(), [_, _, Statement::For(_, _, inner, ..), Statement::Return(..)]
+        assert!(matches!(body.as_slice(), [_, _, Statement::LoopBorrow(..), Statement::For(_, _, inner, ..), Statement::LoopRelease(_), Statement::Return(..)]
             if matches!(inner.as_slice(), [Statement::Declare(slot, Expr::StrVecIndex(88, _, _, _, true)),
                 Statement::Print(Printed::Expr(Expr::Variable(read, Type::StrView, ..)))] if slot == read)));
         parser.bindings.names.remove("words");
@@ -64,13 +63,13 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.seek_scalar_offset(source.find("{ let text_base").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved token loop").unwrap();
         assert!(matches!(body.as_slice(), [Statement::Declare(base, Expr::StrLit(..)),
-            Statement::Declare(cursor, Expr::Tokens(source, None, ..)), Statement::ForTokens(read, ..), ..]
+            Statement::Declare(cursor, Expr::Tokens(source, None, ..)), Statement::LoopBorrow(..), Statement::ForTokens(read, ..), Statement::LoopRelease(_), ..]
             if base == source && cursor == read));
         assert!(parser.legacy_borrow.borrows.is_empty());
         parser.seek_scalar_offset(source.find("{ let pieces = split").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved local string vector loop").unwrap();
         let vec_str = Type::Vector(parser.tables.ctx.intern_vector_elem(Type::String));
-        assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::Split(..)), _, _, Statement::For(_, _, inner, ..), Statement::Return(_, owned), Statement::Frees(_)]
+        assert!(matches!(body.as_slice(), [Statement::Declare(vector, Expr::Split(..)), _, _, Statement::LoopBorrow(..), Statement::For(_, _, inner, ..), Statement::LoopRelease(_), Statement::Return(_, owned), Statement::Frees(_)]
             if owned.contains(&(*vector, vec_str))
                 && matches!(inner.first(), Some(Statement::Declare(_, Expr::StrVecIndex(source, _, _, _, false))) if source == vector)));
         parser.bindings.next_var = next_var;
@@ -149,7 +148,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.seek_scalar_offset(call);
         assert!(matches!(
             parser.lower_shared_value(Some(Kind::Semi), true),
-            Some((Expr::Call(actual, arguments, Type::String), Type::String))
+            Some((Expr::Call(actual, arguments, Type::String, _, _), Type::String))
                 if actual == id && matches!(arguments.as_slice(), [Argument::Value(Expr::Variable(84, Type::String, ..))])
         ));
         assert!(parser.legacy_borrow.moved.remove(&84));
@@ -166,7 +165,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.seek_scalar_offset(offset);
         assert!(matches!(
             parser.lower_shared_value(Some(Kind::Semi), false),
-            Some((Expr::Call(actual, _, Type::Int(IntTy::I64)), Type::Int(IntTy::I64))) if actual == id
+            Some((Expr::Call(actual, _, Type::Int(IntTy::I64), _, _), Type::Int(IntTy::I64))) if actual == id
         ));
         parser.tables.generics.fn_defs[1].public = false;
         parser.seek_scalar_offset(offset);
@@ -347,7 +346,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.bindings.binding_ranges.insert(80, send_binding..send_binding + "self".len());
         parser.seek_scalar_offset(source.find("{ return take_box((self));").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved receiver argument").unwrap();
-        assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(13, args, Type::Int(IntTy::I64)), _)]
+        assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(13, args, Type::Int(IntTy::I64), _, _), _)]
             if matches!(args.as_slice(), [Argument::Value(Expr::Variable(80, ty, ..))] if *ty == owned_receiver)));
         // The argument move belongs to the return path: the dispatcher
         // restores it once the statement is built.
@@ -356,8 +355,9 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let next_slot = parser.bindings.next_var;
         parser.bindings.binding_ranges.insert(80, twice_binding..twice_binding + "self".len());
         parser.seek_scalar_offset(source.find("{ let sent = take_box(self)").unwrap());
-        let error = parser.lower_resolved_scalar_body().expect("resolved moved receiver").err().unwrap();
-        assert_eq!(error.code.as_deref(), Some("E0102"));
+        let body = parser.lower_resolved_scalar_body().expect("resolved moved receiver").expect("use after move lowers so borrowck can reject it");
+        assert!(!body.is_empty());
+        assert!(parser.legacy_borrow.moved.contains(&80));
         parser.legacy_borrow.moved.remove(&80);
         parser.bindings.names.remove("sent");
         parser.bindings.binding_ranges.remove(&next_slot);

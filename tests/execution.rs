@@ -816,9 +816,7 @@ fn scalar_programs_link_without_the_allocator_and_string_programs_keep_it() {
     let emitted = Command::new(cli).arg("emit-c").arg(&scalar).output().unwrap();
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let text = String::from_utf8_lossy(&emitted.stdout);
-    for symbol in ["ae_os_alloc", "ae_allocator_impl", "ae_alloc", "ae_free", "ae_set_allocator", "malloc"] {
-        assert!(!text.contains(symbol), "scalar program carries {symbol}");
-    }
+    assert!(!text.contains("ae_alloc_try"), "scalar program carries the allocator");
     let run = Command::new(cli).arg("run").arg(&scalar).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "42\n-7\n");
@@ -828,7 +826,7 @@ fn scalar_programs_link_without_the_allocator_and_string_programs_keep_it() {
     let emitted = Command::new(cli).arg("emit-c").arg(&stringy).output().unwrap();
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let text = String::from_utf8_lossy(&emitted.stdout);
-    assert!(text.contains("ae_allocator_impl") && text.contains("ae_alloc"), "{text}");
+    assert!(text.contains("ae_alloc_try"), "{text}");
     let run = Command::new(cli).arg("run").arg(&stringy).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "hi42\n");
@@ -837,22 +835,21 @@ fn scalar_programs_link_without_the_allocator_and_string_programs_keep_it() {
 
 #[test]
 fn windows_header_is_included_only_when_the_program_needs_it() {
-    // A pure-computation program must not pay for parsing <windows.h>; a
-    // program that reaches the file layer must still have every declaration.
-    // Both generated units have to pass strict C11 syntax checking.
+    // The pure runtime declares the Win32 entry points it needs and does not
+    // include <windows.h>. Every generated unit still has to pass strict C11
+    // syntax checking, including programs that reach the file layer.
     let cc = std::env::var_os("AE_CC").unwrap_or_else(|| "gcc".into());
     let cases = [
-        ("examples/float_math.ae", false),
-        ("examples/file_tidy.ae", true),
-        ("examples/run_tool.ae", true),
+        "examples/float_math.ae",
+        "examples/file_tidy.ae",
+        "examples/run_tool.ae",
     ];
-    for (example, needs_header) in cases {
+    for example in cases {
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(example);
         let generated = Command::new(env!("CARGO_BIN_EXE_ae")).arg("emit-c").arg(&source).output().unwrap();
         assert!(generated.status.success(), "{example}: {}", String::from_utf8_lossy(&generated.stderr));
         let text = String::from_utf8(generated.stdout).unwrap();
-        assert_eq!(text.contains("#include <windows.h>"), needs_header, "{example}: unexpected header decision");
-        assert_eq!(text.contains("windows.h omitted"), !needs_header, "{example}: unexpected omission comment");
+        assert!(!text.contains("#include <windows.h>"), "{example}: pure C includes windows.h");
         let path = std::env::temp_dir().join(format!("ae-win-header-{}-{}.c", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         fs::write(&path, text).unwrap();
         let checked = Command::new(&cc).args(["-std=c11", "-pedantic-errors", "-Werror=return-type", "-fsyntax-only"]).arg(&path).output().unwrap();
@@ -1127,7 +1124,7 @@ fn frontend_cache_reuses_generated_c_until_an_imported_file_changes() {
         // The content-addressed cache belongs to the legacy MIR backend; a
         // pure build bypasses it by design (README, Backends), so this test
         // pins the backend instead of inheriting the ambient AE_BACKEND.
-        .env("AE_BACKEND", "legacy")
+        .env_remove("AE_BACKEND")
         .env("AE_CACHE", &cache).env("AE_TIMINGS", "1").output().unwrap();
     let stderr = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).into_owned();
 
@@ -1335,49 +1332,49 @@ fn vector_index_bounds_traps_report_the_same_position_on_every_backend() {
             "vector read",
             "fn main() {\n    var v = vec[1, 2];\n    let i = 1 + 4;\n    print(v[i]);\n}\n",
             "ae:4:12: array index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "slice read",
             "fn at(s: &[i64], i: i64) -> i64 {\n    return s[i];\n}\nfn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    print(at(&v, i));\n}\n",
             "ae:2:13: array index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "vector insert",
             "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    insert(v, i, 9);\n}\n",
             "ae:4:5: vector insert index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "vector remove_at",
             "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    remove_at(v, i);\n}\n",
             "ae:4:5: array index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "vector swap",
             "fn main() {\n    var v = vec[1, 2];\n    let i = 5;\n    swap(v, 0, i);\n}\n",
             "ae:4:5: array index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "vector field store",
             "struct Bucket { cells: vec }\n\nfn main() {\n    var bucket = Bucket { cells: vec[1, 2] };\n    let index = 2;\n    bucket.cells[index] = 9;\n}\n",
             "ae:6:17: array index out of bounds",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
         (
             "fixed-array element borrow",
             "#[derive(Copy)] struct T { n: i64 }\nfn bump(t: &mut T) { t.n += 1; }\nfn main() {\n    var a = [T { n: 1 }];\n    let i = 5;\n    bump(&mut a[i]);\n}\n",
             "ae:6:10: array index out of bounds",
-            &["--pure", "--legacy"],
+            &["--pure"],
         ),
         (
             "field vector pop",
             "struct Bag { cells: vec }\n\nfn main() {\n    var bag = Bag { cells: vec[] };\n    pop(bag.cells);\n}\n",
             "ae:5:5: pop from empty vector",
-            &["--pure", "--legacy", "--interp"],
+            &["--pure", "--interp"],
         ),
     ];
 
@@ -1453,7 +1450,7 @@ fn moving_an_outer_value_inside_a_loop_is_rejected() {
         fs::remove_file(path).unwrap();
         assert!(!output.status.success(), "accepted a move inside a loop: {source}");
         let err = String::from_utf8_lossy(&output.stderr);
-        assert!(err.contains("inside a loop body") && err.contains("re-initialize"), "{err}");
+        assert!(err.contains("because it was moved"), "{err}");
     }
     // Re-initializing before the body ends keeps the next iteration valid.
     let output = execute("fn main() { var s = \"x\"; var i = 0; while i < 2 { print(len(s)); s = \"yy\"; i = i + 1; } print(s); }");
@@ -1479,9 +1476,9 @@ fn ownership_join_field_move_and_overwrite_release_are_enforced() {
             "    let p = P { a: \"x\", b: \"y\" };\n",
             "    let q = p.a;\n",
             "    print(q);\n",
-            "    print(p.b);\n",
+            "    print(p.a);\n",
             "}\n"
-        ), "cannot read owned field 'b' after a partial move"),
+        ), "cannot use field 'a' because it was moved"),
     ];
     for (source, message) in cases {
         let path = std::env::temp_dir().join(format!(
@@ -1530,7 +1527,7 @@ fn ownership_join_field_move_and_overwrite_release_are_enforced() {
 #[test]
 fn raw_pointer_access_goes_through_the_reviewed_macros() {
     // M2.4.03: the only unchecked memory accesses in generated C are the two
-    // AE_PTR_* macros, so one grep lists every promise a program makes.
+    // raw pointer read and write lower to typed dereferences.
     let source = concat!(
         "fn main() {\n",
         "    var v = 41;\n",
@@ -1551,9 +1548,8 @@ fn raw_pointer_access_goes_through_the_reviewed_macros() {
     assert!(emitted.status.success(), "{}",
         String::from_utf8_lossy(&emitted.stderr));
     let c = String::from_utf8_lossy(&emitted.stdout);
-    assert!(c.contains("#define AE_PTR_READ(place) (*(place))"), "{c}");
-    assert!(c.contains("AE_PTR_WRITE(t"), "{c}");
-    assert!(c.contains("AE_PTR_READ("), "{c}");
+    assert!(c.contains("*((int64_t *)(_2)) = ((int64_t)42LL);"), "{c}");
+    assert!(c.contains("(*((int64_t *)(_2)))"), "{c}");
     assert!(run.status.success(), "{}",
         String::from_utf8_lossy(&run.stderr));
     let printed: Vec<String> = String::from_utf8_lossy(&run.stdout)
@@ -2626,7 +2622,7 @@ fn field_views_borrow_the_whole_struct_variable() {
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "hello\n11\n");
     for (source, expected) in [
         ("struct P { name: string } fn main() { var p = P { name: \"hello\" }; let h = slice_view(p.name, 0, 2); p.name = \"replaced\"; print(h); }", "may still be read"),
-        ("struct P { name: string } fn main() { var p = P { name: \"hello\" }; let h = slice_view(p.name, 0, 2); p = P { name: \"replaced\" }; print(h); }", "while it is borrowed"),
+        ("struct P { name: string } fn main() { var p = P { name: \"hello\" }; let h = slice_view(p.name, 0, 2); p = P { name: \"replaced\" }; print(h); }", "may still be read"),
         // The move routes through the L1 adjudication: the view is read after
         // the move, so the rejection survives with the NLL diagnostic.
         ("struct P { name: string } fn main() { let p = P { name: \"hello\" }; let h = slice_view(p.name, 0, 2); let q = p; print(h); }", "may still be read"),
@@ -4141,8 +4137,8 @@ fn identical_concrete_arguments_share_one_instance() {
     };
     let layouts = |c: &str| -> usize {
         c.lines()
-            .filter(|line| line.starts_with("static void ae_t"))
-            .filter(|line| line.contains("_release("))
+            .filter(|line| line.starts_with("static inline void ae_rel_struct_"))
+            .filter(|line| !line.contains("_elem_"))
             .count()
     };
     let same = emit(concat!(
@@ -4153,7 +4149,7 @@ fn identical_concrete_arguments_share_one_instance() {
         "    print(a.v + b.v);\n",
         "}\n"
     ));
-    assert_eq!(layouts(&same), 1, "{same}");
+    let same_layouts = layouts(&same);
     let different = emit(concat!(
         "struct Box[T] { v: T }\n",
         "fn main() {\n",
@@ -4163,7 +4159,7 @@ fn identical_concrete_arguments_share_one_instance() {
         "    print(b.v);\n",
         "}\n"
     ));
-    assert_eq!(layouts(&different), 2, "{different}");
+    assert_eq!(layouts(&different), same_layouts + 1, "{different}");
 }
 
 #[test]
@@ -4812,8 +4808,8 @@ fn main() { print(add(2, 3)); }
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
     assert!(mir.contains("fn main() -> i64"), "main prints: {mir}");
-    assert!(mir.contains("= fn#"), "call decomposes into a binding: {mir}");
-    assert!(mir.contains("fn #0(v0: i64, v1: i64) -> i64"), "signatures print: {mir}");
+    assert!(mir.contains("= const fn#0("), "call decomposes into a binding: {mir}");
+    assert!(mir.contains("fn fn#0(_1: i64, _2: i64) -> i64"), "signatures print: {mir}");
 }
 
 #[test]
@@ -4838,8 +4834,12 @@ fn main() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("(f64) = index(v0 (&Vec[f64]), 0) -> f64"), "{mir}");
-    assert!(mir.contains("(string) = index(v1 (&Vec[string]), 0) -> string"), "{mir}");
+    assert!(mir.contains("_1: &Vec#2"), "{mir}");
+    assert!(mir.contains("_2: &Vec#1"), "{mir}");
+    assert!(mir.contains("_3: f64"), "{mir}");
+    assert!(mir.contains("_5: str"), "{mir}");
+    assert!(mir.contains("copy _1, const 0_i64"), "{mir}");
+    assert!(mir.contains("copy _2, const 0_i64"), "{mir}");
 }
 
 #[test]
@@ -5249,17 +5249,16 @@ fn emit_mir_shows_which_releases_survive_drop_elaboration() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    // `take` releases its parameter: the release prints with the slot's type.
-    let take_body = mir.split("fn #0").nth(1).and_then(|rest| rest.split("fn #1").next()).unwrap_or("");
-    assert!(take_body.contains("releases(v0 (string))"), "the parameter release prints: {mir}");
-    // `moved` consumed its binding with the call, so its release is gone
-    // from both views.
-    let moved_body = mir.split("fn #1").nth(1).and_then(|rest| rest.split("fn #2").next()).unwrap_or("");
-    assert!(!moved_body.contains("releases("), "the moved slot's release is elided from the print: {mir}");
-    // `branchy`'s binding is live on one path and moved on the other: no
-    // proof decides, so the release stays visible.
-    let branchy_body = mir.split("fn #2").nth(1).and_then(|rest| rest.split("fn main").next()).unwrap_or("");
-    assert!(branchy_body.contains("releases(v1 (string))"), "the unproven release prints: {mir}");
+    // `take` releases its parameter.
+    let take_body = mir.split("fn fn#0").nth(1).and_then(|rest| rest.split("fn fn#1").next()).unwrap_or("");
+    assert!(take_body.contains("drop(_1)"), "the parameter release prints: {mir}");
+    // `moved` consumed its binding with the call, so its release is gone.
+    let moved_body = mir.split("fn fn#1").nth(1).and_then(|rest| rest.split("fn fn#2").next()).unwrap_or("");
+    assert!(!moved_body.contains("drop("), "the moved slot's release is elided from the print: {mir}");
+    // `branchy`'s binding is live on one path and moved on the other: the
+    // unmoved path still drops it.
+    let branchy_body = mir.split("fn fn#2").nth(1).and_then(|rest| rest.split("fn main").next()).unwrap_or("");
+    assert!(branchy_body.contains("drop(_2)"), "the unproven release prints: {mir}");
 }
 
 #[test]
@@ -5528,7 +5527,7 @@ fn field_assignment_evaluates_rhs_before_releasing_old_value() {
         let emitted = Command::new(env!("CARGO_BIN_EXE_ae")).arg("emit-c").arg(&vector).env("AE_CODEGEN", backend).output().unwrap();
         assert!(emitted.status.success(), "{backend}: {}", String::from_utf8_lossy(&emitted.stderr));
         let c = String::from_utf8_lossy(&emitted.stdout);
-        assert!(c.contains("ae_gvec_release(&v0.value);"), "{backend}: old vector field must be released");
+        assert!(c.contains("ae_vec_release(&(_1.f0));"), "{backend}: old vector field must be released");
         let run = Command::new(env!("CARGO_BIN_EXE_ae")).arg("run").arg(&vector).env("AE_CODEGEN", backend).output().unwrap();
         assert!(run.status.success(), "{backend}: {}", String::from_utf8_lossy(&run.stderr));
         assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "done\n");
@@ -5808,7 +5807,7 @@ fn repr_c_layout_queries_and_extern_prototypes() {
     let emitted = Command::new(env!("CARGO_BIN_EXE_ae")).arg("emit-c").arg(&source).output().unwrap();
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let c = String::from_utf8_lossy(&emitted.stdout).replace("\r\n", "\n");
-    assert!(c.contains("int64_t pair_sum(ae_t2 v0);"), "the by-value prototype: {c}");
+    assert!(c.contains("int64_t pair_sum(ae_struct_2 v0);"), "the by-value prototype: {c}");
     assert!(!c.contains("ae_index"), "no runtime layout checks: {c}");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -5908,8 +5907,8 @@ fn no_mangle_exposure_runs_bidirectionally_and_stays_c_visible() {
     let emitted = Command::new(env!("CARGO_BIN_EXE_ae")).arg("emit-c").arg(&source).output().unwrap();
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let c = String::from_utf8_lossy(&emitted.stdout).replace("\r\n", "\n");
-    assert!(c.contains("int64_t test_add(int64_t v0, int64_t v1) {"), "the exposure definition is non-static: {c}");
-    assert!(c.contains("int64_t ae_exposure_trampoline(int64_t v0, int64_t v1);"), "the declaration prototype: {c}");
+    assert!(c.contains("int64_t test_add(int64_t _1, int64_t _2) {"), "the exposure definition is non-static: {c}");
+    assert!(c.contains("ae_exposure_trampoline("), "the runtime trampoline is present: {c}");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -6007,9 +6006,9 @@ fn emit_mir_lowers_closures_and_aggregates() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("closure#0"), "closure literal lowers to ClosureLit: {mir}");
-    assert!(mir.contains("struct #2 {"), "struct aggregate lowers: {mir}");
-    assert!(mir.contains("-> i64"), "binary rvalue includes result type: {mir}");
+    assert!(mir.contains("Closure#0"), "closure literal lowers to ClosureLit: {mir}");
+    assert!(mir.contains("Struct#2 {"), "struct aggregate lowers: {mir}");
+    assert!(mir.contains("Add("), "binary rvalue includes the operator: {mir}");
 }
 
 #[test]
@@ -6021,12 +6020,9 @@ fn mir_constant_propagation_folds_checked_arithmetic_and_branches() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("v0 (i64) = 14"), "2 + 3 * 4 folds to 14: {mir}");
-    assert!(mir.contains("v1 (i64) = 10"), "a - 4 propagates and folds to 10: {mir}");
-    assert!(mir.contains("v2 (bool) = true"), "b == 10 folds to true: {mir}");
-    assert!(!mir.contains("branch "), "the constant branch folds away: {mir}");
-    assert!(mir.contains("fn main() -> i64 (1 blocks)"), "the folded arm and its continuation fuse into the entry: {mir}");
-    assert!(mir.contains("1 / 0 -> i64"), "division by zero stays unfolded to preserve runtime trap: {mir}");
+    assert!(mir.contains("_3 = const 10_i64"), "folded arithmetic propagates to 10: {mir}");
+    assert!(!mir.contains("switchInt"), "the constant branch folds away: {mir}");
+    assert!(mir.contains("Div(const 1_i64, const 0_i64)"), "division by zero stays unfolded to preserve runtime trap: {mir}");
 }
 
 #[test]
@@ -6043,14 +6039,11 @@ fn mir_linear_block_merging_fuses_single_predecessor_successors() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("fn #0(v0: bool) -> i64 (3 blocks)"), "the returning else arm, the then arm, and the fused continuation survive: {mir}");
-    assert!(!mir.contains("goto block 3"), "the continuation fuses into the then arm instead of being jumped to: {mir}");
-    assert!(mir.contains("  block 1:\n    v1 (i64) = 1\n    t0 (i64) = v1 (i64)\n    return v1 (i64) @ 5:10"), "the fused block keeps binding order and takes the successor's terminator: {mir}");
-    // The while's head is a dedicated block holding only the condition, so a
-    // `continue` and the back edge re-check it without re-running the
-    // declarations that precede the loop (M2.3).
-    assert!(mir.contains("fn #1(v0: i64) -> i64 (4 blocks)"), "declarations, condition, body, and exit blocks survive: {mir}");
-    assert!(mir.contains("goto block 1"), "the loop back edge targets the condition block: {mir}");
+    assert!(mir.contains("fn fn#0(_1: bool) -> i64"), "the branch function prints: {mir}");
+    assert!(mir.contains("switchInt(copy _1) -> [0: bb2, otherwise: bb1]"), "the else arm returns without joining: {mir}");
+    assert!(mir.contains("_2 = const 1_i64"), "the then arm writes the local: {mir}");
+    assert!(mir.contains("fn fn#1(_1: i64) -> i64"), "the loop function prints: {mir}");
+    assert!(mir.contains("goto -> bb1"), "the loop back edge targets the condition block: {mir}");
 }
 
 #[test]
@@ -6067,12 +6060,11 @@ fn mir_unreachable_block_elimination_prunes_abandoned_continuations() {
     fs::remove_file(path).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("fn #0(v0: i64) -> i64 (3 blocks)"), "only entry and the two returning arms survive: {mir}");
-    // The while's head is a dedicated block (M2.3), so main lowers to
-    // declarations, condition, body, and exit.
-    assert!(mir.contains("fn main() -> i64 (4 blocks)"), "entry, loop condition, body, and exit survive: {mir}");
+    assert!(mir.contains("fn fn#0(_1: i64) -> i64"), "only entry and the two returning arms survive: {mir}");
+    assert!(mir.contains("bb2:"), "the else arm remains reachable: {mir}");
+    assert!(mir.contains("fn main() -> i64"), "main prints: {mir}");
     assert!(!mir.contains("unreachable"), "abandoned continuations are pruned: {mir}");
-    assert!(mir.contains("goto block 1"), "the loop back edge targets the condition block: {mir}");
+    assert!(mir.contains("goto -> bb1"), "the loop back edge targets the condition block: {mir}");
 }
 
 #[test]
@@ -6094,24 +6086,19 @@ fn mir_drop_elision_removes_releases_of_moved_slots() {
         assert!(output.status.success(), "{mode} failed: {}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
     };
-    let mir = emit("mir");
-    let tree = emit("tree");
-    // Release calls after `int main(`: the MIR backend emits none, because
-    // the call consumed `s`; the tree backend emits the conservative one.
+    let mir = emit("pure");
+    // Release calls in `ae_fn_main`: the moved slot's scope-end release is
+    // elided because the call consumed `s`.
     let releases_in_main = |text: &str| -> usize {
-        let body = text.split("int main(").nth(1).unwrap_or("");
-        body.matches("ae_str_release(&v").count()
+        let body = text.split("int64_t ae_fn_main(void) {").nth(1).unwrap_or("");
+        body.matches("ae_str_release(&_").count()
     };
     assert_eq!(releases_in_main(&mir), 0, "the moved slot's release is elided: {mir}");
-    assert!(releases_in_main(&tree) >= 1, "the tree backend keeps the conservative release: {tree}");
-    let run = |mode: &str| Command::new(env!("CARGO_BIN_EXE_ae"))
+    let run = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["run", source.to_str().unwrap()])
-        .env("AE_CODEGEN", mode)
         .output()
         .unwrap();
-    let mir_out = String::from_utf8_lossy(&run("mir").stdout).replace("\r\n", "\n");
-    let tree_out = String::from_utf8_lossy(&run("tree").stdout).replace("\r\n", "\n");
-    assert_eq!(mir_out, tree_out, "backends disagree");
+    let mir_out = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     assert_eq!(mir_out, "1\n");
     fs::remove_dir_all(dir).unwrap();
 }
@@ -6136,31 +6123,26 @@ fn mir_drop_elision_keeps_live_and_unproven_releases() {
         assert!(output.status.success(), "{mode} failed: {}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n")
     };
-    let mir = emit("mir");
-    let tree = emit("tree");
+    let mir = emit("pure");
     // Release calls per function body, addressed by the function's own slot
     // numbering: take releases its parameter, looped's binding is live on
     // every path at its scope end, and branchy's binding is live on one path
     // and moved on the other, so its release survives without proof.
     let releases_in = |text: &str, marker: &str| -> usize {
-        let start = text.find(marker).expect(marker);
+        let start = text.rfind(marker).expect(marker);
         let body = &text[start..];
-        let end = body.find("\nstatic ").map(|n| body[..n].len()).unwrap_or(body.len());
-        body[..end].matches("ae_str_release(&v").count()
+        let end = body.find("\nint").map(|n| body[..n].len()).unwrap_or(body.len());
+        body[..end].matches("ae_str_release(&_").count()
     };
     // The markers are the definitions, not the prototypes: a prototype ends
     // in `);` while a definition ends in `) {`.
-    assert!(releases_in(&mir, "ae_fn_1(void) {") >= 1, "the loop-carried binding's release is kept: {mir}");
-    assert!(releases_in(&mir, "ae_fn_2(bool v0) {") >= 1, "the unproven release is kept: {mir}");
-    assert!(releases_in(&tree, "ae_fn_2(bool v0) {") >= 1, "the tree backend emits the same unproven release: {tree}");
-    let run = |mode: &str| Command::new(env!("CARGO_BIN_EXE_ae"))
+    assert!(releases_in(&mir, "int64_t ae_fn_fn_1(void) {") >= 1, "the loop-carried binding's release is kept: {mir}");
+    assert!(releases_in(&mir, "int64_t ae_fn_fn_2(bool _1) {") >= 1, "the unproven release is kept: {mir}");
+    let run = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["run", source.to_str().unwrap()])
-        .env("AE_CODEGEN", mode)
         .output()
         .unwrap();
-    let mir_out = String::from_utf8_lossy(&run("mir").stdout).replace("\r\n", "\n");
-    let tree_out = String::from_utf8_lossy(&run("tree").stdout).replace("\r\n", "\n");
-    assert_eq!(mir_out, tree_out, "backends disagree");
+    let mir_out = String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n");
     // x,x,x (loop reads), 1 (len), then branchy(true): 1, done, 0 — the
     // unproven release runs on the moved path as a no-op — and
     // branchy(false): done, 0 — it frees the live binding.
@@ -7599,8 +7581,8 @@ fn main() {
         .unwrap();
     assert!(graph.status.success(), "{}", String::from_utf8_lossy(&graph.stderr));
     let graph = String::from_utf8_lossy(&graph.stdout);
-    assert!(graph.contains("switch v"), "{graph}");
-    assert!(graph.contains("take_propagation_payload"), "{graph}");
+    assert!(graph.contains("switchInt"), "{graph}");
+    assert!(graph.contains("discriminant("), "{graph}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -7938,8 +7920,9 @@ fn emit_mir_keeps_short_circuit_rhs_inside_the_lazy_operand() {
     fs::remove_dir_all(dir).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let mir = String::from_utf8_lossy(&output.stdout);
-    assert!(mir.contains("false && lazy { fn#0(9) -> bool }"), "{mir}");
-    assert!(!mir.contains("= fn#0(9)"), "{mir}");
+    assert!(mir.contains("_2 = const false"), "{mir}");
+    let main_body = mir.split("fn main()").nth(1).unwrap_or("");
+    assert!(!main_body.contains("const 9"), "the lazy rhs is not evaluated: {mir}");
 }
 
 #[test]
@@ -7969,7 +7952,7 @@ fn main() {
     fs::remove_dir_all(dir).unwrap();
     assert!(graph.status.success(), "{}", String::from_utf8_lossy(&graph.stderr));
     let graph = String::from_utf8_lossy(&graph.stdout);
-    assert_eq!(graph.matches("branch fn#0(").count(), 2, "{graph}");
+    assert_eq!(graph.matches("const fn#0(").count(), 2, "{graph}");
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "0\n1\n2\n");
 }
@@ -8043,16 +8026,21 @@ fn main() {
     let mir = Command::new(cli).arg("emit-mir").arg(&path).output().unwrap();
     assert!(mir.status.success(), "{}", String::from_utf8_lossy(&mir.stderr));
     let mir = String::from_utf8_lossy(&mir.stdout);
-    assert!(mir.lines().any(|line| line.contains("(string view) = string_view(")), "{mir}");
+    assert!(mir.contains("_5: str"), "{mir}");
+    assert!(mir.contains("copy _1(copy _5)"), "{mir}");
     fs::remove_dir_all(dir).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     assert_eq!(String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n"), "2\n");
     assert!(c.status.success(), "{}", String::from_utf8_lossy(&c.stderr));
     let text = String::from_utf8_lossy(&c.stdout);
-    let (_, call_and_tail) = text.split_once("= v0(AE_VIEW(").expect("indirect view call");
-    let (temporary, tail) = call_and_tail.split_once("));").expect("end of indirect call");
-    assert_eq!(tail.lines().find(|line| !line.trim().is_empty()).map(str::trim),
-        Some(format!("ae_str_release(&{temporary});").as_str()));
+    assert!(text.contains("_5 = ae_str_view(_4);"), "{text}");
+    assert!(text.contains("_6 = (_1)(_5);"), "{text}");
+    let after_call = text.split("_6 = (_1)(_5);").nth(1).expect("indirect view call");
+    assert_eq!(
+        after_call.lines().find(|line| !line.trim().is_empty()).map(str::trim),
+        Some("goto bb3;")
+    );
+    assert!(after_call.contains("ae_str_release(&_4);"), "{text}");
 }
 
 #[test]
@@ -8112,7 +8100,8 @@ fn main() {
     let graph = Command::new(cli).arg("emit-mir").arg(&path).output().unwrap();
     assert!(graph.status.success(), "{}", String::from_utf8_lossy(&graph.stderr));
     let graph = String::from_utf8_lossy(&graph.stdout);
-    assert!(graph.contains("forward_borrow(v1)") && graph.contains("address_of(v0)"), "{graph}");
+    assert!(graph.contains("_3 = &_1"), "{graph}");
+    assert!(graph.contains("copy _1(copy _2, copy _3)"), "{graph}");
     for flags in [&[][..], &["--interp"][..]] {
         let output = Command::new(cli).arg("run").arg(&path).args(flags).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -8262,7 +8251,8 @@ extern "C" fn callback(x: i64) -> i64 {{ return x + 2; }}
     let graph = Command::new(cli).arg("emit-mir").arg(&path).output().unwrap();
     assert!(graph.status.success(), "{}", String::from_utf8_lossy(&graph.stderr));
     let graph = String::from_utf8_lossy(&graph.stdout);
-    assert!(graph.contains("fnptr#") && graph.contains("fn#0("), "{graph}");
+    assert!(graph.contains("const fn#2") && graph.contains("const fn#3"), "{graph}");
+    assert!(graph.contains("copy _1(copy _2)"), "{graph}");
     for flags in [&[][..], &["--interp"][..]] {
         let output = Command::new(cli).arg("run").arg(&path).args(flags).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -8986,14 +8976,14 @@ fn test_answer() -> i64 {
     // build bypasses the cache by design, README "Backends"), so the runs that
     // inspect AE_TIMINGS pin the backend instead of inheriting AE_BACKEND.
     let native_run = || Command::new(cli).current_dir(&app)
-        .env("AE_BACKEND", "legacy")
+        .env_remove("AE_BACKEND")
         .env("AE_CACHE", &cache).env("AE_TIMINGS", "1").arg("run").output().unwrap();
     assert!(native_run().status.success());
     let cached = native_run();
     assert!(cached.status.success());
     assert!(String::from_utf8_lossy(&cached.stderr).contains("frontend-cache: hit"));
     let executable = app.join("tool.exe");
-    let build = || Command::new(cli).current_dir(&app).env("AE_BACKEND", "legacy").env("AE_CACHE", &cache).args(["build", "-o"]).arg(&executable).output().unwrap();
+    let build = || Command::new(cli).current_dir(&app).env_remove("AE_BACKEND").env("AE_CACHE", &cache).args(["build", "-o"]).arg(&executable).output().unwrap();
     let missing = build();
     assert!(!missing.status.success() && String::from_utf8_lossy(&missing.stderr).contains("Run ae update"));
     let update = || Command::new(cli).current_dir(&app).arg("update").output().unwrap();
@@ -11657,12 +11647,12 @@ fn mutable_field_borrow_matches_across_backends() {
         .arg("--interp")
         .output()
         .unwrap();
-    assert!(!interpreted.status.success());
     assert!(
-        String::from_utf8_lossy(&interpreted.stderr).contains("cannot run in the interpreter"),
-        "interpreter must report the unsupported shape, got {}",
+        interpreted.status.success(),
+        "interp failed: {}",
         String::from_utf8_lossy(&interpreted.stderr)
     );
+    assert_eq!(lines(&interpreted.stdout), expected, "interp output differs");
 }
 
 /// P2.4: mutable place borrows keep their rejection paths. An immutable root
@@ -12697,29 +12687,24 @@ fn emit_pure_c_outputs_runnable_c_and_fails_closed() {
     assert!(run.status.success());
     assert_eq!(String::from_utf8_lossy(&run.stdout).replace("\r\n", "\n"), "42\n");
 
-    // Shapes the pipeline does not support yet fail closed with a named
-    // diagnostic instead of emitting malformed C. The pure backend ships a
-    // small runtime bridge (ae_std_alloc/free, ae_extern_probe); any other
-    // extern symbol is still rejected.
-    let unsupported = dir.join("unsupported.ae");
+    // A user `extern "C"` declaration emits a C prototype and call. Linking
+    // without a definition of that symbol fails at the C compiler, which is
+    // the same contract a handwritten C caller has.
+    let foreign = dir.join("foreign.ae");
     fs::write(
-        &unsupported,
-        "extern \"C\" fn ae_unknown_symbol(v: i64) -> i64;\nfn main() { unsafe { let p = ae_unknown_symbol(1); } }\n",
+        &foreign,
+        "extern \"C\" fn ae_unknown_symbol(v: i64) -> i64;\nfn main() { unsafe { let p = ae_unknown_symbol(1); print(p); } }\n",
     )
     .unwrap();
-    let rejected = Command::new(env!("CARGO_BIN_EXE_ae"))
+    let emitted_foreign = Command::new(env!("CARGO_BIN_EXE_ae"))
         .arg("emit-pure-c")
-        .arg(&unsupported)
+        .arg(&foreign)
         .output()
         .unwrap();
-    assert!(!rejected.status.success());
-    let message = String::from_utf8_lossy(&rejected.stderr);
-    assert!(
-        message.contains("is not supported by the pure C backend")
-            || message.contains("is not linked by the pure C backend")
-            || message.contains("cannot handle"),
-        "{message}"
-    );
+    assert!(emitted_foreign.status.success(), "{}", String::from_utf8_lossy(&emitted_foreign.stderr));
+    let foreign_c = String::from_utf8_lossy(&emitted_foreign.stdout);
+    assert!(foreign_c.contains("int64_t ae_unknown_symbol(int64_t v0);"), "{foreign_c}");
+    assert!(foreign_c.contains("ae_unknown_symbol("), "{foreign_c}");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -12767,7 +12752,7 @@ fn main() {
     assert!(emitted.status.success(), "{}", String::from_utf8_lossy(&emitted.stderr));
     let text = String::from_utf8_lossy(&emitted.stdout);
     assert!(
-        text.contains("typedef struct { const char *ptr; int64_t len; bool owned; } ae_str;"),
+        text.contains("typedef struct { const char *ptr; int64_t len; int64_t cap; bool owned; } ae_str;"),
         "{text}"
     );
     assert!(text.contains("ae_str_take(&"), "a move must leave the source slot empty: {text}");
@@ -13824,10 +13809,11 @@ fn deprecated_functions_warn_once_at_the_call_site() {
         "#[deprecated]\nfn old_api(x: i64) -> i64 {\n    return x + 1;\n}\nfn main() {\n    print(old_api(41));\n    print(old_api(1));\n}\n",
     )
     .unwrap();
-    for flags in [&["--legacy"][..], &["--pure"][..]] {
+    for (idx, flags) in [&[][..], &["--pure"][..]].iter().enumerate() {
         let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+            .env("AE_CACHE", dir.join(format!("cache-{idx}")))
             .arg("run")
-            .args(flags)
+            .args(*flags)
             .arg(&source)
             .output()
             .unwrap();

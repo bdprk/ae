@@ -81,6 +81,9 @@ pub struct Body {
     /// Declared `extern "C"` callees (`def id -> symbol`). A standalone
     /// backend cannot resolve these through its own function map.
     pub externs: BTreeMap<DefId, String>,
+    /// Parameter and return types for [`Self::externs`], so a backend can
+    /// emit a C prototype even when the declaration is never called.
+    pub extern_sigs: BTreeMap<DefId, (Vec<TyKind>, TyKind)>,
     /// Payload field types per variant for every enum the program declares
     /// (`enum id -> variant -> fields`). Carried so a standalone backend can
     /// lay out a union member even when the body never constructs that
@@ -131,6 +134,7 @@ impl Body {
             pointees: BTreeMap::new(),
             fn_sigs: BTreeMap::new(),
             externs: BTreeMap::new(),
+            extern_sigs: BTreeMap::new(),
             enum_layouts: BTreeMap::new(),
             drop_fns: BTreeMap::new(),
             copy_structs: BTreeSet::new(),

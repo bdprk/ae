@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
                 if !binding_mutable {
                     return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                 }
-                if self.legacy_borrow.moved.contains(&slot) {
+                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
@@ -121,7 +121,7 @@ impl<'a> Parser<'a> {
                 if !matches_element {
                     return Err(self.fail(&format!("argument must be {}, found {}", self.type_spelling(expected), self.type_spelling(actual))));
                 }
-                if self.is_borrowed(slot) {
+                if self.parser_owns_borrows() && self.is_borrowed(slot) {
                     if !self.only_view_borrows_active(slot) {
                         return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")).with_code("E0106"));
                     }
@@ -137,12 +137,12 @@ impl<'a> Parser<'a> {
                     let end = self.lower_slice_bound(end_range, slots)?;
                     self.seek_scalar_offset(argument.range.start);
                     let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column)));
+                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, true)));
                     continue;
                 }
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
-                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column)));
+                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, true)));
                 continue;
             }
             // A `&[T]` argument builds the fat pointer from a whole vector or
@@ -153,7 +153,7 @@ impl<'a> Parser<'a> {
                 if let ExpressionKind::Atom(Kind::Ident(name)) = &argument.kind
                     && let Some(&(slot, _, actual @ Type::Slice(_))) = self.bindings.names.get(name)
                 {
-                    if self.legacy_borrow.moved.contains(&slot) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"), slot)));
                     }
@@ -162,7 +162,7 @@ impl<'a> Parser<'a> {
                     }
                     self.seek_scalar_offset(argument.range.start);
                     let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column)));
+                    args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
                     continue;
                 }
                 let ExpressionKind::BorrowArgument { name: borrowed, mutable, name_range: _, fields, index } = &argument.kind else {
@@ -187,7 +187,7 @@ impl<'a> Parser<'a> {
                 let &(slot, _, actual) = self.bindings.names.get(borrowed).ok_or_else(|| {
                     self.fail(&format!("unknown variable '{borrowed}'")).with_code("E0101")
                 })?;
-                if self.legacy_borrow.moved.contains(&slot) {
+                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
@@ -212,7 +212,7 @@ impl<'a> Parser<'a> {
                     }
                     self.seek_scalar_offset(argument.range.start);
                     let (line, column) = self.position();
-                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column)));
+                    args.push(Argument::Value(Expr::SliceRange(slot, actual, wanted_elem, Box::new(start), Box::new(end), line, column, false)));
                     continue;
                 }
                 if matches!(actual, Type::Vector(_) | Type::VectorRef(_)) && !self.is_borrowed(slot) {
@@ -220,7 +220,7 @@ impl<'a> Parser<'a> {
                 }
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
-                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column)));
+                args.push(Argument::Value(Expr::SliceOf(slot, actual, wanted_elem, line, column, false)));
                 continue;
             }
             // A container or struct borrow takes the binding's
@@ -304,7 +304,7 @@ impl<'a> Parser<'a> {
                 && let Some(&(slot, _, actual)) = self.bindings.names.get(borrowed)
                 && matches!(super::declarations::CallBorrow::classify(expected, actual), Some(super::declarations::CallBorrow::Forward))
             {
-                if self.legacy_borrow.moved.contains(&slot) {
+                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
@@ -356,11 +356,11 @@ impl<'a> Parser<'a> {
                 if wants_mut && !binding_mutable && !matches!(actual, Type::SliceMut(_)) {
                     return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                 }
-                if self.legacy_borrow.moved.contains(&slot) {
+                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
                 }
-                if wants_mut && self.is_borrowed(slot) && !self.only_view_borrows_active(slot) {
+                if self.parser_owns_borrows() && wants_mut && self.is_borrowed(slot) && !self.only_view_borrows_active(slot) {
                     return Err(self.fail(&format!("cannot borrow '{borrowed}' mutably while it is borrowed in this statement")).with_code("E0106"));
                 }
                 self.seek_scalar_offset(argument.range.start);
@@ -457,7 +457,7 @@ impl<'a> Parser<'a> {
                 };
                 return Err(self.fail(&format!("argument must be {}, found {}", shape.name(self.tables.ctx), actual.name(self.tables.ctx))));
             };
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot borrow '{borrowed}' because it was moved")).with_code("E0102"), slot)));
             }
@@ -479,7 +479,7 @@ impl<'a> Parser<'a> {
                     if !binding_mutable {
                         return Err(self.immutable_binding_error(self.fail(&format!("cannot borrow '{borrowed}' mutably: it was declared without 'var'")).with_code("E0103"), slot));
                     }
-                    if self.is_borrowed(slot) {
+                    if self.parser_owns_borrows() && self.is_borrowed(slot) {
                         // The callee may write any field, so the
                         // call releases the viewed bytes at the
                         // call point; with only view borrows

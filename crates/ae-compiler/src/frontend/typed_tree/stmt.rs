@@ -175,7 +175,7 @@ pub(in crate::frontend) enum Statement {
     Return(Expr, Vec<(usize, Type)>),
     Declare(usize, Expr),
     Array(usize, Vec<Expr>, Type),
-    Assign(usize, Expr, bool),
+    Assign(usize, Expr, bool, usize, usize),
     // ADR-0250 assignment rung: `dest = source.path` moves one owned field
     // out of a local struct into an existing binding. The old destination is
     // released after the moved leaf is copied to a temporary, the leaf is
@@ -214,6 +214,10 @@ pub(in crate::frontend) enum Statement {
     While(Expr, Vec<Statement>),
     For(usize, usize, Vec<Statement>, usize, usize, usize),
     ForTokens(usize, usize, Vec<Statement>, usize, usize, usize),
+    /// Shared borrow of a for-in container, held in `guard` until `LoopRelease`.
+    LoopBorrow(usize, Expr, usize, usize),
+    /// Ends the for-in container loan held by `guard`.
+    LoopRelease(usize),
     ResetTokens(usize, usize),
     AdvanceTokens(usize, usize, usize, usize),
     Match(usize, Type, Vec<MatchArm>),
@@ -302,6 +306,13 @@ pub(in crate::frontend) struct Function {
     pub(in crate::frontend) body: Vec<Statement>,
     pub(in crate::frontend) is_main: bool,
     pub(in crate::frontend) returns: Type,
+    /// Source names for binding slots, kept so borrowck diagnostics can
+    /// name the user's variable after the parser tables are gone.
+    pub(in crate::frontend) slot_names: HashMap<usize, String>,
+    /// Byte ranges of binding names, kept so JSON diagnostics can point at
+    /// `binding declared here` after the parser tables are gone.
+    pub(in crate::frontend) binding_ranges: HashMap<usize, std::ops::Range<usize>>,
+    pub(in crate::frontend) source_file: String,
 }
 pub(in crate::frontend) fn returns(stmts: &[Statement]) -> bool {
     stmts.iter().any(|s| match s {

@@ -99,7 +99,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        if self.legacy_borrow.moved.contains(&source) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&source) {
             return Err(moved_value_hint(self.binding_label(
                 self.error_at(
                     offset,
@@ -109,7 +109,7 @@ impl<'a> Parser<'a> {
                 source,
             )));
         }
-        if self.legacy_borrow.partial_moves.path_conflicts(source, path) {
+        if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.path_conflicts(source, path) {
             let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or("field");
             return Err(self.error_at(offset, &format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));
         }
@@ -182,7 +182,7 @@ impl<'a> Parser<'a> {
             }
             _ => return Ok(None),
         };
-        if self.legacy_borrow.moved.contains(&source) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&source) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!(
                     "cannot move an element of v{source} because the vector was moved"
@@ -191,7 +191,7 @@ impl<'a> Parser<'a> {
                 source,
             )));
         }
-        if self.legacy_borrow.partial_moves.is_partial(source) {
+        if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.is_partial(source) {
             // A constant index can be proven disjoint from earlier constant
             // moves; a dynamic index cannot, and a dynamic earlier move
             // could have taken any slot.
@@ -212,7 +212,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        if self.is_borrowed(source) {
+        if self.parser_owns_borrows() && self.is_borrowed(source) {
             return Err(self.fail("cannot move a vector element while the vector is borrowed"));
         }
         let constant_index = match index {
@@ -238,7 +238,7 @@ impl<'a> Parser<'a> {
         source: usize,
         index: &Expr,
     ) -> Result<(), ae_span::Diagnostic> {
-        if !self.legacy_borrow.partial_moves.elements_moved(source) {
+        if !self.parser_owns_borrows() || !self.legacy_borrow.partial_moves.elements_moved(source) {
             return Ok(());
         }
         match index {

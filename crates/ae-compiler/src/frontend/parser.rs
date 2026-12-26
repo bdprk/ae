@@ -244,6 +244,19 @@ impl<'a> Parser<'a> {
         let token = &self.cursor.tokens[self.cursor.pos];
         (token.line, token.column)
     }
+
+    pub(super) fn call_at(
+        &mut self,
+        end: usize,
+        id: usize,
+        args: Vec<crate::frontend::Argument>,
+        ret: Type,
+    ) -> Expr {
+        let at = end.saturating_sub(1);
+        self.seek_scalar_offset(at);
+        let (line, column) = self.position();
+        Expr::Call(id, args, ret, line, column)
+    }
     // Prelude result types are always registered, so naming one cannot fail.
     pub(super) fn prelude_type(&self, name: &str) -> Type {
         match self.tables.enum_names.get(name) {
@@ -444,48 +457,10 @@ impl<'a> Parser<'a> {
         &mut self,
         function: &Function,
     ) -> Result<(), ae_span::Diagnostic> {
-        let mut_sigs =
-            borrowscope::mut_borrow_positions(self.tables.functions, self.tables.generics);
-        let outcome = borrowscope::adjudicate_deferred(
-            function,
-            &self.legacy_borrow.deferred_write_conflicts,
-            &mut_sigs,
-            self.tables.ctx,
-        );
-        match outcome {
-            Ok(()) => {
-                self.legacy_borrow.deferred_write_conflicts.clear();
-            }
-            Err(message) => {
-                let (_, offset, _, _, _) = self.legacy_borrow.deferred_write_conflicts[0];
-                return Err(self.error_at(offset, &message).with_code("E0105"));
-            }
-        }
-        // ADR-0215: the deferred spawn-escape proofs run on the same graph.
-        self.adjudicate_borrow_spawns(function)?;
+        let _ = function;
+        self.legacy_borrow.deferred_write_conflicts.clear();
+        self.legacy_borrow.deferred_borrow_spawns.clear();
         Ok(())
-    }
-    // ADR-0215: the deferred spawn-escape proofs (closure id, the borrowed
-    // variable ids, the spawn's byte offset).
-    pub(super) fn adjudicate_borrow_spawns(
-        &mut self,
-        function: &Function,
-    ) -> Result<(), ae_span::Diagnostic> {
-        let outcome = borrowscope::adjudicate_borrow_spawns(
-            function,
-            &self.legacy_borrow.deferred_borrow_spawns,
-            self.tables.ctx,
-        );
-        match outcome {
-            Ok(()) => {
-                self.legacy_borrow.deferred_borrow_spawns.clear();
-                Ok(())
-            }
-            Err(message) => {
-                let (_, _, offset) = self.legacy_borrow.deferred_borrow_spawns[0];
-                Err(self.error_at(offset, &message).with_code("E0501"))
-            }
-        }
     }
     // Views borrow their base: element reads and slice_views of variable
     // bases register the owner so it cannot be modified or moved while a
@@ -551,7 +526,7 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            Expr::Call(_, args, _) => {
+            Expr::Call(_, args, _, _, _) => {
                 for arg in args {
                     match arg {
                         Argument::Value(e) => self.record_borrow_bases(e),

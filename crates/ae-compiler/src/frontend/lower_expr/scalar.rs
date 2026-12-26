@@ -34,7 +34,7 @@ impl<'a> Parser<'a> {
                     && let Some(&(slot, ty)) = slots.get(&def)
                 {
                     self.seek_scalar_offset(expression.range.start);
-                    if self.legacy_borrow.moved.contains(&slot) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                         return Err(moved_value_hint(self.binding_label(
                             self.fail(&format!("cannot use '{name}' because it was moved")).with_code("E0102"),
                             slot,
@@ -87,7 +87,7 @@ impl<'a> Parser<'a> {
                     self.resolved_expressions().scalar_reads.get(&binding_range.start),
                     slots, binding_range.start, binding)?;
                 self.seek_scalar_offset(binding_range.start);
-                if self.legacy_borrow.moved.contains(&slot) {
+                if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                     return Err(moved_value_hint(self.binding_label(
                         self.fail(&format!("cannot use '{binding}' because it was moved")).with_code("E0102"), slot,
                     )));
@@ -388,7 +388,7 @@ impl<'a> Parser<'a> {
         // A moved vector is dead: reading one of its elements must fail here
         // (the parser's single pass owns this verdict; the CFG walk only
         // checks that the two agree).
-        if self.legacy_borrow.moved.contains(&slot) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!("cannot use '{index_name}' because it was moved")).with_code("E0102"), slot)));
         }
@@ -482,13 +482,13 @@ impl<'a> Parser<'a> {
                 path.push((name.clone(), fty));
                 current = fty;
             }
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{base_name}' because it was moved")).with_code("E0102"),
                     slot,
                 )));
             }
-            if self.legacy_borrow.partial_moves.is_partial(slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.partial_moves.is_partial(slot) {
                 if self.legacy_borrow.partial_moves.path_conflicts(slot, &path) {
                     let leaf = path.last().map(|(name, _)| name.as_str()).unwrap_or(base_name);
                     return Err(self.fail(&format!("cannot use field '{leaf}' because it was moved")).with_code("E0102"));

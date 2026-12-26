@@ -138,12 +138,13 @@ fn p2_3_fn_ptrs_frontend() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program {
+            files: vec![functions.clone()],
+            structs,
+            enums,
+            ctx,
+        };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(functions)
     };
 
@@ -216,12 +217,13 @@ fn p2_3_first_class_closures_frontend() {
             "", source, &mut shared, &mut structs, &mut struct_names,
             &mut enums, &mut enum_names, &mut generics, &mut ctx, &mut next_id,
         ).map_err(|d| d.to_string())?;
-        for function in &functions {
-            let mut mir_fn = mir::lower_function(function, &ctx);
-            mir::optimize_function(&mut mir_fn);
-            mir::elaborate_drops(&mut mir_fn);
-            mir::validate(&mir_fn, &ctx)?;
-        }
+        let program = Program {
+            files: vec![functions.clone()],
+            structs,
+            enums,
+            ctx,
+        };
+        mir_pure::compile_program_pure_mir_bodies(&program)?;
         Ok(functions)
     };
 

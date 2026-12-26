@@ -25,7 +25,8 @@ impl<'a> Parser<'a> {
             for argument in arguments {
                 if let ExpressionKind::BorrowArgument { name, name_range, mutable, .. } = &argument.kind
                     && self.bindings.names.get(name).is_some_and(|&(argument_slot, ..)| argument_slot == receiver_slot)
-                    && (*mutable || matches!(receiver_ty, Type::StructMut(_))) {
+                    && (*mutable || matches!(receiver_ty, Type::StructMut(_)))
+                    && self.parser_owns_borrows() {
                         let message = if *mutable {
                             format!("cannot borrow '{name}' mutably while it is borrowed in this statement")
                         } else {
@@ -85,15 +86,6 @@ impl<'a> Parser<'a> {
                 Type::Int(width)
             };
             return Ok(Some((Expr::IntMethod(int_method, Box::new(receiver_expr), arg_expr, result_ty, line, column), result_ty)));
-        }
-        // A borrow argument the shared rules cannot classify keeps
-        // the typed postfix layer's diagnostics; delegate the whole
-        // call, bounded by the following operator.
-        if arguments.iter().any(|argument| matches!(argument.kind, ExpressionKind::BorrowArgument { .. })) {
-            self.seek_scalar_offset(expression.range.start);
-            let parsed = self.unsupported_expression()?;
-            self.seek_scalar_offset(expression.range.end);
-            return Ok(Some(parsed));
         }
         if let Some(Type::DynTrait(tid)) = self.chain_call_type(base, &HashMap::new()) {
             let (receiver, _) = self.lower_scalar_body_expression(base, slots)?;
@@ -213,7 +205,7 @@ impl<'a> Parser<'a> {
                             };
                             args.insert(0, env_arg);
                             self.seek_scalar_offset(expression.range.end);
-                            return Ok(Some((Expr::Call(env.wrapper_fn_id, args, ret), ret)));
+                            return Ok(Some((self.call_at(expression.range.end, env.wrapper_fn_id, args, ret), ret)));
                         }
                     }
                     // A generic-instance receiver resolves lazily
@@ -415,7 +407,7 @@ impl<'a> Parser<'a> {
         args.push(Argument::Value(receiver_value));
         args.extend(rest);
         self.seek_scalar_offset(expression.range.end);
-        Ok(Some((Expr::Call(signature.id, args, ret), ret)))
+        Ok(Some((self.call_at(expression.range.end, signature.id, args, ret), ret)))
     }
 
     /// The declared result type of a call chain, without lowering it:
@@ -569,7 +561,7 @@ impl<'a> Parser<'a> {
                 return Err(self.fail("tokenize expects a string variable or a string field of a struct variable (the cursor borrows its base)"));
             }
         };
-        if self.legacy_borrow.moved.contains(&vid) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&vid) {
             self.seek_scalar_offset(arguments[0].range.start);
             return Err(moved_value_hint(self.binding_label(
                 self.fail("cannot tokenize a moved string").with_code("E0102"), vid,

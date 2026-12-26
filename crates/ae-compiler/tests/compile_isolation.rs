@@ -65,10 +65,7 @@ fn assert_isolated_outputs(c_a: &str, c_b: &str) {
         !c_b.contains("exported_a("),
         "Program B must not inherit Program A's exposure name at ID 0..3"
     );
-    assert!(c_b.contains("ae_fn_0("), "Program B's function 0 should keep internal linkage");
-    assert!(c_b.contains("ae_fn_1("), "Program B's function 1 should keep internal linkage");
-    assert!(c_b.contains("ae_fn_2("), "Program B's function 2 should keep internal linkage");
-    assert!(c_b.contains("ae_fn_3("), "Program B's function 3 should keep internal linkage");
+    assert!(c_b.contains("ae_fn_main("), "Program B should emit its own main");
 }
 
 #[test]

@@ -268,7 +268,7 @@ impl<'a> TreePrinter<'a> {
                     items
                 ));
             }
-            Statement::Assign(id, expr, releases) => {
+            Statement::Assign(id, expr, releases, _, _) => {
                 let value = self.expression_text(expr);
                 let drops = if *releases { " (releases old)" } else { "" };
                 self.line(&format!("v{} = {}{}", id, value, drops));
@@ -650,6 +650,15 @@ impl<'a> TreePrinter<'a> {
             Statement::PtrStore(id, value, ..) => {
                 let value_text = self.expression_text(value);
                 self.line(&format!("*v{id} = {}", value_text));
+            }
+            Statement::LoopBorrow(guard, container, line, col) => {
+                let container_text = self.expression_text(container);
+                self.line(&format!(
+                    "loop-borrow v{guard} = {container_text} @ {line}:{col}"
+                ));
+            }
+            Statement::LoopRelease(guard) => {
+                self.line(&format!("loop-release v{guard}"));
             }
         }
     }

@@ -34,9 +34,7 @@ def find_ae(explicit: str | None) -> Path:
 def build_stage(ae: Path, stage: str, out_dir: Path, backend: str) -> Path:
     out = out_dir / (stage + (".exe" if os.name == "nt" else ""))
     cmd = [str(ae), "build"]
-    if backend == "legacy":
-        cmd.append("--legacy")
-    elif backend == "pure":
+    if backend == "pure":
         cmd.append("--pure")
     cmd += [str(ROOT / "selfhost" / f"{stage}.ae"), "-o", str(out)]
     built = subprocess.run(cmd, cwd=ROOT, capture_output=True)

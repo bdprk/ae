@@ -6,6 +6,7 @@
 //!   backward local liveness, conflict detection, and escaping-reference checks.
 
 mod check;
+mod elems;
 mod init;
 mod liveness;
 mod loans;
@@ -17,6 +18,7 @@ use crate::analysis::Cfg;
 use crate::ir::{BasicBlockId, Body, BorrowKind, LocalId, Place};
 
 use check::{check_and_step_statement, check_and_step_terminator};
+use elems::MovedElems;
 use init::{LocalInitTree, PathInitState, compute_field_init_dataflow};
 use liveness::{compute_block_stmt_liveness, compute_live_locals};
 use loans::{collect_loans, compute_reaching_loans};
@@ -93,6 +95,10 @@ pub enum BorrowErrorKind {
     },
     /// Returning a reference that originates from local storage rather than an input borrow.
     EscapingReference { local: LocalId, loan: Loan },
+    /// Dropping a spawn handle that still holds a borrow of caller storage.
+    UnjoinedSpawn { handle: Place, loan: Loan },
+    /// Using a struct after one of its fields was moved.
+    PartialMove { place: Place },
 }
 
 /// Borrow-checker error paired with the [`Location`] where it occurred.
@@ -110,6 +116,9 @@ impl fmt::Display for BorrowError {
             }
             BorrowErrorKind::UseOfMoved { place } => {
                 write!(f, "{}: use of moved place `{place}`", self.location)
+            }
+            BorrowErrorKind::PartialMove { place } => {
+                write!(f, "{}: use of partially moved place `{place}`", self.location)
             }
             BorrowErrorKind::UseOfMaybeUninitialized { place } => {
                 write!(
@@ -130,6 +139,13 @@ impl fmt::Display for BorrowError {
                 write!(
                     f,
                     "{}: cannot {access} `{place}` while `{}` is {loan_kind}ly borrowed (loan #{} issued at {})",
+                    self.location, loan.place, loan.id, loan.issued_at
+                )
+            }
+            BorrowErrorKind::UnjoinedSpawn { handle, loan } => {
+                write!(
+                    f,
+                    "{}: spawn handle `{handle}` still borrows `{}` (loan #{} issued at {})",
                     self.location, loan.place, loan.id, loan.issued_at
                 )
             }
@@ -158,6 +174,7 @@ pub fn check_body(body: &Body) -> Result<(), Vec<BorrowError>> {
     let live_out = compute_live_locals(body, &cfg);
 
     let mut errors = Vec::new();
+    let mut moved_elems = MovedElems::new();
 
     for &bb_id in &cfg.rpo {
         if !cfg.is_reachable(bb_id) {
@@ -188,12 +205,14 @@ pub fn check_body(body: &Body) -> Result<(), Vec<BorrowError>> {
             let live_before = stmt_live_before.get(stmt_idx).cloned().unwrap_or_default();
 
             check_and_step_statement(
+                body,
                 &stmt.kind,
                 loc,
                 &loans,
                 &live_before,
                 &mut init_state,
                 &mut reaching_state,
+                &mut moved_elems,
                 &mut errors,
             );
         }
@@ -213,6 +232,7 @@ pub fn check_body(body: &Body) -> Result<(), Vec<BorrowError>> {
                 &live_before,
                 &mut init_state,
                 &mut reaching_state,
+                &mut moved_elems,
                 &mut errors,
             );
         }

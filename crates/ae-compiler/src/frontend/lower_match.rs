@@ -188,7 +188,7 @@ impl<'a> Parser<'a> {
             (Expr::Variable(id, Type::Enum(_, _), _, _), Type::Enum(_, k)) => (*id, k),
             _ => return Err(self.fail("match needs a bare enum variable as its subject")),
         };
-        if self.legacy_borrow.moved.contains(&sid) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&sid) {
             return Err(self.fail("cannot match a value that was moved"));
         }
         let def = self.tables.enums[eid].clone();
@@ -383,6 +383,7 @@ impl<'a> Parser<'a> {
                     Type::Struct(k) => Type::StructRef(k),
                     other => other,
                 };
+                self.remember_slot_name(id, bname);
                 self.bindings.names.insert(bname.clone(), (id, false, bty));
                 // The binding's own range: a closure that captures this
                 // payload needs the outer start to resolve its definition.

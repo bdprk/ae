@@ -46,7 +46,7 @@ impl<'a> Parser<'a> {
                     .with_code("E0103");
                 return Err(self.immutable_binding_error(diagnostic, slot));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 self.seek_scalar_offset(target.range.end);
                 return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
             }
@@ -172,14 +172,14 @@ impl<'a> Parser<'a> {
                 .with_code("E0103");
             return Err(self.immutable_binding_error(diagnostic, slot));
         }
-        if self.legacy_borrow.moved.contains(&slot) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!("cannot use '{name}' because it was moved"))
                     .with_code("E0102"),
                 slot,
             )));
         }
-        if self.is_borrowed(slot) {
+        if self.parser_owns_borrows() && self.is_borrowed(slot) {
             self.seek_scalar_offset(base.range.end);
             return Err(self.fail(&format!("cannot modify '{name}' while it is borrowed")));
         }

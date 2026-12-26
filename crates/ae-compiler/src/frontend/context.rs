@@ -4,7 +4,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
-use super::{Edition, FloatTy, IntTy, PackageImports, Type, c_output, closures};
+use super::{Edition, FloatTy, IntTy, PackageImports, Type, closures};
+#[cfg(test)]
+use super::c_families;
 use super::{
     PRELUDE_F64_MAP_ID, PRELUDE_F64_VEC_ELEM_ID, PRELUDE_I64_ARRAY_ELEM_ID,
     PRELUDE_I64_MAP_ID, PRELUDE_I64_VEC_ELEM_ID, PRELUDE_STR_VEC_ELEM_ID,
@@ -33,8 +35,12 @@ pub struct CompileContext {
     exposure_names: HashMap<usize, String>,
     unsafe_fns: HashSet<usize>,
     closure_fn_ids: Vec<usize>,
+    #[allow(dead_code)]
     spawned_threads: Vec<closures::SpawnedThread>,
     closure_borrow_captures: Vec<Vec<(usize, Type)>>,
+    closure_lits: Vec<(usize, usize)>,
+    fn_names: HashMap<usize, String>,
+    deferred_stmt_errors: Vec<ae_span::Diagnostic>,
     trait_names: Vec<String>,
     dyn_vtables: Vec<DynVtable>,
     package_imports: PackageImports,
@@ -67,6 +73,9 @@ impl CompileContext {
             closure_fn_ids: Vec::new(),
             spawned_threads: Vec::new(),
             closure_borrow_captures: Vec::new(),
+            closure_lits: Vec::new(),
+            fn_names: HashMap::new(),
+            deferred_stmt_errors: Vec::new(),
             trait_names: Vec::new(),
             dyn_vtables: Vec::new(),
             package_imports: PackageImports::default(),
@@ -121,8 +130,8 @@ impl CompileContext {
         self.extern_names.contains_key(&id)
     }
 
-    pub(super) fn extern_declarations(&self) -> Vec<(String, Vec<Type>, Type)> {
-        self.extern_names.values().cloned().collect()
+    pub(super) fn extern_entries(&self) -> &BTreeMap<usize, (String, Vec<Type>, Type)> {
+        &self.extern_names
     }
 
     pub(super) fn register_exposure(&mut self, id: usize, c_name: String) {
@@ -131,6 +140,22 @@ impl CompileContext {
 
     pub(super) fn exposure_name(&self, id: usize) -> Option<String> {
         self.exposure_names.get(&id).cloned()
+    }
+
+    pub(super) fn register_fn_name(&mut self, id: usize, name: String) {
+        self.fn_names.insert(id, name);
+    }
+
+    pub(super) fn fn_name(&self, id: usize) -> Option<&str> {
+        self.fn_names.get(&id).map(String::as_str)
+    }
+
+    pub(super) fn defer_stmt_error(&mut self, diagnostic: ae_span::Diagnostic) {
+        self.deferred_stmt_errors.push(diagnostic);
+    }
+
+    pub(super) fn take_deferred_stmt_error(&self) -> Option<&ae_span::Diagnostic> {
+        self.deferred_stmt_errors.first()
     }
 
     pub(super) fn register_unsafe_fn(&mut self, id: usize) {
@@ -244,23 +269,43 @@ impl CompileContext {
         self.closure_fn_ids[cid]
     }
 
+    pub(super) fn is_closure_fn(&self, fn_id: usize) -> bool {
+        self.closure_fn_ids.contains(&fn_id)
+    }
+
     pub(super) fn record_spawned(&mut self, entry: closures::SpawnedThread) {
         if !self.spawned_threads.contains(&entry) {
             self.spawned_threads.push(entry);
         }
     }
 
-    pub(super) fn take_spawned(&mut self) -> Vec<closures::SpawnedThread> {
-        std::mem::take(&mut self.spawned_threads)
-    }
-
     pub(super) fn closure_borrow_captures(&self, cid: usize) -> Vec<(usize, Type)> {
         self.closure_borrow_captures[cid].clone()
     }
 
-    pub(super) fn push_closure(&mut self, fn_id: usize, borrow_captures: Vec<(usize, Type)>) {
+    pub(super) fn push_closure(
+        &mut self,
+        fn_id: usize,
+        borrow_captures: Vec<(usize, Type)>,
+        line: usize,
+        column: usize,
+    ) {
         self.closure_borrow_captures.push(borrow_captures);
         self.closure_fn_ids.push(fn_id);
+        self.closure_lits.push((line, column));
+    }
+
+    pub(super) fn closure_fn_lit_pos(&self, fn_id: usize) -> Option<(usize, usize)> {
+        self.closure_fn_ids
+            .iter()
+            .position(|&id| id == fn_id)
+            .and_then(|cid| self.closure_lits.get(cid).copied())
+    }
+
+    pub(super) fn is_closure_lit_pos(&self, line: usize, column: usize) -> bool {
+        self.closure_lits
+            .iter()
+            .any(|&(lit_line, lit_column)| lit_line == line && lit_column == column)
     }
 
     pub(super) fn register_trait_name(&mut self, id: usize, name: String) {
@@ -288,16 +333,13 @@ impl CompileContext {
         &self.dyn_vtables
     }
 
-    pub(super) fn has_dyn_traits(&self) -> bool {
-        !self.dyn_vtables.is_empty()
-    }
-
     pub(super) fn package_imports(&self) -> &PackageImports {
         &self.package_imports
     }
 }
 pub(crate) trait TypeDisplay {
     fn name(self, ctx: &CompileContext) -> String;
+    #[cfg(test)]
     fn c_temp(self, ctx: &CompileContext) -> String;
 }
 // The concrete enum lives in `ae-ty` (P1.2); the context-dependent
@@ -373,22 +415,23 @@ impl TypeDisplay for Type {
             Type::Pool => "pool".to_owned(),
         }
     }
+    #[cfg(test)]
     fn c_temp(self, ctx: &CompileContext) -> String {
         match self {
             Type::Bool => "bool ".to_owned(),
             Type::Float(FloatTy::F64) => "double ".to_owned(),
             Type::String => "ae_string ".to_owned(),
             Type::StrView => "ae_strview ".to_owned(),
-            Type::Vector(id) => format!("{} ", c_output::vector_family(ctx, id)),
+            Type::Vector(id) => format!("{} ", c_families::vector_family(ctx, id)),
             // A slice is a value: a 3-word fat pointer passed by value.
             Type::Slice(_) | Type::SliceMut(_) => "ae_slice ".to_owned(),
             // A borrow has no storage of its own; the declaration form exists
             // for a loop variable bound to an owned element's storage
             // (ADR-0235 slice 4), which is a pointer to the element.
-            Type::VectorRef(id) => format!("const {} *", c_output::vector_family(ctx, id)),
-            Type::MapOf(id) => format!("{} ", c_output::map_family(ctx, id)),
+            Type::VectorRef(id) => format!("const {} *", c_families::vector_family(ctx, id)),
+            Type::MapOf(id) => format!("{} ", c_families::map_family(ctx, id)),
             // A borrowed map is the pointer to the owner's header (ADR-0245).
-            Type::MapRef(id) => format!("const {} *", c_output::map_family(ctx, id)),
+            Type::MapRef(id) => format!("const {} *", c_families::map_family(ctx, id)),
             Type::Struct(k) => format!("ae_t{k} "),
             // A borrow has no storage of its own, so a temporary of these
             // types is never declared; the arms exist so a stray use fails

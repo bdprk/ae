@@ -141,6 +141,18 @@ impl PureMirBuilder<'_> {
                 )
             })
             .collect();
+        let mut externs = self.externs;
+        let mut extern_sigs = self.extern_sigs;
+        for (&id, (name, params, ret)) in self.ctx.extern_entries() {
+            if self.ctx.exposure_name(id).is_some() {
+                continue;
+            }
+            let def = DefId(id as u32);
+            externs.entry(def).or_insert_with(|| name.clone());
+            extern_sigs
+                .entry(def)
+                .or_insert_with(|| (params.clone(), *ret));
+        }
         Body {
             name: self.name,
             exposure: self.exposure,
@@ -151,7 +163,8 @@ impl PureMirBuilder<'_> {
             intrinsics: self.intrinsics,
             pointees,
             fn_sigs,
-            externs: self.externs,
+            externs,
+            extern_sigs,
             enum_layouts: self.enum_layouts.clone(),
             drop_fns: self.drop_fns.clone(),
             copy_structs: self.copy_structs.clone(),

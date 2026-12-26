@@ -8,7 +8,7 @@ use crate::frontend::lower_expr::{FieldChain, resolve_field_chain};
 use crate::frontend::parser::{moved_self_assignment_hint, moved_value_hint};
 use crate::frontend::route_body_stmt::compound_assignment_operator;
 use crate::frontend::{
-    Expr, FieldMove, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type, codegen,
+    Expr, FieldMove, IntTy, Kind, MapKind, MapPlace, Parser, Statement, Type,
     map_element_ty, map_kind_of,
 };
 
@@ -65,7 +65,7 @@ impl<'a> Parser<'a> {
             // Writing into a moved value is a use of it, exactly like
             // reading it (the whole-variable assignment above is the
             // re-initialization form and stays allowed).
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{root_name}' because it was moved"))
                         .with_code("E0102"),
@@ -218,7 +218,7 @@ impl<'a> Parser<'a> {
         // frees the bytes the view points at. A string's view
         // conflicts defer to the graph's ordered adjudication (the
         // typed rule); every other owned type rejects on sight.
-        if self.is_owned(ty) && self.is_borrowed(slot) {
+        if self.parser_owns_borrows() && self.is_owned(ty) && self.is_borrowed(slot) {
             if !(matches!(ty, Type::String) && self.all_borrows_are_views(slot)) {
                 self.seek_scalar_offset(target.range.end);
                 return Err(self.fail(&format!("cannot assign to '{name}' while it is borrowed")).with_code("E0105"));
@@ -226,6 +226,8 @@ impl<'a> Parser<'a> {
             self.legacy_borrow.deferred_write_conflicts
                 .push((slot, target.range.start, name.clone(), "assign to", None));
         }
+        self.seek_scalar_offset(target.range.start);
+        let (target_line, target_column) = self.position();
         self.seek_scalar_offset(target.range.end);
         let compound = compound_assignment_operator(operator);
         if let Some(op) = &compound {
@@ -337,7 +339,13 @@ impl<'a> Parser<'a> {
                 value,
                 field_move,
             }),
-            None => Ok(Statement::Assign(slot, value, self.is_owned(ty))),
+            None => Ok(Statement::Assign(
+                slot,
+                value,
+                self.is_owned(ty),
+                target_line,
+                target_column,
+            )),
         }
     }
 
@@ -397,13 +405,13 @@ impl<'a> Parser<'a> {
                     .with_code("E0103");
                 return Err(self.immutable_binding_error(diagnostic, slot));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 self.seek_scalar_offset(base.range.end);
                 return Err(self.fail(&format!("cannot modify '{root_name}' while it is borrowed")));
             }
             // A moved map is dead: a store through it must fail here, before
             // the MIR borrow check sees the disagreement.
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 self.seek_scalar_offset(base.range.start);
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{root_name}' because it was moved")).with_code("E0102"), slot)));
@@ -466,7 +474,7 @@ impl<'a> Parser<'a> {
             let elem_ty = self.tables.ctx.vector_elem(vec_id);
             // A moved vector is dead: storing into one of its elements must
             // fail here, before the CFG move walk sees a disagreement.
-            if self.legacy_borrow.moved.contains(&slot) {
+            if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
                 self.seek_scalar_offset(base.range.start);
                 return Err(moved_value_hint(self.binding_label(
                     self.fail(&format!("cannot use '{root_name}' because it was moved")).with_code("E0102"), slot)));
@@ -482,7 +490,7 @@ impl<'a> Parser<'a> {
                     .with_code("E0103");
                 return Err(self.immutable_binding_error(diagnostic, slot));
             }
-            if self.is_borrowed(slot) {
+            if self.parser_owns_borrows() && self.is_borrowed(slot) {
                 self.seek_scalar_offset(base.range.end);
                 return Err(self.fail(&format!("cannot modify '{root_name}' while it is borrowed")));
             }
@@ -527,7 +535,7 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(value.range.end);
             self.take(Kind::Semi)?;
             if let Some(field) = &field_place {
-                let view = value_ty == Type::StrView || codegen::string_expr_is_view(&stored);
+                let view = value_ty == Type::StrView || crate::frontend::expr_type::string_expr_is_view(&stored);
                 let base_ty = field_base_ty.expect("a field place carries its root type");
                 return Ok(Statement::VecStoreField(
                     slot,
@@ -611,7 +619,7 @@ impl<'a> Parser<'a> {
         // An array being iterated (`for x in a`) or borrowed for a
         // call is borrowed for the store's duration too: the same
         // rule the vector store applies.
-        if self.is_borrowed(slot) {
+        if self.parser_owns_borrows() && self.is_borrowed(slot) {
             self.seek_scalar_offset(base.range.end);
             return Err(self.fail(&format!("cannot modify '{root_name}' while it is borrowed")));
         }

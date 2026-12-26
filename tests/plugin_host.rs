@@ -81,7 +81,7 @@ fn native_plugin_worker_handles_calls_crashes_and_timeouts() {
     compile_plugin(&root.join("tests/plugin/echo_plugin.c"), &echo_so);
     compile_plugin(&root.join("tests/plugin/fault_plugin.c"), &fault_so);
 
-    for backend in [None, Some("--legacy")] {
+    for backend in [None, Some("--pure")] {
         let ok = run_plugin_host(
             &root.join("tests/plugin/plugin_host.ae"),
             &echo_so,
@@ -141,7 +141,7 @@ fn native_plugin_manifest_and_v2_dispatch_work_on_both_backends() {
     let echo_path = echo_so.to_str().unwrap();
     let v2_path = v2_so.to_str().unwrap();
 
-    for backend in [None, Some("--legacy")] {
+    for backend in [None, Some("--pure")] {
         let v1 = run_plugin_args(
             &root.join("tests/plugin/manifest_host.ae"),
             &[echo_path],

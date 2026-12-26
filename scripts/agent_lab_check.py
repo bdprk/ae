@@ -377,7 +377,7 @@ def main() -> int:
     )
     check("usage: ae run" in help_run.stdout and "AE_DRY_RUN" in help_run.stdout, "agent_cli -> help text", failures)
     legacy = subprocess.run(
-        [ae, "run", "--legacy"],
+        [ae, "run"],
         cwd=cli,
         env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
         capture_output=True,

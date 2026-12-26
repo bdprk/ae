@@ -60,12 +60,12 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
 
         parser.seek_scalar_offset(source.find("{ var n = 4").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved assignments").unwrap();
-        let [Statement::Declare(slot, _), Statement::Assign(plain, Expr::Number(2), false), Statement::While(_, loop_body), Statement::Return(Expr::Variable(read, Type::Int(IntTy::I64), ..), _)] = body.as_slice() else {
+        let [Statement::Declare(slot, _), Statement::Assign(plain, Expr::Number(2), false, _, _), Statement::While(_, loop_body), Statement::Return(Expr::Variable(read, Type::Int(IntTy::I64), ..), _)] = body.as_slice() else {
             panic!("expected scalar assignments");
         };
         assert_eq!(slot, plain);
         assert_eq!(slot, read);
-        assert!(matches!(loop_body.as_slice(), [Statement::Assign(compound, Expr::Binary(_, Kind::Minus, _, _, _, Type::Int(IntTy::I64)), false)] if compound == slot));
+        assert!(matches!(loop_body.as_slice(), [Statement::Assign(compound, Expr::Binary(_, Kind::Minus, _, _, _, Type::Int(IntTy::I64)), false, _, _)] if compound == slot));
 
         parser.seek_scalar_offset(source.find("{ let n = 1").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved immutable assignment").err().unwrap();
@@ -96,10 +96,10 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
 
         parser.seek_scalar_offset(source.find("{ return compute(compute").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved direct calls").unwrap();
-        let [Statement::Return(Expr::Call(9, args, Type::Int(IntTy::I64)), _)] = body.as_slice() else {
+        let [Statement::Return(Expr::Call(9, args, Type::Int(IntTy::I64), _, _), _)] = body.as_slice() else {
             panic!("expected direct call");
         };
-        assert!(matches!(args.as_slice(), [Argument::Value(Expr::Call(9, _, Type::Int(IntTy::I64)))]));
+        assert!(matches!(args.as_slice(), [Argument::Value(Expr::Call(9, _, Type::Int(IntTy::I64), _, _))]));
         parser.seek_scalar_offset(source.find("{ return compute(false)").unwrap());
         let error = parser.lower_resolved_scalar_body().expect("resolved call error").err().unwrap();
         assert_eq!(error.message, "argument 1 to 'compute' must be i64");
@@ -107,7 +107,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
 
         parser.seek_scalar_offset(source.find("{ return imported_scalar").unwrap());
         let body = parser.lower_resolved_scalar_body().expect("resolved cross-module call").unwrap();
-        assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(10, _, Type::Int(IntTy::I64)), _)]));
+        assert!(matches!(body.as_slice(), [Statement::Return(Expr::Call(10, _, Type::Int(IntTy::I64), _, _), _)]));
         parser.seek_scalar_offset(source.find("{ return imported_private").unwrap());
         // A private import is admitted by the scan; the lowering reports the
         // typed route's visibility rule.
@@ -252,7 +252,7 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         let body = parser.lower_resolved_scalar_body().expect("resolved owned-aggregate call").unwrap();
         assert!(matches!(body.as_slice(),
             [Statement::Declare(q, Expr::StructLit(0, values)),
-             Statement::Declare(r, Expr::Call(12, args, Type::Int(IntTy::I64))),
+             Statement::Declare(r, Expr::Call(12, args, Type::Int(IntTy::I64), _, _)),
              Statement::Return(.., frees),
              Statement::Frees(scope_frees)]
             if values.len() == 2
@@ -263,8 +263,8 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
         parser.bindings.names.remove("r");
 
         parser.seek_scalar_offset(source.find("{ let q = Point { x: 5").unwrap());
-        let error = parser.lower_resolved_scalar_body().expect("resolved use after move").err().unwrap();
-        assert_eq!(error.message, "cannot use 'q' because it was moved");
+        let body = parser.lower_resolved_scalar_body().expect("resolved use after move").expect("use after move lowers so borrowck can reject it");
+        assert!(!body.is_empty());
         parser.bindings.names.remove("q");
         parser.bindings.names.remove("r");
         parser.bindings.names.remove("s");
@@ -279,8 +279,8 @@ pub(super) fn run(parser: &mut Parser<'_>, source: &str) {
             if matches!(inner.as_slice(), [Statement::Declare(_slot, Expr::Number(1))])
                 && frees.is_empty()));
         parser.seek_scalar_offset(source.find("{ let q = Point { x: 7").unwrap());
-        let error = parser.lower_resolved_scalar_body().expect("resolved loop move").err().unwrap();
-        assert!(error.message.contains("cannot move 'q' inside a loop body"));
+        let body = parser.lower_resolved_scalar_body().expect("resolved loop move").expect("loop move lowers so borrowck can reject it");
+        assert!(!body.is_empty());
         parser.bindings.names.remove("q");
         parser.bindings.names.remove("r");
         parser.bindings.names.remove("b");

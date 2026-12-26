@@ -152,19 +152,31 @@ impl<'a> Parser<'a> {
                     self.bindings.next_var += 1;
                     Statement::Declare(slot, expr)
                 } else {
-                    return Err(self.fail(
+                    self.tables.ctx.defer_stmt_error(self.error_at(
+                        statement.range.start,
                         "a statement that only calls a function must end with '?' to propagate its result",
                     ));
+                    let slot = self.bindings.next_var;
+                    self.bindings.next_var += 1;
+                    Statement::Declare(slot, expr)
                 }
             }
             StatementKind::Expr { .. } => {
                 // Not `exit` and not a bare call the earlier arm took (a bare
                 // method call, say): the typed route's statement rule.
                 let Some(status) = exit_status_operand(statement) else {
-                    return Err(self.error_at(
+                    let StatementKind::Expr { value, .. } = &statement.kind else {
+                        unreachable!("expression statement")
+                    };
+                    self.seek_scalar_offset(value.range.start);
+                    let (expr, _) = self.lower_scalar_body_expression(value, slots)?;
+                    self.tables.ctx.defer_stmt_error(self.error_at(
                         statement.range.start,
                         "a statement that only calls a function must end with '?' to propagate its result",
                     ));
+                    let slot = self.bindings.next_var;
+                    self.bindings.next_var += 1;
+                    return Ok(Statement::Declare(slot, expr));
                 };
                 let (code, ty) = self.lower_scalar_body_expression(status, slots)?;
                 self.seek_scalar_offset(status.range.end);

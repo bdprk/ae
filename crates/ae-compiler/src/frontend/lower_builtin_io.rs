@@ -139,7 +139,7 @@ impl<'a> Parser<'a> {
                             ));
                         }
                     };
-                    if self.legacy_borrow.moved.contains(&vector) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&vector) {
                         return Err(self.binding_label(
                             self.fail("cannot use a moved vector in run_command")
                                 .with_code("E0102"),
@@ -201,7 +201,7 @@ impl<'a> Parser<'a> {
                             return Err(self.fail("join expects a bare vec[string] variable or a &vec[string] parameter"));
                         }
                     };
-                    if self.legacy_borrow.moved.contains(&vid) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&vid) {
                         return Err(self.binding_label(
                             self.fail("cannot use a moved vector in join")
                                 .with_code("E0102"),
@@ -241,7 +241,7 @@ impl<'a> Parser<'a> {
                             return Err(self.fail("slice_view expects a string variable or a string field of a struct variable (views borrow their base)"));
                         }
                     };
-                    if self.legacy_borrow.moved.contains(&vid) {
+                    if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&vid) {
                         return Err(self.binding_label(
                             self.fail("cannot use a moved string in slice_view")
                                 .with_code("E0102"),

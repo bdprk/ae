@@ -12,7 +12,9 @@ mod stmt;
 use ae_layout::TargetSpec;
 use ae_mir::{Body, validate};
 
-pub(crate) use self::body::{build_fn_name_map, emit_fn_body, emit_fn_decl, emit_main_wrapper};
+pub(crate) use self::body::{
+    build_fn_name_map, emit_extern_decls, emit_fn_body, emit_fn_decl, emit_main_wrapper,
+};
 
 use crate::CodegenError;
 use crate::runtime::emit_preamble;
@@ -61,6 +63,7 @@ pub fn emit_module_c(bodies: &[Body], config: &EmitConfig) -> Result<String, Cod
     // map is built first; forward declarations for the bodies still follow
     // the typedefs.
     types.emit_typedefs(&mut program, &def_map)?;
+    emit_extern_decls(&mut program, bodies, &types, &def_map);
 
     for (body, c_name) in bodies.iter().zip(fn_names.iter()) {
         emit_fn_decl(&mut program, body, c_name, &types);

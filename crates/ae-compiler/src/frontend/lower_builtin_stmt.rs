@@ -117,7 +117,7 @@ impl<'a> Parser<'a> {
             }
             _ => return Err(self.error_at(arguments[0].range.start, "a vector builtin needs a named vector binding or field")),
         };
-        if self.legacy_borrow.moved.contains(&slot) {
+        if self.parser_owns_borrows() && self.legacy_borrow.moved.contains(&slot) {
             return Err(moved_value_hint(self.binding_label(
                 self.fail(&format!("cannot use '{target_name}' because it was moved")).with_code("E0102"), slot)));
         }
@@ -126,7 +126,7 @@ impl<'a> Parser<'a> {
             return Err(self.fail(&format!("{builtin} expects a vec, found {}", ty.name(self.tables.ctx))));
         };
         let elem_ty = self.tables.ctx.vector_elem(vec_id);
-        if self.is_borrowed(slot) {
+        if self.parser_owns_borrows() && self.is_borrowed(slot) {
             self.seek_scalar_offset(arguments[0].range.end);
             return Err(self.fail(&format!("cannot modify '{target_name}' while it is borrowed")));
         }
@@ -287,7 +287,7 @@ impl<'a> Parser<'a> {
             self.seek_scalar_offset(call.range.end);
             self.take(Kind::Semi)?;
             if let Some((path, base_ty)) = field_target.clone() {
-                let view = value_ty == Type::StrView || super::codegen::string_expr_is_view(&lowered);
+                let view = value_ty == Type::StrView || super::expr_type::string_expr_is_view(&lowered);
                 return Ok(Statement::VecPushField(slot, path, base_ty, lowered, elem_ty, view, line, column));
             }
             return Ok(match elem_ty {

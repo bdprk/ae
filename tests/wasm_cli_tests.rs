@@ -185,9 +185,8 @@ fn ae_build_rejects_unknown_and_conflicting_targets_with_exit_2() {
         assert_eq!(legacy_conflict.status.code(), Some(2));
         let legacy_err = String::from_utf8_lossy(&legacy_conflict.stderr);
         assert!(
-            legacy_err.contains(&format!("--target={target_flag}"))
-                && legacy_err.contains("--legacy"),
-            "expected --legacy conflict error for {target_flag}, got: {legacy_err}"
+            legacy_err.contains("legacy backend has been removed"),
+            "expected --legacy rejection for {target_flag}, got: {legacy_err}"
         );
 
         let shared_conflict = Command::new(env!("CARGO_BIN_EXE_ae"))

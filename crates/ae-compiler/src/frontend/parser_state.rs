@@ -21,6 +21,7 @@ pub(super) struct TokenCursor<'a> {
 #[derive(Default)]
 pub(super) struct BindingScope {
     pub(super) names: HashMap<String, (usize, bool, Type)>,
+    pub(super) slot_names: HashMap<usize, String>,
     pub(super) binding_ranges: HashMap<usize, Range<usize>>,
     pub(super) capture_origins: HashMap<usize, usize>,
     pub(super) resolved_expressions: Rc<OnceCell<ResolvedExpressions>>,

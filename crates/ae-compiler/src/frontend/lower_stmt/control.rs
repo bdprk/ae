@@ -114,6 +114,9 @@ impl<'a> Parser<'a> {
                     returns: ret_sig,
                     body: vec![Statement::Return(call_expr, Vec::new())],
                     is_main: false,
+                    slot_names: HashMap::new(),
+                    binding_ranges: HashMap::new(),
+                    source_file: self.cursor.file.clone(),
                 });
                 self.seek_scalar_offset(statement.range.end);
                 return Ok(Statement::Return(
