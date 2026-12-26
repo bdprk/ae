@@ -1,0 +1,70 @@
+// covers: R:generics.containers
+// `Map[K, Option[string]]` stores owned enums. A read clones the payload so
+// the outer map and the caller never share the string.
+struct Holder {
+    label: Option[string],
+}
+
+fn main() {
+    let hi = "hi" + "";
+    var m: Map[string, Option[string]] = map_new();
+    m["a"] = Option[string]::Some(hi);
+    m["b"] = Option[string]::None;
+    print(len(m));
+    match map_get(m, "a") {
+        Result::Ok(v) => {
+            match v {
+                Option::Some(s) => { print(s); }
+                Option::None => { print("none"); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "b") {
+        Result::Ok(v) => {
+            match v {
+                Option::Some(s) => { print(s); }
+                Option::None => { print("none"); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print("got"); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "a") {
+        Result::Ok(v) => {
+            match v {
+                Option::Some(s) => { print(s); }
+                Option::None => { print("none"); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+
+    let n = "n" + "";
+    var opts: Map[i64, Option[string]] = map_new();
+    opts[1] = Option[string]::Some(n);
+    match map_get(opts, 1) {
+        Result::Ok(v) => {
+            match v {
+                Option::Some(s) => { print(s); }
+                Option::None => { print("none"); }
+            }
+        }
+        Result::Err(e) => { print(e); }
+    }
+
+    let held = "held" + "";
+    var bags: Map[string, Holder] = map_new();
+    bags["h"] = Holder { label: Option[string]::Some(held) };
+    match map_get(bags, "h") {
+        Result::Ok(h) => { print("got"); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(bags, "h") {
+        Result::Ok(h) => { print("again"); }
+        Result::Err(e) => { print(e); }
+    }
+}

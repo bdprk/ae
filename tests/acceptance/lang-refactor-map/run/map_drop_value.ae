@@ -1,0 +1,45 @@
+// covers: R:generics.containers
+// `Map[K, Guard]` stores structs with user `Drop`. A read clones the value
+// so the table and the caller each run `Drop` once.
+struct Guard {
+    n: i64,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        print(self.n);
+    }
+}
+
+struct Tagged {
+    name: string,
+    n: i64,
+}
+
+impl Drop for Tagged {
+    fn drop(&mut self) {
+        print(self.n);
+    }
+}
+
+fn main() {
+    var m: Map[string, Guard] = map_new();
+    m["a"] = Guard { n: 7 };
+    print(len(m));
+    match map_get(m, "a") {
+        Result::Ok(g) => { print(g.n); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(g) => { print(g.n); }
+        Result::Err(e) => { print(e); }
+    }
+
+    let name = "t" + "";
+    var tags: Map[string, Tagged] = map_new();
+    tags["k"] = Tagged { name: name, n: 3 };
+    match map_get(tags, "k") {
+        Result::Ok(t) => { print(t.n); }
+        Result::Err(e) => { print(e); }
+    }
+}

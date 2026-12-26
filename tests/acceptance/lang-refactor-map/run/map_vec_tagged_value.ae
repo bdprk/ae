@@ -1,0 +1,32 @@
+// covers: R:generics.containers
+// `Map[K, Vec[Tagged]]` clones each struct's string field on read, so the
+// table and the caller each own independent bytes.
+struct Tagged {
+    name: string,
+    n: i64,
+}
+
+fn main() {
+    var m: Map[string, Vec[Tagged]] = map_new();
+    var items: Vec[Tagged] = vec[Tagged { name: "hi", n: 3 }, Tagged { name: "yo", n: 4 }];
+    m["k"] = items;
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(v) => {
+            print(len(v));
+            print(v[0].name);
+            print(v[1].n);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "k") {
+        Result::Ok(v) => { print(v[0].name); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(v) => { print(len(v)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0][1].name);
+}

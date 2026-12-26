@@ -1,0 +1,27 @@
+// covers: R:generics.containers
+// `map_values` on a generic map returns copies of the stored payloads in
+// key order, matching `keys()`.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    var vecs: Map[string, Vec[i64]] = map_new();
+    var a: Vec[i64] = vec[1, 2];
+    var b: Vec[i64] = vec[3];
+    vecs["b"] = b;
+    vecs["a"] = a;
+    let vs = map_values(vecs);
+    print(len(vs));
+    print(len(vs[0]));
+    print(vs[0][0]);
+    print(vs[1][0]);
+
+    var pts: Map[i64, Point] = map_new();
+    pts[2] = Point { x: 8, y: 9 };
+    pts[1] = Point { x: 4, y: 5 };
+    let ps = map_values(pts);
+    print(ps[0].x);
+    print(ps[1].y);
+}

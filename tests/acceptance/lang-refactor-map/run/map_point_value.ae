@@ -1,0 +1,33 @@
+// covers: R:generics.containers
+// `Map[string, Point]` stores a move-typed struct through the generic map
+// header. A read copies the struct out; a missing key is still an error.
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+fn main() {
+    var m: Map[string, Point] = map_new();
+    m["a"] = Point { x: 1, y: 2 };
+    print(len(m));
+    print(map_has(m, "a"));
+    match map_get(m, "a") {
+        Result::Ok(p) => {
+            print(p.x);
+            print(p.y);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    m["a"] = Point { x: 4, y: 5 };
+    match map_get(m, "a") {
+        Result::Ok(p) => { print(p.x); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(p) => { print(p.x); }
+        Result::Err(e) => { print(e); }
+    }
+    let ks = keys(m);
+    print(len(ks));
+    print(ks[0]);
+}
