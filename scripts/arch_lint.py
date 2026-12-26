@@ -7,7 +7,11 @@ Enforces the standing laws in `docs/architecture/constitution.md`:
 2. Structural Budgets: enforces the 600-line ceiling on hand-written `.rs`
    files and a zero-growth ratchet on existing monoliths.
 3. Explicit State Law: forbids `thread_local!` and `static mut` outside an
-   explicit zero-growth allowlist.
+   explicit zero-growth allowlist, and ratchets thread-stack allocations so
+   deep-recursion fallbacks can never grow further.
+4. Compiler Purity & Edition Isolation: caps `IntrinsicId`/`OrthoTyKind`/
+   `ThirExprKind` variant counts and forbids `Edition` references outside
+   the syntax/hir boundary (`#[cfg(test)]` fixtures excepted).
 
 Uses Python 3 standard library only (compatible with Python 3.8+).
 """
@@ -15,6 +19,7 @@ Uses Python 3 standard library only (compatible with Python 3.8+).
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import pathlib
 import re
@@ -70,6 +75,27 @@ LINE_BUDGET_RATCHET: Dict[str, int] = {}
 # Zero-ratchet `mod.rs` thinness (`MAX_MOD_RS_LINES = 150`): all `mod.rs` files
 # are at or below 150 lines.
 MOD_RS_RATCHET: Dict[str, int] = {}
+
+# Edition isolation (constitution §1/§6.1): crates whose non-test code may
+# not reference the `Edition` enum at all. Edition handling is closed inside
+# `ae-syntax`/`ae-hir`; `#[cfg(test)]` fixtures may construct one.
+EDITION_ISOLATION_PREFIXES = (
+    "crates/ae-mir/",
+    "crates/ae-codegen-c/",
+    "crates/ae-codegen-wasm/",
+    "crates/ae-typeck/",
+)
+
+# Thread-stack zero-growth ratchet (constitution §3): any `stack_size(...)`
+# above `MAX_THREAD_STACK_BYTES` must be ratcheted at its current size. The
+# two entries are the known deep-recursion fallbacks slated for removal in
+# Phase 3, when an explicit HIR depth limit replaces the enlarged worker
+# stack; no new or grown stack allocation may slip in meanwhile.
+MAX_THREAD_STACK_BYTES = 1 * 1024 * 1024
+STACK_BUDGET_RATCHET: Dict[str, int] = {
+    "src/main.rs": 256 * 1024 * 1024,
+    "crates/ae-compiler/src/frontend/driver.rs": 16 * 1024 * 1024,
+}
 
 # Explicit zero-growth allowlist for forbidden global-state patterns.
 # Maps (posix_rel_path, pattern_name) -> max_occurrences.
@@ -246,6 +272,122 @@ def strip_rust_comments(text: str) -> str:
         i += 1
 
     return "".join(out)
+
+
+_CFG_TEST_ATTR = re.compile(r"#\[cfg\(\s*test\s*\)\]")
+_STR_OR_CHAR = re.compile(r"\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])'")
+_CONST_SIZE_DEF = re.compile(
+    r"\bconst\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(?:usize|u64|u32)\s*=\s*([^;]+);"
+)
+
+
+def strip_cfg_test_modules(text: str) -> str:
+    """Blank out `#[cfg(test)]`-gated items (test fixtures) in place.
+
+    Test-only code may construct `Edition` values without tripping the
+    production Edition-isolation gate; anything outside a `#[cfg(test)]`
+    item is preserved verbatim (newlines kept so line numbers survive).
+    """
+    out: List[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        m = _CFG_TEST_ATTR.match(text, i)
+        if m is None:
+            out.append(text[i])
+            i += 1
+            continue
+        j = m.end()
+        while j < n and text[j] in " \t\r\n":
+            j += 1
+        brace = text.find("{", j)
+        if brace == -1:
+            out.append(text[i])
+            i += 1
+            continue
+        end = _match_brace(text, brace)
+        for k in range(i, end):
+            out.append("\n" if text[k] == "\n" else " ")
+        i = end
+    return "".join(out)
+
+
+def _match_brace(text: str, start: int) -> int:
+    """Return the index just past the `{...}` block whose `{` is at `start`."""
+    depth = 0
+    i = start
+    n = len(text)
+    while i < n:
+        m = _STR_OR_CHAR.match(text, i)
+        if m is not None:
+            i = m.end()
+            continue
+        ch = text[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
+
+def _balanced_paren_arg(text: str, open_idx: int) -> str:
+    """Return the argument text of the call whose `(` is at `open_idx`."""
+    depth = 0
+    i = open_idx
+    n = len(text)
+    while i < n:
+        m = _STR_OR_CHAR.match(text, i)
+        if m is not None:
+            i = m.end()
+            continue
+        ch = text[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return text[open_idx + 1 : i]
+        i += 1
+    return ""
+
+
+def _eval_size_expr(expr: str, consts: Dict[str, str], _depth: int = 0) -> int:
+    """Evaluate a pure integer arithmetic expression (digits, + - * / parens).
+
+    Names resolve to same-file `const NAME: usize = ...` definitions.
+    Raises ValueError when the expression is not a closed integer formula.
+    """
+    if _depth > 8:
+        raise ValueError("const reference cycle in stack size expression")
+    tree = ast.parse(expr.strip(), mode="eval")
+
+    def walk(node: ast.AST) -> int:
+        if isinstance(node, ast.Expression):
+            return walk(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int):
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)
+        ):
+            left = walk(node.left)
+            right = walk(node.right)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            return left // right
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+            return -walk(node.operand)
+        if isinstance(node, ast.Name) and node.id in consts:
+            return _eval_size_expr(consts[node.id], consts, _depth + 1)
+        raise ValueError(f"unsupported expression element: {ast.dump(node)}")
+
+    return walk(tree)
 
 
 def check_file_budgets(
@@ -425,18 +567,81 @@ def check_compiler_purity(
     edition_leaks: List[str] = []
     for path in rs_files:
         rel = path.relative_to(root).as_posix()
-        if not rel.startswith(("crates/ae-mir/", "crates/ae-codegen-c/", "crates/ae-codegen-wasm/")):
+        if not rel.startswith(EDITION_ISOLATION_PREFIXES):
             continue
         stripped = strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
-        if re.search(r"\bEdition::", stripped):
+        stripped = strip_cfg_test_modules(stripped)
+        if re.search(r"\bEdition\b", stripped):
             edition_leaks.append(rel)
-            violations.append(f"EDITION: {rel} references Edition:: outside syntax/hir boundary")
+            violations.append(
+                f"EDITION: {rel} references Edition outside the syntax/hir boundary"
+            )
 
     return {
         "intrinsic_variants": intrinsics,
         "ortho_ty_variants": ortho_tys,
+        "thir_expr_variants": thir_exprs,
         "edition_leaks": len(edition_leaks),
     }, violations
+
+
+def check_stack_sizes(
+    root: pathlib.Path, rs_files: List[pathlib.Path]
+) -> Tuple[Dict[str, object], List[str]]:
+    """Enforce the thread-stack zero-growth ratchet (constitution §3)."""
+    violations: List[str] = []
+    seen: Set[str] = set()
+    calls = 0
+
+    for path in rs_files:
+        rel = path.relative_to(root).as_posix()
+        stripped = strip_rust_comments(path.read_text(encoding="utf-8", errors="replace"))
+        consts = {m.group(1): m.group(2) for m in _CONST_SIZE_DEF.finditer(stripped)}
+        for m in re.finditer(r"\bstack_size\s*\(", stripped):
+            calls += 1
+            arg = _balanced_paren_arg(stripped, m.end() - 1)
+            try:
+                value = _eval_size_expr(arg, consts)
+            except (ValueError, SyntaxError, RecursionError):
+                violations.append(
+                    f"STACK: {rel} has an unresolvable stack_size argument; "
+                    f"use a literal or a same-file const expression"
+                )
+                continue
+            seen.add(rel)
+            ceiling = STACK_BUDGET_RATCHET.get(rel)
+            if value > MAX_THREAD_STACK_BYTES:
+                if ceiling is None:
+                    violations.append(
+                        f"STACK: {rel} requests {value} bytes "
+                        f"(> {MAX_THREAD_STACK_BYTES}); reduce it or add a "
+                        f"STACK_BUDGET_RATCHET entry"
+                    )
+                elif value > ceiling:
+                    violations.append(
+                        f"STACK: {rel} grew stack_size to {value} bytes "
+                        f"(ratchet ceiling {ceiling})"
+                    )
+            elif ceiling is not None:
+                violations.append(
+                    f"RATCHET: {rel} stack_size is now {value} bytes "
+                    f"(<= {MAX_THREAD_STACK_BYTES}); "
+                    f"remove it from STACK_BUDGET_RATCHET in scripts/arch_lint.py"
+                )
+
+    for rel in sorted(STACK_BUDGET_RATCHET):
+        if rel not in seen:
+            violations.append(
+                f"RATCHET: {rel} no longer has a stack_size call; "
+                f"remove it from STACK_BUDGET_RATCHET in scripts/arch_lint.py"
+            )
+
+    report = {
+        "stack_calls": calls,
+        "ratcheted": len(STACK_BUDGET_RATCHET),
+        "max_unratcheted_bytes": MAX_THREAD_STACK_BYTES,
+    }
+    return report, violations
 
 
 def run_lint(root: pathlib.Path) -> Dict[str, object]:
@@ -448,6 +653,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
     main_rs_report, main_rs_violations = check_main_rs_thinness(root)
     state_report, state_violations = check_forbidden_patterns(root, rs_files)
     purity_report, purity_violations = check_compiler_purity(root, rs_files)
+    stack_report, stack_violations = check_stack_sizes(root, rs_files)
 
     violations = (
         dag_violations
@@ -456,6 +662,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
         + main_rs_violations
         + state_violations
         + purity_violations
+        + stack_violations
     )
     return {
         "ok": len(violations) == 0,
@@ -468,6 +675,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
             "ratcheted_mod_rs": mod_rs_report["ratcheted_mod_rs"],
             "main_rs_lines": main_rs_report["lines"],
             "forbidden_pattern_hits": sum(state_report["occurrences"].values()),
+            "thread_stack_calls": stack_report["stack_calls"],
             "violation_count": len(violations),
         },
         "dag": dag_report,
@@ -476,6 +684,7 @@ def run_lint(root: pathlib.Path) -> Dict[str, object]:
         "main_rs_thinness": main_rs_report,
         "forbidden_patterns": state_report,
         "compiler_purity": purity_report,
+        "thread_stacks": stack_report,
         "violations": violations,
     }
 
@@ -511,6 +720,19 @@ def print_human_report(report: Dict[str, object]) -> None:
         f"  State:    {s['forbidden_pattern_hits']} thread_local!/static mut hits "
         f"(allowlist: {report['forbidden_patterns']['allowlist_entries']})"
     )
+    purity = report["compiler_purity"]
+    stacks = report["thread_stacks"]
+    print(
+        f"  Purity:   IntrinsicId {purity['intrinsic_variants']}/25, "
+        f"OrthoTyKind {purity['ortho_ty_variants']}/18, "
+        f"ThirExprKind {purity['thir_expr_variants']}/25, "
+        f"Edition leaks {purity['edition_leaks']}"
+    )
+    print(
+        f"  Stacks:   {stacks['stack_calls']} stack_size call(s), "
+        f"{stacks['ratcheted']} ratcheted "
+        f"(ceiling {stacks['max_unratcheted_bytes']} bytes without ratchet)"
+    )
     if report["violations"]:
         print("Violations:")
         for v in report["violations"]:
@@ -519,7 +741,10 @@ def print_human_report(report: Dict[str, object]) -> None:
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Enforce ae compiler architectural laws (DAG, file budgets, explicit state)."
+        description=(
+            "Enforce ae compiler architectural laws "
+            "(DAG, budgets, state, purity, edition isolation, stack ratchet)."
+        )
     )
     parser.add_argument(
         "--check",

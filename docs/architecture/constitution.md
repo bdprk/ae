@@ -105,9 +105,15 @@ All compiler, package, and query state flows through explicit values.
 1. **No hidden global mutable state:** `thread_local!`, `static mut`, and
    process-wide mutable registries are forbidden in `crates/` and `src/`.
    `scripts/arch_lint.py` enforces a zero-growth allowlist (currently empty).
-2. **Explicit contexts:** Pass state via owned or borrowed context structs
+2. **No stack-size escalation:** thread stacks above 1 MB must be ratcheted
+   at their current size. The deep-recursion fallbacks in `src/main.rs`
+   (256 MB) and `frontend/driver.rs` (16 MB) are frozen and slated for
+   removal in Phase 3, when an explicit HIR depth limit replaces them.
+   `scripts/arch_lint.py` rejects any new or grown `stack_size(...)`
+   allocation and flags stale ratchet entries.
+3. **Explicit contexts:** Pass state via owned or borrowed context structs
    (`CompileContext`, `PackageEntry`, `PathGraph`).
-3. **God-struct decomposition (`Parser` state structs):**
+4. **God-struct decomposition (`Parser` state structs):**
    `Parser<'a>` in `crates/ae-compiler/src/frontend/mod.rs` is decomposed
    along ownership boundaries into 6 focused domain state structs defined in
    `crates/ae-compiler/src/frontend/parser_state.rs`:

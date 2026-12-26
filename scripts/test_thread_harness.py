@@ -1,12 +1,13 @@
 """Compile-and-run test for the ADR-0214 thread + allocator stress harness.
 
-The harness (scripts/thread_harness.c) includes the runtime prefix directly,
-spawns eight OS threads through `ae_thread_spawn`, drives every allocation
-through the checked entry points under concurrency, and asserts the cumulative
-budget counter lands on the exact deterministic total. A skipped compiler
-(entry point missing) fails loudly rather than passing vacuously: the harness
-is the evidence for the atomic-accounting decision and must run where gcc
-exists. Skips only when no C compiler is installed at all.
+The harness (scripts/thread_harness.c) includes the modular runtime C
+fragments directly, spawns eight OS threads through `ae_thread_spawn_ctx`,
+drives every allocation through `ae_alloc_try` under concurrency, and asserts
+the cumulative accounting counter lands on the exact deterministic total.
+A skipped compiler (entry point missing) fails loudly rather than passing
+vacuously: the harness is the evidence for the atomic-accounting decision
+and must run where gcc exists. Skips only when no C compiler is installed
+at all.
 """
 import shutil
 import subprocess
@@ -42,7 +43,8 @@ class ThreadHarnessTest(unittest.TestCase):
                              f"run failed ({run_result.returncode}):\n"
                              f"{run_result.stdout.decode(errors='replace')}\n"
                              f"{run_result.stderr.decode(errors='replace')}")
-            self.assertTrue(run_result.stdout.decode().startswith("OK threads=8 cycles=4000"),
+            self.assertTrue(run_result.stdout.decode().startswith(
+                                "thread harness: 8 threads x 64 rounds,"),
                             run_result.stdout.decode(errors="replace"))
 
 
