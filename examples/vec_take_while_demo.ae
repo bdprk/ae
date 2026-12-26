@@ -1,4 +1,4 @@
-use "../std/std/vec_take_while.ae";
+use "../std/std/vec.ae";
 
 fn is_positive(x: i64) -> bool {
     return x > 0;

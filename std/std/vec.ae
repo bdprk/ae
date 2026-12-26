@@ -1,0 +1,1453 @@
+// std/std/vec.ae
+// Vec helpers consolidated from the vec_* micro-files (plan 5.1).
+
+use "./str.ae";
+use "./sort_i64.ae";
+
+// Pure predicate checks over `vec` of `i64` (`vec_all_pos_i64`, `vec_any_zero_i64`).
+
+/// Return `true` if every element in `xs` is strictly positive (`> 0`).
+#[stable]
+pub fn vec_all_pos_i64(xs: &vec) -> bool {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] <= 0 { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Return `true` if any element in `xs` equals `0`.
+#[stable]
+pub fn vec_any_zero_i64(xs: &vec) -> bool {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == 0 { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+// Pure argmax and argmin index lookup helpers over `vec` of `i64`.
+
+/// Return the 0-based index of the first maximum element in `xs`, or `-1` if empty.
+#[stable]
+pub fn vec_argmax_i64(xs: &vec) -> i64 {
+    let n = len(xs);
+    if n == 0 { return -1; }
+    var best_idx: i64 = 0;
+    var best_val = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] > best_val {
+            best_val = xs[i];
+            best_idx = i;
+        }
+        i = i + 1;
+    }
+    return best_idx;
+}
+
+/// Return the 0-based index of the first minimum element in `xs`, or `-1` if empty.
+#[stable]
+pub fn vec_argmin_i64(xs: &vec) -> i64 {
+    let n = len(xs);
+    if n == 0 { return -1; }
+    var best_idx: i64 = 0;
+    var best_val = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] < best_val {
+            best_val = xs[i];
+            best_idx = i;
+        }
+        i = i + 1;
+    }
+    return best_idx;
+}
+// Pure element-wise clamping helper (`vec_clamp_i64`) over `vec` of `i64`.
+
+/// Clamp every element of `xs` into `[lo, hi]`.
+#[stable]
+pub fn vec_clamp_i64(xs: &vec, lo: i64, hi: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        var v = xs[i];
+        if v < lo { v = lo; }
+        if v > hi { v = hi; }
+        push(out, v);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure consecutive-difference helper (`vec_deltas_i64`) over `vec` of `i64`.
+
+/// Return a vector of length `max(0, len(xs) - 1)` where `out[i] = xs[i+1] - xs[i]`.
+#[stable]
+pub fn vec_deltas_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 1;
+    while i < n {
+        push(out, xs[i] - xs[i - 1]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure integer dot-product helper (`vec_dot_i64`) over `vec` of `i64`.
+
+/// Compute the dot product of `a` and `b` up to `min(len(a), len(b))`.
+#[stable]
+pub fn vec_dot_i64(a: &vec, b: &vec) -> i64 {
+    var limit = len(a);
+    if len(b) < limit { limit = len(b); }
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < limit {
+        total = total + a[i] * b[i];
+        i = i + 1;
+    }
+    return total;
+}
+// Pure element insertion/removal over `vec` of `i64` returning new vectors.
+
+/// Copy of `xs` without the element at `index`; out-of-range keeps a full copy.
+#[stable]
+pub fn vec_remove_at_i64(xs: &vec, index: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if i != index {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with `value` inserted before `index` (clamped to `0..len`).
+#[stable]
+pub fn vec_insert_at_i64(xs: &vec, index: i64, value: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var at = index;
+    if at < 0 { at = 0; }
+    if at > n { at = n; }
+    var i: i64 = 0;
+    while i < n {
+        if i == at {
+            push(out, value);
+        }
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    if at == n {
+        push(out, value);
+    }
+    return out;
+}
+// Pure element-wise equality check over `vec` of `i64`.
+
+/// Return `true` if `a` and `b` have the same length and equal elements at every index.
+#[stable]
+pub fn vec_eq_i64(a: &vec, b: &vec) -> bool {
+    let na = len(a);
+    if na != len(b) { return false; }
+    var i: i64 = 0;
+    while i < na {
+        if a[i] != b[i] { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure threshold filtering helpers over `vec` of `i64` (`vec_filter_gt`, `vec_filter_lt`).
+
+/// Return a new vector containing elements of `xs` strictly greater than `threshold`.
+#[stable]
+pub fn vec_filter_gt(xs: &vec, threshold: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] > threshold { push(out, xs[i]); }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector containing elements of `xs` strictly less than `threshold`.
+#[stable]
+pub fn vec_filter_lt(xs: &vec, threshold: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] < threshold { push(out, xs[i]); }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure left fold over `vec` of `i64` (`vec_fold_i64`).
+
+/// Fold `xs` left to right starting from `initial`.
+#[stable]
+pub fn vec_fold_i64(xs: &vec, initial: i64, combine: fn (i64, i64) -> i64) -> i64 {
+    var acc = initial;
+    var i: i64 = 0;
+    while i < len(xs) {
+        acc = combine(acc, xs[i]);
+        i = i + 1;
+    }
+    return acc;
+}
+// Pure left fold over `vec` of `f64` (`vec_fold_f64`).
+
+/// Fold `xs` left to right starting from `initial`.
+#[stable]
+pub fn vec_fold_f64(xs: &Vec[f64], initial: f64, combine: fn (f64, f64) -> f64) -> f64 {
+    var acc = initial;
+    var i: i64 = 0;
+    while i < len(xs) {
+        acc = combine(acc, xs[i]);
+        i = i + 1;
+    }
+    return acc;
+}
+// Pure bucket histogram over `vec` of `i64` (`vec_histogram_i64`).
+
+/// Count values in `0..buckets`; out-of-range values are ignored.
+#[stable]
+pub fn vec_histogram_i64(xs: &vec, buckets: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < buckets {
+        push(out, 0);
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(xs) {
+        let value = xs[i];
+        if value >= 0 && value < buckets {
+            out[value] = out[value] + 1;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure numeric-vector joining (`vec_join_i64`, `vec_join_f64`).
+
+/// Join `xs` with `sep` using decimal i64 formatting.
+#[stable]
+pub fn vec_join_i64(xs: &Vec[i64], sep: &string) -> string {
+    var out = "";
+    var i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 {
+            out += to_string(sep);
+        }
+        out += to_string(xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Join `xs` with `sep` using the language's f64 formatting.
+#[stable]
+pub fn vec_join_f64(xs: &Vec[f64], sep: &string) -> string {
+    var out = "";
+    var i: i64 = 0;
+    while i < len(xs) {
+        if i > 0 {
+            out += to_string(sep);
+        }
+        out += to_string(xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure scaling, offset and threshold filters over `vec` of `f64`.
+
+/// Multiply every element by `factor`.
+#[stable]
+pub fn vec_scale_f64(xs: &Vec[f64], factor: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i] * factor);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Add `delta` to every element.
+#[stable]
+pub fn vec_offset_f64(xs: &Vec[f64], delta: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i] + delta);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Keep elements strictly greater than `threshold`.
+#[stable]
+pub fn vec_filter_gt_f64(xs: &Vec[f64], threshold: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] > threshold {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Keep elements strictly less than `threshold`.
+#[stable]
+pub fn vec_filter_lt_f64(xs: &Vec[f64], threshold: f64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] < threshold {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure element-wise linear transform helpers over `vec` of `i64`.
+
+/// Return a new vector with every element of `xs` multiplied by `factor`.
+#[stable]
+pub fn vec_scale_i64(xs: &vec, factor: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, xs[i] * factor);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector with `delta` added to every element of `xs`.
+#[stable]
+pub fn vec_offset_i64(xs: &vec, delta: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        push(out, xs[i] + delta);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure row/column sums over nested integer vectors (`matrix_row_sums`, `matrix_column_sums`).
+
+/// Sum of each row; ragged rows are allowed.
+#[stable]
+pub fn matrix_row_sums(rows: &Vec[Vec[i64]]) -> Vec[i64] {
+    var out: Vec[i64] = Vec[];
+    var r: i64 = 0;
+    while r < len(rows) {
+        var total: i64 = 0;
+        var c: i64 = 0;
+        while c < len(rows[r]) {
+            total = total + rows[r][c];
+            c = c + 1;
+        }
+        push(out, total);
+        r = r + 1;
+    }
+    return out;
+}
+
+/// Sum of each column; missing cells in ragged rows count as `0`.
+#[stable]
+pub fn matrix_column_sums(rows: &Vec[Vec[i64]]) -> Vec[i64] {
+    var columns: i64 = 0;
+    var r: i64 = 0;
+    while r < len(rows) {
+        if len(rows[r]) > columns {
+            columns = len(rows[r]);
+        }
+        r = r + 1;
+    }
+    var out: Vec[i64] = Vec[];
+    var c: i64 = 0;
+    while c < columns {
+        push(out, 0);
+        c = c + 1;
+    }
+    r = 0;
+    while r < len(rows) {
+        c = 0;
+        while c < len(rows[r]) {
+            out[c] = out[c] + rows[r][c];
+            c = c + 1;
+        }
+        r = r + 1;
+    }
+    return out;
+}
+
+/// Transpose a matrix; missing cells in ragged rows become `0`.
+#[stable]
+pub fn matrix_transpose(rows: &Vec[Vec[i64]]) -> Vec[Vec[i64]] {
+    var columns: i64 = 0;
+    var r: i64 = 0;
+    while r < len(rows) {
+        if len(rows[r]) > columns {
+            columns = len(rows[r]);
+        }
+        r = r + 1;
+    }
+    var out: Vec[Vec[i64]] = Vec[];
+    var c: i64 = 0;
+    while c < columns {
+        var row: Vec[i64] = Vec[];
+        r = 0;
+        while r < len(rows) {
+            if c < len(rows[r]) {
+                push(row, rows[r][c]);
+            } else {
+                push(row, 0);
+            }
+            r = r + 1;
+        }
+        push(out, row);
+        c = c + 1;
+    }
+    return out;
+}
+// Pure median over `vec` of `i64` (`vec_median_i64`).
+
+/// Median of `xs`, averaging the two middle values for an even length.
+/// `IntResult::Err("empty")` when the vector is empty.
+#[stable]
+pub fn vec_median_i64(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 {
+        return IntResult::Err("empty");
+    }
+    var sorted: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < n {
+        push(sorted, xs[i]);
+        i = i + 1;
+    }
+    sort(sorted);
+    if n % 2 == 1 {
+        return IntResult::Ok(sorted[n / 2]);
+    }
+    let lo = sorted[n / 2 - 1];
+    let hi = sorted[n / 2];
+    return IntResult::Ok(lo + (hi - lo) / 2);
+}
+// Pure search and frequency helpers over `vec` of `i64`.
+
+/// Return the 0-based index of the first occurrence of `target` in `xs`, or `-1`.
+#[stable]
+pub fn vec_index_of_i64(xs: &vec, target: i64) -> i64 {
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+/// Return `true` if `target` appears in `xs`.
+#[stable]
+pub fn vec_contains_i64(xs: &vec, target: i64) -> bool {
+    return vec_index_of_i64(xs, target) >= 0;
+}
+
+/// Count how many times `target` appears in `xs`.
+#[stable]
+pub fn vec_count_i64(xs: &vec, target: i64) -> i64 {
+    let n = len(xs);
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        if xs[i] == target { count = count + 1; }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Copy of `xs` with every occurrence of `target` removed.
+#[stable]
+pub fn vec_remove_value_i64(xs: &vec, target: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] != target {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy of `xs` with every `from` replaced by `to`.
+#[stable]
+pub fn vec_replace_value_i64(xs: &vec, from: i64, to: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == from {
+            push(out, to);
+        } else {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure cumulative prefix-sum helper (`vec_prefix_sum_i64`) over `vec` of `i64`.
+
+/// Return a vector of the same length as `xs` where `out[i] = xs[0] + ... + xs[i]`.
+#[stable]
+pub fn vec_prefix_sum_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var acc: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        acc = acc + xs[i];
+        push(out, acc);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure integer vector constructors (`vec_range_i64`, `vec_repeat_i64`).
+
+/// Construct `[start, start+1, ..., end-1]` (empty when `end <= start`).
+#[stable]
+pub fn vec_range_i64(start: i64, end: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i = start;
+    while i < end {
+        push(out, i);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Construct a vector containing `count` copies of `val` (empty when `count <= 0`).
+#[stable]
+pub fn vec_repeat_i64(val: i64, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < count {
+        push(out, val);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure length adjustment over `vec` of `i64` (`vec_resize_i64`).
+
+/// Copy `xs` with length `new_len`: truncate longer input, pad shorter input
+/// with `fill`. A non-positive `new_len` returns an empty vector.
+#[stable]
+pub fn vec_resize_i64(xs: &vec, new_len: i64, fill: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < new_len {
+        if i < len(xs) {
+            push(out, xs[i]);
+        } else {
+            push(out, fill);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure reverse and concatenation helpers over `vec` of `i64`.
+
+/// Return a new vector with elements of `xs` in reverse order.
+#[stable]
+pub fn vec_reverse_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i = len(xs) - 1;
+    while i >= 0 {
+        push(out, xs[i]);
+        i = i - 1;
+    }
+    return out;
+}
+
+/// Return a new vector concatenating `a` followed by `b`.
+#[stable]
+pub fn vec_concat_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let na = len(a);
+    var i: i64 = 0;
+    while i < na {
+        push(out, a[i]);
+        i = i + 1;
+    }
+    let nb = len(b);
+    var j: i64 = 0;
+    while j < nb {
+        push(out, b[j]);
+        j = j + 1;
+    }
+    return out;
+}
+// Pure cyclic rotations over `vec` of `i64`.
+
+/// Rotate `xs` left by `by` positions, returning a new vector. A negative
+/// `by` rotates right; an empty input returns an empty vector.
+#[stable]
+pub fn vec_rotate_left_i64(xs: &vec, by: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if n > 0 {
+        var shift = by % n;
+        if shift < 0 {
+            shift = shift + n;
+        }
+        var i: i64 = 0;
+        while i < n {
+            push(out, xs[(shift + i) % n]);
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+/// Rotate `xs` right by `by` positions, returning a new vector. A negative
+/// `by` rotates left; an empty input returns an empty vector.
+#[stable]
+pub fn vec_rotate_right_i64(xs: &vec, by: i64) -> vec {
+    let n = len(xs);
+    if n == 0 {
+        return Vec[];
+    }
+    var shift = by % n;
+    if shift < 0 {
+        shift = shift + n;
+    }
+    return vec_rotate_left_i64(xs, n - shift);
+}
+// Pure running extremes over `vec` of `i64` (`vec_running_max_i64`, `vec_running_min_i64`).
+
+/// Running maximum from the start through each position.
+#[stable]
+pub fn vec_running_max_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    if len(xs) == 0 {
+        return Vec[];
+    }
+    var best = xs[0];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] > best {
+            best = xs[i];
+        }
+        push(out, best);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Running minimum from the start through each position.
+#[stable]
+pub fn vec_running_min_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    if len(xs) == 0 {
+        return Vec[];
+    }
+    var best = xs[0];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] < best {
+            best = xs[i];
+        }
+        push(out, best);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure prefix sums and consecutive deltas over `vec` of `f64`.
+
+/// Prefix sums: element `i` is the sum of `xs[0..=i]`.
+#[stable]
+pub fn vec_prefix_sum_f64(xs: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var total = 0.0;
+    var i: i64 = 0;
+    while i < len(xs) {
+        total = total + xs[i];
+        push(out, total);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Consecutive differences `xs[i] - xs[i-1]` (the first element is omitted).
+#[stable]
+pub fn vec_deltas_f64(xs: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 1;
+    while i < len(xs) {
+        push(out, xs[i] - xs[i - 1]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure binary search over sorted `vec[string]` (`binary_search_str`, `lower_bound_str`, `upper_bound_str`).
+
+
+/// Index of `target` in sorted `xs`, or `-1` when absent.
+#[stable]
+pub fn binary_search_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs) - 1;
+    while lo <= hi {
+        let mid = lo + (hi - lo) / 2;
+        let cmp = str_cmp(xs[mid], target);
+        if cmp == 0 { return mid; }
+        if cmp < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    return -1;
+}
+
+/// First index where `target` could be inserted in sorted `xs`.
+#[stable]
+pub fn lower_bound_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if str_cmp(xs[mid], target) < 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/// Index just past the last occurrence of `target` in sorted `xs`.
+#[stable]
+pub fn upper_bound_str(xs: &vec[string], target: &string) -> i64 {
+    var lo: i64 = 0;
+    var hi: i64 = len(xs);
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if str_cmp(xs[mid], target) <= 0 {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+// Pure order-preserving set operations over `vec` of `i64`.
+
+fn vec_has_i64(xs: &vec, value: i64) -> bool {
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == value { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Values of `a` followed by values of `b` not already present.
+#[stable]
+pub fn vec_union_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(a) {
+        if !vec_has_i64(&out, a[i]) {
+            push(out, a[i]);
+        }
+        i = i + 1;
+    }
+    i = 0;
+    while i < len(b) {
+        if !vec_has_i64(&out, b[i]) {
+            push(out, b[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Values present in both `a` and `b`, in `a` order, without duplicates.
+#[stable]
+pub fn vec_intersect_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(a) {
+        if vec_has_i64(b, a[i]) && !vec_has_i64(&out, a[i]) {
+            push(out, a[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Values of `a` absent from `b`, in `a` order, without duplicates.
+#[stable]
+pub fn vec_difference_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(a) {
+        if !vec_has_i64(b, a[i]) && !vec_has_i64(&out, a[i]) {
+            push(out, a[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Whether every value of `a` also appears in `b`.
+#[stable]
+pub fn vec_is_subset_i64(a: &vec, b: &vec) -> bool {
+    var i: i64 = 0;
+    while i < len(a) {
+        if !vec_has_i64(b, a[i]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Whether `a` and `b` contain the same set of values (duplicates ignored).
+#[stable]
+pub fn vec_set_equal_i64(a: &vec, b: &vec) -> bool {
+    return vec_is_subset_i64(a, b) && vec_is_subset_i64(b, a);
+}
+// Pure prefix/suffix copies of `vec` of `f64` (`vec_take_f64`, `vec_skip_f64`).
+
+/// First `count` elements, or the whole vector when `count` exceeds its length.
+#[stable]
+pub fn vec_take_f64(xs: &Vec[f64], count: i64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var limit = count;
+    if limit > len(xs) {
+        limit = len(xs);
+    }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Elements after skipping the first `count`.
+#[stable]
+pub fn vec_skip_f64(xs: &Vec[f64], count: i64) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var start = count;
+    if start < 0 {
+        start = 0;
+    }
+    if start > len(xs) {
+        start = len(xs);
+    }
+    var i = start;
+    while i < len(xs) {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure `take` and `skip` slicing helpers over `vec` of `i64`.
+
+/// Return a new vector containing the first `count` elements of `xs`.
+#[stable]
+pub fn vec_take_i64(xs: &vec, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var limit = count;
+    let n = len(xs);
+    if limit > n { limit = n; }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector containing all elements of `xs` after skipping `count`.
+#[stable]
+pub fn vec_skip_i64(xs: &vec, count: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var start = count;
+    if start < 0 { start = 0; }
+    let n = len(xs);
+    var i = start;
+    while i < n {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure `take` and `skip` slicing helpers over `vec[string]`.
+
+/// Return a new `vec[string]` containing the first `count` elements of `xs`.
+#[stable]
+pub fn str_vec_take(xs: &vec[string], count: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var limit = count;
+    let n = len(xs);
+    if limit > n { limit = n; }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, to_string(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new `vec[string]` containing elements of `xs` after skipping `count`.
+#[stable]
+pub fn str_vec_skip(xs: &vec[string], count: i64) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var start = count;
+    if start < 0 { start = 0; }
+    let n = len(xs);
+    var i = start;
+    while i < n {
+        push(out, to_string(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+// Pure sorted-copy and ordering checks over `vec` of `f64`.
+
+/// Sorted copy of `xs` in non-decreasing order; the input is unchanged.
+#[stable]
+pub fn sort_f64_copy(xs: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    sort(out);
+    return out;
+}
+
+/// Return `true` if `xs` is sorted in non-decreasing order.
+#[stable]
+pub fn is_sorted_f64(xs: &Vec[f64]) -> bool {
+    var i: i64 = 1;
+    while i < len(xs) {
+        if xs[i - 1] > xs[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure sorted-copy and ordering checks over `vec[string]`.
+
+
+/// Sorted copy of `xs` in ascending order; the input is unchanged.
+#[stable]
+pub fn sort_str_copy(xs: &vec[string]) -> vec[string] {
+    var out: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, to_string(xs[i]));
+        i = i + 1;
+    }
+    sort(out);
+    return out;
+}
+
+/// Return `true` if `xs` is sorted in non-decreasing order.
+#[stable]
+pub fn is_sorted_str(xs: &vec[string]) -> bool {
+    var i: i64 = 1;
+    while i < len(xs) {
+        if str_less(xs[i], xs[i - 1]) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+// Pure descriptive statistics over `vec` of `i64` (`sum`, `min`, `max`, `mean`).
+
+/// Sum all elements in `xs` (returns `0` for an empty vector).
+#[stable]
+pub fn vec_sum(xs: &vec) -> i64 {
+    let n = len(xs);
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        total = total + xs[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+/// Minimum element in non-empty `xs` (`IntResult::Err("empty")` when empty).
+#[stable]
+pub fn vec_min(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 { return IntResult::Err("empty"); }
+    var best = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] < best { best = xs[i]; }
+        i = i + 1;
+    }
+    return IntResult::Ok(best);
+}
+
+/// Maximum element in non-empty `xs` (`IntResult::Err("empty")` when empty).
+#[stable]
+pub fn vec_max(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 { return IntResult::Err("empty"); }
+    var best = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] > best { best = xs[i]; }
+        i = i + 1;
+    }
+    return IntResult::Ok(best);
+}
+
+/// Integer floor mean of non-empty `xs` (`IntResult::Err("empty")` when empty).
+#[stable]
+pub fn vec_mean(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 { return IntResult::Err("empty"); }
+    return IntResult::Ok(vec_sum(xs) / n);
+}
+
+/// Most frequent value in non-empty `xs`; ties keep the earliest value.
+/// `IntResult::Err("empty")` when the vector is empty.
+#[stable]
+pub fn vec_mode_i64(xs: &vec) -> IntResult {
+    let n = len(xs);
+    if n == 0 { return IntResult::Err("empty"); }
+    var best = xs[0];
+    var best_count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        var count: i64 = 0;
+        var j: i64 = 0;
+        while j < n {
+            if xs[j] == xs[i] {
+                count = count + 1;
+            }
+            j = j + 1;
+        }
+        if count > best_count {
+            best_count = count;
+            best = xs[i];
+        }
+        i = i + 1;
+    }
+    return IntResult::Ok(best);
+}
+
+/// Difference between the maximum and minimum of `xs` (0 for an empty vector).
+#[stable]
+pub fn vec_spread_i64(xs: &vec) -> i64 {
+    let n = len(xs);
+    if n == 0 { return 0; }
+    var lo = xs[0];
+    var hi = xs[0];
+    var i: i64 = 1;
+    while i < n {
+        if xs[i] < lo { lo = xs[i]; }
+        if xs[i] > hi { hi = xs[i]; }
+        i = i + 1;
+    }
+    return hi - lo;
+}
+
+/// Sum of absolute values of `xs`.
+#[stable]
+pub fn vec_sum_abs_i64(xs: &vec) -> i64 {
+    var total: i64 = 0;
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] < 0 {
+            total = total - xs[i];
+        } else {
+            total = total + xs[i];
+        }
+        i = i + 1;
+    }
+    return total;
+}
+// Pure descriptive statistics over `vec` of `f64` (`vec_sum_f64`, `vec_min_f64`, `vec_max_f64`, `vec_mean_f64`).
+
+/// Sum of `xs` (0.0 for an empty vector).
+#[stable]
+pub fn vec_sum_f64(xs: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    var i: i64 = 0;
+    while i < len(xs) {
+        total = total + xs[i];
+        i = i + 1;
+    }
+    return total;
+}
+
+/// Minimum of non-empty `xs`; `FloatResult::Err("empty")` when empty.
+#[stable]
+pub fn vec_min_f64(xs: &Vec[f64]) -> FloatResult {
+    if len(xs) == 0 {
+        return FloatResult::Err("empty");
+    }
+    var best = xs[0];
+    var i: i64 = 1;
+    while i < len(xs) {
+        if xs[i] < best {
+            best = xs[i];
+        }
+        i = i + 1;
+    }
+    return FloatResult::Ok(best);
+}
+
+/// Maximum of non-empty `xs`; `FloatResult::Err("empty")` when empty.
+#[stable]
+pub fn vec_max_f64(xs: &Vec[f64]) -> FloatResult {
+    if len(xs) == 0 {
+        return FloatResult::Err("empty");
+    }
+    var best = xs[0];
+    var i: i64 = 1;
+    while i < len(xs) {
+        if xs[i] > best {
+            best = xs[i];
+        }
+        i = i + 1;
+    }
+    return FloatResult::Ok(best);
+}
+
+/// Arithmetic mean of non-empty `xs`; `FloatResult::Err("empty")` when empty.
+#[stable]
+pub fn vec_mean_f64(xs: &Vec[f64]) -> FloatResult {
+    if len(xs) == 0 {
+        return FloatResult::Err("empty");
+    }
+    return FloatResult::Ok(vec_sum_f64(xs) / to_f64(len(xs)));
+}
+
+/// Population variance of non-empty `xs`; `FloatResult::Err("empty")` when empty.
+#[stable]
+pub fn vec_variance_f64(xs: &Vec[f64]) -> FloatResult {
+    if len(xs) == 0 {
+        return FloatResult::Err("empty");
+    }
+    let mean = vec_sum_f64(xs) / to_f64(len(xs));
+    var total = 0.0;
+    var i: i64 = 0;
+    while i < len(xs) {
+        let diff = xs[i] - mean;
+        total = total + diff * diff;
+        i = i + 1;
+    }
+    return FloatResult::Ok(total / to_f64(len(xs)));
+}
+
+/// Population standard deviation of non-empty `xs`.
+#[stable]
+pub fn vec_stddev_f64(xs: &Vec[f64]) -> FloatResult {
+    match vec_variance_f64(xs) {
+        FloatResult::Ok(variance) => { return FloatResult::Ok(sqrt(variance)); }
+        FloatResult::Err(reason) => { return FloatResult::Err("" + reason); }
+    }
+}
+// Pure prefix/suffix predicates over `vec` of `i64` (`vec_take_while_i64`, `vec_drop_while_i64`).
+
+/// Copy the longest prefix whose elements satisfy `keep`.
+#[stable]
+pub fn vec_take_while_i64(xs: &vec, keep: fn (i64) -> bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !keep(xs[i]) {
+            break;
+        }
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Copy the elements from the first one that fails `keep` through the end.
+#[stable]
+pub fn vec_drop_while_i64(xs: &vec, keep: fn (i64) -> bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !keep(xs[i]) {
+            break;
+        }
+        i = i + 1;
+    }
+    while i < len(xs) {
+        push(out, xs[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure top/bottom-k selection over `vec` of `i64` (`vec_top_k_i64`).
+
+
+/// The `k` largest (`largest == true`) or smallest values, sorted in the
+/// requested direction. `k <= 0` returns an empty vector.
+#[stable]
+pub fn vec_top_k_i64(xs: &vec, k: i64, largest: bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    if k <= 0 {
+        return Vec[];
+    }
+    let sorted = sort_i64_copy(xs);
+    var count = k;
+    if count > len(sorted) {
+        count = len(sorted);
+    }
+    var i: i64 = 0;
+    while i < count {
+        if largest {
+            push(out, sorted[len(sorted) - 1 - i]);
+        } else {
+            push(out, sorted[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure element-wise vector transforms (`vec_map_i64`, `vec_filter_i64`).
+
+/// Apply `transform` to every element, preserving order.
+#[stable]
+pub fn vec_map_i64(xs: &vec, transform: fn (i64) -> i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        push(out, transform(xs[i]));
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Keep elements that satisfy `keep`, preserving order.
+#[stable]
+pub fn vec_filter_i64(xs: &vec, keep: fn (i64) -> bool) -> vec {
+    var out: Vec[i64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if keep(xs[i]) {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure order-preserving duplicate removal over `vec` of `f64`.
+
+fn f64_vec_contains(xs: &Vec[f64], value: f64) -> bool {
+    var i: i64 = 0;
+    while i < len(xs) {
+        if xs[i] == value {
+            return true;
+        }
+        i = i + 1;
+    }
+    return false;
+}
+
+/// Keep the first occurrence of each value, preserving input order.
+#[stable]
+pub fn vec_unique_f64(xs: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var i: i64 = 0;
+    while i < len(xs) {
+        if !f64_vec_contains(&out, xs[i]) {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure deduplication helpers over `vec` of `i64` (`vec_dedup_adjacent_i64`, `vec_unique_i64`).
+
+
+/// Return a new vector with consecutive duplicate elements collapsed.
+#[stable]
+pub fn vec_dedup_adjacent_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        if i == 0 || xs[i] != xs[i - 1] {
+            push(out, xs[i]);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Return a new vector preserving first-occurrence order with all duplicates removed.
+#[stable]
+pub fn vec_unique_i64(xs: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    var i: i64 = 0;
+    while i < n {
+        let v = xs[i];
+        if !vec_contains_i64(&out, v) {
+            push(out, v);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure fixed-width rolling-window aggregates over `vec` of `i64`.
+
+enum WindowExtreme { Max, Min }
+
+fn window_extreme(xs: &vec, width: i64, kind: WindowExtreme) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if width <= 0 || width > n {
+        return Vec[];
+    }
+    var start: i64 = 0;
+    while start + width <= n {
+        var best = xs[start];
+        var j: i64 = 1;
+        while j < width {
+            let value = xs[start + j];
+            match kind {
+                WindowExtreme::Max => { if value > best { best = value; } }
+                WindowExtreme::Min => { if value < best { best = value; } }
+            }
+            j = j + 1;
+        }
+        push(out, best);
+        start = start + 1;
+    }
+    return out;
+}
+
+/// Sum each full window of `width` consecutive elements; partial tails are dropped.
+#[stable]
+pub fn vec_window_sum_i64(xs: &vec, width: i64) -> vec {
+    var out: Vec[i64] = Vec[];
+    let n = len(xs);
+    if width <= 0 || width > n {
+        return Vec[];
+    }
+    var start: i64 = 0;
+    while start + width <= n {
+        var total: i64 = 0;
+        var j: i64 = 0;
+        while j < width {
+            total = total + xs[start + j];
+            j = j + 1;
+        }
+        push(out, total);
+        start = start + 1;
+    }
+    return out;
+}
+
+/// Maximum of each full window of `width` consecutive elements.
+#[stable]
+pub fn vec_window_max_i64(xs: &vec, width: i64) -> vec {
+    return window_extreme(xs, width, WindowExtreme::Max);
+}
+
+/// Minimum of each full window of `width` consecutive elements.
+#[stable]
+pub fn vec_window_min_i64(xs: &vec, width: i64) -> vec {
+    return window_extreme(xs, width, WindowExtreme::Min);
+}
+// Pure element-wise `f64` vector arithmetic (`vec_add_f64`, `vec_dot_f64`).
+
+/// Element-wise sum of equal-length vectors; the result is as long as the
+/// shorter input.
+#[stable]
+pub fn vec_add_f64(a: &Vec[f64], b: &Vec[f64]) -> Vec[f64] {
+    var out: Vec[f64] = Vec[];
+    var n = len(a);
+    if len(b) < n {
+        n = len(b);
+    }
+    var i: i64 = 0;
+    while i < n {
+        push(out, a[i] + b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Dot product of equal-length vectors; it stops at the shorter input.
+#[stable]
+pub fn vec_dot_f64(a: &Vec[f64], b: &Vec[f64]) -> f64 {
+    var total = 0.0;
+    var n = len(a);
+    if len(b) < n {
+        n = len(b);
+    }
+    var i: i64 = 0;
+    while i < n {
+        total = total + a[i] * b[i];
+        i = i + 1;
+    }
+    return total;
+}
+// Pure element-wise vector multiplication (`vec_mul_i64`) over `vec` of `i64`.
+
+/// Return a vector of length `min(len(a), len(b))` with `out[i] = a[i] * b[i]`.
+#[stable]
+pub fn vec_mul_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var limit = len(a);
+    if len(b) < limit { limit = len(b); }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, a[i] * b[i]);
+        i = i + 1;
+    }
+    return out;
+}
+// Pure element-wise vector addition (`vec_add_i64`) over `vec` of `i64`.
+
+/// Return a vector of length `min(len(a), len(b))` with `out[i] = a[i] + b[i]`.
+#[stable]
+pub fn vec_add_i64(a: &vec, b: &vec) -> vec {
+    var out: Vec[i64] = Vec[];
+    var limit = len(a);
+    if len(b) < limit { limit = len(b); }
+    var i: i64 = 0;
+    while i < limit {
+        push(out, a[i] + b[i]);
+        i = i + 1;
+    }
+    return out;
+}

@@ -1,4 +1,4 @@
-use "../std/std/vec_fold_f64.ae";
+use "../std/std/vec.ae";
 
 fn add(a: f64, b: f64) -> f64 {
     return a + b;

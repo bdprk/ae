@@ -1,4 +1,4 @@
-use "../std/std/vec_matrix.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var rows: Vec[Vec[i64]] = Vec[];

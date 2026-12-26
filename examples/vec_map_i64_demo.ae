@@ -1,4 +1,4 @@
-use "../std/std/vec_map_i64.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var xs: Vec[i64] = Vec[];

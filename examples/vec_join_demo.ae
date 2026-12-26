@@ -1,4 +1,4 @@
-use "../std/std/vec_join.ae";
+use "../std/std/vec.ae";
 
 fn main() {
     var ints: Vec[i64] = Vec[];
