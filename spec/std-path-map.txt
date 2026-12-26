@@ -68,6 +68,12 @@ std/std/agent_tui_transcript.ae -> std/std/agent.ae
 std/std/agent_workspace.ae -> std/std/agent.ae
 std/std/csv_builder.ae -> std/std/csv.ae
 std/std/csv_table.ae -> std/std/csv.ae
+std/std/http_auth.ae -> std/std/http.ae
+std/std/http_cookie.ae -> std/std/http.ae
+std/std/http_format.ae -> std/std/http.ae
+std/std/http_route.ae -> std/std/http.ae
+std/std/http_sse.ae -> std/std/http.ae
+std/std/http_status.ae -> std/std/http.ae
 std/std/markdown_lite.ae -> std/std/markdown.ae
 std/std/markdown_render.ae -> std/std/markdown.ae
 std/std/markdown_stream.ae -> std/std/markdown.ae

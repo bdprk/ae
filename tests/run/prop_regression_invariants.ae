@@ -15,7 +15,7 @@ use "std/std/table.ae";
 use "std/std/csv.ae";
 use "std/std/mcp_server.ae";
 use "std/std/sync/cancel.ae";
-use "std/std/http_sse.ae";
+use "std/std/http.ae";
 
 // Property 1 (1bb1bec9): inline bracketed paste always extracts exact payload
 // and preserves surrounding keys without leaking paste state.

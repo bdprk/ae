@@ -1,6 +1,6 @@
 use "std/net/tcp.ae";
 use "std/net/http_stream.ae";
-use "std/std/http_sse.ae";
+use "std/std/http.ae";
 
 fn main() {
     let listener = tcp_bind(0);

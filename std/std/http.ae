@@ -1,15 +1,8 @@
-// std/std/http_sse.ae
-// Server-Sent Events (text/event-stream) line parser.
-//
-// The parser is fed transport chunks in any split; it keeps the incomplete
-// tail between calls and returns the events completed by the current chunk.
-// A blank line dispatches the accumulated event, `:` starts a comment, and
-// the four fields follow the WHATWG rules: repeated `data` lines join with a
-// newline, `event`/`id`/`retry` keep their last value.
-//
-// The transport (TLS + HTTP body streaming) is separate: a caller reads
-// bytes, decodes them as UTF-8 text and passes each piece to `sse_feed`.
+// std/std/http.ae
+// Http helpers consolidated from the http_* micro-files (plan 5.1).
 
+use "./base64.ae";
+use "../core/string_utils.ae";
 use "../core/json_value.ae";
 
 pub struct SseEvent {
@@ -26,6 +19,212 @@ pub struct SseParser {
     id: string,
     retry: i64,
 }
+
+// Pure HTTP Basic authentication header helpers (`basic_auth_header`, `basic_auth_parse`).
+
+
+/// Build a `Basic` Authorization header value from `user` and `secret`.
+#[stable]
+pub fn basic_auth_header(user: &string, secret: &string) -> string {
+    return "Basic " + base64_encode(user + ":" + secret);
+}
+
+/// Decode a `Basic` Authorization header into `"user:secret"`.
+#[stable]
+pub fn basic_auth_parse(header: &string) -> ReadResult {
+    if !starts_with(header, "Basic ") {
+        return ReadResult::Err("invalid basic auth");
+    }
+    return base64_decode(slice(header, 6, len(header)));
+}
+// Pure HTTP Cookie header helpers (`cookie_get`, `cookie_build`).
+
+/// Look up `name` in a `Cookie` header value; `Err("not found")` when absent.
+#[stable]
+pub fn cookie_get(header: &string, name: &string) -> ReadResult {
+    let parts = split(header, ";");
+    var i: i64 = 0;
+    while i < len(parts) {
+        let pair = trim(parts[i]);
+        match find(pair, "=") {
+            IntResult::Ok(eq) => {
+                let key = trim(slice(pair, 0, eq));
+                if key == name {
+                    return ReadResult::Ok(to_string(trim(slice(pair, eq + 1, len(pair)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Format one `name=value` cookie pair.
+#[stable]
+pub fn cookie_build(name: &string, value: &string) -> string {
+    return to_string(name) + "=" + to_string(value);
+}
+// Pure HTTP/1.1 request/response wire formatting and header extraction.
+
+
+/// Build a minimal HTTP/1.1 request wire message.
+#[stable]
+pub fn http_build_request(method: &string, path: &string, host: &string, body: &string) -> string {
+    var out = to_string(method);
+    out += " ";
+    out += to_string(path);
+    out += " HTTP/1.1\r\nHost: ";
+    out += to_string(host);
+    out += "\r\nConnection: close\r\n\r\n";
+    out += to_string(body);
+    return out;
+}
+
+/// Build an HTTP/1.1 request with extra pre-formatted header lines.
+#[stable]
+pub fn http_build_request_with_headers(method: &string, path: &string, host: &string, headers: &vec[string], body: &string) -> string {
+    var out = to_string(method);
+    out += " ";
+    out += to_string(path);
+    out += " HTTP/1.1\r\nHost: ";
+    out += to_string(host);
+    out += "\r\n";
+    var i: i64 = 0;
+    while i < len(headers) {
+        if len(headers[i]) > 0 {
+            out += to_string(headers[i]);
+            out += "\r\n";
+        }
+        i = i + 1;
+    }
+    out += "Connection: close\r\n\r\n";
+    out += to_string(body);
+    return out;
+}
+
+/// Extract the numeric HTTP status code from the first line (`HTTP/1.1 200 OK`),
+/// returning `-1` on malformed input.
+#[stable]
+pub fn http_status_code(raw: &string) -> i64 {
+    let all = lines(raw);
+    if len(all) == 0 { return -1; }
+    let first = trim(all[0]);
+    let parts = split(first, " ");
+    if len(parts) < 2 { return -1; }
+    match parse_int(parts[1]) {
+        IntResult::Ok(code) => { return code; }
+        IntResult::Err(_) => { return -1; }
+    }
+}
+
+/// Look up a header value by exact name (before the blank line separating body).
+#[stable]
+pub fn http_header_get(raw: &string, header_name: &string) -> ReadResult {
+    let all = lines(raw);
+    let n = len(all);
+    var i: i64 = 1;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) == 0 {
+            return ReadResult::Err("not found");
+        }
+        match find(line, ":") {
+            IntResult::Ok(colon) => {
+                let k = trim(slice(line, 0, colon));
+                if k == header_name {
+                    return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+
+/// Look up a header value by case-insensitive name (HTTP field names are
+/// case-insensitive); returns `Err("not found")` when absent.
+#[stable]
+pub fn http_header_get_ignore_case(raw: &string, header_name: &string) -> ReadResult {
+    let all = lines(raw);
+    let n = len(all);
+    var i: i64 = 1;
+    while i < n {
+        let line = trim(all[i]);
+        if len(line) == 0 {
+            return ReadResult::Err("not found");
+        }
+        match find(line, ":") {
+            IntResult::Ok(colon) => {
+                let k = trim(slice(line, 0, colon));
+                if eq_ignore_ascii_case(k, header_name) {
+                    return ReadResult::Ok(to_string(trim(slice(line, colon + 1, len(line)))));
+                }
+            }
+            IntResult::Err(_) => {}
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+// Pure path-pattern matching (`route_match`, `route_param`) with `:name` segments.
+
+/// Whether `path` matches `pattern`; `:name` matches one non-empty segment,
+/// other segments compare literally.
+#[stable]
+pub fn route_match(pattern: &string, path: &string) -> bool {
+    let pattern_parts = split(pattern, "/");
+    let path_parts = split(path, "/");
+    if len(pattern_parts) != len(path_parts) {
+        return false;
+    }
+    var i: i64 = 0;
+    while i < len(pattern_parts) {
+        let expected = pattern_parts[i];
+        if len(expected) > 0 && slice(expected, 0, 1) == ":" {
+            if len(path_parts[i]) == 0 {
+                return false;
+            }
+        } else if expected != path_parts[i] {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// Value of `:name` captured by `pattern` for `path`, or `Err("not found")`.
+#[stable]
+pub fn route_param(pattern: &string, path: &string, name: &string) -> ReadResult {
+    if !route_match(pattern, path) {
+        return ReadResult::Err("not found");
+    }
+    let pattern_parts = split(pattern, "/");
+    let path_parts = split(path, "/");
+    let marker = ":" + to_string(name);
+    var i: i64 = 0;
+    while i < len(pattern_parts) {
+        if pattern_parts[i] == marker {
+            return ReadResult::Ok(to_string(path_parts[i]));
+        }
+        i = i + 1;
+    }
+    return ReadResult::Err("not found");
+}
+// Server-Sent Events (text/event-stream) line parser.
+//
+// The parser is fed transport chunks in any split; it keeps the incomplete
+// tail between calls and returns the events completed by the current chunk.
+// A blank line dispatches the accumulated event, `:` starts a comment, and
+// the four fields follow the WHATWG rules: repeated `data` lines join with a
+// newline, `event`/`id`/`retry` keep their last value.
+//
+// The transport (TLS + HTTP body streaming) is separate: a caller reads
+// bytes, decodes them as UTF-8 text and passes each piece to `sse_feed`.
+
+
+
 
 /// A parser with no buffered text.
 #[stable]
@@ -332,4 +531,62 @@ pub fn sse_is_done(ev: &SseEvent) -> bool {
 #[stable]
 pub fn sse_event_json(ev: &SseEvent) -> JsonDoc {
     return json_parse(ev.data);
+}
+// Pure HTTP status code classification and canonical reason-phrase lookup.
+
+/// Return the canonical HTTP reason phrase for common status codes.
+#[stable]
+pub fn http_reason_phrase(code: i64) -> string {
+    if code == 200 { return "OK"; }
+    if code == 201 { return "Created"; }
+    if code == 204 { return "No Content"; }
+    if code == 301 { return "Moved Permanently"; }
+    if code == 302 { return "Found"; }
+    if code == 304 { return "Not Modified"; }
+    if code == 400 { return "Bad Request"; }
+    if code == 401 { return "Unauthorized"; }
+    if code == 403 { return "Forbidden"; }
+    if code == 404 { return "Not Found"; }
+    if code == 409 { return "Conflict"; }
+    if code == 429 { return "Too Many Requests"; }
+    if code == 500 { return "Internal Server Error"; }
+    if code == 502 { return "Bad Gateway"; }
+    if code == 503 { return "Service Unavailable"; }
+    return "Unknown";
+}
+
+/// Return `true` if `code` is in `200..299`.
+#[stable]
+pub fn http_is_success(code: i64) -> bool {
+    return code >= 200 && code <= 299;
+}
+
+/// Return `true` if `code` is in `400..499`.
+#[stable]
+pub fn http_is_client_error(code: i64) -> bool {
+    return code >= 400 && code <= 499;
+}
+
+/// Return `true` if `code` is in `500..599`.
+#[stable]
+pub fn http_is_server_error(code: i64) -> bool {
+    return code >= 500 && code <= 599;
+}
+
+/// Return `true` if `code` is in `100..199`.
+#[stable]
+pub fn http_is_informational(code: i64) -> bool {
+    return code >= 100 && code <= 199;
+}
+
+/// Return `true` if `code` is in `300..399`.
+#[stable]
+pub fn http_is_redirect(code: i64) -> bool {
+    return code >= 300 && code <= 399;
+}
+
+/// Return the status class (`code / 100`, e.g. `2` for 200).
+#[stable]
+pub fn http_status_class(code: i64) -> i64 {
+    return code / 100;
 }

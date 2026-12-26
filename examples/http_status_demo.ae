@@ -1,4 +1,4 @@
-use "../std/std/http_status.ae";
+use "../std/std/http.ae";
 
 fn main() {
     assert(http_reason_phrase(200) == "OK");
