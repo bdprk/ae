@@ -6,8 +6,8 @@ drives every allocation through `ae_alloc_try` under concurrency, and asserts
 the cumulative accounting counter lands on the exact deterministic total.
 A skipped compiler (entry point missing) fails loudly rather than passing
 vacuously: the harness is the evidence for the atomic-accounting decision
-and must run where gcc exists. Skips only when no C compiler is installed
-at all.
+and must run where gcc exists. The test compiles and runs natively; it
+skips only when no C compiler is installed at all.
 """
 import shutil
 import subprocess
