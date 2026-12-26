@@ -1,4 +1,4 @@
-use "../std/std/str_norm_ws.ae";
+use "../std/core/string_utils.ae";
 
 fn main() {
     assert(collapse_whitespace("  hello   \t world \n  ae  ") == "hello world ae");
