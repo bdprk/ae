@@ -42,6 +42,10 @@ impl<'a> Parser<'a> {
                 args.push(Argument::Value(Expr::VecLit(Vec::new(), expected, line, column)));
                 continue;
             }
+            if let Some((map, _)) = self.lower_expected_map_new(argument, expected)? {
+                args.push(Argument::Value(map));
+                continue;
+            }
             // A function-typed parameter takes a closure literal (or
             // a named function) as `Argument::FnPtr`; the typed reader
             // owns the shape check and the generated function.

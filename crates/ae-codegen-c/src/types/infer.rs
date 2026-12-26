@@ -73,6 +73,9 @@ impl ModuleTypes {
                     TyKind::SliceMut(elem_id) => {
                         cur_ty = self.slice_elem(elem_id)?;
                     }
+                    TyKind::Vector(elem_id) | TyKind::VectorRef(elem_id) => {
+                        cur_ty = self.vector_elem(elem_id)?;
+                    }
                     _ => return None,
                 },
                 ProjectionElem::Deref => {

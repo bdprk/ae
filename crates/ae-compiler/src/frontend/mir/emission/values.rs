@@ -115,6 +115,27 @@ pub(super) fn field_place_chain(place: &MirPlace) -> Option<(usize, Type, Vec<(S
     }
 }
 
+// Field path whose root is a temporary an earlier step produced
+// (`xs[i].name`). The leaf type is the last path entry.
+pub(super) fn temp_field_chain(place: &MirPlace) -> Option<(usize, Vec<(String, Type)>, Type)> {
+    let mut steps = Vec::new();
+    let mut cursor = place;
+    loop {
+        match cursor {
+            MirPlace::Field(base, name, ty) => {
+                steps.push((name.clone(), *ty));
+                cursor = base;
+            }
+            MirPlace::Temp(src, _) => {
+                steps.reverse();
+                let leaf_ty = steps.last().map(|(_, ty)| *ty)?;
+                return Some((*src, steps, leaf_ty));
+            }
+            _ => return None,
+        }
+    }
+}
+
 // A scalar binary binding: `let x = a <op> b` / `x = a <op> b` whose binding
 // target is the scalar local itself (the optimizer folded the temporary into
 // the local). Result type and operand type are checked when the effect is

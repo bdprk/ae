@@ -97,10 +97,11 @@ impl ModuleTypes {
             TyKind::MapOf(id) => {
                 let family = match self.map_types.get(&id) {
                     Some((TyKind::String, TyKind::String)) => "ae_maps",
-                    Some((TyKind::String, _)) => "ae_map",
+                    Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
                     Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
                     Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
-                    Some((TyKind::Int(_), _)) => "ae_imap",
+                    Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                    Some(_) => "ae_gmap",
                     _ => "ae_map",
                 };
                 format!("{family}_release_elem")
@@ -108,6 +109,33 @@ impl ModuleTypes {
             TyKind::DynTrait(_) => "ae_dyn_release_elem".to_owned(),
             _ => "NULL".to_owned(),
         }
+    }
+
+    /// True when a struct's bytes can be duplicated with `memcpy`: every
+    /// field is a scalar, a Copy nested struct, or another memcpy-only shape.
+    pub fn struct_memcpy_ok(&self, id: usize) -> bool {
+        let Some(fields) = self.structs.get(&id) else { return false; };
+        fields.iter().all(|field| match field {
+            Some(TyKind::String | TyKind::Vector(_) | TyKind::MapOf(_)) => false,
+            Some(TyKind::Struct(inner)) => self.struct_memcpy_ok(*inner),
+            Some(TyKind::Enum(_, eid)) => self.enum_memcpy_ok(*eid),
+            Some(_) | None => true,
+        })
+    }
+
+    /// True when an enum's bytes can be duplicated with `memcpy`: every
+    /// payload is a scalar, a memcpy-ok struct, or another memcpy-ok enum.
+    pub fn enum_memcpy_ok(&self, id: usize) -> bool {
+        let Some(variants) = self.enums.get(&id) else { return false; };
+        variants.values().all(|fields| {
+            fields.iter().all(|field| match field {
+                None => true,
+                Some(TyKind::String | TyKind::Vector(_) | TyKind::MapOf(_)) => false,
+                Some(TyKind::Struct(sid)) => self.struct_memcpy_ok(*sid),
+                Some(TyKind::Enum(_, inner)) => *inner != id && self.enum_memcpy_ok(*inner),
+                Some(_) => true,
+            })
+        })
     }
 
     /// Element kinds whose storage the vector runtime can release. Containers

@@ -376,10 +376,13 @@ impl<'a> Parser<'a> {
                 // String payloads bind as read-only views and vec payloads
                 // as read-only borrows: nothing can be moved out of the
                 // matched enum. A struct payload (ADR-0234) binds the same
-                // way — the enum keeps ownership for its release.
+                // way — the enum keeps ownership for its release. A map
+                // payload is the same borrow: copying the header would alias
+                // the table the enum still owns.
                 let bty = match expected_ty {
                     Type::String => Type::StrView,
                     Type::Vector(vid) => Type::VectorRef(vid),
+                    Type::MapOf(mid) => Type::MapRef(mid),
                     Type::Struct(k) => Type::StructRef(k),
                     other => other,
                 };

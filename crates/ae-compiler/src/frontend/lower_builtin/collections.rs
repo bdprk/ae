@@ -229,7 +229,8 @@ impl<'a> Parser<'a> {
                     };
                     let ty = Type::MapOf(self.tables.ctx.intern_map_types(key_ty, val_ty));
                     self.seek_scalar_offset(expression.range.end);
-                    Ok((Expr::MapNew(line, column, kind), ty))
+                    let map_id = match ty { Type::MapOf(id) => id, _ => 0 };
+                    Ok((Expr::MapNew(line, column, kind, map_id), ty))
                 }
                 "map_get" | "map_has" | "map_remove" | "map_inc" | "keys" | "map_values" => {
                     let expected = if matches!(name, "map_inc") { 3 } else if matches!(name, "keys" | "map_values") { 1 } else { 2 };
@@ -252,22 +253,31 @@ impl<'a> Parser<'a> {
                     let map_ty = crate::frontend::mir::expr_type(&map_argument, self.tables.ctx);
                     let map = map_argument;
                     let kind = map_kind_of(map_ty, self.tables.ctx);
-                    let declared_key = match map_ty {
-                        Type::MapOf(id) | Type::MapRef(id) => self.tables.ctx.map_types(id).0,
-                        _ => Type::String,
+                    let (declared_key, declared_value, map_id) = match map_ty {
+                        Type::MapOf(id) | Type::MapRef(id) => {
+                            let (key, value) = self.tables.ctx.map_types(id);
+                            (key, value, id)
+                        }
+                        _ => (Type::String, Type::Int(IntTy::I64), 0),
                     };
                     let place = match (&map, map_ty) {
-                        (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapOf(_)) => MapPlace::Var(*id, kind),
+                        (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapOf(_)) => MapPlace::Var(*id, kind, map_id),
                         // A borrow-typed local (ADR-0245: `let view =
                         // raw.deref();` on a heap slot) reads as the pointer
                         // the map calls consume directly.
-                        (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapRef(_)) => MapPlace::VarBorrow(*id, kind),
+                        (Expr::Variable(id, inner, ..), t) if *inner == t && matches!(t, Type::MapRef(_)) => MapPlace::VarBorrow(*id, kind, map_id),
                         // An unbound deref chain (`map_get(raw.deref(), k)`,
                         // ADR-0245 rung 5): the expression travels to the
                         // emitters, which materialize the borrow pointer.
-                        (_, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind),
+                        (_, Type::MapRef(_)) => MapPlace::Pointer(Box::new(map.clone()), kind, map_id),
+                        // A vector element read stores `MapOf` and is a borrow
+                        // of the slot: `map_get(xs[0], k)` takes that header
+                        // pointer instead of copying the map out.
+                        (Expr::VecIndex(..) | Expr::VecIndexOf(..), t) if matches!(t, Type::MapOf(_)) => {
+                            MapPlace::Pointer(Box::new(map.clone()), kind, map_id)
+                        }
                         (Expr::Field(..), _) if matches!(map_ty, Type::MapOf(_)) => {
-                            let Some(place) = map_field_place(&map, kind) else {
+                            let Some(place) = map_field_place(&map, kind, map_id) else {
                                 self.seek_scalar_offset(arguments[0].range.end);
                                 return Err(self.fail(&format!("{name} needs a map variable or a field of one")));
                             };
@@ -290,7 +300,7 @@ impl<'a> Parser<'a> {
                     // byte order (strings are owned copies, matching keys()).
                     if matches!(name, "map_values") {
                         self.seek_scalar_offset(expression.range.end);
-                        let elem = map_element_ty(kind);
+                        let elem = declared_value;
                         let ty = Type::Vector(self.tables.ctx.intern_vector_elem(elem));
                         return Ok(Some((Expr::MapValues(place, line, column), ty)));
                     }
@@ -309,9 +319,9 @@ impl<'a> Parser<'a> {
                     if matches!(name, "map_inc") {
                         // A string value has no additive notion; the map's
                         // write form is `m[key] = value`.
-                        if matches!(kind, MapKind::Str | MapKind::IStr) {
+                        if matches!(kind, MapKind::Str | MapKind::IStr | MapKind::Generic) {
                             self.seek_scalar_offset(arguments[2].range.end);
-                            return Err(self.fail("map_inc is not supported for map[string, string]; assign through m[key] = value"));
+                            return Err(self.fail("map_inc is not supported for this map value type; assign through m[key] = value"));
                         }
                         let (delta, delta_ty) = self.lower_scalar_body_expression(&arguments[2], slots)?;
                         if delta_ty != map_element_ty(kind) {
@@ -326,6 +336,7 @@ impl<'a> Parser<'a> {
                         // runtime makes; ReadResult is the same
                         // Result[string, string] shape read_file returns.
                         "map_get" if matches!(kind, MapKind::Str | MapKind::IStr) => self.prelude_type("ReadResult"),
+                        "map_get" if matches!(kind, MapKind::Generic) => self.result_of_payload(declared_value, expression.range.start)?,
                         "map_get" => self.prelude_type(if matches!(kind, MapKind::Float | MapKind::IFloat) { "FloatResult" } else { "IntResult" }),
                         _ => Type::Bool,
                     };
@@ -343,11 +354,44 @@ impl<'a> Parser<'a> {
     }
 }
 
+impl<'a> Parser<'a> {
+    /// `map_new()` takes the `Map[K, V]` the surrounding expected type names,
+    /// the same way an empty `Vec[]` takes its element type. Bare `map_new()`
+    /// with no expected type stays `Map[string, i64]`.
+    pub(in crate::frontend) fn lower_expected_map_new(
+        &mut self,
+        expression: &ae_syntax::expression::Expression,
+        expected: Type,
+    ) -> Result<Option<(Expr, Type)>, ae_span::Diagnostic> {
+        let Type::MapOf(id) = expected else { return Ok(None); };
+        let ae_syntax::expression::ExpressionKind::Call { callee, arguments } = &expression.kind else {
+            return Ok(None);
+        };
+        let ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(name)) = &callee.kind else {
+            return Ok(None);
+        };
+        if name != "map_new" {
+            return Ok(None);
+        }
+        self.expect_resolved_builtin_arity(expression, arguments, 0)?;
+        let (key, value) = self.tables.ctx.map_types(id);
+        if !crate::frontend::types::map_pair_supported(key, value) {
+            return Err(self.fail("map_new needs a Map[string or i64, i64 or f64 or string or Vec[T] or struct] annotation"));
+        }
+        let kind = map_kind_from_types(key, value);
+        self.seek_scalar_offset(expression.range.start);
+        let (line, column) = self.position();
+        self.seek_scalar_offset(expression.range.end);
+        let map_id = match expected { Type::MapOf(id) => id, _ => 0 };
+        Ok(Some((Expr::MapNew(line, column, kind, map_id), expected)))
+    }
+}
+
 /// The map place a field chain names: one field keeps `Field`/`FieldPtr`, a
 /// deeper chain (`a.m.counts`) becomes a `FieldPath` whose C text joins the
 /// names. A borrowed root (`&self`/`&mut self`, a `&Struct` parameter) uses
 /// `->` for the first hop.
-fn map_field_place(expr: &Expr, kind: MapKind) -> Option<MapPlace> {
+fn map_field_place(expr: &Expr, kind: MapKind, map_id: usize) -> Option<MapPlace> {
     let mut names = Vec::new();
     let mut current = expr;
     loop {
@@ -365,12 +409,12 @@ fn map_field_place(expr: &Expr, kind: MapKind) -> Option<MapPlace> {
                 if names.len() == 1 {
                     let name = names.pop().expect("one field");
                     return Some(if pointer_root {
-                        MapPlace::FieldPtr(*id, name, kind)
+                        MapPlace::FieldPtr(*id, name, kind, map_id)
                     } else {
-                        MapPlace::Field(*id, name, kind)
+                        MapPlace::Field(*id, name, kind, map_id)
                     });
                 }
-                return Some(MapPlace::FieldPath(*id, names, pointer_root, kind));
+                return Some(MapPlace::FieldPath(*id, names, pointer_root, kind, map_id));
             }
             _ => return None,
         }

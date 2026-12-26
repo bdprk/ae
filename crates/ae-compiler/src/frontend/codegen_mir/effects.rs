@@ -2,7 +2,7 @@
 //! steps registered.
 use super::*;
 use super::values::*;
-use super::super::mir::{AssertCond, MirStmt, MirValue, VecElem};
+use super::super::mir::{AssertCond, MirStmt, MirValue, TempExpr, VecElem};
 use super::super::{codegen, c_output, Type, IntTy, FloatTy};
 use std::collections::HashMap;
 
@@ -22,7 +22,17 @@ pub(super) fn emit_effect(
             }
         }
         MirStmt::Step { temp, expr, .. } => {
-            let text = emit_temp_expr(expr, out, next, ctx, temps);
+            let text = if let TempExpr::StrConcat { lhs, rhs, line, col } = expr
+                && let Some(reserved) = temps.get(temp).cloned()
+            {
+                render_str_concat(lhs, rhs, Some(reserved), out, next, temps, *line, *col)
+            } else if let TempExpr::StrCatLitBuf { lit, lit_left, value, from, line, col } = expr
+                && let Some(reserved) = temps.get(temp).cloned()
+            {
+                render_str_cat_lit_buf(lit, *lit_left, value, *from, Some(reserved), out, next, temps, *line, *col)
+            } else {
+                emit_temp_expr(expr, out, next, ctx, temps)
+            };
             temps.insert(*temp, text);
         }
         // Reserve the next C temporary number under a temp id, writing no
@@ -30,6 +40,13 @@ pub(super) fn emit_effect(
         MirStmt::ReserveTemp { temp } => {
             let id = *next;
             *next += 1;
+            temps.insert(*temp, format!("t{id}"));
+        }
+        MirStmt::SnapshotOwnedStr { temp, src, probe_line, probe_col } => {
+            out.push_str(&format!("    if (!v{src}.ptr) ae_fail(\"use of moved string\", {probe_line}, {probe_col});\n"));
+            let id = *next;
+            *next += 1;
+            out.push_str(&format!("    ae_string t{id} = v{src};\n"));
             temps.insert(*temp, format!("t{id}"));
         }
         MirStmt::PrintInt(n) => out.push_str(&format!("    ae_print_i64(INT64_C({n}));\n")),
@@ -279,12 +296,26 @@ pub(super) fn emit_effect(
             }
             codegen::null_moves(out, &forfeits, ctx);
         }
-        MirStmt::StrConcat { id, declare, release_old, lhs, rhs, result_id, line, col } => {
+        MirStmt::StrConcat { id, declare, release_old, lhs, rhs, result_id, forfeit, line, col } => {
             let result = render_str_concat(
                 lhs, rhs,
                 result_id.map(|rid| temps.get(&rid).cloned().expect("a reserved concatenation result must precede the concatenation")),
                 out, next, temps, *line, *col,
             );
+            if let Some(src) = forfeit {
+                out.push_str(&format!("    ae_str_forfeit(&v{src});\n"));
+            }
+            if !declare && *release_old {
+                codegen::release_var(out, *id, Type::String, ctx);
+            }
+            if *declare {
+                out.push_str(&format!("    ae_string v{id} = {result};\n"));
+            } else {
+                out.push_str(&format!("    v{id} = {result};\n"));
+            }
+        }
+        MirStmt::StrCatLitBuf { id, declare, release_old, lit, lit_left, value, from, line, col } => {
+            let result = render_str_cat_lit_buf(lit, *lit_left, value, *from, None, out, next, temps, *line, *col);
             if !declare && *release_old {
                 codegen::release_var(out, *id, Type::String, ctx);
             }

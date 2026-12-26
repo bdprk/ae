@@ -221,6 +221,9 @@ impl<'a> Parser<'a> {
                         let call = self.lower_annotation_generic_call(initializer, ann, slots)?;
                         if call.is_some() {
                             call
+                        } else if let Some(pair) = self.lower_expected_map_new(initializer, ann)? {
+                            // `let m: Map[string, string] = map_new();`
+                            Some(pair)
                         } else {
                             // A bare prelude variant with a known enum type:
                             // `let n: Option[i64] = Option::None;`.
@@ -464,6 +467,8 @@ impl<'a> Parser<'a> {
                 self.seek_scalar_offset(argument.range.start);
                 let (line, column) = self.position();
                 (Expr::VecLit(Vec::new(), *field, line, column), *field)
+            } else if let Some(pair) = self.lower_expected_map_new(argument, *field)? {
+                pair
             } else {
                 // A nested bare variant takes its type from the payload
                 // declaration: `Option::Some(Option::None)`.

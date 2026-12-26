@@ -27,7 +27,7 @@ use super::{expr_reads, statement_move_effects};
 
     #[test]
     fn map_expressions_read_map_slot_and_arguments() {
-        let place = || MapPlace::Var(1, MapKind::Int);
+        let place = || MapPlace::Var(1, MapKind::Int, 0);
         let key = || Box::new(Expr::Variable(2, Type::String, 0, 0));
         let delta = || Box::new(Expr::Variable(3, Type::Int(IntTy::I64), 0, 0));
         let expressions = [

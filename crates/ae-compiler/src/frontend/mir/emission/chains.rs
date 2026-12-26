@@ -3,7 +3,7 @@
 //! effect over computed temporaries.
 use super::*;
 use super::values::*;
-use super::str_ops::{call_view_releases, chain_str_operand, str_builtin, str_eq_builtin, str_read_operand};
+use super::str_ops::{call_view_releases, chain_str_operand, fuse_digit_concat_steps, str_builtin, str_eq_builtin, str_read_operand};
 use super::super::{MirOperand, MirPlace, MirRvalue, SourceSpan};
 use crate::frontend::IntTy;
 
@@ -11,6 +11,9 @@ use crate::frontend::IntTy;
 // when an owned operand is produced by an earlier step. `usize::MAX` cannot
 // collide with a real MIR temp id (those are small counters).
 pub(super) const RESERVED_CONCAT_RESULT: usize = usize::MAX;
+// Snapshot of an owned left-hand string taken before a computed right-hand
+// operand, matching the tree emitter's left-to-right evaluation.
+pub(super) const RESERVED_CONCAT_LHS: usize = usize::MAX - 1;
 
 // Convert every binding into a `Step` in source order; `None` when any
 // binding is not a scalar computation the chain emitter owns.
@@ -34,6 +37,25 @@ pub(super) fn steps_prefix(bindings: &[(&MirPlace, &MirRvalue)], spans: &[Source
         let span = spans.get(index).copied().unwrap_or_default();
         let expr = temp_step(bindings, *ty, rvalue, span)?;
         steps.push(MirStmt::Step { temp: *temp, ty: *ty, expr });
+    }
+    fuse_digit_concat_steps(bindings, &mut steps);
+    // Nested concatenations that consume an owned computed operand reserve
+    // their result temporary before those operand steps, matching the tree
+    // emitter. Later concats reserve first so outer results get the lower
+    // C numbers.
+    let mut reserved = Vec::new();
+    for (target, rvalue) in bindings {
+        let MirPlace::Temp(temp, Type::String) = target else { continue };
+        let MirRvalue::Binary(_, Kind::Plus, _, Type::String, _, _) = rvalue else { continue };
+        if let Some(MirStmt::Step { expr: TempExpr::StrConcat { lhs, rhs, .. }, .. }) = steps.iter().find(|step| {
+            matches!(step, MirStmt::Step { temp: step_temp, .. } if step_temp == temp)
+        }) && (matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_)))
+        {
+            reserved.push(*temp);
+        }
+    }
+    for temp in reserved.into_iter().rev() {
+        steps.insert(0, MirStmt::ReserveTemp { temp });
     }
     Some(steps)
 }
@@ -59,6 +81,15 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
     match rvalue {
         MirRvalue::Use(operand) => {
             if let MirOperand::Place(place @ MirPlace::Field(..)) = operand {
+                if let Some((src, path, leaf_ty)) = super::values::temp_field_chain(place) {
+                    if leaf_ty != ty {
+                        return None;
+                    }
+                    if ty == Type::String {
+                        return Some(TempExpr::TempFieldAlias { src, path });
+                    }
+                    return None;
+                }
                 let (root, base_ty, path, leaf_ty) = field_place_chain(place)?;
                 if leaf_ty != ty {
                     return None;
@@ -71,13 +102,13 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
                 }
                 return Some(TempExpr::FieldRead { ty, root, base_ty, path });
             }
-            // A String temporary copied from an earlier step (`t1 = t0` the
-            // lowering inserts for a pushed value) is a pure alias: it writes
-            // no C statement and hands the same buffer to the consumer.
-            if let MirOperand::Place(MirPlace::Temp(id, Type::String)) = operand
-                && ty == Type::String
+            // A temporary copied from an earlier step (`t1 = t0` the lowering
+            // inserts) is a pure alias: it writes no C statement and hands the
+            // same value to the consumer.
+            if let MirOperand::Place(MirPlace::Temp(id, op_ty)) = operand
+                && *op_ty == ty
             {
-                return Some(TempExpr::Copy(MirValue::Temp(*id, Type::String)));
+                return Some(TempExpr::Copy(MirValue::Temp(*id, ty)));
             }
             let value = operand_scalar_value(operand)?;
             if mir_value_type(&value) != ty {
@@ -95,11 +126,6 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             let lhs = temp_str_operand(own, lhs_op, span)?;
             let rhs = temp_str_operand(own, rhs_op, span)?;
             if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
-                return None;
-            }
-            // An owned computed operand must be reserved before the steps that
-            // produce it; keep that shape (and nested owned concats) on the tree.
-            if matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_)) {
                 return None;
             }
             Some(TempExpr::StrConcat { lhs, rhs, line: *line, col: *col })
@@ -165,6 +191,15 @@ pub(super) fn temp_step(own: &[(&MirPlace, &MirRvalue)], ty: Type, rvalue: &MirR
             let index = operand_scalar_value(index_op)?;
             if mir_value_type(&index) != Type::Int(IntTy::I64) {
                 return None;
+            }
+            if ty == Type::String {
+                return Some(TempExpr::StrVecIndex {
+                    src: *src,
+                    recv_ty: *recv_ty,
+                    index,
+                    line: span.line,
+                    col: span.col,
+                });
             }
             Some(TempExpr::VecIndex {
                 src: *src,
@@ -598,6 +633,7 @@ pub(super) fn chain_effect(
                 lhs,
                 rhs,
                 result_id,
+                forfeit: None,
                 line: *line,
                 col: *col,
             }

@@ -2,9 +2,10 @@
 //! the two-operand string builtin (`find`/`split`/`contains`/...) reader.
 use super::*;
 use super::super::{Kind, MirOperand, MirPlace, MirRvalue, SourceSpan};
-use super::chains::{steps_prefix, RESERVED_CONCAT_RESULT};
+use super::chains::{steps_prefix, RESERVED_CONCAT_LHS, RESERVED_CONCAT_RESULT};
 use super::values::str_concat_operand;
 use super::values::field_place_chain;
+use super::values::{operand_scalar_type, operand_scalar_value};
 
 // Which owned temporaries a call borrows as `&string` views and must release
 // after the call. For each call argument that is a `string_view` temporary, the
@@ -207,6 +208,24 @@ pub(super) fn concat_reading(
     let Some(mut steps) = steps_prefix(&own[..own.len() - 1], &spans[..spans.len() - 1]) else {
         return Ok(None);
     };
+    // `"k" + to_string(i)` never materialises the `to_string` temporary: the
+    // tree emitter formats the integer into a stack buffer named after the
+    // concatenation result.
+    if let Some((lit, lit_left, value, from, skip)) = digits_concat(own, lhs_op, rhs_op) {
+        drop_skipped_steps(&mut steps, &skip);
+        steps.push(MirStmt::StrCatLitBuf {
+            id,
+            declare,
+            release_old,
+            lit,
+            lit_left,
+            value,
+            from,
+            line: *line,
+            col: *col,
+        });
+        return Ok(Some(MirStmt::Seq(steps)));
+    }
     let (Some(lhs), Some(rhs)) = (
         concat_operand_ast(Some(lhs_expr), lhs_op, own),
         concat_operand_ast(Some(rhs_expr), rhs_op, own),
@@ -216,12 +235,35 @@ pub(super) fn concat_reading(
     if matches!((&lhs, &rhs), (StrOperand::Lit(_), StrOperand::Lit(_))) {
         return Ok(None);
     }
-    // The tree emitter evaluates operands left-to-right. A computed operand
-    // (call/slice) was pre-evaluated into an earlier step, so it must come
-    // before any owned-local snapshot: keep `owned_local + computed` on the
-    // tree emitter (its inline snapshot precedes the computed operand).
-    if matches!(lhs, StrOperand::Owned { .. }) && matches!(rhs, StrOperand::TempOwned(_)) {
-        return Ok(None);
+    // The tree emitter evaluates operands left-to-right. Lowering pre-computes
+    // a computed right-hand side into earlier steps, so `owned_local +
+    // computed` snapshots the local first, then runs those steps, then
+    // concatenates the snapshot with the computed temporary.
+    if let StrOperand::Owned { id: src, probe_line, probe_col } = &lhs
+        && (!steps.is_empty() || matches!(&rhs, StrOperand::TempOwned(_)))
+    {
+        let mut seq = vec![
+            MirStmt::ReserveTemp { temp: RESERVED_CONCAT_RESULT },
+            MirStmt::SnapshotOwnedStr {
+                temp: RESERVED_CONCAT_LHS,
+                src: *src,
+                probe_line: *probe_line,
+                probe_col: *probe_col,
+            },
+        ];
+        seq.extend(steps);
+        seq.push(MirStmt::StrConcat {
+            id,
+            declare,
+            release_old,
+            lhs: StrOperand::TempOwned(RESERVED_CONCAT_LHS),
+            rhs,
+            result_id: Some(RESERVED_CONCAT_RESULT),
+            forfeit: Some(*src),
+            line: *line,
+            col: *col,
+        });
+        return Ok(Some(MirStmt::Seq(seq)));
     }
     let owned = matches!(lhs, StrOperand::TempOwned(_)) || matches!(rhs, StrOperand::TempOwned(_));
     let result_id = if owned {
@@ -237,6 +279,7 @@ pub(super) fn concat_reading(
         lhs,
         rhs,
         result_id,
+        forfeit: None,
         line: *line,
         col: *col,
     });
@@ -281,7 +324,13 @@ pub(super) fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOp
                 // An owned temporary (a call result or a slice) is consumed by
                 // `ae_str_cat` as-is; its C number is reserved ahead of it.
                 MirRvalue::Call(..) | MirRvalue::FnCall(..) => Some(StrOperand::TempOwned(cur)),
-                MirRvalue::Intrinsic("slice", ..) => Some(StrOperand::TempOwned(cur)),
+                MirRvalue::Intrinsic("slice" | "to_string" | "float_to_string" | "trim", ..) => {
+                    Some(StrOperand::TempOwned(cur))
+                }
+                // A string-vector element is a borrow: the concatenation copies
+                // the `AE_VIEW((*ae_strvec_get(...)))` alias.
+                MirRvalue::Intrinsic("index", ..) => Some(StrOperand::TempView(cur)),
+                MirRvalue::Binary(_, Kind::Plus, _, Type::String, _, _) => Some(StrOperand::TempOwned(cur)),
                 _ => None,
             }
         }
@@ -293,5 +342,80 @@ pub(super) fn chain_str_operand(own: &[(&MirPlace, &MirRvalue)], operand: &MirOp
             Some(StrOperand::FieldView { root, base_ty, path })
         }
         _ => None,
+    }
+}
+
+// Drop chain steps whose temporaries a fused `"k" + to_string(i)` consumes
+// without materialising (`to_string` itself and the copy aliases lowering
+// inserts after it).
+pub(super) fn drop_skipped_steps(steps: &mut Vec<MirStmt>, skip: &[usize]) {
+    steps.retain(|step| !matches!(step, MirStmt::Step { temp, .. } if skip.contains(temp)));
+}
+
+// Rewrite nested `"k" + to_string(i)` steps into the tree emitter's stack
+// buffer form and drop the `to_string` temporaries those steps no longer use.
+pub(super) fn fuse_digit_concat_steps(own: &[(&MirPlace, &MirRvalue)], steps: &mut Vec<MirStmt>) {
+    let mut skip = Vec::new();
+    for (target, rvalue) in own {
+        let MirPlace::Temp(temp, Type::String) = target else { continue };
+        let MirRvalue::Binary(lhs_op, Kind::Plus, rhs_op, Type::String, line, col) = rvalue else { continue };
+        let Some((lit, lit_left, value, from, fused_skip)) = digits_concat(own, lhs_op, rhs_op) else { continue };
+        if let Some(MirStmt::Step { expr, .. }) = steps.iter_mut().find(|step| {
+            matches!(step, MirStmt::Step { temp: step_temp, .. } if step_temp == temp)
+        }) {
+            *expr = TempExpr::StrCatLitBuf { lit, lit_left, value, from, line: *line, col: *col };
+            skip.extend(fused_skip);
+        }
+    }
+    drop_skipped_steps(steps, &skip);
+}
+
+// `"literal" + to_string(int)` / `to_string(int) + "literal"`: the integer
+// operand, its type, and the temporaries the fused form does not emit.
+fn digits_concat(
+    own: &[(&MirPlace, &MirRvalue)],
+    lhs: &MirOperand,
+    rhs: &MirOperand,
+) -> Option<(Rc<str>, bool, MirValue, Type, Vec<usize>)> {
+    match (lhs, rhs) {
+        (MirOperand::Str(text, _, _), other) => {
+            let (value, from, skip) = tostring_int_digits(own, other)?;
+            Some((Rc::clone(text), true, value, from, skip))
+        }
+        (other, MirOperand::Str(text, _, _)) => {
+            let (value, from, skip) = tostring_int_digits(own, other)?;
+            Some((Rc::clone(text), false, value, from, skip))
+        }
+        _ => None,
+    }
+}
+
+fn tostring_int_digits(
+    own: &[(&MirPlace, &MirRvalue)],
+    operand: &MirOperand,
+) -> Option<(MirValue, Type, Vec<usize>)> {
+    let MirOperand::Place(MirPlace::Temp(id, Type::String)) = operand else {
+        return None;
+    };
+    let mut skip = Vec::new();
+    let mut cur = *id;
+    loop {
+        skip.push(cur);
+        let rvalue = own.iter().find_map(|(target, rvalue)| {
+            matches!(target, MirPlace::Temp(alias, Type::String) if *alias == cur).then_some(*rvalue)
+        })?;
+        match rvalue {
+            MirRvalue::Use(MirOperand::Place(MirPlace::Temp(inner, Type::String))) => cur = *inner,
+            MirRvalue::Intrinsic("to_string", args, Type::String) => {
+                let [arg] = args.as_slice() else { return None };
+                let from = operand_scalar_type(arg)?;
+                if !matches!(from, Type::Int(_)) {
+                    return None;
+                }
+                let value = operand_scalar_value(arg)?;
+                return Some((value, from, skip));
+            }
+            _ => return None,
+        }
     }
 }

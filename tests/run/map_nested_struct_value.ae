@@ -1,0 +1,26 @@
+// covers: R:generics.containers
+// A map value struct may nest a Copy struct and a string field; a read
+// clones the owned bytes and leaves the table intact.
+#[derive(Copy)]
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+struct Pair {
+    origin: Point,
+    label: string,
+}
+
+fn main() {
+    var m: Map[string, Pair] = map_new();
+    m["a"] = Pair { origin: Point { x: 8, y: 9 }, label: "ok" };
+    match map_get(m, "a") {
+        Result::Ok(p) => {
+            print(p.origin.x);
+            print(p.origin.y);
+            print(p.label);
+        }
+        Result::Err(e) => { print(e); }
+    }
+}

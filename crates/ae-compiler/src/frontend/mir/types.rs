@@ -1,7 +1,8 @@
 //! Expression type inference and container type helpers for legacy MIR.
 
-use crate::frontend::{CompileContext, Expr, FloatTy, IntTy, MapKind, Type, map_element_ty};
+use crate::frontend::{CompileContext, Expr, FloatTy, IntTy, MapKind, Type};
 
+#[allow(dead_code)]
 pub(super) fn map_kind_type(kind: &MapKind, ctx: &CompileContext) -> Type {
     let (key, value) = match kind {
         MapKind::Int => (Type::String, Type::Int(IntTy::I64)),
@@ -10,6 +11,7 @@ pub(super) fn map_kind_type(kind: &MapKind, ctx: &CompileContext) -> Type {
         MapKind::IInt => (Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
         MapKind::IStr => (Type::Int(IntTy::I64), Type::String),
         MapKind::IFloat => (Type::Int(IntTy::I64), Type::Float(FloatTy::F64)),
+        MapKind::Generic => (Type::String, Type::Unit),
     };
     Type::MapOf(ctx.find_map_types(key, value).unwrap_or(0))
 }
@@ -87,7 +89,7 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
         }
         // keys(m) keeps the map's key kind: string or i64.
         Expr::MapKeys(place, ..) => {
-            let elem = if place.kind().int_key() {
+            let elem = if place.key_is_int(ctx) {
                 Type::Int(IntTy::I64)
             } else {
                 Type::String
@@ -95,9 +97,9 @@ pub(in crate::frontend) fn expr_type(expr: &Expr, ctx: &CompileContext) -> Type 
             vector_type(ctx, elem, false)
         }
         // values(m) keeps the map's value kind: i64, f64 or string.
-        Expr::MapValues(place, ..) => vector_type(ctx, map_element_ty(place.kind()), false),
+        Expr::MapValues(place, ..) => vector_type(ctx, ctx.map_types(place.map_id()).1, false),
         Expr::F64VecNew(..) => vector_type(ctx, Type::Float(FloatTy::F64), false),
-        Expr::MapNew(_, _, kind) => map_kind_type(kind, ctx),
+        Expr::MapNew(_, _, _, map_id) => Type::MapOf(*map_id),
         // Math calls return f64 by definition (ADR-60); the integer forms return
         // i64.
         Expr::MathCall(..) => Type::Float(FloatTy::F64),

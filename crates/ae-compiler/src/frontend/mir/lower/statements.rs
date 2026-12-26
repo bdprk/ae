@@ -5,7 +5,7 @@
 
 use super::{lower_operand, MirBinding};
 use super::super::{MirLowering, MirOperand, MirPlace};
-use super::super::types::{map_kind_type, vector_type};
+use super::super::types::vector_type;
 use super::super::{Statement, Type};
 use crate::frontend::{CompileContext, MapPlace, Printed};
 use std::rc::Rc;
@@ -309,21 +309,21 @@ pub(super) fn map_place_operand(
     lowering: &mut MirLowering,
 ) -> MirOperand {
     match place {
-        MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => {
-            MirOperand::Place(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx)))
+        MapPlace::Var(id, _, map_id) | MapPlace::VarBorrow(id, _, map_id) => {
+            MirOperand::Place(MirPlace::Local(*id, Type::MapOf(*map_id)))
         }
-        MapPlace::Field(id, name, kind) | MapPlace::FieldPtr(id, name, kind) => {
+        MapPlace::Field(id, name, _, map_id) | MapPlace::FieldPtr(id, name, _, map_id) => {
             MirOperand::Place(MirPlace::Field(
-                Box::new(MirPlace::Local(*id, map_kind_type(kind, lowering.ctx))),
+                Box::new(MirPlace::Local(*id, Type::MapOf(*map_id))),
                 name.clone(),
-                map_kind_type(kind, lowering.ctx),
+                Type::MapOf(*map_id),
             ))
         }
         // A nested map field: the legacy MIR projection keeps only the field
         // names (the C emitter renders the chain), with the map type on the
         // final step.
-        MapPlace::FieldPath(id, path, _, kind) => {
-            let map_ty = map_kind_type(kind, lowering.ctx);
+        MapPlace::FieldPath(id, path, _, _, map_id) => {
+            let map_ty = Type::MapOf(*map_id);
             let mut place = MirPlace::Local(*id, map_ty);
             for name in path {
                 place = MirPlace::Field(Box::new(place), name.clone(), map_ty);
@@ -332,7 +332,7 @@ pub(super) fn map_place_operand(
         }
         // An unbound deref chain (ADR-0245 rung 5): the deref expression
         // lowers as the operand (its own intrinsic renders the borrow).
-        MapPlace::Pointer(expr, _) => lower_operand(expr, bindings, lowering),
+        MapPlace::Pointer(expr, _, _) => lower_operand(expr, bindings, lowering),
     }
 }
 

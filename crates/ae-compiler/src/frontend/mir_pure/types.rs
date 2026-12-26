@@ -191,7 +191,7 @@ fn collect_pointees(
         TyKind::ArrayOf(id, _) => {
             collect_pointees(ctx.array_elem(id), structs, enum_layouts, ctx, visited_structs, out);
         }
-        TyKind::MapOf(id) => {
+        TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let (key, value) = ctx.map_types(id);
             collect_pointees(key, structs, enum_layouts, ctx, visited_structs, out);
             collect_pointees(value, structs, enum_layouts, ctx, visited_structs, out);
@@ -246,7 +246,7 @@ fn collect_vector_elems(
         TyKind::ArrayOf(id, _) => {
             collect_vector_elems(ctx.array_elem(id), structs, enum_layouts, ctx, visited_structs, out);
         }
-        TyKind::MapOf(id) => {
+        TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let (key, value) = ctx.map_types(id);
             collect_vector_elems(key, structs, enum_layouts, ctx, visited_structs, out);
             collect_vector_elems(value, structs, enum_layouts, ctx, visited_structs, out);
@@ -310,7 +310,7 @@ fn collect_slice_elems(
         TyKind::ArrayOf(id, _) => {
             collect_slice_elems(ctx.array_elem(id), structs, enum_layouts, ctx, visited_structs, out);
         }
-        TyKind::MapOf(id) => {
+        TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let (key, value) = ctx.map_types(id);
             collect_slice_elems(key, structs, enum_layouts, ctx, visited_structs, out);
             collect_slice_elems(value, structs, enum_layouts, ctx, visited_structs, out);
@@ -347,7 +347,7 @@ fn collect_map_types(
     out: &mut BTreeMap<usize, (TyKind, TyKind)>,
 ) {
     match ty {
-        TyKind::MapOf(id) => {
+        TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let (key, value) = ctx.map_types(id);
             out.entry(id).or_insert((key, value));
             collect_map_types(key, structs, enum_layouts, ctx, visited_structs, out);
@@ -420,7 +420,7 @@ fn collect_fn_sigs(
         TyKind::ArrayOf(id, _) => {
             collect_fn_sigs(ctx.array_elem(id), structs, enum_layouts, ctx, visited_structs, out);
         }
-        TyKind::MapOf(id) => {
+        TyKind::MapOf(id) | TyKind::MapRef(id) => {
             let (key, value) = ctx.map_types(id);
             collect_fn_sigs(key, structs, enum_layouts, ctx, visited_structs, out);
             collect_fn_sigs(value, structs, enum_layouts, ctx, visited_structs, out);
@@ -454,6 +454,7 @@ pub(super) fn vector_ty(ctx: &CompileContext, elem: Type, borrowed: bool) -> TyK
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn map_kind_ty(kind: &MapKind, ctx: &CompileContext) -> TyKind {
     use ae_ty::{FloatTy, IntTy};
     let (key, value) = match kind {
@@ -463,6 +464,7 @@ pub(super) fn map_kind_ty(kind: &MapKind, ctx: &CompileContext) -> TyKind {
         MapKind::IInt => (Type::Int(IntTy::I64), Type::Int(IntTy::I64)),
         MapKind::IStr => (Type::Int(IntTy::I64), Type::String),
         MapKind::IFloat => (Type::Int(IntTy::I64), Type::Float(FloatTy::F64)),
+        MapKind::Generic => (Type::String, Type::Unit),
     };
     TyKind::MapOf(ctx.find_map_types(key, value).unwrap_or(0))
 }

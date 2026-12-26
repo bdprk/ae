@@ -33,7 +33,7 @@ pub(super) fn emit_variable_expr(
                 // string/vec sentinel backstop here.
                 Type::Thread(_) | Type::Guard | Type::TaskScope | Type::DynTrait(_) => {}
                 _ => {
-                    let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(_) => format!("!v{id}.slots"), _ => format!("!v{id}.ptr") };
+                    let probe = match ty { Type::Vector(_) => format!("!v{id}.data"), Type::MapOf(map_id) => c_output::map_moved_probe(ctx, *map_id, *id), _ => format!("!v{id}.ptr") };
                     let message = match ty { Type::Vector(_) => "use of moved vector", Type::MapOf(_) => "use of moved map", _ => "use of moved string" };
                     out.push_str(&format!("    if ({probe}) ae_fail(\"{message}\", {line}, {column});\n"));
                 }

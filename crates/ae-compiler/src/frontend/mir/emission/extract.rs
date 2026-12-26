@@ -248,7 +248,7 @@ fn extract_effect(
                     release_old,
                     lhs,
                     rhs,
-                    result_id: None,
+                    result_id: None, forfeit: None,
                     line: *line,
                     col: *col,
                 }));

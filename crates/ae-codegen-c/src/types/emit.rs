@@ -302,10 +302,11 @@ impl ModuleTypes {
             TyKind::MapOf(id) => {
                 let family = match self.map_types.get(&id) {
                     Some((TyKind::String, TyKind::String)) => "ae_maps",
-                    Some((TyKind::String, _)) => "ae_map",
+                    Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
                     Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
                     Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
-                    Some((TyKind::Int(_), _)) => "ae_imap",
+                    Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                    Some(_) => "ae_gmap",
                     _ => "ae_map",
                 };
                 let _ = writeln!(out, "    {family}_release(&{accessor});");
@@ -457,6 +458,207 @@ impl ModuleTypes {
                 );
             }
         }
+    }
+}
+
+impl ModuleTypes {
+    /// Clone thunks for generic maps whose struct values own heap fields.
+    pub fn emit_gmap_copy_thunks(&self, out: &mut String) {
+        for (&map_id, &(_, value)) in &self.map_types {
+            match value {
+                TyKind::Struct(sid) if !self.struct_memcpy_ok(sid) => {
+                    let c_ty = self.c_type(value);
+                    let mut body = format!("    {c_ty} *d = dst;\n    const {c_ty} *s = src;\n    *d = *s;\n");
+                    self.emit_struct_clone_fields(&mut body, "d", "s", sid);
+                    let _ = writeln!(
+                        out,
+                        "static void ae_gmcopy{map_id}(void *dst, const void *src) {{\n{body}}}"
+                    );
+                }
+                TyKind::Enum(_, eid) if !self.enum_memcpy_ok(eid) => {
+                    let c_ty = self.c_type(value);
+                    let mut body = format!("    {c_ty} *d = dst;\n    const {c_ty} *s = src;\n    *d = *s;\n");
+                    self.emit_enum_clone_fields(&mut body, "d", "s", eid);
+                    let _ = writeln!(
+                        out,
+                        "static void ae_gmcopy{map_id}(void *dst, const void *src) {{\n{body}}}"
+                    );
+                }
+                TyKind::Vector(elem) => {
+                    match self.vector_elem(elem) {
+                        Some(TyKind::MapOf(inner)) => {
+                            let c_ty = self.c_type(TyKind::MapOf(inner));
+                            let family = match self.map_types.get(&inner) {
+                                Some((TyKind::String, TyKind::String)) => "ae_maps",
+                                Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
+                                Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
+                                Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                                Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                                Some(_) => "ae_gmap",
+                                None => "ae_map",
+                            };
+                            let _ = write!(
+                                out,
+                                "static void ae_gmcopy{map_id}(void *dst, const void *src) {{\n    const ae_vec *from = src;\n    ae_vec *to = dst;\n    *to = ae_vec_new(from->elem_size, from->drop);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n        {c_ty} cloned = {{0}};\n        {family}_copy_copy(&cloned, src_elem);\n        ae_vec_push(to, &cloned);\n    }}\n}}\n"
+                            );
+                        }
+                        Some(TyKind::Struct(sid)) if !self.struct_memcpy_ok(sid) => {
+                            let c_ty = self.c_type(TyKind::Struct(sid));
+                            let mut clone = String::new();
+                            self.emit_struct_clone_fields(&mut clone, "(&cloned)", "src_elem", sid);
+                            let _ = write!(
+                                out,
+                                "static void ae_gmcopy{map_id}(void *dst, const void *src) {{\n    const ae_vec *from = src;\n    ae_vec *to = dst;\n    *to = ae_vec_new(from->elem_size, from->drop);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n        {c_ty} cloned = *src_elem;\n{clone}        ae_vec_push(to, &cloned);\n    }}\n}}\n"
+                            );
+                        }
+                        Some(TyKind::Enum(_, eid)) if !self.enum_memcpy_ok(eid) => {
+                            let c_ty = self.c_type(TyKind::Enum("", eid));
+                            let mut clone = String::new();
+                            self.emit_enum_clone_fields(&mut clone, "(&cloned)", "src_elem", eid);
+                            let _ = write!(
+                                out,
+                                "static void ae_gmcopy{map_id}(void *dst, const void *src) {{\n    const ae_vec *from = src;\n    ae_vec *to = dst;\n    *to = ae_vec_new(from->elem_size, from->drop);\n    for (int64_t i = 0; i < from->len; i++) {{\n        const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n        {c_ty} cloned = *src_elem;\n{clone}        ae_vec_push(to, &cloned);\n    }}\n}}\n"
+                            );
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_struct_clone_fields(&self, body: &mut String, dst: &str, src: &str, sid: usize) {
+        let Some(fields) = self.structs.get(&sid) else { return; };
+        for (idx, field) in fields.iter().enumerate() {
+            match field {
+                Some(TyKind::String) => {
+                    let _ = writeln!(body, "    {dst}->f{idx} = ae_str_clone({src}->f{idx});");
+                }
+                Some(TyKind::Vector(elem)) => {
+                    self.emit_vector_field_clone(body, &format!("{dst}->f{idx}"), &format!("{src}->f{idx}"), *elem);
+                }
+                Some(TyKind::MapOf(id)) => {
+                    let family = match self.map_types.get(id) {
+                        Some((TyKind::String, TyKind::String)) => "ae_maps",
+                        Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
+                        Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
+                        Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                        Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                        Some(_) => "ae_gmap",
+                        None => "ae_map",
+                    };
+                    let _ = writeln!(body, "    {family}_copy_copy(&{dst}->f{idx}, &{src}->f{idx});");
+                }
+                Some(TyKind::Struct(inner)) if !self.struct_memcpy_ok(*inner) => {
+                    let nested_dst = format!("(&{dst}->f{idx})");
+                    let nested_src = format!("(&{src}->f{idx})");
+                    self.emit_struct_clone_fields(body, &nested_dst, &nested_src, *inner);
+                }
+                Some(TyKind::Enum(_, eid)) if !self.enum_memcpy_ok(*eid) => {
+                    let nested_dst = format!("(&{dst}->f{idx})");
+                    let nested_src = format!("(&{src}->f{idx})");
+                    self.emit_enum_clone_fields(body, &nested_dst, &nested_src, *eid);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn emit_vector_field_clone(&self, body: &mut String, dst: &str, src: &str, elem: usize) {
+        match self.vector_elem(elem) {
+            Some(TyKind::String) => {
+                let _ = writeln!(body, "    ae_vec_copy_str(&{dst}, &{src});");
+            }
+            Some(TyKind::Vector(inner)) if self.vector_elem(inner) == Some(TyKind::String) => {
+                let _ = writeln!(body, "    ae_vec_copy_strvecs(&{dst}, &{src});");
+            }
+            Some(TyKind::Vector(_)) => {
+                let _ = writeln!(body, "    ae_vec_copy_vecs(&{dst}, &{src});");
+            }
+            Some(TyKind::Struct(sid)) if !self.struct_memcpy_ok(sid) => {
+                let c_ty = self.c_type(TyKind::Struct(sid));
+                let mut clone = String::new();
+                self.emit_struct_clone_fields(&mut clone, "(&cloned)", "src_elem", sid);
+                let _ = write!(
+                    body,
+                    "    {{\n        const ae_vec *from = &{src};\n        ae_vec *to = &{dst};\n        *to = ae_vec_new(from->elem_size, from->drop);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n            {c_ty} cloned = *src_elem;\n{clone}            ae_vec_push(to, &cloned);\n        }}\n    }}\n"
+                );
+            }
+            Some(TyKind::MapOf(id)) => {
+                let c_ty = self.c_type(TyKind::MapOf(id));
+                let family = match self.map_types.get(&id) {
+                    Some((TyKind::String, TyKind::String)) => "ae_maps",
+                    Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
+                    Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
+                    Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                    Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                    Some(_) => "ae_gmap",
+                    None => "ae_map",
+                };
+                let _ = write!(
+                    body,
+                    "    {{\n        const ae_vec *from = &{src};\n        ae_vec *to = &{dst};\n        *to = ae_vec_new(from->elem_size, from->drop);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n            {c_ty} cloned = {{0}};\n            {family}_copy_copy(&cloned, src_elem);\n            ae_vec_push(to, &cloned);\n        }}\n    }}\n"
+                );
+            }
+            Some(TyKind::Enum(_, eid)) if !self.enum_memcpy_ok(eid) => {
+                let c_ty = self.c_type(TyKind::Enum("", eid));
+                let mut clone = String::new();
+                self.emit_enum_clone_fields(&mut clone, "(&cloned)", "src_elem", eid);
+                let _ = write!(
+                    body,
+                    "    {{\n        const ae_vec *from = &{src};\n        ae_vec *to = &{dst};\n        *to = ae_vec_new(from->elem_size, from->drop);\n        for (int64_t i = 0; i < from->len; i++) {{\n            const {c_ty} *src_elem = (const {c_ty} *)((const char *)from->data + (size_t)i * (size_t)from->elem_size);\n            {c_ty} cloned = *src_elem;\n{clone}            ae_vec_push(to, &cloned);\n        }}\n    }}\n"
+                );
+            }
+            _ => {
+                let _ = writeln!(body, "    ae_vec_copy_copy(&{dst}, &{src});");
+            }
+        }
+    }
+
+    fn emit_enum_clone_fields(&self, body: &mut String, dst: &str, src: &str, eid: usize) {
+        let Some(variants) = self.enums.get(&eid) else { return; };
+        let _ = writeln!(body, "    switch ({src}->tag) {{");
+        for (vidx, fields) in variants {
+            if fields.iter().all(|field| field.is_none()) {
+                continue;
+            }
+            let _ = writeln!(body, "    case {vidx}:");
+            for (index, field) in fields.iter().enumerate() {
+                let Some(field_ty) = field else { continue; };
+                let dst_f = format!("{dst}->u.v{vidx}.f{index}");
+                let src_f = format!("{src}->u.v{vidx}.f{index}");
+                match field_ty {
+                    TyKind::String => {
+                        let _ = writeln!(body, "        {dst_f} = ae_str_clone({src_f});");
+                    }
+                    TyKind::Vector(elem) => {
+                        self.emit_vector_field_clone(body, &dst_f, &src_f, *elem);
+                    }
+                    TyKind::MapOf(id) => {
+                        let family = match self.map_types.get(id) {
+                            Some((TyKind::String, TyKind::String)) => "ae_maps",
+                            Some((TyKind::String, TyKind::Int(ae_ty::IntTy::I64) | TyKind::Float(_))) => "ae_map",
+                            Some((TyKind::Int(_), TyKind::Float(_))) => "ae_imapf",
+                            Some((TyKind::Int(_), TyKind::String)) => "ae_imaps",
+                            Some((TyKind::Int(_), TyKind::Int(ae_ty::IntTy::I64))) => "ae_imap",
+                            Some(_) => "ae_gmap",
+                            None => "ae_map",
+                        };
+                        let _ = writeln!(body, "        {family}_copy_copy(&{dst_f}, &{src_f});");
+                    }
+                    TyKind::Struct(sid) if !self.struct_memcpy_ok(*sid) => {
+                        self.emit_struct_clone_fields(body, &format!("(&{dst_f})"), &format!("(&{src_f})"), *sid);
+                    }
+                    TyKind::Enum(_, inner) if !self.enum_memcpy_ok(*inner) => {
+                        self.emit_enum_clone_fields(body, &format!("(&{dst_f})"), &format!("(&{src_f})"), *inner);
+                    }
+                    _ => {}
+                }
+            }
+            let _ = writeln!(body, "        break;");
+        }
+        let _ = writeln!(body, "    }}");
     }
 }
 

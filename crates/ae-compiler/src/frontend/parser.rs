@@ -252,6 +252,16 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `Result[payload, string]` for a map read whose value is not one of the
+    /// preset result families.
+    pub(super) fn result_of_payload(&mut self, payload: Type, offset: usize) -> Result<Type, ae_span::Diagnostic> {
+        let Some(&gid) = self.tables.generics.names.get("Result") else {
+            return Err(self.error_at(offset, "internal: prelude Result is missing"));
+        };
+        let eid = self.instantiate_enum(gid, vec![payload, Type::String], offset)?;
+        Ok(Type::Enum(self.tables.enums[eid].name, eid))
+    }
+
     // Is any borrow of this slot live? Two registers feed the answer:
     // `borrows` holds the persistent borrows (views, token cursors, the
     // containers of for-in loops, match subjects) that last until their

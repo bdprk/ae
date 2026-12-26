@@ -31,6 +31,11 @@ pub(super) fn emit_statement(
             {
                 pointee_ty = lhs_ty;
             }
+            if matches!(lhs_ty, Some(TyKind::MapRef(_)))
+                && matches!(pointee_ty, Some(TyKind::MapOf(_)))
+            {
+                pointee_ty = lhs_ty;
+            }
             let place_expr = emit_place_at(body, place, types, pointee_ty, stmt.span.as_ref())?;
             let rhs_expr = emit_rvalue(body, rvalue, lhs_ty, types, def_map, stmt.span.clone())?;
             let _ = writeln!(out, "    {place_expr} = {rhs_expr};");

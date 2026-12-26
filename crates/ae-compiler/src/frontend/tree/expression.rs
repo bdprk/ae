@@ -244,7 +244,7 @@ impl<'a> TreePrinter<'a> {
                 self.expression(sep, out);
                 out.push_str(&format!(") @ {}:{}", line, col));
             }
-            Expr::MapNew(line, col, kind) => {
+            Expr::MapNew(line, col, kind, _) => {
                 out.push_str(&format!("map_new({}) @ {}:{}", kind.label(), line, col))
             }
             Expr::MapGet(place, key, ret, line, col) => {

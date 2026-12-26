@@ -8,7 +8,7 @@ mod layouts;
 mod program;
 mod prune;
 
-pub(super) use c_types::{c_type_field, gvec_drop_expr, map_family, vector_family};
+pub(super) use c_types::{c_type_field, gmap_copy_expr, gmap_drop_expr, gvec_drop_expr, map_family, map_moved_probe, vector_family};
 pub(super) use dyn_objects::emit_dyn_support;
 pub(super) use program::{GeneratedC, emit_program};
 #[cfg(test)]

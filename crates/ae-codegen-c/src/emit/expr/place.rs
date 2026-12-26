@@ -103,7 +103,7 @@ pub(in super::super) fn emit_place_at(
                     );
                     cur_ty = Some(elem);
                 }
-                Some(TyKind::Vector(elem_id)) => {
+                Some(TyKind::Vector(elem_id) | TyKind::VectorRef(elem_id)) => {
                     let elem =
                         types
                             .vector_elem(elem_id)
@@ -114,8 +114,15 @@ pub(in super::super) fn emit_place_at(
                                 ),
                             })?;
                     let c_ty = types.c_type(elem);
+                    // A vector value takes the address of its header; a
+                    // `VectorRef` local already is that pointer.
+                    let recv = if matches!(cur_ty, Some(TyKind::VectorRef(_))) {
+                        expr.clone()
+                    } else {
+                        format!("&{expr}")
+                    };
                     expr = format!(
-                        "(*(({c_ty} *)ae_vec_at(&{expr}, (int64_t)_{}, (size_t){line}, (size_t){column})))",
+                        "(*(({c_ty} *)ae_vec_at({recv}, (int64_t)_{}, (size_t){line}, (size_t){column})))",
                         idx_local.0
                     );
                     cur_ty = Some(elem);

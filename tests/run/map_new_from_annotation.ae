@@ -1,0 +1,45 @@
+// covers: R:generics.containers
+// `map_new()` takes `Map[K, V]` from the surrounding expected type, the same
+// way an empty `Vec[]` takes its element type. Bare `map_new()` stays
+// `Map[string, i64]`.
+fn take_str(m: Map[string, string]) -> i64 { return len(m); }
+
+fn make_imap() -> Map[i64, string] {
+    return map_new();
+}
+
+struct Bag {
+    names: Map[string, string],
+}
+
+fn main() {
+    var counts: Map[string, i64] = map_new();
+    counts["a"] = 1;
+    print(len(counts));
+
+    var names: Map[string, string] = map_new();
+    names["k"] = "v";
+    match map_get(names, "k") {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e); }
+    }
+
+    var scores: Map[string, f64] = map_new();
+    scores["pi"] = 3.5;
+    match map_get(scores, "pi") {
+        Result::Ok(v) => { print(v); }
+        Result::Err(e) => { print(e); }
+    }
+
+    print(take_str(map_new()));
+
+    let ids = make_imap();
+    print(len(ids));
+
+    let bag = Bag { names: map_new() };
+    print(len(bag.names));
+
+    var reset: Map[i64, i64] = imap_new();
+    reset = map_new();
+    print(len(reset));
+}

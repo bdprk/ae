@@ -1,0 +1,33 @@
+// covers: R:generics.containers
+// `Map[K, Bag]` stores a struct with a vector field. A read clones the
+// vector so the table and the caller never share the buffer.
+struct Bag {
+    xs: Vec[i64],
+    label: string,
+}
+
+fn main() {
+    var m: Map[string, Bag] = map_new();
+    var xs: Vec[i64] = vec[1, 2, 3];
+    m["k"] = Bag { xs: xs, label: "n" };
+    print(len(m));
+    match map_get(m, "k") {
+        Result::Ok(b) => {
+            print(len(b.xs));
+            print(b.xs[0]);
+            print(b.xs[2]);
+            print(b.label);
+        }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "k") {
+        Result::Ok(b) => { print(b.label); }
+        Result::Err(e) => { print(e); }
+    }
+    match map_get(m, "missing") {
+        Result::Ok(b) => { print(len(b.xs)); }
+        Result::Err(e) => { print(e); }
+    }
+    let vs = map_values(m);
+    print(vs[0].xs[1]);
+}

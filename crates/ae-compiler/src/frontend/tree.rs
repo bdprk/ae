@@ -673,13 +673,13 @@ impl<'a> TreePrinter<'a> {
 
     fn map_place_text(&self, place: &MapPlace) -> String {
         match place {
-            MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => {
+            MapPlace::Var(id, kind, _) | MapPlace::VarBorrow(id, kind, _) => {
                 format!("v{}[{}]", id, kind.label())
             }
-            MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => {
+            MapPlace::Field(id, fname, kind, _) | MapPlace::FieldPtr(id, fname, kind, _) => {
                 format!("v{}.{}[{}]", id, fname, kind.label())
             }
-            MapPlace::FieldPath(id, path, _, kind) => {
+            MapPlace::FieldPath(id, path, _, kind, _) => {
                 format!("v{}.{}[{}]", id, path.join("."), kind.label())
             }
             MapPlace::Pointer(..) => "*map".to_owned(),

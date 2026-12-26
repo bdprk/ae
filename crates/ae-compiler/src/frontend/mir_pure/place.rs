@@ -4,7 +4,7 @@ use ae_mir::{BorrowKind, ConstValue, Constant, LocalId, Operand, Place, Projecti
 use ae_ty::{DefId, IntTy, TyKind};
 
 use super::PureMirBuilder;
-use super::types::map_kind_ty;
+use super::types::vector_ty;
 use crate::frontend::mir::expr_type;
 use crate::frontend::{Argument, Expr, MapPlace, Type};
 
@@ -278,16 +278,29 @@ impl PureMirBuilder<'_> {
 
     pub(super) fn lower_map_place(&mut self, place: &MapPlace) -> Operand {
         match place {
-            MapPlace::Var(id, kind) | MapPlace::VarBorrow(id, kind) => {
-                let ty = map_kind_ty(kind, self.ctx);
+            MapPlace::Var(id, _, map_id) => {
+                let ty = TyKind::MapOf(*map_id);
+                let (local, _) = self.ensure_var(*id, ty);
+                Operand::Copy(Place::from_local(local))
+            }
+            MapPlace::VarBorrow(id, _, map_id) => {
+                let ty = TyKind::MapRef(*map_id);
                 let (local, _) = self.ensure_var(*id, ty);
                 Operand::Copy(Place::from_local(local))
             }
             // An unbound deref chain (ADR-0245 rung 5): lower the deref
-            // expression to the operand the map call consumes.
-            MapPlace::Pointer(expr, _) => self.lower_operand(expr),
-            MapPlace::Field(id, fname, kind) | MapPlace::FieldPtr(id, fname, kind) => {
-                let ty = map_kind_ty(kind, self.ctx);
+            // expression to the operand the map call consumes. A vector
+            // index of a map is a place into the slot, so the call borrows
+            // the header instead of copying it out of the vector.
+            MapPlace::Pointer(expr, _, _) => {
+                if let Some(place) = self.map_index_place(expr) {
+                    Operand::Copy(place)
+                } else {
+                    self.lower_operand(expr)
+                }
+            }
+            MapPlace::Field(id, fname, _, map_id) | MapPlace::FieldPtr(id, fname, _, map_id) => {
+                let ty = TyKind::MapOf(*map_id);
                 let (local, base_ty) = self.ensure_var(*id, ty);
                 let mut p = Place::from_local(local);
                 match base_ty {
@@ -306,8 +319,8 @@ impl PureMirBuilder<'_> {
             }
             // A nested map field (`a.m.counts`): project every struct field
             // from the root, starting with a deref when the root is a borrow.
-            MapPlace::FieldPath(id, path, _, kind) => {
-                let ty = map_kind_ty(kind, self.ctx);
+            MapPlace::FieldPath(id, path, _, _, map_id) => {
+                let ty = TyKind::MapOf(*map_id);
                 let (local, mut current) = self.ensure_var(*id, ty);
                 let mut p = Place::from_local(local);
                 if let TyKind::StructRef(sid) | TyKind::StructMut(sid) = current {
@@ -326,6 +339,35 @@ impl PureMirBuilder<'_> {
                 }
                 Operand::Copy(p)
             }
+        }
+    }
+
+    /// Place of a map stored in a vector slot (`xs[i]`, `row[i]`). The
+    /// projection keeps the map header in the vector; copying it out would
+    /// alias the table and drop it twice.
+    fn map_index_place(&mut self, expr: &Expr) -> Option<Place> {
+        match expr {
+            Expr::VecIndex(id, index, line, column, borrowed, elem)
+                if matches!(elem, Type::MapOf(_)) =>
+            {
+                let vec_ty = vector_ty(self.ctx, *elem, *borrowed);
+                let (local, _) = self.ensure_var(*id, vec_ty);
+                let idx_local = self.lower_index_local(index);
+                self.pending_span = Some(self.span_at(*line, *column));
+                Some(Place::from_local(local).project(ProjectionElem::Index(idx_local)))
+            }
+            Expr::VecIndexOf(base, index, line, column, elem)
+                if matches!(elem, Type::MapOf(_)) =>
+            {
+                let mut place = self
+                    .map_index_place(base)
+                    .unwrap_or_else(|| self.lower_place(base));
+                let idx_local = self.lower_index_local(index);
+                self.pending_span = Some(self.span_at(*line, *column));
+                place.projection.push(ProjectionElem::Index(idx_local));
+                Some(place)
+            }
+            _ => None,
         }
     }
 

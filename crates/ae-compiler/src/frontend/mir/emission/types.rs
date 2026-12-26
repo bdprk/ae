@@ -87,10 +87,16 @@ pub(in crate::frontend) enum TempExpr {
     // A generic vector element read: probe the moved vector at the read's
     // span, then fetch the element through the family accessor.
     VecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
+    // A string-vector element read: probe, then the borrowed
+    // `AE_VIEW((*ae_strvec_get(...)))` alias the tree emitter writes inline.
+    StrVecIndex { src: usize, recv_ty: Type, index: MirValue, line: usize, col: usize },
     // A string field read used as a concatenation operand: no C statement is
     // written; the alias text is the owner's field lvalue, and the
     // concatenation copies it through `ae_str_copy_view`.
     FieldViewAlias { root: usize, base_ty: Type, path: Vec<(String, Type)> },
+    // A string field of a struct an earlier step produced (`xs[i].name`):
+    // alias `{elem}.{field}` with no C statement of its own.
+    TempFieldAlias { src: usize, path: Vec<(String, Type)> },
     // A struct literal built as a value (a call argument, `take(O { n: 1 })`):
     // writes the aggregate into a C temporary and activates the layout.
     Aggregate { ty: Type, sid: usize, fields: Vec<FieldValue> },
@@ -115,6 +121,9 @@ pub(in crate::frontend) enum TempExpr {
     // a view, an aggregate field, etc.). The result temporary is reserved before
     // the operand snapshots, matching the tree emitter.
     StrConcat { lhs: StrOperand, rhs: StrOperand, line: usize, col: usize },
+    // `"k" + to_string(i)` / `to_string(i) + "k"`: format the integer into a
+    // stack buffer named after the result temporary, matching the tree emitter.
+    StrCatLitBuf { lit: Rc<str>, lit_left: bool, value: MirValue, from: Type, line: usize, col: usize },
 }
 
 /// Which callee a `Call` effect invokes: a named function (`ae_fn_*` or an
@@ -305,6 +314,9 @@ pub(in crate::frontend) enum MirStmt {
         // a preceding `ReserveTemp` step holds the result's C name so the
         // result is numbered before those steps, matching the tree emitter.
         result_id: Option<usize>,
+        // Owned source forfeited after the concat and before an overwrite
+        // release, matching the tree emitter's snapshot-then-forfeit order.
+        forfeit: Option<usize>,
         line: usize,
         col: usize,
     },
@@ -385,6 +397,22 @@ pub(in crate::frontend) enum MirStmt {
     // Reserves the next C temporary number under a MIR temp id without
     // emitting a statement; a following effect reads the name from `temps`.
     ReserveTemp { temp: usize },
+    // Probe and snapshot an owned string local before a later computed
+    // operand, matching the tree emitter's left-to-right concat order.
+    SnapshotOwnedStr { temp: usize, src: usize, probe_line: usize, probe_col: usize },
+    // `"k" + to_string(i)` stored into a local: same stack-buffer helper as
+    // the tree emitter, then declare or overwrite the destination.
+    StrCatLitBuf {
+        id: usize,
+        declare: bool,
+        release_old: bool,
+        lit: Rc<str>,
+        lit_left: bool,
+        value: MirValue,
+        from: Type,
+        line: usize,
+        col: usize,
+    },
     // A chain of `Step`s followed by the statement's final effect.
     Seq(Vec<MirStmt>),
     ResetTokens { cursor: usize, iteration: usize },

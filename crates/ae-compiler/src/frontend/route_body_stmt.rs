@@ -309,15 +309,22 @@ pub(super) fn scalar_body_statement(statement: &ae_syntax::statement::Statement,
                     // a field base needs no container mark on the root.
                     let field_base = matches!(base.kind, ae_syntax::expression::ExpressionKind::Field { .. })
                         && field_chain_root(base).is_some();
-                    let base_def = resolved.scalar_writes.get(&base.range.start)
-                        .or_else(|| resolved.scalar_reads.get(&base.range.start))
+                    // `xs[i][k] = v`: the outer index writes a map stored in a
+                    // vector slot. The root name is the vector; lowering checks
+                    // that the element is a map.
+                    let indexed_base = matches!(base.kind, ae_syntax::expression::ExpressionKind::Index { .. })
+                        && field_chain_root(base).is_some();
+                    let root = field_chain_root(base).unwrap_or(base);
+                    let base_def = resolved.scalar_writes.get(&root.range.start)
+                        .or_else(|| resolved.scalar_reads.get(&root.range.start))
                         .copied();
-                    let base_is_array = !field_base && base_def.is_some_and(|id| resolved.array_definitions.contains(&id));
+                    let base_is_array = !field_base && !indexed_base && base_def.is_some_and(|id| resolved.array_definitions.contains(&id));
                     if *operator != Kind::Equal && !base_is_array {
                         return false;
                     }
-                    (matches!(base.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))) || field_base)
+                    (matches!(base.kind, ae_syntax::expression::ExpressionKind::Atom(Kind::Ident(_))) || field_base || indexed_base)
                         && (field_base
+                            || indexed_base && base_def.is_some_and(|id| resolved.vector_definitions.contains(&id))
                             || base_def.is_some_and(|id| resolved.array_definitions.contains(&id)
                                     || resolved.map_definitions.contains(&id)
                                     // A vector store (`v[i] = x`): the lowering

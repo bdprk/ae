@@ -1196,6 +1196,14 @@ static void ae_strvec_remove_at(ae_strvec *v, int64_t index, size_t line, size_t
     }
     v->len = v->len - 1;
 }
+static void ae_strvec_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_strvec *from = src;
+    ae_strvec *to = dst;
+    *to = ae_strvec_new(line, column);
+    for (int64_t i = 0; i < from->len; i++) {
+        ae_strvec_push(to, ae_str_copy_view(AE_VIEW(from->data[i]), line, column), line, column);
+    }
+}
 static void ae_strvec_release(ae_strvec *v) {
     for (int64_t i = 0; i < v->len; i++) {
         if (ae_strvec_borrowed(v, &v->data[i])) {
@@ -2139,6 +2147,15 @@ static void ae_map_forfeit(ae_map *m) {
     m->len = 0;
     m->used = 0;
 }
+static void ae_map_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_map *from = src;
+    ae_map *to = dst;
+    *to = ae_map_new(line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        ae_map_put(to, AE_VIEW(from->slots[i].key), from->slots[i].value, line, column);
+    }
+}
 
 // ---- Hash map: i64 keys -> i64 values ---------------------------------------
 // The same open-addressing table as the string-keyed map, keyed by an int64.
@@ -2301,6 +2318,15 @@ static void ae_imap_forfeit(ae_imap *m) {
     m->len = 0;
     m->used = 0;
 }
+static void ae_imap_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_imap *from = src;
+    ae_imap *to = dst;
+    *to = ae_imap_new(line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        ae_imap_put(to, from->slots[i].key, from->slots[i].value, line, column);
+    }
+}
 
 // ---- Hash map: i64 keys -> f64 values ---------------------------------------
 // The i64-key table with IEEE-754 doubles stored as their 64-bit image in the
@@ -2341,6 +2367,9 @@ static int64_t ae_imapf_len(const ae_imapf *m, size_t line, size_t column) { ret
 static ae_gvec ae_imapf_values(const ae_imapf *m, size_t line, size_t column) { return ae_imapf_values_f64(m, line, column); }
 static void ae_imapf_release(ae_imapf *m) { ae_imap_release(m); }
 static void ae_imapf_forfeit(ae_imapf *m) { ae_imap_forfeit(m); }
+static void ae_imapf_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    ae_imap_copy_copy(dst, src, line, column);
+}
 
 // unit: ae_thread_entry_fn
 // ---- Threads (ADR-0214) ------------------------------------------------------
@@ -3289,6 +3318,331 @@ static int64_t ae_pool_join(ae_pool pool) {
         (void)ae_thread_join(handles[i]);
     }
     return atomic_load(&p->completed);
+}
+// unit: -
+
+// ---- Generic map: string keys, type-erased values (ADR-0235) ---------------
+// One header serves every value type the six scalar/string families do not
+// carry. The value size, drop hook and copy hook are fixed at construction.
+typedef struct {
+    void *keys;
+    unsigned char *values;
+    unsigned char *states;
+    int64_t cap;
+    int64_t len;
+    int64_t used;
+    int64_t value_size;
+    int key_i64;
+    void (*drop_value)(void *);
+    void (*copy_value)(void *dst, const void *src, size_t line, size_t column);
+} ae_gmap;
+
+static ae_gmap ae_gmap_new_ex(int64_t value_size, void (*drop_value)(void *), void (*copy_value)(void *, const void *, size_t, size_t), int key_i64, size_t line, size_t column) {
+    (void)line; (void)column;
+    ae_gmap m;
+    m.keys = NULL;
+    m.values = NULL;
+    m.states = NULL;
+    m.cap = 0;
+    m.len = 0;
+    m.used = 0;
+    m.value_size = value_size > 0 ? value_size : 1;
+    m.key_i64 = key_i64;
+    m.drop_value = drop_value;
+    m.copy_value = copy_value;
+    return m;
+}
+static ae_gmap ae_gmap_new(int64_t value_size, void (*drop_value)(void *), void (*copy_value)(void *, const void *, size_t, size_t), size_t line, size_t column) {
+    return ae_gmap_new_ex(value_size, drop_value, copy_value, 0, line, column);
+}
+static ae_gmap ae_gmap_new_i64(int64_t value_size, void (*drop_value)(void *), void (*copy_value)(void *, const void *, size_t, size_t), size_t line, size_t column) {
+    return ae_gmap_new_ex(value_size, drop_value, copy_value, 1, line, column);
+}
+static ae_string *ae_gmap_skeys(ae_gmap *m) { return (ae_string *)m->keys; }
+static const ae_string *ae_gmap_skeys_const(const ae_gmap *m) { return (const ae_string *)m->keys; }
+static int64_t *ae_gmap_ikeys_mut(ae_gmap *m) { return (int64_t *)m->keys; }
+static const int64_t *ae_gmap_ikeys_const(const ae_gmap *m) { return (const int64_t *)m->keys; }
+static void *ae_gmap_slot_value(ae_gmap *m, int64_t at) {
+    return m->values + (size_t)at * (size_t)m->value_size;
+}
+static const void *ae_gmap_slot_value_const(const ae_gmap *m, int64_t at) {
+    return m->values + (size_t)at * (size_t)m->value_size;
+}
+static int64_t ae_gmap_find(const ae_gmap *m, ae_strview key) {
+    if (m->cap == 0) return -1;
+    int64_t at = ae_map_slot_of(key, m->cap);
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && ae_str_eq(AE_VIEW(ae_gmap_skeys_const(m)[at]), key)) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static void ae_gmap_grow(ae_gmap *m, size_t line, size_t column) {
+    int64_t cap = m->cap == 0 ? 8 : m->cap;
+    while ((m->len + 1) * 2 >= cap) {
+        if (cap > INT64_MAX / 4) ae_fail("map too large", line, column);
+        cap = cap * 2;
+    }
+    if (cap == m->cap && m->used == m->len) return;
+    const size_t key_bytes = m->key_i64 ? sizeof(int64_t) : sizeof(ae_string);
+    void *keys = ae_alloc((size_t)cap * key_bytes, line, column);
+    unsigned char *values = ae_alloc((size_t)cap * (size_t)m->value_size, line, column);
+    unsigned char *states = ae_alloc((size_t)cap, line, column);
+    memset(states, AE_MAP_EMPTY, (size_t)cap);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t at;
+        if (m->key_i64) {
+            at = (int64_t)(ae_imap_hash(ae_gmap_ikeys_const(m)[i]) & (uint64_t)(cap - 1));
+            while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+            ((int64_t *)keys)[at] = ae_gmap_ikeys_const(m)[i];
+        } else {
+            at = ae_map_slot_of(AE_VIEW(ae_gmap_skeys_const(m)[i]), cap);
+            while (states[at] == AE_MAP_FULL) at = (at + 1) & (cap - 1);
+            ((ae_string *)keys)[at] = ae_gmap_skeys_const(m)[i];
+        }
+        memcpy(values + (size_t)at * (size_t)m->value_size, ae_gmap_slot_value_const(m, i), (size_t)m->value_size);
+        states[at] = AE_MAP_FULL;
+    }
+    ae_free(m->keys);
+    ae_free(m->values);
+    ae_free(m->states);
+    m->keys = keys;
+    m->values = values;
+    m->states = states;
+    m->cap = cap;
+    m->used = m->len;
+}
+static void ae_gmap_put(ae_gmap *m, ae_strview key, const void *value, size_t line, size_t column) {
+    ae_gmap_grow(m, line, column);
+    int64_t at = ae_map_slot_of(key, m->cap);
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (ae_str_eq(AE_VIEW(ae_gmap_skeys(m)[at]), key)) {
+            if (m->drop_value) m->drop_value(ae_gmap_slot_value(m, at));
+            memcpy(ae_gmap_slot_value(m, at), value, (size_t)m->value_size);
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used = m->used + 1;
+    ae_gmap_skeys(m)[at] = ae_str_from_len(key.ptr, key.len, line, column);
+    memcpy(ae_gmap_slot_value(m, at), value, (size_t)m->value_size);
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+}
+static int64_t ae_gmap_ifind(const ae_gmap *m, int64_t key) {
+    if (m->cap == 0) return -1;
+    int64_t at = (int64_t)(ae_imap_hash(key) & (uint64_t)(m->cap - 1));
+    for (int64_t probes = 0; probes < m->cap; probes++) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) return -1;
+        if (state == AE_MAP_FULL && ae_gmap_ikeys_const(m)[at] == key) return at;
+        at = (at + 1) & (m->cap - 1);
+    }
+    return -1;
+}
+static void ae_gmap_iput(ae_gmap *m, int64_t key, const void *value, size_t line, size_t column) {
+    ae_gmap_grow(m, line, column);
+    int64_t at = (int64_t)(ae_imap_hash(key) & (uint64_t)(m->cap - 1));
+    int64_t reuse = -1;
+    for (;;) {
+        const unsigned char state = m->states[at];
+        if (state == AE_MAP_EMPTY) break;
+        if (state == AE_MAP_DELETED) {
+            if (reuse < 0) reuse = at;
+        } else if (ae_gmap_ikeys_mut(m)[at] == key) {
+            if (m->drop_value) m->drop_value(ae_gmap_slot_value(m, at));
+            memcpy(ae_gmap_slot_value(m, at), value, (size_t)m->value_size);
+            return;
+        }
+        at = (at + 1) & (m->cap - 1);
+    }
+    if (reuse >= 0) at = reuse;
+    else m->used = m->used + 1;
+    ae_gmap_ikeys_mut(m)[at] = key;
+    memcpy(ae_gmap_slot_value(m, at), value, (size_t)m->value_size);
+    m->states[at] = AE_MAP_FULL;
+    m->len = m->len + 1;
+}
+static bool ae_gmap_get_copy(const ae_gmap *m, ae_strview key, void *out, size_t line, size_t column) {
+    const int64_t at = ae_gmap_find(m, key);
+    if (at < 0) return false;
+    if (m->copy_value) m->copy_value(out, ae_gmap_slot_value_const(m, at), line, column);
+    else memcpy(out, ae_gmap_slot_value_const(m, at), (size_t)m->value_size);
+    return true;
+}
+static bool ae_gmap_iget_copy(const ae_gmap *m, int64_t key, void *out, size_t line, size_t column) {
+    const int64_t at = ae_gmap_ifind(m, key);
+    if (at < 0) return false;
+    if (m->copy_value) m->copy_value(out, ae_gmap_slot_value_const(m, at), line, column);
+    else memcpy(out, ae_gmap_slot_value_const(m, at), (size_t)m->value_size);
+    return true;
+}
+static bool ae_gmap_has(const ae_gmap *m, ae_strview key, size_t line, size_t column) {
+    (void)line; (void)column;
+    return ae_gmap_find(m, key) >= 0;
+}
+static bool ae_gmap_ihas(const ae_gmap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    return ae_gmap_ifind(m, key) >= 0;
+}
+static bool ae_gmap_remove(ae_gmap *m, ae_strview key, size_t line, size_t column) {
+    (void)line; (void)column;
+    const int64_t at = ae_gmap_find(m, key);
+    if (at < 0) return false;
+    ae_str_release(&ae_gmap_skeys(m)[at]);
+    if (m->drop_value) m->drop_value((void *)ae_gmap_slot_value_const(m, at));
+    m->states[at] = AE_MAP_DELETED;
+    m->len = m->len - 1;
+    return true;
+}
+static bool ae_gmap_iremove(ae_gmap *m, int64_t key, size_t line, size_t column) {
+    (void)line; (void)column;
+    const int64_t at = ae_gmap_ifind(m, key);
+    if (at < 0) return false;
+    if (m->drop_value) m->drop_value((void *)ae_gmap_slot_value_const(m, at));
+    m->states[at] = AE_MAP_DELETED;
+    m->len = m->len - 1;
+    return true;
+}
+static int64_t ae_gmap_len(const ae_gmap *m, size_t line, size_t column) {
+    (void)line; (void)column;
+    return m->len;
+}
+static ae_strvec ae_gmap_keys(const ae_gmap *m, size_t line, size_t column) {
+    ae_strvec keys = ae_strvec_new(line, column);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        ae_strvec_push(&keys, ae_str_copy_view(AE_VIEW(ae_gmap_skeys_const(m)[i]), line, column), line, column);
+    }
+    for (int64_t i = 1; i < keys.len; i++) {
+        ae_string hold = keys.data[i];
+        int64_t j = i;
+        while (j > 0) {
+            ae_strview left = AE_VIEW(keys.data[j - 1]);
+            ae_strview right = AE_VIEW(hold);
+            int64_t n = left.len < right.len ? left.len : right.len;
+            int cmp = memcmp(left.ptr, right.ptr, (size_t)n);
+            if (cmp < 0 || (cmp == 0 && left.len <= right.len)) break;
+            keys.data[j] = keys.data[j - 1];
+            j = j - 1;
+        }
+        keys.data[j] = hold;
+    }
+    return keys;
+}
+static ae_gvec ae_gmap_ikeys(const ae_gmap *m, size_t line, size_t column) {
+    ae_gvec keys = ae_gvec_new((int64_t)sizeof(int64_t), NULL, line, column);
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        int64_t key = ae_gmap_ikeys_const(m)[i];
+        ae_gvec_push(&keys, &key, line, column);
+    }
+    if (keys.len > 1) qsort(keys.data, (size_t)keys.len, sizeof(int64_t), ae_imap_cmp_key);
+    return keys;
+}
+static ae_gvec ae_gmap_values(const ae_gmap *m, size_t line, size_t column) {
+    ae_gvec out = ae_gvec_new(m->value_size, m->drop_value, line, column);
+    if (m->key_i64) {
+        ae_gvec keys = ae_gmap_ikeys(m, line, column);
+        for (int64_t i = 0; i < keys.len; i++) {
+            unsigned char *slot = ae_alloc((size_t)m->value_size, line, column);
+            memset(slot, 0, (size_t)m->value_size);
+            const int64_t key = *(const int64_t *)ae_gvec_at(&keys, i, line, column);
+            (void)ae_gmap_iget_copy(m, key, slot, line, column);
+            ae_gvec_push(&out, slot, line, column);
+            ae_free(slot);
+        }
+        ae_gvec_release(&keys);
+    } else {
+        ae_strvec keys = ae_gmap_keys(m, line, column);
+        for (int64_t i = 0; i < keys.len; i++) {
+            unsigned char *slot = ae_alloc((size_t)m->value_size, line, column);
+            memset(slot, 0, (size_t)m->value_size);
+            (void)ae_gmap_get_copy(m, AE_VIEW(keys.data[i]), slot, line, column);
+            ae_gvec_push(&out, slot, line, column);
+            ae_free(slot);
+        }
+        ae_strvec_release(&keys);
+    }
+    return out;
+}
+static void ae_gmap_release(ae_gmap *m) {
+    for (int64_t i = 0; i < m->cap; i++) {
+        if (m->states[i] != AE_MAP_FULL) continue;
+        if (!m->key_i64) ae_str_release(&ae_gmap_skeys(m)[i]);
+        if (m->drop_value) m->drop_value(ae_gmap_slot_value(m, i));
+    }
+    ae_free(m->keys);
+    ae_free(m->values);
+    ae_free(m->states);
+    m->keys = NULL;
+    m->values = NULL;
+    m->states = NULL;
+    m->cap = 0;
+    m->len = 0;
+    m->used = 0;
+}
+static void ae_gmap_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_gmap *from = src;
+    ae_gmap *to = dst;
+    *to = ae_gmap_new_ex(from->value_size, from->drop_value, from->copy_value, from->key_i64, line, column);
+    for (int64_t i = 0; i < from->cap; i++) {
+        if (from->states[i] != AE_MAP_FULL) continue;
+        unsigned char *slot = ae_alloc((size_t)from->value_size, line, column);
+        memset(slot, 0, (size_t)from->value_size);
+        if (from->copy_value) from->copy_value(slot, ae_gmap_slot_value_const(from, i), line, column);
+        else memcpy(slot, ae_gmap_slot_value_const(from, i), (size_t)from->value_size);
+        if (from->key_i64) ae_gmap_iput(to, ae_gmap_ikeys_const(from)[i], slot, line, column);
+        else ae_gmap_put(to, AE_VIEW(ae_gmap_skeys_const(from)[i]), slot, line, column);
+        ae_free(slot);
+    }
+}
+static void ae_gmap_forfeit(ae_gmap *m) {
+    m->keys = NULL;
+    m->values = NULL;
+    m->states = NULL;
+    m->cap = -1;
+    m->len = 0;
+    m->used = 0;
+}
+// Copy-element vector clone: the destination owns a fresh buffer.
+static void ae_gvec_copy_copy(void *dst, const void *src, size_t line, size_t column) {
+    const ae_gvec *from = src;
+    ae_gvec *to = dst;
+    *to = ae_gvec_new(from->elem_size, from->drop, line, column);
+    for (int64_t i = 0; i < from->len; i++) {
+        ae_gvec_push(to, ae_gvec_at(from, i, line, column), line, column);
+    }
+}
+// Nested Copy-element vector clone: each inner header owns a fresh buffer.
+static void ae_gvec_copy_vecs(void *dst, const void *src, size_t line, size_t column) {
+    const ae_gvec *from = src;
+    ae_gvec *to = dst;
+    *to = ae_gvec_new(from->elem_size, from->drop, line, column);
+    for (int64_t i = 0; i < from->len; i++) {
+        ae_gvec cloned;
+        ae_gvec_copy_copy(&cloned, ae_gvec_at(from, i, line, column), line, column);
+        ae_gvec_push(to, &cloned, line, column);
+    }
+}
+static void ae_gvec_copy_strvecs(void *dst, const void *src, size_t line, size_t column) {
+    const ae_gvec *from = src;
+    ae_gvec *to = dst;
+    *to = ae_gvec_new(from->elem_size, from->drop, line, column);
+    for (int64_t i = 0; i < from->len; i++) {
+        ae_strvec cloned;
+        ae_strvec_copy_copy(&cloned, ae_gvec_at(from, i, line, column), line, column);
+        ae_gvec_push(to, &cloned, line, column);
+    }
 }
 // unit: -
 

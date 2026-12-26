@@ -192,7 +192,7 @@ impl Parser<'_> {
                     self.take(Kind::Comma)?;
                     let value = self.named_type()?;
                     self.take(Kind::RBracket)?;
-                    return Ok(Type::MapRef(self.tables.ctx.intern_map_types(key, value)));
+                    return Ok(Type::MapRef(self.intern_checked_map(key, value)?));
                 }
                 return Err(self.error_at(amp_offset, &format!(
                     "'&mut {borrowed}' borrows a struct mutably, but '{borrowed}' is {}; only user structs can be borrowed mutably",
@@ -243,7 +243,7 @@ impl Parser<'_> {
                     self.take(Kind::Comma)?;
                     let value = self.named_type()?;
                     self.take(Kind::RBracket)?;
-                    return Ok(Type::MapRef(self.tables.ctx.intern_map_types(key, value)));
+                    return Ok(Type::MapRef(self.intern_checked_map(key, value)?));
                 }
                 return Err(self.error_at(amp_offset,
                     "unsupported borrow type; write &string, &vec, &vec[string], &vec[f64], &Struct, &[i64; N], &mut [T], or &T inside a generic function"));
