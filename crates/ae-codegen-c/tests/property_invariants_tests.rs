@@ -5,7 +5,13 @@
 use std::collections::BTreeMap;
 use std::process::Command;
 
-const CORE_C: &str = include_str!("../src/runtime/core.c");
+const CORE_C: &str = concat!(
+    include_str!("../src/runtime/rt_core.c"),
+    include_str!("../src/runtime/rt_io.c"),
+    include_str!("../src/runtime/rt_net.c"),
+    include_str!("../src/runtime/rt_proc.c"),
+    include_str!("../src/runtime/rt_sync.c"),
+);
 
 /// Compile and run a small C11 harness linked directly against `core.c`'s
 /// string and map runtime primitives.
