@@ -514,9 +514,11 @@ fn edition_2026_frozen_corpus_runs_unmodified() {
                 "edition 2026 corpus '{name}' failed ({extra:?}): {}",
                 String::from_utf8_lossy(&out.stderr)
             );
+            // Normalize CRLF: expected files use LF, the compiler emits CRLF on Windows.
+            let normalize = |s: &str| s.replace("\r\n", "\n");
             assert_eq!(
-                String::from_utf8_lossy(&out.stdout).trim(),
-                expected.trim(),
+                normalize(&String::from_utf8_lossy(&out.stdout)).trim(),
+                normalize(&expected).trim(),
                 "edition 2026 corpus '{name}' stdout drift ({extra:?})"
             );
         }
