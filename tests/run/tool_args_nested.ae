@@ -1,4 +1,4 @@
-use "std/std/tool_args.ae";
+use "std/std/tool.ae";
 
 fn main() {
     let schema = "{\"type\":\"object\",\"properties\":{\"mode\":{\"type\":\"string\",\"enum\":[\"fast\",\"slow\"]},\"files\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"config\":{\"type\":\"object\",\"properties\":{\"retries\":{\"type\":\"integer\"},\"flags\":{\"type\":\"array\",\"items\":{\"type\":\"boolean\"}}},\"required\":[\"retries\"]}},\"required\":[\"mode\",\"config\"]}";

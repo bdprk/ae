@@ -16,7 +16,7 @@ use "std/std/mcp_agent_client.ae";
 use "std/std/agent_tool_registry.ae";
 use "std/std/sync/cancel.ae";
 use "std/core/json_value.ae";
-use "std/std/text_stats.ae";
+use "std/std/text.ae";
 
 fn respond_json(conn: &TcpStream, body: &string, extra: &string) -> () {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" + extra

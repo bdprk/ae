@@ -1,4 +1,4 @@
-use "../std/std/text_join.ae";
+use "../std/std/text.ae";
 
 fn main() {
     var parts: Vec[string] = Vec[];

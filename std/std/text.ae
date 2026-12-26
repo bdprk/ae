@@ -1,4 +1,13 @@
-// std/std/text_diff.ae
+// std/std/text.ae
+// Text helpers consolidated from the text_* micro-files (plan 5.1).
+
+use "../core/unicode_width.ae";
+
+pub struct DiffLine {
+    kind: i64,
+    text: string,
+}
+
 // Line diff by longest common subsequence.
 //
 // The table is (n + 1) x (m + 1) i64 cells. Files whose product exceeds
@@ -8,10 +17,6 @@
 // Kinds: 0 equal, 1 inserted (present only in the new text), 2 deleted
 // (present only in the old text).
 
-pub struct DiffLine {
-    kind: i64,
-    text: string,
-}
 
 /// Compare `a` and `b` line by line and return the edit script.
 #[stable]
@@ -159,4 +164,173 @@ fn diff_positional(old_lines: &Vec[string], new_lines: &Vec[string]) -> Vec[Diff
         i = i + 1;
     }
     return out;
+}
+// Pure multi-line text indentation helper for codegen and CLI formatting.
+
+/// Indent every non-empty line in `text` by `spaces` leading spaces.
+#[stable]
+pub fn indent_lines(text: &string, spaces: i64) -> string {
+    var prefix = "";
+    var s: i64 = 0;
+    while s < spaces {
+        prefix += " ";
+        s = s + 1;
+    }
+    let all = lines(text);
+    let n = len(all);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += "\n"; }
+        let line = all[i];
+        if len(line) > 0 {
+            out += to_string(prefix);
+            out += to_string(line);
+        }
+        i = i + 1;
+    }
+    return out;
+}
+// Pure string-vector joining helpers (`join_with`, `join_lines`).
+
+/// Join all elements of `parts` with separator `sep`.
+#[stable]
+pub fn join_with(parts: &vec[string], sep: &string) -> string {
+    let n = len(parts);
+    var out = "";
+    var i: i64 = 0;
+    while i < n {
+        if i > 0 { out += to_string(sep); }
+        out += to_string(parts[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// Join all elements of `parts` with `"\n"`.
+#[stable]
+pub fn join_lines(parts: &vec[string]) -> string {
+    return join_with(parts, "\n");
+}
+// Pure text statistics helpers (line count, word count, substring frequency).
+
+/// Count non-empty whitespace-delimited words in `text`.
+#[stable]
+pub fn count_words(text: &string) -> i64 {
+    let raw = bytes(text);
+    let n = len(raw);
+    var in_word = false;
+    var count: i64 = 0;
+    var i: i64 = 0;
+    while i < n {
+        let b = raw[i];
+        let is_ws = b == 32 || b == 9 || b == 10 || b == 13;
+        if is_ws {
+            in_word = false;
+        } else if !in_word {
+            count = count + 1;
+            in_word = true;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+/// Count non-overlapping occurrences of `needle` inside `haystack`.
+#[stable]
+pub fn count_occurrences(haystack: &string, needle: &string) -> i64 {
+    let nlen = len(needle);
+    if nlen == 0 { return 0; }
+    let hlen = len(haystack);
+    var count: i64 = 0;
+    var at: i64 = 0;
+    while at + nlen <= hlen {
+        match find(slice(haystack, at, hlen), needle) {
+            IntResult::Ok(pos) => {
+                count = count + 1;
+                at = at + pos + nlen;
+            }
+            IntResult::Err(_) => { break; }
+        }
+    }
+    return count;
+}
+// Word wrapping measured in terminal columns.
+//
+// `len()` counts bytes, which over-counts CJK text and ignores that a
+// combining sequence or an emoji family is one glyph. The wrapper therefore
+// measures each word with `unicode_text_width` and breaks a word that cannot
+// fit by grapheme clusters, so a line never exceeds the requested columns.
+//
+// Existing newlines are hard breaks; an empty paragraph yields an empty line.
+
+
+/// Wrap `text` to `width` display columns, returning one string per line.
+#[stable]
+pub fn wrap_display(text: &string, width: i64) -> Vec[string] {
+    var out: Vec[string] = vec[];
+    let paragraphs = split(text, "\n");
+    if width <= 0 {
+        var i = 0;
+        while i < len(paragraphs) {
+            push(out, paragraphs[i]);
+            i = i + 1;
+        }
+    } else {
+        var p = 0;
+        while p < len(paragraphs) {
+            let words = split(paragraphs[p], " ");
+            var line = "";
+            var line_width = 0;
+            var w = 0;
+            while w < len(words) {
+                let word = words[w];
+                let word_width = unicode_text_width(word);
+                if len(line) > 0 && line_width + 1 + word_width > width {
+                    push(out, line);
+                    line = "";
+                    line_width = 0;
+                }
+                if len(line) > 0 {
+                    let joined = line + " " + word;
+                    line = joined;
+                    line_width = line_width + 1 + word_width;
+                } else if word_width <= width {
+                    line = slice(word, 0, len(word));
+                    line_width = word_width;
+                } else {
+                    var rest = slice(word, 0, len(word));
+                    while unicode_text_width(rest) > width {
+                        let cut = fit_prefix(rest, width);
+                        let head = slice(rest, 0, cut) + "";
+                        push(out, head);
+                        let tail = slice(rest, cut, len(rest));
+                        rest = tail;
+                    }
+                    line = rest;
+                    line_width = unicode_text_width(line);
+                }
+                w = w + 1;
+            }
+            push(out, line);
+            p = p + 1;
+        }
+    }
+    return out;
+}
+
+// The byte offset of the longest grapheme prefix that fits `width` columns.
+// A single cluster wider than the limit is kept whole so the caller advances.
+fn fit_prefix(text: &string, width: i64) -> i64 {
+    var at = 0;
+    var used = 0;
+    while at < len(text) {
+        let next = unicode_grapheme_next(text, at);
+        let cluster = unicode_text_width(slice(text, at, next));
+        if used + cluster > width { break; }
+        used = used + cluster;
+        at = next;
+    }
+    if at == 0 { return unicode_grapheme_next(text, 0); }
+    return at;
 }

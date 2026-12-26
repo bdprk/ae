@@ -12,6 +12,11 @@
 # not be modified) continue to compile. Each line maps the historical import
 # spelling (exactly as written after `use "`, e.g. `std/std/base64.ae`) to the
 # this file at build time; a lookup only fires when the historical path no
+std/std/csv_builder.ae -> std/std/csv.ae
+std/std/csv_table.ae -> std/std/csv.ae
+std/std/markdown_lite.ae -> std/std/markdown.ae
+std/std/markdown_render.ae -> std/std/markdown.ae
+std/std/markdown_stream.ae -> std/std/markdown.ae
 std/std/math_bits.ae -> std/std/math.ae
 std/std/math_div_ceil.ae -> std/std/math.ae
 std/std/math_finance.ae -> std/std/math.ae
@@ -90,6 +95,14 @@ std/std/term_screen.ae -> std/std/term.ae
 std/std/term_select.ae -> std/std/term.ae
 std/std/term_size.ae -> std/std/term.ae
 std/std/term_table.ae -> std/std/term.ae
+std/std/text_diff.ae -> std/std/text.ae
+std/std/text_indent.ae -> std/std/text.ae
+std/std/text_join.ae -> std/std/text.ae
+std/std/text_stats.ae -> std/std/text.ae
+std/std/text_wrap_display.ae -> std/std/text.ae
+std/std/tool_args.ae -> std/std/tool.ae
+std/std/tool_policy.ae -> std/std/tool.ae
+std/std/tool_schema.ae -> std/std/tool.ae
 std/std/vec_all_any.ae -> std/std/vec.ae
 std/std/vec_argmax.ae -> std/std/vec.ae
 std/std/vec_clamp_i64.ae -> std/std/vec.ae

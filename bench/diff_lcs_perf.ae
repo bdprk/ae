@@ -1,7 +1,7 @@
 // bench/diff_lcs_perf.ae
 // Measures diff_lcs latency on a 1,000-line file with a 3-line localized middle edit.
 
-use "../std/std/text_diff.ae";
+use "../std/std/text.ae";
 use "../std/std/time.ae";
 
 fn main() {

@@ -6,7 +6,7 @@
 // Responses, Anthropic, Gemini and MCP `tools/list` schema arrays, and
 // dispatches calls to the matching tool.
 
-use "./tool_args.ae";
+use "./tool.ae";
 use "../core/json_value.ae";
 
 pub struct AgentToolOutput {

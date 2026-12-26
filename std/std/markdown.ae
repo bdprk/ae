@@ -1,4 +1,87 @@
-// std/std/markdown_render.ae
+// std/std/markdown.ae
+// Markdown helpers consolidated from the markdown_* micro-files (plan 5.1).
+
+use "../core/unicode_width.ae";
+use "./text.ae";
+use "./term.ae";
+use "./syntax_highlight.ae";
+
+pub struct MarkdownStream {
+    text: string,
+    chunks: i64,
+}
+
+// Pure Markdown document/report generation helpers for daily CLI tools.
+
+/// Format a Markdown heading of `level` (`1..6`): `"## Title\n"`.
+#[stable]
+pub fn md_heading(level: i64, text: &string) -> string {
+    var lv = level;
+    if lv < 1 { lv = 1; }
+    if lv > 6 { lv = 6; }
+    var out = "";
+    var i: i64 = 0;
+    while i < lv {
+        out += "#";
+        i = i + 1;
+    }
+    out += " ";
+    out += to_string(text);
+    out += "\n";
+    return out;
+}
+
+/// Format a Markdown bullet item: `"- item\n"`.
+#[stable]
+pub fn md_bullet(text: &string) -> string {
+    var out = "- ";
+    out += to_string(text);
+    out += "\n";
+    return out;
+}
+
+/// Format a Markdown link: `"[label](url)"`.
+#[stable]
+pub fn md_link(label: &string, url: &string) -> string {
+    var out = "[";
+    out += to_string(label);
+    out += "](";
+    out += to_string(url);
+    out += ")";
+    return out;
+}
+
+/// Format a fenced code block.
+#[stable]
+pub fn md_code_block(lang: &string, code: &string) -> string {
+    var out = "```";
+    out += to_string(lang);
+    out += "\n";
+    out += to_string(code);
+    if !ends_with(code, "\n") {
+        out += "\n";
+    }
+    out += "```\n";
+    return out;
+}
+
+/// Format inline bold text: `"**text**"`.
+#[stable]
+pub fn md_bold(text: &string) -> string {
+    return "**" + to_string(text) + "**";
+}
+
+/// Format inline italic text: `"*text*"`.
+#[stable]
+pub fn md_italic(text: &string) -> string {
+    return "*" + to_string(text) + "*";
+}
+
+/// Format inline code: ``"`text`"``.
+#[stable]
+pub fn md_code_inline(text: &string) -> string {
+    return "`" + to_string(text) + "`";
+}
 // Render a Markdown subset to ANSI text at a display width.
 //
 // Supported: ATX headings, fenced code blocks, unordered and ordered lists,
@@ -7,10 +90,6 @@
 // Inline markup is applied after wrapping, so escape bytes never count as
 // width.
 
-use "../core/unicode_width.ae";
-use "./text_wrap_display.ae";
-use "./term.ae";
-use "./syntax_highlight.ae";
 
 /// Render `text` to ANSI lines that fit `width` columns. The result has no
 /// trailing newline.
@@ -225,4 +304,53 @@ fn append_block(out: &string, block: &string) -> string {
 
 fn esc_seq(body: &string) -> string {
     return to_string(27 as u32 as char) + body;
+}
+// Streaming Markdown accumulator. Incomplete chunks may split words or code
+// fences; each render derives a stable frame from the accumulated text.
+
+
+
+/// Create an empty streaming Markdown view.
+#[stable]
+pub fn markdown_stream_new() -> MarkdownStream {
+    return MarkdownStream { text: "", chunks: 0 };
+}
+
+/// Append one model delta.
+#[stable]
+pub fn markdown_stream_push(stream: &mut MarkdownStream, chunk: &string) -> () {
+    stream.text += slice(chunk, 0, len(chunk));
+    stream.chunks = stream.chunks + 1;
+}
+
+/// Discard accumulated text and reset counters.
+#[stable]
+pub fn markdown_stream_reset(stream: &mut MarkdownStream) -> () {
+    stream.text = "";
+    stream.chunks = 0;
+}
+
+/// Accumulated source text.
+#[stable]
+pub fn markdown_stream_text(stream: &MarkdownStream) -> string {
+    return slice(stream.text, 0, len(stream.text));
+}
+
+/// Number of pushed chunks.
+#[stable]
+pub fn markdown_stream_chunk_count(stream: &MarkdownStream) -> i64 {
+    return stream.chunks;
+}
+
+/// Render the current document with syntax-highlighted fenced code.
+#[stable]
+pub fn markdown_stream_render(stream: &MarkdownStream, width: i64) -> string {
+    return markdown_render(stream.text, width);
+}
+
+/// Render a live frame with a trailing reverse-video cursor cell.
+#[stable]
+pub fn markdown_stream_render_live(stream: &MarkdownStream, width: i64) -> string {
+    let body = markdown_render(stream.text, width);
+    return body + ansi_sgr("7") + " " + ansi_reset();
 }
