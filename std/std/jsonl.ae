@@ -3,7 +3,6 @@
 // One compact JSON record per line; embedded newlines are escaped on append.
 
 use "./fs.ae";
-use "./fs_atomic.ae";
 use "../core/json_value.ae";
 
 /// Append one JSON line to `path`, normalizing embedded CR/LF so each record

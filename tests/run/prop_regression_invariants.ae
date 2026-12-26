@@ -6,7 +6,6 @@ use "std/std/base64.ae";
 use "std/alloc/bytes.ae";
 use "std/std/gzip.ae";
 use "std/std/deflate.ae";
-use "std/std/fs_atomic.ae";
 use "std/std/fs.ae";
 use "std/std/jsonl.ae";
 use "std/std/gitignore.ae";

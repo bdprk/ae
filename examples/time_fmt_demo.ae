@@ -1,4 +1,4 @@
-use "../std/std/time_fmt.ae";
+use "../std/std/time.ae";
 
 fn main() {
     assert(format_hms(0) == "00:00:00");

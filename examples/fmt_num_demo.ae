@@ -1,4 +1,4 @@
-use "../std/std/fmt_num.ae";
+use "../std/std/fmt.ae";
 
 fn main() {
     assert(format_thousands(0) == "0");

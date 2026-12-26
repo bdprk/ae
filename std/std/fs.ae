@@ -1,4 +1,22 @@
 // std/std/fs.ae
+
+use "./io.ae";
+use "../alloc/bytes.ae";
+use "../core/utf8.ae";
+use "./env.ae";
+use "./time.ae";
+use "./checksum.ae";
+
+/// A `Bytes`-valued read result: `Ok(buffer)` or `Err(reason)`.
+#[stable]
+pub enum ByteReadResult { Ok(Bytes), Err(string) }
+
+pub struct FileLock {
+    handle: i64,
+    failure_code: i64,
+}
+
+// std/std/fs.ae
 // Hosted filesystem surface (P4.3). The compiler builtins stay the runtime
 // implementation; this module is the named API a program imports, with the
 // builtins' result enums passed through unchanged.
@@ -7,9 +25,6 @@
 // `try_list_dir`, ...), so the module uses the short verb names a caller
 // reads at the use site.
 
-use "./io_error_kind.ae";
-use "../alloc/bytes.ae";
-use "../core/utf8.ae";
 
 /// Read a whole file as text; the runtime's `ReadResult`.
 #[stable]
@@ -125,9 +140,6 @@ pub fn read_bytes(path: &string, offset: i64, max_bytes: i64) -> BytesResult {
     return try_read_file_bytes(path, offset, max_bytes);
 }
 
-/// A `Bytes`-valued read result: `Ok(buffer)` or `Err(reason)`.
-#[stable]
-pub enum ByteReadResult { Ok(Bytes), Err(string) }
 
 /// Read a byte range as an owned `Bytes` value.
 #[stable]
@@ -199,6 +211,204 @@ pub fn read(path: &string) -> ByteReadResult {
         }
         BytesResult::Err(reason) => {
             return ByteReadResult::Err("" + reason);
+        }
+    }
+}
+// Atomic file replacement: reserve a unique sibling directory, write the new
+// contents inside it, then replace the target with one runtime rename. The
+// runtime makes the rename durable and atomically replacing on every platform;
+// a failed rename leaves the previous target untouched.
+
+
+fn atomic_lock_key(path: &string) -> string {
+    var directory = parent(path);
+    if len(directory) == 0 { directory = "."; }
+    match try_real_path(directory) {
+        ReadResult::Ok(canonical) => { directory = "" + canonical; }
+        ReadResult::Err(_) => {}
+    }
+    return child(directory, name(path));
+}
+
+fn atomic_lock_path(path: &string) -> string {
+    var base = env_or("TMPDIR", "");
+    if len(base) == 0 { base = env_or("TEMP", ""); }
+    if len(base) == 0 { base = env_or("TMP", ""); }
+    if len(base) == 0 || !is_dir(base) {
+        if is_dir("/tmp") {
+            base = "/tmp";
+        } else {
+            base = parent(path);
+            if len(base) == 0 { base = "."; }
+        }
+    }
+    return child(base, "ae-atomic-" + to_string(fnv1a32(path)) + ".lock");
+}
+
+/// Replace `path` with `text`. The return value is the same StatusResult the
+/// underlying write and rename report; a failed attempt leaves no temp file.
+#[stable]
+pub fn write_atomic(path: &string, text: &string) -> StatusResult {
+    let lock_key = atomic_lock_key(path);
+    let guard = lock_exclusive(atomic_lock_path(lock_key));
+    if !guard.held() {
+        return StatusResult::Err("could not acquire atomic write lock");
+    }
+    let dir = parent(path);
+    if len(dir) > 0 && !is_dir(dir) {
+        return StatusResult::Err("atomic target directory does not exist");
+    }
+    var tmp_dir = "";
+    var mkdir_error = "";
+    var attempt = 0;
+    while attempt < 64 && len(tmp_dir) == 0 {
+        let path_hash = to_string(fnv1a32(lock_key));
+        let stamp = to_string(now_ms()) + "-" + to_string(monotonic_millis()) + "-" + to_string(attempt);
+        let candidate_name = ".ae-atomic-" + path_hash + "-" + stamp;
+        var candidate = slice(candidate_name, 0, len(candidate_name));
+        if len(dir) > 0 {
+            candidate = child(dir, slice(candidate_name, 0, len(candidate_name)));
+        }
+        if !exists(candidate) {
+            match mkdir(candidate) {
+                StatusResult::Ok => { tmp_dir = candidate; }
+                StatusResult::Err(reason) => { mkdir_error = owned(reason); }
+            }
+        }
+        attempt = attempt + 1;
+    }
+    if len(tmp_dir) == 0 {
+        if len(mkdir_error) == 0 { mkdir_error = "could not reserve atomic temp directory"; }
+        return StatusResult::Err(owned(mkdir_error));
+    }
+    let tmp = child(tmp_dir, "value.tmp");
+    match write_text(tmp, text) {
+        WriteResult::Ok(_) => {}
+        WriteResult::Err(reason) => {
+            let _cleanup_file = remove(tmp);
+            let _cleanup_dir = rmdir(tmp_dir);
+            return StatusResult::Err(owned(reason));
+        }
+    }
+    match rename(tmp, path) {
+        StatusResult::Ok => {
+            let _cleanup_dir = rmdir(tmp_dir);
+            return StatusResult::Ok;
+        }
+        StatusResult::Err(reason) => {
+            let _cleanup_file = remove(tmp);
+            let _cleanup_dir = rmdir(tmp_dir);
+            return StatusResult::Err(owned(reason));
+        }
+    }
+}
+
+fn owned(text: &string) -> string {
+    return slice(text, 0, len(text));
+}
+// Symbolic links: the target a link stores, the canonical path it resolves to,
+// and link creation. Each function is the builtin's result enum passed
+// through; the builtin names are reserved, so the module uses the short verb
+// forms a caller reads at the use site.
+
+/// The target a symbolic link stores (as written at creation), or an error.
+#[stable]
+pub fn read_link(path: &string) -> ReadResult {
+    return try_read_link(path);
+}
+
+/// The canonical absolute path `path` resolves to, or an error.
+#[stable]
+pub fn real_path(path: &string) -> ReadResult {
+    return try_real_path(path);
+}
+
+/// Create a symbolic link named `link` that points at `target`.
+#[stable]
+pub fn make_symlink(target: &string, link: &string) -> StatusResult {
+    return try_symlink(target, link);
+}
+
+/// Whether `path` is a symbolic link.
+#[stable]
+pub fn is_symlink(path: &string) -> bool {
+    match try_read_link(path) {
+        ReadResult::Ok(_) => { return true; }
+        ReadResult::Err(_) => { return false; }
+    }
+}
+// Advisory whole-file locks.
+//
+// The runtime assigns each held lock a generation-bearing handle. The public
+// API keeps failures in the value so callers can distinguish contention from
+// an unavailable path. `FileLock` releases at scope exit.
+
+
+/// Take an exclusive (writer) lock, blocking until it is granted.
+#[stable]
+pub fn lock_exclusive(path: &string) -> FileLock {
+    return lock_from_handle(lock_file(path, true, true));
+}
+
+/// Take a shared (reader) lock, blocking until it is granted.
+#[stable]
+pub fn lock_shared(path: &string) -> FileLock {
+    return lock_from_handle(lock_file(path, false, true));
+}
+
+/// Take an exclusive lock only if it is free right now.
+#[stable]
+pub fn try_lock_exclusive(path: &string) -> FileLock {
+    return lock_from_handle(lock_file(path, true, false));
+}
+
+/// Take a shared (reader) lock only if no exclusive lock is held right now.
+#[stable]
+pub fn try_lock_shared(path: &string) -> FileLock {
+    return lock_from_handle(lock_file(path, false, false));
+}
+
+fn lock_from_handle(handle: i64) -> FileLock {
+    if handle > 0 {
+        return FileLock { handle: handle, failure_code: 0 };
+    }
+    return FileLock { handle: 0, failure_code: handle };
+}
+
+impl FileLock {
+    /// Whether the lock was granted.
+    pub fn held(&self) -> bool {
+        return self.handle > 0;
+    }
+    /// Runtime failure code: 0 when held, -1 for I/O, -2 for contention,
+    /// and -3 when the runtime lock table is exhausted.
+    pub fn error_code(&self) -> i64 {
+        return self.failure_code;
+    }
+    /// Stable description of the failure, or an empty string when held.
+    pub fn error_text(&self) -> string {
+        if self.held() { return ""; }
+        if self.failure_code == -2 { return "lock is busy"; }
+        if self.failure_code == -3 { return "file lock table is exhausted"; }
+        return "could not open or lock file";
+    }
+    /// Release the lock now; a later drop is a no-op. Returns true when a
+    /// held lock was released.
+    pub fn release(&mut self) -> bool {
+        if self.handle <= 0 { return false; }
+        let released = unlock_file(self.handle);
+        self.handle = 0;
+        self.failure_code = 0;
+        return released != 0;
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if self.handle > 0 {
+            let _released = unlock_file(self.handle);
+            self.handle = 0;
+            self.failure_code = 0;
         }
     }
 }

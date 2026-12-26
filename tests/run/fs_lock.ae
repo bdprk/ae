@@ -1,4 +1,3 @@
-use "std/std/fs_lock.ae";
 use "std/std/fs.ae";
 
 fn main() {

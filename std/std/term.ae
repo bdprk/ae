@@ -4,7 +4,7 @@
 use "../core/utf8.ae";
 use "./base64.ae";
 use "../core/unicode_width.ae";
-use "./fs_atomic.ae";
+use "./fs.ae";
 use "./jsonl.ae";
 use "../core/json_value.ae";
 use "./pad_display.ae";

@@ -1,4 +1,4 @@
-use "std/std/env_bool.ae";
+use "std/std/env.ae";
 
 fn true_for(text: &string) -> bool {
     match parse_bool(text) {

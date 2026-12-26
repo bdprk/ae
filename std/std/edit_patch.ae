@@ -6,7 +6,6 @@
 // it with `write_atomic` for crash-safe on-disk edits.
 
 use "./fs.ae";
-use "./fs_atomic.ae";
 
 pub struct EditResult {
     ok: bool,

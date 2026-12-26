@@ -1,4 +1,4 @@
-use "../std/std/url_join.ae";
+use "../std/std/url.ae";
 
 fn main() {
     assert(url_join("https://api.example.com/v1/users", "posts") == "https://api.example.com/v1/posts");

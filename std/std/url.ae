@@ -1,4 +1,7 @@
 // std/std/url.ae
+
+
+// std/std/url.ae
 // Pure URL and query-string parser for daily CLI, API, and web development.
 // Handles `scheme://host[:port][/path][?query][#fragment]` without external deps.
 
@@ -231,4 +234,105 @@ pub fn url_without_query(url: &string) -> string {
         IntResult::Err(_) => {}
     }
     return to_string(slice(url, 0, cut));
+}
+// Pure RFC 3986-style relative reference resolution (`url_join`).
+
+
+fn url_join_last_slash(s: &string) -> i64 {
+    var i = len(s) - 1;
+    while i >= 0 {
+        if slice(s, i, i + 1) == "/" {
+            return i;
+        }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn normalize_path(path: &string) -> string {
+    let absolute = starts_with(path, "/");
+    let trailing = ends_with(path, "/");
+    let parts = split(path, "/");
+    var stack: Vec[string] = Vec[];
+    var i: i64 = 0;
+    while i < len(parts) {
+        let part = parts[i];
+        if len(part) > 0 && part != "." {
+            if part == ".." {
+                if len(stack) > 0 {
+                    pop(stack);
+                }
+            } else {
+                push(stack, to_string(part));
+            }
+        }
+        i = i + 1;
+    }
+    var out = "";
+    if absolute {
+        out = "/";
+    }
+    i = 0;
+    while i < len(stack) {
+        if i > 0 {
+            out += "/";
+        }
+        out += to_string(stack[i]);
+        i = i + 1;
+    }
+    if len(out) == 0 {
+        return "/";
+    }
+    if trailing && !ends_with(out, "/") {
+        out += "/";
+    }
+    return out;
+}
+
+/// Resolve `reference` against `base` and return the absolute URL. Handles
+/// absolute URLs, protocol-relative URLs, root-relative paths, query/fragment
+/// references, and relative paths with `.`/`..` normalization.
+#[stable]
+pub fn url_join(base: &string, reference: &string) -> string {
+    if len(reference) == 0 {
+        return to_string(base);
+    }
+    if starts_with(reference, "http://") || starts_with(reference, "https://") {
+        return to_string(reference);
+    }
+    let scheme = url_scheme(base);
+    let authority = url_authority(base);
+    if starts_with(reference, "//") {
+        if len(scheme) == 0 {
+            return to_string(reference);
+        }
+        return to_string(scheme) + ":" + reference;
+    }
+    var origin = "";
+    if len(scheme) > 0 {
+        origin = scheme + "://" + authority;
+    }
+    let base_path = url_path(base);
+    if starts_with(reference, "#") {
+        match find(base, "#") {
+            IntResult::Ok(pos) => { return to_string(slice(base, 0, pos)) + reference; }
+            IntResult::Err(_) => { return to_string(base) + reference; }
+        }
+    }
+    if starts_with(reference, "?") {
+        return to_string(origin) + to_string(base_path) + reference;
+    }
+    if starts_with(reference, "/") {
+        return to_string(origin) + normalize_path(reference);
+    }
+    var directory = to_string(base_path);
+    if !ends_with(base_path, "/") {
+        let slash = url_join_last_slash(base_path);
+        if slash >= 0 {
+            directory = to_string(slice(base_path, 0, slash + 1));
+        } else {
+            directory = "/";
+        }
+    }
+    return to_string(origin) + normalize_path(directory + reference);
 }

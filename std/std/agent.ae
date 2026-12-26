@@ -2,10 +2,8 @@
 // Agent helpers consolidated from the agent_* micro-files (plan 5.1).
 
 use "./fs.ae";
-use "./fs_atomic.ae";
 use "../core/json_value.ae";
 use "./oauth.ae";
-use "./oauth_store.ae";
 use "./time.ae";
 use "./tool.ae";
 use "./proc.ae";

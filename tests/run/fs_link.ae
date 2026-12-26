@@ -1,5 +1,4 @@
 use "../../std/std/fs.ae";
-use "../../std/std/fs_link.ae";
 
 fn main() {
     let target = "fs_link_target_test.txt";
