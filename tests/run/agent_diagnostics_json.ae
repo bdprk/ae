@@ -1,4 +1,4 @@
-use "std/std/agent_diagnostics.ae";
+use "std/std/agent.ae";
 
 fn main() {
     let text = "[{\"file\":\"src/main.ae\",\"line\":42,\"column\":10,\"message\":\"unknown variable 'foo'\",\"byte_start\":18,\"byte_end\":19,\"code\":\"E0101\",\"suggestions\":[],\"secondary\":[]},{\"file\":\"std/std/fs.ae\",\"line\":7,\"column\":3,\"message\":\"type mismatch\",\"code\":\"E0202\"},{\"message\":\"no file\"}]";

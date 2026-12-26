@@ -1,4 +1,4 @@
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 use "std/std/mcp_tool_adapter.ae";
 use "std/std/mcp_tools.ae";
 

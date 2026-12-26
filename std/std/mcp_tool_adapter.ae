@@ -5,7 +5,7 @@
 // sessions stay with callers that need `Last-Event-ID` continuity or per-call
 // state.
 
-use "./agent_tool_registry.ae";
+use "./agent.ae";
 use "./mcp_tools.ae";
 use "./mcp_stdio_agent.ae";
 use "./mcp_http.ae";

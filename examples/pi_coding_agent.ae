@@ -23,8 +23,7 @@ use "../std/std/term.ae";
 use "../std/std/text.ae";
 use "../std/std/edit_patch.ae";
 use "../std/std/code_search.ae";
-use "../std/std/agent_context.ae";
-use "../std/std/agent_loop.ae";
+use "../std/std/agent.ae";
 
 trait Tool {
     fn name(&self) -> string;

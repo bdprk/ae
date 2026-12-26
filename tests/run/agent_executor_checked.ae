@@ -1,7 +1,4 @@
-use "std/std/agent_executor.ae";
-use "std/std/agent_session.ae";
-use "std/std/agent_tool_registry.ae";
-use "std/std/agent_runtime.ae";
+use "std/std/agent.ae";
 use "std/std/fs.ae";
 
 struct CheckedTool {}

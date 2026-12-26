@@ -3,8 +3,7 @@
 // value owned by `main` holds all terminal and transcript state; this module
 // declares no globals.
 
-use "std/std/agent_tui_status.ae";
-use "std/std/agent_tui_transcript.ae";
+use "std/std/agent.ae";
 use "std/std/str.ae";
 use "std/std/term.ae";
 

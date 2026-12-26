@@ -1,6 +1,6 @@
 use "std/net/tcp.ae";
 use "std/net/http.ae";
-use "std/std/agent_auth.ae";
+use "std/std/agent.ae";
 use "std/std/fs.ae";
 use "std/std/oauth.ae";
 use "std/std/oauth_store.ae";

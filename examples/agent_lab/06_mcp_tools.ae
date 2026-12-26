@@ -13,7 +13,7 @@
 use "std/net/tcp.ae";
 use "std/net/http.ae";
 use "std/std/mcp_agent_client.ae";
-use "std/std/agent_tool_registry.ae";
+use "std/std/agent.ae";
 use "std/std/sync/cancel.ae";
 use "std/core/json_value.ae";
 use "std/std/text.ae";

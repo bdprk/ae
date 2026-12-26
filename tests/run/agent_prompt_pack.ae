@@ -1,4 +1,4 @@
-use "std/std/agent_prompt_pack.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var pack = prompt_pack_new();

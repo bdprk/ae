@@ -1,4 +1,4 @@
-use "std/std/agent_retry_budget.ae";
+use "std/std/agent.ae";
 
 fn main() {
     var b = retry_budget_new(2);

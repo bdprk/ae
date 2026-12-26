@@ -1,4 +1,4 @@
-use "std/std/agent_markdown.ae";
+use "std/std/agent.ae";
 
 fn main() {
     let reply = "Here is the fix:\n```ae\nfn add(a: i64, b: i64) -> i64 {\n    return a + b;\n}\n```\nAnd run:\n```bash\ncargo test\n```\n";

@@ -17,7 +17,7 @@
 use "std/std/env.ae";
 use "std/std/url.ae";
 use "std/std/provider.ae";
-use "std/std/agent_runtime.ae";
+use "std/std/agent.ae";
 use "std/std/sync/cancel.ae";
 
 fn join_base(base_path: &string, target: &string) -> string {
