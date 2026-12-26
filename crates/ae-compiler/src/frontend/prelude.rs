@@ -12,11 +12,10 @@ pub(super) const PRELUDE: &str = "<prelude>";
 // The prelude payload structs (FileInfo, CommandOutput) occupy the first
 // struct ids and do not count against the generic-instantiation budget.
 pub(super) const PRELUDE_STRUCT_COUNT: usize = 2;
-// Cap on enum layouts per program, prelude and instantiations included. Each
-// layout is a tag enum plus one struct per payload variant, so an unbounded
-// instantiation count is a real code-size hazard (ADR-21).
-pub(super) const MAX_ENUM_TYPES: usize = 256;
-pub(super) const MAX_STRUCT_TYPES: usize = 256;
+// Safety guardrail against runaway polymorphic recursion; normal programs
+// are no longer capped at 256 nominal layouts.
+pub(super) const MAX_ENUM_TYPES: usize = 65_536;
+pub(super) const MAX_STRUCT_TYPES: usize = 65_536;
 
 // Built-in names are reserved so their semantics stay unambiguous.
 // `pub` is reserved too: it is only meaningful before a top-level item.

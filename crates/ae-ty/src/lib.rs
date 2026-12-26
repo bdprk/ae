@@ -6,15 +6,19 @@
 //! identities) cannot drift: both call the same rule and own only the
 //! conversion into its three-scalar domain.
 pub mod concrete;
+pub mod ctx;
 pub mod id;
 pub mod interner;
+pub mod intrinsic;
 pub mod numeric;
 pub mod op;
 pub mod spelling;
 pub mod unify;
 
 pub use concrete::{accepts_value, TyKind, Type};
+pub use ctx::{FnSig, FnSigId, OrthoTyKind, TyCtx, TyId, TyListId, TyMut};
 pub use id::DefId;
+pub use intrinsic::IntrinsicId;
 pub use spelling::TypeSpelling;
 pub use unify::{unify, Substitution, Term, TypeVar, UnifyError};
 pub use interner::TypeInterner;
