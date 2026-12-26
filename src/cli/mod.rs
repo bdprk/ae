@@ -8,6 +8,7 @@ mod doc;
 mod fmt_cmd;
 mod pkg;
 mod run;
+mod spec;
 mod test;
 mod tools;
 
