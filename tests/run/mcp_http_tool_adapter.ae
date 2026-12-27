@@ -1,8 +1,7 @@
 use "std/net/tcp.ae";
 use "std/net/http.ae";
 use "std/std/agent.ae";
-use "std/std/mcp_tool_adapter.ae";
-use "std/std/mcp_tools.ae";
+use "std/std/mcp.ae";
 
 fn send_json(conn: &mut TcpStream, body: &string) -> () {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "

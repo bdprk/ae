@@ -49,7 +49,7 @@ pub(super) fn verify_query_engine(path: &Path) {
 // A lexically invalid file can still expose imports that precede the first
 // error. Only use a complete prefix that independently lexes and whose use
 // headers parse successfully. This frame is used solely for diagnostics.
-pub(super) fn verified_import_prefix(path: &Path, errors: &[ae_span::Diagnostic]) -> Option<LoadingFile> {
+pub(super) fn verified_import_prefix(path: &Path, imports: &PackageImports, errors: &[ae_span::Diagnostic]) -> Option<LoadingFile> {
     let source = std::fs::read_to_string(path).ok()?;
     let file = path.display().to_string();
     let mut current = ae_syntax::lex_with_diagnostics(&source).err()?;
@@ -71,7 +71,7 @@ pub(super) fn verified_import_prefix(path: &Path, errors: &[ae_span::Diagnostic]
         Err(_) => return None,
     };
     let tokens = Rc::new(tokens);
-    let uses = parse_use_headers(&file, prefix, tokens.as_ref()).ok()?;
+    let uses = imports.parse_headers(path, &file, prefix, &tokens).ok()?;
     if uses.paths.is_empty() { return None; }
     Some(LoadingFile { canonical: std::fs::canonicalize(path).ok()?, path: path.to_owned(), source, file, lex_diagnostics: Vec::new(), tokens, uses: uses.paths, next_import: 0, body_start: uses.body_start })
 }
@@ -82,10 +82,10 @@ pub(in super::super) fn collect_import_lex_errors(entry: &Path, imports: &Packag
     const LIMIT: usize = 32;
     let mut visited = HashMap::new();
     let mut diagnostics = Vec::new();
-    let mut stack = match begin_file(entry, &mut visited, false, &[]) {
+    let mut stack = match begin_file(entry, imports, &mut visited, false, &[]) {
         Ok(Some(frame)) => vec![frame],
         Err(FrontendError::LexDiagnostics(errors)) => {
-            let frame = verified_import_prefix(entry, &errors);
+            let frame = verified_import_prefix(entry, imports, &errors);
             diagnostics.extend(errors);
             match frame { Some(frame) if diagnostics.len() < LIMIT => vec![frame], _ => return diagnostics }
         }
@@ -97,12 +97,12 @@ pub(in super::super) fn collect_import_lex_errors(entry: &Path, imports: &Packag
             let Ok(child) = resolve_import(&frame.path, &frame.canonical, import, imports) else { continue; };
             let canonical = std::fs::canonicalize(&child).ok();
             let was_visited = canonical.as_ref().is_some_and(|path| visited.contains_key(path));
-            match begin_file(&child, &mut visited, false, &stack) {
+            match begin_file(&child, imports, &mut visited, false, &stack) {
                 Ok(Some(next)) => stack.push(next),
                 Ok(None) => {},
                 Err(error) => {
                     let partial = match &error {
-                        FrontendError::LexDiagnostics(errors) => verified_import_prefix(&child, errors),
+                        FrontendError::LexDiagnostics(errors) => verified_import_prefix(&child, imports, errors),
                         _ => None,
                     };
                     let errors = match error {

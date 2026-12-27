@@ -1,0 +1,6 @@
+use "lib.ae";
+
+fn test_explicit_port() -> i64 {
+    assert(http_endpoint_port("http://localhost:443") == 443);
+    return 0;
+}

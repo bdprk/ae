@@ -11,6 +11,10 @@ use "./checksum.ae";
 #[stable]
 pub enum ByteReadResult { Ok(Bytes), Err(string) }
 
+/// Handle of a held cross-process file lock. A successful lock carries a
+/// positive `handle` with `failure_code` 0; a failed acquisition reports the
+/// failure code in `failure_code` with `handle` 0. The lock is released at
+/// scope exit.
 pub struct FileLock {
     handle: i64,
     failure_code: i64,

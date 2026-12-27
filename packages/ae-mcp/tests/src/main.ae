@@ -1,0 +1,11 @@
+use "@mcp";
+
+fn main() {
+    assert(mcp_endpoint_target("https://localhost") == "/mcp");
+    assert(mcp_endpoint_target("http://localhost/") == "/mcp");
+    assert(mcp_endpoint_target("https://localhost/tools") == "/tools");
+    let doc = json_parse(mcp_tools_list_request(42));
+    assert(doc.ok);
+    assert(jsonrpc_id(&doc, doc.root) == 42);
+    print("ae-mcp ok");
+}

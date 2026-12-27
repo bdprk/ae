@@ -1,4 +1,4 @@
-use "std/std/mcp_server.ae";
+use "std/std/mcp.ae";
 use "std/std/json_rpc.ae";
 use "std/core/json_value.ae";
 

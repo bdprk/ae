@@ -1,5 +1,5 @@
 use "../../std/net/tcp.ae";
-use "../../std/std/mcp_http.ae";
+use "std/std/mcp.ae";
 use "../../std/core/json_value.ae";
 
 fn main() {

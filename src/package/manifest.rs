@@ -1,11 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-/// The edition policy (M8.1.02): every package declares an edition, the
-/// compiler accepts the editions it knows, and an old-edition package can be
-/// consumed by a newer-edition one. The two editions differ in nothing yet;
-/// the field exists so a future syntax change has a version boundary.
-pub(super) const SUPPORTED_EDITIONS: &[&str] = &["0.1", "0.2", "2026"];
+// The parser owns the list used for manifest validation and diagnostics.
+pub(super) const SUPPORTED_EDITIONS: &[&str] = ae_compiler::frontend::Edition::SUPPORTED;
 const CURRENT_EDITION: &str = "2026";
 
 pub(super) const PACKAGE_NAME_ERROR: &str = "package.name must have 1 to 64 lowercase letters, digits, underscores or hyphens";

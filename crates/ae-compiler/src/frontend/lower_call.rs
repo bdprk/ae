@@ -417,10 +417,9 @@ impl<'a> Parser<'a> {
             self.legacy_borrow.mut_borrows.push((slot, self.bindings.scopes.len()));
         } else if wants_ref
             && let Some((slot, _, _)) = root
+            && !self.is_borrowed(slot)
         {
-            if !self.is_borrowed(slot) {
-                self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
-            }
+            self.legacy_borrow.call_borrows.push((slot, self.bindings.scopes.len()));
         }
         self.seek_scalar_offset(expression.range.end);
         let (line, column) = self.position();

@@ -1,99 +1,134 @@
 use std::{env, fs, path::Path};
 
-fn migrate_container_spellings(text: &str) -> Result<(String, bool), String> {
-    let tokens = ae_syntax::lex_diagnostic(text).map_err(|diagnostic| diagnostic.to_string())?;
-    let mut edits: Vec<(usize, usize, &'static str)> = Vec::new();
-    for (index, token) in tokens.iter().enumerate() {
-        match &token.kind {
-            ae_syntax::Kind::Ident(name) if name == "vec" => edits.push((token.offset, token.end, "Vec")),
-            ae_syntax::Kind::Ident(name) if name == "map"
-                && tokens.get(index + 1).is_some_and(|next| next.kind == ae_syntax::Kind::LBracket) =>
-            {
-                let mut depth = 0usize;
-                let mut has_comma = false;
-                for candidate in &tokens[index + 1..] {
-                    match candidate.kind {
-                        ae_syntax::Kind::LBracket => depth += 1,
-                        ae_syntax::Kind::RBracket => {
-                            depth = depth.saturating_sub(1);
-                            if depth == 0 { break; }
-                        }
-                        ae_syntax::Kind::Comma if depth == 1 => has_comma = true,
-                        _ => {}
-                    }
-                }
-                if has_comma {
-                    edits.push((token.offset, token.end, "Map"));
+/// Build edits from token offsets, leaving comments, string contents, line
+/// endings and import spelling outside the selected edition untouched.
+fn rewrite_tokens(text: &str, structured: bool) -> Result<(String, bool), String> {
+    let tokens = ae_syntax::lex_diagnostic(text).map_err(|d| d.to_string())?;
+    let headers = ae_syntax::module::parse_use_headers("<migration>", text, &tokens)
+        .map_err(|d| d.to_string())?;
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    let mut replace = |token: &ae_syntax::Token, replacement: &str| {
+        out.push_str(&text[cursor..token.offset]);
+        out.push_str(replacement);
+        cursor = token.end;
+    };
+    if structured {
+        for token in &tokens[..headers.body_start] {
+            if let ae_syntax::Kind::Text(path) = &token.kind {
+                let normalized = ae_hir::Edition::E2026.normalize_import_path(path);
+                if normalized != *path && normalized.starts_with("std::") {
+                    replace(token, &normalized);
                 }
             }
-            _ => {}
         }
     }
-    if edits.is_empty() {
-        return Ok((text.to_owned(), false));
-    }
-    edits.sort_by_key(|(start, _, _)| *start);
-    let mut out = String::with_capacity(text.len());
-    let mut cursor = 0usize;
-    for (start, end, replacement) in edits {
-        out.push_str(&text[cursor..start]);
-        out.push_str(replacement);
-        cursor = end;
+    for (token, canonical) in ae_syntax::module::legacy_containers(&tokens[headers.body_start..]) {
+        replace(token, canonical);
     }
     out.push_str(&text[cursor..]);
-    Ok((out, true))
+    Ok((out, cursor != 0))
 }
 
 /// `ae fix --migrate <package>`: rewrite every `.ae` file under `src/` and
 /// pin the manifest to edition 2026. Idempotent; returns the number of files
 /// whose contents changed.
 pub(crate) fn migrate_package(directory: &Path) -> Result<(usize, usize), String> {
-    let manifest = if directory.is_dir() { directory.join("ae.toml") } else { directory.to_path_buf() };
+    migrate_tree(directory, "2026", migrate_source)
+}
+
+/// Prepare every edit before writing. In particular, a lexer error in a late
+/// source file must not leave the package pinned to an incompatible edition.
+fn migrate_tree(
+    directory: &Path,
+    edition: &str,
+    rewrite: impl Fn(&str, &Path) -> Result<(String, bool), String>,
+) -> Result<(usize, usize), String> {
+    let manifest = if directory.is_dir() {
+        directory.join("ae.toml")
+    } else {
+        directory.to_owned()
+    };
     if !manifest.is_file() {
-        return Err(format!("{}: not a package directory or ae.toml", directory.display()));
+        return Err(format!(
+            "{}: not a package directory or ae.toml",
+            directory.display()
+        ));
     }
-    let source = fs::read_to_string(&manifest).map_err(|error| format!("{}: {error}", manifest.display()))?;
-    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
-    let mut in_package = false;
-    let mut replaced = false;
-    let mut insert_at = None;
-    for (index, line) in lines.iter_mut().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_package = trimmed == "[package]";
-            if in_package && insert_at.is_none() { insert_at = Some(index + 1); }
-        } else if in_package && trimmed.starts_with("edition") {
-            *line = "edition = \"2026\"".to_owned();
-            replaced = true;
-        }
-    }
-    if !replaced {
-        let at = insert_at.ok_or_else(|| format!("{}: missing [package] table", manifest.display()))?;
-        lines.insert(at, "edition = \"2026\"".to_owned());
-    }
-    let updated = lines.join("
-") + "
-";
-    if updated != source {
-        fs::write(&manifest, updated).map_err(|error| format!("{}: {error}", manifest.display()))?;
-    }
-    let src = manifest.with_file_name("src");
+    let source =
+        fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    let updated =
+        pin_edition(&source, edition).map_err(|e| format!("{}: {e}", manifest.display()))?;
     let mut files = Vec::new();
-    crate::collect_ae_files(&src, &mut files).map_err(|failure| failure.message)?;
-    let mut changed = 0usize;
+    crate::collect_ae_files(&manifest.with_file_name("src"), &mut files).map_err(|f| f.message)?;
+    files.sort();
+    let mut pending = Vec::new();
     for file in &files {
-        let text = fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let (migrated, edited) = migrate_source(&text, file)?;
-        if edited {
-            fs::write(file, migrated).map_err(|error| format!("{}: {error}", file.display()))?;
-            changed += 1;
+        let text = fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let (result, changed) =
+            rewrite(&text, file).map_err(|e| format!("{}: {e}", file.display()))?;
+        if changed {
+            pending.push((file, result));
         }
     }
-    Ok((changed, files.len()))
+    for (file, text) in &pending {
+        fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+    }
+    if updated != source {
+        fs::write(&manifest, updated).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    }
+    Ok((pending.len(), files.len()))
+}
+
+fn pin_edition(source: &str, edition: &str) -> Result<String, String> {
+    let table = source.parse::<toml::Table>().map_err(|e| e.to_string())?;
+    let package = table
+        .get("package")
+        .and_then(toml::Value::as_table)
+        .ok_or("missing [package] table")?;
+    let newline = if source.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let mut result = String::new();
+    let mut in_package = false;
+    for line in source.split_inclusive('\n') {
+        let code = line.split('#').next().unwrap().trim();
+        if code.starts_with('[') {
+            in_package = code == "[package]";
+            result.push_str(line);
+            if in_package && !package.contains_key("edition") {
+                if !line.ends_with('\n') {
+                    result.push_str(newline);
+                }
+                result.push_str(&format!("edition = \"{edition}\"{newline}"));
+            }
+        } else if in_package
+            && code
+                .split_once('=')
+                .is_some_and(|(key, _)| key.trim() == "edition")
+        {
+            result.push_str(&line.replacen(code, &format!("edition = \"{edition}\""), 1));
+        } else {
+            result.push_str(line);
+        }
+    }
+    let mut expected = table;
+    expected
+        .get_mut("package")
+        .unwrap()
+        .as_table_mut()
+        .unwrap()
+        .insert("edition".into(), toml::Value::String(edition.into()));
+    if result.parse::<toml::Table>().map_err(|e| e.to_string())? != expected {
+        return Err("cannot safely edit the package edition in this manifest".into());
+    }
+    Ok(result)
 }
 
 pub(crate) fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), String> {
-    let (rewritten, container_changed) = migrate_container_spellings(text)?;
+    let (rewritten, container_changed) = rewrite_tokens(text, false)?;
     let text: &str = &rewritten;
     let mut needed: Vec<&'static str> = Vec::new();
     for (name, module) in ae_compiler::MOVED_BUILTINS {
@@ -129,15 +164,19 @@ pub(crate) fn migrate_source(text: &str, file: &Path) -> Result<(String, bool), 
     let absolute_file = if file.is_absolute() {
         file.to_path_buf()
     } else {
-        env::current_dir().map_err(|e| format!("cannot resolve the working directory: {e}"))?.join(file)
+        env::current_dir()
+            .map_err(|e| format!("cannot resolve the working directory: {e}"))?
+            .join(file)
     };
     let file_dir = absolute_file.parent().unwrap_or(Path::new("."));
     let mut headers = String::new();
     for module in &needed {
         let target = root.join(module);
         let relative = relative_path(file_dir, &target);
-        let header = format!("use \"{relative}\";
-");
+        let header = format!(
+            "use \"{relative}\";
+"
+        );
         if !text.contains(&header) {
             headers.push_str(&header);
         }
@@ -196,82 +235,37 @@ fn relative_path(from: &Path, to: &Path) -> String {
 /// Rewrite Edition 2026 string `use "std/..."` imports and container spellings
 /// into Edition 2027 structured imports. Idempotent: running twice produces no diff.
 pub(crate) fn migrate_source_to_2027(text: &str) -> Result<(String, bool), String> {
-    let (rewritten, mut changed) = migrate_container_spellings(text)?;
-    let edition = ae_hir::Edition::E2026;
-    let mut out_lines: Vec<String> = Vec::new();
-    for line in rewritten.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("use \"")
-            && let Some(raw_path) = rest.strip_suffix("\";")
-        {
-            let normalized = edition.normalize_import_path(raw_path);
-            if normalized != raw_path {
-                let indent_len = line.len() - line.trim_start().len();
-                let indent = &line[..indent_len];
-                out_lines.push(format!("{indent}use {normalized};"));
-                changed = true;
-                continue;
-            }
-        }
-        out_lines.push(line.to_owned());
-    }
-    let mut result = out_lines.join("\n");
-    if rewritten.ends_with('\n') {
-        result.push('\n');
-    }
-    Ok((result, changed))
+    rewrite_tokens(text, true)
 }
 
 /// `ae fix --edition 2027 <package>`: rewrite every `.ae` file under `src/`
 /// and pin `ae.toml` to `edition = "2027"`. Idempotent.
 pub(crate) fn migrate_package_to_2027(directory: &Path) -> Result<(usize, usize), String> {
-    let manifest = if directory.is_dir() {
-        directory.join("ae.toml")
-    } else {
-        directory.to_path_buf()
-    };
-    if !manifest.is_file() {
-        return Err(format!("{}: not a package directory or ae.toml", directory.display()));
+    migrate_tree(directory, "2027", |text, _| migrate_source_to_2027(text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn token_edits_preserve_comments_and_nested_paths() {
+        let original = "use   \"std/std/sync/cancel.ae\"; // keep\r\nuse \"std/std/vec.ae\";\r\nfn main() { let xs = vec[1]; }";
+        let expected = "use   std::os::sync::cancel; // keep\r\nuse std::os::vec;\r\nfn main() { let xs = Vec[1]; }";
+        let (new, changed) = migrate_source_to_2027(original).unwrap();
+        assert!(changed);
+        assert_eq!(new, expected);
+        assert_eq!(migrate_source_to_2027(&new).unwrap(), (new, false));
     }
-    let source = fs::read_to_string(&manifest)
-        .map_err(|error| format!("{}: {error}", manifest.display()))?;
-    let mut lines: Vec<String> = source.lines().map(str::to_owned).collect();
-    let mut in_package = false;
-    let mut replaced = false;
-    let mut insert_at = None;
-    for (index, line) in lines.iter_mut().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            in_package = trimmed == "[package]";
-            if in_package && insert_at.is_none() {
-                insert_at = Some(index + 1);
-            }
-        } else if in_package && trimmed.starts_with("edition") {
-            *line = "edition = \"2027\"".to_owned();
-            replaced = true;
-        }
+
+    #[test]
+    fn edition_edits_preserve_other_tables_and_comments() {
+        let manifest = "[package] # demo\r\nedition = '2026' # keep\r\nedition_hint = 1\r\n[other]\r\nedition = 'old'";
+        let updated = pin_edition(manifest, "2027").unwrap();
+        assert_eq!(updated, manifest.replace("'2026'", "\"2027\""));
+        assert_eq!(
+            pin_edition("[package]", "2027").unwrap(),
+            "[package]\nedition = \"2027\"\n"
+        );
     }
-    if !replaced {
-        let at = insert_at
-            .ok_or_else(|| format!("{}: missing [package] table", manifest.display()))?;
-        lines.insert(at, "edition = \"2027\"".to_owned());
-    }
-    let updated = lines.join("\n") + "\n";
-    if updated != source {
-        fs::write(&manifest, updated).map_err(|error| format!("{}: {error}", manifest.display()))?;
-    }
-    let src = manifest.with_file_name("src");
-    let mut files = Vec::new();
-    crate::collect_ae_files(&src, &mut files).map_err(|failure| failure.message)?;
-    let mut changed = 0usize;
-    for file in &files {
-        let text =
-            fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let (migrated, edited) = migrate_source_to_2027(&text)?;
-        if edited {
-            fs::write(file, migrated).map_err(|error| format!("{}: {error}", file.display()))?;
-            changed += 1;
-        }
-    }
-    Ok((changed, files.len()))
 }

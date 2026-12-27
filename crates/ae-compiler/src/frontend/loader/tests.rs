@@ -60,6 +60,37 @@ fn std_path_map_parses_comments_mappings_and_blanks() {
 }
 
 #[test]
+fn historical_std_imports_resolve_to_current_modules() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+    let file = root.join("examples/main.ae");
+    let imports = PackageImports::new();
+    for (old, target) in std_path_map() {
+        let expected = root.join("std").join(target);
+        assert!(expected.is_file(), "{old} points to missing {target}");
+        let resolved = resolve_import(&file, &file, old, &imports).unwrap();
+        assert_eq!(resolved, expected, "historical import {old}");
+    }
+}
+
+#[test]
+fn local_redirect_precedes_external_copy_but_never_shadows_local_file() {
+    let base = std::env::temp_dir().join(format!("ae-redirect-{}", std::process::id()));
+    let roots = [base.join("local"), base.join("external")];
+    let old = "std/std/mcp_http.ae";
+    let direct = roots[0].join("std/mcp_http.ae");
+    let merged = roots[0].join("std/mcp.ae");
+    for root in &roots {
+        std::fs::create_dir_all(root.join("std")).unwrap();
+    }
+    std::fs::write(&merged, "").unwrap();
+    std::fs::write(roots[1].join("std/mcp_http.ae"), "").unwrap();
+    assert_eq!(resolve_std_import(old, roots.clone()), Some(merged));
+    std::fs::write(&direct, "").unwrap();
+    assert_eq!(resolve_std_import(old, roots), Some(direct));
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+#[test]
 fn resolve_import_leaves_unmapped_std_paths_to_physical_resolution() {
     let base = std::env::temp_dir().join(format!("ae-compat-{}", std::process::id()));
     let package = base.join("checkout");

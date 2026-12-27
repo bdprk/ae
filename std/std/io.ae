@@ -5,6 +5,8 @@ use "../net/tcp.ae";
 use "../net/tls.ae";
 use "./sync/cancel.ae";
 
+/// The standardized I/O error categories (Tier 3). Hosted calls keep the OS
+/// text (ADR-0244); this enum is the one classification callers match on.
 pub enum IoErrorKind {
     NotFound,
     PermissionDenied,
@@ -16,6 +18,8 @@ pub enum IoErrorKind {
     Other,
 }
 
+/// File open mode and access permissions: read, write, append, truncate and
+/// create. Build one with the `open_options_*` constructors below.
 pub struct OpenOptions {
     read: bool,
     write: bool,
@@ -24,6 +28,8 @@ pub struct OpenOptions {
     create: bool,
 }
 
+/// A stream seek origin: absolute from the start, relative to the current
+/// position, or relative to the end of the stream.
 pub enum SeekFrom {
     Start(i64),
     Current(i64),
@@ -121,11 +127,16 @@ pub fn token_count(text: &string, separator: &string) -> i64 {
 // readiness into CancelWait; no source owns the token or mutates its state.
 
 
+/// Wait for child-process readiness (`which` is 1 for stdout, 2 for stderr)
+/// through a cancellation token; a negative `timeout_ms` waits indefinitely.
+/// The outcome is a `CancelWait` value.
 #[stable]
 pub fn io_wait_proc(handle: i64, which: i64, token: atomic, timeout_ms: i64) -> CancelWait {
     return proc_wait_read_cancel(handle, which, token, timeout_ms);
 }
 
+/// Wait for TCP plaintext readiness through a cancellation token; a negative
+/// `timeout_ms` waits indefinitely. The outcome is a `CancelWait` value.
 #[stable]
 pub fn io_wait_tcp(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
     return tcp_wait_read_cancel(handle, token, timeout_ms);
@@ -139,6 +150,8 @@ pub fn io_wait_tls(handle: i64, token: atomic, timeout_ms: i64) -> CancelWait {
 // Standardized I/O error category classification primitives for Tier 3 std.
 
 
+/// The stable numeric code (1..8) of an `IoErrorKind`; the code is the part
+/// of the error category that crosses serialization boundaries.
 pub fn io_error_kind_code(k: IoErrorKind) -> i64 {
     var code = 0;
     match k {
@@ -154,6 +167,8 @@ pub fn io_error_kind_code(k: IoErrorKind) -> i64 {
     return code;
 }
 
+/// Whether retrying the failed operation can plausibly succeed: only
+/// `TimedOut` and `Interrupted` are recoverable.
 pub fn io_error_is_recoverable(k: IoErrorKind) -> bool {
     var r = false;
     match k {
@@ -169,11 +184,11 @@ pub fn io_error_is_recoverable(k: IoErrorKind) -> bool {
     return r;
 }
 
-// P4.3: classify the OS message a hosted call returns into the enum above, so
-// callers stop matching platform strings. The runtime still reports the OS
-// text (ADR-0244 keeps `read_file` byte- and message-exact); this is the one
-// place that maps it, with both the POSIX `strerror` spelling and the Win32
-// one for the categories whose wording differs.
+/// P4.3: classify the OS message a hosted call returns into the enum above, so
+/// callers stop matching platform strings. The runtime still reports the OS
+/// text (ADR-0244 keeps `read_file` byte- and message-exact); this is the one
+/// place that maps it, with both the POSIX `strerror` spelling and the Win32
+/// one for the categories whose wording differs.
 pub fn io_error_kind_of(reason: &string) -> IoErrorKind {
     if io_has(reason, "No such file") || io_has(reason, "no such file")
         || io_has(reason, "cannot find the file") || io_has(reason, "cannot find the path") {
@@ -212,6 +227,7 @@ fn io_has(text: &string, pattern: &string) -> bool {
 // File open mode and access permissions bitflags primitives for Tier 3 std.
 
 
+/// Open options for read-only access to an existing file.
 pub fn open_options_read_only() -> OpenOptions {
     return OpenOptions {
         read: true,
@@ -222,6 +238,8 @@ pub fn open_options_read_only() -> OpenOptions {
     };
 }
 
+/// Open options for write access that truncates an existing file and creates
+/// a missing one.
 pub fn open_options_write_new() -> OpenOptions {
     return OpenOptions {
         read: false,
@@ -232,6 +250,8 @@ pub fn open_options_write_new() -> OpenOptions {
     };
 }
 
+/// Open options for append access; the file is created when missing and is
+/// never truncated.
 pub fn open_options_append() -> OpenOptions {
     return OpenOptions {
         read: false,
@@ -242,20 +262,25 @@ pub fn open_options_append() -> OpenOptions {
     };
 }
 
+/// Whether the options grant read access.
 pub fn open_options_can_read(opt: OpenOptions) -> bool {
     return opt.read;
 }
 
+/// Whether the options grant write access.
 pub fn open_options_can_write(opt: OpenOptions) -> bool {
     return opt.write;
 }
 
+/// Whether the options open the file in append mode.
 pub fn open_options_is_append(opt: OpenOptions) -> bool {
     return opt.append;
 }
 // Stream seek position offset calculation primitives for Tier 3 std.
 
 
+/// Resolve a `SeekFrom` value against the current position and the total
+/// length into an absolute byte offset.
 pub fn calculate_seek_offset(seek: SeekFrom, current_pos: i64, total_len: i64) -> i64 {
     var next_pos = 0;
     match seek {

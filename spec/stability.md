@@ -151,20 +151,20 @@ the HTTP application layer, CSV/JSON/regex helpers and the prototype
 
 The following additions keep existing stable signatures unchanged:
 
-- `std/std/term_event.ae` incrementally parses keys, mouse reports, UTF-8 and
+- `std/std/term.ae` incrementally parses keys, mouse reports, UTF-8 and
   bracketed paste, observes POSIX/Windows resize events and decodes OSC 52
   clipboard responses. `unicode_width.ae` keeps emoji clusters and grapheme
   boundaries atomic during wrapping. Raw-mode recovery and resize hooks use
   the pure C runtime; legacy builds retain parsing and layout helpers.
-- `std/std/mcp_http.ae`, `mcp_server.ae` and `json_rpc.ae` form incremental
+- `std/std/mcp.ae` and `std/std/json_rpc.ae` form incremental
   Streamable HTTP, MCP line-session and bidirectional JSON-RPC surfaces,
   including numeric/string ids, server-initiated requests and cancellation;
   TLS transport requires the pure C backend.
-- `std/std/log_file.ae` appends validated JSONL records with locking and
-  rotation; `fs_atomic.ae` replaces through a cross-process lock and durable
-  rename. `fs_lock.ae` reports generation-checked handles and distinct failure
+- `std/std/log.ae` appends validated JSONL records with locking and
+  rotation; `std/std/fs.ae` replaces through a cross-process lock and durable
+  rename. The same module reports generation-checked handles and distinct failure
   codes.
-- `std/std/io_cancel.ae`, `CancelWait` and `event_loop.ae` unify process, TCP
+- `std/std/io.ae`, `CancelWait` and `event_loop.ae` unify process, TCP
   and TLS readiness, timers and one cancellation token. Deadline arithmetic
   uses a monotonic clock. The loop is a cooperative readiness scheduler, not
   an OS reactor.

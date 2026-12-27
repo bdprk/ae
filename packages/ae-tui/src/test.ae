@@ -1,0 +1,7 @@
+use "lib.ae";
+
+fn test_preview_boundaries() -> i64 {
+    assert(tui_clip_preview("", 0) == "");
+    assert(tui_clip_preview("abc", 2) == "ab...");
+    return 0;
+}

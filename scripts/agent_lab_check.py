@@ -354,13 +354,30 @@ def main() -> int:
     finally:
         server.shutdown()
 
-    cli = Path(tempfile.mkdtemp(prefix="ae-agent-cli-"))
-    shutil.copytree(ROOT / "examples" / "agent_cli", cli, dirs_exist_ok=True)
+    checkout = Path(tempfile.mkdtemp(prefix="ae-agent-cli-"))
+    cli = checkout / "examples" / "agent_cli"
+    # Keep every locked source on the same volume, including on Windows.
+    shutil.copytree(ROOT / "std", checkout / "std")
+    shutil.copytree(ROOT / "packages", checkout / "packages")
+    shutil.copytree(
+        ROOT / "examples" / "agent_cli", cli,
+        ignore=shutil.ignore_patterns(".ae-agent", "ae.lock", "target"),
+    )
+    cli_env = {**os.environ, "AE_STD": str(checkout / "std")}
+    # Generate the release lock from the files in the staged checkout.
+    locked = subprocess.run(
+        [ae, "update"], cwd=cli,
+        env=cli_env,
+        capture_output=True, text=True, timeout=300,
+    )
+    check(locked.returncode == 0 and (cli / "ae.lock").is_file(), "agent_cli -> lock path dependencies", failures)
+    if locked.returncode:
+        print(locked.stderr[-2000:])
     (cli / "note.txt").write_text("cli body", encoding="utf-8")
     dry = subprocess.run(
         [ae, "run"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+        env={**cli_env, "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
         capture_output=True,
         text=True,
         timeout=300,
@@ -370,7 +387,7 @@ def main() -> int:
     help_run = subprocess.run(
         [ae, "run", "--", "--help"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_WORKSPACE": "."},
+        env={**cli_env, "AE_WORKSPACE": "."},
         capture_output=True,
         text=True,
         timeout=300,
@@ -379,7 +396,7 @@ def main() -> int:
     legacy = subprocess.run(
         [ae, "run"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+        env={**cli_env, "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
         capture_output=True,
         text=True,
         timeout=300,
@@ -388,7 +405,7 @@ def main() -> int:
     checked_dry = subprocess.run(
         [ae, "run"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": ".", "AE_BIN": ae, "AE_OUTLINE": "1"},
+        env={**cli_env, "AE_DRY_RUN": "1", "AE_WORKSPACE": ".", "AE_BIN": ae, "AE_OUTLINE": "1"},
         capture_output=True,
         text=True,
         timeout=300,
@@ -403,7 +420,7 @@ def main() -> int:
     build = subprocess.run(
         [ae, "build", "-o", str(built), "--release"],
         cwd=cli,
-        env={**os.environ, "AE_STD": str(ROOT / "std")},
+        env=cli_env,
         capture_output=True,
         text=True,
         timeout=600,
@@ -413,7 +430,7 @@ def main() -> int:
         standalone = subprocess.run(
             [str(built)],
             cwd=cli,
-            env={**os.environ, "AE_STD": str(ROOT / "std"), "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
+            env={**cli_env, "AE_DRY_RUN": "1", "AE_WORKSPACE": "."},
             capture_output=True,
             text=True,
             timeout=300,
@@ -436,8 +453,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -478,8 +494,7 @@ def main() -> int:
             [ae, "run", "--", "oauth check"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "",
                 "AE_OAUTH_STORE": str(oauth_store),
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
@@ -521,8 +536,7 @@ def main() -> int:
             [ae, "run", "--", "oauth refresh"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "",
                 "AE_OAUTH_STORE": str(expiring_store),
                 "AE_OAUTH_TOKEN_ENDPOINT": f"http://127.0.0.1:{token_port}/token",
@@ -574,8 +588,7 @@ def main() -> int:
             [ae, "run", "--", "oauth recovery"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "",
                 "AE_OAUTH_STORE": str(recovery_store),
                 "AE_OAUTH_TOKEN_ENDPOINT": f"http://127.0.0.1:{token_port}/token",
@@ -618,8 +631,7 @@ def main() -> int:
             [ae, "run", "--", "continue the previous task"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -656,8 +668,7 @@ def main() -> int:
             [ae, "run", "--", "call the mcp echo tool"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -689,8 +700,7 @@ def main() -> int:
             [ae, "run", "--", "create out.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -723,8 +733,7 @@ def main() -> int:
             [ae, "run", "--", "change then undo"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -755,8 +764,7 @@ def main() -> int:
             [ae, "run", "--", "create interactive.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -800,8 +808,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "claude-test",
@@ -841,8 +848,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -883,8 +889,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "gemini-test",
@@ -929,8 +934,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "responses-test",
@@ -969,8 +973,7 @@ def main() -> int:
             [ae, "run", "--", "read note.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1001,8 +1004,7 @@ def main() -> int:
             [ae, "run", "--", "retry please"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1035,8 +1037,7 @@ def main() -> int:
             [ae, "run", "--", "use the mcp echo tool"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1069,8 +1070,7 @@ def main() -> int:
             [ae, "run"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1102,8 +1102,7 @@ def main() -> int:
             [ae, "run"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1135,8 +1134,7 @@ def main() -> int:
             [ae, "run", "--", "create tui_approved.txt"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",
@@ -1168,8 +1166,7 @@ def main() -> int:
             [ae, "run"],
             cwd=cli,
             env={
-                **os.environ,
-                "AE_STD": str(ROOT / "std"),
+                **cli_env,
                 "AE_API_KEY": "test",
                 "AE_BASE_URL": f"http://127.0.0.1:{port}",
                 "AE_MODEL": "mock-model",

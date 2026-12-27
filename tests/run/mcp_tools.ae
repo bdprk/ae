@@ -1,4 +1,6 @@
+// Historical and current imports must load the same module only once.
 use "std/std/mcp_tools.ae";
+use "std/std/mcp.ae";
 use "std/core/json_value.ae";
 
 fn main() {

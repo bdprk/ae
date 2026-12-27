@@ -7,7 +7,7 @@ use std::io::Cursor;
 use ae_lsp::serve_stdio;
 
 fn frame(body: &str) -> Vec<u8> {
-    format!("Content-Length: {}\r\n\r\n{}", body.as_bytes().len(), body).into_bytes()
+    format!("Content-Length: {}\r\n\r\n{}", body.len(), body).into_bytes()
 }
 
 #[test]

@@ -5,18 +5,13 @@
 //! `ae-codegen-c`, `ae-codegen-wasm`) must never inspect [`Edition`].
 
 /// Supported AE language editions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Edition {
     /// Frozen 1.0.x surface (`use "std/std/fs.ae"`, preset `*Result` enums).
+    #[default]
     E2026,
     /// Target 2.0 surface (structured `use std::fs`, minimal prelude, unified `Result[T, E]`).
     E2027,
-}
-
-impl Default for Edition {
-    fn default() -> Self {
-        Self::E2026
-    }
 }
 
 impl Edition {
@@ -42,17 +37,25 @@ impl Edition {
             return raw.to_owned();
         }
         let trimmed = raw.trim().trim_matches('"');
-        if let Some(rest) = trimmed.strip_prefix("std/std/") {
-            let stem = rest.strip_suffix(".ae").unwrap_or(rest);
-            return format!("std::os::{stem}");
-        }
-        if let Some(rest) = trimmed.strip_prefix("std/core/") {
-            let stem = rest.strip_suffix(".ae").unwrap_or(rest);
-            return format!("std::core::{stem}");
-        }
-        if let Some(rest) = trimmed.strip_prefix("std/alloc/") {
-            let stem = rest.strip_suffix(".ae").unwrap_or(rest);
-            return format!("std::alloc::{stem}");
+        let Some((layer, path)) = trimmed.strip_prefix("std/").and_then(|s| s.split_once('/')) else {
+            return trimmed.to_owned();
+        };
+        let layer = match layer {
+            "std" => "os",
+            "core" | "alloc" | "net" => layer,
+            "os" if path == "sys.ae" => "os",
+            _ => return trimmed.to_owned(),
+        };
+        let stem = path.strip_suffix(".ae").unwrap_or(path);
+        let normalized = format!("std::{layer}::{}", stem.replace('/', "::"));
+        // Keep the quoted spelling for non-identifier segments, reserved
+        // words and paths that would resolve to a different physical file.
+        let header = format!("use {normalized};");
+        if let Ok(tokens) = ae_syntax::lex(&header)
+            && let Ok(parsed) = ae_syntax::module::parse_use_headers("", &header, &tokens)
+            && parsed.paths == [trimmed]
+        {
+            return normalized;
         }
         trimmed.to_owned()
     }

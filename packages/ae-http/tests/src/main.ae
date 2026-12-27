@@ -1,0 +1,9 @@
+use "@http";
+
+fn main() {
+    assert(http_endpoint_port("http://localhost") == 80);
+    assert(http_endpoint_port("https://localhost/a") == 443);
+    assert(http_endpoint_port("https://localhost:8443/a") == 8443);
+    assert(http_status_code("HTTP/1.1 204 No Content\r\n\r\n") == 204);
+    print("ae-http ok");
+}

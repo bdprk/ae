@@ -44,6 +44,18 @@ impl PackageImports {
             .map(|(_, edition)| *edition)
     }
 
+    fn parse_headers(
+        &self,
+        path: &Path,
+        file: &str,
+        source: &str,
+        tokens: &[ae_syntax::Token],
+    ) -> Result<ae_syntax::module::UseHeaders, ae_span::Diagnostic> {
+        // Standalone files have no manifest and may be produced by ae fix.
+        let structured = matches!(self.edition_for(path), None | Some(Edition::E2027));
+        ae_syntax::module::parse_module_imports(file, source, tokens, structured)
+    }
+
     fn resolve(&self, canonical: &Path, alias: &str) -> Option<PathBuf> {
         self.aliases.iter()
             .filter(|(root, _)| canonical.starts_with(root))
@@ -75,44 +87,36 @@ fn std_path_map() -> &'static std::collections::HashMap<String, String> {
     MAP.get_or_init(|| parse_std_path_map(include_str!("../../../../spec/std-path-map.txt")))
 }
 
+// Search each checkout as a unit. An installation that still ships an old
+// module must not take precedence over the project's replacement for it.
+fn resolve_std_import(import: &str, roots: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
+    let rest = import.strip_prefix("std/")?;
+    for root in roots {
+        let direct = root.join(rest);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if let Some(mapped) = std_path_map().get(import) {
+            let target = root.join(mapped);
+            if target.is_file() {
+                return Some(target);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_import(file: &Path, canonical: &Path, import: &str, imports: &PackageImports) -> Result<PathBuf, FrontendError> {
     let Some(alias) = import.strip_prefix('@') else {
-        let relative = file.parent().unwrap_or(Path::new(".")).join(import);
-        // `use "std/..."` may name the standard library from any project: a
-        // file-relative import wins when it exists. A working tree with a
-        // package manifest supplies its own std tree next, so a build placed
-        // in a shared cache cannot mix two checkouts in one module graph.
-        // AE_STD and the installation layout remain the final fallbacks.
-        if !relative.exists()
-            && let Some(rest) = import.strip_prefix("std/")
-        {
-            if let Some(root) = local_std_root(file.parent().unwrap_or(Path::new(".")))
-                && root.join(rest).is_file()
-            {
-                return Ok(root.join(rest));
-            }
-            for root in standard_library_roots() {
-                let candidate = root.join(rest);
-                if candidate.is_file() {
-                    return Ok(candidate);
-                }
-            }
-            // Plan §5.1: the historical path may have been merged away; the
-            // compatibility map redirects it to the merged module. This only
-            // fires once the physical path is gone, so it never shadows a real
-            // file and an empty map changes nothing.
-            if let Some(mapped) = std_path_map().get(import) {
-                if let Some(root) = local_std_root(file.parent().unwrap_or(Path::new(".")))
-                    && root.join(mapped).is_file()
-                {
-                    return Ok(root.join(mapped));
-                }
-                for root in standard_library_roots() {
-                    let candidate = root.join(mapped);
-                    if candidate.is_file() {
-                        return Ok(candidate);
-                    }
-                }
+        let parent = file.parent().unwrap_or(Path::new("."));
+        let relative = parent.join(import);
+        if import.starts_with("std/") && !relative.exists() {
+            // Discover installation roots only if local resolution fails.
+            let roots = local_std_root(parent)
+                .into_iter()
+                .chain(std::iter::once_with(standard_library_roots).flatten());
+            if let Some(path) = resolve_std_import(import, roots) {
+                return Ok(path);
             }
         }
         return Ok(relative);
@@ -330,7 +334,7 @@ struct LoadingFile {
     body_start: usize,
 }
 
-fn begin_file(path: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState>, entry: bool, stack: &[LoadingFile]) -> Result<Option<LoadingFile>, FrontendError> {
+fn begin_file(path: &Path, imports: &PackageImports, visited: &mut HashMap<std::path::PathBuf, ModuleState>, entry: bool, stack: &[LoadingFile]) -> Result<Option<LoadingFile>, FrontendError> {
     let canonical = std::fs::canonicalize(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     match visited.get(&canonical) {
         Some(ModuleState::Loading) => {
@@ -366,7 +370,7 @@ fn begin_file(path: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState
         ae_syntax::LexOutcome::Fatal(diagnostics) => return Err(FrontendError::LexDiagnostics(spell(diagnostics))),
     };
     let tokens = Rc::new(owned_tokens);
-    let uses = parse_use_headers(&file, &source, tokens.as_ref()).map_err(FrontendError::Diagnostic)?;
+    let uses = imports.parse_headers(path, &file, &source, &tokens).map_err(FrontendError::Diagnostic)?;
     if let Some(diagnostics) = recovered_diagnostics {
         if entry && uses.paths.is_empty() {
             lex_diagnostics = spell(diagnostics);
@@ -379,65 +383,33 @@ fn begin_file(path: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState
 
 #[allow(clippy::too_many_arguments)]
 fn load_file(path: &Path, root: &Path, visited: &mut HashMap<std::path::PathBuf, ModuleState>, shared: &mut SharedFunctions, structs: &mut Vec<StructDef>, struct_names: &mut HashMap<String, usize>, enums: &mut Vec<EnumDef>, enum_names: &mut HashMap<String, usize>, generics: &mut Generics, ctx: &mut CompileContext, next_id: &mut usize, out: &mut Vec<Vec<Function>>, mains: &mut usize, modules: &mut Vec<ModuleInfo>, recover: bool) -> Result<(), FrontendError> {
-    let Some(first) = begin_file(path, visited, true, &[])? else { return Ok(()) };
+    let Some(first) = begin_file(path, ctx.package_imports(), visited, true, &[])? else { return Ok(()) };
     let mut stack = vec![first];
     while let Some(frame) = stack.last_mut() {
         if let Some(import) = frame.uses.get(frame.next_import) {
             frame.next_import += 1;
 
             let child = resolve_import(&frame.path, &frame.canonical, import, ctx.package_imports())?;
-            if let Some(next) = begin_file(&child, visited, false, &stack)? { stack.push(next); }
+            if let Some(next) = begin_file(&child, ctx.package_imports(), visited, false, &stack)? { stack.push(next); }
             continue;
         }
         let frame = stack.pop().expect("stack is nonempty");
         let package_edition = ctx.package_imports().edition_for(&frame.path);
         let edition = ctx.edition_for(&frame.path);
         ctx.set_current_edition(edition);
-        // D3: a 0.x package keeps the lowercase spellings but is told once
-        // per source file that the 1.0 spelling exists.
-        if package_edition == Some(Edition::Legacy) {
-            let lower = frame.tokens.iter().enumerate().find(|(index, token)| match &token.kind {
-                Kind::Ident(name) if name == "vec" => true,
-                Kind::Ident(name) if name == "map" => frame.tokens.get(index + 1).is_some_and(|next| next.kind == Kind::LBracket),
-                _ => false,
-            });
-            if lower.is_some() {
+        if package_edition.is_some() || edition.requires_canonical_containers() {
+            let body = &frame.tokens[frame.body_start..];
+            if let Some((token, replacement)) = ae_syntax::module::legacy_containers(body).next() {
+                if edition.requires_canonical_containers() {
+                    let spelling = &frame.source[token.offset..token.end];
+                    let hint = if replacement == "Vec" { "Vec[T] / Vec[...]" } else { "Map[K, V]" };
+                    let fix = if edition == Edition::E2027 { "--edition 2027" } else { "--migrate" };
+                    return Err(FrontendError::Diagnostic(ae_syntax::diagnostic(
+                        &frame.file, &frame.source, token.offset,
+                        &format!("the lowercase '{spelling}' spelling is not available in edition {}; write {hint} (run `ae fix {fix}` to rewrite old sources)", edition.name()),
+                    )));
+                }
                 eprintln!("ae: warning: {}: lowercase container spellings are deprecated; use Vec[T]/Map[K, V] and edition 2026", frame.file);
-            }
-        }
-        if edition.requires_canonical_containers() {
-            // One grammar rule covers both type spellings and vector literals:
-            // in edition 2026 the token `vec` (and `map[`) must be written in
-            // its canonical form. Comments and strings never produce Ident
-            // tokens, so this is exact for source text.
-            let bad = frame.tokens.iter().enumerate().find(|(index, token)| match &token.kind {
-                Kind::Ident(name) if name == "vec" => true,
-                Kind::Ident(name) if name == "map" => frame.tokens.get(index + 1).is_some_and(|next| next.kind == Kind::LBracket)
-                    && {
-                        // A type argument list has a top-level comma; an index
-                        // expression on a variable named `map` does not.
-                        let mut depth = 0usize;
-                        let mut comma = false;
-                        for candidate in &frame.tokens[index + 1..] {
-                            match candidate.kind {
-                                Kind::LBracket => depth += 1,
-                                Kind::RBracket => {
-                                    depth = depth.saturating_sub(1);
-                                    if depth == 0 { break; }
-                                }
-                                Kind::Comma if depth == 1 => comma = true,
-                                _ => {}
-                            }
-                        }
-                        comma
-                    },
-                _ => false,
-            });
-            if let Some((_, token)) = bad {
-                let spelling = match &token.kind { Kind::Ident(name) => name.as_str(), _ => "container" };
-                let hint = if spelling == "vec" { "Vec[T] / Vec[...]" } else { "Map[K, V]" };
-                return Err(FrontendError::Diagnostic(ae_syntax::diagnostic(&frame.file, &frame.source, token.offset,
-                    &format!("the lowercase '{spelling}' spelling is not available in edition 2026; write {hint} (run `ae fix --migrate` to rewrite old sources)"))));
             }
         }
         let mut parser = make_parser(&frame.file, &frame.source, Rc::clone(&frame.tokens), shared, structs, struct_names, enums, enum_names, generics, ctx);

@@ -1,0 +1,10 @@
+use "std/std/table.ae";
+
+fn main() {
+    assert(pad_right("x", 3) == "x  ");
+    assert(pad_right("abc", -1) == "abc");
+    assert(pad_right("", 2) == "  ");
+    assert(pad_right("中文", 7) == "中文 ");
+    assert(format_kv_row("x", "y", 3) == "x   | y");
+    print("TABLE_BYTE_PADDING_OK");
+}

@@ -1,0 +1,11 @@
+use "@agent";
+
+fn main() {
+    let restricted = agent_toolbox_approval(false);
+    assert(approval_evaluate(&restricted, "read", "x") == "allow");
+    assert(approval_evaluate(&restricted, "write", "x") == "ask");
+    let enabled = agent_toolbox_approval(true);
+    assert(approval_evaluate(&enabled, "write", "x") == "allow");
+    assert(approval_evaluate(&enabled, "unknown", "x") == "ask");
+    print("ae-agent ok");
+}

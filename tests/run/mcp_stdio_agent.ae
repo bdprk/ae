@@ -1,7 +1,4 @@
 use "std/std/mcp.ae";
-use "std/std/mcp_agent_client.ae";
-use "std/std/mcp_stdio_agent.ae";
-use "std/std/mcp_tools.ae";
 use "std/std/sync/cancel.ae";
 
 fn is_windows() -> bool {

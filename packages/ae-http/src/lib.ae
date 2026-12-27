@@ -1,5 +1,12 @@
 // Official AE package: ae-http (HTTP/1.1 client & server, SSE, routing, auth).
 
-pub fn package_name() -> string {
-    return "ae-http";
+use std::os::http;
+use std::os::url;
+
+/// Resolve the explicit TCP port or the scheme's conventional default.
+pub fn http_endpoint_port(url: &string) -> i64 {
+    let port = url_port(url);
+    if port != 0 { return port; }
+    if url_is_https(url) { return 443; }
+    return 80;
 }

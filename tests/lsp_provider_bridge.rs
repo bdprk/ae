@@ -35,7 +35,7 @@ fn provider(text: &str) -> Vec<LspDiagnostic> {
 }
 
 fn frame(msg: &str) -> String {
-    format!("Content-Length: {}\r\n\r\n{}", msg.as_bytes().len(), msg)
+    format!("Content-Length: {}\r\n\r\n{}", msg.len(), msg)
 }
 
 /// Run the server loop over `messages` and return every framed output.

@@ -1,6 +1,6 @@
 """Standard-library governance gates.
 
-Two checks live here and share one CI entry point:
+Three checks live here and share one CI entry point:
 
 1. **Layering** — every ``use "..."`` inside ``std/`` resolves and only points
    down the layer stack (``core`` -> ``alloc`` -> ``std``/``os``/``net``).
@@ -11,8 +11,11 @@ Two checks live here and share one CI entry point:
    the registry doubles as the auditable inventory for the Phase 5 std
    convergence (478 files -> ~38 modules).
 
+3. **Import compatibility** — historical imports redirect once to a current
+   module and cannot shadow a physical file.
+
 Usage:
-    python scripts/std_layering.py                 # run both gates
+    python scripts/std_layering.py                 # run all gates
     python scripts/std_layering.py --write-registry  # sync registry (preserves
                                                     #   statuses and baselines)
     python scripts/std_layering.py --write-registry --tighten
@@ -166,6 +169,29 @@ def load_registry(registry_path: Path) -> Tuple[Dict[str, Dict[str, object]], Li
     return modules, errors
 
 
+def check_path_map(text: str, modules: Dict[str, Dict[str, object]]) -> List[str]:
+    """Check the compiler's historical import table against the registry."""
+    seen = set()
+    errors = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        prefix = f"std-path-map.txt:{number}"
+        old, _, target = (part.strip() for part in line.partition("->"))
+        if not re.fullmatch(r"std/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]ae", old) or not target:
+            errors.append(f"{prefix}: malformed redirect {line!r}")
+            continue
+        if old in seen:
+            errors.append(f"{prefix}: duplicate historical import {old}")
+        seen.add(old)
+        if old[4:] in modules:
+            errors.append(f"{prefix}: physical module shadows {old}")
+        if target not in modules:
+            errors.append(f"{prefix}: unregistered target {target} for {old}")
+    return errors
+
+
 def check_registry(
     std_root: Path = STD,
     registry_path: Path = ROOT / REGISTRY_RELPATH,
@@ -175,6 +201,9 @@ def check_registry(
     std_root = std_root.resolve()
     modules, errors = load_registry(registry_path)
     violations = list(errors)
+    path_map = registry_path.with_name("std-path-map.txt")
+    if not errors and path_map.is_file():
+        violations.extend(check_path_map(path_map.read_text(encoding="utf-8"), modules))
     if errors:
         return {"modules": len(modules), "unregistered": [], "stale": [],
                 "grew": [], "shrank": []}, violations

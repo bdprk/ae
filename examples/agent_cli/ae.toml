@@ -1,5 +1,11 @@
 [package]
 name = "ae-agent-cli"
 version = "0.1.0"
-edition = "2026"
+edition = "2027"
 ae = "1.0.2"
+
+[dependencies]
+agent = { path = "../../packages/ae-agent" }
+http = { path = "../../packages/ae-http" }
+mcp = { path = "../../packages/ae-mcp" }
+tui = { path = "../../packages/ae-tui" }

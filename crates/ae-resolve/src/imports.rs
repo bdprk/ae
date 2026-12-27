@@ -68,25 +68,56 @@ fn load_headers(
 /// File-relative first; a `std/...` import falls back to the standard library
 /// shipped with the compiler (`AE_STD` or the checkout/install layout), so the
 /// resolver sees the same import surface as the compiler's loader.
+///
+/// Plan §5.1 compatibility: an std module merged into a higher-cohesion module
+/// keeps its historical import path resolving through the same map the
+/// compiler's loader embeds, so a frozen Edition 2026 source keeps resolving
+/// identically in both passes — including the "loaded once" deduplication,
+/// because the historical and current names canonicalize to one file.
 fn resolve_import_path(base: &Path, use_path: &str) -> PathBuf {
     let relative = base.join(use_path);
     if relative.exists() {
         return relative;
     }
     if let Some(rest) = use_path.strip_prefix("std/") {
-        if let Some(root) = local_std_root(base)
-            && root.join(rest).is_file()
-        {
-            return root.join(rest);
-        }
-        for root in standard_library_roots() {
-            let candidate = root.join(rest);
-            if candidate.is_file() {
-                return candidate;
+        // Discover installation roots only if local resolution fails, exactly
+        // as the compiler's loader; per root, the direct file wins over the
+        // historical-name map.
+        let roots = local_std_root(base).into_iter().chain(standard_library_roots());
+        for root in roots {
+            let direct = root.join(rest);
+            if direct.is_file() {
+                return direct;
+            }
+            if let Some(mapped) = std_path_map().get(use_path) {
+                let target = root.join(mapped);
+                if target.is_file() {
+                    return target;
+                }
             }
         }
     }
     relative
+}
+
+/// The historical-name map embedded at build time from `spec/std-path-map.txt`
+/// — the same file and the same parse as the compiler's loader; an empty map
+/// is a no-op.
+fn std_path_map() -> &'static std::collections::HashMap<String, String> {
+    static MAP: std::sync::OnceLock<std::collections::HashMap<String, String>> = std::sync::OnceLock::new();
+    MAP.get_or_init(|| {
+        include_str!("../../../spec/std-path-map.txt")
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    return None;
+                }
+                let (old, new) = line.split_once("->")?;
+                Some((old.trim().to_owned(), new.trim().to_owned()))
+            })
+            .collect()
+    })
 }
 
 fn local_std_root(start: &Path) -> Option<PathBuf> {

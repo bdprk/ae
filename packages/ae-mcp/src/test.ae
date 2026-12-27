@@ -1,0 +1,23 @@
+use "lib.ae";
+
+fn test_route_without_query() -> i64 {
+    assert(mcp_endpoint_target("https://localhost/rpc?x=1#top") == "/rpc");
+    return 0;
+}
+
+fn test_registration_excludes_preexisting_names() -> i64 {
+    var registry = agent_registry_new();
+    let local = git_tool_new(".");
+    assert(agent_registry_add(&mut registry, local as dyn AgentTool));
+    let first = agent_registry_count(&registry);
+    var tools: Vec[McpTool] = Vec[];
+    push(tools, McpTool { name: "git", description: "duplicate", input_schema: "{}" });
+    push(tools, McpTool { name: "echo", description: "new", input_schema: "{}" });
+    assert(mcp_stdio_tools_register(&mut registry, "", &tools, 1000) == 1);
+    let names = mcp_registered_since(&registry, first);
+    assert(len(names) == 1);
+    assert(names[0] == "echo");
+    assert(mcp_stdio_tools_register(&mut registry, "", &tools, 1000) == 0);
+    assert(len(mcp_registered_since(&registry, agent_registry_count(&registry))) == 0);
+    return 0;
+}

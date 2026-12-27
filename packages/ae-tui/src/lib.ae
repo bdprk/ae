@@ -1,5 +1,10 @@
 // Official AE package: ae-tui (PTY, raw terminal, screen/frame, markdown render).
 
-pub fn package_name() -> string {
-    return "ae-tui";
+use std::os::term;
+use std::os::str;
+
+/// Clip a transcript preview at a UTF-8 boundary before adding the ellipsis.
+pub fn tui_clip_preview(text: &string, limit: i64) -> string {
+    if len(text) <= limit { return slice(text, 0, len(text)); }
+    return truncate_utf8(text, limit) + "...";
 }

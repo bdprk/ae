@@ -17,9 +17,13 @@ import sys
 import tempfile
 from pathlib import Path
 
-import selfhost_check
-
+# Isolated/embedded CPython installs (sys.flags.isolated) do not put the
+# script directory on sys.path, so add it explicitly before the sibling import.
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "scripts") not in sys.path:
+    sys.path.insert(0, str(ROOT / "scripts"))
+
+import selfhost_check  # noqa: E402  (path set up above)
 
 
 def main() -> int:

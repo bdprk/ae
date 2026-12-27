@@ -1,6 +1,5 @@
 use "std/std/agent.ae";
-use "std/std/mcp_tool_adapter.ae";
-use "std/std/mcp_tools.ae";
+use "std/std/mcp.ae";
 
 fn is_windows() -> bool {
     match env("OS") {

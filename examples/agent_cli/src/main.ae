@@ -9,22 +9,17 @@
 //   AE_API_KEY=... AE_BASE_URL=https://api.deepseek.com AE_MODEL=deepseek-chat \
 //   AE_WORKSPACE=. AE_APPROVE=1 ae run -- "read note.txt and summarize it"
 
-use "std/std/env.ae";
-use "std/std/str.ae";
-use "std/std/url.ae";
-use "std/std/path.ae";
-use "std/std/fs.ae";
-use "std/std/time.ae";
-use "std/std/provider.ae";
-use "std/std/agent.ae";
-use "std/std/term.ae";
+use std::os::env;
+use std::os::str;
+use "@http";
+use std::os::path;
+use std::os::fs;
+use std::os::time;
+use "@agent";
+use "@tui";
 use "screen.ae";
-use "std/std/mcp.ae";
-use "std/std/mcp_stdio_agent.ae";
-use "std/std/mcp_http.ae";
-use "std/std/mcp_agent_client.ae";
-use "std/std/mcp_tool_adapter.ae";
-use "std/std/sync/cancel.ae";
+use "@mcp";
+use std::os::sync::cancel;
 
 fn agent_cli_int(name: &string, fallback: i64) -> i64 {
     let text = env_or(name, "");
@@ -36,50 +31,9 @@ fn agent_cli_int(name: &string, fallback: i64) -> i64 {
     return fallback;
 }
 
-fn agent_cli_clip(text: &string, limit: i64) -> string {
-    if len(text) <= limit { return slice(text, 0, len(text)); }
-    return truncate_utf8(text, limit) + "...";
-}
-
-fn agent_cli_join_base(base_path: &string, target: &string) -> string {
-    return url_join_path(base_path, target);
-}
-
-fn agent_cli_approval(approved: bool) -> ApprovalEngine {
-    var approval = approval_new();
-    approval_add_rule(&mut approval, "read", "", "allow");
-    approval_add_rule(&mut approval, "grep", "", "allow");
-    approval_add_rule(&mut approval, "list", "", "allow");
-    approval_add_rule(&mut approval, "memory", "", "allow");
-    approval_add_rule(&mut approval, "plan", "", "allow");
-    approval_add_rule(&mut approval, "skills", "", "allow");
-    approval_add_rule(&mut approval, "todo", "", "allow");
-    approval_add_rule(&mut approval, "git", "", "allow");
-    approval_add_rule(&mut approval, "check", "", "allow");
-    approval_add_rule(&mut approval, "outline", "", "allow");
-    if approved {
-        approval_add_rule(&mut approval, "write", "", "allow");
-        approval_add_rule(&mut approval, "edit", "", "allow");
-        approval_add_rule(&mut approval, "patch", "", "allow");
-        approval_add_rule(&mut approval, "bash", "", "allow");
-        approval_add_rule(&mut approval, "undo", "", "allow");
-    }
-    return approval;
-}
-
 fn agent_cli_report(screen: &mut AgentCliScreen, text: &string) -> () {
     print(slice(text, 0, len(text)));
     agent_cli_screen_push_event(screen, text);
-}
-
-fn agent_cli_append_round(protocol: ProviderProtocol, messages: &mut AgentMessageList, acc: &AgentAccumulator, results: &Vec[string]) -> i64 {
-    match protocol {
-        ProviderProtocol::OpenAiChat => { return agent_openai_append_tool_round(messages, acc, results); }
-        ProviderProtocol::OpenAiResponses => { return agent_responses_append_tool_round(messages, acc, results); }
-        ProviderProtocol::AnthropicMessages => { return agent_anthropic_append_tool_round(messages, acc, results); }
-        ProviderProtocol::GeminiGenerateContent => { return agent_gemini_append_tool_round(messages, acc, results); }
-    }
-    return -1;
 }
 
 fn agent_cli_help() {
@@ -192,68 +146,23 @@ fn main() {
     agent_toolbox_config_set_checkpoint(&mut toolbox, env_or("AE_CHECKPOINT", child(state_dir, "checkpoint.jsonl")));
     var registry = agent_toolbox_registry(&toolbox);
 
+    let first_mcp = agent_registry_count(&registry);
+    let mcp_timeout = agent_cli_int("AE_MCP_TIMEOUT_MS", 30000);
     let mcp_command = env_or("AE_MCP_COMMAND", "");
-    var mcp_added = 0;
-    var mcp_tool_names: Vec[string] = Vec[];
     if len(mcp_command) > 0 {
-        let mcp_token = cancel_new();
-        let mcp_timeout = agent_cli_int("AE_MCP_TIMEOUT_MS", 30000);
-        var transport = mcp_start(mcp_command);
-        var mcp_agent = mcp_stdio_agent_new();
-        if mcp_stdio_agent_initialize(&mut transport, &mut mcp_agent, "ae-agent-cli", "0.1", mcp_token, mcp_timeout) {
-            let discovered = mcp_stdio_agent_refresh_tools(&mut transport, &mut mcp_agent, mcp_token, mcp_timeout);
-            if discovered > 0 {
-                let mcp_tools = mcp_stdio_agent_tools(&mcp_agent);
-                mcp_added = mcp_stdio_tools_register(&mut registry, mcp_command, &mcp_tools, mcp_timeout);
-                var mcp_index = 0;
-                while mcp_index < len(mcp_tools) {
-                    push(mcp_tool_names, slice(mcp_tools[mcp_index].name, 0, len(mcp_tools[mcp_index].name)));
-                    mcp_index = mcp_index + 1;
-                }
-            } else {
-                print("AGENT_MCP_ERROR " + mcp_stdio_agent_error(&mcp_agent));
-            }
-        } else {
-            print("AGENT_MCP_ERROR " + mcp_stdio_agent_error(&mcp_agent));
-        }
-        let _mcp_closed = mcp_stdio_agent_close(&mut transport, &mut mcp_agent);
-        print("AGENT_MCP_TOOLS=" + to_string(mcp_added));
+        let stdio = mcp_register_stdio(&mut registry, mcp_command, "ae-agent-cli", "0.1", cancel_new(), mcp_timeout);
+        if len(stdio.error) > 0 { print("AGENT_MCP_ERROR " + stdio.error); }
+        print("AGENT_MCP_TOOLS=" + to_string(stdio.added));
     }
 
     let mcp_url = env_or("AE_MCP_URL", "");
-    var mcp_http_added = 0;
     if len(mcp_url) > 0 {
-        let mcp_auth = env_or("AE_MCP_AUTH", "");
-        let mcp_host = url_host(mcp_url);
-        var mcp_port = url_port(mcp_url);
-        let mcp_secure = url_is_https(mcp_url);
-        if mcp_port == 0 {
-            if mcp_secure { mcp_port = 443; } else { mcp_port = 80; }
-        }
-        var mcp_target = url_path(mcp_url);
-        if len(mcp_target) == 0 || mcp_target == "/" { mcp_target = "/mcp"; }
-        let mcp_timeout = agent_cli_int("AE_MCP_TIMEOUT_MS", 30000);
-        let mcp_token = cancel_new();
-        var mcp_http = mcp_http_new(mcp_host, mcp_port, mcp_secure, mcp_target, mcp_auth);
-        var mcp_client = mcp_agent_client_new();
-        if mcp_agent_initialize(&mut mcp_http, &mut mcp_client, "ae-agent-cli", "0.1", mcp_token, mcp_timeout) {
-            let discovered = mcp_agent_refresh_tools(&mut mcp_http, &mut mcp_client, mcp_token, mcp_timeout);
-            if discovered > 0 {
-                let http_tools = mcp_agent_tools(&mcp_client);
-                mcp_http_added = mcp_http_tools_register(&mut registry, mcp_host, mcp_port, mcp_secure, mcp_target, mcp_auth, &http_tools, mcp_timeout);
-                var http_index = 0;
-                while http_index < len(http_tools) {
-                    push(mcp_tool_names, slice(http_tools[http_index].name, 0, len(http_tools[http_index].name)));
-                    http_index = http_index + 1;
-                }
-            } else {
-                print("AGENT_MCP_HTTP_ERROR " + mcp_agent_error(&mcp_client));
-            }
-        } else {
-            print("AGENT_MCP_HTTP_ERROR " + mcp_agent_error(&mcp_client));
-        }
-        print("AGENT_MCP_HTTP_TOOLS=" + to_string(mcp_http_added));
+        let auth = env_or("AE_MCP_AUTH", "");
+        let remote = mcp_register_http(&mut registry, mcp_url, auth, "ae-agent-cli", "0.1", cancel_new(), mcp_timeout);
+        if len(remote.error) > 0 { print("AGENT_MCP_HTTP_ERROR " + remote.error); }
+        print("AGENT_MCP_HTTP_TOOLS=" + to_string(remote.added));
     }
+    let mcp_tool_names = mcp_registered_since(&registry, first_mcp);
 
     let check_binary = env_or("AE_BIN", "");
     var check_added = 0;
@@ -366,17 +275,14 @@ fn main() {
 
     let base_url = env_or("AE_BASE_URL", "https://api.openai.com");
     let host = url_host(base_url);
-    var port = url_port(base_url);
-    if port == 0 {
-        if url_is_https(base_url) { port = 443; } else { port = 80; }
-    }
+    let port = http_endpoint_port(base_url);
     let secure = url_is_https(base_url);
-    var target = agent_cli_join_base(url_path(base_url), provider_request_target(protocol, model));
+    var target = url_join_path(url_path(base_url), provider_request_target(protocol, model));
     let target_override = env_or("AE_TARGET", "");
     if len(target_override) > 0 { target = slice(target_override, 0, len(target_override)); }
     print("AGENT_ENDPOINT=" + slice(host, 0, len(host)) + ":" + to_string(port) + slice(target, 0, len(target)));
 
-    var approval = agent_cli_approval(approved);
+    var approval = agent_toolbox_approval(approved);
     let approval_file = env_or("AE_APPROVALS", child(state_dir, "approvals.json"));
     if exists(approval_file) { approval = approval_load(approval_file); }
     var mcp_rule = 0;
@@ -520,7 +426,7 @@ fn main() {
         while i < len(calls) {
             let name = agent_tool_call_name(&calls[i]);
             let result = slice(results[i], 0, len(results[i]));
-            print("TOOL " + slice(name, 0, len(name)) + " -> " + agent_cli_clip(result, 160));
+            print("TOOL " + slice(name, 0, len(name)) + " -> " + tui_clip_preview(result, 160));
             let call_arguments = agent_tool_call_arguments(&calls[i]);
             agent_cli_screen_push_tool(&mut screen, name, call_arguments, result);
             let _ev_tool = event_bus_emit(&mut bus, "tool.call", name);
@@ -532,7 +438,7 @@ fn main() {
         }
         let _tool_ms = trace_finish(&mut tool_span, round_ok, "");
         push(spans, tool_span);
-        let _appended = agent_cli_append_round(protocol, &mut messages, &acc, &results);
+        let _appended = agent_append_tool_round(protocol, &mut messages, &acc, &results);
         if agent_messages_len(&messages) > agent_cli_int("AE_MAX_MESSAGES", 60) {
             let kept = agent_messages_trim(&mut messages, agent_cli_int("AE_KEEP_MESSAGES", 40));
             print("AGENT_CONTEXT_TRIMMED messages=" + to_string(kept));
@@ -603,7 +509,7 @@ fn main() {
                     continue;
                 }
                 model = next_model;
-                target = agent_cli_join_base(url_path(base_url), provider_request_target(protocol, model));
+                target = url_join_path(url_path(base_url), provider_request_target(protocol, model));
                 agent_cli_report(&mut screen, "MODEL=" + slice(model, 0, len(model)));
                 continue;
             }

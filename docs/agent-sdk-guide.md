@@ -41,27 +41,27 @@ real terminal (alternate screen, hidden cursor, `agent_tui_transcript` +
 
 `examples/pi_coding_agent.ae` demonstrates:
 - Dynamic tool dispatch via `Vec[dyn Tool]` (`read`, `write`, `edit`, `grep`, `bash`, `scan`, `diff`)
-- Real loopback HTTP/1.1 + SSE streaming (`std/net/tcp.ae`, `std/net/http_pool.ae`, `std/std/http_sse.ae`)
-- Bounded multi-turn orchestration (`std/std/agent_loop.ae`) and token-budgeted context compaction (`std/std/agent_context.ae`)
-- JSONL session persistence (`std/std/jsonl.ae`), rotated file logging (`std/std/log_file.ae`), and differential terminal rendering (`std/std/term_screen.ae`)
+- Real loopback HTTP/1.1 + SSE streaming (`std/net/tcp.ae`, `std/net/http_pool.ae`, `std/std/http.ae`)
+- Bounded multi-turn orchestration (`std/std/agent.ae`) and token-budgeted context compaction (`std/std/agent.ae`)
+- JSONL session persistence (`std/std/jsonl.ae`), rotated file logging (`std/std/log.ae`), and differential terminal rendering (`std/std/term.ae`)
 
 ## Runtime and Protocol Foundation
 
-- `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http_sse.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
-- `std/std/json_rpc.ae`, `std/std/mcp_server.ae`, `std/std/mcp_http.ae`, `std/std/mcp_tools.ae` and `std/std/mcp_agent_client.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, MCP tool discovery/call schema bridging, cancellable Streamable HTTP tool calls, and `mcp_agent_call_reconnect`, which retries a failed `tools/call` once under `McpHttpReconnect` (policy-reserved attempt, backoff delay, preserved session, cleared client error and reset counter after success).
-- `std/std/mcp_stdio_agent.ae` — stateful MCP stdio client state over `mcp.ae`'s `McpClient`: `initialize` negotiation, cached `tools/list` discovery, OpenAI/MCP tool arrays, cancellable `tools/call` parsing and immediate process-group shutdown (`mcp_terminate`).
-- `std/std/mcp_tool_adapter.ae` — registers discovered MCP tools as `AgentTool` implementations for Streamable HTTP or stdio; each call performs its own handshake and maps `isError` results to `error:`.
+- `std/net/tls.ae`, `std/net/http_stream.ae` and `std/std/http.ae` — TLS identity verification, streamed HTTP bodies and incremental SSE events.
+- `std/std/json_rpc.ae`, `std/std/mcp.ae` — bounded JSON-RPC lines, bidirectional inbox routing, stateful MCP sessions, incremental POST/GET event streams, `Mcp-Session-Id`, `Last-Event-ID`, MCP tool discovery/call schema bridging, cancellable Streamable HTTP tool calls, and `mcp_agent_call_reconnect`, which retries a failed `tools/call` once under `McpHttpReconnect` (policy-reserved attempt, backoff delay, preserved session, cleared client error and reset counter after success).
+- `std/std/mcp.ae` — stateful MCP stdio client state over `mcp.ae`'s `McpClient`: `initialize` negotiation, cached `tools/list` discovery, OpenAI/MCP tool arrays, cancellable `tools/call` parsing and immediate process-group shutdown (`mcp_terminate`).
+- `std/std/mcp.ae` — registers discovered MCP tools as `AgentTool` implementations for Streamable HTTP or stdio; each call performs its own handshake and maps `isError` results to `error:`.
 - `std/std/provider.ae` — provider-neutral request bodies and incremental SSE normalization for OpenAI Chat/Responses, Anthropic Messages and Gemini `generateContent`, with HTTP/TLS streaming, API-key or bearer authentication, failure classes, retry delays and request reopening; raw message-array builders and `provider_http_open_payload` carry multi-turn tool conversations, while `provider_http_open_at` takes an explicit request target for gateways with a versioned base path. `provider_protocol_from_name` resolves canonical names and short aliases.
-- `std/std/agent_runtime.ae` — Streaming `ProviderEvent` accumulator for text/tool calls/usage/stop/error plus OpenAI Chat, OpenAI Responses, Anthropic and Gemini message builders, tool-round appenders and request helpers for multi-turn agent loops, including protocol-selected `agent_request_from_list` and `agent_user_message_for`; `agent_events_text` returns the text deltas in one event batch for incremental rendering through the `write_stdout` builtin, and `agent_messages_trim` bounds a long protocol message list without splitting a tool round.
+- `std/std/agent.ae` — Streaming `ProviderEvent` accumulator for text/tool calls/usage/stop/error plus OpenAI Chat, OpenAI Responses, Anthropic and Gemini message builders, tool-round appenders and request helpers for multi-turn agent loops, including protocol-selected `agent_request_from_list` and `agent_user_message_for`; `agent_events_text` returns the text deltas in one event batch for incremental rendering through the `write_stdout` builtin, and `agent_messages_trim` bounds a long protocol message list without splitting a tool round.
 - `std/std/oauth.ae` — discovery parsing, RFC 8628 device authorization/token polling, refresh-token grants and token-expiry helpers.
-- `std/std/oauth_store.ae` — durable token files with a cross-process lock, atomic replacement, stable JSON encoding and missing/parse-error states.
-- `std/std/agent_auth.ae` — loads stored OAuth credentials, refreshes expired tokens through the token endpoint, persists rotated refresh tokens, renders bearer headers and supports forced refresh rotation.
-- `std/std/agent_provider.ae` — refreshes OAuth credentials and reopens a failed provider session with the replacement bearer credential while preserving the original payload.
-- `std/std/agent_provider_flow.ae` — combines OAuth refresh/reopen recovery with `ProviderRetryPolicy` non-blocking retry driving.
-- `std/std/io_cancel.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process, terminal and timer readiness.
+- `std/std/oauth.ae` — durable token files with a cross-process lock, atomic replacement, stable JSON encoding and missing/parse-error states.
+- `std/std/agent.ae` — loads stored OAuth credentials, refreshes expired tokens through the token endpoint, persists rotated refresh tokens, renders bearer headers and supports forced refresh rotation.
+- `std/std/agent.ae` — refreshes OAuth credentials and reopens a failed provider session with the replacement bearer credential while preserving the original payload.
+- `std/std/agent.ae` — combines OAuth refresh/reopen recovery with `ProviderRetryPolicy` non-blocking retry driving.
+- `std/std/io.ae`, `std/std/sync/cancel.ae` and `std/std/event_loop.ae` — cooperative cancellation, monotonic deadlines and one loop over TCP, TLS, child-process, terminal and timer readiness.
 - `std/std/proc.ae` and `std/std/pty.ae` — independent three-stream children, bounded output queues, cancellation, process-group cleanup, POSIX PTYs and the pure-runtime Windows Job Object/ConPTY path.
-- `std/std/term_event.ae`, `std/std/term_input.ae` and `std/core/unicode_width.ae` — streamed xterm/kitty key, mouse and paste parsing, raw-mode recovery, resize watches and callbacks, OSC 52 response decoding and grapheme-safe layout.
-- `std/std/fs_lock.ae`, `std/std/fs_atomic.ae`, `std/std/gitignore.ae` and `std/std/log_file.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
+- `std/std/term.ae` and `std/core/unicode_width.ae` — streamed xterm/kitty key, mouse and paste parsing, raw-mode recovery, resize watches and callbacks, OSC 52 response decoding and grapheme-safe layout.
+- `std/std/fs.ae`, `std/std/gitignore.ae` and `std/std/log.ae` — generation-checked locks, durable replacement, repository matching and locked/rotated JSONL logging.
 - `std/std/plugin.ae` — native plugin extensions for compiled C backends; POSIX pure C and legacy C backends run calls in an isolated worker process with crash and timeout boundaries, while Windows builds load in-process. ABI v2 adds `ae_plugin_manifest` capability JSON via `Plugin::manifest()` and an `ae_plugin_call_v2` dispatcher whose non-zero status is reported as a call failure. None provides a capability sandbox.
 
 ## Multi-turn Tool Loop

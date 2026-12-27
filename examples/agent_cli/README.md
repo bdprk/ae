@@ -2,6 +2,10 @@
 
 一个用 ae 写成的完整编码 Agent 包，组合 `agent_toolbox`、审批引擎、会话恢复、上下文压缩、流式输出与成本记录；可选通过 stdio MCP 服务器扩展工具。不依赖 Python、Node 或任何外部 Agent 框架，`ae build -o agent.exe --release` 后是一个独立可执行文件。
 
+## 本地依赖
+
+本例使用 Edition 2027，依赖仓库内的 `packages/ae-agent`、`ae-http`、`ae-mcp` 和 `ae-tui`。从仓库根目录执行 `ae check examples/agent_cli`。如果复制示例，请保留 `examples/agent_cli`、`packages` 和 `std` 的相对位置。源码或依赖变更后，在示例目录执行 `ae update` 更新 `ae.lock`，然后运行 `ae build -o agent.exe --release`。
+
 ## 运行
 
 ```sh

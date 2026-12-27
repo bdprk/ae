@@ -140,7 +140,7 @@ fn hash3(a: i64, b: i64, c: i64) -> i64 {
     return (((a * 31) + b) * 31 + c) & 65535;
 }
 
-fn find_match(raw: &Vec[i64], at: i64, head: &Vec[i64], prev: &Vec[i64], total: i64) -> Match {
+fn gzip_find_match(raw: &Vec[i64], at: i64, head: &Vec[i64], prev: &Vec[i64], total: i64) -> Match {
     var best_len = 0;
     var best_dist = 0;
     if at + 2 >= total {
@@ -245,7 +245,7 @@ fn encode_raw(raw: Vec[i64]) -> GzipOut {
         var length = 0;
         var distance = 0;
         if at + 2 < total {
-            let found = find_match(&raw, at, &head, &prev, total);
+            let found = gzip_find_match(&raw, at, &head, &prev, total);
             length = found.length;
             distance = found.distance;
         }

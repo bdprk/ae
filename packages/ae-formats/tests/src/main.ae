@@ -1,0 +1,8 @@
+use "@formats";
+
+fn main() {
+    assert(formats_data_url("text/plain", "foo") == "data:text/plain;base64,Zm9v");
+    assert(hex_encode("AE") == "4145");
+    assert(csv_escape_field("a,b") == "\"a,b\"");
+    print("ae-formats ok");
+}

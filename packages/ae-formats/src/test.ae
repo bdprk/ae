@@ -1,0 +1,6 @@
+use "lib.ae";
+
+fn test_empty_payload() -> i64 {
+    assert(formats_data_url("text/plain", "") == "data:text/plain;base64,");
+    return 0;
+}

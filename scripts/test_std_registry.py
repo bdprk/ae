@@ -130,6 +130,24 @@ class RegistryTests(unittest.TestCase):
         data = json.loads(registry.read_text(encoding="utf-8"))
         self.assertEqual(data["modules"]["core/lower.ae"]["lines"], 2)
 
+    def test_path_map_requires_unique_retired_keys_and_live_targets(self):
+        std_root, registry = self.build({"std/mcp.ae": "// MCP"})
+        std_layering.write_registry(std_root, registry)
+        path_map = registry.with_name("std-path-map.txt")
+        valid = "# historical import\n\nstd/std/mcp_http.ae -> std/mcp.ae\n"
+        path_map.write_text(valid, encoding="utf-8")
+        self.assertEqual(std_layering.check_registry(std_root, registry)[1], [])
+        for row, reason in [
+            ("std/std/mcp_http.ae -> std/mcp.ae", "duplicate"),
+            ("std/std/mcp.ae -> std/mcp.ae", "shadows"),
+            ("std/std/old.ae -> std/std/mcp.ae", "unregistered target"),
+            ("std/std/old.ae", "malformed"),
+        ]:
+            with self.subTest(row=row):
+                path_map.write_text(valid + row, encoding="utf-8")
+                _, issues = std_layering.check_registry(std_root, registry)
+                self.assertTrue(any(reason in issue for issue in issues), issues)
+
     def test_real_registry_matches_real_tree(self):
         _, violations = std_layering.check_registry()
         self.assertEqual(

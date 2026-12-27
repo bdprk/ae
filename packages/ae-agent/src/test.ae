@@ -1,0 +1,8 @@
+use "lib.ae";
+
+fn test_approval_defaults() -> i64 {
+    let policy = agent_toolbox_approval(false);
+    assert(approval_evaluate(&policy, "bash", "command") == "ask");
+    assert(approval_evaluate(&policy, "undo", "") == "ask");
+    return 0;
+}

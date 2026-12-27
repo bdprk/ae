@@ -8,6 +8,8 @@
 //! are solidified as regression cases in `tests/fuzz/` (plan §5.5); every
 //! solidified case is re-verified here.
 
+mod editions;
+
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -127,30 +129,13 @@ fn mutate(seed: &str, state: &mut u64) -> String {
 
 fn corpus_sources() -> Vec<(String, String)> {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let mut seeds: Vec<(String, String)> = Vec::new();
-    // Frozen corpus members (real programs with main).
-    let corpus = manifest.join("tests/editions/2026");
-    if let Ok(entries) = fs::read_dir(&corpus) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
-                continue;
-            }
-            let src = if path.join("src/main.ae").is_file() {
-                path.join("src/main.ae")
-            } else {
-                path.join("main.ae")
-            };
-            if src.is_file() {
-                if let Ok(text) = fs::read_to_string(&src) {
-                    seeds.push((
-                        format!("corpus/{}", path.file_name().unwrap().to_string_lossy()),
-                        text,
-                    ));
-                }
-            }
-        }
-    }
+    let mut seeds: Vec<_> = editions::edition_2026()
+        .into_iter()
+        .map(|(name, src, _)| {
+            let text = fs::read_to_string(src).expect("read frozen source");
+            (format!("corpus/{name}"), text)
+        })
+        .collect();
     // Robustness examples.
     for name in [
         "hello", "vectors", "strings", "traits", "methods", "closures",

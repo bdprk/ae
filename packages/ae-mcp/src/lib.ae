@@ -1,5 +1,71 @@
 // Official AE package: ae-mcp (JSON-RPC, MCP stdio/HTTP client & server).
 
-pub fn package_name() -> string {
-    return "ae-mcp";
+use std::os::mcp;
+use "@http";
+
+/// Use the conventional MCP route when the server URL omits a path.
+pub fn mcp_endpoint_target(url: &string) -> string {
+    let target = url_path(url);
+    if len(target) == 0 || target == "/" { return "/mcp"; }
+    return target;
+}
+
+pub struct McpRegistration {
+    added: i64,
+    error: string,
+}
+
+/// Discover tools over a temporary child process. The registered adapters
+/// open their own transports, so the discovery child is closed on every path.
+pub fn mcp_register_stdio(
+    registry: &mut AgentToolRegistry, command: &string,
+    client_name: &string, version: &string, token: atomic, timeout_ms: i64
+) -> McpRegistration {
+    var transport = mcp_start(command);
+    var client = mcp_stdio_agent_new();
+    var added = 0;
+    if mcp_stdio_agent_initialize(&mut transport, &mut client, client_name, version, token, timeout_ms) {
+        if mcp_stdio_agent_refresh_tools(&mut transport, &mut client, token, timeout_ms) > 0 {
+            let tools = mcp_stdio_agent_tools(&client);
+            added = mcp_stdio_tools_register(registry, command, &tools, timeout_ms);
+        }
+    }
+    let message = mcp_stdio_agent_error(&client);
+    let _closed = mcp_stdio_agent_close(&mut transport, &mut client);
+    return McpRegistration { added: added, error: message };
+}
+
+/// Discover Streamable HTTP tools using the same endpoint for registration and calls.
+pub fn mcp_register_http(
+    registry: &mut AgentToolRegistry, url: &string, authorization: &string,
+    client_name: &string, version: &string, token: atomic, timeout_ms: i64
+) -> McpRegistration {
+    let host = url_host(url);
+    let port = http_endpoint_port(url);
+    let secure = url_is_https(url);
+    let target = mcp_endpoint_target(url);
+    var transport = mcp_http_new(host, port, secure, target, authorization);
+    var client = mcp_agent_client_new();
+    var added = 0;
+    if mcp_agent_initialize(&mut transport, &mut client, client_name, version, token, timeout_ms) {
+        if mcp_agent_refresh_tools(&mut transport, &mut client, token, timeout_ms) > 0 {
+            let tools = mcp_agent_tools(&client);
+            added = mcp_http_tools_register(registry, host, port, secure, target, authorization, &tools, timeout_ms);
+        }
+    }
+    return McpRegistration { added: added, error: mcp_agent_error(&client) };
+}
+
+/// Only names actually appended by discovery are eligible for MCP-specific rules.
+/// A rejected duplicate belongs to the pre-existing tool and retains its policy.
+pub fn mcp_registered_since(registry: &AgentToolRegistry, first: i64) -> Vec[string] {
+    var added: Vec[string] = Vec[];
+    if first < 0 || first >= agent_registry_count(registry) { return added; }
+    let names = agent_registry_names(registry);
+    var i = first;
+    while i < len(names) {
+        push(added, slice(names[i], 0, len(names[i])));
+        i += 1;
+    }
+    return added;
 }

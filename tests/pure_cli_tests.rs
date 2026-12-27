@@ -1,3 +1,5 @@
+mod editions;
+
 use std::{
     fs,
     path::PathBuf,
@@ -483,28 +485,8 @@ fn ae_spec_prints_single_page_reference() {
 
 #[test]
 fn edition_2026_frozen_corpus_runs_unmodified() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let corpus = manifest_dir.join("tests/editions/2026");
-    let mut members: Vec<PathBuf> = fs::read_dir(&corpus)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir() && path.join("expected.stdout").is_file())
-        .collect();
-    members.sort();
-    assert!(
-        members.len() >= 7,
-        "frozen 2026 corpus must keep growing, found {} members",
-        members.len()
-    );
-    for member in members {
-        let name = member.file_name().unwrap().to_string_lossy().to_string();
-        let src = if member.join("src/main.ae").is_file() {
-            member.join("src/main.ae")
-        } else {
-            member.join("main.ae")
-        };
-        let expected = fs::read_to_string(member.join("expected.stdout")).unwrap();
+    for (name, src, expected_path) in editions::edition_2026() {
+        let expected = fs::read_to_string(expected_path).unwrap().replace("\r\n", "\n");
         for extra in [&[][..], &["--interp"][..]] {
             let mut cmd = Command::new(env!("CARGO_BIN_EXE_ae"));
             cmd.arg("run").arg(&src).args(extra);
@@ -515,10 +497,10 @@ fn edition_2026_frozen_corpus_runs_unmodified() {
                 String::from_utf8_lossy(&out.stderr)
             );
             // Normalize CRLF: expected files use LF, the compiler emits CRLF on Windows.
-            let normalize = |s: &str| s.replace("\r\n", "\n");
+            let stdout = String::from_utf8(out.stdout).expect("valid UTF-8 stdout");
             assert_eq!(
-                normalize(&String::from_utf8_lossy(&out.stdout)).trim(),
-                normalize(&expected).trim(),
+                stdout.replace("\r\n", "\n"),
+                expected,
                 "edition 2026 corpus '{name}' stdout drift ({extra:?})"
             );
         }
@@ -528,29 +510,28 @@ fn edition_2026_frozen_corpus_runs_unmodified() {
 #[test]
 fn official_packages_check_clean() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let dir = temp_dir("official-pkgs");
     for pkg in ["ae-formats", "ae-http", "ae-tui", "ae-mcp", "ae-agent"] {
-        let lib_src = manifest_dir.join("packages").join(pkg).join("src/lib.ae");
-        let driver = dir.join(format!("{pkg}_driver.ae"));
-        let lib_path = lib_src.to_string_lossy().replace('\\', "/");
-        fs::write(
-            &driver,
-            format!("use \"{lib_path}\";\nfn main() {{ print(package_name()); }}\n"),
-        )
-        .unwrap();
-        let out = Command::new(env!("CARGO_BIN_EXE_ae"))
-            .arg("run")
-            .arg(&driver)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "official package {pkg} failed run: {}",
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), pkg);
+        let root = manifest_dir.join("packages").join(pkg);
+        for (command, dir) in [("test", root.clone()), ("run", root.join("tests"))] {
+            let out = Command::new(env!("CARGO_BIN_EXE_ae"))
+                .current_dir(dir)
+                .env("AE_STD", manifest_dir.join("std"))
+                .arg(command)
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8(out.stdout).unwrap();
+            assert!(
+                out.status.success(),
+                "{pkg} {command} failed: {stdout}{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            if command == "test" {
+                assert!(stdout.contains("PASS test_"), "{pkg}: {stdout}");
+            } else {
+                assert_eq!(stdout.trim(), format!("{pkg} ok"));
+            }
+        }
     }
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -562,12 +543,12 @@ fn ae_fix_edition_2027_is_idempotent() {
     let main_ae = src_dir.join("main.ae");
     fs::write(
         &manifest,
-        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2026\"\nentry = \"src/main.ae\"\n",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2026\"\nae = \"1.0.2\"\nentry = \"src/main.ae\"\n",
     )
     .unwrap();
     fs::write(
         &main_ae,
-        "use \"std/std/fs.ae\";\nuse \"std/core/clone.ae\";\nfn main() { let v: vec[i64] = []; }\n",
+        "use \"std/std/fs.ae\";\nuse \"std/core/clone.ae\";\nfn main() { let v: vec[i64] = vec[42]; print(v[0]); }\n",
     )
     .unwrap();
 
@@ -585,6 +566,15 @@ fn ae_fix_edition_2027_is_idempotent() {
     assert!(after_first_src.contains("Vec[i64]"), "{after_first_src}");
     assert!(after_first_toml.contains("edition = \"2027\""), "{after_first_toml}");
 
+    let migrated = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .current_dir(&dir)
+        .env("AE_STD", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std"))
+        .arg("run")
+        .output()
+        .unwrap();
+    assert!(migrated.status.success(), "{}", String::from_utf8_lossy(&migrated.stderr));
+    assert_eq!(String::from_utf8_lossy(&migrated.stdout).trim(), "42");
+
     // Second run must be a byte-identical no-op.
     let second = Command::new(env!("CARGO_BIN_EXE_ae"))
         .args(["fix", "--edition", "2027"])
@@ -594,5 +584,55 @@ fn ae_fix_edition_2027_is_idempotent() {
     assert!(second.status.success(), "{}", String::from_utf8_lossy(&second.stderr));
     assert_eq!(fs::read_to_string(&main_ae).unwrap(), after_first_src);
     assert_eq!(fs::read_to_string(&manifest).unwrap(), after_first_toml);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn failed_migration_does_not_change_the_manifest_or_earlier_sources() {
+    let dir = temp_dir("migration-preflight");
+    let src = dir.join("src");
+    fs::create_dir_all(&src).unwrap();
+    let manifest = "[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '2026'\nae = '1.0.2'\n";
+    let original = "use \"std/std/fs.ae\";\nfn main() {}\n";
+    fs::write(dir.join("ae.toml"), manifest).unwrap();
+    fs::write(src.join("main.ae"), original).unwrap();
+    fs::write(src.join("z.ae"), "fn broken() { print(\"unterminated); }").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_ae"))
+        .args(["fix", "--edition", "2027"])
+        .arg(&dir)
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("z.ae"));
+    assert_eq!(fs::read_to_string(dir.join("ae.toml")).unwrap(), manifest);
+    assert_eq!(fs::read_to_string(src.join("main.ae")).unwrap(), original);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn edition_2027_imports_obey_the_owning_package_and_ignore_vec_in_paths() {
+    let dir = temp_dir("edition-imports");
+    fs::create_dir_all(dir.join("src")).unwrap();
+    let manifest = "[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '2026'\nae = '1.0.2'\n";
+    let entry = dir.join("src/main.ae");
+    fs::write(dir.join("ae.toml"), manifest).unwrap();
+    fs::write(&entry, "use std::os::vec;\nfn main() { print(42); }").unwrap();
+    let run = || Command::new(env!("CARGO_BIN_EXE_ae"))
+        .current_dir(&dir)
+        .env("AE_STD", PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std"))
+        .arg("run")
+        .output()
+        .unwrap();
+    let old = run();
+    assert!(!old.status.success());
+    assert!(String::from_utf8_lossy(&old.stderr).contains("expected a string path"));
+    fs::write(dir.join("ae.toml"), manifest.replace("2026", "2027")).unwrap();
+    let new = run();
+    assert!(new.status.success(), "{}", String::from_utf8_lossy(&new.stderr));
+    assert_eq!(String::from_utf8_lossy(&new.stdout).trim(), "42");
+    fs::write(&entry, "fn main() { let a = vec[1]; print(a[0]); }").unwrap();
+    let invalid = run();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("ae fix --edition 2027"));
     let _ = fs::remove_dir_all(&dir);
 }

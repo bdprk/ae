@@ -1,6 +1,6 @@
 use "../../std/core/ip.ae";
 use "../../std/std/socket.ae";
-use "../../std/core/path.ae";
+use "../../std/core/path_utils.ae";
 
 fn main() {
     let local = ipv4_new(127, 0, 0, 1);

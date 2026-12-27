@@ -53,3 +53,7 @@ bench/results/*/summary.json
 
 # package-lock test fixture left by `cargo test`
 /ae_lock_test.dat
+
+# the package lock is a release artifact: `ae update` regenerates it from
+# the manifests, and agent_lab_check.py re-locks a staged checkout itself
+examples/agent_cli/ae.lock

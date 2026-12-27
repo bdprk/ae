@@ -1,0 +1,9 @@
+use "@tui";
+
+fn main() {
+    assert(tui_clip_preview("hello", 5) == "hello");
+    assert(tui_clip_preview("a中文", 3) == "a...");
+    assert(tui_clip_preview("a中文", 4) == "a中...");
+    assert(tui_clip_preview("abc", 0) == "...");
+    print("ae-tui ok");
+}
